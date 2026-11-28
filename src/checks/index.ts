@@ -7,7 +7,7 @@
  */
 
 import type { DraftDocument } from '../document/types';
-import { connectionsOf } from '../model/graph';
+import { connectionCount } from '../model/graph';
 import { modelOf } from '../model/model';
 import { applyWaivers, assertFindings, type CheckConfig } from './assertions';
 import { checkAnchors } from './evidence/anchors';
@@ -46,8 +46,9 @@ export interface CheckReport {
     /** Relations, one for each connector drawn. */
     relations: number;
     /**
-     * Pairs of parts that are connected, each way counted once. Only when a part is drawn in more
-     * than one view, where the same dependency has a relation for each view it is drawn in.
+     * Pairs of parts that are connected, each way an arrow joins them counted once, and a pair
+     * joined only by a line with no arrow counted once. Only when a part is drawn in more than one
+     * view, where the same dependency has a relation for each view it is drawn in.
      */
     connections?: number;
     /** Evidence entries held against the repository; absent when none was given. */
@@ -60,7 +61,7 @@ export interface CheckReport {
 export async function checkDiagram(file: DraftDocument, options: CheckOptions = {}): Promise<CheckReport> {
   const model = modelOf(file);
   const findings = builtinFindings(file, model);
-  const checked: CheckReport['checked'] = { views: model.rooms.length, parts: model.entities.size, relations: model.relations.length, ...(model.aliases.size > 0 ? { connections: connectionsOf(model).length } : {}) };
+  const checked: CheckReport['checked'] = { views: model.rooms.length, parts: model.entities.size, relations: model.relations.length, ...(model.aliases.size > 0 ? { connections: connectionCount(model) } : {}) };
 
   if (options.repo) {
     try {

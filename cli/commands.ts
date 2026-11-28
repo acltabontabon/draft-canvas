@@ -22,7 +22,7 @@ import { realRepairs } from '../src/document/validate';
 import { describe } from '../src/evolution/summary';
 import { isEmptyDiff, semanticDiff } from '../src/evolution/diff';
 import { deserializeDocument } from '../src/export/project';
-import { architectureChanges, connectionsOf, drawingsOf, labelOf, modelOf, partOf, type ArchModel, type Entity } from '../src/model';
+import { architectureChanges, connectionCount, drawingsOf, labelOf, modelOf, partOf, type ArchModel, type Entity } from '../src/model';
 import { renderDocumentSvg } from '../src/render/svg/document';
 import { fileSystemReader, RepoError } from './repo';
 import { review as reviewRepo, reviewMarkdown, ReviewError } from './review';
@@ -133,12 +133,12 @@ function repairFindings(repairs: readonly string[]): Finding[] {
 // --- inspect ---------------------------------------------------------------------------------
 
 /**
- * How many pairs of parts are connected, each way counted once, when that is not plain from the
+ * How many connections the relations draw (`connectionCount`), when that is not plain from the
  * relations: a part drawn in more than one view has a relation for each connector drawn, so the
  * same dependency is listed once for each view it is drawn in. Absent when every part is drawn once.
  */
-function connectionCount(model: ArchModel): { connections: number } | Record<string, never> {
-  return model.aliases.size > 0 ? { connections: connectionsOf(model).length } : {};
+function connectionsField(model: ArchModel): { connections: number } | Record<string, never> {
+  return model.aliases.size > 0 ? { connections: connectionCount(model) } : {};
 }
 
 function modelJson(model: ArchModel) {
@@ -147,7 +147,7 @@ function modelJson(model: ArchModel) {
     parts: [...model.entities.values()],
     boundaries: [...model.boundaries.values()],
     relations: model.relations,
-    ...connectionCount(model),
+    ...connectionsField(model),
     unread: model.unread,
   };
 }
@@ -177,7 +177,7 @@ function inspect(args: Args, version: string): Outcome {
   if (args.flags.json) {
     return out(JSON.stringify({ schema: 'draftcanvas.inspect/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...modelJson(model) }, null, 2));
   }
-  const connections = connectionCount(model).connections;
+  const connections = connectionsField(model).connections;
   const lines = [
     `${document.metadata.title} — ${path}`,
     `${plural(model.rooms.length, 'view')} · ${plural(model.entities.size, 'part')} · ${plural(model.boundaries.size, 'boundary', 'boundaries')} · ${plural(model.relations.length, 'relation')}${connections === undefined ? '' : ` · ${plural(connections, 'connection')}`}`,

@@ -32,9 +32,8 @@
  * were read from, so a drag or a restyle elsewhere costs nothing.
  */
 
-import { appearanceIndex, readingOf, SAME_PREFIX, SHARED_FIELDS, standIn, type Appearance, type AppearanceIndex, type SharedField } from '../appearances/groups';
+import { appearanceIndex, readingOf, regroupedId, SHARED_FIELDS, standIn, type Appearance, type AppearanceIndex, type SharedField } from '../appearances/groups';
 import { categoryOf, type NodeCategory } from '../document/connectorSemantics';
-import { LIMITS } from '../document/limits';
 import { productOf } from '../document/technologyKind';
 import type { BoundaryPreset, ConnectorKind, DraftDocument, DraftEdge, DraftNode, DraftNodeType, EdgeSemantic, SourceEvidence, ViewLevel } from '../document/types';
 import { classify, systemBoundaryOf, type C4Classification } from '../depth/c4';
@@ -57,6 +56,8 @@ export interface Drawing {
   owner?: string;
   /** Boundaries around it in that view, innermost first. */
   boundaries: string[];
+  /** What this drawing says the part is for: a description is each drawing's own. */
+  description?: string;
 }
 
 export interface Entity {
@@ -77,7 +78,7 @@ export interface Entity {
   /**
    * Beside `same`: the id of the drawing that stands for the part where one shape is needed
    * (`standIn`): the one with a view inside it, else the lowest shape id. `room`, `owner`,
-   * `boundaries`, `description` and `c4` are that drawing's.
+   * `boundaries`, `description` and `c4` are that drawing's; `appearances` has each drawing's own.
    */
   shape?: string;
   /** Owner ids from the document inward; `[]` at the top. */
@@ -309,7 +310,7 @@ export function modelOf(file: DraftDocument): ArchModel {
   // Nearly every file draws each part once. Then a part is its shape, as each room read it, and
   // nothing below this line does anything it did not do before a part could be drawn again.
   const index = appearanceIndex(file);
-  const folded = index.groups.size > 0 ? fold(parts, index) : undefined;
+  const folded = index.groups.size > 0 ? fold(file, parts, index) : undefined;
   const aliases = folded?.aliases ?? NO_ALIASES;
   const entities = folded?.entities ?? new Map<string, Entity>();
   if (!folded) for (const part of parts) for (const entity of part.entities) entities.set(entity.id, entity);
@@ -421,22 +422,19 @@ const NO_ALIASES: ReadonlyMap<string, string> = new Map();
  * A group named by the id of a shape that is in the file and is not one of its drawings (its
  * founder was made a part of its own and the others still point at it: `appearanceIndex`'s
  * `strays`) cannot go by that id, or two different parts would share it. Until the editor's repair
- * renames it (`settleSame`), it goes by `s_` and the lowest shape id among its drawings, with
- * `_2`, `_3`, … while a shape, a group or another such id in the file already has that. This is
- * the id the repair gives it whenever that one is free, so what is said about the part before the
- * repair is still about it afterwards.
+ * renames it (`settleSame`), it goes by the id that repair gives it, asked of the same function
+ * (`regroupedId`): what is said about the part before the repair is still about it afterwards.
+ * `taken` is what this reading has already handed out, so no two such groups share one either.
  */
-function keyFor(same: string, members: readonly Appearance[], index: AppearanceIndex, taken: Set<string>): string {
+function keyFor(file: DraftDocument, same: string, members: readonly Appearance[], index: AppearanceIndex, taken: Set<string>): string {
   if (!index.strays.has(same)) return same;
-  let lowest = members[0]!.node.id;
-  for (const member of members) if (member.node.id < lowest) lowest = member.node.id;
-  const base = `${SAME_PREFIX}_${lowest}`.slice(0, LIMITS.maxIdLength - 8).trimEnd();
-  for (let n = 1; ; n += 1) {
-    const id = n === 1 ? base : `${base}_${n}`;
-    if (index.groups.has(id) || taken.has(id)) continue;
-    taken.add(id);
-    return id;
-  }
+  const id = regroupedId(
+    file,
+    members.map((member) => member.node),
+    taken,
+  );
+  taken.add(id);
+  return id;
 }
 
 /** An evidence entry as text, for telling an entry that is exactly another from one that is not. */
@@ -452,14 +450,10 @@ export function evidenceKey(entry: SourceEvidence): string {
  * (`readingOf`). Where it is, what is around it and how it is described are its stand-in's
  * (`standIn`), which never depends on the order of the file.
  */
-function fold(parts: readonly RoomPart[], index: AppearanceIndex): { entities: Map<string, Entity>; aliases: Map<string, string> } {
+function fold(file: DraftDocument, parts: readonly RoomPart[], index: AppearanceIndex): { entities: Map<string, Entity>; aliases: Map<string, string> } {
   const drawn = new Map<string, { entity: Entity; part: RoomPart }>();
-  // Every id a shape has, of any type: what a group given a new id must not be mistaken for.
+  for (const part of parts) for (const entity of part.entities) drawn.set(entity.id, { entity, part });
   const taken = new Set<string>();
-  for (const part of parts) {
-    for (const node of part.nodes) taken.add(node.id);
-    for (const entity of part.entities) drawn.set(entity.id, { entity, part });
-  }
 
   const aliases = new Map<string, string>();
   const groups = new Map<string, { same: string; members: Appearance[] }>();
@@ -467,7 +461,7 @@ function fold(parts: readonly RoomPart[], index: AppearanceIndex): { entities: M
     // `same` on anything but a part is a file edited by hand: a load drops it, and it is no part here.
     const members = all.filter((member) => drawn.has(member.node.id));
     if (members.length === 0) continue;
-    const key = keyFor(same, all, index, taken);
+    const key = keyFor(file, same, all, index, taken);
     groups.set(key, { same, members: members.sort((a, b) => compareIds(a.node.id, b.node.id)) });
     for (const member of members) aliases.set(member.node.id, key);
   }
@@ -515,7 +509,7 @@ function sharedEntity(key: string, group: { same: string; members: readonly Appe
     evidence,
     appearances: members.map((member) => {
       const { entity } = drawn.get(member.node.id)!;
-      return { id: entity.id, room: entity.room, ...(entity.owner ? { owner: entity.owner } : {}), boundaries: entity.boundaries };
+      return { id: entity.id, room: entity.room, ...(entity.owner ? { owner: entity.owner } : {}), boundaries: entity.boundaries, ...(entity.description ? { description: entity.description } : {}) };
     }),
     ...(reading.differs.length > 0 ? { differs: reading.differs } : {}),
   };
@@ -730,7 +724,7 @@ export function partOf(model: ArchModel, id: string): Entity | undefined {
 
 /** Every drawing of a part: one for a part drawn once, which is its own shape. */
 export function drawingsOf(entity: Entity): readonly Drawing[] {
-  return entity.appearances ?? [{ id: entity.id, room: entity.room, ...(entity.owner ? { owner: entity.owner } : {}), boundaries: entity.boundaries }];
+  return entity.appearances ?? [{ id: entity.id, room: entity.room, ...(entity.owner ? { owner: entity.owner } : {}), boundaries: entity.boundaries, ...(entity.description ? { description: entity.description } : {}) }];
 }
 
 /** The ids of the shapes that draw a part, lowest first. */

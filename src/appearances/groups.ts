@@ -32,6 +32,7 @@ import { classOfField } from '../document/fieldClasses';
 import { clampCoord } from '../document/geometry';
 import { LIMITS } from '../document/limits';
 import { addNodes } from '../document/operations';
+import { reinferIfEligible } from '../document/reinfer';
 import { syncLinks } from '../document/sequenceLinks';
 import type { ComponentKind, DraftDocument, DraftNode, ServiceKind } from '../document/types';
 import { canCreateInside, embed, hasInside, ownerAt, pathKey, roomsOf, totals, viewOf, type DepthPath } from '../depth/tree';
@@ -47,7 +48,7 @@ export const SAME_PREFIX = 's';
  * same group at the same moment give it the same id; a random one would leave them disagreeing
  * until one overwrote the other. `taken` is what this same pass has already handed out.
  */
-function regroupedId(file: DraftDocument, members: readonly DraftNode[], taken?: ReadonlySet<string>): string {
+export function regroupedId(file: DraftDocument, members: readonly DraftNode[], taken?: ReadonlySet<string>): string {
   let lowest = members[0]!.id;
   for (const member of members) if (member.id < lowest) lowest = member.id;
   // Within what a load keeps as an id, with room for the suffix; never ending in a space it would trim.
@@ -105,6 +106,14 @@ const OF_ONE_TYPE: ReadonlySet<SharedField> = new Set<SharedField>([
 ]);
 
 const isNameField = (field: SharedField): boolean => field === 'text' || field === 'textOrigin';
+
+/**
+ * The shared fields a connector's inferred meaning is read from on the shapes at its ends: what a
+ * shape is taken as (`categoryOf`) and what its technology makes of a pairing (`refinementBetween`),
+ * both in `document/connectorSemantics.ts`. A change to one of these on a drawing can leave the
+ * connectors drawn at it saying what they no longer mean.
+ */
+const INFERRED_FROM = ['type', 'technology', 'serviceKind', 'databaseKind', 'queueKind', 'actorKind', 'componentKind', 'artifactKind', 'deliveryRole'] as const satisfies readonly SharedField[];
 
 /** What a part of the architecture is known by: its group when it is drawn again, else its own id. */
 export function logicalId(node: Pick<DraftNode, 'id' | 'same'>): string {
@@ -334,9 +343,16 @@ function withName(fields: readonly SharedField[]): readonly SharedField[] {
  * The file with the shapes in `next` in place of the ones they were made from, room by room.
  *
  * Outermost rooms first: a shape in `next` still holds the room it had when it was read, so one
- * written after its own room would put the room's old contents back. Each room written has its
- * sequence participants brought in step with the shapes this changed (`syncLinks`), exactly as an
- * edit made in that room would. Untouched rooms and shapes keep their identity.
+ * written after its own room would put the room's old contents back. Each room written is left as
+ * an edit made in that room would leave it:
+ *
+ * - its sequence participants are brought in step with the shapes this changed (`syncLinks`);
+ * - where a shape now reads as something else to a connector (`INFERRED_FROM`), the connectors
+ *   drawn at it whose meaning was inferred are inferred again (`reinferIfEligible`), the step the
+ *   editor takes when that kind or technology is changed on the shape itself. A meaning somebody
+ *   chose is never one of those, and stays.
+ *
+ * Untouched rooms, shapes and connectors keep their identity.
  */
 function written(file: DraftDocument, next: ReadonlyMap<string, DraftNode>, paths: readonly DepthPath[]): DraftDocument {
   if (next.size === 0) return file;
@@ -347,14 +363,21 @@ function written(file: DraftDocument, next: ReadonlyMap<string, DraftNode>, path
     const view = viewOf(out, path);
     if (!view) continue;
     let changed = false;
+    const reread = new Set<string>();
     const nodes = view.nodes.map((node) => {
       const settled = next.get(node.id);
       if (!settled || settled === node) return node;
       changed = true;
+      if (INFERRED_FROM.some((field) => settled[field] !== node[field])) reread.add(node.id);
       return settled;
     });
     if (!changed) continue;
-    out = embed(out, path, syncLinks(view, { ...view, nodes }).doc);
+    let room = syncLinks(view, { ...view, nodes }).doc;
+    if (reread.size > 0) {
+      const drawn = room.edges.filter((edge) => reread.has(edge.source) || reread.has(edge.target)).map((edge) => edge.id);
+      for (const id of drawn) room = reinferIfEligible(room, id, view);
+    }
+    out = embed(out, path, room);
   }
   return out;
 }
@@ -499,6 +522,10 @@ export interface SettledSame {
  *   (`regroupedId`), so every copy that makes this repair makes the same one. An edit about
  *   something else never rewrites a group it did not touch.
  *
+ * - **Connectors follow what was carried.** Where a kind, a type or a technology was written on
+ *   another drawing, the connectors drawn at it whose meaning was inferred are inferred again, as
+ *   they are at the shape somebody changed (`written`). One whose meaning was chosen stays.
+ *
  * Only what the edit changed is carried. Drawings that already disagreed and were not touched are
  * left as they are: that is for a person to settle (`applyEverywhere`), never a side effect of moving
  * something else. Not run on a change that arrives from somebody else; their copy settled it.
@@ -634,6 +661,7 @@ function settledGroup(
  * Writes what one drawing says on the rest of its group: every shared field, or the ones named.
  * What a person does about drawings that disagree. For the name, drawings that keep their own
  * words are left alone, and this drawing stops keeping its own: its name is now the thing's.
+ * Connectors drawn at a drawing this writes on follow, as they do after `settleSame`.
  *
  * Named `apply…`, not `use…`: the hooks lint rule reads that prefix as a React hook and refuses a
  * call from any plain function, which is where the store and the commands call this from.

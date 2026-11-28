@@ -130,17 +130,33 @@ describe('architecture changes to a part drawn in more than one view', () => {
     expect(architectureChanges(modelOf(before), modelOf(after))[0]!.subjects).toEqual(['orders-billing']);
   });
 
-  it('say the remaining drawings were separated when the first one is made a part of its own', () => {
+  it('say one part is now two when its first drawing is set apart, naming where each is drawn', () => {
     const before = storeDrawnThrice();
     const after = separate(before, 'orders');
     // The first drawing keeps the id; the two that stay together are given one of their own.
     expect([...modelOf(after).entities.keys()]).toEqual(['orders', 'ledger', 'shop', 'billing', 'cart', 's_orders-billing']);
-    expect(architectureChanges(modelOf(before), modelOf(after))).toEqual([{ kind: 'part-separated', subjects: ['orders-billing'], text: '2 drawings of "Orders" are now a separate part.' }]);
+    expect(architectureChanges(modelOf(before), modelOf(after))).toEqual([
+      { kind: 'part-separated', subjects: ['orders', 'orders-billing'], text: '"Orders" is now two parts: the drawing in the top view, and the drawings inside "Billing" and inside "Shop".' },
+    ]);
   });
 
-  it('say one drawing was separated, and count neither a part added nor a relation lost', () => {
+  it('say it the same way when another drawing is set apart, and count neither a part added nor a relation lost', () => {
     const before = storeDrawnThrice();
-    expect(changes(before, separate(before, 'orders-shop'))).toEqual([['part-separated', 'The drawing of "Orders" inside "Shop" is now a separate part.']]);
+    // Here the two that stay together keep the id, and the sentence does not turn on that.
+    expect(architectureChanges(modelOf(before), modelOf(separate(before, 'orders-shop')))).toEqual([
+      { kind: 'part-separated', subjects: ['orders-shop', 'orders'], text: '"Orders" is now two parts: the drawing inside "Shop", and the drawings in the top view and inside "Billing".' },
+    ]);
+    // Setting the top drawing apart either way round reads the same: which piece kept the id is not said.
+    const top = '"Orders" is now two parts: the drawing in the top view, and the drawings inside "Billing" and inside "Shop".';
+    const regrouped = reshaped(before, (node) => (node.same === 'orders' ? (node.id === 'orders' ? { ...node, same: 'solo' } : node) : node));
+    expect(changes(before, regrouped)).toEqual([['part-separated', top]]);
+    expect(changes(before, separate(before, 'orders'))).toEqual([['part-separated', top]]);
+  });
+
+  it('say one part is now three when each drawing goes its own way', () => {
+    const before = storeDrawnThrice();
+    const after = separate(separate(before, 'orders'), 'orders-shop');
+    expect(changes(before, after)).toEqual([['part-separated', '"Orders" is now three parts: the drawing in the top view; the drawing inside "Billing"; and the drawing inside "Shop".']]);
   });
 
   it('say a relation was drawn again in another view, as distinct from a new dependency', () => {

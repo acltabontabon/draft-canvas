@@ -64,18 +64,26 @@ The same part can be drawn in several views. Every command reads it as one part:
 
 - `inspect` describes it once, in the view of the drawing that stands for it (the one with a view
   inside it, if there is one), with the other views it is drawn in. In `--json` the part has `same` (the id its drawings share, which is the part's `id`),
-  `shape` (the drawing that stands for it) and `appearances` (every drawing, with its view).
+  `shape` (the drawing that stands for it) and `appearances` (every drawing, with its view and
+  its own description).
 - A connector is still one relation for each time it is drawn. Orders drawn beside Ledger in three
   views, with a line in each, is three relations and one connection. `connections` in a report is
-  that second number: how many pairs of parts are connected, each way counted once, so a line with
-  no arrow counts once each way. It is given only for a diagram that draws a part more than once.
+  that second number: how many pairs of parts are connected, once for each way an arrow joins
+  them. A line with no arrow between two parts is one connection. It is given only for a diagram
+  that draws a part more than once.
   Two alike connectors are never merged: the drawing does not say whether they are one interaction
   or two.
 - A relation's `from` and `to` name parts. `fromShape` and `toShape` name the drawing an end is
   at, when that is not the shape the part's id names.
-- A finding's `subjects` are shapes to go to: a part drawn more than once is pointed at by the
-  drawing that stands for it. The finding's `id` is worked out from the part, so it stays the same
-  when a drawing is added or deleted, including the one the part was first drawn as.
+- A finding's `subjects` are shapes to go to. A finding about a part drawn more than once points
+  at one of its drawings: the one with a view inside it, else a fixed one. The connectors it names
+  are in the view they are drawn in, which may be another.
+- The finding's `id` is worked out from the part, so it stays the same when a drawing is added or
+  deleted, including the one the part was first drawn as. It changes once, when the part is
+  first drawn again, in two cases, and a waiver needs renewing then: for a part that sits inside
+  another view (a part at the top keeps its finding ids), and for a finding from a rule about
+  single relations (`must-not-depend` without `transitive`, `must-go-through`,
+  `crossing-only-via`), which from then on stands for the dependency wherever it is drawn.
 
 A diagram that draws every part once reads exactly as before: the same text, the same JSON and
 the same finding ids.
@@ -176,9 +184,9 @@ A selector picks parts by `kind` (a shape type such as `service`, or a kind such
 (`internal` or `external`). Every field given must match.
 
 A part drawn in more than one view is held against a rule once. It is in a `boundary` when any of
-its drawings is, it has `evidence` when any drawing cites some, and a dependency drawn again in
-each view breaks a rule once, with every connector that draws it among the finding's `subjects`.
-Its `description` is the one on the drawing that stands for it.
+its drawings is, it has a `description` or `evidence` when any drawing has one, and a dependency
+drawn again in each view breaks a rule once, with every connector that draws it among the
+finding's `subjects`.
 
 - A broken rule is a `violation`, at the rule's `severity` (`error` unless it says otherwise).
 - A rule that matches nothing says so, so a misspelt name does not pass for ever.
@@ -232,7 +240,7 @@ these say what happened to a part drawn more than once:
 | --- | --- |
 | `part-drawn-again` | A part is now also drawn in another view |
 | `drawing-removed` | One drawing of a part is gone and the part is still drawn elsewhere |
-| `part-separated` | Drawings that were one part with others are now a part of their own |
+| `part-separated` | One part is now two or more, each named by where it is drawn |
 | `relation-drawn-again` | A connector between two parts that were already connected that way, in a view where they were not |
 | `relation-drawing-removed` | A connector is gone from one view and the two parts are still connected in another |
 

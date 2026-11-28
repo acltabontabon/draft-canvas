@@ -358,7 +358,8 @@ export function assertFindings(model: ArchModel, rules: readonly Rule[]): Findin
         if (of.length === 0) empty('of');
         const has: Record<Requirement, (entity: Entity) => boolean> = {
           technology: (entity) => !!entity.technology,
-          description: (entity) => !!entity.description,
+          // A description is each drawing's own: the part has one when any drawing gives it one.
+          description: (entity) => drawingsOf(entity).some((drawing) => !!drawing.description),
           evidence: (entity) => entity.evidence.length > 0,
           boundary: (entity) => drawingsOf(entity).some((drawing) => drawing.boundaries.length > 0),
         };

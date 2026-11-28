@@ -4,7 +4,7 @@ import { ARCHITECTURE_NODE_FIELDS, classOfField, sameArchitecture } from '../../
 import type { DraftDocument, DraftEdge, DraftNode } from '../../src/document/types';
 import { settleSame } from '../../src/appearances/groups';
 import { fingerprint } from '../../src/checks/finding';
-import { connectionsOf, crossingsOf, cyclesOf, downstreamOf, membersOf, modelOf, partOf, shapeOf, shapesOf, sharedBy, upstreamOf, type ArchModel } from '../../src/model';
+import { connectionCount, connectionsOf, crossingsOf, cyclesOf, downstreamOf, membersOf, modelOf, partOf, shapeOf, shapesOf, sharedBy, upstreamOf, type ArchModel } from '../../src/model';
 import { line, plainStore, reshaped, room, seen, shape, storeDrawnThrice, titled } from '../fixtures/drawnAgain';
 
 type NodeInput = Parameters<typeof createNode>[0];
@@ -346,6 +346,17 @@ describe('a part drawn in more than one view', () => {
       { from: 'b', to: 'a', relations: ['ab'] },
     ]);
     expect(connectionsOf(model, (relation) => relation.directed)).toEqual([]);
+  });
+
+  it('counts a line with no arrow as one connection, though a walk follows it both ways', () => {
+    const count = (edges: DraftEdge[]) => connectionCount(modelOf(file([service('a', 'A'), service('b', 'B'), service('c', 'C')], edges)));
+    expect(count([edge('ab', 'a', 'b', { directed: false })])).toBe(1);
+    expect(count([edge('ab', 'a', 'b', { directed: false }), edge('ba', 'b', 'a', { directed: false })])).toBe(1);
+    // An arrow each way is two; a plain line beside an arrow joins nothing the arrow did not.
+    expect(count([edge('ab', 'a', 'b'), edge('ba', 'b', 'a')])).toBe(2);
+    expect(count([edge('ab', 'a', 'b'), edge('plain', 'b', 'a', { directed: false })])).toBe(1);
+    expect(count([edge('ab', 'a', 'b'), edge('ab2', 'a', 'b'), edge('bc', 'b', 'c', { directed: false })])).toBe(2);
+    expect(connectionCount(modelOf(storeDrawnThrice()))).toBe(3);
   });
 
   it('reads a connector between two drawings of one part as joining nothing', () => {

@@ -564,6 +564,13 @@ describe('draftcanvas on a diagram that draws a part in more than one view', () 
     expect(check.schema).toBe('draftcanvas.check/1');
     expect(check.checked).toEqual({ views: 3, parts: 5, relations: 5, connections: 3 });
     expect((await main(['check', thrice])).stdout).toContain('3 views · 5 parts · 5 relations · 3 connections');
+
+    // A line with no arrow is one connection in the count.
+    const base = storeDrawnThrice();
+    const plain = diagram('thrice-plain.draftcanvas', { ...base, edges: [...base.edges, line('s-b', 'shop', 'billing', 'uses', { directed: false })] });
+    expect(JSON.parse((await main(['inspect', plain, '--json'])).stdout).connections).toBe(4);
+    expect(JSON.parse((await main(['check', plain, '--json'])).stdout).checked).toMatchObject({ relations: 6, connections: 4 });
+    expect((await main(['inspect', plain])).stdout).toContain('6 relations · 4 connections');
   });
 
   it('answers impact for the part, by its label or by any of its drawings', async () => {

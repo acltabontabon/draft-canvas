@@ -18,7 +18,7 @@ import {
 } from '../../src/appearances/groups';
 import { embed, roomsOf, viewOf, type DepthPath } from '../../src/depth/tree';
 import { convertNodeType } from '../../src/document/convert';
-import { createDocument, createNode, defaultSizeFor } from '../../src/document/factory';
+import { createDocument, createEdge, createNode, defaultSizeFor } from '../../src/document/factory';
 import { ARCHITECTURE_NODE_FIELDS, classOfField, sameArchitecture } from '../../src/document/fieldClasses';
 import { addNodes, extractFragment, pasteFragment, removeElements, updateNode } from '../../src/document/operations';
 import { participantFromNode } from '../../src/document/sequenceLinks';
@@ -433,6 +433,81 @@ describe('settleSame', () => {
     expect(find(settled, 'checkout').sequence!.participants[0]).toMatchObject({ id: 'p_orders', ref: 'orders-shop', name: 'Ordering', technology: 'Kotlin' });
     // The drawings are what was written on; the participant follows its shape.
     expect(changed.map((entry) => entry.id)).toEqual(['orders-shop', 'orders-billing']);
+  });
+});
+
+describe('connectors drawn at a drawing that an edit elsewhere changed', () => {
+  /**
+   * Orders drawn three times, with lines at two of its drawings: in Shop it reaches Pricing, in
+   * Billing the Ledger is drawn into it, once with a meaning nobody chose and once with one somebody did.
+   */
+  function wired(): DraftDocument {
+    const file = drawnThrice();
+    const withShop = embed(file, ['shop'], (() => {
+      const view = viewOf(file, ['shop'])!;
+      return { ...view, nodes: [...view.nodes, shape('pricing', 'service', 'Pricing', { x: 600 })], edges: [createEdge({ id: 'to-pricing', source: 'orders-shop', target: 'pricing', semantic: 'calls', semanticsOrigin: 'inferred' })] };
+    })());
+    const billing = viewOf(withShop, ['billing'])!;
+    return embed(withShop, ['billing'], {
+      ...billing,
+      edges: [
+        createEdge({ id: 'tails', source: 'ledger', target: 'orders-billing', semantic: 'reads', semanticsOrigin: 'inferred' }),
+        createEdge({ id: 'chosen', source: 'ledger', target: 'orders-billing', semantic: 'notifies', semanticsOrigin: 'explicit' }),
+        createEdge({ id: 'bare', source: 'orders-billing', target: 'ledger' }),
+      ],
+    });
+  }
+  const line = (file: DraftDocument, path: DepthPath, id: string) => viewOf(file, path)!.edges.find((edge) => edge.id === id)!;
+
+  it('infers again the ones whose meaning was inferred, in every view the kind was carried to', () => {
+    const file = wired();
+    const { file: settled } = edit(file, [], (view) => updateNode(view, 'orders', { serviceKind: 'gateway' }));
+    // A gateway routes to a service it called as a plain one.
+    expect(line(settled, ['shop'], 'to-pricing')).toMatchObject({ semantic: 'routes', semanticsOrigin: 'inferred' });
+    expect(reload(settled).repairs).toEqual([]);
+  });
+
+  it('infers them again for a technology that changes what a pairing means, and never one somebody chose', () => {
+    const file = wired();
+    const { file: settled } = edit(file, [], (view) => updateNode(view, 'orders', { technology: 'Debezium' }));
+    // A database drawn into a change-data-capture tool is tailed, not read.
+    expect(line(settled, ['billing'], 'tails')).toMatchObject({ semantic: 'cdc', semanticsOrigin: 'inferred' });
+    expect(line(settled, ['billing'], 'chosen')).toBe(line(file, ['billing'], 'chosen'));
+    // One that never had a meaning is given the one the pairing has, as it is when its own shape is changed.
+    expect(line(settled, ['billing'], 'bare')).toMatchObject({ semantic: 'readsWrites', semanticsOrigin: 'inferred' });
+    // Nothing about Pricing changed with the technology.
+    expect(line(settled, ['shop'], 'to-pricing')).toBe(line(file, ['shop'], 'to-pricing'));
+    // And back, when the technology goes.
+    const cleared = edit(settled, [], (view) => updateNode(view, 'orders', { technology: undefined })).file;
+    expect(line(cleared, ['billing'], 'tails')).toMatchObject({ semantic: 'reads', semanticsOrigin: 'inferred' });
+  });
+
+  it('leaves every connector as it was when what was carried is not what a meaning is read from', () => {
+    const file = wired();
+    const { file: settled } = edit(file, [], (view) => updateNode(view, 'orders', { text: 'Ordering', replicas: 3 }));
+    expect(find(settled, 'orders-billing')).toMatchObject({ text: 'Ordering', replicas: 3 });
+    for (const path of [['shop'], ['billing']]) expect(viewOf(settled, path)!.edges).toBe(viewOf(file, path)!.edges);
+  });
+
+  it('leaves the view that was edited to the edit that was made there', () => {
+    // The editor infers again at the shape somebody changed; settling writes only on the others.
+    const base = wired();
+    const file = { ...base, edges: [createEdge({ id: 'top', source: 'orders', target: 'shipping', semantic: 'calls', semanticsOrigin: 'inferred' })] };
+    const { file: settled, after } = edit(file, [], (view) => updateNode(view, 'orders', { serviceKind: 'gateway' }));
+    expect(settled.edges).toBe(after.edges);
+  });
+
+  it('does the same when one drawing is made to speak for the rest by hand', () => {
+    const file = wired();
+    // Somebody else's edit left Shop's drawing saying Debezium and the others not.
+    const split = embed(file, ['shop'], updateNode(viewOf(file, ['shop'])!, 'orders-shop', { technology: 'Debezium', serviceKind: 'worker' }));
+    expect(line(split, ['billing'], 'tails').semantic).toBe('reads');
+    const agreed = applyEverywhere(split, 'orders-shop', ['technology']);
+    expect(find(agreed, 'orders-billing')).toMatchObject({ technology: 'Debezium', serviceKind: 'generic' });
+    expect(line(agreed, ['billing'], 'tails')).toMatchObject({ semantic: 'cdc', semanticsOrigin: 'inferred' });
+    expect(line(agreed, ['billing'], 'chosen')).toBe(line(split, ['billing'], 'chosen'));
+    // The drawing that spoke is not written on, so nothing drawn at it is read again.
+    expect(viewOf(agreed, ['shop'])!.edges).toBe(viewOf(split, ['shop'])!.edges);
   });
 });
 

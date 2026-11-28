@@ -5,7 +5,7 @@ import { applyUpdate } from '../../src/agent/patch';
 import { diffForReview } from '../../src/agent/proposal';
 import { readDiagram, readEdit, readLookup } from '../../src/agent/read';
 import { fingerprint } from '../../src/checks/finding';
-import { plainStore, shapeIn, storeDrawnThrice } from '../fixtures/drawnAgain';
+import { line, plainStore, reshaped, shapeIn, storeDrawnThrice } from '../fixtures/drawnAgain';
 
 /*
  * A part drawn in more than one view is one part to an agent too: a read says which elements are
@@ -159,6 +159,21 @@ describe('update_diagram on a part drawn in more than one view', () => {
     const described = applyUpdate(file, ['shop'], [{ op: 'update', id: 'orders-shop', set: { description: 'Takes orders', color: 'blue' } }], undefined);
     expect(shapeIn(described.file, 'orders')).toBe(shapeIn(file, 'orders'));
     expect(shapeIn(described.file, 'orders-shop')).toMatchObject({ description: 'Takes orders', accent: 'blue' });
+  });
+
+  it('infers again the relationships drawn at the other drawings, and lists them for review', () => {
+    const base = storeDrawnThrice();
+    // In Billing the Ledger is drawn into Orders, with a meaning nobody chose.
+    const file = reshaped(base, (node) => (node.id === 'billing' ? { ...node, inside: { ...node.inside!, edges: [...node.inside!.edges, line('tails', 'ledger-billing', 'orders-billing', 'reads', { semanticsOrigin: 'inferred' })] } } : node));
+    const result = applyUpdate(file, ['shop'], [{ op: 'update', id: 'orders-shop', set: { technology: 'Debezium' } }], undefined);
+    const billing = shapeIn(result.file, 'billing').inside!;
+    expect(billing.edges.find((edge) => edge.id === 'tails')).toMatchObject({ semantic: 'cdc', semanticsOrigin: 'inferred' });
+    // The one somebody chose is as it was.
+    expect(billing.edges.find((edge) => edge.id === 'billing-o-l')).toBe(shapeIn(file, 'billing').inside!.edges.find((edge) => edge.id === 'billing-o-l'));
+    const rows = diffForReview(file, result.file, ['shop']);
+    expect(rows.filter((row) => row.kind === 'relationship').map((row) => [row.id, row.path, row.fields?.map((field) => [field.field, field.before, field.after])])).toEqual([['tails', ['billing'], [['semantic', 'reads', 'cdc']]]]);
+    // A captured selection never lets it through unseen.
+    expect(() => applyUpdate(file, ['shop'], [{ op: 'update', id: 'orders-shop', set: { technology: 'Debezium' } }], undefined, { nodes: ['orders-shop'], edges: [] })).toThrow(AgentError);
   });
 
   it('carries a new kind and a new count of instances to every drawing', () => {

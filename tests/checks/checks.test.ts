@@ -517,6 +517,30 @@ describe('checks of a part drawn in more than one view', () => {
     const loop = (file: DraftDocument) => builtinFindings(file).find((entry) => entry.rule === 'model/dependency-cycle')!;
     expect(loop(after).id).toBe(loop(before).id);
     expect(loop(after).message).toBe('"A", "B", "C" call each other in a loop, as drawn.');
+    // The same for rules about parts. A rule about single relations is from then on about the
+    // dependency wherever it is drawn, and is a new finding once: its waiver needs renewing.
+    const ids = (file: DraftDocument, rule: Record<string, unknown>) => assertFindings(modelOf(file), config([{ id: 'r', ...rule }]).rules).map((entry) => entry.id);
+    for (const rule of [
+      { type: 'no-cycle' },
+      { type: 'must-have', of: { name: 'A' }, require: 'technology' },
+      { type: 'must-not-depend', from: { name: 'A' }, to: { name: 'C' }, transitive: true },
+    ]) {
+      expect(ids(after, rule), rule.type).toEqual(ids(before, rule));
+    }
+    const direct = { type: 'must-not-depend', from: { name: 'A' }, to: { name: 'B' } };
+    expect(ids(after, direct)).toHaveLength(1);
+    expect(ids(after, direct)).not.toEqual(ids(before, direct));
+  });
+
+  it('gives a finding about a part inside another view a new id once, when the part is first drawn again', () => {
+    const inner = (same: boolean) => room([shape('a', 'service', 'A', same ? { same: 'a' } : {})]);
+    const before = titled('Nested', [shape('host', 'service', 'Host', { inside: inner(false) }), shape('other', 'service', 'Other')]);
+    const after = titled('Nested', [shape('host', 'service', 'Host', { inside: inner(true) }), shape('other', 'service', 'Other', { inside: room([shape('a2', 'service', 'A', { same: 'a' })]) })]);
+    const later = titled('Nested', [shape('host', 'service', 'Host'), shape('other', 'service', 'Other', { inside: room([shape('a2', 'service', 'A', { same: 'a' })]) })]);
+    const id = (file: DraftDocument) => assertFindings(modelOf(file), config([{ id: 'r', type: 'must-have', of: { name: 'A' }, require: 'technology' }]).rules)[0]!.id;
+    expect(id(after)).not.toBe(id(before));
+    // From then on it is the same finding, whichever drawings come and go.
+    expect(id(later)).toBe(id(after));
   });
 
   it('counts the part once in what a change touches', () => {
@@ -572,6 +596,11 @@ describe('checks of a part drawn in more than one view', () => {
     expect(run({ type: 'must-not-depend', from: { name: 'Orders' }, to: { kind: ['database'] }, transitive: true })).toHaveLength(1);
     expect(run({ type: 'must-go-through', from: { name: 'Orders' }, to: { name: 'Ledger' }, via: { name: 'Cart' } })).toHaveLength(1);
     expect(run({ type: 'must-have', of: { name: 'Orders' }, require: 'description' }).map((entry) => entry.subjects)).toEqual([['orders']]);
+    // A description on any drawing is the part's, though it is not on the drawing that stands for it.
+    const described = modelOf(storeDrawnThrice({ inShop: { description: 'Takes orders' } }));
+    expect(described.entities.get('orders')).toMatchObject({ shape: 'orders' });
+    expect(described.entities.get('orders')!.description).toBeUndefined();
+    expect(assertFindings(described, config([{ id: 'r', type: 'must-have', of: { name: 'Orders' }, require: 'description' }]).rules)).toEqual([]);
     expect(run({ type: 'must-have', of: { kind: ['database'] }, require: 'technology' }).map((entry) => entry.subjects)).toEqual([['ledger']]);
     // One writer, drawn writing in three views, is one writer.
     expect(run({ type: 'no-shared-store', store: {} })).toEqual([]);

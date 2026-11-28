@@ -330,7 +330,9 @@ chooses; an agent reads it and cannot set it.
 - `set.label`, `set.technology`, `set.type` and `set.replicas` on one drawing change every drawing,
   in every view. The receipt names each one that changed with its view, a review or proposal lists
   each as its own row, and a `scope` that does not hold them refuses the change. A drawing with
-  `ownLabel` neither sends its label nor takes one.
+  `ownLabel` neither sends its label nor takes one. Relationships drawn at the other drawings
+  whose meaning was inferred are inferred again, as they are at the one that was edited; one with
+  a meaning somebody chose stays.
 - Everything else stays the one drawing's: where it is, its description, colour, notes, evidence
   and inside view.
 - An `impact` read and the `checks` count the part once. `impact` takes any of its drawings, and

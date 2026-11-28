@@ -95,6 +95,8 @@ export interface Connection {
  * It follows the arrows as the walks do: a relation is a connection from where it starts to where
  * it ends, and a line with no arrow is one each way. In the order each pair is first drawn. It
  * does not say two relations are one interaction, only that the two parts were already connected.
+ * For how many there are, as a report says it, see `connectionCount`: its length counts a line
+ * with no arrow twice.
  */
 export function connectionsOf(model: ArchModel, accept?: RelationFilter): Connection[] {
   const found = new Map<string, Connection>();
@@ -110,6 +112,28 @@ export function connectionsOf(model: ArchModel, accept?: RelationFilter): Connec
     if (!relation.directed) add(relation.to, relation.from, relation);
   }
   return [...found.values()];
+}
+
+/**
+ * How many connections the relations draw, as a number for a report: each pair of parts once for
+ * each way an arrow joins them, and once for a pair joined only by lines with no arrow. A walk
+ * follows such a line both ways (`connectionsOf` lists it each way); a count that did would say
+ * two where a person drew one line.
+ */
+export function connectionCount(model: ArchModel, accept?: RelationFilter): number {
+  const arrows = new Set<string>();
+  const lines = new Set<string>();
+  for (const relation of model.relations) {
+    if (accept && !accept(relation)) continue;
+    if (relation.directed) arrows.add(`${relation.from}\u0000${relation.to}`);
+    else lines.add(relation.from < relation.to ? `${relation.from}\u0000${relation.to}` : `${relation.to}\u0000${relation.from}`);
+  }
+  let count = arrows.size;
+  for (const line of lines) {
+    const [a, b] = line.split('\u0000');
+    if (!arrows.has(`${a}\u0000${b}`) && !arrows.has(`${b}\u0000${a}`)) count += 1;
+  }
+  return count;
 }
 
 /** Everything the arrows lead to from `id`, through any number of relations. */

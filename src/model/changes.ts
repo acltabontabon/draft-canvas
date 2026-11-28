@@ -34,7 +34,7 @@ export type ArchChangeKind =
   | 'part-drawn-again'
   /** One drawing of a part is gone and the part is still drawn elsewhere. */
   | 'drawing-removed'
-  /** Drawings that were one part with others are now a part of their own. Nothing was added. */
+  /** One part is now two or more: some of its drawings no longer follow the others. Nothing was added. */
   | 'part-separated'
   | 'boundary-added'
   | 'boundary-removed'
@@ -236,18 +236,48 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
     }
   };
 
+  /**
+   * One part that is now several. Which piece kept the id the part was known by is an accident of
+   * which drawing it was founded from, so the sentence takes no side: it names every piece by where
+   * it is drawn, the smaller first, and says the same whichever of them somebody set apart.
+   */
+  const separation = (from: string): ArchChange => {
+    const were = new Set(shapesOf(before.entities.get(from)!));
+    const kept = after.entities.get(forward.get(from)!);
+    const pieces: { shape: string; drawings: readonly Drawing[] }[] = [];
+    // What stayed under the id, by the drawings it already had: one drawn since is said as drawn again.
+    const staying = kept ? drawingsOf(kept).filter((drawing) => were.has(drawing.id)) : [];
+    if (kept && staying.length > 0) pieces.push({ shape: staying.some((drawing) => drawing.id === shapeOf(kept)) ? shapeOf(kept) : staying[0]!.id, drawings: staying });
+    for (const [id, origin] of separated) {
+      const piece = origin === from ? after.entities.get(id) : undefined;
+      if (piece) pieces.push({ shape: shapeOf(piece), drawings: drawingsOf(piece) });
+    }
+    pieces.sort((a, b) => a.drawings.length - b.drawings.length || (a.drawings[0]!.id < b.drawings[0]!.id ? -1 : 1));
+    const and = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : items[0]!);
+    const said = pieces.map((piece) => `the ${piece.drawings.length === 1 ? 'drawing' : 'drawings'} ${and([...new Set(piece.drawings.map((drawing) => whereAfter(drawing.room)))])}`);
+    const subjects = pieces.map((piece) => piece.shape);
+    if (said.length < 2) {
+      // Nothing it was drawn as is left under the old id: there is only the piece to speak of.
+      const one = pieces[0]?.drawings.length === 1;
+      return { kind: 'part-separated', subjects, text: `${said[0]![0]!.toUpperCase()}${said[0]!.slice(1)} ${one ? 'is' : 'are'} no longer ${one ? 'a drawing' : 'drawings'} of ${nameBefore(from)}, and ${one ? 'is a part of its' : 'are a part of their'} own.` };
+    }
+    const count = ['two', 'three', 'four', 'five'][said.length - 2] ?? String(said.length);
+    const list = said.length === 2 ? `${said[0]}, and ${said[1]}` : `${said.slice(0, -1).join('; ')}; and ${said[said.length - 1]}`;
+    return { kind: 'part-separated', subjects, text: `${nameBefore(from)} is now ${count} parts: ${list}.` };
+  };
+  const split = new Set<string>();
+
   for (const entity of after.entities.values()) {
     const wasId = backward.get(entity.id);
     const was = wasId ? before.entities.get(wasId) : undefined;
     if (!was) {
       const from = separated.get(entity.id);
       if (from !== undefined) {
-        const count = shapesOf(entity).length;
-        out.push({
-          kind: 'part-separated',
-          subjects: [shapeOf(entity)],
-          text: count === 1 ? `The drawing of ${nameBefore(from)} ${whereAfter(entity.room)} is now a separate part.` : `${count} drawings of ${nameBefore(from)} are now a separate part.`,
-        });
+        // Said once for the part that was split, when the first of its pieces comes up.
+        if (!split.has(from)) {
+          split.add(from);
+          out.push(separation(from));
+        }
         continue;
       }
       out.push({ kind: 'part-added', subjects: [shapeOf(entity)], text: `Added ${kindWord(entity)} ${nameAfter(entity.id)}${entity.technology ? ` (${entity.technology})` : ''}.` });
