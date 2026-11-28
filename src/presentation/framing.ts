@@ -18,20 +18,15 @@
  * in screen pixels or React Flow's own `{ x, y, zoom }` camera, and the headless caller is free to
  * pass any view size.
  */
+import { centredIn, inView, inside, onScreen, usableArea, type Insets, type View } from '../camera/view';
 import type { Bounds } from '../document/geometry';
 import type { DraftViewport } from '../document/types';
 
-export interface View {
-  width: number;
-  height: number;
-}
-
-export interface Insets {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
+// The view, its insets and the rectangle arithmetic are the camera's own (`camera/view.ts`), shared
+// with every other move; named here as they always were for what frames a presentation.
+export type { Insets, View };
+/** A flow-space box on screen under `camera`. */
+export const screenRectOf = onScreen;
 
 /** Never closer than this on one interaction — two adjacent shapes must not fill the screen. */
 export const STEP_MAX_ZOOM = 1.15;
@@ -62,44 +57,6 @@ export interface Frame {
   kind: FrameKind;
 }
 
-/** A flow-space box on screen under `camera`. */
-export function screenRectOf(box: Bounds, camera: DraftViewport): Bounds {
-  return {
-    x: box.x * camera.zoom + camera.x,
-    y: box.y * camera.zoom + camera.y,
-    width: box.width * camera.zoom,
-    height: box.height * camera.zoom,
-  };
-}
-
-/** The part of the view a framed interaction may use. */
-function safeAreaOf(view: View, insets: Insets): Bounds {
-  return {
-    x: insets.left,
-    y: insets.top,
-    width: Math.max(0, view.width - insets.left - insets.right),
-    height: Math.max(0, view.height - insets.top - insets.bottom),
-  };
-}
-
-function within(inner: Bounds, outer: Bounds, margin: number): boolean {
-  return (
-    inner.x >= outer.x + margin &&
-    inner.y >= outer.y + margin &&
-    inner.x + inner.width <= outer.x + outer.width - margin &&
-    inner.y + inner.height <= outer.y + outer.height - margin
-  );
-}
-
-/** The camera that centres `box` in `area` at `zoom`. */
-function centred(box: Bounds, area: Bounds, zoom: number): DraftViewport {
-  return {
-    x: area.x + area.width / 2 - (box.x + box.width / 2) * zoom,
-    y: area.y + area.height / 2 - (box.y + box.height / 2) * zoom,
-    zoom,
-  };
-}
-
 /** The zoom at which `box` fills `area` less `padding` on every side, capped at `maxZoom`. */
 function fittingZoom(box: Bounds, area: Bounds, padding: number, maxZoom: number): number {
   const room = { width: Math.max(1, area.width - padding * 2), height: Math.max(1, area.height - padding * 2) };
@@ -114,12 +71,12 @@ function fittingZoom(box: Bounds, area: Bounds, padding: number, maxZoom: number
  * waiting for the next measurement.
  */
 export function frameStep(box: Bounds, camera: DraftViewport, view: View, insets: Insets): Frame {
-  const safe = safeAreaOf(view, insets);
+  const safe = usableArea(view, insets);
   if (safe.width <= COMFORT_MARGIN * 2 || safe.height <= COMFORT_MARGIN * 2) return { camera, kind: 'stay' };
 
   const rect = screenRectOf(box, camera);
   const readable = camera.zoom >= READABLE_ZOOM;
-  if (readable && within(rect, safe, COMFORT_MARGIN)) return { camera, kind: 'stay' };
+  if (readable && inside(rect, safe, COMFORT_MARGIN)) return { camera, kind: 'stay' };
 
   const fitsAtThisZoom =
     rect.width <= safe.width - COMFORT_MARGIN * 2 && rect.height <= safe.height - COMFORT_MARGIN * 2;
@@ -152,7 +109,7 @@ export function frameStep(box: Bounds, camera: DraftViewport, view: View, insets
     Math.abs(camera.zoom - ideal) / ideal <= ZOOM_TOLERANCE &&
     box.width * camera.zoom <= safe.width - STEP_PADDING &&
     box.height * camera.zoom <= safe.height - STEP_PADDING;
-  return { camera: centred(box, safe, keepZoom ? camera.zoom : ideal), kind: 'fit' };
+  return { camera: centredIn(box, safe, keepZoom ? camera.zoom : ideal), kind: 'fit' };
 }
 
 /**
@@ -164,10 +121,7 @@ export function frameStep(box: Bounds, camera: DraftViewport, view: View, insets
  * the chrome, stays where the presenter put it.
  */
 export function frameManualStep(box: Bounds, camera: DraftViewport, view: View, insets: Insets): Frame {
-  const rect = screenRectOf(box, camera);
-  const onScreen =
-    rect.x < view.width && rect.x + rect.width > 0 && rect.y < view.height && rect.y + rect.height > 0;
-  return onScreen ? { camera, kind: 'stay' } : frameStep(box, camera, view, insets);
+  return inView(box, camera, view) ? { camera, kind: 'stay' } : frameStep(box, camera, view, insets);
 }
 
 /**
@@ -176,8 +130,8 @@ export function frameManualStep(box: Bounds, camera: DraftViewport, view: View, 
  * one will do.
  */
 export function composeStep(box: Bounds, view: View, insets: Insets): DraftViewport {
-  const safe = safeAreaOf(view, insets);
-  return centred(box, safe, fittingZoom(box, safe, STEP_PADDING, STEP_MAX_ZOOM));
+  const safe = usableArea(view, insets);
+  return centredIn(box, safe, fittingZoom(box, safe, STEP_PADDING, STEP_MAX_ZOOM));
 }
 
 /**
@@ -185,9 +139,9 @@ export function composeStep(box: Bounds, view: View, insets: Insets): DraftViewp
  * members with their boundaries, centred in the safe area, never closer than `OVERVIEW_MAX_ZOOM`.
  */
 export function frameOverview(box: Bounds, view: View, insets: Insets, maxZoom = OVERVIEW_MAX_ZOOM): DraftViewport {
-  const safe = safeAreaOf(view, insets);
+  const safe = usableArea(view, insets);
   const zoom = fittingZoom(box, safe, OVERVIEW_PADDING, maxZoom);
-  return centred(box, safe, zoom);
+  return centredIn(box, safe, zoom);
 }
 
 /** Which corner of the canvas the step caption sits in — chosen to keep off the interaction. */
@@ -197,7 +151,7 @@ const CORNERS: readonly CaptionCorner[] = ['bottom-left', 'bottom-right', 'top-l
 
 /** Where a caption of `size` sits for each corner, inside the safe area. */
 function captionBoxAt(corner: CaptionCorner, view: View, insets: Insets, size: View): Bounds {
-  const safe = safeAreaOf(view, insets);
+  const safe = usableArea(view, insets);
   const x = corner.endsWith('left') ? safe.x : safe.x + safe.width - size.width;
   const y = corner.startsWith('top') ? safe.y : safe.y + safe.height - size.height;
   return { x, y, width: size.width, height: size.height };

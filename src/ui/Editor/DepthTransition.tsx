@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useReactFlow, type Viewport } from '@xyflow/react';
-import { cameraEntering, cameraLeaving, DEPTH_MOVE_MS, depthEase, fitCamera, type PaneRect } from '../../canvas/depthCamera';
+import { takeArrival } from '../../canvas/arrival';
+import { cameraEntering, cameraLeaving, DEPTH_MOVE_MS, depthEase, landingCamera, type PaneRect } from '../../canvas/depthCamera';
 import { boundsOf, type Bounds } from '../../document/geometry';
 import { motionMs } from '../../lib/motion';
 import { useEditorStore } from '../../store/editorStore';
@@ -36,7 +37,8 @@ const FRAMES = 32;
  *
  * It is the picture of a move that has already happened: the editor is in the new room before this
  * runs, nothing waits on it, a second move replaces it mid-flight, and reaching for the canvas
- * mid-move ends it at once. It always ends where Fit to view would. Under reduced
+ * mid-move ends it at once. It ends where Fit to view would, or at the landing asked for
+ * (`uiStore.arrival`), which is where the canvas lands without it too. Under reduced
  * motion no move is ever played, and the canvas lands at once (`Canvas`'s room camera).
  */
 export function DepthTransition() {
@@ -58,7 +60,10 @@ export function DepthTransition() {
     const box = root?.getBoundingClientRect();
     const state = useEditorStore.getState();
     const room = state.document;
-    const landing = box ? fitCamera(room.nodes, box) : null;
+    // Where the person will be when the flight ends: Fit to view, or the landing a command asked
+    // for on the way here (the view this room was left with, the frame of what a jump is going to).
+    // Taken here, once, so nothing flies a second move to it after this one has landed.
+    const landing = box ? landingCamera(room.nodes, box, takeArrival(state.path)) : null;
     const duration = motionMs(DEPTH_MOVE_MS);
     if (!root || !live || !box || box.width === 0 || duration === 0) {
       if (landing) void setViewport(landing);

@@ -36,14 +36,14 @@ suggestions** from `⌘K`, or use the switch on the **Canvas** tab of
 | `⌥` + arrow | Select the nearest shape in that direction |
 | `⌥⇧→` / `⌥⇧←` | Follow an outgoing / incoming connector |
 | `G` | Go where the selected [linked junction](shapes-and-connectors.md#linked-junctions) continues, or where else a shape [drawn in more than one view](depth.md#draw-one-thing-in-more-than-one-view) is; with several places, list them |
-| `⇧G` / `⌥G` | Back to where you came from / forward again |
+| `⇧G` / `⌥G` | Back to where you were / forward again: every view you stepped into or out of, and every place you jumped to, as you left it |
 | Arrow / `Shift` + arrow | Nudge the selection 1 / 10 units |
 | Hold `⌥` while dragging or resizing | Turn off [snapping](shapes-and-connectors.md#line-things-up) |
 | Hold `Shift` and rest on a shape | Light up everything its data comes from and feeds |
 | `⇧1` | Fit the diagram in view |
 | `⌘+` / `⌘−` / `⌘0` | Zoom in / out / to 100% |
 | `Space` + drag | Pan (scrolling also pans) |
-| `⌘↓` / `⌘↑` | [Look inside](depth.md) the selected shape / back out; `⌘↓` also steps into a selected sequence |
+| `⌘↓` / `⌘↑` | [Look inside](depth.md) the selected shape / back out, to the view you left; `⌘↓` also steps into a selected sequence |
 | `⌥O` | Outline: arrows move and expand, `Enter` edits, `Esc` closes |
 
 ## Edit

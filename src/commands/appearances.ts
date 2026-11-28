@@ -14,9 +14,9 @@ import { detailOf, drawingOf, placingRefusal, whereOf, type PlacingRefusal } fro
 import { isArchitecture } from '../document/architectureShapes';
 import { displayNameFor } from '../document/factory';
 import type { DraftDocument, DraftNode } from '../document/types';
+import { currentStop, EMPTY_PLACES } from '../depth/history';
 import { samePath, viewOf, type DepthPath } from '../depth/tree';
 import { junctionContext } from '../junctions/destination';
-import { EMPTY_TRAIL } from '../junctions/trail';
 import { announce } from '../lib/announce';
 import { count } from '../lib/plural';
 import { fileOf, useEditorStore, type FileState } from '../store/editorStore';
@@ -117,9 +117,8 @@ export function whereElse(ctx: CommandContext, fromId: string, toId?: string): v
 export function drawingKey(ctx: CommandContext): boolean {
   const { nodes, edges } = ctx.editor.selection;
   const documentId = ctx.editor.document?.metadata?.id;
-  const trail = ctx.ui.junctionTrail ?? EMPTY_TRAIL;
-  const arrived = nodes.length + edges.length === 0 && trail.documentId === documentId ? trail.stops[trail.index] : undefined;
-  const id = (nodes.length === 1 && edges.length === 0 ? nodes[0] : undefined) ?? (arrived && samePath(arrived.path, ctx.editor.path) ? arrived.junctionId : undefined);
+  const arrived = nodes.length + edges.length === 0 && documentId ? currentStop(ctx.ui.places ?? EMPTY_PLACES, documentId) : undefined;
+  const id = (nodes.length === 1 && edges.length === 0 ? nodes[0] : undefined) ?? (arrived && samePath(arrived.path, ctx.editor.path) ? arrived.focusId : undefined);
   const node = id ? ctx.editor.document.nodes.find((candidate) => candidate.id === id) : undefined;
   if (!node?.same || counterpartsOf(fileOf(ctx.editor), node.id).length === 0) return false;
   whereElse(ctx, node.id);

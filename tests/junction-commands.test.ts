@@ -16,12 +16,13 @@ import {
 } from '../src/commands/junctions';
 import { jumpCommands } from '../src/commands/search';
 import { isStage, type CommandContext } from '../src/commands/types';
+import { SCOPE_MS } from '../src/camera/moves';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { createFlow } from '../src/document/flow';
 import type { DraftEdge, DraftFlow, DraftNode } from '../src/document/types';
 import { membersOf } from '../src/junctions/groups';
 import { ARRIVAL_MAX_ZOOM, FLIGHT_MAX_MS, GLIDE_MAX_MS } from '../src/junctions/journey';
-import { EMPTY_TRAIL } from '../src/junctions/trail';
+import { EMPTY_PLACES } from '../src/depth/history';
 import { __resetInteraction, fileOf, useEditorStore } from '../src/store/editorStore';
 import { useUiStore } from '../src/store/uiStore';
 import { stubContext } from './commandStubs';
@@ -72,7 +73,7 @@ function open() {
     focus: { active: false, nodeIds: [], edgeIds: [] },
     selectedFlowId: null,
   });
-  useUiStore.setState({ readOnly: null, junctionPeek: null, junctionPlacing: null, junctionTrail: EMPTY_TRAIL, jumpFlashId: null, contextMenu: null, armed: null, pencil: null });
+  useUiStore.setState({ readOnly: null, junctionPeek: null, junctionPlacing: null, places: EMPTY_PLACES, arrival: null, jumpFlashId: null, contextMenu: null, armed: null, pencil: null });
 }
 
 /** A camera that remembers where it was last sent, as a real one would be when asked. */
@@ -93,7 +94,7 @@ function camera() {
 const OFF_TO_ONE_SIDE = { x: 900, y: 300, zoom: 1 };
 
 const file = () => fileOf(store.getState());
-const trail = () => useUiStore.getState().junctionTrail;
+const trail = () => useUiStore.getState().places;
 
 beforeEach(open);
 afterEach(() => vi.useRealTimers());
@@ -216,13 +217,33 @@ describe('following a junction', () => {
   });
 
   it('enters the room a counterpart is drawn in, and comes back out of it', async () => {
-    const { ctx } = camera();
+    const { ctx, setViewport, place } = camera();
+    const origin = { x: 37, y: -12, zoom: 0.85 };
+    place(origin);
     expect(await followJunction(ctx(), 'a1', 'a-inside')).toBe(true);
     expect(store.getState().path).toEqual(['Order Service']);
     expect(trail().stops.map((stop) => stop.path)).toEqual([[], ['Order Service']]);
+    expect(trail().stops.map((stop) => stop.kind)).toEqual(['jump', 'jump']);
     expect(trail().stops[1]!.label).toBe('A · inside Order Service');
+    // One move: the room change is asked to land on the Junction's frame, which is what the trail
+    // remembers. It used to enter the room, land on Fit to view, and fly a second move from there.
+    expect(setViewport).not.toHaveBeenCalled();
+    expect(useUiStore.getState().arrival).toEqual({ path: ['Order Service'], camera: trail().stops[1]!.camera });
+    useUiStore.getState().setArrival(null);
     expect(await stepTrail(ctx(), -1)).toBe(true);
     expect(store.getState().path).toEqual([]);
+    // And back the same way: the room change lands on the exact view left behind.
+    expect(setViewport).not.toHaveBeenCalled();
+    expect(useUiStore.getState().arrival).toEqual({ path: [], camera: origin });
+  });
+
+  it('lights a Junction arrived at in another room as that room lands', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { ctx } = camera();
+    await followJunction(ctx(), 'a1', 'a-inside');
+    expect(useUiStore.getState().jumpFlashId).toBeNull();
+    vi.advanceTimersByTime(SCOPE_MS);
+    expect(useUiStore.getState().jumpFlashId).toBe('a-inside');
   });
 
   it('hands the camera to the presenter rather than fight the guided framing, and selects nothing', async () => {
@@ -322,7 +343,7 @@ describe('back and forward', () => {
     expect(store.getState().document).toBe(before.document);
     expect(store.getState().history).toBe(before.history);
     expect(store.getState().revision).toBe(before.revision);
-    expect(trail().stops.map((stop) => stop.junctionId)).toEqual(['a1', 'a2', 'a3']);
+    expect(trail().stops.map((stop) => stop.focusId)).toEqual(['a1', 'a2', 'a3']);
   });
 
   it('drop a place whose room has since been deleted, and say so', async () => {
@@ -359,7 +380,7 @@ describe('the Go key', () => {
     // Nothing is selected on arrival, and the key still knows where it is.
     expect(store.getState().selection.nodes).toEqual([]);
     expect(junctionKey(ctx(), 'follow')).toBe(true);
-    await vi.waitFor(() => expect(trail().stops.map((stop) => stop.junctionId)).toEqual(['b1', 'b2', 'b1']));
+    await vi.waitFor(() => expect(trail().stops.map((stop) => stop.focusId)).toEqual(['b1', 'b2', 'b1']));
   });
 
   it('is left alone for a shape that leads nowhere, and for back and forward with no trail', () => {

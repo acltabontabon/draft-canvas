@@ -2,6 +2,7 @@ import { playbackFlowOf } from '../document/sequenceFlow';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useReactFlow, useReactFlowStoreApi, useViewportStore } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
+import { CAMERA_MS } from '../camera/moves';
 import { flowIsPlayable } from '../document/flow';
 import { boundsOf, type Bounds } from '../document/operations';
 import type { DraftEdge, DraftFlow, DraftNode, DraftViewport } from '../document/types';
@@ -98,11 +99,9 @@ export function overviewInsets(view: { width: number; height: number }): Insets 
     : { ...PRESENTATION_INSETS, bottom: PRESENTATION_INSETS.bottom + CARD_ROW };
 }
 
-/** How long each camera move takes — a slide is quicker than a cut, and an overview settles slowest. */
-const NUDGE_MS = 320;
-const CUT_MS = 440;
-const OVERVIEW_MS = 520;
-const RESIZE_MS = 240;
+/** How long each camera move takes — a slide is quicker than a cut, and an overview settles slowest.
+ *  The camera's own named moves (`camera/moves.ts`), shared with every other way it travels. */
+const { nudge: NUDGE_MS, cut: CUT_MS, overview: OVERVIEW_MS, resize: RESIZE_MS } = CAMERA_MS;
 
 /**
  * Presentation Mode: walking someone through a flow, one connection at a time.
@@ -254,7 +253,7 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
 
   /** Frame the whole flow, for the opening, the closing and the Overview action. */
   const frameFlow = useCallback(
-    (target: DraftFlow, framing: 'guided' | 'overview', ms = OVERVIEW_MS) => {
+    (target: DraftFlow, framing: 'guided' | 'overview', ms: number = OVERVIEW_MS) => {
       const { document } = useEditorStore.getState();
       const bounds = flowOverviewBounds(document.nodes, document.edges, target);
       const ui = useUiStore.getState();

@@ -38,6 +38,41 @@ async function seed(page: Page, places: 2 | 3 = 3) {
   await expect(page.locator('.react-flow__node')).toHaveCount(places === 3 ? 8 : 6);
 }
 
+/** A Junction at the top level that continues inside the Order Service, beside a Validator. */
+async function seedAcrossViews(page: Page) {
+  await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/store/editorStore.ts');
+    const { createNode, createEdge } = await import('/src/document/factory.ts');
+    const junction = (id: string, x: number, y: number) => ({ ...createNode({ id, type: 'ellipse', x, y, text: 'A' }), link: 'pay' });
+    const inside = {
+      nodes: [junction('a-in', 80, 96), createNode({ id: 'validator', type: 'service', x: 280, y: 80, text: 'Validator' }), createNode({ id: 'ledger', type: 'database', x: 1400, y: 900, text: 'Ledger' })],
+      edges: [createEdge({ id: 'checks', source: 'a-in', target: 'validator' })],
+      flows: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    };
+    const nodes = [{ ...createNode({ id: 'orders', type: 'service', x: 120, y: 160, text: 'Order Service' }), inside }, junction('a1', 420, 176)];
+    useEditorStore.getState().addNodesWithEdges(nodes, [createEdge({ id: 'leaves', source: 'orders', target: 'a1' })], 'Seed');
+    useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+  });
+  await expect(page.locator('.react-flow__node')).toHaveCount(2);
+}
+
+/** Every camera transform the canvas shows over the next `ms`, one entry per change. */
+async function cameraChangesWithin(page: Page, ms: number): Promise<string[]> {
+  return page.evaluate(async (duration) => {
+    const viewport = document.querySelector<HTMLElement>('.react-flow__viewport')!;
+    const start = performance.now();
+    const first = viewport.style.transform;
+    const changes: string[] = [];
+    while (performance.now() - start < duration) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const now = viewport.style.transform;
+      if (now !== first && changes.at(-1) !== now) changes.push(now);
+    }
+    return changes;
+  }, ms);
+}
+
 const shape = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 const camera = (page: Page) => page.evaluate(() => (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform);
 const undoSteps = (page: Page) => page.evaluate(async () => (await import('/src/store/editorStore.ts')).useEditorStore.getState().history.past.length);
@@ -180,6 +215,33 @@ test('resting the pointer on a linked Junction shows where it continues, and lea
   await card.getByRole('button', { name: /^Go there/ }).click();
   await expect(shape(page, 'a2')).toBeInViewport();
   await expect(card).toHaveCount(0);
+});
+
+test('a Junction that continues inside another shape is reached in one move, and so is the way back', async ({ page }) => {
+  await newCanvas(page, 'Junction across views');
+  await seedAcrossViews(page);
+  const start = await camera(page);
+
+  await shape(page, 'a1').click();
+  await page.keyboard.press('g');
+  // In the other view, on the Junction and what it leads to: not on the whole room, which has a
+  // Ledger far off in one corner that Fit to view would have to show.
+  await expect(shape(page, 'a-in')).toBeInViewport();
+  await expect(shape(page, 'validator')).toBeInViewport({ ratio: 1 });
+  await expect(shape(page, 'ledger')).not.toBeInViewport();
+  // The room change landed there, and nothing moves the camera again once it has: it used to land
+  // on Fit to view and then fly a second move to the Junction over the first.
+  expect(await cameraChangesWithin(page, 650)).toEqual([]);
+  await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+  await expect(shape(page, 'validator')).toBeInViewport({ ratio: 1 });
+
+  // Back the same way: one move, to exactly the view left behind.
+  await expect(trail(page)).toBeVisible();
+  await page.keyboard.press('Shift+g');
+  await expect(shape(page, 'a1')).toBeInViewport();
+  await expect.poll(() => camera(page)).toBe(start);
+  expect(await cameraChangesWithin(page, 650)).toEqual([]);
+  expect(await camera(page)).toBe(start);
 });
 
 test('a presenter follows a Junction with a click, and the presentation carries on', async ({ page }) => {

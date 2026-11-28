@@ -74,9 +74,10 @@ script is described in the [development reference](docs/reference/development.md
 
 | Path | Contents |
 | --- | --- |
-| `src/document/`, `src/depth/` | The file model: operations, validation, migrations; views inside shapes |
+| `src/document/`, `src/depth/` | The file model: operations, validation, migrations; views inside shapes, and the history of moving between them |
 | `src/store/`, `src/history/` | Editor state and undo |
 | `src/canvas/`, `src/ui/` | Canvas interaction and controls |
+| `src/camera/` | What the camera shows, and the named moves it makes with how long each takes |
 | `src/nodes/`, `src/edges/`, `src/render/` | Drawing, connector routing and text layout |
 | `src/commands/` | Command palette, context menus and search |
 | `src/presentation/`, `src/sequence/` | Presenting; sequence diagrams |

@@ -109,7 +109,8 @@ export function SharedReader({ session, playback, children }: {
     pendingStep.current = null;
     setAttachment(null);
     playback.stop();
-    await navigateToRoom(roomPath);
+    // Off the history: a reader has its own list of levels, and no Back or Forward to use one with.
+    await navigateToRoom(roomPath, { unrecorded: true });
     useEditorStore.getState().setMode('present');
     setContentsOpen(false);
   };

@@ -76,14 +76,14 @@ choose **Keep as a flow** (`K`): it is added to **Flows** in the order you took,
 | `R` | Re-centre and resume guided camera |
 | `P` | Pointer ring |
 | `K` | Keep the walk as a flow |
-| `⌘↓` / `⌘↑` | Look inside a shape / go back out |
+| `⌘↓` / `⌘↑` | Step back into the shape you last came out of / go back out |
 | `Esc` | Close a reveal, then leave |
 
 Pan and zoom freely; `R` hands the camera back. For a long step, choose **Read full step details**.
 
 Click a [linked junction](shapes-and-connectors.md#linked-junctions) to travel to where the flow
 continues. `⇧G` or the bar at the top left brings you back, and the presentation carries on from its
-step.
+step. [Looking inside a shape](depth.md#present-and-export) and coming back out does the same.
 
 A [sequence](sequence-diagrams.md) presents the same way, one message at a time: select it and
 choose **Present this sequence**.

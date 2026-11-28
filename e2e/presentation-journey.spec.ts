@@ -1,6 +1,7 @@
 import { openStarter } from './library';
 import { expect, test, type Page } from '@playwright/test';
 import { cameraAtRest, presentButton } from './canvas';
+import { twoViewStore } from './fixtures/twoViews';
 
 /**
  * Presentation Mode's journey — "follow the signal": an opening that frames the flow under its
@@ -37,7 +38,77 @@ async function signalArrived(page: Page) {
   });
 }
 
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+/** The online store in two views (`fixtures/twoViews.ts`) with one flow across its top level. */
+async function openStoreWithAFlow(page: Page) {
+  const store = twoViewStore();
+  store.flows = [
+    {
+      id: 'visit',
+      title: 'A visit',
+      steps: [
+        { id: 'v1', edgeId: 'shopper-storefront' },
+        { id: 'v2', edgeId: 'storefront-orders' },
+        { id: 'v3', edgeId: 'orders-payments' },
+      ],
+    },
+  ];
+  await page.goto('/');
+  const input = page.locator('input[type="file"]');
+  await input.waitFor({ state: 'attached' });
+  await input.setInputFiles({ name: 'store.draftcanvas', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(store)) });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+}
+
 test.describe('Presentation journey', () => {
+  test('looking inside a shape and coming back out carries the story on from the same step', async ({ page }) => {
+    await openStoreWithAFlow(page);
+    // Nothing can be selected while presenting, so ⌘↓ there steps back into the shape last come
+    // out of: the Storefront is looked inside once before the presentation starts.
+    await page.locator('.react-flow__node[data-id="storefront"]').click();
+    await page.keyboard.press(`${MOD}+ArrowDown`);
+    await expect(page.locator('.react-flow__node[data-id="basket"]')).toBeVisible();
+    await page.keyboard.press(`${MOD}+ArrowUp`);
+    await expect(page.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
+    await cameraAtRest(page);
+    // Coming out left the Storefront selected; with nothing selected, Present tells the one flow.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(0);
+
+    await presentButton(page).click();
+    await expect(page.locator('.dc-present-card[data-kind="opening"]')).toContainText('A visit');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.dc-explain-count')).toHaveText('Step 2 / 3');
+    await cameraAtRest(page);
+    const framed = await cameraOf(page);
+
+    // Into the Storefront, mid-story: its inside is shown, still presenting, with no step to tell.
+    await page.keyboard.press(`${MOD}+ArrowDown`);
+    await expect(page.locator('.react-flow__node[data-id="basket"]')).toBeVisible();
+    await expect(page.locator('.dc-editor')).toHaveAttribute('data-mode', 'present');
+    await expect(page.locator('.dc-present-caption')).toHaveCount(0);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+
+    // And back out: the same step, in the frame it was being told in, and the story goes on.
+    await page.keyboard.press(`${MOD}+ArrowUp`);
+    await expect(page.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
+    await expect(page.locator('.dc-editor')).toHaveAttribute('data-mode', 'present');
+    await expect(page.locator('.dc-explain-count')).toHaveText('Step 2 / 3');
+    await expect(page.locator('.dc-present-caption')).toContainText('Step 2 of 3');
+    await expect(page.locator('.dc-edge[data-active="true"]')).toHaveCount(1);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+    const back = await cameraOf(page);
+    expect(back.zoom).toBeCloseTo(framed.zoom, 3);
+    expect(back.x).toBeCloseTo(framed.x, 1);
+    expect(back.y).toBeCloseTo(framed.y, 1);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.dc-explain-count')).toHaveText('Step 3 / 3');
+  });
+
+
   test('opens on the whole flow, tells each step once, and closes on the path', async ({ page }) => {
     await presentSubmitCommand(page);
 

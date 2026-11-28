@@ -10,7 +10,8 @@ Shortcuts use Mac keys. On Windows and Linux, use `Ctrl` for `⌘`.
 
 1. Select a Service or Component and press `⌘↓`, or right-click → **Look inside**.
 2. Draw its detail on the empty canvas.
-3. Press `⌘↑` to go back out, or `Esc` with nothing selected.
+3. Press `⌘↑` to go back out, or `Esc` with nothing selected. You come back to the view you left,
+   panned and zoomed as it was, with the shape you were inside selected.
 
 Rooms nest three levels deep. A Port has no room. A room exists only while it holds a shape:
 deleting its last shape removes the room with its sketches and flows, and undo brings them back.
@@ -19,6 +20,12 @@ deleting its last shape removes the room with its sketches and flows, and undo b
 
 Once any room exists, **Depth** appears at the top left of the canvas. Click a plane to go up,
 across to a sibling room, or down.
+
+`⇧G` goes back to where you were and `⌥G` forward again, through every room you stepped into or out
+of and every place you jumped to: a search result, a Checks or Open points row, a linked junction,
+another drawing of a part. Each place is found as you left it. After a jump to another view, a bar at
+the top left says where **Back** leads; stepping in and out alone shows no bar, since `⌘↑` is
+already the way back. Moving about is not an edit, so undo doesn't take you back.
 
 ![The Depth control showing the overview above the current Shop room.](../media/guides/depth-map.png)
 
@@ -71,7 +78,9 @@ A room is one level finer than the canvas outside it unless you set its own.
 
 ## Present and export
 
-- `⌘↓` and `⌘↑` work while presenting.
+- Looking inside a shape doesn't end a presentation. `⌘↑` goes out while presenting, and `⌘↓` steps
+  back into the shape you last came out of, since nothing is selected then. The story waits where
+  you left it and carries on from the same step when you return, by either key or by `⇧G`.
 - Inside a room, an image export offers the room or **The whole canvas**.
 - A `.draftcanvas` file holds every room. Copying or deleting a shape takes its room with it, and
   diagram size limits count across all rooms.

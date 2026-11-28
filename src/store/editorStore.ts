@@ -19,6 +19,7 @@ import {
 } from '../document/factory';
 import { familyKindOf } from '../document/dataStoreGeometry';
 import { gapForCaption, horizontalAnchorsFor, RULES, type MaterializedContinuation } from '../continuation';
+import { EMPTY_PLACES } from '../depth/history';
 import { effectiveLevel } from '../depth/level';
 import {
   canCreateInside,
@@ -1966,6 +1967,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // closed. Left, the next diagram's first drag pushed its shapes apart or drew a stroke, and it
     // opened under the panel. A reload of the same canvas (`keepPath`) keeps them.
     if (!options?.keepPath) useUiStore.setState({ makeRoom: null, pencil: null, junctionPlacing: null, stylePanelOpen: false });
+    // Where moving about the last diagram led is not somewhere in this one, and a landing asked for
+    // there must never greet a room here. A reload of the same canvas keeps the way back.
+    useUiStore.setState(options?.keepPath ? { arrival: null } : { places: EMPTY_PLACES, arrival: null });
     set((state) => {
       // A reload of the same file — the desktop shell posts one on every outside edit — should leave you
       // standing where you were, as long as the shape you were inside is still there.

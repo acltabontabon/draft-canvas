@@ -1,0 +1,72 @@
+/**
+ * How long things take to move, by what the move is for.
+ *
+ * One vocabulary, so a move is chosen by name and two moves that mean the same thing take the same
+ * time. The numbers were written five times (presentation framing, stepping into a shape, Junction
+ * travel, following a presenter, and bare literals at the call sites) and had drifted apart only by
+ * accident. `styles/tokens.css` names the same tiers for what CSS animates.
+ *
+ * Milliseconds, before the viewer's reduced-motion preference is applied (`lib/motion.ts`). Nothing
+ * here bounces: every curve starts at 0, ends at 1 and stays between them.
+ */
+
+/** Feedback: the immediate answer to an edit (a press, a hover, a toggle). Never longer than this. */
+export const FEEDBACK_MS = 120;
+
+/** Contextual: something arriving beside what was touched, a popover or a bar. Between these two. */
+export const CONTEXTUAL_MIN_MS = 160;
+export const CONTEXTUAL_MAX_MS = 220;
+
+/** The camera moving within one view because the app was asked to show something. */
+export const CAMERA_MS = {
+  /** A slide the least distance that brings something into view, at the same zoom: Fit, a jump, a step just off screen. */
+  nudge: 320,
+  /** A recomposition: the camera cuts to a new frame, because a slide would be a chase. */
+  cut: 440,
+  /** Pulling back to the whole of something, a flow's opening and closing. Settles slowest. */
+  overview: 520,
+  /** The same moment framed again because the view changed size. Quick: nothing new is being shown. */
+  resize: 240,
+} as const;
+
+/** Glide: a straight pan at one zoom to somewhere within about a screen. Grows with the distance. */
+export const GLIDE_MIN_MS = 180;
+export const GLIDE_MAX_MS = 300;
+/** A glide this many screens long takes the longest a glide takes. */
+const GLIDE_FULL_SCREENS = 0.9;
+
+/** Flight: one continuous zoom out, across and back in, to somewhere far. Grows with the path's length. */
+export const FLIGHT_MIN_MS = 300;
+export const FLIGHT_MAX_MS = 850;
+
+/** Scope: entering a shape's inside or leaving it. One length, flown or not. */
+export const SCOPE_MS = 640;
+
+/**
+ * Choreography: motion that tells something over more than one beat, a step's request and then its
+ * reply. Presentation only, and each timing lives with the picture it plays over
+ * (`presentation/responsePhase.ts`, `styles/presentation.css`); this is how long one beat holds.
+ */
+export const CHOREOGRAPHY_BEAT_MS = 1300;
+
+/** Soft landing, quick start: a short pan should feel answered at once. */
+export const easeOut = (t: number): number => 1 - (1 - t) ** 3;
+/** Soft at both ends: a flight that starts hard reads as a lurch. */
+export const easeInOut = (t: number): number => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+/** Under way at once, as a press of a key asks, and settling slowly into the room: half an ease out,
+ *  half an ease in and out. A plain ease in and out sat still for the first frames, and read as lag. */
+export const scopeEase = (t: number): number => 0.5 * easeInOut(t) + 0.5 * easeOut(t);
+
+/** How long a glide across `screens` of the view takes. */
+export function glideMs(screens: number): number {
+  return Math.round(Math.min(GLIDE_MAX_MS, GLIDE_MIN_MS + (GLIDE_MAX_MS - GLIDE_MIN_MS) * (screens / GLIDE_FULL_SCREENS)));
+}
+
+/**
+ * How long a flight along a path of `length` takes (van Wijk and Nuij's unit: roughly screens
+ * crossed, a zoom change counted as distance too). Stops growing early: the tenth jump of the
+ * morning should not cost what the first did.
+ */
+export function flightMs(length: number): number {
+  return Math.round(Math.min(FLIGHT_MAX_MS, Math.max(FLIGHT_MIN_MS, 200 + 130 * length)));
+}

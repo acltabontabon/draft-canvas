@@ -61,7 +61,7 @@ import { isWalkId, WALK_OF_DIAGRAM, WALK_OF_SELECTION, walkOfDiagram, walkOfSele
 import { useFlowPlayback } from '../../presentation/useFlowPlayback';
 import { presentationScope, revealIn } from '../../presentation/presentationAttachments';
 import { useThemeValue } from '../../theme/useTheme';
-import { backOut, lookInside } from '../../commands/depthNavigation';
+import { backOut, lookInside, shapeLeft } from '../../commands/depthNavigation';
 import { OpenPointsPanel } from './OpenPointsPanel';
 import { ChecksPanel } from './ChecksPanel';
 import { OutlinePanel } from './OutlinePanel';
@@ -96,6 +96,7 @@ import { ErrorBoundary } from '../common/ErrorBoundary';
 import { PanelBoundary } from '../common/PanelBoundary';
 import { retryableLazy } from '../common/retryableLazy';
 import { motionMs } from '../../lib/motion';
+import { CAMERA_MS } from '../../camera/moves';
 import { returnHome } from '../../host/hostInfo';
 import { PRODUCT } from '../../product';
 
@@ -513,7 +514,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       void fitView({
         nodes: flowFitViewNodes(useEditorStore.getState()),
         padding: { top: '9%', right: '9%', bottom: '128px', left: '9%' },
-        duration: motionMs(320),
+        duration: motionMs(CAMERA_MS.nudge),
       });
     },
     [playback, fitView, getViewport, setMode],
@@ -548,7 +549,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     if (!going || going.documentId !== state.document.metadata.id || going.roomKey !== pathKey(state.path)) return;
     // Nothing fights this: playback has stopped by the time the mode flips, so no step focus is
     // in flight to animate over the top of it.
-    void setViewport(going.viewport, { duration: motionMs(320) });
+    void setViewport(going.viewport, { duration: motionMs(CAMERA_MS.nudge) });
   }, [mode, setViewport]);
 
   // Filled in below, once the command context exists: the keyboard is wired before it.
@@ -1328,6 +1329,14 @@ export function useKeyboard({
           case 'arrowdown': {
             const { nodes, edges } = state.selection;
             if (event.shiftKey || event.altKey) return;
+            // Nothing can be selected while presenting, so ⌘↑ leaves no shape chosen for ⌘↓ to go
+            // straight back into, as it does while editing. The history knows which it was.
+            const left = presenting && nodes.length === 0 && edges.length === 0 ? shapeLeft() : undefined;
+            if (left) {
+              event.preventDefault();
+              if (!event.repeat) void lookInside(left);
+              return;
+            }
             if (nodes.length !== 1 || edges.length > 0) {
               // Only when something was selected: with nothing chosen, ⌘↓ is someone scrolling,
               // not someone asking to go somewhere, and a toast would be an answer to no question.
@@ -1422,7 +1431,7 @@ export function useKeyboard({
         // walkthrough's own O (overview) and R (re-centre) are the camera keys there.
         if (presenting) return;
         event.preventDefault();
-        if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(320), nodes: flowFitViewNodes(state) });
+        if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
         return;
       }
 

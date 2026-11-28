@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraEntering, cameraLeaving, fitCamera } from '../src/canvas/depthCamera';
+import { cameraEntering, cameraLeaving, fitCamera, landingCamera } from '../src/canvas/depthCamera';
 
 /** Stepping between rooms: lands where Fit to view would, and sets off from the shape the move is about. */
 
@@ -49,5 +49,74 @@ describe('depth camera', () => {
     expect(shape.y).toBeLessThan(content.y);
     expect(shape.y + shape.height).toBeGreaterThan(content.y + content.height);
     expect(start.zoom).toBeGreaterThan(4);
+  });
+});
+
+/**
+ * A landing asked for in place of Fit to view: the view a room was left with, or the frame of what a
+ * jump is going to. Used only while it still shows what it is for.
+ */
+describe('the landing asked for', () => {
+  const shapes = [
+    { id: 'orders', x: 2000, y: 1500, width: 160, height: 70 },
+    { id: 'ledger', x: 2400, y: 1700, width: 172, height: 102 },
+  ];
+  const fit = fitCamera(shapes, pane)!;
+  /** A camera at zoom 1 with `orders` 100 pixels in from the pane's top left. */
+  const onOrders = { x: 100 - 2000, y: 100 - 1500, zoom: 1 };
+
+  it('is Fit to view when nothing was asked for', () => {
+    expect(landingCamera(shapes, pane)).toEqual(fit);
+    expect(landingCamera(shapes, pane, null)).toEqual(fit);
+  });
+
+  it('replaces Fit to view, exactly, while it shows the shape come back out of', () => {
+    expect(landingCamera(shapes, pane, { camera: onOrders, show: 'orders' })).toBe(onOrders);
+  });
+
+  it('gives way to Fit to view once the shape come back out of is off screen, moved or gone', () => {
+    // Panned aside before leaving: the shape is nowhere in that view.
+    expect(landingCamera(shapes, pane, { camera: { x: 5000, y: 5000, zoom: 1 }, show: 'orders' })).toEqual(fit);
+    // The other shape is in view, but it is not the one the move is about.
+    const onLedger = { x: 100 - 2400, y: 100 - 1700, zoom: 4 };
+    expect(landingCamera(shapes, pane, { camera: onLedger, show: 'orders' })).toEqual(fit);
+    // Moved since the view was kept.
+    const moved = shapes.map((shape) => (shape.id === 'orders' ? { ...shape, x: -9000 } : shape));
+    expect(landingCamera(moved, pane, { camera: onOrders, show: 'orders' })).toEqual(fitCamera(moved, pane));
+    // Deleted since.
+    expect(landingCamera(shapes.slice(1), pane, { camera: onOrders, show: 'orders' })).toEqual(fitCamera(shapes.slice(1), pane));
+  });
+
+  it('with no shape named, is kept while it shows any of the room', () => {
+    const onLedger = { x: 300 - 2400, y: 300 - 1700, zoom: 1 };
+    expect(landingCamera(shapes, pane, { camera: onLedger })).toBe(onLedger);
+    expect(landingCamera(shapes, pane, { camera: { x: 5000, y: 5000, zoom: 1 } })).toEqual(fit);
+  });
+
+  it('does not count a sliver at the edge as showing a shape', () => {
+    // Ten pixels of a 160-pixel shape, at the right edge of the pane.
+    const sliver = { x: pane.width - 10 - 2000, y: 100 - 1500, zoom: 1 };
+    expect(landingCamera(shapes.slice(0, 1), pane, { camera: sliver, show: 'orders' })).toEqual(fitCamera(shapes.slice(0, 1), pane));
+    // Zoomed far out a whole shape is smaller than that, and all of it on screen still counts.
+    const far = { x: 400 - 2000 * 0.1, y: 300 - 1500 * 0.1, zoom: 0.1 };
+    expect(landingCamera(shapes, pane, { camera: far, show: 'orders' })).toBe(far);
+  });
+
+  it('is judged against the pane as it is now, not as it was when the view was kept', () => {
+    // Kept in a wide window with the shape near its right edge; the window is narrower on return.
+    const nearRight = { x: 1400 - 2000, y: 100 - 1500, zoom: 1 };
+    expect(landingCamera(shapes, { width: 1800, height: 700 }, { camera: nearRight, show: 'orders' })).toBe(nearRight);
+    expect(landingCamera(shapes, pane, { camera: nearRight, show: 'orders' })).toEqual(fit);
+  });
+
+  it('refuses a camera that is not one: not finite, or outside the canvas’s zoom limits', () => {
+    expect(landingCamera(shapes, pane, { camera: { x: Number.NaN, y: 0, zoom: 1 } })).toEqual(fit);
+    expect(landingCamera(shapes, pane, { camera: { ...onOrders, zoom: 40 }, show: 'orders' })).toEqual(fit);
+    expect(landingCamera(shapes, pane, { camera: { ...onOrders, zoom: 0 }, show: 'orders' })).toEqual(fit);
+  });
+
+  it('has nothing to land on in an empty room or a pane with no size, like Fit to view', () => {
+    expect(landingCamera([], pane, { camera: onOrders })).toBeNull();
+    expect(landingCamera(shapes, { width: 0, height: 0 }, { camera: onOrders })).toBeNull();
   });
 });

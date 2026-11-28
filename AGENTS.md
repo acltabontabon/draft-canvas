@@ -283,8 +283,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Every way to travel (the Go key, the peek card, menus, search, a click while presenting) goes
   through `commands/junctions.ts`. Where the camera stops and how it moves are decided in
   `junctions/journey.ts`; what is framed in `junctions/destination.ts`, which must stay bounded.
-- The peek (`uiStore.junctionPeek`), a counterpart in hand (`junctionPlacing`) and the trail
-  (`junctionTrail`) are transient: never saved, undone, shared or exported. Following a Junction
+- The peek (`uiStore.junctionPeek`), what is in hand (`junctionPlacing`) and where you have been
+  (`uiStore.places`, `depth/history.ts`) are transient: never saved, undone, shared or exported. Following a Junction
   leaves nothing selected and records no history entry.
 - A Junction's selectors read `store/junctions.ts`, two map lookups. Previews draw only the context
   through `canvas/junctionPreview.ts`, which keeps a bounded number and drops one when its room changes.
@@ -293,6 +293,30 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Agents keep the same rules through `settleJunctionLabels` (`junctions/groups.ts`), run once after an
   update's ops: a label set on a linked junction is the group's, in every view; a junction joining a
   group takes its label. A change that reaches other views is listed by `diffForReview` with its view.
+
+### Camera and moving about
+
+- `src/camera/` is React-free and store-free. `camera/view.ts` holds the one `View`, `Insets` and
+  on-screen arithmetic; `camera/moves.ts` names every move and its duration, in tiers: feedback,
+  contextual, camera (nudge, cut, overview, glide, flight), scope (entering or leaving a room) and
+  choreography (presenting only). Never write a camera duration or easing as a literal: pick the
+  move by name, or add one there with what it is for. `styles/tokens.css` names the same tiers, and
+  a CSS duration equal to a token is written as the token (`tests/motion-tokens.test.ts`). Nothing
+  a person is aiming at overshoots.
+- Where moving about has led is `depth/history.ts` (`uiStore.places`): one list for rooms and
+  jumps, transient, bounded, never saved, undone, shared or exported, cleared when another diagram
+  opens. A stop is pushed only in `commands/depthNavigation.ts` and by `travelTo` for its own
+  journey; the store's `enterInside`/`exitTo` never record. Back and Forward work for every stop;
+  the pill shows only once there has been a jump.
+- A room change and its landing are one move. Work the landing out first, from `viewOf(file, path)`
+  and the pane size, and hand it over as `uiStore.arrival`; never move the camera after a room
+  change. `arrival` is taken once by whatever lands the room (`canvas/arrival.ts`), and
+  `landingCamera` uses it only while it still shows what it is for, else Fit to view. Coming out of
+  a room restores the view its parent was left with. Zooming never changes rooms.
+- Read where the camera is from `canvas/liveCamera.ts` or a `CommandContext`, never
+  `editorStore.liveViewport`, which only hears a person's own gestures.
+- A presentation that leaves a room is kept with the place left (`commands/telling.ts`) and carried
+  on from the same step on return. Do not end playback to change rooms.
 
 ### One part, drawn more than once
 
@@ -372,7 +396,7 @@ and the presence hooks in `ui/collab/`. The theme and personality hooks live in 
 labels and presets in `lib/`.
 Library and editor are states of `src/App.tsx`, with no router. Keep the editor's Vite `base: './'`.
 
-`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/` and `traffic/`. `junctions/` imports `document/` and `depth/`. `collab/`
+`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/` and `traffic/`. `junctions/` imports `document/` and `depth/`. `collab/`
 imports `document/`, `depth/` and `lib/`. `history/` imports `document/` and `depth/`, plus `collab/selective`'s
 `changeKeys`, which records what an edit touched while a session is live. `continuation/` also imports
 `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/` types. None of these import UI, canvas or

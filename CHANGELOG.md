@@ -48,6 +48,13 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **Finding your way back** — Coming back out of a shape returns you to the view you left, panned
+  and zoomed as it was, where it used to refit the whole view. `⇧G` and `⌥G` now go back and forward
+  through every room you stepped into and every place you jumped to, and going to a search result,
+  a Checks row or a linked junction in another view is one move, where it used to land and then
+  move again.
+- **Presenting** — Looking inside a shape no longer ends the story: come back out and it carries on
+  from the same step.
 - **Comparing versions** — Changing what kind of boundary a group is now counts as a change of
   meaning, not of style.
 - **Editing together** — Two people can change the same shape or connector at the same moment and

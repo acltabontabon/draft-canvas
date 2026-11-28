@@ -5,31 +5,35 @@ import { stepTrail, trailState } from '../../commands/junctions';
 import type { CommandContext } from '../../commands/types';
 import { nodeIndex } from '../../store/selectors';
 import { junctionOf } from '../../junctions/groups';
-import { EMPTY_TRAIL } from '../../junctions/trail';
+import { EMPTY_PLACES, holdsJump } from '../../depth/history';
 import { fileOf, useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
 import { Icon } from '../common/Icon';
 import { Tooltip, TooltipGroup } from '../common/Tooltip';
 
 /**
- * The way back from following a Junction, or a part to where else it is drawn, and forward again.
+ * The way back from a jump (a Junction followed, a part followed to where else it is drawn, a
+ * search result or a finding in another view), and forward again.
  *
- * It exists only while there is somewhere to go: nothing is added to the canvas until one has
- * been followed, and Close forgets the trail and takes the bar with it. Each button says where
- * it leads. It stays through a presentation, where it is how a presenter returns to the story,
- * and steps back with the rest of the chrome when Appearance takes the editor over (`data-studio`).
+ * It exists only while there is somewhere to go and a jump took you there: nothing is added to the
+ * canvas until one has been made, and Close forgets the history and takes the bar with it. Stepping
+ * into a shape and back out is on the same history, and Back and Forward go through those places
+ * too once the bar is here; alone, they ask for no bar, since ⌘↑ is already the way back
+ * (`holdsJump`). Each button says where it leads. It stays through a presentation, where it is how
+ * a presenter returns to the story, and steps back with the rest of the chrome when Appearance
+ * takes the editor over (`data-studio`).
  */
 export function JunctionTrail({ buildCommandContext }: { buildCommandContext: () => CommandContext }) {
   const documentId = useEditorStore((state) => state.document.metadata.id);
-  const trail = useUiStore((state) => state.junctionTrail);
+  const places = useUiStore((state) => state.places);
   const presenting = useEditorStore((state) => state.mode === 'present');
-  // A trail laid in another diagram is not this one's: it is dropped as soon as this one is on screen.
+  // A history laid in another diagram is not this one's: it is dropped as soon as this one is on screen.
   useEffect(() => {
-    if (trail.documentId !== null && trail.documentId !== documentId) useUiStore.getState().setJunctionTrail(EMPTY_TRAIL);
-  }, [trail.documentId, documentId]);
+    if (places.documentId !== null && places.documentId !== documentId) useUiStore.getState().setPlaces(EMPTY_PLACES);
+  }, [places.documentId, documentId]);
 
   const { back, forward } = trailState({ editor: useEditorStore.getState(), ui: useUiStore.getState() });
-  if (!back && !forward) return null;
+  if ((!back && !forward) || !holdsJump(places, documentId)) return null;
 
   return (
     <nav className="dc-junction-trail" aria-label="Where you have been" data-presenting={presenting ? 'true' : undefined}>
@@ -53,7 +57,7 @@ export function JunctionTrail({ buildCommandContext }: { buildCommandContext: ()
         </Tooltip>
         <Tooltip content={{ title: 'Forget where I have been' }}>
           {(tip) => (
-            <button type="button" className="dc-junction-trail-close" {...tip} aria-label="Forget where you have been" onClick={() => useUiStore.getState().setJunctionTrail(EMPTY_TRAIL)}>
+            <button type="button" className="dc-junction-trail-close" {...tip} aria-label="Forget where you have been" onClick={() => useUiStore.getState().setPlaces(EMPTY_PLACES)}>
               <Icon name="close" size={12} />
             </button>
           )}

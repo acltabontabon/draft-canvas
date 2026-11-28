@@ -5,9 +5,10 @@ import type { ArrangeFix } from '../lib/arrangeFixes';
 import type { Preset } from '../lib/presets';
 import { ANY_CANDIDATE, dismissalKey } from '../continuation/dismissal';
 import type { DismissalKey, MaterializedContinuation } from '../continuation';
-import type { DraftDocument, DraftEdge, DraftInk, DraftNode, InkColor, OpenPointTarget } from '../document/types';
+import { EMPTY_PLACES, type Places } from '../depth/history';
+import type { DepthPath } from '../depth/tree';
+import type { DraftDocument, DraftEdge, DraftInk, DraftNode, DraftViewport, InkColor, OpenPointTarget } from '../document/types';
 import type { InkShapeChoice } from '../ink/choices';
-import { EMPTY_TRAIL, type Trail } from '../junctions/trail';
 import type { Box } from '../ink/geometry';
 import type { CaptionCorner } from '../presentation/framing';
 import type { ExportMode } from '../export/exportTypes';
@@ -703,9 +704,19 @@ export interface UiStore {
    * its linked places are showing. One string, so each Junction's selector is one comparison.
    */
   junctionPeerLink: string | null;
-  /** Where following Junctions has led, for Back and Forward (`junctions/trail.ts`). Session-local:
-   *  never saved, undone or shared, and it never touches the document. */
-  junctionTrail: Trail;
+  /** Where moving through the diagram has led, for Back and Forward and for coming back out of a
+   *  shape to the view it was entered from (`depth/history.ts`). Session-local: never saved, undone,
+   *  shared or exported, and it never touches the document. */
+  places: Places;
+  /**
+   * The camera the room at `path` is to be arrived in with, in place of Fit to view: the view it
+   * was left with, or the frame of what a jump is going to. Set by the command that changes rooms,
+   * before it does, and taken exactly once by whatever lands the room (`canvas/arrival.ts`), so the
+   * room change and its landing are one move and nothing flies a second one after it. `show` names
+   * a shape the camera must still have on screen to be worth using (the shape come back out of);
+   * without one, any of the room's content will do. Transient: never saved, undone, shared or exported.
+   */
+  arrival: { path: DepthPath; camera: DraftViewport; show?: string } | null;
   /**
    * The shapes and connectors lit while Shift rests the pointer on a shape: everything its data comes
    * from and everything it feeds (`canvas/useHoverTrace.ts`). Transient: never saved, undone or
@@ -932,7 +943,8 @@ export interface UiStore {
   setJunctionPeek: (peek: JunctionPeekState | null) => void;
   setJunctionPlacing: (placing: PlacingState | null) => void;
   setJunctionPeerLink: (link: string | null) => void;
-  setJunctionTrail: (trail: Trail) => void;
+  setPlaces: (places: Places) => void;
+  setArrival: (arrival: UiStore['arrival']) => void;
   setTraceIds: (ids: ReadonlySet<string> | null) => void;
   setMakeRoom: (makeRoom: UiStore['makeRoom']) => void;
   setLegendShown: (shown: boolean) => void;
@@ -1131,7 +1143,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
   junctionPeek: null,
   junctionPlacing: null,
   junctionPeerLink: null,
-  junctionTrail: EMPTY_TRAIL,
+  places: EMPTY_PLACES,
+  arrival: null,
   traceIds: null,
   makeRoom: null,
   legendShown: initialLegendShown(),
@@ -1362,7 +1375,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
     // One tool in hand at a time: placing a counterpart puts down the shape tool and the pencil.
     set((state) => (junctionPlacing ? { junctionPlacing, armed: null, pencil: null, junctionPeek: null } : state.junctionPlacing ? { junctionPlacing } : state)),
   setJunctionPeerLink: (junctionPeerLink) => set((state) => (state.junctionPeerLink === junctionPeerLink ? state : { junctionPeerLink })),
-  setJunctionTrail: (junctionTrail) => set({ junctionTrail }),
+  setPlaces: (places) => set({ places }),
+  setArrival: (arrival) => set((state) => (state.arrival === arrival ? state : { arrival })),
   setTraceIds: (traceIds) => set((state) => (state.traceIds === traceIds ? state : { traceIds })),
   setLegendShown: (legendShown) => {
     writePreference(LEGEND_PREFERENCE, legendShown ? 'on' : 'off');

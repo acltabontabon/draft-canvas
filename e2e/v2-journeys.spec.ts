@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { connect, create, newCanvas } from './canvas';
+import { cameraAtRest, connect, create, newCanvas } from './canvas';
 import { drawnTwiceStore, threeLevelStore, twoViewStore } from './fixtures/twoViews';
 
 /*
@@ -22,6 +22,24 @@ const marked = (page: Page) => page.locator('.dc-node[data-same]');
 const bar = (page: Page) => page.locator('.dc-junction-placing');
 const popover = (page: Page) => page.locator('.dc-element-inspector:not([data-closing="true"])');
 const checksChip = (page: Page) => page.locator('button.dc-status-checks');
+
+const cameraStyle = (page: Page) => page.locator('.react-flow__viewport').getAttribute('style');
+
+/** Every camera transform the canvas shows over the next `ms`, one entry per change. */
+async function cameraChangesWithin(page: Page, ms: number): Promise<string[]> {
+  return page.evaluate(async (duration) => {
+    const viewport = document.querySelector<HTMLElement>('.react-flow__viewport')!;
+    const start = performance.now();
+    const first = viewport.style.transform;
+    const changes: string[] = [];
+    while (performance.now() - start < duration) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const now = viewport.style.transform;
+      if (now !== first && changes.at(-1) !== now) changes.push(now);
+    }
+    return changes;
+  }, ms);
+}
 
 async function runCommand(page: Page, words: string) {
   await page.keyboard.press('ControlOrMeta+k');
@@ -180,6 +198,40 @@ test.describe('journeys', () => {
     await expect(shape(page, 'intake')).toBeVisible();
     await trail.getByRole('button', { name: /^Go back to Orders · inside Storefront$/ }).click();
     await expect(shape(page, 'orders-again')).toBeVisible();
+  });
+
+  test('exploring and coming back: a search result in another view is one move there and one move back', async ({ page }) => {
+    await importDocument(page, twoViewStore(), 'store.draftcanvas');
+    await expect(shape(page, 'orders')).toBeVisible();
+    // Somewhere of the person's own choosing at the top level, to have a place to come back to.
+    await page.mouse.move(700, 450);
+    await page.mouse.wheel(0, 180);
+    await cameraAtRest(page);
+    const left = await cameraStyle(page);
+    const trail = page.getByRole('navigation', { name: 'Where you have been' });
+    await expect(trail).toHaveCount(0);
+
+    // The Basket is drawn inside the Storefront: found by name, from where you are.
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.keyboard.type('Basket');
+    await page.getByRole('option', { name: /^Basket.*inside Storefront/ }).click();
+    await expect(shape(page, 'basket')).toBeInViewport({ ratio: 1 });
+    await expect(shape(page, 'orders')).toHaveCount(0);
+    await expect(shape(page, 'basket').locator('.dc-node')).toHaveAttribute('data-selected', 'true');
+    // Landed once: the room change arrived on the Basket, and nothing moves the camera after it.
+    expect(await cameraChangesWithin(page, 650)).toEqual([]);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+
+    // The way back is offered, and returns to exactly the view left behind, in one move.
+    await expect(trail.getByRole('button', { name: 'Go back to Where you were' })).toBeVisible();
+    await page.keyboard.press('Shift+g');
+    await expect(shape(page, 'orders')).toBeVisible();
+    await expect.poll(() => cameraStyle(page)).toBe(left);
+    expect(await cameraChangesWithin(page, 650)).toEqual([]);
+    expect(await cameraStyle(page)).toBe(left);
+    // And forward again to the Basket.
+    await trail.getByRole('button', { name: /^Go forward to Basket · inside Storefront$/ }).click();
+    await expect(shape(page, 'basket')).toBeInViewport({ ratio: 1 });
   });
 
   test('a part is carried down through one view into the next, with the mouse alone', async ({ page }) => {

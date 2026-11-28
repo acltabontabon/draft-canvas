@@ -50,6 +50,19 @@ async function cameraMovesWithin(page: Page, ms: number): Promise<string[]> {
   }, ms);
 }
 
+const cameraStyle = async (page: Page): Promise<string> => (await page.locator('.react-flow__viewport').getAttribute('style')) ?? '';
+
+/** Drags the canvas by the middle button, as a person pans, and waits for it to settle. */
+async function pan(page: Page, dx: number, dy: number) {
+  const pane = (await page.locator(CANVAS).boundingBox())!;
+  const from = { x: pane.x + pane.width / 2, y: pane.y + pane.height - 60 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(from.x + dx, from.y + dy, { steps: 8 });
+  await page.mouse.up({ button: 'middle' });
+  await cameraAtRest(page);
+}
+
 /** The camera is already where Fit to view (Shift 1) would put it. */
 async function fitHasNothingToDo(page: Page): Promise<void> {
   const landed = await page.locator('.react-flow__viewport').getAttribute('style');
@@ -296,6 +309,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await backOut(page);
     await expect(page.locator('.dc-room')).toHaveCount(0);
     await cameraAtRest(page);
+    const entered = await cameraStyle(page);
 
     await lookInside(page);
     await expect(page.locator('.dc-room')).toHaveCount(1);
@@ -321,7 +335,49 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     expect(await cameraMovesWithin(page, 400)).toEqual([]);
     await fitHasNothingToDo(page);
 
-    // And back out: the room it came from is framed the same way, not left where it was panned.
+    // And back out: to the view the shape was stepped into from, exactly as it was left. It used to
+    // be framed by Fit to view as well, which lost someone's place every time they looked inside.
+    await backOut(page);
+    await expect(page.locator('.dc-room')).toHaveCount(0);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+    expect(await cameraStyle(page)).toBe(entered);
+  });
+}
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`coming back out restores the view the shape was stepped into from (${reducedMotion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await newCanvas(page, 'The way back');
+    await create(page, 'Service', { x: 520, y: 360 });
+    await create(page, 'Data Store', { x: 820, y: 520 });
+    // Somewhere deliberate, that Fit to view would not choose.
+    await pan(page, -140, -90);
+    const before = await cameraStyle(page);
+
+    await select(page, 0);
+    await lookInside(page);
+    await expect(page.locator('.dc-node')).toHaveCount(0);
+    await cameraAtRest(page);
+    await create(page, 'Component', { x: 300, y: 260 });
+    await pan(page, 220, 120);
+    await backOut(page);
+    await expect(page.locator('.dc-room')).toHaveCount(0);
+    // One move: where the room change lands is where the camera stays.
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+    expect(await cameraStyle(page)).toBe(before);
+    expect(await cameraMovesWithin(page, 400)).toEqual([]);
+    // Nothing of it was written to the file as an edit.
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(1);
+
+    // A view that no longer shows the shape is not worth coming back to: pan it off screen, step in
+    // and out, and the room is framed by Fit to view, as it always was.
+    await pan(page, 1500, 0);
+    await expect(page.locator('.react-flow__node').first()).not.toBeInViewport();
+    await lookInside(page);
+    await expect(page.locator('.dc-room')).toHaveCount(1);
+    await cameraAtRest(page);
     await backOut(page);
     await expect(page.locator('.dc-room')).toHaveCount(0);
     await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
@@ -329,6 +385,32 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await fitHasNothingToDo(page);
   });
 }
+
+test('three levels deep and back out: every room is found as it was left', async ({ page }) => {
+  await newCanvas(page, 'Three deep');
+  const views: string[] = [];
+  // A service inside a service inside a service, each room left somewhere of its own.
+  for (let level = 0; level < 3; level += 1) {
+    await create(page, 'Service', { x: 480 + level * 40, y: 340 });
+    await pan(page, -60 - level * 45, 30 + level * 25);
+    views.push(await cameraStyle(page));
+    await select(page, 0);
+    await lookInside(page);
+    await expect(page.locator('.dc-node')).toHaveCount(0);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+  }
+  expect(new Set(views).size).toBe(3);
+  for (let level = 2; level >= 0; level -= 1) {
+    await backOut(page);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+    expect(await cameraStyle(page)).toBe(views[level]);
+  }
+  await expect(page.locator('.dc-room')).toHaveCount(0);
+  // Stepping in and out asked for no controls: the way back was ⌘↑ all along.
+  await expect(page.getByRole('navigation', { name: 'Where you have been' })).toHaveCount(0);
+});
 
 test('draw inside a shape, come back out, and find it still there', async ({ page }) => {
   await newCanvas(page, 'Lending');

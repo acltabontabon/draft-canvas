@@ -21,7 +21,7 @@ import type { CommandContext } from '../../src/commands/types';
 import { createDocument, createNode } from '../../src/document/factory';
 import type { DraftNode } from '../../src/document/types';
 import { counterpartsOf } from '../../src/appearances/groups';
-import { EMPTY_TRAIL } from '../../src/junctions/trail';
+import { EMPTY_PLACES, holdsJump } from '../../src/depth/history';
 import { __resetInteraction, fileOf, useEditorStore } from '../../src/store/editorStore';
 import { useUiStore } from '../../src/store/uiStore';
 import { stubContext } from '../commandStubs';
@@ -61,7 +61,8 @@ function open(thrice = false): void {
     historyLens: false,
     junctionPeek: null,
     junctionPlacing: null,
-    junctionTrail: EMPTY_TRAIL,
+    places: EMPTY_PLACES,
+    arrival: null,
     jumpFlashId: null,
     contextMenu: null,
     armed: null,
@@ -160,12 +161,14 @@ describe('where else is this?', () => {
     select('orders');
     expect(await goToDrawing(ctx(), { id: 'orders-in-shop', path: ['shop'] }, 'orders')).toBe(true);
     expect(store.getState().path).toEqual(['shop']);
-    expect(setViewport).toHaveBeenCalled();
+    // One move: the room change is asked to land on the drawing, and nothing flies there after it.
+    expect(setViewport).not.toHaveBeenCalled();
+    expect(useUiStore.getState().arrival).toMatchObject({ path: ['shop'] });
     // Nothing is left selected, and the way back is on the trail under the names of both places.
     expect(store.getState().selection.nodes).toEqual([]);
-    const trail = useUiStore.getState().junctionTrail;
+    const trail = useUiStore.getState().places;
     expect(trail.stops.map((stop) => stop.label)).toEqual(['Orders · at the top level', 'Orders · inside Shop']);
-    expect(trail.stops.map((stop) => stop.junctionId)).toEqual(['orders', 'orders-in-shop']);
+    expect(trail.stops.map((stop) => stop.focusId)).toEqual(['orders', 'orders-in-shop']);
 
     expect(await stepTrail(ctx(), -1)).toBe(true);
     expect(store.getState().path).toEqual([]);
@@ -181,7 +184,7 @@ describe('where else is this?', () => {
     await vi.waitFor(() => expect(store.getState().path).toEqual(['shop']));
 
     // G with nothing selected carries on from the drawing just arrived at: back to the first.
-    await vi.waitFor(() => expect(useUiStore.getState().junctionTrail.stops).toHaveLength(2));
+    await vi.waitFor(() => expect(useUiStore.getState().places.stops).toHaveLength(2));
     expect(drawingKey(ctx())).toBe(true);
     await vi.waitFor(() => expect(store.getState().path).toEqual([]));
   });
@@ -321,9 +324,9 @@ describe('look inside, on a drawing whose thing is detailed elsewhere', () => {
     await lookInsideFrom(ctx(), 'orders-in-shop');
     expect(store.getState().path).toEqual(['orders']);
     expect(store.getState().document.nodes.map((candidate) => candidate.id)).toEqual(['handler']);
-    const trail = useUiStore.getState().junctionTrail;
+    const trail = useUiStore.getState().places;
     expect(trail.stops.map((stop) => stop.label)).toEqual(['Orders · inside Shop', 'inside Orders']);
-    expect(trail.stops.map((stop) => stop.junctionId)).toEqual(['orders-in-shop', undefined]);
+    expect(trail.stops.map((stop) => stop.focusId)).toEqual(['orders-in-shop', undefined]);
 
     expect(await stepTrail(ctx(), -1)).toBe(true);
     expect(store.getState().path).toEqual(['shop']);
@@ -335,7 +338,13 @@ describe('look inside, on a drawing whose thing is detailed elsewhere', () => {
     const { ctx } = camera();
     await lookInsideFrom(ctx(), 'shop');
     expect(store.getState().path).toEqual(['shop']);
-    expect(useUiStore.getState().junctionTrail.stops).toHaveLength(0);
+    // On the history, as every move is, and no jump: nothing asks for the way-back controls.
+    const places = useUiStore.getState().places;
+    expect(places.stops.map((stop) => [stop.kind, stop.label])).toEqual([
+      ['room', 'the top level'],
+      ['room', 'inside Shop'],
+    ]);
+    expect(holdsJump(places, places.documentId!)).toBe(false);
   });
 });
 

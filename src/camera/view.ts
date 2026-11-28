@@ -1,0 +1,70 @@
+/**
+ * What a camera shows, as rectangle arithmetic: the view, the part of it chrome leaves free, where
+ * a box of the diagram falls on screen, and the camera that puts one somewhere.
+ *
+ * One copy. Presentation framing and Junction travel each had their own `View`, `Insets` and the
+ * same four helpers under different names, and every other camera decision (stepping into a shape,
+ * going back along the history) asks the same questions. Pure: React Flow's own `{ x, y, zoom }`
+ * camera in and out, screen pixels for everything on screen, and nothing here moves anything.
+ */
+import type { Bounds } from '../document/geometry';
+import type { DraftViewport } from '../document/types';
+
+/** The canvas pane, in screen pixels. */
+export interface View {
+  width: number;
+  height: number;
+}
+
+/** The room chrome takes from each edge of the view, in screen pixels. */
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/** The part of the view something framed may use: the view less the room chrome needs. */
+export function usableArea(view: View, insets: Insets): Bounds {
+  return {
+    x: insets.left,
+    y: insets.top,
+    width: Math.max(0, view.width - insets.left - insets.right),
+    height: Math.max(0, view.height - insets.top - insets.bottom),
+  };
+}
+
+/** A flow-space box on screen under `camera`. */
+export function onScreen(box: Bounds, camera: DraftViewport): Bounds {
+  return {
+    x: box.x * camera.zoom + camera.x,
+    y: box.y * camera.zoom + camera.y,
+    width: box.width * camera.zoom,
+    height: box.height * camera.zoom,
+  };
+}
+
+/** Whether `inner` sits within `outer`, at least `margin` in from every edge. */
+export function inside(inner: Bounds, outer: Bounds, margin: number): boolean {
+  return (
+    inner.x >= outer.x + margin &&
+    inner.y >= outer.y + margin &&
+    inner.x + inner.width <= outer.x + outer.width - margin &&
+    inner.y + inner.height <= outer.y + outer.height - margin
+  );
+}
+
+/** The camera that centres `box` in `area` at `zoom`. */
+export function centredIn(box: Bounds, area: Bounds, zoom: number): DraftViewport {
+  return {
+    x: area.x + area.width / 2 - (box.x + box.width / 2) * zoom,
+    y: area.y + area.height / 2 - (box.y + box.height / 2) * zoom,
+    zoom,
+  };
+}
+
+/** Whether any part of `box` is in the view under `camera`: on screen at all, however little. */
+export function inView(box: Bounds, camera: DraftViewport, view: View): boolean {
+  const rect = onScreen(box, camera);
+  return rect.x < view.width && rect.x + rect.width > 0 && rect.y < view.height && rect.y + rect.height > 0;
+}

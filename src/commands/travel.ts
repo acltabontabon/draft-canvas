@@ -1,7 +1,7 @@
 /**
  * Going to a shape somewhere else in the file, and what that leaves behind: the room entered, the
- * camera flown, the arrival lit, a place on the trail to come back by, and a presentation's telling
- * kept for the way back.
+ * camera flown, the arrival lit, a place on the history to come back by, and a presentation's
+ * telling kept for the way back. And the way back itself: Back and Forward along that history.
  *
  * One journey for everything that takes someone to another place in the diagram. A linked Junction
  * followed to where it continues (`commands/junctions.ts`) and a part followed to where else it is
@@ -9,20 +9,28 @@
  * flies the same journey and leaves the same trail. What is at the destination, and how it is put
  * in words, is the caller's; this file reads the stores and moves the camera. It changes no
  * document: travelling is navigation, never an edit.
+ *
+ * One move at a time. Within the room on screen the camera glides or flies (`junctions/journey`).
+ * Into another room, where the camera stops is worked out from the file before anything moves and
+ * handed to the room change as its landing (`uiStore.arrival`), so the picture of stepping through
+ * the shape ends on it; nothing flies a second move after the room has landed.
  */
-import { playbackFlowOf } from '../document/sequenceFlow';
-import type { DraftViewport } from '../document/types';
-import { samePath, type DepthPath } from '../depth/tree';
+import { SCOPE_MS } from '../camera/moves';
+import { inView, type Insets, type View } from '../camera/view';
+import { fitCamera } from '../canvas/depthCamera';
+import { canGoBack, canGoForward, EMPTY_PLACES, peekStop, step, travel, withoutStop, type Stop } from '../depth/history';
+import { resolvePath, samePath, viewOf, type DepthPath } from '../depth/tree';
+import type { DraftDocument, DraftViewport } from '../document/types';
 import { junctionContext, type JunctionContext } from '../junctions/destination';
-import { arrivalFrame, journeyOf, type Insets, type Journey } from '../junctions/journey';
-import { travel, type TrailStop } from '../junctions/trail';
+import { arrivalFrame, journeyOf, type Journey } from '../junctions/journey';
 import { announce } from '../lib/announce';
 import { motionMs } from '../lib/motion';
 import { PRESENTATION_INSETS } from '../presentation/useFlowPlayback';
-import { useEditorStore, type EditorStore, type FlowPlaybackState } from '../store/editorStore';
+import { fileOf, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import { navigateToRoom } from './depthNavigation';
-import type { CommandContext } from './types';
+import { abandonTelling, keepTelling, resumeTelling, tellingOf } from './telling';
+import type { Command, CommandContext } from './types';
 
 /** Room the editor's own chrome needs: the toolbar above, the status bar and the trail below. */
 const EDIT_INSETS: Insets = { top: 64, right: 56, bottom: 88, left: 56 };
@@ -44,54 +52,15 @@ export function fresh(ctx: CommandContext): CommandContext {
   return { ...ctx, editor: useEditorStore.getState(), ui: useUiStore.getState() };
 }
 
-/**
- * What was being presented in a place a journey left, kept with that place on the trail. A flow is
- * told in its own room: stepping into another lets its playback go, since nothing of it is there to
- * show. Coming back by the trail carries it on from the step it was on, as the guide promises; it
- * used to end there, flow bar and all. As transient as the trail: never saved, undone or shared.
- */
-interface Telling {
-  path: DepthPath;
-  playback: Pick<FlowPlaybackState, 'flowId' | 'sequenceNodeId' | 'walk' | 'step' | 'stage'>;
-  selectedFlowId: string | null;
-}
-
-const toldAt = new WeakMap<TrailStop, Telling>();
-
-/** The presentation under way, if one is being told, to carry on with on the way back. */
-export function tellingOf(editor: EditorStore): Telling | undefined {
-  const { mode, flowPlayback, selectedFlowId, path } = editor;
-  if (mode !== 'present' || !flowPlayback.active || flowPlayback.flowId === null) return undefined;
-  const { flowId, sequenceNodeId, walk, step: at, stage } = flowPlayback;
-  return { path, playback: { flowId, sequenceNodeId, walk, step: at, stage }, selectedFlowId };
-}
-
-/** Keeps what was being told with the place it was told in, for `resumeTelling` on the way back. */
-export function keepTelling(stop: TrailStop, telling: Telling): void {
-  toldAt.set(stop, telling);
-}
-
-/** Carries on with what was being told at `stop`, once back in its room, while presenting and if it is still there. */
-export function resumeTelling(stop: TrailStop): void {
-  const told = toldAt.get(stop);
-  if (!told) return;
-  toldAt.delete(stop);
-  const editor = useEditorStore.getState();
-  if (editor.mode !== 'present' || editor.flowPlayback.active || !samePath(editor.path, told.path)) return;
-  const { flowId, sequenceNodeId, walk } = told.playback;
-  if (!playbackFlowOf(editor.document, flowId, sequenceNodeId, walk)) return;
-  editor.setFlowPlayback({ active: true, ...told.playback });
-  if (told.selectedFlowId !== null && editor.document.flows.some((flow) => flow.id === told.selectedFlowId)) editor.setSelectedFlowId(told.selectedFlowId);
-}
-
 let arrivalTimer: ReturnType<typeof setTimeout> | null = null;
 let flashTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
- * Lights a shape as the camera settles on it. One arrival at a time: a second journey started
- * before the first has landed takes the ring with it rather than leaving two.
+ * Lights a shape as the camera settles on it, a move of `ms` after it set off. One arrival at a
+ * time: a second journey started before the first has landed takes the ring with it rather than
+ * leaving two.
  */
-export function lightArrival(id: string, journey: Journey): void {
+export function lightArrival(id: string, ms: number): void {
   if (arrivalTimer) clearTimeout(arrivalTimer);
   if (flashTimer) clearTimeout(flashTimer);
   const ui = useUiStore.getState();
@@ -107,32 +76,32 @@ export function lightArrival(id: string, journey: Journey): void {
     },
     // The journey as the camera takes it: under reduced motion the camera jumps at once (`calm`), and
     // a delay worked out from the full journey lit the ring up to 600 ms after the jump.
-    Math.round(motionMs(journey.duration) * ARRIVAL_LEAD),
+    Math.round(motionMs(ms) * ARRIVAL_LEAD),
   );
 }
 
-/** Moves the camera along `journey`. A presenter's guided framing steps aside: this is their move. */
+/**
+ * Moves the camera along `journey`, within the room on screen. A presenter's guided framing steps
+ * aside: this is their move. A room change still being flown is ended first, where it lands: its
+ * picture is drawn for a camera that stays put, and a move under it was two at once.
+ */
 export function fly(ctx: CommandContext, to: DraftViewport, journey: Journey): void {
   if (journey.kind === 'none') return;
+  if (useUiStore.getState().depthTransition) useUiStore.getState().setDepthTransition(null);
   if (ctx.editor.mode === 'present' && ctx.ui.presentation.framing !== 'manual') ctx.ui.setPresentation({ framing: 'manual' });
   void ctx.camera.setViewport(to, { duration: journey.duration, interpolate: journey.interpolate, ease: journey.ease });
 }
 
-/** Two frames: long enough for the canvas to have drawn the room just entered and set its camera. */
-function nextPaint(): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof requestAnimationFrame !== 'function') resolve();
-    else requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  });
-}
-
-/** Stands in `path`, and says where the camera is once there. `null` when the room refused. */
-export async function enter(ctx: CommandContext, path: DepthPath): Promise<CommandContext | null> {
-  if (samePath(ctx.editor.path, path)) return ctx;
-  if (!(await navigateToRoom(path))) return null;
-  // The room's own arrival (fit to view, and the picture of stepping in) sets the camera first.
-  await nextPaint();
-  return fresh(ctx);
+/**
+ * Where the camera stops for a shape in `room`, arrived at from another room: the frame Junction
+ * travel gives it (`arrivalFrame`), judged against the view the room would otherwise open on, Fit
+ * to view. Worked out from the file before anything moves, so the room change lands there itself.
+ * Without a shape the room is arrived at as a room always is, and there is nothing to ask for.
+ */
+function landingIn(room: DraftDocument, context: JunctionContext | undefined, view: View, insets: Insets): { camera: DraftViewport; asked: boolean } {
+  const opens = fitCamera(room.nodes, view) ?? room.viewport;
+  if (!context) return { camera: opens, asked: false };
+  return { camera: arrivalFrame(context.bounds, context.node, opens, view, insets).camera, asked: true };
 }
 
 /**
@@ -153,8 +122,8 @@ export interface TravelOptions {
    */
   from?: { id: string; label: string };
   /**
-   * Asked once the destination's room is on screen, with what surrounds the shape there: the words
-   * to announce, and the trail's name for the place when it depends on what was found.
+   * Asked with what surrounds the shape at the destination: the words to announce, and the trail's
+   * name for the place when it depends on what was found.
    */
   arrived?: (context: JunctionContext) => { label?: string; says?: string };
 }
@@ -172,46 +141,166 @@ export interface TravelOptions {
  */
 export async function travelTo(ctx: CommandContext, target: TravelTarget, options: TravelOptions = {}): Promise<boolean> {
   const start = fresh(ctx);
-  const here: TrailStop = {
+  const from = start.camera.getViewport();
+  const view = { width: start.camera.viewWidth, height: start.camera.viewHeight };
+  const here: Stop = {
     path: start.editor.path,
-    camera: start.camera.getViewport(),
-    ...(options.from ? { junctionId: options.from.id } : {}),
+    camera: from,
+    kind: 'jump',
+    ...(options.from ? { focusId: options.from.id } : {}),
     label: options.from?.label ?? 'Where you were',
   };
   start.ui.setJunctionPeek(null);
   if (start.ui.contextMenu) start.ui.setContextMenu(null);
-  const telling = samePath(start.editor.path, target.path) ? undefined : tellingOf(start.editor);
+  const crossing = !samePath(start.editor.path, target.path);
+  const telling = crossing ? tellingOf(start.editor) : undefined;
 
   // Already standing in the room asked for, and no shape in it to go to: nowhere to travel.
-  if (!target.id && samePath(start.editor.path, target.path)) return false;
-  const there = await enter(start, target.path);
-  if (!there) return false;
-  const context = target.id ? junctionContext(there.editor.document, target.id) : undefined;
-  // Deleted while the room was being entered, by this person's undo or somebody else's edit.
-  if (target.id && !context) return false;
+  if (!target.id && !crossing) return false;
+  // The destination as the file has it now, read before anything moves: where the camera stops is
+  // decided here, so a room change lands on it. It used to enter the room, wait two frames for it
+  // to land on Fit to view, and fly on from there: two moves, the second over the first.
+  const room = crossing ? viewOf(fileOf(start.editor), target.path) : start.editor.document;
+  const context = room && target.id ? junctionContext(room, target.id) : undefined;
+  if (!room || (target.id && !context)) return false;
 
-  let camera = there.camera.getViewport();
-  let journey: Journey | undefined;
-  if (context) {
-    const view = { width: there.camera.viewWidth, height: there.camera.viewHeight };
-    const arrival = arrivalFrame(context.bounds, context.node, camera, view, insetsFor(there));
-    journey = journeyOf(camera, arrival.camera, view);
-    fly(there, arrival.camera, journey);
+  let camera: DraftViewport;
+  let took: number;
+  if (crossing) {
+    const landing = landingIn(room, context, view, insetsFor(start));
+    if (!(await navigateToRoom(target.path, { landing: landing.asked ? landing.camera : undefined, unrecorded: true }))) return false;
+    camera = landing.camera;
+    took = SCOPE_MS;
+  } else {
+    const arrival = arrivalFrame(context!.bounds, context!.node, from, view, insetsFor(start));
+    const journey = journeyOf(from, arrival.camera, view);
+    fly(start, arrival.camera, journey);
     camera = arrival.camera;
+    took = journey.duration;
   }
+  const there = fresh(start);
+  // Deleted while the room was being entered, by this person's undo or somebody else's edit.
+  if (target.id && !there.editor.document.nodes.some((node) => node.id === target.id)) return false;
 
   const found = context ? options.arrived?.(context) : undefined;
   const documentId = there.editor.document.metadata.id;
-  there.ui.setJunctionTrail(
-    travel(there.ui.junctionTrail, documentId, here, { path: target.path, camera, ...(target.id ? { junctionId: target.id } : {}), label: found?.label ?? target.label }),
+  there.ui.setPlaces(
+    travel(there.ui.places, documentId, here, { path: target.path, camera, kind: 'jump', ...(target.id ? { focusId: target.id } : {}), label: found?.label ?? target.label }),
   );
   if (telling) keepTelling(here, telling);
   // Nothing is left selected: what was selected is off screen now, where Delete must not find it,
   // and selecting the destination would put its inspector over the place just arrived at. The Go
   // key carries on from here all the same (`junctionKey`).
   if (there.editor.selection.nodes.length > 0 || there.editor.selection.edges.length > 0) there.editor.setSelection({ nodes: [], edges: [] });
-  if (target.id && journey) lightArrival(target.id, journey);
+  if (target.id) lightArrival(target.id, took);
 
   if (found?.says) announce(found.says);
   return true;
+}
+
+/**
+ * The camera a place on the history is returned to with. The one it was left with, exactly; unless
+ * the shape it was about has moved out of that view since, when the camera goes to where the shape
+ * is now, at the zoom it was left at wherever that still reads (`arrivalFrame`).
+ */
+function cameraOf(stop: Stop, room: DraftDocument, view: View, insets: Insets): DraftViewport {
+  const context = stop.focusId ? junctionContext(room, stop.focusId) : undefined;
+  if (!context || view.width <= 0 || view.height <= 0 || inView(context.node, stop.camera, view)) return stop.camera;
+  return arrivalFrame(context.bounds, context.node, stop.camera, view, insets).camera;
+}
+
+/** The room a place on the history is in, as the file has it now; nothing when it no longer resolves. */
+function roomAt(file: DraftDocument, path: DepthPath): DraftDocument | undefined {
+  return resolvePath(file, path).length === path.length ? viewOf(file, path) : undefined;
+}
+
+/**
+ * One place back or forward along the history. The camera returns to exactly where it was, in the
+ * room it was in, and the shape that was followed there is pointed out. `false` at either end, and
+ * for a place that is gone: its room deleted since, or the shape it was about. That place is taken
+ * off the history, so the next press goes past it.
+ */
+export async function stepTrail(ctx: CommandContext, direction: -1 | 1): Promise<boolean> {
+  const start = fresh(ctx);
+  const documentId = start.editor.document.metadata.id;
+  const from = start.camera.getViewport();
+  const moved = step(start.ui.places, documentId, direction, { path: start.editor.path, camera: from });
+  if (!moved) return false;
+  const stop = moved.stop;
+  const leaving = !samePath(start.editor.path, stop.path);
+  const room = leaving ? roomAt(fileOf(start.editor), stop.path) : start.editor.document;
+  if (!room || (stop.focusId && !room.nodes.some((node) => node.id === stop.focusId))) {
+    // The shape whose inside it was in has been deleted since, or the shape that was gone to.
+    start.ui.setPlaces(withoutStop(start.ui.places, stop));
+    abandonTelling(stop);
+    start.ui.notify('That part of the diagram is no longer there.');
+    return false;
+  }
+  start.ui.setJunctionPeek(null);
+  const telling = leaving ? tellingOf(start.editor) : undefined;
+  const view = { width: start.camera.viewWidth, height: start.camera.viewHeight };
+  const camera = cameraOf(stop, room, view, insetsFor(start));
+
+  let took: number;
+  if (leaving) {
+    // One move: the room change lands on the camera the place was left with.
+    if (!(await navigateToRoom(stop.path, { landing: camera, unrecorded: true }))) return false;
+    took = SCOPE_MS;
+  } else {
+    const journey = journeyOf(from, camera, view);
+    fly(start, camera, journey);
+    took = journey.duration;
+  }
+  const there = fresh(start);
+  there.ui.setPlaces(moved.places);
+  // Kept with the place being left as the history now holds it (`step` writes the camera on it).
+  const left = moved.places.stops[start.ui.places.index];
+  if (telling && left) keepTelling(left, telling);
+  if (leaving) resumeTelling(stop);
+
+  if (there.editor.selection.nodes.length > 0 || there.editor.selection.edges.length > 0) there.editor.setSelection({ nodes: [], edges: [] });
+  if (stop.focusId && there.editor.document.nodes.some((node) => node.id === stop.focusId)) lightArrival(stop.focusId, took);
+  announce(`${direction < 0 ? 'Back to' : 'Forward to'} ${stop.label}`);
+  return true;
+}
+
+/** Whether Back and Forward have somewhere to go, and what they would say. */
+export function trailState(ctx: Pick<CommandContext, 'editor' | 'ui'>): { back: Stop | undefined; forward: Stop | undefined } {
+  // Both guarded: the shortcut sheet builds its catalogue from a stand-in context with neither.
+  const documentId = ctx.editor.document?.metadata?.id;
+  const places = ctx.ui.places ?? EMPTY_PLACES;
+  if (!documentId) return { back: undefined, forward: undefined };
+  return {
+    back: canGoBack(places, documentId) ? peekStop(places, documentId, -1) : undefined,
+    forward: canGoForward(places, documentId) ? peekStop(places, documentId, 1) : undefined,
+  };
+}
+
+/** Back and Forward, wherever commands are listed — while editing, reading or presenting. */
+export function trailCommands(ctx: CommandContext): Command[] {
+  const { back, forward } = trailState(ctx);
+  const commands: Command[] = [];
+  if (back) {
+    commands.push({
+      id: 'junction-back',
+      title: 'Go back',
+      group: 'view',
+      hint: back.label,
+      keywords: ['junction', 'previous', 'return', 'history', 'navigate'],
+      shortcut: 'Shift G',
+      run: (inner) => void stepTrail(inner, -1),
+    });
+  }
+  if (forward) {
+    commands.push({
+      id: 'junction-forward',
+      title: 'Go forward',
+      group: 'view',
+      hint: forward.label,
+      keywords: ['junction', 'next', 'history', 'navigate'],
+      shortcut: 'Alt G',
+      run: (inner) => void stepTrail(inner, 1),
+    });
+  }
+  return commands;
 }

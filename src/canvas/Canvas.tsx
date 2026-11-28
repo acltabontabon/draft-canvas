@@ -67,7 +67,9 @@ import { EdgeLabelRoot } from './EdgeLabels';
 import { ViewportLayer } from './ViewportLayer';
 import { useChangeFeedback } from './useChangeFeedback';
 import { FanInPreview } from './FanInPreview';
-import { DEPTH_MOVE_MS, depthEase, fitCamera } from './depthCamera';
+import { takeArrival } from './arrival';
+import { DEPTH_MOVE_MS, depthEase, landingCamera } from './depthCamera';
+import { provideCamera } from './liveCamera';
 import { DraftNodeView } from './DraftNodeView';
 import { Markers } from './Markers';
 import {
@@ -463,13 +465,30 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   // A fresh object here would defeat React Flow's own memoized renderer on every drag frame.
   const connectionLineStyle = useMemo(() => ({ stroke: theme.selection, strokeWidth: 1.8 }), [theme.selection]);
 
-  const { screenToFlowPosition, flowToScreenPosition, getNodes, getInternalNode, getZoom, setViewport } =
+  const { screenToFlowPosition, flowToScreenPosition, getNodes, getInternalNode, getZoom, setViewport, getViewport } =
     useReactFlow<DraftRfNode>();
+
+  // The commands that change rooms hold no React Flow hook, and the store's own viewport hears only
+  // gestures (`onMoveEnd` below): this canvas is where the camera really is (`liveCamera.ts`).
+  const viewportApi = useReactFlowStoreApi().viewportStore;
+  useEffect(
+    () =>
+      provideCamera(() => {
+        const { width, height } = viewportApi.getState();
+        return { camera: getViewport(), view: { width, height } };
+      }),
+    [getViewport, viewportApi],
+  );
 
   // `defaultViewport` is read once, at mount — so stepping into or out of a shape has to move the
   // camera itself. Wherever a room was left, arriving in it frames all of it as Fit to view would:
   // it used to restore the room's own camera, and a room panned off to one side opened on an empty
   // corner of it.
+  //
+  // It restores a camera again now, but never the room's own stored one and never unconditionally:
+  // only one a command asked for on the way here (`uiStore.arrival`: the view the room was left
+  // with, coming back to it, or the frame of what a jump is going to), and only while that camera
+  // still shows what it is for (`landingCamera`). Anything else is Fit to view, as above.
   //
   // Which room this *was* is remembered by value, not by a "first run" flag: React runs effects
   // twice on mount in development, and a flag would spend itself on the first run and then move
@@ -486,11 +505,12 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     const state = useEditorStore.getState();
     const duration = motionMs(DEPTH_MOVE_MS);
     const pane = paneRef.current?.getBoundingClientRect();
-    const landing = pane ? fitCamera(state.document.nodes, pane) : null;
     // The compositor flight owns populated and empty rooms alike. An empty room used to start a
     // second camera animation here, racing the fixed camera underneath the departing picture.
+    // It has taken the landing asked for, too: its effect runs before this one.
     const move = useUiStore.getState().depthTransition;
     if (duration > 0 && move && (move.direction === 'out' || move.nodeId === path[path.length - 1])) return;
+    const landing = pane ? landingCamera(state.document.nodes, pane, takeArrival(path)) : null;
     // An empty room starts where a new canvas does. Never a `fitView`: React Flow holds one with
     // nothing to measure and springs it on the first shape drawn in here (or, backing out first,
     // on the room left behind — overriding the camera it had just restored).

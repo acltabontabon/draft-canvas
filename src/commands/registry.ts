@@ -47,6 +47,7 @@ import type { CopyResult } from '../export/clipboard';
 // Type-only: `contextMenu.ts` builds its menus from this module, so a value import would be a cycle.
 import type { ContextMenuEntry } from './contextMenu';
 import { inkOf } from '../document/ink';
+import { CAMERA_MS } from '../camera/moves';
 import { cancelSmartInk, convertStrokes } from '../canvas/inkSession';
 import { ARRANGE_PRESETS, startArrange, startCheckLayout, startTidy } from './arrange';
 import type { PencilTool } from '../store/uiStore';
@@ -341,7 +342,7 @@ function presentModeCommands(ctx: CommandContext): Command[] {
       // next guided move would snap the camera straight back.
       run: (inner) => {
         inner.ui.setPresentation({ framing: 'manual' });
-        void inner.camera.fitView({ padding: fitPadding(0.2), duration: 320 });
+        void inner.camera.fitView({ padding: fitPadding(0.2), duration: CAMERA_MS.nudge });
       },
     },
     {
@@ -590,7 +591,7 @@ export function viewCommands(ctx: CommandContext): Command[] {
       group: 'view',
       keywords: ['zoom', 'center', 'all', 'canvas'],
       shortcut: 'Shift 1',
-      run: (inner) => void inner.camera.fitView({ padding: fitPadding(0.2), duration: 320 }),
+      run: (inner) => void inner.camera.fitView({ padding: fitPadding(0.2), duration: CAMERA_MS.nudge }),
     },
     ...backOutCommands(ctx),
     {
