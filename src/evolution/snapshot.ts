@@ -15,7 +15,11 @@ import { parseDocument } from '../document/validate';
 import { serializeDocument } from '../export/project';
 import { HistoryError } from './contracts';
 
-/** The canonical text a revision of `file` stores. */
+/**
+ * The canonical text a revision of `file` stores. History is the person's own store, and so is the
+ * repository they publish it to: a revision is the diagram whole, its source references and its
+ * list of connected sources included, so a restore brings back what was there.
+ */
 export function historyText(file: DraftDocument): string {
   return serializeDocument(historyContent(file));
 }

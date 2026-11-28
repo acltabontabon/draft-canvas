@@ -283,6 +283,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Checks reach a repository only through a `RepoReader` (`checks/evidence/reader.ts`) someone
   handed them. `src/checks/` touches no file system. Findings carry paths, names and line numbers,
   never file contents. A name found in a file means "anchor intact", never "relationship verified".
+- The reader's contract is discovery's (`discovery/reader.ts`), re-exported from
+  `checks/evidence/reader.ts`; the one reading of a Compose file is `discovery/providers/compose.ts`.
+  `draftcanvas check` prints what it did before either moved (`tests/cli/discover.test.ts`).
 - Checks in the editor are a view (`store/checks.ts`, `ui/Editor/ChecksPanel.tsx`,
   `uiStore.checksPanelOpen`): never saved, undone, shared or exported, and they change nothing.
   `checksOf` keeps its answer while shapes are only moved or restyled; a drag must not read the
@@ -303,6 +306,75 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   (`tests/architecture-review-action.test.ts`).
 - `agent/review.ts` re-exports `checks/review.ts`. What `read_diagram` returns must not change
   when a check is added: new checks go in `checks/rules.ts`.
+
+### Connected sources and discovery
+
+- A person may connect a diagram to source on their own machine and read it. Nothing is executed,
+  built, downloaded or uploaded, and nothing in a diagram changes unless the person adds it.
+- The document holds `sources` (`{ id, name }[]`, root-only, in id order, `document/sources.ts`) and
+  nothing else about a source: no path, URL, remote, commit or fingerprint. The id is the only
+  authority, and means something only inside the diagram that lists it. Two connections are two
+  sources: nothing merges or equates them by name, path, remote or history. Grants, scopes,
+  snapshots and decisions are device-local, never in the file, and whoever stores them keys them by
+  diagram id and source id together, so a duplicated diagram inherits no connection.
+- A `SourceEvidence` entry is one independent reference, never merged with another. `source`,
+  `dirty` and `via` say which source, whether its tree was clean and what read it. `basis` is about
+  source as written; evidence from a running system would be a new value, never a second meaning
+  of `observed`.
+- `src/discovery/` imports `document/` and `lib/sha256.ts` only, and is free of React, the store,
+  the DOM, Node, clocks that decide a result and any network (`tests/privacy.test.ts`). A provider
+  reaches source only through `ProviderContext.read`: it never makes a reader, never sees an
+  absolute path, never widens a scope. The editor imports `discovery/contract` and
+  `discovery/diff`, never `discovery/index`, `run` or `providers/`, which bring the YAML parser.
+- A snapshot (`draftcanvas.discovery/1`, `discovery/contract.ts`) holds facts and locations, never
+  file contents, absolute paths, environment values or configuration values. Ids are hashes of what
+  a thing is, never positions. `snapshotText` is the same bytes for the same input apart from
+  `taken`; a new field is added, never repurposed. `parseSnapshot` drops unknown fields and refuses
+  everything else whole; it repairs nothing.
+- A string from source is kept only through `discovery/sanitize.ts`, which fails closed and marks
+  what it lets through (`Kept`). A secret is refused by its shape (a pair with a value, an address
+  that signs in, a header value, a key or token by its form, a digest, 32 or more base64 or hex
+  characters in a row), never by a word: `auth-token-service` is a name. Names are letters and
+  digits of any script, with no whitespace, control or bidi character. Passing is not permission to
+  share.
+- A sentence in a snapshot (`Said`: a `why`, a unit's `reason`) is the reader's own words around
+  sanitized identifiers. A provider makes one only with `ProviderContext.because` on a template;
+  the run takes no other string in its place. Providers cast nothing to `Kept` or `Said`
+  (`tests/discovery/providers.test.ts`).
+- A path is a location and is kept as it is, held to `checkedPath`: normalized, bounded, inside the
+  scope, no control or bidi character. A file whose path is not is not read, is counted in
+  `listing.refused`, and makes the listing incomplete. File and folder names are therefore part of
+  a snapshot.
+- The run (`discovery/run.ts`) owns the account of units. Every file a provider `select`ed gets a
+  unit, from what happened and not from what the provider says: read and reported is `scanned`;
+  read or handed over and not accounted for is `not-scanned`; past `Provider.limit` is `skipped`,
+  said by the run. `absent` is said only against an earlier snapshot and a complete listing. The
+  budget counts work, never time.
+- `compareSnapshots` judges each fact and link on its own (the rule is at the top of
+  `discovery/diff.ts`): compared only when its provider ran both times, its files are inside both
+  scopes and their units are conclusive on both sides; otherwise `inconclusive`, with why. `gone`
+  needs its unit `scanned` now without it, or `absent` now. Its words are neutral: never "removed",
+  "violation" or "regression". A different provider version is reported as the reader.
+- A `broker` (Kafka, RabbitMQ) is not a `channel` (a named topic or queue), and no provider guesses
+  one from the other. A fact's name is never a word a provider made up: the top module is called
+  what the person calls the source.
+- Source references (each element's `evidence`, the file's `sources`) leave the device for other
+  eyes only when the person chose so for that session, link, picture or archive.
+  `withoutSourceReferences` is the one projection. `HostOptions.shareSources`,
+  `ShareOptions.sources`, `EditableOptions.sources` and `DocsBundleOptions.sources` are off by
+  default. The `.draftcanvas` file, a ZIP backup, history and Git publish are the person's own
+  store and keep everything. Changing a choice never changes the owner's file.
+- In a session that does not share them, references are left out of `diffFile` and `applyChanges`
+  in both directions, not stripped after the fact. The owner's side holds what an element cited
+  when a collaborator's change removed it (`HostCore`, bounded, in memory, gone with the session)
+  and gives it back when the same thing returns under the same id from a collaborator; the owner's
+  own deletions and re-adds stand as made. A collaborator is told whether references are shared
+  (`welcome.sources`, the `sources` message, `GuestSession.sharesSources`), and an edit of theirs
+  to one is dropped on their own canvas at once (`GuestEvents.referencesNotShared`).
+- What a person chooses from a snapshot becomes `update_diagram` operations
+  (`agent/discovered.ts`), so placement, validation and review are the agent pipeline's. It only
+  adds: it never moves, renames, restyles or removes what exists, and a shape's id carries the
+  source, so the same fact from two sources is two shapes.
 
 ### Linked junctions
 
@@ -461,7 +533,7 @@ and the presence hooks in `ui/collab/`. The theme and personality hooks live in 
 labels and presets in `lib/`.
 Library and editor are states of `src/App.tsx`, with no router. Keep the editor's Vite `base: './'`.
 
-`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/` and `traffic/`. `junctions/` imports `document/` and `depth/`. `collab/`
+`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `junctions/` imports `document/` and `depth/`. `collab/`
 imports `document/`, `depth/` and `lib/`. `history/` imports `document/` and `depth/`, plus `collab/selective`'s
 `changeKeys`, which records what an edit touched while a session is live. `continuation/` also imports
 `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/` types. None of these import UI, canvas or

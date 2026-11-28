@@ -264,7 +264,9 @@ agent session refuses the candidate; panning and zooming are not changes.
 **Source evidence.** Elements and relationships take up to 8 `evidence` entries:
 `{path, basis: "observed" | "inferred", symbol?, commit?, line?, explanation?}`, with a
 repository-relative `path`. They show under **Source evidence** in Details and are never fetched or
-checked.
+checked. An entry read from a [connected source](../guides/connected-sources.md) also carries
+`source`, `dirty` and `via`; send them back as read, and never write your own. `read_diagram`
+lists the diagram's connected sources as `sources`, an `id` and a `name` each, when it has any.
 
 ### Exact-label rename
 

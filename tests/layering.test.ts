@@ -183,8 +183,13 @@ describe('the dependency rules are kept', () => {
     // `appearances/` for which shapes are one part drawn again, which it must not work out a second way.
     ['model', within('document', 'depth', 'appearances')],
     // Checks read the file, the model and how work travels, and reach a repository only through
-    // the reader they are handed (`checks/evidence/reader.ts`).
-    ['checks', within('document', 'depth', 'model', 'traffic')],
+    // the reader they are handed. The reader's contract and the one reading of a Compose file are
+    // discovery's, so a check and a discovery run read source one way.
+    ['checks', within('document', 'depth', 'model', 'traffic', 'discovery')],
+    // Discovery reads source through a reader it is handed and knows the file's model only for what
+    // a source and a reference are. Its ids and its content hash are SHA-256 worked out in plain
+    // arithmetic (`lib/sha256.ts`), the one implementation, so a snapshot is the same on every machine.
+    ['discovery', (to: string) => layerOf(to) === 'document' || to === 'src/lib/sha256.ts'],
     ['ink', within('document')],
     // What a camera shows and how long its moves take: arithmetic over the document's own geometry,
     // shared by presentation framing, Junction travel and stepping into a shape.
@@ -221,7 +226,7 @@ describe('the dependency rules are kept', () => {
 
   // The history worker loads `evolution/` alone: nothing of the editor may come with it.
   // The headless CLI and the agent worker load these with no editor around them.
-  it.each(['model', 'checks'])('%s/ never reaches the editor', (layer) => {
+  it.each(['model', 'checks', 'discovery'])('%s/ never reaches the editor', (layer) => {
     expect(strays(layer, (to) => !EDITOR.includes(layerOf(to)))).toEqual([]);
   });
 
@@ -241,6 +246,15 @@ describe('the dependency rules are kept', () => {
     expect(strays(layer, allowed)).toEqual([]);
   });
 
+  // The editor shows what a run found and compares two runs; it never runs one. The providers and
+  // the parser they bring belong to the Node side and the worker, so nothing of the editor may
+  // import them, or the index that re-exports them.
+  it('keeps discovery\'s providers out of the editor', () => {
+    const heavy = (to: string) => to.startsWith('src/discovery/providers/') || to === 'src/discovery/index.ts' || to === 'src/discovery/run.ts';
+    const reached = IMPORTS.filter((entry) => entry.relative && EDITOR.includes(layerOf(entry.from)) && heavy(entry.to));
+    expect(reached.map((entry) => `${entry.from} -> ${entry.to}`)).toEqual([]);
+  });
+
   it('uiStore depends on no other store', () => {
     const reached = IMPORTS.filter((entry) => entry.from === 'src/store/uiStore.ts' && entry.relative && layerOf(entry.to) === 'store');
     expect(reached.map((entry) => entry.to)).toEqual([]);
@@ -249,7 +263,7 @@ describe('the dependency rules are kept', () => {
   // "`src/document/` imports neither React nor React Flow." The same holds for the other layers that
   // are React-free by rule (`collab/`, `ink/`, `agent/`) or by what they are. `edges/` is not
   // listed: `routing.ts` builds its paths with React Flow's own path functions.
-  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera'])(
+  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera', 'discovery'])(
     '%s/ imports neither React, React Flow nor the store library',
     (layer) => {
       const packages = IMPORTS.filter((entry) => !entry.relative && layerOf(entry.from) === layer && /^(react|react-dom|@xyflow\/|zustand)/.test(entry.to));

@@ -374,9 +374,12 @@ describe('the wire', () => {
  */
 it('accounts for every field of a document', () => {
   const shared = ['metadata', 'nodes', 'edges', 'flows', 'ink', 'settings', 'openPoints', 'level', 'style'];
+  // Shared only in a session whose owner chose to share source references (`HostOptions.shareSources`),
+  // as each element's `evidence` is: see `tests/collab/sources.test.ts`.
+  const sharedByChoice = ['sources'];
   const notShared = ['format', 'version', 'viewport'];
-  const keys = Object.keys({ ...createDocument(), level: 'context', ink: [], style: { v: 1, hand: { base: 'clean' } } }).sort();
-  expect(keys).toEqual([...shared, ...notShared].sort());
+  const keys = Object.keys({ ...createDocument(), level: 'context', ink: [], style: { v: 1, hand: { base: 'clean' } }, sources: [] }).sort();
+  expect(keys).toEqual([...shared, ...sharedByChoice, ...notShared].sort());
 });
 
 describe('one id, one element', () => {

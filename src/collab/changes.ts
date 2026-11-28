@@ -21,7 +21,7 @@
  * the shape to, and an edit that arrived after a deletion brought the shape back. A whole value is
  * for what is new.
  */
-import type { DraftEdge, DraftFlow, DraftInk, DraftNode, DraftSettings, OpenPoint, ViewLevel } from '../document/types';
+import type { DocumentSource, DraftEdge, DraftFlow, DraftInk, DraftNode, DraftSettings, OpenPoint, ViewLevel } from '../document/types';
 import type { DocumentStyle } from '../document/style';
 
 /** The id of the node that owns a room, or `''` for the document itself. */
@@ -71,6 +71,11 @@ export type Change =
   | { kind: 'settings'; value: DraftSettings }
   /** The diagram's own look, whole: a style is small, changes rarely, and means nothing in halves. `null` takes it away. */
   | { kind: 'style'; value: DocumentStyle | null }
+  /**
+   * The sources the diagram is connected to, whole: an id and a name each, a short list. Empty for
+   * none. Only ever sent in a session whose owner chose to share source references (`DiffOptions.sources`).
+   */
+  | { kind: 'sources'; value: DocumentSource[] }
   | { kind: 'level'; room: RoomId; value: ViewLevel | null }
   /**
    * The order of one collection in one room, when it is not simply "what was there, then what was
@@ -104,6 +109,8 @@ export function keyOf(change: Change): string {
       return 'settings';
     case 'style':
       return 'style';
+    case 'sources':
+      return 'sources';
     case 'level':
       return `level:${change.room}`;
     case 'order':

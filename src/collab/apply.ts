@@ -18,16 +18,21 @@
  * everything else in each room (outermost room first, so a shape added in this batch exists before
  * anything is added inside it), then the file's own fields. Within a room, adds keep the order they
  * are listed in. `diffFile` writes order changes against exactly this sequence.
+ *
+ * Source references can be left out of applying as they can of the diff (`ApplyOptions.sources`):
+ * then no change sets, clears or replaces the evidence of anything that is there, nothing new
+ * arrives with any, and the file's list of sources stays as it is.
  */
 import { embed, ownerAt, viewOf, type DepthPath } from '../depth/tree';
 import { LIMITS } from '../document/limits';
 import { insideHeight } from '../document/operations';
 import { withInk } from '../document/ink';
-import type { DraftDocument, DraftEdge, DraftFlow, DraftInk, DraftNode, DraftSettings, OpenPoint, ViewLevel } from '../document/types';
+import { withoutEvidence, withSources } from '../document/sources';
+import type { DocumentSource, DraftDocument, DraftEdge, DraftFlow, DraftInk, DraftNode, DraftSettings, OpenPoint, ViewLevel } from '../document/types';
 import type { DocumentStyle } from '../document/style';
 import { CAN_HOLD_INSIDE } from '../document/validate';
 import type { Change, Collection, NodeValue, RoomId } from './changes';
-import type { FieldsPatch } from './diff';
+import { SOURCE_FIELD, type FieldsPatch } from './diff';
 import { sameValue } from './equal';
 import { COLLECTION_OF, elementsOf, indexOf, itemsOf, pathOf, type FileIndex } from './fileIndex';
 
@@ -35,13 +40,61 @@ export function canHoldInside(node: Pick<DraftNode, 'type'>): boolean {
   return CAN_HOLD_INSIDE.includes(node.type);
 }
 
-export function applyChanges(file: DraftDocument, changes: readonly Change[]): DraftDocument {
+export interface ApplyOptions {
+  /**
+   * `false`: source references are not these changes' to touch. An element that is there keeps the
+   * evidence it has whatever a change says of it, a new one arrives without any, and the file's
+   * list of sources is left alone. How the owner takes a patch from people the references are not
+   * shared with: nothing they send can set or clear one.
+   */
+  sources?: boolean;
+}
+
+/**
+ * `changes` with every word about source references taken out; a change left saying nothing is
+ * dropped. The same list when there was no such word, so a caller can tell an edit that named a
+ * reference from one that did not.
+ */
+export function withoutSourceChanges<T extends readonly Change[]>(changes: T): T | Change[] {
+  const out: Change[] = [];
+  let named = false;
+  for (const change of changes) {
+    if (change.kind === 'sources') {
+      named = true;
+      continue;
+    }
+    if ((change.kind === 'node' || change.kind === 'edge') && change.value !== null && change.value.evidence !== undefined) {
+      named = true;
+      out.push({ ...change, value: withoutEvidence(change.value) } as Change);
+      continue;
+    }
+    if (change.kind === 'fields') {
+      const names = Object.prototype.hasOwnProperty.call(change.set, SOURCE_FIELD) || (change.unset as string[] | undefined)?.includes(SOURCE_FIELD);
+      if (!names) {
+        out.push(change);
+        continue;
+      }
+      named = true;
+      const { [SOURCE_FIELD]: _evidence, ...set } = change.set as Record<string, unknown>;
+      const unset = (change.unset as string[] | undefined)?.filter((key) => key !== SOURCE_FIELD) ?? [];
+      if (Object.keys(set).length === 0 && unset.length === 0) continue;
+      out.push({ kind: 'fields', target: change.target, id: change.id, set, ...(unset.length > 0 ? { unset } : {}) } as Change);
+      continue;
+    }
+    out.push(change);
+  }
+  return named ? out : changes;
+}
+
+export function applyChanges(file: DraftDocument, given: readonly Change[], options: ApplyOptions = {}): DraftDocument {
+  const kept = options.sources === false;
+  const changes = kept ? withoutSourceChanges(given) : given;
   if (changes.length === 0) return file;
   // New shapes first, so a move into a room owned by one of them has somewhere to go; moves before
   // removals, so a shape moved out of something deleted in the same edit leaves before it does.
   const before = indexOf(file);
   const adds = changes.filter((change) => change.kind === 'node' && change.value !== null && !before.nodes.has(change.id));
-  let next = adds.length > 0 ? applyRooms(file, adds) : file;
+  let next = adds.length > 0 ? applyRooms(file, adds, kept) : file;
   // Shapes before what goes with them. A room exists only while it holds a shape, so connectors,
   // flows and sketches have nowhere to arrive until the shapes they follow are there; and when a
   // room's shapes all leave it, what is left in it goes with the room. Those are then read from the
@@ -49,7 +102,7 @@ export function applyChanges(file: DraftDocument, changes: readonly Change[]): D
   // inside of a part moved to another of its drawings lost every connector on the way.
   for (const change of changes) if (change.kind === 'move' && change.target === 'node') next = move(next, change, before);
   for (const change of changes) if (change.kind === 'move' && change.target !== 'node') next = move(next, change, before);
-  next = applyRooms(next, changes);
+  next = applyRooms(next, changes, kept);
   return applyFileFields(next, changes);
 }
 
@@ -160,7 +213,7 @@ function emptyPlan(): RoomPlan {
   };
 }
 
-function applyRooms(file: DraftDocument, changes: readonly Change[]): DraftDocument {
+function applyRooms(file: DraftDocument, changes: readonly Change[], kept: boolean): DraftDocument {
   const index = indexOf(file);
   const plans = new Map<RoomId, RoomPlan>();
   /** Where each shape added in this batch goes, so a room inside it can be found before it exists. */
@@ -256,7 +309,7 @@ function applyRooms(file: DraftDocument, changes: readonly Change[]): DraftDocum
       const owner = ownerAt(next, path);
       if (!owner || !canHoldInside(owner)) continue;
     }
-    next = updateRoom(next, path, (view) => applyRoomPlan(view, plans.get(room)!, index));
+    next = updateRoom(next, path, (view) => applyRoomPlan(view, plans.get(room)!, index, kept));
   }
   return next;
 }
@@ -271,14 +324,23 @@ function laidOver(earlier: FieldsPatch, later: FieldsPatch): FieldsPatch {
   return unset.length > 0 ? { set, unset: [...new Set(unset)] } : { set };
 }
 
-function applyRoomPlan(view: DraftDocument, plan: RoomPlan, index: FileIndex): DraftDocument {
+/**
+ * `value` in place of `current`, with the evidence `current` cites: a whole value from someone the
+ * references are not shared with says nothing about them (`withoutSourceChanges`).
+ */
+function citing<T extends { evidence?: unknown }>(current: T, value: T, kept: boolean): T {
+  return kept && current.evidence !== undefined ? { ...value, evidence: current.evidence } : value;
+}
+
+function applyRoomPlan(view: DraftDocument, plan: RoomPlan, index: FileIndex, kept: boolean): DraftDocument {
   const nodes = applyElements(
     view.nodes,
     plan.nodes,
     index.nodes,
-    (current, value) => {
+    (current, given) => {
       // A shape that holds a room may only become another kind that can — its inside would be lost.
-      if (current.inside && !canHoldInside(value)) return current;
+      if (current.inside && !canHoldInside(given)) return current;
+      const value = citing(current as NodeValue, given, kept);
       return current.inside ? { ...value, inside: current.inside } : (value as DraftNode);
     },
     (current, fields) => {
@@ -286,7 +348,7 @@ function applyRoomPlan(view: DraftDocument, plan: RoomPlan, index: FileIndex): D
       return next !== current && current.inside && !canHoldInside(next) ? current : next;
     },
   );
-  const edges = applyElements(view.edges, plan.edges, index.edges, (_current, value) => value, withFields);
+  const edges = applyElements(view.edges, plan.edges, index.edges, (current, value) => citing(current, value, kept), withFields);
   const flows = applyElements(view.flows, plan.flows, index.flows, (_current, value) => value);
   const currentInk = (view.ink ?? []) as DraftInk[];
   const ink = applyElements(currentInk, plan.ink, index.ink, (_current, value) => value);
@@ -367,6 +429,7 @@ function applyFileFields(file: DraftDocument, changes: readonly Change[]): Draft
   let title: string | undefined;
   let settings: DraftSettings | undefined;
   let style: DocumentStyle | null | undefined;
+  let sources: DocumentSource[] | undefined;
   const points: ElementPlan<OpenPoint> = { set: new Map(), added: [] };
   let pointOrder: string[] | undefined;
   const known = new Set(file.openPoints.map((point) => point.id));
@@ -375,6 +438,7 @@ function applyFileFields(file: DraftDocument, changes: readonly Change[]): Draft
     if (change.kind === 'title') title = change.value;
     else if (change.kind === 'settings') settings = change.value;
     else if (change.kind === 'style') style = change.value;
+    else if (change.kind === 'sources') sources = change.value;
     else if (change.kind === 'order' && change.collection === 'points') pointOrder = change.ids;
     else if (change.kind === 'point') {
       if (!known.has(change.id) && change.value === null) continue;
@@ -390,6 +454,7 @@ function applyFileFields(file: DraftDocument, changes: readonly Change[]): Draft
     const { style: _style, ...rest } = next;
     next = rest;
   } else if (style) next = { ...next, style };
+  if (sources !== undefined) next = withSources(next, sources);
   const openPoints = reorder(
     applyElements(file.openPoints, points, new Map([...known].map((id) => [id, true])), (_current, value) => value),
     pointOrder,

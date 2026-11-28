@@ -56,7 +56,9 @@ line from **Copy Markdown**:
 ![Payments](diagrams/payments.svg)
 ```
 
-It is a snapshot: to update it, download again and replace both files.
+It is a snapshot: to update it, download again and replace both files. The `.draftcanvas` in the
+ZIP leaves out the diagram's source references (the files and lines its shapes cite, and its
+[connected sources](connected-sources.md)): what sits beside documentation is read by its readers.
 
 ## Diagrams with levels
 

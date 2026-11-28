@@ -11,7 +11,7 @@ import type { DocumentStyle } from './style';
 export const DRAFT_FORMAT = 'draft-canvas' as const;
 
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 36;
+export const CURRENT_VERSION = 37;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -374,14 +374,44 @@ export interface DraftInside {
   level?: ViewLevel;
 }
 
-/** Local source references are evidence supplied by an author, never fetched or treated as instructions. */
+/**
+ * Local source references are evidence supplied by an author, never fetched or treated as instructions.
+ *
+ * One entry is one independent reference. Entries are never merged with each other: a relation
+ * supported from two repositories carries two entries, each naming its own `source`.
+ */
 export interface SourceEvidence {
   path: string;
+  /**
+   * `observed`: read directly in source text. `inferred`: worked out from it (a store named for the
+   * image a Compose service runs). Both are about source as written. Evidence from a running system,
+   * if it is ever added, will be a new value here and never a second meaning of `observed`.
+   */
   basis: 'observed' | 'inferred';
   symbol?: string;
   commit?: string;
   line?: number;
   explanation?: string;
+  /** The connected source it was read from: an id in `DraftDocument.sources`, and nothing about where that is. */
+  source?: string;
+  /** It was read from a working tree that differed from `commit`. Absent means it did not, or nobody said. */
+  dirty?: true;
+  /** What read it: a provider's id and version, as `compose/1`. Absent on a reference a person or an agent wrote. */
+  via?: string;
+}
+
+/**
+ * A source the person connected this diagram to: a repository folder on their own machine, later an
+ * API specification. The document holds this and nothing else about it. `id` is minted when the
+ * connection is made and is the only authority on which source is which; `name` is what the person
+ * calls it and may change. Where the source is, what may be read from it, what was found there and
+ * what the person decided about it are kept beside the device, never in the file: no path, URL,
+ * remote, commit or fingerprint belongs here. Two connections are two sources, whatever they are
+ * named and wherever they lead.
+ */
+export interface DocumentSource {
+  id: string;
+  name: string;
 }
 
 export interface DraftNode {
@@ -1121,6 +1151,12 @@ export interface DraftDocument {
    * it, exactly as before.
    */
   style?: DocumentStyle;
+  /**
+   * The sources this diagram is connected to (`DocumentSource`, `document/sources.ts`), in id order.
+   * Root-only like `openPoints`: a source is the file's, not a room's. Absent, never an empty list,
+   * when there are none, which is every file written before v37.
+   */
+  sources?: DocumentSource[];
 }
 
 /** Bump when `libraryShapeOf` changes what it records — the only lever for

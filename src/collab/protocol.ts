@@ -170,12 +170,15 @@ export interface Resend {
 export type HostMessage =
   /** `key` is this collaborator's alone: peer ids are visible to everyone, so reclaiming one after a drop takes the key too. */
   /** `proof` answers a resume made by proof: the owner's `resumeProof`, so the collaborator knows it is the session they left. */
-  | ({ t: 'welcome'; v: number; session: string; peer: string; key: string; role: Role; seq: number; snapshot: unknown; peers: PeerInfo[]; proof?: string } & Resend)
+  /** `sources`: whether this session's owner shares source references (`HostOptions.shareSources`). Absent is not shared. */
+  | ({ t: 'welcome'; v: number; session: string; peer: string; key: string; role: Role; seq: number; snapshot: unknown; peers: PeerInfo[]; proof?: string; sources?: boolean } & Resend)
   | ({ t: 'snapshot'; seq: number; snapshot: unknown } & Resend)
   | { t: 'commit'; seq: number; changes: unknown; origin: string; clientSeq?: number }
   | { t: 'ack'; clientSeq: number; rejected?: RejectReason }
   | { t: 'peers'; peers: PeerInfo[] }
   | { t: 'role'; role: Role }
+  /** The owner changed whether source references are shared. What follows, or no longer follows, is the owner's to send. */
+  | { t: 'sources'; shared: boolean }
   | { t: 'presence'; peer: string; presence: Presence | null }
   | { t: 'follow'; state: FollowState | null }
   | { t: 'ping'; n: number }
@@ -387,7 +390,8 @@ export function readHostMessage(value: unknown): HostMessage | null {
       const resend = readResend(value);
       const proof = value.proof === undefined ? undefined : readProof(value.proof);
       if (!isInt(value.v, 1) || !session || !peer || !key || !role || !isInt(value.seq) || !peers || !isRecord(value.snapshot) || !resend || proof === null) return null;
-      return { t: 'welcome', v: value.v, session, peer, key, role, seq: value.seq, snapshot: value.snapshot, peers, ...resend, ...(proof === undefined ? {} : { proof }) };
+      if (value.sources !== undefined && typeof value.sources !== 'boolean') return null;
+      return { t: 'welcome', v: value.v, session, peer, key, role, seq: value.seq, snapshot: value.snapshot, peers, ...resend, ...(proof === undefined ? {} : { proof }), ...(value.sources === undefined ? {} : { sources: value.sources }) };
     }
     case 'snapshot': {
       const resend = readResend(value);
@@ -420,6 +424,8 @@ export function readHostMessage(value: unknown): HostMessage | null {
       const role = readRole(value.role);
       return role ? { t: 'role', role } : null;
     }
+    case 'sources':
+      return typeof value.shared === 'boolean' ? { t: 'sources', shared: value.shared } : null;
     case 'presence': {
       const peer = readId(value.peer);
       if (!peer) return null;

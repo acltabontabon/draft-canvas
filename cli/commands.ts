@@ -9,13 +9,14 @@
  * - `2`: the input was wrong: an unknown option, a file that is not a diagram.
  * - `3`: it could not finish: a folder that can't be read, an output that can't be written.
  *
- * No command changes a diagram. `render` writes only the output file it is given.
+ * No command changes a diagram. `render`, `review` and `discover` write only the output file they are given.
  */
 
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { checkDiagram, builtinFindings, countBySeverity, impactOf, parseConfig, reaches, sortFindings, SEVERITIES, type CheckConfig, type CheckReport, type Finding, type RepoReader, type Severity } from '../src/checks';
 import { viewOf } from '../src/depth/tree';
+import { compareSnapshots, comparisonText, discover as runDiscovery, DiscoveryError, DISCOVERY_LIMITS, normalizeScope, parseSnapshot, PROVIDERS, shortHash, snapshotText, type Snapshot } from '../src/discovery';
 import { LIMITS } from '../src/document/limits';
 import { CURRENT_VERSION, type DraftDocument } from '../src/document/types';
 import { realRepairs } from '../src/document/validate';
@@ -61,8 +62,10 @@ export async function run(command: string, args: Args, version: string): Promise
         return await review(args, version);
       case 'render':
         return render(args);
+      case 'discover':
+        return await discoverCommand(args, version);
       default:
-        throw new UsageError(`Unknown command "${command}". Try: inspect, check, impact, diff, review, render.`);
+        throw new UsageError(`Unknown command "${command}". Try: inspect, check, impact, diff, review, render, discover.`);
     }
   } catch (error) {
     if (error instanceof UsageError) return { code: EXIT.usage, stdout: '', stderr: `${error.message}\n` };
@@ -431,6 +434,79 @@ function render(args: Args): Outcome {
   const view = viewFor(document, args);
   const { svg } = renderDocumentSvg(view, { theme, transparent: args.flags.transparent === true, idScope: text(args, 'view') ?? 'root' });
   return write(args, path, svg);
+}
+
+// --- discover --------------------------------------------------------------------------------
+
+/**
+ * The id a run from the terminal gives its source: worked out from the name alone, so two runs
+ * under one name can be compared. It is not the id of a source connected in the editor, which is
+ * minted when the connection is made, and it never stands in for one: the prefix says so.
+ */
+export function cliSourceId(name: string): string {
+  return `cli_${shortHash('cli-source', name)}`;
+}
+
+function snapshotFrom(path: string | undefined, what: string): Snapshot {
+  if (!path) throw new UsageError(`Name ${what}: a snapshot file written by discover.`);
+  let source: string;
+  try {
+    if (statSync(path).size > DISCOVERY_LIMITS.bytes) throw new UsageError(`${path} is too large to be a snapshot.`);
+    source = readFileSync(path, 'utf8');
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    throw new UsageError(`${path} could not be read.`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(source);
+  } catch {
+    throw new UsageError(`${path} is not valid JSON.`);
+  }
+  const parsed = parseSnapshot(raw);
+  if (!parsed.ok) throw new UsageError(`${path}: ${parsed.error}`);
+  return parsed.snapshot;
+}
+
+async function discoverCommand(args: Args, version: string): Promise<Outcome> {
+  if (args.flags.compare !== undefined) {
+    only(args, ['compare', 'json']);
+    const before = snapshotFrom(text(args, 'compare'), 'the earlier snapshot');
+    const after = snapshotFrom(args.positional[0], 'the later snapshot');
+    const comparison = compareSnapshots(before, after);
+    // A difference is something to read, never a failure: this exits 0 whatever it found.
+    if (args.flags.json) return out(JSON.stringify({ tool: { name: 'draftcanvas', version }, ...comparison }, null, 2));
+    return out([`${before.source.name} — ${text(args, 'compare')} and ${args.positional[0]}`, ...comparisonText(comparison)].join('\n'));
+  }
+
+  only(args, ['repo', 'scope', 'name', 'previous', 'output']);
+  const folder = text(args, 'repo');
+  if (!folder) throw new UsageError('Name the folder to read: --repo <folder>.');
+  if (!text(args, 'output')) throw new UsageError('Name the file to write the snapshot to: --output <snapshot.json>.');
+  const scope = normalizeScope(text(args, 'scope') ?? '');
+  if (scope === null) throw new UsageError('--scope takes a folder inside the repository, as a relative path.');
+  const name = text(args, 'name') ?? basename(resolve(folder));
+  const previous = text(args, 'previous') ? snapshotFrom(text(args, 'previous'), 'the earlier snapshot') : undefined;
+  const reader = fileSystemReader(folder);
+  let snapshot: Snapshot;
+  try {
+    snapshot = await runDiscovery(reader, { source: { id: cliSourceId(name), name }, scope, providers: PROVIDERS, ...(previous ? { previous } : {}) });
+  } catch (error) {
+    if (error instanceof DiscoveryError) throw new UsageError(error.message);
+    throw error;
+  }
+  const written = write(args, '', snapshotText(snapshot));
+  const states = new Map<string, number>();
+  for (const unit of snapshot.units) states.set(unit.state, (states.get(unit.state) ?? 0) + 1);
+  const unread = [...states].filter(([state]) => state !== 'scanned' && state !== 'absent').map(([state, count]) => `${count} ${state}`);
+  const lines = [
+    `${snapshot.source.name}${snapshot.scope ? ` (${snapshot.scope})` : ''}: ${plural(snapshot.facts.length, 'fact')}, ${plural(snapshot.links.length, 'link')} from ${plural(states.get('scanned') ?? 0, 'file')} read, of ${snapshot.listing.files} listed.`,
+    ...(snapshot.listing.refused ? [`${plural(snapshot.listing.refused, 'file')} ${snapshot.listing.refused === 1 ? 'has a path' : 'have paths'} that could not be kept as a location, and ${snapshot.listing.refused === 1 ? 'was' : 'were'} not read.`] : []),
+    ...(snapshot.listing.complete ? [] : ['The listing was not complete: a file not listed may still be there.']),
+    ...(unread.length ? [`Not read to the end: ${unread.join(', ')}.`] : []),
+    ...(states.get('absent') ? [`${plural(states.get('absent')!, 'file')} read last time ${states.get('absent') === 1 ? 'is' : 'are'} no longer there.`] : []),
+  ];
+  return { ...written, stdout: `${lines.join('\n')}\n` };
 }
 
 function plural(n: number, one: string, many = `${one}s`): string {

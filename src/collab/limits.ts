@@ -125,6 +125,9 @@ export function growthOf(before: DraftDocument, after: DraftDocument, changes: r
       case 'style':
         bytes += (change.value ? written(change.value, 1).bytes : 0) - (before.style ? written(before.style, 1).bytes : 0);
         break;
+      case 'sources':
+        bytes += (change.value.length ? written(change.value, 1).bytes : 0) - (before.sources?.length ? written(before.sources, 1).bytes : 0);
+        break;
       // The same bytes elsewhere — but at another depth, every line of it indented more or less (a
       // shape takes its rooms along).
       case 'move': {

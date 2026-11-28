@@ -25,6 +25,11 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Pinned views fit the window** — A view pinned on a step is now a part of the diagram and not a
   zoom level, so it shows the same thing on a laptop and on a projector. The part taken is outlined
   on the canvas when you take it and when you point at its step.
+- **Read a repository from the command line** — `draftcanvas discover` lists what a folder holds
+  (the applications, stores and brokers a Compose file declares, and the kinds of project there
+  are) as a snapshot of names and locations, never file contents. `--compare` says what two
+  snapshots hold differently. Nothing is run or sent anywhere. See
+  [Connected sources](docs/guides/connected-sources.md).
 - **A fuller example** — **Try an example** now opens a small online store that shows what a
   diagram can hold: a view inside one of its applications and another inside that, one part drawn
   in two views, and a walkthrough that goes inside and comes back out.
@@ -71,6 +76,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **Source references stay with you** — A read-only link, a live session, an editable PNG or SVG
+  and the download for Use in docs no longer carry the files and lines your shapes cite. The
+  `.draftcanvas` file, backups and history keep them, and nothing a collaborator sends can change
+  them. See [Privacy and security](docs/reference/privacy.md#connected-sources).
 - **Finding your way back** — Coming back out of a shape returns you to the view you left, panned
   and zoomed as it was, where it used to refit the whole view. `⇧G` and `⌥G` now go back and forward
   through every room you stepped into and every place you jumped to, and going to a search result,

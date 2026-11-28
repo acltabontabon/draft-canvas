@@ -959,6 +959,12 @@ const MIGRATIONS: Record<number, Migration> = {
   // so an older build refuses the file rather than playing a walkthrough with its scenes, its
   // steps inside and its build-up missing, and dropping them on save.
   35: (document) => document,
+  // Optional `sources` at the root (the sources a diagram is connected to: an id and a name each),
+  // and `source`, `dirty` and `via` on an evidence entry: which source a reference was read from,
+  // whether its tree was clean, and what read it. A diagram without them means what it always did.
+  // The version moves so an older build refuses the file: it would drop every reference that names
+  // its source, and the list of sources with them, on save.
+  36: (document) => document,
 };
 
 export class UnsupportedVersionError extends Error {

@@ -68,7 +68,7 @@ export interface ElementChange {
 }
 
 export interface FileLevelChange {
-  kind: 'title' | 'settings' | 'style' | 'level' | 'order';
+  kind: 'title' | 'settings' | 'style' | 'sources' | 'level' | 'order';
   room?: RoomId;
   categories: Category[];
 }
@@ -215,6 +215,10 @@ export function semanticDiff(before: DraftDocument | null, after: DraftDocument)
         break;
       case 'style':
         file.push({ kind: 'style', categories: ['style'] });
+        break;
+      // Which sources the diagram is connected to: about the file, like its title.
+      case 'sources':
+        file.push({ kind: 'sources', categories: ['metadata'] });
         break;
       case 'level':
         file.push({ kind: 'level', room: change.room, categories: ['properties'] });

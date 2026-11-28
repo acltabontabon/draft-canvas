@@ -1,6 +1,7 @@
 import { finite, oneOf, oneOfOptional, safeId, text } from './validationValues';
 import { parseAttachments, validateAttachableFields } from './validateAttachments';
 import { parseEvidence } from './evidence';
+import { normalizeSources } from './sources';
 import { isArchitecture } from './architectureShapes';
 /**
  * The untrusted-input boundary.
@@ -1101,6 +1102,14 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       const { style, repairs: styleRepairs } = normalizeStyle(raw.style);
       repairs.push(...styleRepairs);
       return style === undefined ? {} : { style };
+    })(),
+    // The sources the file is connected to, read at the root only and rebuilt from an id and a name
+    // each: nothing else written beside them is kept. Absent stays absent.
+    ...(() => {
+      if (!isRoot) return {};
+      const { sources, repairs: sourceRepairs } = normalizeSources(raw.sources);
+      repairs.push(...sourceRepairs);
+      return sources === undefined ? {} : { sources };
     })(),
   };
 

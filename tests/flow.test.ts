@@ -1179,13 +1179,13 @@ describe('parseDocument: a walkthrough’s fields are kept, repaired, and migrat
     const before = [{ id: 'f', title: 'Told', steps: [{ id: 's1', edgeId: 'sp', caption: 'Pays', viewport: { x: 1, y: 2, zoom: 1.5 } }] }];
     const result = parseDocument(JSON.stringify(file(before, 35)));
     if (!result.ok) throw new Error(result.error);
-    expect(result.document.version).toBe(36);
+    expect(result.document.version).toBe(CURRENT_VERSION);
     expect(result.document.flows).toEqual(before);
   });
 
-  it('is refused by nothing newer than itself: the version is 36', () => {
-    expect(CURRENT_VERSION).toBe(36);
-    const newer = parseDocument(JSON.stringify(file([], 37)));
+  it('came with version 36, and a file newer than this build reads is refused', () => {
+    expect(CURRENT_VERSION).toBeGreaterThanOrEqual(36);
+    const newer = parseDocument(JSON.stringify(file([], CURRENT_VERSION + 1)));
     expect(newer.ok).toBe(false);
   });
 });

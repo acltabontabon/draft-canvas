@@ -20,6 +20,7 @@
 import { LIMITS } from '../document/limits';
 import { cleanTitle } from '../document/sanitize';
 import { CURRENT_VERSION, DRAFT_FORMAT, VIEW_LEVELS, type DraftDocument, type DraftEdge, type DraftFlow, type DraftSettings, type OpenPoint, type ViewLevel } from '../document/types';
+import { normalizeSources } from '../document/sources';
 import { normalizeStyle } from '../document/style';
 import { normalizeDocument } from '../document/validate';
 import { parseInkStroke } from '../document/ink';
@@ -174,6 +175,13 @@ function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean): 
       // The same check a style in a file gets: rebuilt from a whitelist, drawings kept only whole.
       const value = normalizeStyle(candidate.value).style;
       return value ? { kind: 'style', value } : 'unreadable style';
+    }
+    case 'sources': {
+      if (!Array.isArray(candidate.value) || candidate.value.length > LIMITS.maxSources) return 'unreadable sources';
+      // The same check the list in a file gets: an id and a name each, and nothing else kept. An
+      // entry a load would drop is refused, so no copy holds a list the others do not.
+      const value = normalizeSources(candidate.value).sources ?? [];
+      return value.length === candidate.value.length ? { kind: 'sources', value } : 'unreadable sources';
     }
     case 'level': {
       const room = roomOf(candidate.room);

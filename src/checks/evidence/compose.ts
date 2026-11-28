@@ -10,20 +10,16 @@
  * else is left alone.
  *
  * The file is parsed, never executed: no variable is expanded, no `include` or `extends` is
- * followed, no image is looked up.
+ * followed, no image is looked up. The reading itself is discovery's
+ * (`discovery/providers/compose.ts`), so a check and a discovery run read the format one way.
  */
 
-import { parse } from 'yaml';
+import { composeFiles, readCompose } from '../../discovery/providers/compose';
 import { labelOf, type ArchModel, type Entity } from '../../model/model';
 import { about } from '../about';
 import { finding, type Finding } from '../finding';
 import { normalizeRepoPath, type RepoListing, type RepoReader } from './reader';
 
-const COMPOSE_FILE = /(^|\/)(docker-)?compose(\.[A-Za-z0-9_-]+)?\.ya?ml$/;
-/** Compose files read in one check, shallowest first. */
-const MAX_FILES = 12;
-/** Services read from one file. */
-const MAX_SERVICES = 200;
 /** Findings of each kind from one file; the rest are counted in the last one. */
 const MAX_LISTED = 40;
 
@@ -32,31 +28,14 @@ interface Declared {
   dependsOn: string[];
 }
 
-/** The services a Compose document declares, or `null` when it is not one. */
+/** The services a Compose document declares, or `null` when it is not one. Read by discovery's one reader of the format. */
 export function composeServices(text: string): Declared[] | null {
-  let root: unknown;
-  try {
-    // Aliases are capped so a small file can't expand into a huge one.
-    root = parse(text, { maxAliasCount: 64, prettyErrors: false });
-  } catch {
-    return null;
-  }
-  if (!isRecord(root) || !isRecord(root.services)) return null;
-  const out: Declared[] = [];
-  for (const [name, value] of Object.entries(root.services).slice(0, MAX_SERVICES)) {
-    const depends = isRecord(value) ? value.depends_on : undefined;
-    const dependsOn = Array.isArray(depends) ? depends.filter((item): item is string => typeof item === 'string') : isRecord(depends) ? Object.keys(depends) : [];
-    out.push({ name, dependsOn });
-  }
-  return out;
+  return readCompose(text)?.map(({ name, dependsOn }) => ({ name, dependsOn })) ?? null;
 }
 
 export async function checkCompose(model: ArchModel, reader: RepoReader, listing?: RepoListing): Promise<Finding[]> {
   const files = listing ?? (await reader.list());
-  const candidates = files.paths
-    .filter((path) => COMPOSE_FILE.test(path))
-    .sort((a, b) => a.split('/').length - b.split('/').length || (a < b ? -1 : a > b ? 1 : 0))
-    .slice(0, MAX_FILES);
+  const candidates = composeFiles(files.paths);
   const findings: Finding[] = [];
   const entities = [...model.entities.values()];
 
@@ -150,8 +129,4 @@ function quote(entity: Entity): string {
 
 function clip(text: string): string {
   return text.length > 60 ? `${text.slice(0, 59)}…` : text;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
 }

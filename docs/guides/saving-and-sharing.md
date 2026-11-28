@@ -56,7 +56,9 @@ Image options:
 - Open-point markers are included unless you untick them. [Sketches](sketching.md) are drawn too,
   except in a **Selection only** image.
 - **Editable** embeds the whole diagram so the image can be imported and edited again. It is on by
-  default for SVG, off for PNG.
+  default for SVG, off for PNG. The diagram inside leaves out its source references (the files and
+  lines its shapes cite, and its [connected sources](connected-sources.md)); the `.draftcanvas`
+  file keeps them.
 
 ## Import a file
 
@@ -84,7 +86,9 @@ Canvas lays it out itself and skips styling. A `sequenceDiagram` becomes an edit
 ## Share a diagram
 
 Send a read-only link, an [exported file or image](#export-a-file), or invite people to
-[edit live](collaborating.md). A link opens as a view-only snapshot.
+[edit live](collaborating.md). A link opens as a view-only snapshot. It leaves out the diagram's
+source references: the files and lines its shapes cite, and its
+[connected sources](connected-sources.md). An exported `.draftcanvas` file keeps them.
 
 ### Create a protected link
 

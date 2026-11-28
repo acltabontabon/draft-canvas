@@ -437,9 +437,12 @@ function keyFor(file: DraftDocument, same: string, members: readonly Appearance[
   return id;
 }
 
-/** An evidence entry as text, for telling an entry that is exactly another from one that is not. */
+/**
+ * An evidence entry as text, for telling an entry that is exactly another from one that is not.
+ * Which source it was read from is part of it: the same file cited from two sources is two entries.
+ */
 export function evidenceKey(entry: SourceEvidence): string {
-  return JSON.stringify([entry.path, entry.basis, entry.symbol ?? null, entry.commit ?? null, entry.line ?? null, entry.explanation ?? null]);
+  return JSON.stringify([entry.path, entry.basis, entry.symbol ?? null, entry.commit ?? null, entry.line ?? null, entry.explanation ?? null, entry.source ?? null, entry.dirty ?? null, entry.via ?? null]);
 }
 
 /**

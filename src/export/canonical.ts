@@ -12,6 +12,7 @@
  * lenient reader) goes after the known ones, sorted, with its own value deep-sorted the same way.
  * A key whose value is `undefined` is not written at all — "absent" is the only spelling of none.
  */
+import { canonicalSources } from '../document/sources';
 import { canonicalStyle } from '../document/style';
 import type {
   Attachment,
@@ -268,4 +269,6 @@ export const canonical = {
   openPoints: list(openPoint) as (points: OpenPoint[]) => unknown,
   // A style orders its own keys: the check that makes it safe is also what makes it canonical.
   style: canonicalStyle,
+  // Id then name, in id order: the one order the list is kept in.
+  sources: canonicalSources,
 } satisfies Partial<Record<keyof DraftDocument, unknown>>;

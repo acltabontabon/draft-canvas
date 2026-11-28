@@ -4821,6 +4821,8 @@ function shallowEqualDocument(a: DraftDocument, b: DraftDocument): boolean {
     a.openPoints === b.openPoints &&
     // The diagram's own look changes nothing else in the file either.
     a.style === b.style &&
+    // Connecting, renaming or disconnecting a source touches nothing else in the file.
+    a.sources === b.sources &&
     // Saying what a view shows changes nothing else about it, so without this the one edit that
     // only ever changes `level` would be thrown away as a no-op.
     a.level === b.level &&

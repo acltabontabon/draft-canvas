@@ -104,6 +104,51 @@ describe('the headless CLI reads files and nothing else', () => {
   });
 });
 
+/**
+ * Discovery reads source a person has on their own machine, and it reads it only through the reader
+ * it is handed. Nothing in `src/discovery/` may have another way to a file, a program, a network or
+ * the machine it runs on: no path of its own, no environment, no clock that decides a result.
+ */
+describe('discovery reads through its reader and nothing else', () => {
+  const files = sourceFiles(join(SRC, 'discovery'));
+  const BANNED: [string, RegExp][] = [
+    ...NETWORK_APIS,
+    ...PEER_APIS,
+    ...EVAL_APIS,
+    ['the process', /\bprocess\b/],
+    ['a file system', /['"](node:)?fs(\/promises)?['"]|\breadFile\w*\b|\bwriteFile\w*\b|\breaddir\w*\b|\bFileSystem\w*Handle\b|\bshowDirectoryPicker\b/],
+    ['a child process', /child_process|\bspawn(Sync)?\b|\bexec(File)?(Sync)?\s*\(/],
+    ['a Node module', /['"]node:[a-z_/]+['"]|\brequire\s*\(/],
+    ['a path of its own', /\bfrom\s+['"](node:)?(path|os|url)['"]|\bhomedir\b|\bcwd\b|\b__dirname\b|import\.meta\b|file:\/\//],
+    ['a worker or a timer', /\bnew\s+Worker\b|\bsetTimeout\b|\bsetInterval\b/],
+    ['browser storage', /\bindexedDB\b|\blocalStorage\b|\bsessionStorage\b/],
+    ['the DOM', /\bdocument\.|\bwindow\.|\bnavigator\./],
+  ];
+
+  it('finds discovery', () => {
+    expect(files.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it.each(BANNED)('uses no %s in src/discovery/', (_name, pattern) => {
+    expect(files.filter((file) => pattern.test(code(file))).map((file) => relative(ROOT, file))).toEqual([]);
+  });
+
+  it('imports one package, the parser, and only where a Compose file is read', () => {
+    const packages = new Map<string, string[]>();
+    for (const file of files) {
+      for (const [, specifier] of code(file).matchAll(/\bfrom\s+['"]([^'".][^'"]*)['"]/g)) packages.set(specifier!, [...(packages.get(specifier!) ?? []), relative(ROOT, file).split(sep).join('/')]);
+    }
+    expect([...packages]).toEqual([['yaml', ['src/discovery/providers/compose.ts']]]);
+  });
+
+  it('never builds a reader: it is handed one', () => {
+    // `memoryReader` is the one reader made here, over text a caller already holds; the one over a
+    // folder is the CLI's (`cli/repo.ts`), and later the desktop's.
+    const makers = files.filter((file) => /\blist\s*:\s*async\b/.test(code(file))).map((file) => relative(ROOT, file).split(sep).join('/'));
+    expect(makers).toEqual(['src/discovery/reader.ts']);
+  });
+});
+
 describe('nothing on the canvas can reach a network', () => {
   const files = sourceFiles(SRC);
 
@@ -204,8 +249,9 @@ describe('nothing on the canvas can reach a network', () => {
         'isomorphic-git',
         // The `Buffer` isomorphic-git expects, installed as a global in the history worker only.
         'buffer',
-        // Reads Docker Compose files when a diagram's evidence is checked (`checks/evidence/compose.ts`).
-        // Parsing only, with aliases capped; nothing in a file is run or followed.
+        // Reads Docker Compose files, for a discovery run and when a diagram's evidence is checked
+        // (`discovery/providers/compose.ts`). Parsing only, with aliases capped; nothing in a file is
+        // run or followed.
         'yaml',
       ]),
     );

@@ -188,8 +188,8 @@ export function merge(base: DraftDocument, ours: DraftDocument, theirs: DraftDoc
       continue;
     }
 
-    if (valueA.kind === 'title' || valueA.kind === 'settings' || valueA.kind === 'style' || valueA.kind === 'level' || valueA.kind === 'order') {
-      const what = valueA.kind === 'style' ? 'how the diagram is drawn' : valueA.kind === 'order' ? 'the order of elements' : valueA.kind === 'level' ? 'what a view shows' : `the diagram’s ${valueA.kind}`;
+    if (valueA.kind === 'title' || valueA.kind === 'settings' || valueA.kind === 'style' || valueA.kind === 'sources' || valueA.kind === 'level' || valueA.kind === 'order') {
+      const what = valueA.kind === 'style' ? 'how the diagram is drawn' : valueA.kind === 'sources' ? 'the connected sources' : valueA.kind === 'order' ? 'the order of elements' : valueA.kind === 'level' ? 'what a view shows' : `the diagram’s ${valueA.kind}`;
       choose({ id: key, kind: 'file', key, label: what, ours: valueA, theirs: valueB, description: `Both sides changed ${what}, differently.` }, { ours: [valueA], theirs: [valueB], base: [] });
       continue;
     }

@@ -415,7 +415,7 @@ export class Reader {
 export function readEvidence(r: Reader, value: unknown, path: string): SourceEvidence[] | undefined {
   if (value === undefined) return undefined;
   const entries = r.array(value, path, EVIDENCE_LIMIT);
-  for (const [index, entry] of entries.entries()) if (!isEvidence(entry)) r.problems.add('INVALID_INPUT', `${path}/${index}`, 'must be a relative source path, observed/inferred basis and bounded optional symbol, commit, line and explanation');
+  for (const [index, entry] of entries.entries()) if (!isEvidence(entry)) r.problems.add('INVALID_INPUT', `${path}/${index}`, 'must be a relative source path, observed/inferred basis and bounded optional symbol, commit, line and explanation (source, dirty and via only as read_diagram returned them)');
   return entries.filter(isEvidence).map((entry) => ({ ...entry }));
 }
 

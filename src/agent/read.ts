@@ -705,6 +705,9 @@ function project(
           }
         : {};
     })(),
+    // The sources the diagram is connected to, as the file names them: what an evidence entry's
+    // `source` refers to. An id and a name each; where a source is was never in the file to tell.
+    ...(file.sources?.length ? { sources: file.sources.map((source) => ({ id: source.id, name: source.name })) } : {}),
     ...(Object.keys(suggestions).length ? { suggestions } : {}),
     // Facts read from the semantics, not requests: what to do about each is the person's call.
     ...(review.length ? { review } : {}),

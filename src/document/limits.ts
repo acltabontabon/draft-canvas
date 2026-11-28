@@ -58,6 +58,10 @@ export const LIMITS = {
   /** A point can be raised for every connector of a busy diagram, and a meeting that raises more
    *  than this has stopped being a meeting. */
   maxOpenPoints: 200,
+  /** Sources one diagram is connected to (`DraftDocument.sources`): a system's repositories, not a registry. */
+  maxSources: 24,
+  /** What a person calls a connected source: a repository's name, a line at most. */
+  maxSourceNameLength: 80,
   /** A sentence or two of context — "Confirm sync vs async with the payments team" — not a spec. */
   maxOpenPointContextLength: 500,
   /** One point may be about this many shapes and connectors at once — a whole boundary's worth. */

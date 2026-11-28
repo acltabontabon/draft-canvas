@@ -9,6 +9,7 @@ import { repairCompensationLinks } from './compensation';
 import { createId } from './ids';
 import { addInk, reissueInk } from './ink';
 import { OPEN_POINT_ID_PREFIX, pruneOpenPoints } from './openPoints';
+import { citingKnownSources } from './sources';
 import { defaultSizeFor, maxSizeFor } from './factory';
 import { anchorBandOf, bandWords } from './queueGeometry';
 import { cleanStepFrame, pruneFlowSteps, stepShowsSomething } from './flow';
@@ -832,7 +833,9 @@ export function pasteFragment(
   used?: PasteUsage,
   options?: PasteOptions,
 ): { doc: DraftDocument; nodeIds: string[]; edgeIds: string[]; inkIds: string[]; nestedFlows: number; truncated: boolean; tooDeep: boolean; renamed: IdRenames } {
-  const instantiated = instantiateFragment(fragment, offset, options);
+  // A reference copied from another diagram keeps where it points and loses the source it names:
+  // that id is the other diagram's (`citingKnownSources`). Within one diagram nothing changes.
+  const instantiated = instantiateFragment(citingKnownSources(fragment, doc.sources), offset, options);
   const current = pasteUsage(doc, used);
   // `LIMITS.maxNodes`/`maxEdges` are otherwise only enforced on a document taken as a whole (file
   // import, clipboard decode) — pasting/duplicating repeatedly into an already-open document has

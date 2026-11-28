@@ -8,6 +8,7 @@
  */
 
 import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, OPEN_POINT_KINDS, SIDES, TEXT_ALIGNS, TEXT_BACKGROUNDS, TEXT_FONTS, TEXT_ROLES } from '../document/types';
+import { EVIDENCE_VIA } from '../document/evidence';
 import { LIMITS } from '../document/limits';
 import { AGENT_LIMITS, NEW_ID } from './input';
 import { OP_FIELDS, SET_FIELDS } from './fields';
@@ -45,6 +46,8 @@ const evidence: Schema = {
       path: text(500, 'Repository-relative source path; a reference, never read by Draft Canvas.'),
       basis: { enum: ['observed', 'inferred'] }, symbol: text(200), commit: text(80),
       line: { type: 'integer', minimum: 1 }, explanation: text(300),
+      // Set when a reference was read from a connected source; kept as read.
+      source: text(LIMITS.maxIdLength), dirty: { const: true }, via: { type: 'string', pattern: EVIDENCE_VIA.source },
     }, required: ['path', 'basis'], additionalProperties: false,
   },
 };

@@ -7,6 +7,11 @@
  * viewport) and the file's own bookkeeping (`metadata` other than its title). A host broadcasting
  * the diff of each of its commits therefore keeps every collaborator's copy equal to its own.
  *
+ * Source references are the one part a caller may leave out (`DiffOptions.sources`): the evidence a
+ * shape or connector cites and the file's list of connected sources. Left out, they are not in the
+ * comparison at all, so `applyChanges(a, diffFile(a, b, off), off)` is `b` with `a`'s references:
+ * what a session whose owner has not chosen to share them sends, and what it takes.
+ *
  * Operations share unchanged structure, so most comparisons end at identity; the rest compare values,
  * never serialized text — a keystroke in a thousand-shape diagram must not stringify the diagram.
  *
@@ -14,6 +19,7 @@
  * top-level fields that differ. That is what lets two people's changes to different fields of one
  * element both land. Something new is told whole, and something gone as `null`.
  */
+import { withoutEvidence } from '../document/sources';
 import type { DraftDocument, DraftNode } from '../document/types';
 import { ROOT_ROOM, type Change, type NodeValue, type RoomId } from './changes';
 import { sameExcept, sameValue } from './equal';
@@ -38,7 +44,17 @@ export interface DiffOptions {
    * that wants each element as it became (history's comparison and merge), never for what is sent.
    */
   whole?: boolean;
+  /**
+   * `false` leaves source references out: no change names an element's `evidence`, a new element
+   * is told without it, and the file's list of sources is never told. For what is sent to people
+   * the owner has not chosen to share references with. Anything asking what an edit changed (undo,
+   * history) leaves this alone, and is told everything.
+   */
+  sources?: boolean;
 }
+
+/** The one field of a shape or a connector that is a source reference. */
+export const SOURCE_FIELD = 'evidence';
 
 const own = (value: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
 
@@ -53,18 +69,18 @@ export interface FieldsPatch {
  * Compared as `sameValue` compares, so a field holding `undefined` is a field that is not there.
  * Never names `id`, which says which element it is, nor `inside`, which is a room of its own.
  */
-export function fieldsBetween(before: object, after: object): FieldsPatch | null {
+export function fieldsBetween(before: object, after: object, skipped?: string): FieldsPatch | null {
   const was = before as Record<string, unknown>;
   const now = after as Record<string, unknown>;
   let set: Record<string, unknown> | undefined;
   let unset: string[] | undefined;
   for (const key in now) {
-    if (key === 'id' || key === 'inside' || !own(now, key) || now[key] === undefined) continue;
+    if (key === 'id' || key === 'inside' || key === skipped || !own(now, key) || now[key] === undefined) continue;
     if (own(was, key) && sameValue(was[key], now[key])) continue;
     (set ??= {})[key] = now[key];
   }
   for (const key in was) {
-    if (key === 'id' || key === 'inside' || !own(was, key) || was[key] === undefined) continue;
+    if (key === 'id' || key === 'inside' || key === skipped || !own(was, key) || was[key] === undefined) continue;
     if (!own(now, key) || now[key] === undefined) (unset ??= []).push(key);
   }
   if (!set && !unset) return null;
@@ -80,13 +96,15 @@ export function diffFile(prev: DraftDocument, next: DraftDocument, options: Diff
   if (prev.metadata.title !== next.metadata.title) out.push({ kind: 'title', value: next.metadata.title });
   if (prev.settings !== next.settings && !sameValue(prev.settings, next.settings)) out.push({ kind: 'settings', value: next.settings });
   if (prev.style !== next.style && !sameValue(prev.style, next.style)) out.push({ kind: 'style', value: next.style ?? null });
+  const cited = options.sources !== false;
+  if (cited && prev.sources !== next.sources && !sameValue(prev.sources, next.sources)) out.push({ kind: 'sources', value: next.sources ?? [] });
 
   const implied = options.implied === true;
   const whole = options.whole === true;
-  diffElements(before, after, 'node', out, implied, whole);
-  diffElements(before, after, 'edge', out, implied, whole);
-  diffElements(before, after, 'flow', out, implied, true);
-  diffElements(before, after, 'ink', out, implied, true);
+  diffElements(before, after, 'node', out, implied, whole, cited);
+  diffElements(before, after, 'edge', out, implied, whole, cited);
+  diffElements(before, after, 'flow', out, implied, true, true);
+  diffElements(before, after, 'ink', out, implied, true, true);
   diffRooms(before, after, out, implied);
   diffPoints(prev, next, out);
   return out;
@@ -96,41 +114,45 @@ function locationsOf(index: FileIndex, kind: ElementKind): Map<string, Located<{
   return elementsOf(index, kind);
 }
 
-function sameElement(kind: ElementKind, a: { id: string }, b: { id: string }): boolean {
+function sameElement(kind: ElementKind, a: { id: string }, b: { id: string }, cited: boolean): boolean {
   if (a === b) return true;
-  return kind === 'node'
-    ? sameExcept(a as unknown as Record<string, unknown>, b as unknown as Record<string, unknown>, 'inside')
-    : sameValue(a, b);
+  const left = a as unknown as Record<string, unknown>;
+  const right = b as unknown as Record<string, unknown>;
+  if (kind === 'node') return sameExcept(left, right, 'inside', cited ? undefined : SOURCE_FIELD);
+  return cited || kind !== 'edge' ? sameValue(a, b) : sameExcept(left, right, SOURCE_FIELD);
 }
 
-function diffElements(before: FileIndex, after: FileIndex, kind: ElementKind, out: Change[], implied: boolean, whole: boolean): void {
+function diffElements(before: FileIndex, after: FileIndex, kind: ElementKind, out: Change[], implied: boolean, whole: boolean, cited: boolean): void {
   const was = locationsOf(before, kind);
   const now = locationsOf(after, kind);
 
   for (const [id, located] of now) {
     const old = was.get(id);
     if (!old) {
-      out.push(changeOf(kind, id, located.room, located.value));
+      out.push(changeOf(kind, id, located.room, located.value, cited));
       continue;
     }
     if (old.room !== located.room) out.push({ kind: 'move', target: kind, id, room: located.room });
-    if (sameElement(kind, old.value, located.value)) continue;
-    const fields = whole || (kind !== 'node' && kind !== 'edge') ? null : fieldsBetween(old.value, located.value);
+    if (sameElement(kind, old.value, located.value, cited)) continue;
+    const fields = whole || (kind !== 'node' && kind !== 'edge') ? null : fieldsBetween(old.value, located.value, cited ? undefined : SOURCE_FIELD);
     if (fields) out.push({ kind: 'fields', target: kind, id, ...fields } as Change);
-    else out.push(changeOf(kind, id, located.room, located.value));
+    else out.push(changeOf(kind, id, located.room, located.value, cited));
   }
 
   for (const [id, old] of was) {
     if (now.has(id)) continue;
     // Gone because the shape that owned its room is gone: removing the owner says so already.
     if (!implied && old.room !== ROOT_ROOM && !after.nodes.has(old.room)) continue;
-    out.push(changeOf(kind, id, old.room, null));
+    out.push(changeOf(kind, id, old.room, null, cited));
   }
 }
 
-function changeOf(kind: ElementKind, id: string, room: RoomId, value: { id: string } | null): Change {
-  if (kind === 'node') return { kind, id, room, value: value === null ? null : nodeValue(value as DraftNode) };
-  return { kind, id, room, value } as Change;
+function changeOf(kind: ElementKind, id: string, room: RoomId, value: { id: string } | null, cited: boolean): Change {
+  if (kind === 'node') {
+    const own = value === null ? null : nodeValue(value as DraftNode);
+    return { kind, id, room, value: own === null || cited ? own : withoutEvidence(own) };
+  }
+  return { kind, id, room, value: value === null || cited || kind !== 'edge' ? value : withoutEvidence(value as { id: string; evidence?: unknown }) } as Change;
 }
 
 const ROOM_COLLECTIONS = ['nodes', 'edges', 'flows', 'ink'] as const;

@@ -171,7 +171,9 @@ function sameContent(a: DraftDocument, b: DraftDocument, path: readonly string[]
     // window has to come out as a burst that changed nothing, not a dead undo step.
     equivalent(a.openPoints, b.openPoints, 5) &&
     // Root-only too. Deep enough for a colour inside a scheme and a path inside a drawing.
-    equivalent(a.style, b.style, 6)
+    equivalent(a.style, b.style, 6) &&
+    // Root-only as well: a source connected and disconnected again within the window changed nothing.
+    equivalent(a.sources, b.sources, 3)
   );
 }
 

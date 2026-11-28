@@ -124,6 +124,8 @@ stops when you turn it off or end the session.
   a public STUN server helps browsers find each other. Both see IP addresses, never the diagram.
 - Direct invite links and reply codes contain IP addresses: send them only to the people you mean.
 - The desktop app's local network link is the only unencrypted option.
+- Source references (the files and lines your shapes cite, and the diagram's
+  [connected sources](connected-sources.md)) stay with the owner: collaborators are not sent them.
 
 See [Privacy and security](../reference/privacy.md#live-collaboration) for what each part of a
 session can see.

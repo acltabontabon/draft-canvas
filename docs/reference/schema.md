@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **36** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **37** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -19,6 +19,7 @@ the same shape.
 | `openPoints` | Unsettled questions attached to elements. Root only |
 | `level` | Optional `ViewLevel` |
 | `style` | Optional: how the diagram is drawn ([Style](#style)). Root only |
+| `sources` | Optional: the sources the diagram is connected to, each an `id` and a `name`. Root only, in id order. Absent when there are none |
 
 - A node may own a room (`DraftNode.inside`): its own `nodes`, `edges`, `flows`, `viewport`, and
   optional `ink` and `level`. Rooms nest at most 3 levels below the root.
@@ -61,6 +62,22 @@ the same shape.
   `explanation`. A reference names code; it grants no access to it and is never fetched. An entry
   with an absolute path, a `..` segment or an unknown field is dropped. Whether a reference still
   holds is checked, never stored ([Checking a diagram](../guides/checking-a-diagram.md)).
+- `basis` is about source as written. `observed` means read directly in source text; `inferred`
+  means worked out from it. Evidence from a running system, if it is ever added, will be a new
+  value, never a second meaning of `observed`.
+- A reference read from a [connected source](../guides/connected-sources.md) may also carry
+  `source` (an id in the document's `sources`), `dirty: true` (it was read from a working tree that
+  differed from `commit`; never `false`) and `via` (what read it, as `compose/1`). Each entry is one
+  independent reference and is never merged with another: a relation supported from two
+  repositories carries two. `source` is read on its own: an id the document does not list is kept.
+  These came with v37.
+- `sources` (`DocumentSource`, `src/document/sources.ts`) holds an `id` and a `name` for each
+  connected source and nothing else. The id is minted when the connection is made and is the only
+  authority on which source is which; the name is the person's and may change. Any other field
+  written beside them (a path, a remote, a commit) is dropped on load, as is an entry without a
+  readable id or with an id already listed. Where a source is, what was read from it and what was
+  decided about it are kept on the device, never in the file. An id means something only inside
+  the diagram that lists it: a duplicate keeps the list, and no connection.
 - Compensating actions are ordinary `compensates` connectors, and `compensationFor` links one to the
   interaction it counteracts. An invalid link is removed and the action kept. Older unlinked ones
   stay unlinked: migration never guesses which operation they counteract.
@@ -125,6 +142,7 @@ From `LIMITS` in `src/document/limits.ts`:
 | `maxFlows` / `maxStepsPerFlow` / `maxExtraMembersPerStep` | 50 / 200 / 40 |
 | `maxLabelLength` (a step's caption) / `maxStepNoteLength` | 500 / 2,000 |
 | `maxOpenPoints` / `maxOpenPointTargets` | 200 / 40 |
+| `maxSources` / `maxSourceNameLength` | 24 / 80 |
 | `maxWaypointsPerEdge` | 32 |
 | `maxSequenceParticipants` / `maxSequenceItems` | 40 / 600 |
 | `maxSequenceDepth` / `maxSequenceOperands` / `maxSequenceGroups` | 8 / 12 / 20 |

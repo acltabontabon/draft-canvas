@@ -59,14 +59,17 @@ No analytics, error reporting or webfonts. The Content-Security-Policy blocks ot
 ## Exports and imports
 
 Both run locally. Anyone can read `.draftcanvas` files, ZIP backups and PNG/SVG exports that embed
-the diagram. A passphrase-protected `.dcenc` export protects only that file, and a lost passphrase
+the diagram. An editable PNG or SVG and the download for **Use in docs** leave out the diagram's
+[source references](#connected-sources) unless you choose to include them. A `.draftcanvas` file, a
+ZIP backup, a diagram's history and what you publish of it to Git are your own store and keep them. A passphrase-protected `.dcenc` export protects only that file, and a lost passphrase
 cannot be recovered.
 
 ## Share links
 
-A share link carries the whole diagram after the URL's `#`, including text, notes, code, source
-evidence and nested rooms. The fragment is not sent to the app host. Desktop links point to
-`app.draftcanvas.dev`, where they open in a browser.
+A share link carries the whole diagram after the URL's `#`, including text, notes, code and nested
+rooms. It leaves out [source references](#connected-sources) unless you choose to include them in
+that link. The fragment is not sent to the app host. Desktop links point to `app.draftcanvas.dev`,
+where they open in a browser.
 
 The snapshot is shortened and compressed locally, without changing your document; there is no
 short-link service, upload or remote lookup. File identity and timestamps are assigned afresh when
@@ -103,6 +106,34 @@ Only session members receive the diagram, and only the owner's copy is saved.
   networks you trust.
 - Collaborators' copies are never saved unless they choose **Keep a copy** or **Make an editable
   copy**. Someone the owner removes is not offered either.
+- [Source references](#connected-sources) stay with the owner unless the owner chooses to share
+  them in that session. Without that, collaborators are never sent one, and nothing a collaborator
+  sends can set or clear one on the owner's diagram. A collaborator is told whether they are
+  shared, and an edit of theirs to one is refused on their own screen at once. If a collaborator
+  deletes a shape and brings it back, the owner's copy gives it its references again; they are
+  held in memory for that, until the session ends. Turning sharing off stops sending them; it
+  cannot take back what collaborators already hold.
+
+## Connected sources
+
+Reading a source (a repository folder on your machine) runs nothing, builds nothing and sends
+nothing anywhere. See [Connected sources](../guides/connected-sources.md) for what is read.
+
+- A snapshot of what was found holds names and locations, never file contents, absolute paths,
+  environment values or configuration values. From the command line it is the one file `--output`
+  names. The locations are paths, so a snapshot shows the names of the files and folders that were
+  read: it is as confidential as the layout of the repository.
+- A diagram lists a connected source by an id and a name only. Where the source is on your machine
+  is never in the diagram.
+- **Source references** are the evidence a shape or connector cites (a file, a line, a name, a
+  commit) and the diagram's list of sources. They are part of the `.draftcanvas` file, so anyone
+  you give the file to can read them, and an agent you connect reads them with the diagram.
+- A share link, a live session, an editable picture and the download for **Use in docs** leave
+  them out unless you choose otherwise for that one. Copying shapes keeps what they cite; pasted
+  into another diagram, a reference loses the id of the source it named.
+- A backup, a diagram's history and a history published to Git keep them: those are your own store.
+- An agent you connect reads them with the diagram, as before. That is decided when you connect the
+  agent to a folder, not per diagram.
 
 ## Optional AI agents
 

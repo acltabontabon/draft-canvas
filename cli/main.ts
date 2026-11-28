@@ -1,7 +1,8 @@
 /**
  * `draftcanvas`: the headless side of Draft Canvas. It reads `.draftcanvas` files with the same
  * code the editor does (the same migrations, validation, model and renderer), prints what it
- * finds, and never changes a diagram. It has no network code and runs no other program.
+ * finds, and never changes a diagram. `discover` reads a repository the same way, into a snapshot.
+ * It has no network code and runs no other program.
  */
 
 import pkg from '../package.json' with { type: 'json' };
@@ -27,13 +28,20 @@ Usage
       since the base revision, as Markdown. Reads the repository's history; runs no git.
   draftcanvas render <diagram> [--output <file.svg>] [--theme light|dark] [--view <ids>] [--transparent]
       The diagram as SVG. The same bytes on every machine.
+  draftcanvas discover --repo <folder> [--scope <sub-path>] [--name <display name>] [--previous <snapshot.json>] --output <snapshot.json>
+      What a repository holds, read from its files: the applications, stores and brokers a Compose
+      file declares and the kinds of project there are. Writes a snapshot of facts and where each
+      was read, never file contents. Runs nothing, fetches nothing and changes no diagram.
+  draftcanvas discover --compare <earlier.json> <later.json> [--json]
+      What two snapshots of one repository say differently: new, no longer found, changed, or not
+      read this time.
 
 Exit codes
   0 done   1 findings at or above --fail-on   2 wrong input   3 could not finish
 `;
 
 /** Options that take the next argument as their value. */
-const VALUED = new Set(['repo', 'fail-on', 'output', 'theme', 'view', 'config', 'today', 'base']);
+const VALUED = new Set(['repo', 'fail-on', 'output', 'theme', 'view', 'config', 'today', 'base', 'scope', 'name', 'previous', 'compare']);
 const SHORT: Record<string, string> = { o: 'output', h: 'help', v: 'version' };
 
 export function parseArgs(argv: readonly string[]): { command?: string; args: Args; error?: string } {

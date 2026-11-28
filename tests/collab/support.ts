@@ -283,6 +283,7 @@ export function sharedContent(file: DraftDocument): unknown {
     settings: file.settings,
     openPoints: file.openPoints,
     style: file.style ?? null,
+    sources: file.sources ?? null,
     ...(graph(file) as object),
   }));
 }

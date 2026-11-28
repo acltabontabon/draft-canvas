@@ -339,6 +339,8 @@ export function sameAt(current: DraftDocument, left: DraftDocument, key: string)
       return sameValue(current.settings, left.settings);
     case 'style':
       return sameValue(current.style, left.style);
+    case 'sources':
+      return sameValue(current.sources, left.sources);
     case 'level':
       return (a.rooms.get(rest)?.graph.level ?? null) === (b.rooms.get(rest)?.graph.level ?? null);
     case 'order': {

@@ -155,7 +155,8 @@ finding, so a script can tell a new finding from one it has seen.
 
 A shape or connector can cite where it comes from in a repository: a file, and optionally a name
 in that file and a line. An agent connected over MCP records evidence when it draws from code;
-see [Bring your own agent](connect-an-ai-agent.md).
+see [Bring your own agent](connect-an-ai-agent.md). A reference read from a
+[connected source](connected-sources.md) also says which source, and what read it.
 
 `check --repo` reads each cited file and reports:
 
@@ -179,6 +180,9 @@ When a part of the diagram cites a Compose file, or is named exactly as one of i
 Both are `potential-drift` and never fail a check: a Compose file is one setup, not the
 architecture. A Compose file the diagram does not claim is ignored. The file is parsed, never run:
 no variable is expanded and no `include` or `extends` is followed.
+
+To list what a Compose file and the rest of a repository hold, without a diagram, see
+[Connected sources](connected-sources.md).
 
 ## Your own rules
 
@@ -353,7 +357,7 @@ editor; shapes and connectors are where the file says.
 | --- | --- |
 | `0` | It ran, and nothing reached the threshold |
 | `1` | `check` found something at or above `--fail-on` |
-| `2` | The input was wrong: an unknown option, a file that is not a diagram |
+| `2` | The input was wrong: an unknown option, a file that is not a diagram or not a snapshot |
 | `3` | It could not finish: a folder that can't be opened, an output that can't be written |
 
 ## What it will not do
