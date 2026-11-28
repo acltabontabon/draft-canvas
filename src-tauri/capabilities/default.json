@@ -112,6 +112,16 @@
     "allow-collab-lan-start",
     "allow-collab-lan-stop",
     "allow-collab-lan-send",
-    "allow-collab-lan-close"
+    "allow-collab-lan-close",
+    "allow-source-connect",
+    "allow-source-reconnect",
+    "allow-source-resolve",
+    "allow-source-follow",
+    "allow-source-set-scope",
+    "allow-source-list",
+    "allow-source-read",
+    "allow-source-revision",
+    "allow-source-forget",
+    "allow-source-open-in-editor"
   ]
 }

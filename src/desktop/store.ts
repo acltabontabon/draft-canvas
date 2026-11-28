@@ -92,7 +92,7 @@ const INITIAL: DesktopState = {
   projects: [],
   recents: [],
   recovery: [],
-  settings: { closeBehavior: 'ask', autoCheckUpdates: true },
+  settings: { closeBehavior: 'ask', autoCheckUpdates: true, sourceEditor: 'none' },
   settingsOpen: false,
   explorerMode: null,
   explorerSave: null,

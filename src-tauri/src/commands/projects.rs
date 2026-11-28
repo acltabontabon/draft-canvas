@@ -202,6 +202,8 @@ fn move_file_now(
     let new_handle = state.grant_file(&target)?;
     state.retire_file_handle(handle, &new_handle);
     let new_grant = state.file(&new_handle)?;
+    // The same document in another folder: what it was connected to stays connected.
+    crate::sources::file_moved(state, &grant.path, &new_grant.path);
     // A Recent entry is best-effort. The caller still needs the new handle after a successful move.
     let _ = state
         .recents
@@ -362,6 +364,36 @@ mod tests {
             ErrorKind::InvalidPath
         );
         assert!(state.recents.list().unwrap().items.is_empty());
+    }
+
+    /// Moved into a project by the app: the same document, still connected to its sources.
+    #[test]
+    fn a_moved_file_keeps_what_it_was_connected_to() {
+        use crate::sources::{connect, resolve, DocRef};
+        let (dir, state) = test_state();
+        let source = tempfile::tempdir().unwrap();
+        fs::write(source.path().join("pom.xml"), "<project/>").unwrap();
+        let diagram = r#"{"format":"draft-canvas","version":15,"metadata":{"id":"d_checkout","title":"x"},"nodes":[],"edges":[]}"#;
+        let path = doc(&dir, "inbox/checkout.draftcanvas", diagram);
+        fs::create_dir(dir.path().join("Payments")).unwrap();
+        let project = open_project_at(&state, &dir.path().join("Payments")).unwrap();
+        let handle = state.grant_file(&path).unwrap();
+        let connected = connect(
+            &state,
+            &DocRef::Handle(handle.clone()),
+            "src_a",
+            source.path(),
+        )
+        .unwrap();
+
+        let moved = move_file_now(&state, &handle, &project.handle, false).unwrap();
+        let after = DocRef::Handle(moved.handle);
+        assert_eq!(
+            resolve(&state, &after, "src_a").unwrap().unwrap().handle,
+            connected.handle
+        );
+        assert!(resolve(&state, &DocRef::Handle(handle), "src_a").is_err());
+        assert_eq!(state.settings.get().sources.len(), 1);
     }
 
     #[test]

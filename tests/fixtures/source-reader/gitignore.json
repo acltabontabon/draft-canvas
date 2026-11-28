@@ -1,0 +1,56 @@
+{
+  "//": "One set of .gitignore cases, read by src-tauri/src/sources/ignore.rs and by tests/sources/ignore.test.ts, so the desktop's reader and the browser's hide the same files. Each path is a file; every name above it is a folder. `in` is the folder a .gitignore is in, '' for the connected folder itself.",
+  "cases": [
+    {
+      "name": "anchors, nested paths and double stars",
+      "files": [{ "in": "", "text": "/generated\nsrc/legacy/\n**/fixtures\ndocs/**/*.tmp\nout/**\ncache/**\nlocal.txt\n" }],
+      "ignored": ["generated/a.rs", "generated", "src/legacy/a.rs", "deep/down/fixtures/a.rs", "fixtures/a.rs", "docs/a/b/c.tmp", "docs/c.tmp", "out/a.rs", "cache/a/b.rs", "nested/local.txt", "local.txt"],
+      "kept": ["nested/generated/a.rs", "lib/src/legacy/a.rs", "docs/c.md", "cache", "src/legacy", "outer/a.rs", "local.txt.md"]
+    },
+    {
+      "name": "a name with a trailing slash is a folder at any depth",
+      "files": [{ "in": "", "text": "target/\nbuild/\n" }],
+      "ignored": ["target/classes/App.class", "service/target/x.jar", "build/out.js"],
+      "kept": ["target", "docs/build", "targets/x"]
+    },
+    {
+      "name": "classes and single characters",
+      "files": [{ "in": "", "text": "[Bb]in/\nlocal?.txt\n*.py[cod]\n*.[Cc]ache\n" }],
+      "ignored": ["bin/x.txt", "Bin/x.txt", "nested/bin/x.txt", "local1.txt", "app.pyc", "app.pyo", "a.Cache"],
+      "kept": ["bins/x.txt", "local12.txt", "local.txt", "app.py"]
+    },
+    {
+      "name": "negated classes, ranges, POSIX classes and escapes",
+      "files": [{ "in": "", "text": "v[!a-c]x.txt\nw[^a]x.txt\nlog[0-9].txt\nbuild[[:digit:]].txt\n[]]x.txt\n\\#notes\n\\!keep\nliteral\\[1\\].txt\nlast\\\n[unclosed\n" }],
+      "ignored": ["vdx.txt", "wbx.txt", "log7.txt", "build5.txt", "]x.txt", "#notes", "!keep", "literal[1].txt"],
+      "kept": ["vax.txt", "vcx.txt", "wax.txt", "logx.txt", "buildx.txt", "notes", "keep", "literal1.txt", "last", "[unclosed"]
+    },
+    {
+      "name": "case is ignored, as Git does on Windows and macOS",
+      "files": [{ "in": "", "text": "bin/\n*.log\nDebug/\n[a-c]ache/\n" }],
+      "ignored": ["BIN/x.txt", "build.LOG", "debug/x.txt", "Cache/x.txt"],
+      "kept": ["binary/x.txt", "dache/x.txt"]
+    },
+    {
+      "name": "comments, blank lines, trailing spaces and negations",
+      "files": [{ "in": "", "text": "# a comment\n\n*.env   \n!keep.env\nname\\ \n  indented.txt\n" }],
+      "ignored": ["prod.env", "keep.env", "name ", "indented.txt"],
+      "kept": ["# a comment", "name", "env"]
+    },
+    {
+      "name": "a nested file speaks for its own folder only",
+      "files": [
+        { "in": "", "text": "*.log\n" },
+        { "in": "services/orders", "text": "/local.yml\nout/\n" }
+      ],
+      "ignored": ["x.log", "services/orders/deep/x.log", "services/orders/local.yml", "services/orders/out/a.js", "services/orders/src/out/a.js"],
+      "kept": ["services/local.yml", "services/orders/src/local.yml", "out/a.js", "services/billing/out/a.js"]
+    },
+    {
+      "name": "a pattern cannot reach above its folder",
+      "files": [{ "in": "", "text": "../x\na/../b\n/\n//\n" }],
+      "ignored": [],
+      "kept": ["x", "b", "a/b"]
+    }
+  ]
+}

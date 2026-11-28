@@ -141,11 +141,72 @@ describe('discovery reads through its reader and nothing else', () => {
     expect([...packages]).toEqual([['yaml', ['src/discovery/providers/compose.ts']]]);
   });
 
-  it('never builds a reader: it is handed one', () => {
-    // `memoryReader` is the one reader made here, over text a caller already holds; the one over a
-    // folder is the CLI's (`cli/repo.ts`), and later the desktop's.
+  it('never builds a reader over a folder: it is handed one', () => {
+    // `memoryReader` is the one reader made here over content, over text a caller already holds.
+    // The worker's end (`serve.ts`) makes the other: one that holds nothing and asks the page for
+    // each file by path, where the reader that was handed over stays. The readers over a folder
+    // are the CLI's (`cli/repo.ts`), the desktop's (`src/desktop/sources.ts`, which asks the shell)
+    // and the browser's (`src/sources/directoryReader.ts`).
     const makers = files.filter((file) => /\blist\s*:\s*async\b/.test(code(file))).map((file) => relative(ROOT, file).split(sep).join('/'));
-    expect(makers).toEqual(['src/discovery/reader.ts']);
+    expect(makers.sort()).toEqual(['src/discovery/reader.ts', 'src/discovery/serve.ts']);
+  });
+});
+
+/**
+ * A connected source is a folder on the person's own machine. It is read where it is, for what it
+ * holds, and never changed; where it is never reaches the page on the desktop, and never leaves the
+ * page in a browser.
+ */
+describe('a connected source is read on the device and never changed', () => {
+  const rel = (file: string) => relative(ROOT, file).split(sep).join('/');
+  const files = [...sourceFiles(join(SRC, 'sources')), join(SRC, 'desktop', 'sources.ts'), join(SRC, 'store', 'sourcesStore.ts')];
+
+  it('finds the device side of sources', () => {
+    expect(files.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it.each([...NETWORK_APIS, ...PEER_APIS, ...EVAL_APIS])('uses no %s', (_name, pattern) => {
+    expect(files.filter((file) => pattern.test(code(file))).map(rel)).toEqual([]);
+  });
+
+  it('has no way to write to, rename or remove anything in a picked folder', () => {
+    const writes = /\bcreateWritable\b|\bremoveEntry\b|\breadwrite\b|\bgetFileHandle\b|\bgetDirectoryHandle\b|\bshowSaveFilePicker\b|\bshowOpenFilePicker\b|\.move\s*\(|\.remove\s*\(/;
+    // The two files that ever hold a browser's handle to a folder. (Elsewhere "readwrite" is how
+    // this device's own storage is written, and `removeEntry` is an option of a store action.)
+    const holders = [join(SRC, 'sources', 'directoryReader.ts'), join(SRC, 'sources', 'browserAccess.ts')];
+    expect(holders.filter((file) => writes.test(code(file))).map(rel)).toEqual([]);
+  });
+
+  it('asks the browser for a folder in one place, for reading only, and never fills the gap where it cannot', () => {
+    const pickers = sourceFiles(SRC).filter((file) => /\bshowDirectoryPicker\b/.test(code(file))).map(rel);
+    expect(pickers).toEqual(['src/sources/browserAccess.ts']);
+    const access = code(join(SRC, 'sources', 'browserAccess.ts'));
+    expect(access.match(/mode:\s*'[a-z]+'/g)!.every((mode) => mode === "mode: 'read'")).toBe(true);
+    expect(access).not.toMatch(/webkitdirectory|webkitGetAsEntry|<input/);
+  });
+
+  it('keeps nothing of a source in localStorage or sessionStorage', () => {
+    expect(files.filter((file) => /\blocalStorage\b|\bsessionStorage\b|\bpreferences\b/.test(code(file))).map(rel)).toEqual([]);
+  });
+
+  it('starts the discovery worker from one place, and runs discovery nowhere else', () => {
+    const starters = sourceFiles(SRC).filter((file) => /discovery\/worker/.test(code(file))).map(rel);
+    expect(starters).toEqual(['src/sources/discoveryClient.ts']);
+    // The providers and the run are imported by the worker's own files, the Node-side index and the
+    // checks that share the Compose reader, and by nothing the editor loads.
+    const runners = sourceFiles(SRC)
+      .filter((file) => !file.startsWith(join(SRC, 'discovery') + sep) && !file.startsWith(join(SRC, 'checks') + sep))
+      .filter((file) => /from\s+['"][^'"]*discovery\/(run|serve|index|providers)[^'"]*['"]|from\s+['"][^'"]*\/discovery['"]/.test(code(file)));
+    expect(runners.map(rel)).toEqual([]);
+  });
+
+  it('never sends the shell a path the page made up: a source is a handle and a path inside it', () => {
+    const adapter = code(join(SRC, 'desktop', 'tauri', 'api.ts'));
+    const calls = [...adapter.matchAll(/call\('source_[a-z_]+', \{([^}]*)\}\)/g)].map((match) => match[1]!.trim());
+    expect(calls).toHaveLength(10);
+    // Which document is `doc`: the file's own handle or a draft's id, never an id of a diagram.
+    for (const args of calls) expect(args).toMatch(/^(doc, sourceId(, commit: commit \?\? null)?|draft, handle|doc, handle(, (scope|path|path, line: line \?\? null))?)$/);
+    expect(adapter).not.toMatch(/source_[a-z_]+', \{[^}]*diagramId/);
   });
 });
 

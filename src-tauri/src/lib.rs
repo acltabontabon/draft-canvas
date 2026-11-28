@@ -20,6 +20,7 @@ mod quit;
 mod recents;
 mod recovery;
 mod settings;
+mod sources;
 mod state;
 mod tray;
 mod updater;
@@ -160,6 +161,16 @@ pub fn run() {
             commands::collab::collab_lan_stop,
             commands::collab::collab_lan_send,
             commands::collab::collab_lan_close,
+            commands::sources::source_connect,
+            commands::sources::source_reconnect,
+            commands::sources::source_resolve,
+            commands::sources::source_follow,
+            commands::sources::source_set_scope,
+            commands::sources::source_list,
+            commands::sources::source_read,
+            commands::sources::source_revision,
+            commands::sources::source_forget,
+            commands::sources::source_open_in_editor,
         ])
         .setup(lifecycle::setup)
         .build(tauri::generate_context!())

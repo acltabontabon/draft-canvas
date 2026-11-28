@@ -18,6 +18,8 @@ import { DocsPublisher } from './docs';
 import type { DocsSettings } from '../export/docs/marker';
 import { picturesOf } from '../export/docs/names';
 import { logDiagnostic } from '../lib/diagnostics';
+import { moveDiagramSources } from '../sources/storage';
+import { sourceKeyOf, type OpenSourceDocument } from './sources';
 import { isRecord } from '../lib/isRecord';
 import { typingInField } from '../lib/recentTyping';
 import { exampleCanvas } from '../gallery/example';
@@ -46,6 +48,7 @@ import {
   type RecoveryEntry,
   type RenamedFile,
   type SavedAs,
+  type SourceEditor,
   type StartLocation,
   type UpdateSnapshot,
 } from './api';
@@ -90,6 +93,13 @@ function historyKeyOf(session: Session): CopyKey | null {
   if (session.kind === 'file') return { kind: 'file', path: session.displayPath };
   if (session.kind === 'quick' || session.kind === 'pending') return { kind: 'draft', recoveryId: session.id };
   return null;
+}
+
+/** A session as connected sources know it: `null` when nothing is open. */
+function sourceDocumentOf(session: Session): OpenSourceDocument | null {
+  const copy = historyKeyOf(session);
+  if (!copy || session.kind === 'none') return null;
+  return { key: sourceKeyOf(copy), doc: session.kind === 'file' ? { handle: session.handle } : { draft: session.id } };
 }
 
 type Session =
@@ -322,6 +332,15 @@ export class DesktopController {
   /** Which working copy is open, for Canvas Evolution. */
   historyCopyKey(): CopyKey | null {
     return historyKeyOf(this.session);
+  }
+
+  /**
+   * The document open now, as connected sources know it (`desktop/sources.ts`): the key what this
+   * device keeps of its sources is under, and what tells the shell which document it is, the
+   * file's own handle or the draft's id. Never the id inside the file.
+   */
+  sourceDocument(): OpenSourceDocument | null {
+    return sourceDocumentOf(this.session);
   }
 
   /** The saved file open now, for committing it into its project repository. */
@@ -1252,6 +1271,10 @@ export class DesktopController {
       if (before.kind === 'file') void attachHistory(historyAfter);
       else void rebindHistoryCopy(historyBefore, historyAfter);
     }
+    // The same goes for what the draft was connected to: it is the file's now, in the shell and in
+    // what this device keeps. Before the draft's recovery entry goes, which ends a draft's
+    // connections. A file saved as another file is a new copy, connected to nothing.
+    if (before.kind === 'quick' || before.kind === 'pending') await this.carrySources(before, saved.handle);
     // A chooser can stay open while an agent or another app event updates the diagram. Only the
     // captured snapshot was written; newer edits must stay dirty and gain recovery under the new file.
     this.latestText ??= text;
@@ -1264,6 +1287,18 @@ export class DesktopController {
     this.publish();
     void this.refreshRecents();
     void this.refreshRecovery();
+  }
+
+  /** A draft became the file `handle` names: its connected sources go with it. Never stops a save. */
+  private async carrySources(draft: Extract<Session, { kind: 'quick' | 'pending' }>, handle: Handle): Promise<void> {
+    const from = sourceDocumentOf(draft);
+    const to = sourceDocumentOf(this.session);
+    try {
+      await this.api.sourceFollow(draft.id, handle);
+      if (from && to) await moveDiagramSources(from.key, to.key);
+    } catch (error) {
+      logDiagnostic(error, { operation: 'desktop-sources-follow' });
+    }
   }
 
   private suggestedName(text: string): string {
@@ -1430,10 +1465,15 @@ export class DesktopController {
       }
       if (this.session.kind === 'file' && this.session.handle === handle) {
         const historyBefore = historyKeyOf(this.session);
+        const sourcesBefore = sourceDocumentOf(this.session);
         this.session = { ...this.session, handle: changed.handle, name: changed.name, displayPath: changed.displayPath };
         // Renamed or moved from here: the same diagram, so its history follows it.
         const historyAfter = historyKeyOf(this.session);
         if (historyBefore && historyAfter) void rebindHistoryCopy(historyBefore, historyAfter);
+        // The shell carried the file's connections itself when it moved it; what this device keeps
+        // of them follows here.
+        const sourcesAfter = sourceDocumentOf(this.session);
+        if (sourcesBefore && sourcesAfter) void moveDiagramSources(sourcesBefore.key, sourcesAfter.key);
         this.publish();
         // The recovery copy names the file by its old handle and path, and a crash now would offer it
         // back for a file that is no longer there. Rewritten once this change is over (it waits for it).
@@ -1910,6 +1950,13 @@ export class DesktopController {
   async setAutoCheckUpdates(autoCheckUpdates: boolean): Promise<void> {
     await this.guard('Couldn’t change checking for updates', async () => {
       this.store.update({ settings: await this.api.settingsSet({ autoCheckUpdates }) });
+    });
+  }
+
+  /** Which editor a connected source's file opens in: one of the shell's fixed list, `none` for off. */
+  async setSourceEditor(sourceEditor: SourceEditor): Promise<void> {
+    await this.guard('Couldn’t change the editor source files open in', async () => {
+      this.store.update({ settings: await this.api.settingsSet({ sourceEditor }) });
     });
   }
 

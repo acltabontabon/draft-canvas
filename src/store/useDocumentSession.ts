@@ -1075,6 +1075,10 @@ export function useDocumentSession(): DocumentSession {
       try {
         await repository.remove(id);
         if (openId === id) setOpenId(null);
+        // What this device kept of its connected sources goes with it: the folders picked for
+        // them, their snapshots and the decisions made about them (`sources/storage.ts`). A copy
+        // made earlier has an id of its own and never had any of it.
+        void import('../sources/storage').then((sources) => sources.removeDiagramSources(id)).catch((error: unknown) => logDiagnostic(error, { operation: 'delete-document-sources', documentId: id }));
       } catch (error) {
         logDiagnostic(error, { operation: 'delete-document', documentId: id });
         notify(storageFailureNotice('delete that diagram', error), 'error');

@@ -1,9 +1,10 @@
-//! `settings.json` in the app's config folder. The page can read and change only `closeBehavior` and
-//! `autoCheckUpdates`;
+//! `settings.json` in the app's config folder. The page can read and change only `closeBehavior`,
+//! `autoCheckUpdates` and `sourceEditor`;
 //! the last project and last dialog folder are written by Rust after a dialog, never by the page.
 
 use crate::docio::write_private;
 use crate::errors::{AppError, Subject, Verb};
+use crate::sources::editor::SourceEditor;
 use crate::util::lock;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -53,21 +54,49 @@ pub struct Settings {
     /// Agent access as a whole (`agent/`). Off by default; turned on in Settings, never by the page's
     /// ordinary settings patch.
     pub agent_access: bool,
-    /// Project folders the person allowed to be read (read-only, `agent/code.rs`). Nothing writes or
-    /// reads the list in this build: it is kept as stored so the folders a person already allowed are
-    /// still there when evidence checks reuse `agent/code.rs`.
+    /// The folders a person connected to a diagram as a source (`sources/`), most recently connected
+    /// first. Written by Rust after the person picks a folder, never by the page, which is only
+    /// ever handed a handle. Nothing else reads the list: not the projects above, and not agents.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub code_folders: Vec<String>,
-    /// The project folder a diagram's code is in, when the person chose one: otherwise it is worked
-    /// out from where the diagram is saved (`code::candidate_folder`). By diagram id.
-    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub code_folder_of: std::collections::BTreeMap<String, String>,
+    pub sources: Vec<SourceGrant>,
+    /// The editor a source's file is opened in, when the person chose one. Off until they do.
+    #[serde(skip_serializing_if = "SourceEditor::is_none")]
+    pub source_editor: SourceEditor,
 }
 
-/// How many folders that may be read, and diagrams with a folder chosen, are remembered. Unused
-/// until evidence checks write the lists again.
-#[allow(dead_code)]
-pub const CODE_FOLDERS_CAP: usize = 100;
+/// Which document a connection belongs to, as Rust knows it: never an id the page supplied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DocKey {
+    /// A saved diagram, by the canonical path of its file: what the page's handle for the document
+    /// stands for (`grants.rs`). A copy of the file made outside the app is another path, and so
+    /// another document, whatever id it carries inside.
+    File(String),
+    /// A diagram with no file yet, by its recovery entry's id (`recovery.rs`).
+    Draft(String),
+}
+
+/// One connection: a document, one of the sources it lists, and the folder the person picked for
+/// it. Keyed by the document and the source together.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceGrant {
+    pub doc: DocKey,
+    /// The id the file itself carried when the folder was picked, read from the file by Rust. A
+    /// different document later saved under the same path does not carry it, and has no folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagram: Option<String>,
+    pub source: String,
+    /// Canonical when it was picked, and checked to still be so every time it is used.
+    pub path: String,
+    /// A folder inside it to keep to, `/`-separated; empty for all of it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub scope: String,
+}
+
+/// How many connections are remembered. Past this the one connected longest ago is let go; its
+/// folder is untouched, and connecting it again brings it back.
+pub const SOURCE_GRANTS_CAP: usize = 500;
 
 /// How many projects are remembered. Past this the oldest is let go; its folder is untouched, and adding
 /// it again brings it back.
@@ -83,8 +112,8 @@ impl Default for Settings {
             last_project: None,
             last_dir: None,
             agent_access: false,
-            code_folders: Vec::new(),
-            code_folder_of: Default::default(),
+            sources: Vec::new(),
+            source_editor: SourceEditor::None,
         }
     }
 }
@@ -113,6 +142,53 @@ impl Settings {
             .retain(|p| !crate::paths::same_place(&p.path, Path::new(path)));
     }
 
+    /// Connects `grant`'s document and source to its folder, in place of any folder they had.
+    pub fn grant_source(&mut self, grant: SourceGrant) {
+        self.forget_source(&grant.doc, &grant.source);
+        self.sources.insert(0, grant);
+        self.sources.truncate(SOURCE_GRANTS_CAP);
+    }
+
+    pub fn source_grant(&self, doc: &DocKey, source: &str) -> Option<&SourceGrant> {
+        self.sources
+            .iter()
+            .find(|grant| grant.doc == *doc && grant.source == source)
+    }
+
+    /// Lets a connection go. Only the connection: the folder and its files are never touched.
+    pub fn forget_source(&mut self, doc: &DocKey, source: &str) {
+        self.sources
+            .retain(|grant| !(grant.doc == *doc && grant.source == source));
+    }
+
+    /// Lets go of every connection of a document that is gone: a draft that was discarded.
+    pub fn forget_document_sources(&mut self, doc: &DocKey) {
+        self.sources.retain(|grant| grant.doc != *doc);
+    }
+
+    /// The same document under a new identity: a file the app renamed or moved, a draft the app
+    /// saved to a file. Its connections go with it, in place of any the new identity had for the
+    /// same sources. `diagram`: the id the file carries now, when it is a file.
+    pub fn rekey_sources(&mut self, from: &DocKey, to: &DocKey, diagram: Option<&str>) {
+        if from == to || !self.sources.iter().any(|grant| grant.doc == *from) {
+            return;
+        }
+        let moving: Vec<String> = self
+            .sources
+            .iter()
+            .filter(|grant| grant.doc == *from)
+            .map(|grant| grant.source.clone())
+            .collect();
+        self.sources
+            .retain(|grant| !(grant.doc == *to && moving.contains(&grant.source)));
+        for grant in self.sources.iter_mut().filter(|grant| grant.doc == *from) {
+            grant.doc = to.clone();
+            if let Some(diagram) = diagram {
+                grant.diagram = Some(diagram.to_string());
+            }
+        }
+    }
+
     /// A file written when there could only be one project becomes a list of one.
     fn migrate(mut self) -> Self {
         if let Some(last) = self.last_project.take() {
@@ -130,6 +206,7 @@ impl Settings {
 pub struct DesktopSettings {
     pub close_behavior: CloseBehavior,
     pub auto_check_updates: bool,
+    pub source_editor: SourceEditor,
 }
 
 impl Settings {
@@ -138,17 +215,20 @@ impl Settings {
         DesktopSettings {
             close_behavior: self.close_behavior,
             auto_check_updates: self.auto_check_updates,
+            source_editor: self.source_editor,
         }
     }
 }
 
 /// What `settings_set` accepts. Anything but a whitelisted key is refused rather than ignored, so the
-/// page can't write `lastProject` (a path) by naming it.
+/// page can't write `lastProject` (a path) by naming it. `sourceEditor` is one of a fixed list
+/// (`sources/editor.rs`): the page chooses which, never what is run or opened.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SettingsPatch {
     pub close_behavior: Option<CloseBehavior>,
     pub auto_check_updates: Option<bool>,
+    pub source_editor: Option<SourceEditor>,
 }
 
 /// The file is read once and then kept in memory: this app is its only writer, and `get` is called
@@ -201,6 +281,9 @@ impl SettingsStore {
             }
             if let Some(auto) = patch.auto_check_updates {
                 s.auto_check_updates = auto;
+            }
+            if let Some(editor) = patch.source_editor {
+                s.source_editor = editor;
             }
         })
     }
@@ -450,7 +533,159 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_value(settings.public()).unwrap(),
-            json!({"closeBehavior": "ask", "autoCheckUpdates": true})
+            json!({"closeBehavior": "ask", "autoCheckUpdates": true, "sourceEditor": "none"})
         );
+    }
+
+    #[test]
+    fn a_connection_is_kept_by_document_and_source_together() {
+        let mut settings = Settings::default();
+        let file = |path: &str| DocKey::File(path.to_string());
+        let grant = |doc: DocKey, source: &str, path: &str| SourceGrant {
+            doc,
+            diagram: None,
+            source: source.into(),
+            path: path.into(),
+            scope: String::new(),
+        };
+        let (one, two) = (file("/d/one.draftcanvas"), file("/d/two.draftcanvas"));
+        let draft = DocKey::Draft("q_1".into());
+        settings.grant_source(grant(one.clone(), "src_a", "/work/shop"));
+        settings.grant_source(grant(two.clone(), "src_a", "/work/other"));
+        settings.grant_source(grant(draft.clone(), "src_a", "/work/draft"));
+        assert_eq!(
+            settings.source_grant(&one, "src_a").unwrap().path,
+            "/work/shop"
+        );
+        assert_eq!(
+            settings.source_grant(&two, "src_a").unwrap().path,
+            "/work/other"
+        );
+        assert!(settings.source_grant(&one, "src_b").is_none());
+        assert!(settings
+            .source_grant(&file("/d/copy.draftcanvas"), "src_a")
+            .is_none());
+        // A draft and a file are never the same document, whatever they are called.
+        assert!(settings
+            .source_grant(&DocKey::File("q_1".into()), "src_a")
+            .is_none());
+        // Connecting again replaces the folder; it never adds a second one.
+        settings.grant_source(grant(one.clone(), "src_a", "/work/moved"));
+        assert_eq!(settings.sources.len(), 3);
+        assert_eq!(
+            settings.source_grant(&one, "src_a").unwrap().path,
+            "/work/moved"
+        );
+        settings.forget_source(&one, "src_a");
+        assert!(settings.source_grant(&one, "src_a").is_none());
+        assert!(settings.source_grant(&two, "src_a").is_some());
+        settings.forget_document_sources(&draft);
+        assert!(settings.source_grant(&draft, "src_a").is_none());
+        for n in 0..SOURCE_GRANTS_CAP + 3 {
+            settings.grant_source(grant(file(&format!("/d/{n}")), "src_a", "/p"));
+        }
+        assert_eq!(settings.sources.len(), SOURCE_GRANTS_CAP);
+        assert!(settings.source_grant(&two, "src_a").is_none());
+    }
+
+    #[test]
+    fn a_documents_connections_follow_it_to_a_new_identity_and_no_further() {
+        let mut settings = Settings::default();
+        let grant = |doc: &DocKey, source: &str, path: &str| SourceGrant {
+            doc: doc.clone(),
+            diagram: None,
+            source: source.into(),
+            path: path.into(),
+            scope: "orders".into(),
+        };
+        let (draft, file, other) = (
+            DocKey::Draft("q_1".into()),
+            DocKey::File("/d/shop.draftcanvas".into()),
+            DocKey::File("/d/other.draftcanvas".into()),
+        );
+        settings.grant_source(grant(&draft, "src_a", "/work/shop"));
+        settings.grant_source(grant(&draft, "src_b", "/work/billing"));
+        settings.grant_source(grant(&file, "src_a", "/work/stale"));
+        settings.grant_source(grant(&other, "src_a", "/work/other"));
+        settings.rekey_sources(&draft, &file, Some("d_shop"));
+        assert!(settings.source_grant(&draft, "src_a").is_none());
+        let moved = settings.source_grant(&file, "src_a").unwrap();
+        assert_eq!(
+            (moved.path.as_str(), moved.scope.as_str()),
+            ("/work/shop", "orders")
+        );
+        assert_eq!(moved.diagram.as_deref(), Some("d_shop"));
+        assert_eq!(
+            settings.source_grant(&file, "src_b").unwrap().path,
+            "/work/billing"
+        );
+        assert_eq!(
+            settings.source_grant(&other, "src_a").unwrap().path,
+            "/work/other"
+        );
+        assert_eq!(settings.sources.len(), 3);
+        // Nothing to move: nothing changes, and nothing at the new identity is lost.
+        settings.rekey_sources(&draft, &other, None);
+        assert_eq!(
+            settings.source_grant(&other, "src_a").unwrap().path,
+            "/work/other"
+        );
+    }
+
+    #[test]
+    fn a_connection_is_stored_under_what_rust_knows_the_document_by() {
+        let mut settings = Settings::default();
+        settings.grant_source(SourceGrant {
+            doc: DocKey::File("/d/shop.draftcanvas".into()),
+            diagram: Some("d_shop".into()),
+            source: "src_a".into(),
+            path: "/work/shop".into(),
+            scope: String::new(),
+        });
+        assert_eq!(
+            serde_json::to_value(&settings.sources).unwrap(),
+            json!([{"doc": {"file": "/d/shop.draftcanvas"}, "diagram": "d_shop", "source": "src_a", "path": "/work/shop"}])
+        );
+    }
+
+    /// The lists an earlier build kept for a reader of code that agents used are not carried over:
+    /// allowing an agent to read a folder was never a connection of a diagram to it.
+    #[test]
+    fn folders_once_allowed_to_agents_are_not_connections_and_are_dropped() {
+        let dir = tempdir().unwrap();
+        fs::write(
+            dir.path().join("settings.json"),
+            r#"{"v":1,"codeFolders":["/work/shop"],"codeFolderOf":{"d_one":"/work/shop"}}"#,
+        )
+        .unwrap();
+        let store = SettingsStore::new(dir.path());
+        assert!(store.get().sources.is_empty());
+        store.update(|_| {}).unwrap();
+        let stored = fs::read_to_string(dir.path().join("settings.json")).unwrap();
+        assert!(!stored.contains("codeFolder") && !stored.contains("/work/shop"));
+    }
+
+    #[test]
+    fn the_editor_is_one_of_a_fixed_list_and_off_until_chosen() {
+        let dir = tempdir().unwrap();
+        let store = SettingsStore::new(dir.path());
+        assert_eq!(store.get().source_editor, SourceEditor::None);
+        let patch: SettingsPatch = serde_json::from_value(json!({"sourceEditor": "zed"})).unwrap();
+        assert_eq!(store.apply(patch).unwrap().source_editor, SourceEditor::Zed);
+        assert_eq!(
+            SettingsStore::new(dir.path()).get().source_editor,
+            SourceEditor::Zed
+        );
+        for bad in [
+            json!({"sourceEditor": "vim"}),
+            json!({"sourceEditor": "vscode://file/etc/passwd"}),
+            json!({"sourceEditor": {"url": "x"}}),
+            json!({"sources": []}),
+        ] {
+            assert!(
+                serde_json::from_value::<SettingsPatch>(bad.clone()).is_err(),
+                "{bad}"
+            );
+        }
     }
 }

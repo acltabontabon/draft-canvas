@@ -237,6 +237,8 @@ fn rename_file_now(
     let new_handle = state.grant_file(&target)?;
     state.retire_file_handle(handle, &new_handle);
     let new_grant = state.file(&new_handle)?;
+    // The same document under another name: what it was connected to stays connected.
+    crate::sources::file_moved(state, &grant.path, &new_grant.path);
     // A Recent entry is best-effort. The caller still needs the new handle after a successful rename.
     let _ = state
         .recents
@@ -670,6 +672,44 @@ mod tests {
             .unwrap();
         assert_eq!(err.kind, ErrorKind::AlreadyExists);
         assert_eq!(fs::read_to_string(other).unwrap(), "precious");
+    }
+
+    /// The same document under another name: the folder picked for one of its sources is still
+    /// its, and a file later put under the old name has none.
+    #[test]
+    fn a_renamed_file_keeps_what_it_was_connected_to() {
+        use crate::sources::{connect, read, reader::ReadResult, resolve, DocRef};
+        let (dir, state) = test_state();
+        let source = tempfile::tempdir().unwrap();
+        fs::write(source.path().join("pom.xml"), "<project/>").unwrap();
+        let diagram = r#"{"format":"draft-canvas","version":15,"metadata":{"id":"d_plan","title":"x"},"nodes":[],"edges":[]}"#;
+        let path = doc(&dir, "plan.draftcanvas", diagram);
+        let handle = state.grant_file(&path).unwrap();
+        let before = DocRef::Handle(handle.clone());
+        let connected = connect(&state, &before, "src_a", source.path()).unwrap();
+        crate::sources::list(&state, &before, &connected.handle, "").unwrap();
+
+        let renamed = rename_file_now(&state, &handle, "roadmap").unwrap();
+        let after = DocRef::Handle(renamed.handle);
+        assert_eq!(
+            resolve(&state, &after, "src_a").unwrap().unwrap().handle,
+            connected.handle
+        );
+        assert_eq!(
+            read(&state, &after, &connected.handle, "pom.xml"),
+            ReadResult::Ok {
+                text: "<project/>".into()
+            }
+        );
+        assert_eq!(state.settings.get().sources.len(), 1);
+        // The old handle is retired, and a copy put back under the old name is another document.
+        assert_eq!(
+            read(&state, &before, &connected.handle, "pom.xml"),
+            ReadResult::REVOKED
+        );
+        let copy = doc(&dir, "plan.draftcanvas", diagram);
+        let copy = DocRef::Handle(state.grant_file(&copy).unwrap());
+        assert_eq!(resolve(&state, &copy, "src_a").unwrap(), None);
     }
 
     #[test]

@@ -163,6 +163,7 @@ mod tests {
             settings: DesktopSettings {
                 close_behavior: crate::settings::CloseBehavior::Ask,
                 auto_check_updates: true,
+                source_editor: crate::sources::editor::SourceEditor::None,
             },
             projects: vec![ProjectInfo {
                 handle: "h_1".into(),
@@ -176,7 +177,7 @@ mod tests {
             json!({
                 "version": "1.10.0",
                 "platform": "macos",
-                "settings": {"closeBehavior": "ask", "autoCheckUpdates": true},
+                "settings": {"closeBehavior": "ask", "autoCheckUpdates": true, "sourceEditor": "none"},
                 "projects": [{"handle": "h_1", "name": "P", "displayPath": "~/P"}],
                 "tray": true
             })

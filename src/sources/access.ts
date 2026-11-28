@@ -1,0 +1,45 @@
+/**
+ * How the editor reaches a connected source, whatever it runs in: the desktop app's shell
+ * (`desktop/sources.ts`), or a folder picked in a browser that can pick one (`browserAccess.ts`).
+ *
+ * Whoever uses this never holds a path. It names a source by the document's key on this device
+ * (`reach.ts`'s `sourceDocumentKey`: the diagram's id in a browser, the working copy on the
+ * desktop) and the source's id together, the pair everything about a connection is kept under,
+ * and gets a reader that is good for one run. The person picks every folder themselves; nothing here finds one for them.
+ */
+
+import type { RepoReader } from '../discovery/reader';
+
+/** Whether a folder holds the commit an earlier snapshot was read at. A hint for the person, never a decision. */
+export type CommitHint = 'contains' | 'absent' | 'unknown';
+
+/** Why a source cannot be read just now. */
+export type Unavailable =
+  /** No folder was ever picked for it on this device. */
+  | 'not-connected'
+  /** A folder was, and it is not where it was. */
+  | 'unreachable'
+  /** A folder was, and the browser wants the person to allow reading it again. */
+  | 'permission';
+
+export interface OpenedSource {
+  /** Good for one run: it lists once and reads what it listed. Already kept to the scope. */
+  reader: RepoReader;
+  /** What is known of the source's revision. `dirty` is absent unless it is really known. */
+  revision?: { commit?: string; dirty?: boolean };
+}
+
+export interface SourceAccess {
+  /** The person picks a folder for a source. `null` when they do not. The name is the folder's own, as a suggestion. */
+  connect(documentKey: string, sourceId: string): Promise<{ name: string } | null>;
+  /** The person picks a folder again for a source the diagram already lists. `commit` is the one its last snapshot was read at. */
+  reconnect(documentKey: string, sourceId: string, commit?: string): Promise<{ name: string; commit: CommitHint } | null>;
+  /** A reader over the source, kept to `scope`. */
+  open(documentKey: string, sourceId: string, scope: string): Promise<OpenedSource | { unavailable: Unavailable }>;
+  /** Keeps a source to one folder of what was picked, `''` for all of it. `false` when that is not a folder in it. */
+  setScope(documentKey: string, sourceId: string, scope: string): Promise<boolean>;
+  /** Lets the connection go. The folder is untouched. */
+  forget(documentKey: string, sourceId: string): Promise<void>;
+  /** Asks the browser to allow reading a folder again. Must be called from the person's own click. */
+  allowAgain?(documentKey: string, sourceId: string): Promise<boolean>;
+}

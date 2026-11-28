@@ -1,0 +1,167 @@
+{
+  "//": "One folder, as every reader of a connected source has to read it: the desktop app's (src-tauri/src/sources/reader.rs), the browser's (src/sources/directoryReader.ts) and the command line's (cli/repo.ts, as a source). Each test builds `files` (and `links`, where the platform has them), and must list exactly `listed` and answer each of `reads` as written. The same listing and the same reads are the same snapshot.",
+  "files": {
+    ".gitignore": "target/\n*.log\n/local.yml\n",
+    "README.md": "# Shop\n",
+    "docker-compose.yml": "services:\n  orders-api:\n    image: shop/orders\n    depends_on: [db]\n  db:\n    image: postgres:16\n",
+    "package.json": "{ \"name\": \"shop\" }\n",
+    "local.yml": "ignored at the top\n",
+    "run.log": "ignored anywhere\n",
+    ".env": "TOKEN=never-read\n",
+    ".env.production": "TOKEN=never-read\n",
+    ".npmrc": "//registry/:_authToken=never-read\n",
+    ".git/HEAD": "ref: refs/heads/main\n",
+    ".git/config": "[remote \"origin\"]\n\turl = https://never-read@example.invalid/shop.git\n",
+    ".vscode/settings.json": "{}\n",
+    ".devcontainer/docker-compose.yml": "services:\n  dev:\n    image: shop/dev\n",
+    ".github/workflows/ci.yml": "on: push\n",
+    "node_modules/pkg/package.json": "{}\n",
+    "target/classes/META-INF/pom.xml": "<project/>\n",
+    "deploy/id_rsa": "never-read\n",
+    "deploy/server.pem": "never-read\n",
+    "deploy/compose.prod.yaml": "services:\n  mailer:\n    image: shop/mailer\n",
+    "infra/terraform.tfstate": "{}\n",
+    "infra/prod.tfvars": "password = \"never-read\"\n",
+    "k8s/db-secret.yaml": "kind: Secret\n",
+    "k8s/deployment.yaml": "kind: Deployment\n",
+    "secrets/docker-compose.yml": "services:\n  hidden:\n    image: shop/hidden\n",
+    "credentials.json": "{}\n",
+    "services/local.yml": "kept: a pattern with a leading slash is for its own folder\n",
+    "services/orders/.gitignore": "/settings.local.json\nout/\n",
+    "services/orders/pom.xml": "<project/>\n",
+    "services/orders/settings.local.json": "{}\n",
+    "services/orders/out/package.json": "{}\n",
+    "services/orders/deep/trace.log": "ignored from the top\n",
+    "services/orders/src/CredentialsProvider.java": "class CredentialsProvider {}\n",
+    "services/billing/build.gradle.kts": "plugins {}\n",
+    "docs/key.txt": "see below\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n",
+    "docs/cert.txt": "-----BEGIN CERTIFICATE-----\nMIID\n",
+    "docs/blob.bin": "PK\u0000\u0003binary\n",
+    "docs/empty.txt": ""
+  },
+  "links": {
+    "linked.txt": "README.md",
+    "linked": "services"
+  },
+  "listed": [
+    ".devcontainer/docker-compose.yml",
+    ".github/workflows/ci.yml",
+    "README.md",
+    "deploy/compose.prod.yaml",
+    "docker-compose.yml",
+    "docs/blob.bin",
+    "docs/cert.txt",
+    "docs/empty.txt",
+    "docs/key.txt",
+    "k8s/deployment.yaml",
+    "package.json",
+    "services/billing/build.gradle.kts",
+    "services/local.yml",
+    "services/orders/pom.xml",
+    "services/orders/src/CredentialsProvider.java"
+  ],
+  "reads": {
+    "README.md": {
+      "status": "ok",
+      "text": "# Shop\n"
+    },
+    "services/orders/pom.xml": {
+      "status": "ok",
+      "text": "<project/>\n"
+    },
+    "docs/empty.txt": {
+      "status": "ok",
+      "text": ""
+    },
+    "docs/cert.txt": {
+      "status": "ok",
+      "text": "-----BEGIN CERTIFICATE-----\nMIID\n"
+    },
+    "docs/blob.bin": {
+      "status": "binary"
+    },
+    "docs/key.txt": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    ".env": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    ".git/HEAD": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    ".vscode/settings.json": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "node_modules/pkg/package.json": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "deploy/id_rsa": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "deploy/server.pem": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "infra/prod.tfvars": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "k8s/db-secret.yaml": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "secrets/docker-compose.yml": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "credentials.json": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "local.yml": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "run.log": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "target/classes/META-INF/pom.xml": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "services/orders/settings.local.json": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "services/orders/out/package.json": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "services/orders/deep/trace.log": {
+      "status": "unreadable",
+      "detail": "refused"
+    },
+    "absent.txt": {
+      "status": "missing"
+    },
+    "services/absent/pom.xml": {
+      "status": "missing"
+    },
+    "../outside.txt": {
+      "status": "outside"
+    },
+    "/etc/passwd": {
+      "status": "outside"
+    },
+    "docs/key.txt:stream": {
+      "status": "outside"
+    }
+  }
+}

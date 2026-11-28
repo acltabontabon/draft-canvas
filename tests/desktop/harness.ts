@@ -26,6 +26,7 @@ import {
   type SaveResult,
   type StartLocation,
   type UpdateSnapshot,
+  type SourceDocument,
 } from '../../src/desktop/api';
 import type { HostLink } from '../../src/desktop/channel';
 import { DesktopController, type DesktopUi } from '../../src/desktop/controller';
@@ -167,7 +168,7 @@ export function createHarness() {
       return {
         version: '1.9.4',
         platform: 'macos' as const,
-        settings: { closeBehavior: 'ask' as const, autoCheckUpdates: true },
+        settings: { closeBehavior: 'ask' as const, autoCheckUpdates: true, sourceEditor: 'none' as const },
         projects: listed.filter((handle) => !folders.get(handle)!.missing).map((handle) => folders.get(handle)!.info),
         tray: true,
       };
@@ -358,9 +359,10 @@ export function createHarness() {
     recoveryList: vi.fn(async () => [...recovery.values()].map((held) => held.entry)),
     recoveryRead: vi.fn(async (id: string) => recovery.get(id)!.text),
     recoveryDiscard: vi.fn(async (id: string) => void recovery.delete(id)),
-    settingsSet: vi.fn(async (patch: { closeBehavior?: 'ask' | 'tray' | 'quit'; autoCheckUpdates?: boolean }) => ({
+    settingsSet: vi.fn(async (patch: { closeBehavior?: 'ask' | 'tray' | 'quit'; autoCheckUpdates?: boolean; sourceEditor?: 'none' | 'vscode' | 'cursor' | 'idea' | 'zed' }) => ({
       closeBehavior: patch.closeBehavior ?? ('ask' as const),
       autoCheckUpdates: patch.autoCheckUpdates ?? true,
+      sourceEditor: patch.sourceEditor ?? ('none' as const),
     })),
     ask: vi.fn(async (title: string, message: string, buttons: string[]) => {
       asked.push({ title, message, buttons });
@@ -427,6 +429,17 @@ export function createHarness() {
     collabLanStop: vi.fn(async () => {}),
     collabLanSend: vi.fn(async (_connId: string, _text: string) => {}),
     collabLanClose: vi.fn(async (_connId: string, _reason: string) => {}),
+    // No connected sources in this harness: `tests/sources/` has a shell of its own for them.
+    sourceConnect: vi.fn(async (_doc: SourceDocument, _sourceId: string) => null),
+    sourceReconnect: vi.fn(async (_doc: SourceDocument, _sourceId: string, _commit?: string) => null),
+    sourceResolve: vi.fn(async (_doc: SourceDocument, _sourceId: string) => null),
+    sourceFollow: vi.fn(async (_draft: string, _handle: string) => {}),
+    sourceSetScope: vi.fn(async (_doc: SourceDocument, _handle: string, _scope: string) => {}),
+    sourceList: vi.fn(async (_doc: SourceDocument, _handle: string, _scope: string) => ({ paths: [], truncated: true })),
+    sourceRead: vi.fn(async (_doc: SourceDocument, _handle: string, _path: string) => ({ status: 'unreadable' as const })),
+    sourceRevision: vi.fn(async (_doc: SourceDocument, _handle: string) => ({})),
+    sourceForget: vi.fn(async (_doc: SourceDocument, _handle: string) => {}),
+    sourceOpenInEditor: vi.fn(async (_doc: SourceDocument, _handle: string, _path: string, _line?: number) => {}),
     // No diagram history in this harness: Canvas Evolution's desktop backend has its own Rust tests.
     historyList: vi.fn(async () => []),
     historyCreate: vi.fn(noHistory),

@@ -107,6 +107,9 @@ function strays(layer: string, allowed: (to: string) => boolean): string[] {
 
 const within = (...layers: string[]) => (to: string) => layers.includes(layerOf(to));
 
+/** What the device side of sources takes from `discovery/`: types and pure rules, never anything that reads or parses. */
+const SOURCES_FROM_DISCOVERY = ['src/discovery/contract.ts', 'src/discovery/reader.ts', 'src/discovery/refusals.ts', 'src/discovery/ignore.ts', 'src/discovery/protocol.ts', 'src/discovery/diff.ts'];
+
 /** The files outside `document/` and `depth/` that `evolution/` may read, each pure and worker-safe. */
 const EVOLUTION_FROM_ELSEWHERE = [
   'src/export/project.ts',
@@ -190,6 +193,10 @@ describe('the dependency rules are kept', () => {
     // a source and a reference are. Its ids and its content hash are SHA-256 worked out in plain
     // arithmetic (`lib/sha256.ts`), the one implementation, so a snapshot is the same on every machine.
     ['discovery', (to: string) => layerOf(to) === 'document' || to === 'src/lib/sha256.ts'],
+    // The device's side of a connected source: readers over a folder, the worker's client and what
+    // is kept. It takes discovery's contract, its reader's types, the names a reader refuses and the
+    // messages a run is asked with, and never the run or the providers, which are the worker's.
+    ['sources', (to: string) => within('document', 'lib')(to) || SOURCES_FROM_DISCOVERY.includes(to)],
     ['ink', within('document')],
     // What a camera shows and how long its moves take: arithmetic over the document's own geometry,
     // shared by presentation framing, Junction travel and stepping into a shape.
@@ -226,7 +233,7 @@ describe('the dependency rules are kept', () => {
 
   // The history worker loads `evolution/` alone: nothing of the editor may come with it.
   // The headless CLI and the agent worker load these with no editor around them.
-  it.each(['model', 'checks', 'discovery'])('%s/ never reaches the editor', (layer) => {
+  it.each(['model', 'checks', 'discovery', 'sources'])('%s/ never reaches the editor', (layer) => {
     expect(strays(layer, (to) => !EDITOR.includes(layerOf(to)))).toEqual([]);
   });
 
@@ -250,9 +257,20 @@ describe('the dependency rules are kept', () => {
   // the parser they bring belong to the Node side and the worker, so nothing of the editor may
   // import them, or the index that re-exports them.
   it('keeps discovery\'s providers out of the editor', () => {
-    const heavy = (to: string) => to.startsWith('src/discovery/providers/') || to === 'src/discovery/index.ts' || to === 'src/discovery/run.ts';
-    const reached = IMPORTS.filter((entry) => entry.relative && EDITOR.includes(layerOf(entry.from)) && heavy(entry.to));
+    const heavy = (to: string) =>
+      to.startsWith('src/discovery/providers/') || to === 'src/discovery/index.ts' || to === 'src/discovery/run.ts' || to === 'src/discovery/serve.ts' || to === 'src/discovery/worker.ts';
+    // `sources/` is what the editor loads to start a run, so it is held to the same.
+    const reached = IMPORTS.filter((entry) => entry.relative && (EDITOR.includes(layerOf(entry.from)) || layerOf(entry.from) === 'sources') && heavy(entry.to));
     expect(reached.map((entry) => `${entry.from} -> ${entry.to}`)).toEqual([]);
+  });
+
+  // The worker's entry is the one module that brings the providers together with the run, and
+  // nothing imports it: it is started by address (`sources/discoveryClient.ts`), as a chunk of its own.
+  it('nothing imports the discovery worker', () => {
+    const importers = IMPORTS.filter((entry) => entry.relative && entry.to === 'src/discovery/worker.ts');
+    expect(importers.map((entry) => entry.from)).toEqual([]);
+    const serving = IMPORTS.filter((entry) => entry.relative && entry.to === 'src/discovery/serve.ts').map((entry) => entry.from);
+    expect(serving).toEqual(['src/discovery/worker.ts']);
   });
 
   it('uiStore depends on no other store', () => {
@@ -263,7 +281,7 @@ describe('the dependency rules are kept', () => {
   // "`src/document/` imports neither React nor React Flow." The same holds for the other layers that
   // are React-free by rule (`collab/`, `ink/`, `agent/`) or by what they are. `edges/` is not
   // listed: `routing.ts` builds its paths with React Flow's own path functions.
-  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera', 'discovery'])(
+  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera', 'discovery', 'sources'])(
     '%s/ imports neither React, React Flow nor the store library',
     (layer) => {
       const packages = IMPORTS.filter((entry) => !entry.relative && layerOf(entry.from) === layer && /^(react|react-dom|@xyflow\/|zustand)/.test(entry.to));

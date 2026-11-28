@@ -12,6 +12,7 @@ import { createExplorerSaver } from './saveExplorer';
 import { createTauriApi } from './tauri/api';
 import { installDesktopHistory } from './history';
 import { installRemoteHistory } from './remoteHistory';
+import { installDesktopSources } from './sources';
 import { setDesktopController } from './useDesktop';
 
 /** Exports go through the shell's Save dialog. Cancelling it rejects the way the export dialog expects a cancel to. */
@@ -93,6 +94,8 @@ export async function bootDesktop(): Promise<void> {
     // wasn't there.
     installDesktopHistory(api, () => controller.historyCopyKey());
     installRemoteHistory(api, () => controller.historyFile());
+    // Connected sources are read by the shell here, never by the page's own folder picker.
+    installDesktopSources(api, () => controller.sourceDocument());
   } catch (error) {
     logDiagnostic(error, { operation: 'desktop-boot' });
     setDesktopController(null);

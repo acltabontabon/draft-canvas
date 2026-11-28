@@ -207,6 +207,8 @@ fn extra_files_notice(extra: usize) -> Option<String> {
 pub struct AppState {
     pub watches: Mutex<Option<crate::watch::Watches>>,
     pub grants: Mutex<Grants>,
+    /// Handles for connected sources (`sources/`): apart from `grants`, whose handles name files.
+    pub sources: Mutex<crate::sources::Handles>,
     pub explorer: Mutex<crate::explorer::Explorer>,
     pub recents: Recents,
     pub settings: SettingsStore,
@@ -231,6 +233,7 @@ impl AppState {
         Self {
             watches: Mutex::new(None),
             grants: Mutex::default(),
+            sources: Mutex::default(),
             explorer: Mutex::default(),
             recents: Recents::new(config_dir),
             settings: SettingsStore::new(config_dir),

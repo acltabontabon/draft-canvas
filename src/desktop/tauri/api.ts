@@ -190,5 +190,16 @@ export function createTauriApi(): DesktopApi {
     collabLanStop: (options) => call<void>('collab_lan_stop', options ? { token: options.token } : {}),
     collabLanSend: (connId, text, options) => callRaw<void>('collab_lan_send', options?.presence ? { connId, presence: true } : { connId }, utf8.encode(text)),
     collabLanClose: (connId, reason) => call<void>('collab_lan_close', { connId, reason }),
+
+    sourceConnect: (doc, sourceId) => call('source_connect', { doc, sourceId }),
+    sourceReconnect: (doc, sourceId, commit) => call('source_reconnect', { doc, sourceId, commit: commit ?? null }),
+    sourceResolve: (doc, sourceId) => call('source_resolve', { doc, sourceId }),
+    sourceFollow: (draft, handle) => call('source_follow', { draft, handle }),
+    sourceSetScope: (doc, handle, scope) => call('source_set_scope', { doc, handle, scope }),
+    sourceList: (doc, handle, scope) => call('source_list', { doc, handle, scope }),
+    sourceRead: (doc, handle, path) => call('source_read', { doc, handle, path }),
+    sourceRevision: (doc, handle) => call('source_revision', { doc, handle }),
+    sourceForget: (doc, handle) => call('source_forget', { doc, handle }),
+    sourceOpenInEditor: (doc, handle, path, line) => call('source_open_in_editor', { doc, handle, path, line: line ?? null }),
   };
 }

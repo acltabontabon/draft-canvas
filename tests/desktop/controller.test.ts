@@ -3,6 +3,7 @@ import { serializeDocument } from '../../src/export/project';
 import { createDocument, createNode } from '../../src/document/factory';
 import { DesktopError } from '../../src/desktop/api';
 import { __resetAgentWrites, confirmWrite, rememberPendingWrite } from '../../src/desktop/agentWrites';
+import { readSource, writeScope } from '../../src/sources/storage';
 import { createHarness, decoder, documentText, type Harness } from './harness';
 
 let h: Harness;
@@ -376,6 +377,70 @@ describe('Save As', () => {
     h.saveAsTo(null);
     await h.controller.saveAs();
     expect(h.api.saveAs.mock.calls[0]![0]).toBe('checkout-flow');
+  });
+});
+
+describe('connected sources follow the working copy', () => {
+  it('says which document is open with what the shell gave for it, never the id inside the file', async () => {
+    expect(h.controller.sourceDocument()).toBeNull();
+    await openFile('plan');
+    const file = h.controller.sourceDocument()!;
+    expect(file.doc).toEqual({ handle: expect.stringMatching(/^h_/) });
+    expect(file.key).toMatch(/^copy_[0-9a-f]{40}$/);
+    await h.controller.newQuickDraft();
+    const draft = h.controller.sourceDocument()!;
+    expect(draft.doc).toEqual({ draft: expect.stringMatching(/^q_/) });
+    expect(draft.key).not.toBe(file.key);
+  });
+
+  it('carries a draft\'s connections to the file it is saved to, before the draft is discarded', async () => {
+    await h.controller.newQuickDraft();
+    const draft = h.controller.sourceDocument()!;
+    const draftId = (draft.doc as { draft: string }).draft;
+    await writeScope(draft.key, 'src_a', 'orders');
+    h.edit(edited());
+    h.saveAsTo({ name: 'shop', displayPath: '~/work/shop.draftcanvas' });
+    const order: string[] = [];
+    h.api.sourceFollow.mockImplementation(async () => void order.push('follow'));
+    h.api.recoveryDiscard.mockImplementation(async (id: string) => void order.push(`discard ${id}`));
+
+    await h.controller.saveAs();
+
+    const saved = h.controller.sourceDocument()!;
+    expect(h.api.sourceFollow).toHaveBeenCalledWith(draftId, (saved.doc as { handle: string }).handle);
+    expect(order.indexOf('follow')).toBeLessThan(order.indexOf(`discard ${draftId}`));
+    // What the page kept for the draft is the file's now.
+    expect((await readSource(saved.key, 'src_a'))?.scope).toBe('orders');
+    expect(await readSource(draft.key, 'src_a')).toBeNull();
+  });
+
+  it('gives a file saved as another file none of the original\'s connections', async () => {
+    await openFile('plan');
+    const original = h.controller.sourceDocument()!;
+    await writeScope(original.key, 'src_a', 'orders');
+    h.edit(edited());
+    h.saveAsTo({ name: 'copy', displayPath: '~/work/copy.draftcanvas' });
+
+    await h.controller.saveAs();
+
+    const copy = h.controller.sourceDocument()!;
+    expect(copy.key).not.toBe(original.key);
+    expect(h.api.sourceFollow).not.toHaveBeenCalled();
+    expect(await readSource(copy.key, 'src_a')).toBeNull();
+    expect((await readSource(original.key, 'src_a'))?.scope).toBe('orders');
+  });
+
+  it('keeps what the page holds for a file it renames', async () => {
+    await openFile('plan');
+    const before = h.controller.sourceDocument()!;
+    await writeScope(before.key, 'src_a', 'orders');
+
+    await h.controller.renameOpenFile('roadmap');
+
+    const after = h.controller.sourceDocument()!;
+    expect(after.key).not.toBe(before.key);
+    await vi.waitFor(async () => expect((await readSource(after.key, 'src_a'))?.scope).toBe('orders'));
+    expect(await readSource(before.key, 'src_a')).toBeNull();
   });
 });
 
@@ -1256,7 +1321,7 @@ describe('a setting or a change on Home the shell refuses', () => {
         'Couldn’t discard the draft',
       ].map((title) => ({ title, message: 'Draft Canvas couldn’t write to its data folder.' })),
     );
-    expect(h.store.getSnapshot().settings).toEqual({ closeBehavior: 'ask', autoCheckUpdates: true });
+    expect(h.store.getSnapshot().settings).toEqual({ closeBehavior: 'ask', autoCheckUpdates: true, sourceEditor: 'none' });
     expect(h.store.getSnapshot().recovery.map((entry) => entry.id)).toEqual([id]);
   });
 });

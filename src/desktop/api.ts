@@ -31,6 +31,7 @@ import type {
   TagRecord,
   TagWrite,
 } from '../evolution/contracts';
+import type { ReadResult, RepoListing } from '../discovery/reader';
 
 export type Handle = string;
 
@@ -202,10 +203,50 @@ export interface RecoveryEntry {
 
 export type CloseBehavior = 'ask' | 'tray' | 'quit';
 
+/**
+ * The editors a connected source's file can be opened in: a fixed list the shell keeps
+ * (`src-tauri/src/sources/editor.rs`), which also builds the address. `none` until one is chosen.
+ */
+export type SourceEditor = 'none' | 'vscode' | 'cursor' | 'idea' | 'zed';
+
 export interface DesktopSettings {
   closeBehavior: CloseBehavior;
   /** Look for a newer version shortly after launch and once a day. Only ever looks. */
   autoCheckUpdates: boolean;
+  sourceEditor: SourceEditor;
+}
+
+/**
+ * Which document a connected source belongs to, said with what the page already holds for that
+ * document and nothing it could make up: the handle the shell gave it for the diagram's file, or,
+ * for a diagram with no file yet, its recovery entry's id. Never a `metadata.id`: a copy of a file
+ * carries the same one, and is another document.
+ */
+export type SourceDocument = { handle: Handle } | { draft: string };
+
+/** A folder the person just picked for a source: a handle, and the folder's own name as a suggestion. Never where it is. */
+export interface SourceConnected {
+  handle: Handle;
+  name: string;
+}
+
+export interface SourceReconnected extends SourceConnected {
+  /** Whether the folder holds the commit the last snapshot was read at. A hint only. */
+  commit: 'contains' | 'absent' | 'unknown';
+}
+
+/** A connection this device already has for a diagram's source. */
+export interface SourceResolved {
+  handle: Handle;
+  /** The folder of the source it is kept to; `''` for all of it. */
+  scope: string;
+  /** False when the folder is not where it was: nothing can be read until it is connected again. */
+  reachable: boolean;
+}
+
+/** What the shell knows of a source's revision. Whether the tree is clean is never said: nothing runs Git. */
+export interface SourceRevision {
+  commit?: string;
 }
 
 export interface HostBoot {
@@ -567,4 +608,30 @@ export interface DesktopApi {
   collabLanSend(connId: string, text: string, options?: { presence?: boolean }): Promise<void>;
   /** Closes one guest once everything already sent to it has gone. */
   collabLanClose(connId: string, reason: string): Promise<void>;
+
+  // --- Connected sources (`src-tauri/src/sources/`) ---
+  // A source is a folder the person picked, held by the shell under the document (`SourceDocument`)
+  // and the source's id together. The page gets a handle, good until the app is closed or the
+  // source is forgotten, and names files by their path inside the source: it never sees or sends
+  // where the folder is. Every call says which document it is for, and a handle shown with another
+  // document stands for nothing. Every limit and refusal is the shell's.
+  /** The person picks the folder, in the system's dialog. `null` when they close it. */
+  sourceConnect(doc: SourceDocument, sourceId: string): Promise<SourceConnected | null>;
+  /** The person picks a folder again for a source the diagram lists. `commit`: the one its last snapshot was read at. */
+  sourceReconnect(doc: SourceDocument, sourceId: string, commit?: string): Promise<SourceReconnected | null>;
+  /** A handle for a connection this device already has. No dialog; `null` when there is none. */
+  sourceResolve(doc: SourceDocument, sourceId: string): Promise<SourceResolved | null>;
+  /** A draft was saved to the file `handle` names: its connections are the file's now. A rename or a move by the app needs no call. */
+  sourceFollow(draft: string, handle: Handle): Promise<void>;
+  /** Keeps the source to one folder of what was picked, `''` for all of it. */
+  sourceSetScope(doc: SourceDocument, handle: Handle, scope: string): Promise<void>;
+  /** `RepoListing`. A listing begins a run: reads are counted from it. */
+  sourceList(doc: SourceDocument, handle: Handle, scope: string): Promise<RepoListing>;
+  /** `ReadResult`. Always a status; never a path, and never the shell's own error. */
+  sourceRead(doc: SourceDocument, handle: Handle, path: string): Promise<ReadResult>;
+  sourceRevision(doc: SourceDocument, handle: Handle): Promise<SourceRevision>;
+  /** Forgets the connection. The folder is untouched; every handle for it stops working. */
+  sourceForget(doc: SourceDocument, handle: Handle): Promise<void>;
+  /** Opens a file of the source in the editor chosen in Settings (`DesktopSettings.sourceEditor`). */
+  sourceOpenInEditor(doc: SourceDocument, handle: Handle, path: string, line?: number): Promise<void>;
 }
