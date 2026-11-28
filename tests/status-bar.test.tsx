@@ -157,3 +157,30 @@ describe('StatusBar controls say what they do', () => {
     expect(screen.queryByRole('button', { name: 'Redo' })).not.toBeInTheDocument();
   });
 });
+
+describe('the Sources chip', () => {
+  const chip = () => screen.queryByRole('button', { name: /^Sources:/ });
+
+  it('is absent for a diagram that lists no source: nothing new for whoever never connects one', () => {
+    mount(false);
+    expect(chip()).toBeNull();
+    expect(screen.queryByText(/source/i)).toBeNull();
+  });
+
+  it('counts the sources the diagram lists, and opens the panel', async () => {
+    const { useUiStore } = await import('../src/store/uiStore');
+    useEditorStore.setState({ document: { ...createDocument('Shop'), sources: [{ id: 'src_a', name: 'shop' }] } });
+    const one = mount(false);
+    expect(chip()).toHaveTextContent('1 source');
+    expect(chip()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(chip()!);
+    expect(useUiStore.getState().sourcesPanelOpen).toBe(true);
+    expect(chip()).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(chip()!);
+    expect(useUiStore.getState().sourcesPanelOpen).toBe(false);
+    one.unmount();
+    useEditorStore.setState({ document: { ...createDocument('Shop'), sources: [{ id: 'src_a', name: 'shop' }, { id: 'src_b', name: 'docs' }] } });
+    mount(false);
+    expect(chip()).toHaveTextContent('2 sources');
+  });
+});

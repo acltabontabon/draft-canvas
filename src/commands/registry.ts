@@ -424,6 +424,30 @@ export function openPointCommands(ctx: CommandContext): Command[] {
     });
   }
 
+  // Connected sources. The one entry a diagram with no source ever shows is the way to connect
+  // one, and only while editing; the panel itself is listed once the diagram lists a source.
+  const listed = document.sources?.length ?? 0;
+  if (mode === 'edit') {
+    commands.push({
+      id: 'sources-connect',
+      title: 'Connect a source…',
+      group: 'canvas',
+      keywords: ['repository', 'repo', 'folder', 'discover', 'snapshot', 'compose'],
+      hint: 'Read a folder of source',
+      run: (inner) => inner.ui.setSourcesPanelOpen(true, 'connect'),
+    });
+  }
+  if (listed > 0 && mode !== 'present') {
+    commands.push({
+      id: 'sources',
+      title: 'Sources',
+      group: 'view',
+      keywords: ['connected', 'repository', 'repo', 'folder', 'found in source', 'references', 'evidence', 'snapshot'],
+      hint: count(listed, 'source'),
+      run: (inner) => inner.ui.setSourcesPanelOpen(true),
+    });
+  }
+
   const overview = openPointsOverview(fileOf(ctx.editor));
   if (overview.open.length + overview.resolved.length > 0 && mode !== 'present') {
     commands.push({
@@ -2472,6 +2496,8 @@ const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   'seq-present',
   // Open points: the panel and Focus are views; raising or resolving one is not.
   'open-points',
+  // What the diagram is connected to and what was read from it: a view. Connecting one is not.
+  'sources',
   // A list of what the drawing says, and a way to each part: it changes nothing.
   'checks',
   'open-points-focus',

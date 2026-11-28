@@ -1,0 +1,151 @@
+/**
+ * What the Sources panel does with a person's choice: show what adding it would put in the diagram,
+ * add it, or say that a fact is a shape that is already there.
+ *
+ * Showing writes nothing. The preview lives in `uiStore.sourcePreview`, never the document, its
+ * history or autosave, and Add works the same choice out again on the diagram as it is then
+ * (`sourcesStore.addFromSnapshot`), as one undo step. Nothing here moves or changes a shape that
+ * was already there.
+ */
+
+import type { DiscoverySelection } from '../../../agent/discovered';
+import { backOut, lookInside } from '../../../commands/depthNavigation';
+import { roomsOf, samePath, viewOf } from '../../../depth/tree';
+import { displayNameFor } from '../../../document/factory';
+import type { DraftDocument, DraftNode } from '../../../document/types';
+import { useEditorStore } from '../../../store/editorStore';
+import { addFromSnapshot, previewFromSnapshot, type AddedFromSnapshot } from '../../../store/sourcesStore';
+import { useUiStore, type SourcePreview } from '../../../store/uiStore';
+import { addedWords } from './model';
+
+const NOTHING = 'None of what was chosen can be added.';
+
+/** One sentence for why nothing would be added: the reason given, the one reason everything shares, or a plain one. */
+export function whyNothing(result: Pick<AddedFromSnapshot, 'skipped' | 'refused'>): string {
+  if (result.refused) return result.refused;
+  const reasons = [...new Set(result.skipped.map((entry) => entry.reason))];
+  return reasons.length === 1 ? reasons[0]! : NOTHING;
+}
+
+/** What `after` holds that `before` does not, across every view: new shapes, new connectors, and elements whose references changed. */
+function changeBetween(before: DraftDocument, after: DraftDocument): { nodes: string[]; edges: string[]; references: number } {
+  const had = { nodes: new Map<string, unknown>(), edges: new Map<string, unknown>() };
+  for (const room of roomsOf(before)) {
+    for (const node of room.graph.nodes) had.nodes.set(node.id, node.evidence);
+    for (const edge of room.graph.edges) had.edges.set(edge.id, edge.evidence);
+  }
+  const nodes: string[] = [];
+  const edges: string[] = [];
+  let references = 0;
+  for (const room of roomsOf(after)) {
+    for (const node of room.graph.nodes) {
+      if (!had.nodes.has(node.id)) nodes.push(node.id);
+      else if (had.nodes.get(node.id) !== node.evidence) references += 1;
+    }
+    for (const edge of room.graph.edges) {
+      if (!had.edges.has(edge.id)) edges.push(edge.id);
+      else if (had.edges.get(edge.id) !== edge.evidence) references += 1;
+    }
+  }
+  return { nodes, edges, references };
+}
+
+/**
+ * Works out what adding `selection` would put in the diagram and shows it as a ghost, in the view
+ * on screen, or inside `inside` (the person is taken into it, since that is where it would go).
+ * Changes nothing. When nothing would be added, nothing is shown and the reason is given.
+ */
+export async function previewAdd(sourceId: string, sourceName: string, selection: DiscoverySelection, inside?: DraftNode): Promise<{ shown: true } | { shown: false; why: string }> {
+  const view = [...useEditorStore.getState().path];
+  const result = await previewFromSnapshot(sourceId, { ...selection, view, ...(inside ? { inside: inside.id } : {}) });
+  if (!result.file) return { shown: false, why: whyNothing(result) };
+  // An edit made while it was being worked out: what would be shown is of a diagram that is gone.
+  if (useEditorStore.getState().revision !== result.revision) return { shown: false, why: 'The diagram changed while this was being worked out. Choose Add to the diagram again.' };
+  const change = changeBetween(result.before, result.file);
+  if (change.nodes.length + change.edges.length + change.references === 0) return { shown: false, why: whyNothing(result) };
+  const path = inside ? [...view, inside.id] : view;
+  const room = viewOf(result.file, path) ?? result.file;
+  const preview: SourcePreview = {
+    sourceId,
+    sourceName,
+    path,
+    nodes: room.nodes,
+    edges: room.edges,
+    revision: result.revision,
+    shapes: change.nodes.length,
+    connectors: change.edges.length,
+    references: change.references,
+    added: { nodes: change.nodes, edges: change.edges },
+    ...(inside ? { inside: { name: displayNameFor(inside), from: view } } : {}),
+    selection: { ...selection, view, ...(inside ? { inside: inside.id } : {}) },
+  };
+  if (inside) await lookInside(inside.id);
+  // Still the diagram it was worked out from: stepping inside is no edit.
+  if (useEditorStore.getState().revision !== result.revision) return { shown: false, why: 'The diagram changed while this was being worked out. Choose Add to the diagram again.' };
+  useUiStore.getState().setSourcePreview(preview);
+  return { shown: true };
+}
+
+/** Takes the preview away and, where the person was taken inside a shape to see it, back out again. Nothing was written, so nothing is left. */
+export async function cancelPreview(): Promise<void> {
+  const ui = useUiStore.getState();
+  const preview = ui.sourcePreview;
+  if (!preview) return;
+  ui.setSourcePreview(null);
+  if (preview.inside && samePath(useEditorStore.getState().path, preview.path)) await backOut();
+}
+
+/** What the bar says would be added. */
+export function previewWords(preview: Pick<SourcePreview, 'shapes' | 'connectors' | 'references' | 'sourceName' | 'inside'>): string {
+  return `${addedWords(preview.shapes, preview.connectors, preview.references)}${preview.inside ? ` inside ${preview.inside.name}` : ''} from ${preview.sourceName}`;
+}
+
+/**
+ * Adds what the preview shows, as one undo step, and returns the shapes that were added to the
+ * view on screen; `null` when nothing went in (the diagram changed under the preview, or a gesture
+ * holds it). Nothing is selected: selecting raises the selection's own bar at the moment the
+ * person wants to look at what arrived, and the canvas already shows an arrival (`useChangeFeedback`).
+ */
+export async function commitPreview(): Promise<string[] | null> {
+  const ui = useUiStore.getState();
+  const preview = ui.sourcePreview;
+  if (!preview) return null;
+  const before = useEditorStore.getState().history.past.at(-1);
+  // Said first: the edit that follows is this preview going in, and whoever watches for the diagram
+  // changing under a preview must not take it for one.
+  ui.setSourcePreview({ ...preview, committing: true });
+  const result = await addFromSnapshot(preview.sourceId, preview.selection);
+  useUiStore.getState().setSourcePreview(null);
+  if (!result.added) {
+    ui.notify(result.refused ?? whyNothing(result), 'error');
+    return null;
+  }
+  const editor = useEditorStore.getState();
+  const entry = editor.history.past.at(-1);
+  ui.notify(`Added ${previewWords(preview)}.`, 'info', entry && entry !== before ? undoOf(entry) : undefined);
+  return preview.added.nodes.filter((id) => editor.document.nodes.some((node) => node.id === id));
+}
+
+/** Undo for the toast, only while that step is still the latest: after anything else, Undo here would undo that. */
+function undoOf(entry: unknown) {
+  return {
+    label: 'Undo',
+    run: () => {
+      const latest = useEditorStore.getState();
+      if (latest.history.past.at(-1) === entry) latest.undo();
+    },
+  };
+}
+
+/**
+ * `This is ‹shape›`: the fact's references go on a shape the person chose, as one undo step.
+ * Nothing is drawn, and nothing else about the shape changes.
+ */
+export async function attachToShape(sourceId: string, factId: string, node: DraftNode): Promise<{ ok: true } | { ok: false; why: string }> {
+  const before = useEditorStore.getState().history.past.at(-1);
+  const result = await addFromSnapshot(sourceId, { drawnAs: { [factId]: node.id }, attach: [factId] });
+  if (!result.added) return { ok: false, why: result.refused ?? (result.skipped.length > 0 ? whyNothing(result) : 'That shape already holds these references.') };
+  const entry = useEditorStore.getState().history.past.at(-1);
+  useUiStore.getState().notify(`References added to ${displayNameFor(node)}.`, 'info', entry && entry !== before ? undoOf(entry) : undefined);
+  return { ok: true };
+}

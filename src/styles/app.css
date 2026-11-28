@@ -6654,6 +6654,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   .dc-status-right > .dc-inspector-divider,
   .dc-status-right > button.dc-status-outage,
   .dc-status-right > button.dc-status-checks,
+  .dc-status-right > button.dc-status-sources,
   .dc-status-right > button.dc-status-open-points,
   .dc-status-right > button.dc-status-level {
   display: none;
@@ -7244,6 +7245,427 @@ button.dc-status-checks[aria-expanded='true'] {
   overflow-wrap: anywhere;
 }
 
+/* ---------------------------------------------------------------- sources -- */
+
+/* The status bar's count of connected sources: the same chip as the checks and open points beside
+   it, and absent for a diagram that lists none. */
+button.dc-status-sources {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+button.dc-status-sources:hover,
+button.dc-status-sources:focus-visible,
+button.dc-status-sources[aria-expanded='true'] {
+  color: var(--dc-text);
+}
+
+/* Two short lines, one under the other: something read. Faint, like the marks beside it. */
+.dc-status-sources-glyph {
+  display: inline-block;
+  width: 8px;
+  height: 6px;
+  border-top: 1.4px solid var(--dc-text-faint);
+  border-bottom: 1.4px solid var(--dc-text-faint);
+}
+
+/* The Sources panel, on the same surface as the open points and the checks (`.dc-points`), in the
+   same corner. Taller: it holds lists. */
+.dc-sources {
+  width: min(360px, calc(100% - 24px));
+  max-height: min(560px, calc(100% - 24px));
+}
+
+/* Stepped aside while a preview of what would be added is on the canvas: still open, not shown. */
+.dc-sources[hidden] {
+  display: none;
+}
+
+.dc-sources-scroll {
+  padding-bottom: 10px;
+}
+
+/* One source. Whitespace and a hairline set one apart from the next; nothing is boxed. */
+.dc-sources-block {
+  padding: 6px 0 10px;
+}
+
+.dc-sources-block + .dc-sources-block,
+.dc-sources-block + .dc-sources-connect,
+.dc-sources-block + .dc-sources-more {
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-sources-block + .dc-sources-more {
+  width: 100%;
+  padding-top: 9px;
+}
+
+.dc-sources-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 -4px 0 -5px;
+}
+
+.dc-sources-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dc-sources-name-input {
+  width: 100%;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.dc-sources-name-input:hover {
+  border-color: var(--dc-border);
+}
+
+.dc-sources-name-input:focus-visible {
+  border-color: var(--dc-border-strong);
+  background: var(--dc-surface-raised);
+  outline: none;
+}
+
+/* A sentence about the source, with what can be done about it right after the words. */
+.dc-sources-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 2px 0;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dc-sources-note {
+  margin: 4px 0;
+  color: var(--dc-text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dc-sources-inline,
+.dc-sources-more,
+.dc-sources-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.dc-sources-inline:hover,
+.dc-sources-inline:focus-visible,
+.dc-sources-more:hover,
+.dc-sources-more:focus-visible,
+.dc-sources-link:hover,
+.dc-sources-link:focus-visible {
+  text-decoration-color: currentColor;
+}
+
+.dc-sources-inline:disabled {
+  color: var(--dc-text-faint);
+  cursor: default;
+}
+
+.dc-sources-inline[aria-pressed='true'] {
+  font-weight: 600;
+  text-decoration-color: currentColor;
+}
+
+.dc-sources-more {
+  margin-top: 4px;
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.dc-sources-connect .dc-points-empty {
+  margin: 8px 0;
+}
+
+.dc-sources-connect:not([data-first]) {
+  padding-top: 4px;
+}
+
+/* What was found: a small heading, then its rows. */
+.dc-sources-groups {
+  margin-top: 6px;
+}
+
+.dc-sources-group-title {
+  margin: 10px 0 2px;
+  color: var(--dc-text-muted);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.05em;
+}
+
+.dc-sources-row {
+  padding: 2px 0;
+}
+
+/* What a run of parts is part of: its name, once, with the parts set in under it. */
+.dc-sources-parent {
+  padding: 4px 0 1px 20px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dc-sources-row[data-part] {
+  padding-left: 16px;
+}
+
+.dc-sources-row-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dc-sources-row-name {
+  min-width: 0;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.dc-sources-row-name.dc-check {
+  align-items: baseline;
+  gap: 7px;
+}
+
+.dc-sources-row-name.dc-check input {
+  flex: none;
+  margin: 0;
+  translate: 0 1.5px;
+}
+
+/* A row that cannot be ticked lines its name up with the ones that can. */
+.dc-sources-row-name[data-plain] {
+  padding-left: 20px;
+}
+
+.dc-sources-row-words {
+  flex: none;
+  color: var(--dc-text-faint);
+  font-size: 11.5px;
+}
+
+.dc-sources-row[data-past] .dc-sources-row-name {
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-expand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  color: var(--dc-text-faint);
+  cursor: pointer;
+}
+
+.dc-sources-expand:hover,
+.dc-sources-expand:focus-visible {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-sources-row-more {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 1px 0 4px 20px;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dc-sources-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.dc-sources-ref {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font-family: var(--dc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+button.dc-sources-ref {
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+button.dc-sources-ref:hover,
+button.dc-sources-ref:focus-visible {
+  color: var(--dc-text);
+}
+
+/* What was not read, said once and small; the files are behind the sentence. */
+.dc-sources-coverage {
+  margin-top: 10px;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dc-sources-coverage summary {
+  cursor: pointer;
+}
+
+.dc-sources-coverage ul {
+  margin: 4px 0 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+}
+
+.dc-sources-coverage li {
+  overflow-wrap: anywhere;
+}
+
+.dc-sources-coverage code {
+  font-size: 11px;
+}
+
+.dc-sources-reason {
+  margin-left: 6px;
+  color: var(--dc-text-faint);
+}
+
+.dc-sources-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dc-sources-form p {
+  margin: 0;
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-form label {
+  color: var(--dc-text-muted);
+}
+
+/* What can be done with the ticked rows: the count, then the actions together after it. */
+.dc-sources-foot {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  padding: 7px 8px 7px 12px;
+}
+
+.dc-sources-foot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.dc-sources-foot .dc-button {
+  height: 28px;
+  max-width: 100%;
+}
+
+.dc-sources-clip {
+  overflow: hidden;
+  max-width: 180px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The bar for a preview of what would be added, where Tidy up's and Arrange's sit. */
+.dc-sources-bar .dc-tidy-bar-text {
+  overflow: hidden;
+}
+
+.dc-sources-bar .dc-tidy-bar-text strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+/* An option about source references, where something is shared: the line under it says what it is,
+   set in under the words it explains. */
+.dc-check.dc-share-sources {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.dc-share-sources > input {
+  flex: none;
+  margin-top: 3px;
+}
+
+.dc-share-sources-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Among an image's switches it takes a row of its own, under the switch it belongs to. */
+.dc-export-checks > .dc-share-sources {
+  flex-basis: 100%;
+}
+
+.dc-share-sources-about {
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 /* The overview's rows, on the panel surface above (`.dc-points`). */
 .dc-open-points-row {
   padding: 5px 0;
@@ -7791,6 +8213,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   .dc-status button.dc-zoom-value,
   .dc-status button.dc-status-outage,
   .dc-status button.dc-status-checks,
+  .dc-status button.dc-status-sources,
   .dc-status button.dc-status-open-points,
   .dc-status button.dc-status-level {
     min-height: 40px;

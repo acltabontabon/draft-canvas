@@ -21,6 +21,8 @@ import {
   forgetSource,
   importSnapshotText,
   loadSource,
+  openSourceReader,
+  probeSource,
   reconnectSource,
   removeSourceEntry,
   renameSource,
@@ -186,6 +188,82 @@ describe('reading a source', () => {
     await runDiscovery(id);
     expect(useSourcesStore.getState().snapshots[id]).toMatchObject({ previous: first });
     expect((await readSnapshots(file().metadata.id, id)).previous).toEqual(first);
+  });
+
+  it('never reads wider than the folder that was chosen when that folder cannot be read back', async () => {
+    const { openDB } = await import('idb');
+    const { access } = fakeAccess();
+    setSourceAccess(access);
+    const { id } = (await connectFolder())!;
+    const diagram = file().metadata.id;
+    await writeScope(diagram, id, 'orders');
+    // What this device kept for the source's folder is no longer one: damaged, or written by something else.
+    const db = await openDB('draft-canvas-sources', 2);
+    await db.put('sources', { ...(await db.get('sources', [diagram, id])), scope: '../../etc' });
+    db.close();
+    vi.mocked(access.open).mockClear();
+
+    const outcome = await runDiscovery(id);
+    expect(outcome).toEqual({ status: 'failed', reason: 'Which folder of this source to read could not be read back on this device. Choose the folder again.' });
+    expect(await openSourceReader(id)).toEqual({ unavailable: 'not-connected' });
+    // Nothing was opened: not the whole source in place of the folder, not anything.
+    expect(access.open).not.toHaveBeenCalled();
+
+    // Chosen again, it is read again, and from that folder.
+    await writeScope(diagram, id, 'orders');
+    expect((await runDiscovery(id)).status).toBe('done');
+    expect(access.open).toHaveBeenLastCalledWith(diagram, id, 'orders');
+  });
+
+  it('does not say a source was read at a commit when what was read could not be kept', async () => {
+    const { IDBObjectStore } = await import('fake-indexeddb');
+    const { access } = fakeAccess();
+    setSourceAccess(access);
+    const { id } = (await connectFolder())!;
+    const put = IDBObjectStore.prototype.put;
+    const failing = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
+      if (this.name === 'snapshots') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      return put.apply(this, args);
+    });
+    try {
+      expect((await runDiscovery(id)).status).toBe('done');
+    } finally {
+      failing.mockRestore();
+    }
+    expect(useSourcesStore.getState().run).toEqual({ phase: 'done', sourceId: id, kept: false });
+    // For this session there is a snapshot. The device has none, and so no revision last seen: a
+    // later session is not told the source was already read at this commit.
+    expect(useSourcesStore.getState().snapshots[id]?.latest).toBeDefined();
+    expect(await readSnapshots(file().metadata.id, id)).toEqual({});
+    expect((await readSource(file().metadata.id, id))?.revision).toBeUndefined();
+  });
+
+  it('asks how a source stands the cheap way where there is one, and opens nothing for it', async () => {
+    const standing = vi.fn(async () => 'connected' as 'connected' | 'unreachable');
+    const { access } = fakeAccess(FILES, { standing });
+    setSourceAccess(access);
+    const { id } = (await connectFolder())!;
+    vi.mocked(access.open).mockClear();
+    expect(await probeSource(id)).toBe('connected');
+    expect(useSourcesStore.getState().standings[id]).toBe('connected');
+    standing.mockResolvedValueOnce('unreachable');
+    expect(await probeSource(id)).toBe('unreachable');
+    standing.mockRejectedValueOnce(new Error('/Users/me'));
+    expect(await probeSource(id)).toBe('unreachable');
+    expect(access.open).not.toHaveBeenCalled();
+    // A source the diagram does not list, or one whose folder cannot be read back, is not asked about.
+    const asked = standing.mock.calls.length;
+    expect(await probeSource('src_nope')).toBe('not-connected');
+    const { openDB } = await import('idb');
+    const db = await openDB('draft-canvas-sources', 2);
+    await db.put('sources', { diagramId: file().metadata.id, sourceId: id, scope: '/etc', decisions: {}, updatedAt: 1 });
+    db.close();
+    expect(await probeSource(id)).toBe('not-connected');
+    expect(standing).toHaveBeenCalledTimes(asked);
+    // Where there is no cheap way, a reader is opened as before.
+    const plain = fakeAccess();
+    setSourceAccess(plain.access);
+    expect(await probeSource(id)).toBe('not-connected');
   });
 
   it('says why when there is no way to the source', async () => {

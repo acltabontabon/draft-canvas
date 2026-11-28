@@ -282,6 +282,7 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
       <div className="dc-status-right">
         <OutageChip />
         <ChecksChip />
+        <SourcesChip />
         <OpenPointsChip />
         <LevelChip />
         <ZoomControls />
@@ -358,6 +359,33 @@ function ChecksChip() {
           >
             <span className="dc-status-checks-glyph" aria-hidden="true" />
             {total === 0 ? 'checks' : label}
+          </button>
+        )}
+      </Tooltip>
+      <span className="dc-inspector-divider" />
+    </>
+  );
+}
+
+/**
+ * The sources this diagram is connected to, counted, and the way to the panel
+ * (`sources/SourcesPanel.tsx`). Absent for a diagram that lists none: connecting one is never asked
+ * for, and a drawing with no source grows no chip. The count is of the diagram's own list, read by
+ * identity; nothing about a source is loaded until the panel is opened.
+ */
+function SourcesChip() {
+  // Root-only and carried into every view, so the view on screen already holds the whole list.
+  const total = useEditorStore((state) => state.document.sources?.length ?? 0);
+  const panelOpen = useUiStore((state) => total > 0 && state.sourcesPanelOpen);
+  if (total === 0) return null;
+  const label = count(total, 'source');
+  return (
+    <>
+      <Tooltip content={{ title: 'Sources', description: 'What this diagram is connected to, and what was read from it.' }}>
+        {(tip) => (
+          <button type="button" className="dc-status-sources" aria-label={`Sources: ${label}`} aria-expanded={panelOpen} onClick={() => useUiStore.getState().setSourcesPanelOpen(!panelOpen)} {...tip}>
+            <span className="dc-status-sources-glyph" aria-hidden="true" />
+            {label}
           </button>
         )}
       </Tooltip>

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { cameraAtRest, connect, create, newCanvas } from './canvas';
 import { drawnTwiceStore, threeLevelStore, twoViewStore } from './fixtures/twoViews';
 
@@ -482,5 +483,85 @@ test.describe('journeys', () => {
     await expect(page.locator('.dc-editor')).toHaveAttribute('data-mode', 'edit');
     // The editor shows the whole diagram: build-up was the telling's, never the diagram's.
     await expect(page.locator('[data-buildup]')).toHaveCount(0);
+  });
+
+  test('bringing in what a source holds, without changing what is drawn', async ({ page }) => {
+    // The store's source, read from the command line (`draftcanvas discover --repo e2e/fixtures/sources/shop`),
+    // comes in as a snapshot file: no folder is opened, nothing is run.
+    const snapshot = readFileSync('e2e/fixtures/sources/shop.discovery.json');
+    await importDocument(page, twoViewStore(), 'store.draftcanvas');
+    const panel = page.locator('.dc-sources');
+    const chip = page.locator('button.dc-status-sources');
+    const preview = page.locator('.dc-sources-bar');
+    const drawn = page.locator('.react-flow__node');
+    const group = (name: string) => panel.getByRole('region', { name });
+    /** Where every shape stands, in the diagram's own coordinates: the camera may move, a shape may not. */
+    const places = async (ids: string[]) => Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await shape(page, id).evaluate((element) => (element as HTMLElement).style.transform)] as const)));
+    const there = ['shopper', 'storefront', 'orders', 'payments'];
+    const before = await places(there);
+
+    // Nothing about sources is on screen until one is asked for.
+    await expect(chip).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
+    await runCommand(page, 'Connect a source');
+    await expect(panel).toContainText('nothing is added to the diagram unless you add it');
+    await panel.locator('input[type="file"]').setInputFiles({ name: 'shop.discovery.json', mimeType: 'application/json', buffer: snapshot });
+
+    // What was found is listed, with how each is known, and nothing is ticked or drawn.
+    await expect(group('Applications').getByRole('checkbox')).toHaveCount(3);
+    // A row says how it is known only when that is worth saying: a store taken from an image is
+    // inferred; an application written in the file says nothing.
+    await expect(group('Stores')).toContainText('inferred');
+    await expect(group('Applications')).not.toContainText('found in source');
+    await expect(group('Projects in the folder')).toContainText('a Node package');
+    await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await expect(chip).toHaveText('1 source');
+    await expect(drawn).toHaveCount(4);
+
+    // Two of them are chosen, and shown on the canvas before anything is written.
+    await group('Applications').getByRole('checkbox', { name: 'catalog', exact: true }).check();
+    await group('Stores').getByRole('checkbox', { name: 'catalog-cache', exact: true }).check();
+    await panel.getByRole('button', { name: 'Add to the diagram' }).click();
+    await expect(preview).toContainText('2 shapes and 1 connector from shop');
+    await expect(page.locator('.dc-agent-preview .dc-agent-preview-tag')).toHaveText('From shop');
+    await expect(drawn).toHaveCount(4);
+    await expect(panel).toBeHidden();
+
+    // Added: one step, with what was there where it was.
+    await preview.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(drawn).toHaveCount(6);
+    await expect(preview).toHaveCount(0);
+    expect(await places(there)).toEqual(before);
+    // The panel is back, and what was added is beside it, not under it; nothing is selected.
+    await expect(panel).toBeVisible();
+    await cameraAtRest(page);
+    const edge = (await panel.boundingBox())!.x;
+    for (const name of ['catalog', 'catalog-cache']) {
+      const box = (await drawn.filter({ has: page.getByText(name, { exact: true }) }).boundingBox())!;
+      expect(box.x + box.width, name).toBeLessThanOrEqual(edge);
+    }
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
+    await expect(group('Applications').getByRole('listitem').filter({ hasText: 'catalog' })).toContainText('Drawn');
+
+    // One undo takes all of it away again.
+    await page.locator('.react-flow__pane').click({ position: { x: 30, y: 300 } });
+    await page.keyboard.press(`${MOD}+z`);
+    await expect(drawn).toHaveCount(4);
+    expect(await places(there)).toEqual(before);
+    await expect(group('Applications').getByRole('checkbox')).toHaveCount(3);
+
+    // And a fact can be said to be a shape that is already there: Orders gains a reference, and
+    // nothing is drawn.
+    await shape(page, 'orders').locator('.dc-node').click();
+    await group('Applications').getByRole('checkbox', { name: 'orders', exact: true }).check();
+    await panel.getByRole('button', { name: 'This is Orders' }).click();
+    const orders = group('Applications').getByRole('listitem').filter({ hasText: 'orders' });
+    await expect(orders).toContainText('Drawn');
+    await expect(orders.getByRole('checkbox')).toHaveCount(0);
+    await expect(drawn).toHaveCount(4);
+    expect(await places(there)).toEqual(before);
+    await orders.getByRole('button', { name: 'Go to the shape for orders' }).click();
+    await expect(shape(page, 'orders')).toHaveClass(/selected/);
+    await expect(popover(page).locator('.dc-element-explore')).toContainText('1 reference');
   });
 });

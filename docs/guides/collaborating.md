@@ -15,7 +15,10 @@ one that is saved. A session holds the owner and up to 10 collaborators.
      and people ask to join.
    - **Only my network** contacts nothing outside your network. There is no session link: you invite
      people one at a time, and they must be on your network.
-4. Choose **Start session**.
+4. If the diagram cites or lists a [connected source](connected-sources.md), decide whether to
+   tick **Include source references**: file paths and names from your source. It is off every
+   time. Off, they stay on this device.
+5. Choose **Start session**.
 
 ![The Collaborate dialog before a session, with the name tag, the two network choices and Start session.](../media/guides/collab-start.png)
 
@@ -82,6 +85,7 @@ Hover a face in the people column, or open the faces beside **Share** in the too
 | **Undo changes** | Takes back what that person changed this session, detail by detail, even after they leave: their rename goes back although someone else has since moved the shape. One undo reverses it |
 | **Remove** | Takes them out of the session, without a copy of the diagram; offers **Undo their changes** if they edited |
 | **Re-invite** | Makes a new direct invite for someone who joined by one |
+| **Include source references** | In the Collaborate dialog, for a diagram that cites or lists a source. Sends collaborators its source references from now on. What was already sent stays sent |
 | **End session** | Disconnects everyone; their canvases close |
 
 Closing the diagram or tab, reloading or opening another diagram also ends the session. A
@@ -125,7 +129,10 @@ stops when you turn it off or end the session.
 - Direct invite links and reply codes contain IP addresses: send them only to the people you mean.
 - The desktop app's local network link is the only unencrypted option.
 - Source references (the files and lines your shapes cite, and the diagram's
-  [connected sources](connected-sources.md)) stay with the owner: collaborators are not sent them.
+  [connected sources](connected-sources.md)) stay with the owner unless the owner ticks **Include
+  source references** for that session. Without it, collaborators are not sent them, see **The
+  owner is not sharing source references** where a reference would be, and a change of theirs to
+  one is not kept.
 
 See [Privacy and security](../reference/privacy.md#live-collaboration) for what each part of a
 session can see.

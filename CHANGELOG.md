@@ -30,6 +30,20 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   are) as a snapshot of names and locations, never file contents. `--compare` says what two
   snapshots hold differently. Nothing is run or sent anywhere. See
   [Connected sources](docs/guides/connected-sources.md).
+- **Connected sources** — Connect a diagram to a folder of source on your own computer and see
+  what it holds: applications, stores, brokers and project folders, with what was inferred said to
+  be inferred. Nothing is run or sent anywhere. Run **Connect a source…** in `⌘K`. See
+  [Connected sources](docs/guides/connected-sources.md#connect-a-source).
+- **Add what a source holds** — Tick what you want from the list and see it on the canvas before
+  it is added, as one undo step. Shapes you already drew do not move, and **This is…** attaches a
+  reference to one of them.
+- **Read again** — A second read says what is new, changed, no longer found or not read this time.
+- **References you can check** — A shape's Details shows where each reference was read, from which
+  source and at what commit. With the folder connected, **Check now** says whether each is still
+  there.
+- **Source references stay on your device** — A live session, a share link, an editable picture
+  and a download for docs leave them out unless you tick **Include source references**. A file you
+  export keeps them, and can leave them out.
 - **A fuller example** — **Try an example** now opens a small online store that shows what a
   diagram can hold: a view inside one of its applications and another inside that, one part drawn
   in two views, and a walkthrough that goes inside and comes back out.

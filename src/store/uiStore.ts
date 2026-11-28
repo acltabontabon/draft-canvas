@@ -277,6 +277,38 @@ export interface ProposalPreview {
   visible: boolean;
 }
 
+/**
+ * What adding a person's choice from a connected source would put in the diagram, worked out and
+ * not yet added: drawn as a ghost on the canvas (`canvas/AgentPreviewLayer.tsx`) with Add and
+ * Cancel beside it (`ui/Editor/sources/SourcePreviewBar.tsx`). Transient like every preview here:
+ * never saved, undone, shared or exported, and dropped the moment the diagram changes. Add works
+ * the same choice out again on the diagram as it is then (`sourcesStore.addFromSnapshot`).
+ */
+export interface SourcePreview {
+  sourceId: string;
+  /** What the person calls the source, for the bar. */
+  sourceName: string;
+  /** The view the new shapes go into; the ghost shows only while the person is in it. */
+  path: readonly string[];
+  /** That view as it would be after adding. */
+  nodes: readonly DraftNode[];
+  edges: readonly DraftEdge[];
+  /** `editorStore.revision` when it was worked out: any edit since makes it stale. */
+  revision: number;
+  /** New shapes, new connectors, and shapes or connectors that only gain a reference. */
+  shapes: number;
+  connectors: number;
+  references: number;
+  /** The ids that are new, selected once they are added. */
+  added: { nodes: readonly string[]; edges: readonly string[] };
+  /** The shape it goes inside of, when the person asked for that: its name, and where they stood before stepping in. */
+  inside?: { name: string; from: readonly string[] };
+  /** Add was pressed and is being worked out: the diagram changing now is this preview going in, not going stale. */
+  committing?: boolean;
+  /** The choice itself, handed to `addFromSnapshot` on Add. */
+  selection: { facts?: readonly string[]; links?: readonly string[]; drawnAs?: Readonly<Record<string, string>>; attach?: readonly string[]; view?: readonly string[]; inside?: string };
+}
+
 export interface ContinuationOffer extends MaterializedContinuation {
   trigger: 'select' | 'drop';
   /**
@@ -610,6 +642,13 @@ export interface UiStore {
   openPointsResolvedOpen: boolean;
   /** Whether the Checks list (`ChecksPanel.tsx`) is showing. It shares the Open points corner. */
   checksPanelOpen: boolean;
+  /**
+   * Whether the Sources panel (`ui/Editor/sources/SourcesPanel.tsx`) is showing, in the corner Checks
+   * and Open points share. A view of what a connected source holds: never saved, undone, shared or exported.
+   */
+  sourcesPanelOpen: boolean;
+  /** What the Sources panel opens on: one source's block, or the way to connect one. `null` is the list as it stands. */
+  sourcesPanelFocus: string | 'connect' | null;
   /** Whether the Flows panel — the one surface for flows (`FlowPanel.tsx`) — is visible. */
   flowPanelOpen: boolean;
   /** Whether the Outline — this view as a navigable list (`OutlinePanel.tsx`) — is docked open. */
@@ -801,6 +840,8 @@ export interface UiStore {
   tidyPreview: TidyPreview | null;
   /** What Arrange would change, while the person decides: see `ArrangePreview`. */
   arrangePreview: ArrangePreview | null;
+  /** What adding from a connected source would put in the view on screen, while the person decides — see `SourcePreview`. */
+  sourcePreview: SourcePreview | null;
   /** Arrange or Tidy up is being worked out, off the page's thread: what `LayoutBusyBar` says, and the
    *  Cancel that stops it. Transient like the previews it leads to. */
   layoutBusy: LayoutBusy | null;
@@ -926,6 +967,8 @@ export interface UiStore {
   setOpenPointsPanelOpen: (open: boolean) => void;
   setOpenPointsResolvedOpen: (open: boolean) => void;
   setChecksPanelOpen: (open: boolean) => void;
+  /** Opens the Sources panel, on `focus` when one is said (a source's id, or `'connect'`), or closes it. */
+  setSourcesPanelOpen: (open: boolean, focus?: string | 'connect' | null) => void;
   setFlowPanelOpen: (open: boolean) => void;
   setOutlinePanelOpen: (open: boolean) => void;
   /** Opens it on `tab` (Styles when not said), or closes it. */
@@ -994,6 +1037,7 @@ export interface UiStore {
   setAgentPreview: (preview: AgentPreview | null) => void;
   /** Replaces the whole proposal ghost — a proposalId change never merges onto the previous one. */
   setProposalPreview: (preview: ProposalPreview | null) => void;
+  setSourcePreview: (preview: SourcePreview | null) => void;
   setTidyPreview: (preview: TidyPreview | null) => void;
   setArrangePreview: (preview: ArrangePreview | null) => void;
   /** Flips the review panel's "Show on canvas" toggle without recomputing or dropping the ghost data. */
@@ -1150,6 +1194,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
   openPointsPanelOpen: false,
   openPointsResolvedOpen: false,
   checksPanelOpen: false,
+  sourcesPanelOpen: false,
+  sourcesPanelFocus: null,
   flowPanelOpen: false,
   outlinePanelOpen: false,
   stylePanelOpen: false,
@@ -1189,6 +1235,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   proposalPreview: null,
   tidyPreview: null,
   arrangePreview: null,
+  sourcePreview: null,
   layoutBusy: null,
   setLayoutBusy: (layoutBusy) => set({ layoutBusy }),
   continuationDismissals: new Set<DismissalKey>(),
@@ -1313,8 +1360,11 @@ export const useUiStore = create<UiStore>((set, get) => ({
     set((state) => (state.presentation === PRESENTATION_AT_REST ? state : { presentation: PRESENTATION_AT_REST })),
   setOpenPointPopover: (openPointPopover) => set({ openPointPopover }),
   // Open points and Checks grow out of the same corner of the status bar: one at a time.
-  setOpenPointsPanelOpen: (openPointsPanelOpen) => set(openPointsPanelOpen ? { openPointsPanelOpen, checksPanelOpen: false } : { openPointsPanelOpen }),
-  setChecksPanelOpen: (checksPanelOpen) => set(checksPanelOpen ? { checksPanelOpen, openPointsPanelOpen: false } : { checksPanelOpen }),
+  // One list in the corner at a time: opening any of the three closes the other two.
+  setOpenPointsPanelOpen: (openPointsPanelOpen) => set(openPointsPanelOpen ? { openPointsPanelOpen, checksPanelOpen: false, sourcesPanelOpen: false } : { openPointsPanelOpen }),
+  setChecksPanelOpen: (checksPanelOpen) => set(checksPanelOpen ? { checksPanelOpen, openPointsPanelOpen: false, sourcesPanelOpen: false } : { checksPanelOpen }),
+  setSourcesPanelOpen: (sourcesPanelOpen, focus = null) =>
+    set(sourcesPanelOpen ? { sourcesPanelOpen, sourcesPanelFocus: focus, openPointsPanelOpen: false, checksPanelOpen: false } : { sourcesPanelOpen, sourcesPanelFocus: null }),
   setOpenPointsResolvedOpen: (openPointsResolvedOpen) => set({ openPointsResolvedOpen }),
   // Closing takes the outline of a step's view with it, in the same update: the rows that would
   // let go of it are gone, and for a frame the canvas would show an outline belonging to nothing.
@@ -1427,6 +1477,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
     set((state) => (state.openFitDocumentId === documentId ? { openFitDocumentId: null } : state)),
   setAgentPreview: (agentPreview) => set({ agentPreview }),
   setProposalPreview: (proposalPreview) => set({ proposalPreview }),
+  setSourcePreview: (sourcePreview) => set({ sourcePreview }),
   // One cleanup decided at a time: opening either preview closes the other.
   setTidyPreview: (tidyPreview) => set(tidyPreview ? { tidyPreview, arrangePreview: null } : { tidyPreview }),
   setArrangePreview: (arrangePreview) => set(arrangePreview ? { arrangePreview, tidyPreview: null } : { arrangePreview }),

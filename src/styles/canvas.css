@@ -7440,6 +7440,42 @@
 .dc-source-evidence li { margin-bottom: 8px; }
 .dc-source-evidence li > * { display: block; overflow-wrap: anywhere; }
 .dc-source-evidence p { opacity: 0.7; margin: 8px 0 0; }
+/* One reference: where, then which source and how it is known, each on its own quiet line. */
+.dc-source-evidence .dc-source-evidence-place,
+.dc-source-evidence .dc-source-evidence-about,
+.dc-source-evidence .dc-source-evidence-standing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+.dc-source-evidence .dc-source-evidence-about > * + *::before {
+  content: '·';
+  margin-right: 8px;
+  opacity: 0.6;
+}
+.dc-source-evidence .dc-source-evidence-about,
+.dc-source-evidence .dc-source-evidence-via { opacity: 0.75; }
+.dc-source-evidence .dc-source-evidence-via { font-size: 10.5px; }
+.dc-source-evidence .dc-source-evidence-result { font-weight: 600; }
+.dc-source-evidence .dc-source-evidence-standing { opacity: 1; }
+.dc-source-evidence .dc-source-evidence-when { opacity: 0.7; }
+.dc-source-evidence-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.dc-source-evidence-action:hover,
+.dc-source-evidence-action:focus-visible { text-decoration-color: currentColor; }
+.dc-source-evidence-action:disabled { opacity: 0.55; cursor: default; }
+/* A collaborator, where references would be: the owner keeps them, said once and quietly. */
+.dc-source-evidence-note { max-width: 320px; margin: 0; font-size: 11px; line-height: 1.5; opacity: 0.7; }
 
 .dc-proposal-diff-before, .dc-proposal-diff-after { white-space: pre-wrap; }
 

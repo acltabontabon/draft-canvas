@@ -1,6 +1,7 @@
 import { SegmentedControl } from '../common/SegmentedControl';
 import type { ThemeName } from '../../render/theme/tokens';
 import { PNG_SCALES, type ImageFormat, type PngScale } from '../../export/exportTypes';
+import { ShareSourcesOption } from '../common/ShareSourcesOption';
 
 interface ImagePanelProps {
   format: ImageFormat;
@@ -28,6 +29,8 @@ interface ImagePanelProps {
   /** Whether the image carries the `.draftcanvas` inside it — per format, remembered. */
   editable: boolean;
   onEditableChange: (value: boolean) => void;
+  /** Present only for a diagram that cites or lists a source: whether the diagram inside an editable image carries those references. */
+  sources?: { checked: boolean; onChange: (checked: boolean) => void };
 }
 
 /**
@@ -56,6 +59,7 @@ export function ExportImagePanel({
   onEveryLevelChange,
   editable,
   onEditableChange,
+  sources,
 }: ImagePanelProps) {
   return (
     <div className="dc-export-panel">
@@ -133,6 +137,9 @@ export function ExportImagePanel({
               <span>Editable</span>
             </label>
           )}
+
+          {/* Only a picture that carries the diagram can carry what the diagram cites. */}
+          {!everyLevel && editable && sources && <ShareSourcesOption checked={sources.checked} onChange={sources.onChange} />}
 
           {hasRooms && (
             // Only offered when a room exists below this canvas: a flat diagram has one picture, and a

@@ -41,6 +41,10 @@ Open **Share → Export…** (`⌘⇧E`).
 ![Export with Save an editable file selected.](../media/guides/export-document.png)
 
 - Files include every level.
+- A file keeps everything, source references included (the files and lines its shapes cite, and its
+  [connected sources](connected-sources.md)). For a diagram that has any, **Include source
+  references** is ticked: untick it to leave them out of a file you are sending to someone. The
+  diagram you exported from is unchanged. See [Sharing them](connected-sources.md#sharing-them).
 - An encrypted file needs a passphrase of at least 8 characters. Send it separately; it can't be
   recovered. `.dcenc` files open in the web app only.
 - **Copy** puts an image on the clipboard; `⌘K` has **Copy as image** and **Copy as SVG**. If the
@@ -57,8 +61,8 @@ Image options:
   except in a **Selection only** image.
 - **Editable** embeds the whole diagram so the image can be imported and edited again. It is on by
   default for SVG, off for PNG. The diagram inside leaves out its source references (the files and
-  lines its shapes cite, and its [connected sources](connected-sources.md)); the `.draftcanvas`
-  file keeps them.
+  lines its shapes cite, and its [connected sources](connected-sources.md)) unless you tick
+  **Include source references** under it.
 
 ## Import a file
 
@@ -87,8 +91,10 @@ Canvas lays it out itself and skips styling. A `sequenceDiagram` becomes an edit
 
 Send a read-only link, an [exported file or image](#export-a-file), or invite people to
 [edit live](collaborating.md). A link opens as a view-only snapshot. It leaves out the diagram's
-source references: the files and lines its shapes cite, and its
-[connected sources](connected-sources.md). An exported `.draftcanvas` file keeps them.
+source references (the files and lines its shapes cite, and its
+[connected sources](connected-sources.md)) unless you tick **Include source references** for that
+link. The option is shown only for a diagram that has any, and is off every time. An exported
+`.draftcanvas` file keeps them unless you untick it there.
 
 ### Create a protected link
 

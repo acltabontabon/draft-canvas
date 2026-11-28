@@ -417,29 +417,49 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   by `tests/sources/three-readers.test.ts` and by `reader.rs`. The rules are one table held twice,
   `src-tauri/src/sources/names.rs` and `src/discovery/refusals.ts`, with `.gitignore` read by
   `sources/ignore.rs` and `discovery/ignore.ts`; `tests/sources/refusals.test.ts` reads the Rust
-  and fails when they differ. A name added to one is added to the other and to the fixtures.
+  and fails when they differ. A name added to one is added to the other and to the fixtures
+  (`names.json`, and `order.json` for the one order names are listed in: UTF-16 code units).
+  A path is taken only as it is written (`plain_path`, `plainPath`): no reader tidies `a//b`,
+  `./a`, a backslash or a space into one. A file with a second name (a hard link) is neither
+  listed nor read where that can be seen (Rust, the CLI). `.gitignore` matching is bounded by
+  counted work (`MATCH_WORK` a path, `LIST_MATCH_WORK` a listing), never by time: out of work is
+  hidden, and a listing that ran out is not complete.
   `REPO_LIMITS` is enforced by the reader itself, in Rust on the desktop, whatever the page asks.
   `draftcanvas check --repo` reads what a diagram cites (`fileSystemReader`'s `cited`), which lists
-  everything, and never opens a file whose name is a secret's.
+  everything, and never opens a file whose name is a secret's or that holds a private key.
 - On the desktop a connection belongs to a document as Rust knows it, never to an id the page
   supplies: the file's canonical path, taken from the handle the page holds for the document
   (`grants.rs`), or a draft's recovery id (`sources::DocRef`, `settings::DocKey`). No `source_*`
   command takes a `metadata.id`. A file copied outside the app is another document and has no
   connection; `rename_file` and `project_move_file` carry a file's connections themselves
-  (`sources::file_moved`), and a draft saved to a file takes its own along (`source_follow`). What
-  the page keeps follows the same working copy (`desktop/sources.ts`'s `sourceKeyOf`,
-  `sources/storage.ts`'s `moveDiagramSources`); in a browser the key is the diagram's id.
+  (`sources::file_moved`), and a draft saved to a file takes its own along inside the save command
+  itself, which is told which draft it is saving (`sources::draft_saved`): no command of its own
+  moves a connection. A draft is one only while Rust holds a recovery copy of it, and a draft's
+  connections end with that copy. A connection also remembers the id inside the file it was made
+  for, read from disk: another diagram saved at that path has none. What the page keeps follows
+  the same working copy (`desktop/sources.ts`'s `sourceKeyOf`, `sources/storage.ts`'s
+  `moveDiagramSources`) and is held to the same rule (`claimDocument`, called by the controller
+  with the id in the text it loads); in a browser the key is the diagram's id. `settings.json` is
+  read as hostile: a stored connection is held to connect's own rule again every time it is used
+  (`sources::checked_root`), and one that is not plausible is dropped on load.
 - The page never holds a path to a source. It holds a handle made for this run of the app, and
   every `source_*` command takes the document and the handle together, back to the stored
   connection and the folder's canonical path when it is used; a handle shown with another
   document stands for nothing. No command takes a path, an address or a scheme from the page: a
   file is a relative path of plain names (`sources/names.rs`'s `plain_path`), and the address a
   file opens at in an editor is built in Rust (`sources/editor.rs`) for one of a fixed list.
-  `open_external` still opens web and mail links only.
+  Which editor is the person's to say to the app itself: `settings_set` changes `sourceEditor`
+  only after a dialog Rust raises (`sources::set_editor`), `source_open_in_editor` opens one file
+  a second and drops the rest, and it refuses a workspace or project file (`PROJECT_FILES`).
+  `source_read` serves only what the last `source_list` for that handle listed, and no more reads
+  than it listed. `open_external` still opens web and mail links only.
 - A file of a source is opened one name at a time from its folder's own descriptor, never through
   a link, and under the exact spelling its folder lists it by (`sources/fsys.rs`). Nothing under
   `src-tauri/src/sources/` joins a page's string onto a path, and nothing outside `fsys.rs` opens a
-  source's file. The Windows half is open-then-verify and says so at its top. `.git` is read only
+  source's file. Where a file is cannot be read back, it is not read: the check fails closed
+  (`is_at`, with `listed_exactly` where the platform cannot say or the name is not ASCII). The
+  Windows half is open-then-verify, lists through the handle it checked, and says at its top what
+  is not proven; its tests compile and have not been run. `.git` is read only
   by `sources/revision.rs`, for which commit is checked out; no program is run, and whether a tree
   is clean is never said, so nothing may report `dirty: false` for a source read by the app.
 - Agents get nothing from a connected source: `agent/scope.rs` reads `Settings::projects`, never
@@ -449,7 +469,10 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   (`discovery/protocol.ts`). Cancel stops both ends at once, between files, and still returns the
   snapshot of what was reached; one file's parse cannot be interrupted. Where a worker cannot
   start the run fails; it is never done on the page, which would bring the providers into the
-  editor. What the worker returns is parsed again (`parseSnapshot`) before it is used. How far a
+  editor. What the worker returns is parsed again (`parseSnapshot`) and held to the request
+  (the same source, folder, readers, commit and key) before it is used; anything else is a failed
+  run. A run nobody stops is ended by a count of questions (`asksFor`) and, for a worker gone
+  silent while nothing is read for it, by `HANG_MS`, which is only a hang guard. How far a
   run is comes from `discover`'s `onProgress`, which decides nothing: nothing else calls a
   provider's `select`.
 - Every run of a connected source is keyed (`DiscoverOptions.key`): one random key a source, made
@@ -457,7 +480,10 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   handed out to nothing but a run. It is never in the diagram, in a record the interface reads, or
   in a snapshot, so exporting a snapshot never exports it.
 - What a device keeps of a source (`sources/storage.ts`, IndexedDB `draft-canvas-sources`) is
-  bounded, checked again on every read, and removed with the diagram. `store/sourcesStore.ts` is
+  bounded, checked again on every read, and removed with the diagram. A kept snapshot is sized
+  from its text, never from what its row says; earlier snapshots go before anybody's latest. A
+  stored scope that is not a folder of the source is `scopeLost`, and is asked for again: never
+  read as all of the source. `store/sourcesStore.ts` is
   transient like `collabStore`: never saved, undone, shared or exported. Its actions that change
   the diagram are one undo step each through `applyToFile`; `addFromSnapshot` goes through
   `projectDiscovery` and the agent worker's `update` job marked `projected`, on the revision it
@@ -475,6 +501,28 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - A Compose file is parsed once, with nothing printed (a parser warning repeats file text), and
   only up to `MAX_COMPOSE_LENGTH`: a parse is one step no budget or Cancel can interrupt, so what
   it is handed is bounded. A provider that parses a file bounds it the same way.
+
+- The Sources panel (`ui/Editor/sources/`, `uiStore.sourcesPanelOpen`) is a view in the corner
+  Checks and Open points share; opening one closes the others. It and everything it imports is one
+  chunk, loaded on first open; a diagram with no source shows no chip, no panel and one `⌘K` entry.
+  `StatusBar`'s chip and `registry.ts` read only `document.sources`. A row says how a fact is known
+  only when it was inferred or not resolved; a heading is true of what is under it (`within`
+  decides "Parts inside them"; two facts are one row only on the folder they were read from, never
+  on a name). Its words are "read", "found in source", "inferred", "not read", "no longer found":
+  never a score, a percentage or a word that judges.
+- Adding from a source is previewed: `uiStore.sourcePreview`, never the document, history or
+  autosave, keyed to `editorStore.revision`. Only `sourcesStore.addFromSnapshot` writes, as one undo
+  step; `previewFromSnapshot` is the same work with no write. After adding nothing is selected and
+  the view is moved so what was added is beside the panel (`sources/showBeside.ts`).
+- "Check now" is `checkAnchors` over a reader for that source (`store/sourceCheck.ts`); what it says
+  is shown with when it was checked, kept nowhere, and cleared when what it was about changes.
+- Opening a source's file in an editor goes through `store/sourceEditor.ts`, which only the desktop
+  boot sets. Choosing the editor is confirmed in a native dialog raised by Rust; the page's own
+  setting call changes nothing, opens are limited in Rust, and a project or workspace file is never
+  opened.
+- `ShareSourcesOption` is the one control for source references wherever something is shared: shown
+  only when `hasSourceReferences`, off on every open for a session, a link, a picture and a docs
+  archive, and on for an exported `.draftcanvas` or encrypted file, which is the person's own copy.
 
 ### Linked junctions
 

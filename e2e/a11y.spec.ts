@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { newCanvas, presentButton, toggleFlows } from './canvas';
 import { serveStarterGallery } from './gallery';
 
@@ -168,10 +169,44 @@ test.describe('accessibility (axe)', () => {
     await expect(page.getByRole('dialog').first()).toBeVisible();
     await scan(page, 'export dialog');
   });
+
+  test('the Sources panel', async ({ page }) => {
+    await scanSources(page, 'axe sources', 'Sources panel');
+  });
 });
+
+/**
+ * The Sources panel, as it is before anything is connected and as it is holding what a snapshot
+ * found, with rows ticked and its foot up: the panel's densest state. The snapshot is the store's,
+ * read from the command line (`e2e/fixtures/sources/`).
+ */
+async function scanSources(page: Page, title: string, where: string) {
+  await newCanvas(page, title);
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.type('Connect a source');
+  await page.keyboard.press('Enter');
+  const panel = page.getByRole('complementary', { name: 'Sources' });
+  await expect(panel).toBeVisible();
+  await scan(page, `${where}, nothing connected`, { targetSize: true });
+  await panel.locator('input[type="file"]').setInputFiles({ name: 'shop.discovery.json', mimeType: 'application/json', buffer: readFileSync('e2e/fixtures/sources/shop.discovery.json') });
+  const stores = panel.getByRole('region', { name: 'Stores' });
+  await stores.getByRole('checkbox', { name: 'orders-db', exact: true }).check();
+  await panel.getByRole('button', { name: 'Where orders-db was read' }).click();
+  await expect(panel.getByRole('button', { name: 'Add to the diagram' })).toBeVisible();
+  await scan(page, `${where}, with what was found`, { targetSize: true });
+  // Escape closes it and hands the keyboard back to the canvas.
+  await panel.getByRole('button', { name: 'Close sources' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(page.locator('.dc-canvas')).toBeFocused();
+}
 
 test.describe('accessibility (axe), dark theme', () => {
   test.use({ colorScheme: 'dark' });
+
+  test('the Sources panel', async ({ page }) => {
+    await scanSources(page, 'axe sources dark', 'Sources panel, dark');
+  });
 
   test('the editor with a starter and the Outline', async ({ page }) => {
     await serveStarterGallery(page);

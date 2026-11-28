@@ -29,11 +29,12 @@ import { createId } from '../document/ids';
 import { LIMITS } from '../document/limits';
 import { cleanSourceName, SOURCE_ID_PREFIX, withSources } from '../document/sources';
 import type { DocumentSource, DraftDocument } from '../document/types';
-import type { CommitHint, Unavailable } from '../sources/access';
+import type { CommitHint, OpenedSource, Unavailable } from '../sources/access';
 import { runDiscovery as runOnWorker, type RunOutcome } from '../sources/discoveryClient';
 import { setSourceAccess, setSourceDocumentKey, sourceAccess, sourceDocumentKey } from '../sources/reach';
 import { exportSnapshot, importSnapshot, readSnapshots, readSource, removeSource, saveSnapshot, sourceKey, writeRevision, type SourceRecord } from '../sources/storage';
 import { fileOf, isInteracting, useEditorStore } from './editorStore';
+import { useUiStore } from './uiStore';
 
 /** How a run is going, for whatever shows it. `idle` until one is asked for. */
 export type SourceRun =
@@ -57,6 +58,12 @@ export interface HeldSnapshots {
   partial?: Snapshot;
 }
 
+/**
+ * How a source stands on this device. `no-reach`: nothing here can be handed a folder (a browser
+ * with no folder picker), so a source comes in as a snapshot file only.
+ */
+export type SourceStanding = 'connected' | Unavailable | 'no-reach';
+
 export interface SourcesState {
   /**
    * The document this is about, as this device knows it (`sources/reach.ts`): the diagram's id in a
@@ -68,9 +75,11 @@ export interface SourcesState {
   snapshots: Readonly<Record<string, HeldSnapshots>>;
   /** By source id: the folder it is kept to, the revision last seen, the person's decisions. */
   records: Readonly<Record<string, SourceRecord>>;
+  /** By source id: whether a folder can be read for it here, as last asked (`probeSource`). Absent until asked. */
+  standings: Readonly<Record<string, SourceStanding>>;
 }
 
-const EMPTY: Pick<SourcesState, 'run' | 'snapshots' | 'records'> = { run: { phase: 'idle' }, snapshots: {}, records: {} };
+const EMPTY: Pick<SourcesState, 'run' | 'snapshots' | 'records' | 'standings'> = { run: { phase: 'idle' }, snapshots: {}, records: {}, standings: {} };
 
 export const useSourcesStore = create<SourcesState>(() => ({ diagramId: null, ...EMPTY }));
 
@@ -96,9 +105,14 @@ function settle(): string {
   return id;
 }
 
-// Another diagram opened: nothing held for the last one may show against this one.
+// Another diagram opened: nothing held for the last one may show against this one, and the panel
+// that was open on the last one is not open on this one, which may list no source at all.
 useEditorStore.subscribe((state, before) => {
-  if (idOf(state) !== idOf(before)) settle();
+  if (idOf(state) === idOf(before)) return;
+  settle();
+  const ui = useUiStore.getState();
+  if (ui.sourcesPanelOpen) ui.setSourcesPanelOpen(false);
+  if (ui.sourcePreview) ui.setSourcePreview(null);
 });
 
 /* --------------------------------------------------- document actions -- */
@@ -195,11 +209,104 @@ export async function forgetSource(sourceId: string, options: { removeEntry?: bo
     useSourcesStore.setState((state) => {
       const { [sourceId]: _snapshots, ...snapshots } = state.snapshots;
       const { [sourceId]: _record, ...records } = state.records;
+      const { [sourceId]: _standing, ...standings } = state.standings;
       const run = 'sourceId' in state.run && state.run.sourceId === sourceId ? ({ phase: 'idle' } as const) : state.run;
-      return { snapshots, records, run };
+      return { snapshots, records, run, standings };
     });
   }
   if (options.removeEntry) removeSourceEntry(sourceId);
+}
+
+/** Whether this device can be handed a folder at all: the desktop app, or a browser with a folder picker. */
+export function canConnectFolders(): boolean {
+  return sourceAccess() !== null;
+}
+
+/**
+ * A reader over a source's folder, kept to the folder it is read from, for something other than a
+ * run: holding a shape's references against it (`store/sourceCheck.ts`). `null` where no folder can
+ * be reached here at all.
+ */
+export async function openSourceReader(sourceId: string): Promise<OpenedSource | { unavailable: Unavailable } | null> {
+  const reach = sourceAccess();
+  const diagramId = settle();
+  if (!reach) return null;
+  if (!sourceOf(openFile(), sourceId)) return { unavailable: 'not-connected' };
+  const scope = await scopeOf(diagramId, sourceId);
+  // Not known: nothing is read until the folder is picked again.
+  if (scope === null) return { unavailable: 'not-connected' };
+  return reach.open(diagramId, sourceId, scope);
+}
+
+/**
+ * How a source stands, asked the cheap way where there is one (`SourceAccess.standing`): no folder
+ * is listed and no revision read. Otherwise by opening a reader, which is let go unused.
+ */
+async function standingOf(diagramId: string, sourceId: string): Promise<SourceStanding> {
+  const reach = sourceAccess();
+  if (!reach) return 'no-reach';
+  try {
+    if (!reach.standing) {
+      const opened = await openSourceReader(sourceId);
+      return opened === null ? 'no-reach' : 'unavailable' in opened ? opened.unavailable : 'connected';
+    }
+    if (!sourceOf(openFile(), sourceId)) return 'not-connected';
+    // A folder that cannot be read back is picked again, like one that was never picked.
+    if ((await scopeOf(diagramId, sourceId)) === null) return 'not-connected';
+    return await reach.standing(diagramId, sourceId);
+  } catch {
+    return 'unreachable';
+  }
+}
+
+/** Asks whether a source's folder can be read here, and keeps the answer for whatever shows it. Reads no file. */
+export async function probeSource(sourceId: string): Promise<SourceStanding> {
+  const diagramId = settle();
+  const standing = await standingOf(diagramId, sourceId);
+  if (useSourcesStore.getState().diagramId === diagramId && useSourcesStore.getState().standings[sourceId] !== standing) {
+    useSourcesStore.setState((state) => ({ standings: { ...state.standings, [sourceId]: standing } }));
+  }
+  return standing;
+}
+
+/** Asks the browser to allow reading a source's folder again. Called from the person's own click. */
+export async function allowSourceAgain(sourceId: string): Promise<boolean> {
+  const reach = sourceAccess();
+  const diagramId = settle();
+  if (!reach?.allowAgain) return false;
+  const allowed = await reach.allowAgain(diagramId, sourceId).catch(() => false);
+  await probeSource(sourceId);
+  return allowed;
+}
+
+/**
+ * Keeps what is read of a source to one folder inside it, `''` for all of it. `false` when that is
+ * not a folder of the source, or nothing here reaches one. The next read uses it; what was read
+ * before stays as it was read.
+ */
+export async function setSourceScope(sourceId: string, scope: string): Promise<boolean> {
+  const reach = sourceAccess();
+  const diagramId = settle();
+  if (!reach || !sourceOf(openFile(), sourceId)) return false;
+  const kept = await reach.setScope(diagramId, sourceId, scope).catch(() => false);
+  if (kept) await loadSource(sourceId);
+  return kept;
+}
+
+/**
+ * A snapshot file, brought in as a source of its own when the diagram does not list the source it
+ * is of: the diagram lists it under the snapshot's own id and name (one undo step), since two
+ * connections are two sources and nothing matches one to another. Where the diagram already lists
+ * that id, the snapshot becomes its latest.
+ */
+export async function importSnapshotAsSource(text: string): Promise<{ ok: true; sourceId: string } | { ok: false; error: string }> {
+  settle();
+  const parsed = importSnapshot(text);
+  if (!parsed.ok) return parsed;
+  const { id, name } = parsed.snapshot.source;
+  if (!sourceOf(openFile(), id) && connectSource(name, id) === null) return { ok: false, error: 'The diagram could not list another source.' };
+  const held = await importSnapshotText(id, text);
+  return held.ok ? { ok: true, sourceId: id } : held;
 }
 
 const WHY: Readonly<Record<Unavailable | 'none', string>> = {
@@ -209,6 +316,18 @@ const WHY: Readonly<Record<Unavailable | 'none', string>> = {
   permission: 'The browser needs you to allow reading this folder again.',
 };
 
+const SCOPE_LOST = 'Which folder of this source to read could not be read back on this device. Choose the folder again.';
+
+/**
+ * The folder a source is kept to. `null` when what this device stored for it is not a folder of
+ * the source: that is not known, and is never read as "all of it", which would be wider than what
+ * the person chose.
+ */
+async function scopeOf(diagramId: string, sourceId: string): Promise<string | null> {
+  const record = await readSource(diagramId, sourceId);
+  return record?.scopeLost ? null : (record?.scope ?? '');
+}
+
 const running = (run: SourceRun): boolean => run.phase === 'listing' || run.phase === 'reading';
 
 /** Runs whose source was forgotten while they ran: their snapshot is dropped, not kept. */
@@ -217,7 +336,9 @@ const forgotten = new WeakSet<AbortController>();
 /** Shows `snapshot` as a source's latest, and keeps it on this device when it can be kept. */
 async function hold(diagramId: string, sourceId: string, snapshot: Snapshot): Promise<boolean> {
   const kept = await saveSnapshot(diagramId, sourceId, snapshot);
-  if (snapshot.revision.commit !== undefined) await writeRevision(diagramId, sourceId, { commit: snapshot.revision.commit });
+  // The revision last seen is the kept snapshot's. One that could not be kept is gone with the
+  // session, and the next session must not be told the source was already read at its commit.
+  if (kept && snapshot.revision.commit !== undefined) await writeRevision(diagramId, sourceId, { commit: snapshot.revision.commit });
   if (useSourcesStore.getState().diagramId === diagramId) {
     useSourcesStore.setState((state) => {
       const before = state.snapshots[sourceId]?.latest;
@@ -248,7 +369,8 @@ export async function runDiscovery(sourceId: string): Promise<RunOutcome> {
   try {
     const reach = sourceAccess();
     if (!reach) return fail(WHY.none);
-    const scope = (await readSource(diagramId, sourceId))?.scope ?? '';
+    const scope = await scopeOf(diagramId, sourceId);
+    if (scope === null) return fail(SCOPE_LOST);
     const opened = await reach.open(diagramId, sourceId, scope);
     if ('unavailable' in opened) return fail(WHY[opened.unavailable]);
     const previous = (await readSnapshots(diagramId, sourceId)).latest;
@@ -330,20 +452,30 @@ export interface AddedFromSnapshot {
   refused?: string;
 }
 
+interface WorkedOut {
+  /** The file it was worked out from, and the revision it was at. */
+  before: DraftDocument;
+  revision: number;
+  /** The file with the choice added: `before` itself when nothing would change. */
+  file: DraftDocument;
+  skipped: Projection['skipped'];
+  refused?: string;
+}
+
 /**
- * Adds what a person chose from a source's latest snapshot to the diagram, as one undo step. It
- * only adds, and goes the way an agent's change does: the projection writes `update_diagram`
- * requests, each is held to the published schema and run by the same engine on the agent worker,
- * and the result is put in as one change to the file, on the revision it was worked out from.
+ * What a person's choice from a source's latest snapshot would make of the diagram, without
+ * changing it. It goes the way an agent's change does: the projection writes `update_diagram`
+ * requests, and each is held to the published schema and run by the same engine on the agent worker.
  */
-export async function addFromSnapshot(sourceId: string, selection: DiscoverySelection): Promise<AddedFromSnapshot> {
+async function workOut(sourceId: string, selection: DiscoverySelection): Promise<WorkedOut> {
   settle();
   const snapshot = useSourcesStore.getState().snapshots[sourceId]?.latest;
   const editor = useEditorStore.getState();
   const before = fileOf(editor);
-  if (!snapshot || !sourceOf(before, sourceId)) return { added: false, skipped: [], refused: 'There is nothing read from that source yet.' };
-  if (isInteracting()) return { added: false, skipped: [], refused: 'Something is being dragged on the canvas.' };
   const revision = editor.revision;
+  const nothing = (refused: string, skipped: Projection['skipped'] = []): WorkedOut => ({ before, revision, file: before, skipped, refused });
+  if (!snapshot || !sourceOf(before, sourceId)) return nothing('There is nothing read from that source yet.');
+  if (isInteracting()) return nothing('Something is being dragged on the canvas.');
   const projection = projectDiscovery(before, snapshot, selection);
   let file = before;
   try {
@@ -360,13 +492,42 @@ export async function addFromSnapshot(sourceId: string, selection: DiscoverySele
       file = result.file;
     }
   } catch (error) {
-    return { added: false, skipped: projection.skipped, refused: error instanceof AgentError ? error.message : 'What was chosen could not be added.' };
+    return nothing(error instanceof AgentError ? error.message : 'What was chosen could not be added.', projection.skipped);
   }
-  if (file === before) return { added: false, skipped: projection.skipped };
+  return { before, revision, file, skipped: projection.skipped };
+}
+
+export interface PreviewedFromSnapshot {
+  /** The diagram as it would be, and the revision it was worked out on. Absent when nothing would change. */
+  file?: DraftDocument;
+  before: DraftDocument;
+  revision: number;
+  skipped: Projection['skipped'];
+  refused?: string;
+}
+
+/**
+ * What `addFromSnapshot` would do with the same choice, worked out and not applied: for a preview.
+ * The diagram, its history and what is saved are untouched.
+ */
+export async function previewFromSnapshot(sourceId: string, selection: DiscoverySelection): Promise<PreviewedFromSnapshot> {
+  const { before, revision, file, skipped, refused } = await workOut(sourceId, selection);
+  return { before, revision, skipped, ...(file === before ? {} : { file }), ...(refused === undefined ? {} : { refused }) };
+}
+
+/**
+ * Adds what a person chose from a source's latest snapshot to the diagram, as one undo step. It
+ * only adds, and goes the way an agent's change does (`workOut`); the result is put in as one
+ * change to the file, on the revision it was worked out from.
+ */
+export async function addFromSnapshot(sourceId: string, selection: DiscoverySelection): Promise<AddedFromSnapshot> {
+  const { before, revision, file, skipped, refused } = await workOut(sourceId, selection);
+  if (refused !== undefined) return { added: false, skipped, refused };
+  if (file === before) return { added: false, skipped };
   // As given: the engine settled what it wrote. On the revision it read, so an edit made while it
   // worked is never written over.
   const added = useEditorStore.getState().applyToFile('Add from source', () => file, revision, { asGiven: true });
-  return added ? { added, skipped: projection.skipped } : { added, skipped: projection.skipped, refused: 'The diagram changed while this was being worked out. Nothing was added.' };
+  return added ? { added, skipped } : { added, skipped, refused: 'The diagram changed while this was being worked out. Nothing was added.' };
 }
 
 /** Test seam: forget everything held, as a new page would. */

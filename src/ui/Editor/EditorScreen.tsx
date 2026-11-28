@@ -108,6 +108,9 @@ const CollaborateChunk = retryableLazy(() => import('../collab/CollaborateDialog
 const ExportDialogChunk = retryableLazy(() => import('./ExportDialog').then((module) => ({ default: module.ExportDialog })));
 // Proposal review is desktop-only (an AI agent's own feature); `__DESKTOP__` drops it from the web
 // build entirely, the same way `App.tsx` gates every other desktop-only chunk.
+// Connected sources: the panel, its preview bar and everything they read with, loaded the first time
+// the panel is opened. A diagram that never connects a source never loads any of it.
+const SourcesChunk = retryableLazy(() => import('./sources').then((module) => ({ default: module.SourcesSurface })));
 const ProposalPanelChunk = __DESKTOP__ ? retryableLazy(() => import('../../desktop/ui/ProposalPanel').then((module) => ({ default: module.ProposalPanel }))) : null;
 
 /**
@@ -217,6 +220,22 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     // Otherwise a later plain ⌘⇧E would open still forced to "Selection only".
     ui.requestExportSelection(false);
     const notice = loadFailureNotice(error, 'Export couldn’t open. Check your connection and try again.');
+    ui.notify(notice.message, 'error', notice.action);
+  }, []);
+  // Mounted for the diagram the panel was opened on, and kept while that one is open, so a preview
+  // outlives the panel being closed; another diagram starts with nothing of it mounted.
+  const sourcesOpen = useUiStore((state) => state.sourcesPanelOpen);
+  const sourcesDocumentId = useEditorStore((state) => state.document.metadata.id);
+  const [sourcesMountedFor, setSourcesMountedFor] = useState<string | null>(null);
+  if (sourcesOpen && sourcesMountedFor !== sourcesDocumentId) setSourcesMountedFor(sourcesDocumentId);
+  const onSourcesFailed = useCallback((error: Error, componentStack: string) => {
+    logDiagnostic(error, { operation: 'sources-panel' }, componentStack);
+    SourcesChunk.reset();
+    setSourcesMountedFor(null);
+    const ui = useUiStore.getState();
+    ui.setSourcesPanelOpen(false);
+    ui.setSourcePreview(null);
+    const notice = loadFailureNotice(error, 'Sources couldn’t open. Check your connection and try again.');
     ui.notify(notice.message, 'error', notice.action);
   }, []);
   const quickConnect = useUiStore((state) => state.quickConnect);
@@ -839,6 +858,13 @@ function EditorScreen({ session }: { session: DocumentSession }) {
           )}
           {!presenting && !tracing && <OpenPointsPanel buildCommandContext={buildCommandContext} />}
           {!presenting && !tracing && <ChecksPanel buildCommandContext={buildCommandContext} />}
+          {!tracing && sourcesMountedFor === sourcesDocumentId && (
+            <PanelBoundary onError={onSourcesFailed}>
+              <Suspense fallback={null}>
+                <SourcesChunk.Component buildCommandContext={buildCommandContext} />
+              </Suspense>
+            </PanelBoundary>
+          )}
           <FlowBar playback={playback} follower={collabFollowing && mode !== 'present'} />
           <FocusIndicator />
           <LayoutBusyBar />
@@ -1499,6 +1525,11 @@ export function useKeyboard({
           // The Checks list is the same kind of surface, in the same corner.
           if (useUiStore.getState().checksPanelOpen && state.mode !== 'present') {
             useUiStore.getState().setChecksPanelOpen(false);
+            return;
+          }
+          // And so is the Sources panel.
+          if (useUiStore.getState().sourcesPanelOpen && state.mode !== 'present') {
+            useUiStore.getState().setSourcesPanelOpen(false);
             return;
           }
           // A presenter's reveal closes first — Escape backs out one thing, not the whole presentation.

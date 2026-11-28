@@ -95,6 +95,20 @@ export const ArrangePreviewLayer = memo(function ArrangePreviewLayer() {
   return <PreviewBody preview={source} source="tidy" label="Arrange preview" sheet trails={preview?.show === 'moves' ? 'all' : 'picked'} marked={marked} />;
 });
 
+/**
+ * What adding a person's choice from a connected source would put in this view
+ * (`uiStore.sourcePreview`, set by the Sources panel and cleared by its bar): the new shapes and
+ * connectors as ghosts, where Add would put them. Only over the diagram it was worked out from, and
+ * only in the view it goes into.
+ */
+export const SourcePreviewLayer = memo(function SourcePreviewLayer() {
+  const preview = useUiStore((state) => state.sourcePreview);
+  const path = useEditorStore((state) => state.path);
+  const current = useEditorStore((state) => preview !== null && state.revision === preview.revision);
+  if (!preview || !current || pathKey(preview.path as string[]) !== pathKey(path)) return null;
+  return <PreviewBody preview={preview} source="proposal" label={`From ${preview.sourceName}`} />;
+});
+
 type PreviewOrigin = 'live' | 'proposal' | 'tidy';
 
 /** Which moved shapes trail back to where they stand now: every one, or only those picked out. */

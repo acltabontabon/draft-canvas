@@ -96,6 +96,11 @@ this?** shows the flow it is in. The shape's toolbar says the same in one line w
 than its own arrows show. See
 [Ask about one shape](checking-a-diagram.md#ask-about-one-shape).
 
+**Connect a source…** opens the Sources panel to connect a folder of source or bring in a
+snapshot. **Sources** opens it again once the diagram lists one. `Esc` closes the panel; while a
+preview of what would be added is on the canvas, `Enter` adds it and `Esc` cancels. See
+[Connected sources](connected-sources.md#connect-a-source).
+
 ## Keys in other guides
 
 | Keys for | Guide |

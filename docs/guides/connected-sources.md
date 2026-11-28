@@ -8,8 +8,130 @@ the diagram.
 Nothing is run, built, downloaded or uploaded, and nothing in the diagram changes unless you add
 it. What was found is kept beside your device, never inside the diagram.
 
-Reading a source from the command line is here now. Connecting one in the editor, and choosing
-from what was found, are on the way.
+Connecting a source is optional. A diagram that is never connected to one shows nothing about
+sources anywhere.
+
+## Connect a source
+
+Run **Connect a source…** in `⌘K`. The **Sources** panel opens in the corner of the canvas.
+
+- **Connect a folder…** opens the system's own folder dialog. The diagram lists the folder as a
+  source, named after it. Nothing is read yet.
+- **Import a snapshot…** brings in a snapshot file made [from the command line](#read-a-repository).
+  See [Bring in a snapshot](#bring-in-a-snapshot).
+
+Once a diagram lists a source, the status bar shows **1 source**. Click it, or run **Sources** in
+`⌘K`, to open the panel again. `Esc` closes it.
+
+Each source has a name you can change in place, and one line that says how it stands:
+
+| It says | It means |
+| --- | --- |
+| **Connected on this device** | A folder is picked for it here, and it can be read |
+| **Not connected on this device** | The diagram lists it, and no folder is picked for it on this computer. **Connect…** lets you pick one |
+| **This folder does not hold the revision it was last read at** | The folder you picked again is at another commit than the last read. **Continue** keeps it, **Pick another…** opens the dialog again. Nothing is said when it cannot be told |
+| **This browser cannot read a folder** | The browser has no folder dialog. Bring in a snapshot instead |
+
+A connection belongs to this computer and this diagram. It is never written into the diagram, so a
+diagram opened elsewhere lists the same sources and reads **Not connected on this device**.
+
+### Read it
+
+**Read** lists the folder and reads the files its readers choose. While it runs, one line says how
+far it is (**Reading 14 of 120 files**), with **Cancel**. Reading changes nothing in the diagram.
+
+- **Read 3 minutes ago at a1b2c3d** names the commit the folder was at. **from the folder as it
+  was** means no commit could be told. Neither says the working tree was clean.
+- **Stopped. What was reached is shown below; it is not kept.** A read you cancel is shown until
+  the next one, and is not stored.
+- A read that could not start says why in one sentence, with **Try again**.
+
+### What was found
+
+What was found is listed under headings, each true of what is under it. Nothing is ticked for you.
+
+| Heading | Holds |
+| --- | --- |
+| **Applications**, **Stores**, **Brokers and channels**, **Outside systems** | What a file declares, such as the services of a Compose file |
+| **Parts inside them** | What a reader said is part of something else, set in under that thing's name |
+| **Projects in the folder** | A folder that holds a build file and is part of nothing. The row says what kind where the reader could tell: **a Gradle project**, **a Node package** |
+| **Other** | Anything else |
+
+A row says only what is worth saying about it:
+
+| A row says | It means |
+| --- | --- |
+| nothing more than its name | It is written in a file that was read. Open the row and it says **Found in source.** |
+| **inferred** | It was worked out from what is written, such as a store from the image a service runs. Open the row to see from what |
+| **not resolved**, **more than one fits**, **only under a condition** | A name the reader could not settle to one thing |
+| **Drawn** | A shape already cites it from this source. **Go to it** selects that shape. It cannot be added again |
+
+The arrow at the end of a row opens it: how it is known, why it is taken for what it is, and the
+file and line it was read at. In the desktop app, once an editor is chosen under **Settings →
+General → Open source files in**, the file and line open in that editor.
+
+An application and a project are shown as one row, under **Applications**, when both were read
+from the same folder and nothing else of their kind was: the row then lists both places. Two things
+are never taken for one because they share a name.
+
+Under the list, one line says what was not read: **12 files were not read: 9 skipped, 3 not
+supported.** Open it for the files. **The listing stopped early, so this is not everything** means
+the folder holds more files than one read lists.
+
+### After a second read
+
+**Read again** compares with the read before, and says so in one line:
+
+**Since the last read: 2 new · 1 no longer found · 3 not read this time**
+
+Each part is a filter on the list, and the rows carry the same words. They mean what they mean
+[from the command line](#compare-two-snapshots): **no longer found** is said only when the file was
+read to its end without it, or is gone; **not read this time** is everything that could not be
+compared. When the reader itself changed between the two reads, the panel says so, since a
+difference may then come from the reader.
+
+### Add to the diagram
+
+Tick what you want, then choose **Add to the diagram** at the foot of the panel.
+
+Nothing is written yet. The canvas shows what would be added, where it would go, and a bar says
+what it is: **4 shapes and 3 connectors from shop**. A connector is added for a link between two
+things you ticked, or between one of them and a shape that is already drawn from this source.
+
+- **Add** adds them as one undo step. Shapes that were already there do not move. The panel comes
+  back with the view moved, so what was added is beside it and not under it. Nothing is selected.
+- **Cancel**, or `Esc`, adds nothing and returns to the view you had.
+
+When nothing can be added, no bar is shown and one sentence says why.
+
+Two more choices appear when the canvas selection makes them plain:
+
+- **This is Orders**: with one row ticked and one shape selected that it could be. The shape gains
+  the row's references. Nothing is drawn and nothing else about the shape changes.
+- **Add inside Orders**: with one Service or Component selected, and rows ticked that are parts of
+  one thing. The preview opens inside that shape.
+
+### More for a source
+
+The **⋯** beside a source's name:
+
+| Choose | Does |
+| --- | --- |
+| **Change what is read…** | Keeps the next read to one folder inside the source. Type its path; folders the last read saw are offered as you type |
+| **Export the last snapshot…** | Saves what the last read found as a file |
+| **Import a snapshot…** | Takes a snapshot file of this same source as its last read |
+| **Disconnect from this device…** | After saying so: this device lets go of the folder and of what it read from it. The diagram keeps the source in its list, and every reference |
+| **Remove from this diagram…** | Takes the source off the diagram's list, after saying how many references name it. They stay, and can still be read |
+
+### Bring in a snapshot
+
+Where a browser cannot read a folder, or the source is on another machine, read it
+[from the command line](#read-a-repository) and choose **Import a snapshot…** with the file it
+wrote. The diagram lists it as a source under the name in the snapshot. A source that came in this
+way has no folder here, so it is read again by importing a newer snapshot of it.
+
+A snapshot belongs to the source it was read as. One made under another name, or of another
+connection, is another source: nothing matches the two.
 
 ## Read a repository
 
@@ -56,26 +178,41 @@ dependency or setting is taken from it, and nothing in it is run or resolved.
 ## What is never read or stored
 
 - Nothing outside the folder. A link is never followed, whether it leads out of the folder or to
-  somewhere inside it, and a file is read only under the exact name its folder lists it by.
+  somewhere inside it, and a file is read only under the exact name its folder lists it by, written
+  the one way a path is: `a//b`, `./a`, a backslash or a space after a name is not a path of the
+  source.
+- No file that has a second name (a hard link). The other name can be anywhere on the disk, so
+  the file is not this folder's alone. The app and the command line refuse these. A browser is
+  told nothing about links, and reads only the folder you picked in it.
 - Nothing of `.git` or any other version-control folder, and nothing of `node_modules` and other
   folders of downloaded code.
 - Nothing whose name begins with a dot, such as `.env`, `.npmrc` or `.vscode`. Four folders that
   hold a project's own build files are read: `.github`, `.gitlab`, `.circleci` and `.devcontainer`.
-- No file whose name says it holds credentials: `.env` and its variants, SSH keys (`id_rsa` and the
-  like), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `credentials` and `secrets`
-  files and folders, `.netrc`, `terraform.tfstate`, `*.tfvars`, kubeconfig files, service-account
-  and OAuth client files, and a YAML or JSON file with `secret` standing alone in its name. And no
-  file that holds a private key, whatever it is called. The list is of names; a password written
-  in a file with an ordinary name is not noticed by it, which is why a snapshot keeps no file
-  contents.
-- Nothing a `.gitignore` hides, in any folder of the source. A line that brings a file back
-  (`!keep.txt`) is not honoured, so a hidden file stays hidden. Build output (`target`, `dist`,
-  `build`) is left out when a `.gitignore` says so, not by its name.
+  A file with one of those names is not.
+- No file whose name says it holds credentials: `.env` and its variants (`prod.env` too), SSH keys
+  (`id_rsa`, `ssh_host_…` and the like), `*.key`, `*.p8`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`,
+  `credentials` and `secrets` files and folders and names that end in them (`db-credentials.yml`,
+  `app_secrets.json`), `.netrc`, `.htpasswd`, `terraform.tfstate`, `*.tfvars`, Terraform and
+  Vault sign-in files, kubeconfig files and `admin.conf`, service-account and OAuth client files,
+  `token.json`, `auth.json`, `key.properties`, `local.settings.json`, `wp-config.php`, and anything
+  in a folder called `.ssh`. Source code and prose are not refused for a word in their name:
+  `CredentialsProvider.java` and `secrets.md` are read.
+- No file that holds a private key, whatever it is called: a PEM, OpenSSH, PGP, PuTTY or age key,
+  written out or base64-encoded. This is how a `.pem` file is decided, since as many hold a
+  certificate as a key: it is listed, and read unless a private key is in it.
+- The list is of names and of the forms keys take; a password written in a file with an ordinary
+  name is not noticed by it, which is why a snapshot keeps no file contents.
+- Nothing a `.gitignore` hides, in any folder of the source, whatever case its name is written
+  in. A line that brings a file back (`!keep.txt`) is not honoured, so a hidden file stays hidden.
+  Build output (`target`, `dist`, `build`) is left out when a `.gitignore` says so, not by its
+  name. Of one `.gitignore` the first 1,000 patterns are used, and a pattern longer than 256
+  characters is skipped. Matching is given a fixed amount of work: a file whose answer runs out
+  is treated as hidden, and a listing that runs out says it is not complete.
 
 The app, a folder picked in a browser and `draftcanvas discover` all read a folder by these rules,
 so one folder gives one snapshot whichever read it. `draftcanvas check --repo` is different: it
 reads the files a diagram cites, wherever they are, except that it never opens one whose name says
-it holds credentials.
+it holds credentials, or that holds a private key.
 
 - No file contents. A snapshot holds names and where each was read: a path, a line, the name there.
 - No absolute path, and nothing about the machine: not the folder's location, the user or the
@@ -223,10 +360,17 @@ to you by someone, has none: connect it yourself if you want it to read a folder
   interrupted.
 - **Windows.** On macOS and Linux each folder and file is opened by name from the folder above
   it, so nothing can be swapped for a link in between. Windows has no such call: there a file is
-  opened and then checked to be where it was asked for, before any of it is read. That is the
-  weaker of the two, and the Windows reader has not been run yet.
+  opened and then checked to be where it was asked for, before any of it is read, and a folder is
+  listed through the handle that was checked. That is the weaker of the two, and the Windows
+  reader has not been run yet: its tests are written and compile, and have not been run on Windows.
+  On macOS a file so deep that the system cannot say where it is (a path past 1,024 bytes) is not
+  read.
 - **Cloud folders.** A file that is in iCloud Drive or OneDrive but not on the disk is meant to
   be skipped, since reading it would download it. That has not been verified with a real one.
+- **Opening a file in your editor.** The desktop app opens a file of a source only in an editor
+  you chose from its list, and asks you in a dialog of its own before that choice takes effect.
+  It opens one file a second at most, and never a workspace or project file (`*.code-workspace`,
+  `*.sln`, `*.xcodeproj` and the like), which an editor may act on when it opens it.
 
 ## Source references in a diagram
 
@@ -235,13 +379,54 @@ the file, the line and the name there, which source it was, the commit if known,
 working tree had uncommitted changes, and which reader read it. Each reference stands on its own;
 one read from two repositories is two references.
 
+Select the shape and choose **1 reference** in its toolbar, or open **Details**. Each reference
+shows:
+
+- the file and line, and the name there;
+- the source's name, which opens the Sources panel on it. A reference written by hand or by an
+  agent reads **no source named**;
+- **read in source** or **inferred**, with why when it was inferred;
+- what it was read at: a commit, or **the folder as it was**;
+- what read it, such as `compose/1`.
+
+All of that is in the diagram, so it reads the same on a computer with no connection at all. With
+the source connected on this device there is more.
+
+**Check now** holds this shape's references against the folder, by the same check as
+[`draftcanvas check --repo`](checking-a-diagram.md#evidence), and says of each one: **still
+there**, **moved to line 48**, **no longer found** or **could not be read**, with when it was
+checked. A name still in a file means the reference still points at something. It does not mean the
+relationship holds. Nothing it says is stored, and the answer goes when the shape's references, the
+connection or the diagram changes.
+
+In the desktop app, **Open in editor** opens the file at that line in the editor chosen under
+**Settings → General → Open source files in**. Until one is chosen it reads **Choose an editor…**,
+which opens that setting.
+
+When the source is not connected here, it says **Not connected on this device**, with **Connect…**.
+
 The diagram itself lists a connected source by an id and a name, and nothing else: no path, address
 or revision. See [Document schema](../reference/schema.md#the-file).
 
-Source references are yours. A [share link](saving-and-sharing.md#share-a-diagram), a
-[live session](collaborating.md#privacy), an editable picture and the download for
-[Use in docs](diagrams-in-docs.md) leave them out unless you choose to include them. The
-`.draftcanvas` file, a backup and the diagram's history keep them. See
+### Sharing them
+
+Source references are file paths and names from your source. For a diagram that cites or lists a
+source, one option appears wherever the diagram leaves the editor:
+
+**Include source references**: File paths and names from your source. Off: they stay on this
+device.
+
+| Where | What it covers | It starts |
+| --- | --- | --- |
+| [Starting a live session](collaborating.md#start-a-session) | What collaborators are sent. The owner can turn it on later, from then on | Off |
+| [A share link](saving-and-sharing.md#share-a-diagram) | The diagram in the link | Off |
+| [An editable picture](saving-and-sharing.md#export-a-file) | The diagram inside the PNG or SVG | Off |
+| [Download for docs](diagrams-in-docs.md#on-the-web) | The `.draftcanvas` in the ZIP | Off |
+| [An exported file](saving-and-sharing.md#export-a-file) | The `.draftcanvas` or `.dcenc` file you export | On |
+
+What is made for other eyes leaves them out unless you ask. The file is your own copy and keeps
+everything, as a backup, the diagram's history and what you publish of it to Git do; untick the
+option when you export a file to send to someone. Choosing never changes your own diagram. See
 [Privacy and security](../reference/privacy.md#connected-sources).
 
 Connecting your own coding agent is a different kind of choice. An agent you
