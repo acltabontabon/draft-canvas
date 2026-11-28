@@ -100,7 +100,7 @@ export class HostCore {
     if (ledger.role !== 'editor') return { ack: { clientSeq, rejected: 'view-only' } };
     if (refused) return { ack: { clientSeq, rejected: refused } };
 
-    const sanitized = sanitizeChanges(rawChanges);
+    const sanitized = sanitizeChanges(rawChanges, this.current);
     if (!sanitized.ok) return { ack: { clientSeq, rejected: 'malformed' } };
 
     const candidate = applyPatch(this.current, sanitized.changes);

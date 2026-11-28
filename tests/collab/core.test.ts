@@ -195,7 +195,7 @@ describe('a session', () => {
           const message = guest.inbox.shift();
           if (!message) return;
           if (message.ack !== undefined) return guest.replica.acknowledge(message.ack);
-          const changes = sanitizeChanges(message.changes);
+          const changes = sanitizeChanges(message.changes, guest.replica.confirmed);
           expect(changes.ok).toBe(true);
           if (!changes.ok) return;
           const own = message.origin === guest.id ? message.clientSeq : undefined;

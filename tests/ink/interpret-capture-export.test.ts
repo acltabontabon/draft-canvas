@@ -183,10 +183,10 @@ describe('sketches between collaborators', () => {
   });
 
   it('checks a collaborator’s stroke the way a file’s is checked', () => {
-    expect(sanitizeChanges([{ kind: 'ink', id: 'k1', room: '', value: stroke('k1', { size: 1e9 }) }])).toMatchObject({ ok: true, changes: [{ value: { size: LIMITS.maxInkSize } }] });
-    expect(sanitizeChanges([{ kind: 'ink', id: 'k1', room: '', value: { id: 'k1', tool: 'laser' } }]).ok).toBe(false);
-    expect(sanitizeChanges([{ kind: 'ink', id: 'k1', room: '', value: null }]).ok).toBe(true);
-    expect(sanitizeChanges([{ kind: 'order', room: '', collection: 'ink', ids: ['k1'] }]).ok).toBe(true);
+    expect(sanitizeChanges([{ kind: 'ink', id: 'k1', room: '', value: stroke('k1', { size: 1e9 }) }], base())).toMatchObject({ ok: true, changes: [{ value: { size: LIMITS.maxInkSize } }] });
+    expect(sanitizeChanges([{ kind: 'ink', id: 'k1', room: '', value: { id: 'k1', tool: 'laser' } }], base()).ok).toBe(false);
+    expect(sanitizeChanges([{ kind: 'ink', id: 'k1', room: '', value: null }], base()).ok).toBe(true);
+    expect(sanitizeChanges([{ kind: 'order', room: '', collection: 'ink', ids: ['k1'] }], base()).ok).toBe(true);
   });
 });
 

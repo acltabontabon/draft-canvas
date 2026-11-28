@@ -2,17 +2,19 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import type { Clock } from '../../src/collab/clock';
 import { GONE_MS, HEARTBEAT_MS, HELLO_TIMEOUT_MS, HOLD_RETRY_MS, RESYNC_RETRY_MS, SILENT_MS } from '../../src/collab/clock';
-import { diffFile } from '../../src/collab/diff';
+import { diffFile, fieldsBetween } from '../../src/collab/diff';
 import { GuestSession, type GuestEvents } from '../../src/collab/guestSession';
 import { HostSession } from '../../src/collab/hostSession';
 import { encode, MAX_COLLABORATORS, PROTOCOL_VERSION, type PeerView } from '../../src/collab/protocol';
 import { changeKeys, revertKeys, sameAt } from '../../src/collab/selective';
 import { elementsOf, indexOf, itemsOf } from '../../src/collab/fileIndex';
 import { embed, viewOf } from '../../src/depth/tree';
+import { convertNodeType } from '../../src/document/convert';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
 import { addFlow, createFlow, deleteFlow } from '../../src/document/flow';
 import { addEdges, addNodes, removeElements, updateNode } from '../../src/document/operations';
 import { CURRENT_VERSION, type DraftDocument } from '../../src/document/types';
+import { parseDocument } from '../../src/document/validate';
 import { PRODUCT } from '../../src/product';
 import { loopbackPair, randomEdit, rngFrom, seededFile } from './support';
 
@@ -772,7 +774,19 @@ it('selective undo never changes what somebody else did', () => {
           const id = key.slice(colon + 1);
           if (elementsOf(after, kind).has(id)) expect(elementsOf(result, kind).has(id), `${key} survives`).toBe(true);
         }
-        if (mine.has(key)) continue;
+        if (mine.has(key)) {
+          // Both touched it. For a shape or connector that is one field at a time: every field the
+          // collaborator wrote is still what they wrote.
+          if (kind !== 'node' && kind !== 'edge') continue;
+          const id = key.slice(colon + 1);
+          const before = elementsOf(indexOf(f1), kind).get(id)?.value;
+          const theirsNow = elementsOf(after, kind).get(id)?.value as Record<string, unknown> | undefined;
+          const kept = elementsOf(result, kind).get(id)?.value as Record<string, unknown> | undefined;
+          if (!before || !theirsNow || !kept) continue;
+          const wrote = fieldsBetween(before, theirsNow);
+          for (const field of [...Object.keys(wrote?.set ?? {}), ...(wrote?.unset ?? [])]) expect(kept[field], `${key}.${field} is as they left it`).toEqual(theirsNow[field]);
+          continue;
+        }
         if (kind === 'order') {
           // Their order of what is still there stands; one of the owner's leaving the list is no change to it.
           const now = orderOf(step.file, key);
@@ -787,4 +801,77 @@ it('selective undo never changes what somebody else did', () => {
     }),
     { seed: 4242, numRuns: 300 },
   );
+});
+
+describe('selective undo of an edit to a shape or connector that is still there', () => {
+  const a = createNode({ id: 'n_a', type: 'service', x: 0, y: 0, text: 'A' });
+  const b = createNode({ id: 'n_b', type: 'service', x: 300, y: 0, text: 'B' });
+  const link = createEdge({ id: 'e_ab', source: a.id, target: b.id, label: 'calls' });
+  const f0 = addEdges(addNodes(createDocument('Fields'), [a, b]), [link]);
+  const patch = (file: DraftDocument, id: string, fields: Partial<DraftDocument['nodes'][number]>): DraftDocument => ({ ...file, nodes: file.nodes.map((node) => (node.id === id ? { ...node, ...fields } : node)) });
+  const node = (file: DraftDocument, id: string) => file.nodes.find((candidate) => candidate.id === id)!;
+
+  it('takes back the fields the edit wrote, and leaves another field somebody has changed since', () => {
+    const f1 = patch(f0, 'n_a', { text: 'Renamed', accent: 'rose' });
+    const f2 = patch(f1, 'n_a', { x: 640, y: 80 });
+    const keys = changeKeys(f0, f1);
+    const step = revertKeys(f2, f1, f0, keys);
+    expect(step).toMatchObject({ partial: false, blocked: false });
+    expect(node(step.file, 'n_a')).toEqual({ ...a, x: 640, y: 80 });
+    // Redo puts them back over the move.
+    const redo = revertKeys(step.file, f0, f1, keys);
+    expect(node(redo.file, 'n_a')).toEqual({ ...a, text: 'Renamed', accent: 'rose', x: 640, y: 80 });
+    // The same for a connector.
+    const e1: DraftDocument = { ...f0, edges: [{ ...link, label: 'reads' }] };
+    const e2: DraftDocument = { ...e1, edges: [{ ...e1.edges[0]!, routing: 'straight' }] };
+    expect(revertKeys(e2, e1, f0, changeKeys(f0, e1)).file.edges[0]).toEqual({ ...link, routing: 'straight' });
+  });
+
+  it('leaves a field somebody else has written since, and says the step was partial', () => {
+    const f1 = patch(f0, 'n_a', { text: 'Renamed', accent: 'rose' });
+    const f2 = patch(f1, 'n_a', { text: 'Theirs' });
+    const step = revertKeys(f2, f1, f0, changeKeys(f0, f1));
+    expect(step).toMatchObject({ partial: true, blocked: false });
+    // Their name stays; the colour, which only the edit touched, goes back.
+    expect(node(step.file, 'n_a')).toEqual({ ...a, text: 'Theirs' });
+    // Every field the edit wrote is theirs now: nothing to take back.
+    const all = patch(f1, 'n_a', { text: 'Theirs', accent: 'blue' });
+    expect(revertKeys(all, f1, f0, changeKeys(f0, f1))).toMatchObject({ file: all, partial: true });
+  });
+
+  it('does not bring back a shape somebody deleted, or remove one somebody changed', () => {
+    const f1 = patch(f0, 'n_b', { text: 'Renamed' });
+    const gone = removeElements(f1, ['n_b']);
+    expect(revertKeys(gone, f1, f0, changeKeys(f0, f1))).toMatchObject({ file: gone, partial: true });
+    // Made by the edit, changed by somebody else since: it stays, whole, as before.
+    const made = addNodes(f0, [createNode({ id: 'n_c', type: 'service', x: 0, y: 300, text: 'C' })]);
+    const theirs = patch(made, 'n_c', { x: 50 });
+    expect(revertKeys(theirs, made, f0, changeKeys(f0, made))).toMatchObject({ file: theirs, partial: true });
+  });
+
+  it('takes nothing back where its fields and theirs would add up to a shape neither made', () => {
+    // The edit turned the Service into a Queue; somebody then made that Queue a Topic. Putting the
+    // type back beside their kind would be a Service with a Queue's kind.
+    const f1 = convertNodeType(f0, 'n_b', 'queue');
+    const f2 = patch(f1, 'n_b', { queueKind: 'topic' });
+    const step = revertKeys(f2, f1, f0, changeKeys(f0, f1));
+    expect(step.partial).toBe(true);
+    expect(node(step.file, 'n_b')).toEqual(node(f2, 'n_b'));
+    const reopened = parseDocument(JSON.parse(JSON.stringify(step.file)));
+    expect(reopened.ok && reopened.repairs).toEqual([]);
+    // Nobody touched it: the conversion comes off whole.
+    expect(node(revertKeys(f1, f1, f0, changeKeys(f0, f1)).file, 'n_b')).toEqual(b);
+  });
+
+  it('moves a shape back to the room the edit took it from, keeping what was changed about it since', () => {
+    const owner = createNode({ id: 'n_owner', type: 'service', x: 0, y: 300, text: 'Owner' });
+    const g0 = addNodes(f0, [owner]);
+    const moved = { ...node(g0, 'n_b'), x: 10 };
+    const g1 = embed({ ...g0, nodes: g0.nodes.filter((candidate) => candidate.id !== 'n_b'), edges: [] }, ['n_owner'], addNodes(viewOf(g0, ['n_owner'])!, [moved]));
+    const g2 = embed(g1, ['n_owner'], { ...viewOf(g1, ['n_owner'])!, nodes: [{ ...moved, text: 'Theirs' }] });
+    const step = revertKeys(g2, g1, g0, changeKeys(g0, g1));
+    expect(step.blocked).toBe(false);
+    expect(node(step.file, 'n_b')).toEqual({ ...b, text: 'Theirs' });
+    expect(viewOf(step.file, ['n_owner'])!.nodes).toEqual([]);
+  });
 });

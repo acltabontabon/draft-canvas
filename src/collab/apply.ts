@@ -1,18 +1,18 @@
 /**
  * A file with a list of changes applied — the other half of `diffFile`.
  *
- * Last writer wins, element by element: a change replaces the whole element it names, wherever that
- * element is now. Applying is deterministic and never invents anything (no ids, no timestamps), so
- * every copy that applies the same changes to the same file arrives at the same file.
+ * Last writer wins, field by field for a shape or a connector that is already there (`fields`) and
+ * element by element for everything else: a change lands on what it names, wherever that is now.
+ * Applying is deterministic and never invents anything (no ids, no timestamps), so every copy that
+ * applies the same changes to the same file arrives at the same file.
  *
  * A change that cannot apply is skipped rather than failing the rest: an add into a room whose
  * owner is gone, a move that would nest a shape inside itself or deeper than `LIMITS.maxInsideDepth`.
  * The host's commit is what everyone then agrees on, and it simply does not contain what was skipped.
  *
- * An edit to a shape somebody else just deleted is not one of those: a change carries the whole
- * element, so it brings the shape back as its editor last saw it — last writer wins, as for any two
- * edits that cross — while its connectors and inside stay gone. The owner can take that person's
- * changes back (`authorship.ts`), which then keeps the deletion.
+ * An edit to a shape somebody else just deleted is one of those too: it names fields of something
+ * that is no longer there, and does nothing. A deletion is only undone by putting the shape back
+ * whole, which is what undoing the deletion sends.
  *
  * Changes go through in four passes, whatever order they are listed in: new shapes, then moves, then
  * everything else in each room (outermost room first, so a shape added in this batch exists before
@@ -27,6 +27,8 @@ import type { DraftDocument, DraftEdge, DraftFlow, DraftInk, DraftNode, DraftSet
 import type { DocumentStyle } from '../document/style';
 import { CAN_HOLD_INSIDE } from '../document/validate';
 import type { Change, Collection, NodeValue, RoomId } from './changes';
+import type { FieldsPatch } from './diff';
+import { sameValue } from './equal';
 import { COLLECTION_OF, elementsOf, indexOf, itemsOf, pathOf, type FileIndex } from './fileIndex';
 
 export function canHoldInside(node: Pick<DraftNode, 'type'>): boolean {
@@ -87,6 +89,31 @@ interface ElementPlan<T> {
   set: Map<string, T | null>;
   /** Ids new to the file, in the order they were listed. */
   added: string[];
+  /** By id: fields to change on an element that is there. A whole value for the same id wins. */
+  patch?: Map<string, FieldsPatch>;
+}
+
+/** Keys a `fields` change never writes, whatever it names: which element it is, and its room. */
+const NEVER_PATCHED = new Set(['id', 'inside', '__proto__']);
+
+/**
+ * `item` with `fields` on it: each named field replaced whole, each unset one removed. The same
+ * object when it already holds all of that, so a change that changes nothing is seen to.
+ */
+export function withFields<T extends object>(item: T, fields: FieldsPatch): T {
+  const current = item as Record<string, unknown>;
+  let next: Record<string, unknown> | undefined;
+  for (const key of Object.keys(fields.set)) {
+    const value = fields.set[key];
+    if (value === undefined || NEVER_PATCHED.has(key) || sameValue(current[key], value)) continue;
+    (next ??= { ...current })[key] = value;
+  }
+  for (const key of fields.unset ?? []) {
+    if (NEVER_PATCHED.has(key) || (next ?? current)[key] === undefined) continue;
+    next ??= { ...current };
+    delete next[key];
+  }
+  return (next ?? item) as T;
 }
 
 interface RoomPlan {
@@ -137,6 +164,17 @@ function applyRooms(file: DraftDocument, changes: readonly Change[]): DraftDocum
         if (!located && !plan.set.has(change.id)) plan.added.push(change.id);
         plan.set.set(change.id, change.value);
         if (change.kind === 'node' && !located) addedNodeRooms.set(change.id, room);
+        break;
+      }
+      case 'fields': {
+        // Only onto what is there: fields of something deleted since are fields of nothing.
+        const located = elementsOf(index, change.target).get(change.id);
+        if (!located) break;
+        const plan = planFor(located.room)[COLLECTION_OF[change.target]];
+        const patches = (plan.patch ??= new Map());
+        const earlier = patches.get(change.id);
+        // Two in one batch: the later is laid over the earlier, field by field.
+        patches.set(change.id, earlier ? laidOver(earlier, change) : change);
         break;
       }
       case 'level':
@@ -198,13 +236,32 @@ function applyRooms(file: DraftDocument, changes: readonly Change[]): DraftDocum
   return next;
 }
 
+/** Two `fields` changes to one element as one: what the later says, then what only the earlier did. */
+function laidOver(earlier: FieldsPatch, later: FieldsPatch): FieldsPatch {
+  const set: Record<string, unknown> = {};
+  const gone = new Set(later.unset ?? []);
+  for (const key of Object.keys(earlier.set)) if (!gone.has(key)) set[key] = earlier.set[key];
+  for (const key of Object.keys(later.set)) set[key] = later.set[key];
+  const unset = [...(earlier.unset ?? []).filter((key) => !Object.prototype.hasOwnProperty.call(later.set, key)), ...gone];
+  return unset.length > 0 ? { set, unset: [...new Set(unset)] } : { set };
+}
+
 function applyRoomPlan(view: DraftDocument, plan: RoomPlan, index: FileIndex): DraftDocument {
-  const nodes = applyElements(view.nodes, plan.nodes, index.nodes, (current, value) => {
-    // A shape that holds a room may only become another kind that can — its inside would be lost.
-    if (current.inside && !canHoldInside(value)) return current;
-    return current.inside ? { ...value, inside: current.inside } : (value as DraftNode);
-  });
-  const edges = applyElements(view.edges, plan.edges, index.edges, (_current, value) => value);
+  const nodes = applyElements(
+    view.nodes,
+    plan.nodes,
+    index.nodes,
+    (current, value) => {
+      // A shape that holds a room may only become another kind that can — its inside would be lost.
+      if (current.inside && !canHoldInside(value)) return current;
+      return current.inside ? { ...value, inside: current.inside } : (value as DraftNode);
+    },
+    (current, fields) => {
+      const next = withFields(current, fields);
+      return next !== current && current.inside && !canHoldInside(next) ? current : next;
+    },
+  );
+  const edges = applyElements(view.edges, plan.edges, index.edges, (_current, value) => value, withFields);
   const flows = applyElements(view.flows, plan.flows, index.flows, (_current, value) => value);
   const currentInk = (view.ink ?? []) as DraftInk[];
   const ink = applyElements(currentInk, plan.ink, index.ink, (_current, value) => value);
@@ -232,13 +289,17 @@ function applyElements<T extends { id: string }, V>(
   plan: ElementPlan<V>,
   existing: Map<string, unknown>,
   replace: (current: T, value: V) => T,
+  patch?: (current: T, fields: FieldsPatch) => T,
 ): T[] {
-  if (plan.set.size === 0) return items;
+  if (plan.set.size === 0 && !plan.patch?.size) return items;
   let changed = false;
   const out: T[] = [];
   for (const item of items) {
     if (!plan.set.has(item.id)) {
-      out.push(item);
+      const fields = patch && plan.patch?.get(item.id);
+      const patched = fields ? patch(item, fields) : item;
+      if (patched !== item) changed = true;
+      out.push(patched);
       continue;
     }
     const value = plan.set.get(item.id);

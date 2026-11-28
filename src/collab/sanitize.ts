@@ -10,22 +10,34 @@
  *
  * References between elements are shape-checked here and settled by `repairReferences` once the
  * changes are applied, against the file as it is then, not as the sender last saw it.
+ *
+ * A `fields` change names part of an element, and part of an element cannot be checked on its own:
+ * whether a kind, a size or a number of instances may stand depends on what the element is. So it
+ * is read against the file it is about to be applied to: laid over the element as it is there, the
+ * result put through the same validation, and what comes out is the change. The check is for that
+ * one file, which is why `sanitizeChanges` is handed it.
  */
 import { LIMITS } from '../document/limits';
 import { cleanTitle } from '../document/sanitize';
-import { CURRENT_VERSION, DRAFT_FORMAT, VIEW_LEVELS, type DraftEdge, type DraftFlow, type DraftSettings, type OpenPoint, type ViewLevel } from '../document/types';
+import { CURRENT_VERSION, DRAFT_FORMAT, VIEW_LEVELS, type DraftDocument, type DraftEdge, type DraftFlow, type DraftSettings, type OpenPoint, type ViewLevel } from '../document/types';
 import { normalizeStyle } from '../document/style';
 import { normalizeDocument } from '../document/validate';
 import { parseInkStroke } from '../document/ink';
 import { isRecord } from '../lib/isRecord';
 import { ROOT_ROOM, type Change, type Collection, type NodeValue } from './changes';
+import { fieldsBetween, nodeValue } from './diff';
+import { elementsOf, indexOf } from './fileIndex';
 
 /** More changes than this in one patch is not an edit anybody made by hand or by command. */
 export const MAX_CHANGES_PER_PATCH = LIMITS.maxNodes + LIMITS.maxEdges + LIMITS.maxOpenPoints + LIMITS.maxFlows + LIMITS.maxInkStrokes + 64;
 
 export type SanitizeResult = { ok: true; changes: Change[] } | { ok: false; reason: string };
 
-export function sanitizeChanges(raw: unknown): SanitizeResult {
+/**
+ * `raw` as changes that may be applied to `file`, and to no other: the file the owner holds when a
+ * collaborator's patch arrives, the confirmed copy a collaborator holds when the owner's commit does.
+ */
+export function sanitizeChanges(raw: unknown, file: DraftDocument): SanitizeResult {
   if (!Array.isArray(raw)) return refuse('changes must be a list');
   if (raw.length > MAX_CHANGES_PER_PATCH) return refuse('too many changes');
   const changes: Change[] = [];
@@ -33,16 +45,37 @@ export function sanitizeChanges(raw: unknown): SanitizeResult {
   // names one twice is not an edit anybody made, and is how one id could be put in two rooms.
   const named = new Set<string>();
   for (const candidate of raw) {
-    const change = sanitizeChange(candidate);
-    if (typeof change === 'string') return refuse(change);
-    if (change.kind === 'node' || change.kind === 'edge' || change.kind === 'flow' || change.kind === 'ink' || change.kind === 'point' || change.kind === 'move') {
-      const key = change.kind === 'move' ? `move:${change.target}:${change.id}` : `${change.kind}:${change.id}`;
+    // Named before it is read: a change to fields of something that is gone reads as nothing, and
+    // a second naming of the same element is still not an edit anybody made.
+    const key = namedBy(candidate);
+    if (key) {
       if (named.has(key)) return refuse('the same element twice');
       named.add(key);
     }
-    changes.push(change);
+    const change = sanitizeChange(candidate, file);
+    if (typeof change === 'string') return refuse(change);
+    if (change) changes.push(change);
   }
   return { ok: true, changes };
+}
+
+/** What a change names, when it names one element: a value and a `fields` change share the name. */
+function namedBy(candidate: unknown): string | null {
+  if (!isRecord(candidate) || typeof candidate.id !== 'string') return null;
+  switch (candidate.kind) {
+    case 'node':
+    case 'edge':
+    case 'flow':
+    case 'ink':
+    case 'point':
+      return `${candidate.kind}:${candidate.id}`;
+    case 'fields':
+      return `${String(candidate.target)}:${candidate.id}`;
+    case 'move':
+      return `move:${String(candidate.target)}:${candidate.id}`;
+    default:
+      return null;
+  }
 }
 
 function refuse(reason: string): SanitizeResult {
@@ -65,9 +98,12 @@ function roomOf(value: unknown): string | null {
   return value === ROOT_ROOM ? ROOT_ROOM : safeId(value, true);
 }
 
-function sanitizeChange(candidate: unknown): Change | string {
+/** A change, a reason it is refused, or `null` for one that is read and changes nothing. */
+function sanitizeChange(candidate: unknown, file: DraftDocument): Change | string | null {
   if (!isRecord(candidate)) return 'unreadable change';
   switch (candidate.kind) {
+    case 'fields':
+      return sanitizeFields(candidate, file);
     case 'node': {
       const id = safeId(candidate.id, true);
       const room = roomOf(candidate.room);
@@ -166,6 +202,93 @@ const ORDER_LIMITS: Record<Collection, number> = {
 
 function isCollection(value: unknown): value is Collection {
   return value === 'nodes' || value === 'edges' || value === 'flows' || value === 'ink' || value === 'points';
+}
+
+/* ------------------------------------------------------ fields changes -- */
+
+/** More names than an element has fields is not a change to one. */
+const MAX_FIELDS = 96;
+
+/**
+ * A `fields` change as it may be applied to `file`.
+ *
+ * The change is laid over the element as `file` has it and the whole result validated, the way a
+ * whole value is. What comes back is the difference between the element and that validated result,
+ * so applying it is a plain overlay and still leaves an element a load would not alter. Along the way:
+ *
+ * - It can never name `id` or `inside`: refused outright.
+ * - A field validation would change is refused: a type that is no type, a name past its length, a
+ *   word where a number goes. An honest copy only sends what a load keeps. Two things a load tidies
+ *   are taken as tidied instead, as they are in a whole value: a number (rounded, held within its
+ *   limits), and what is inside a list or a record (a shape's notes, a sequence, an anchor), which
+ *   has rules of its own.
+ * - A field validation leaves off the element altogether is dropped from the change: a name the
+ *   schema does not have, or a kind chosen for a shape somebody has since turned into something
+ *   else. Refusing those would refuse a whole patch for one field that lost a race.
+ * - Fields of an element `file` does not have change nothing: `null`.
+ */
+function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument): Change | string | null {
+  const target = candidate.target;
+  if (target !== 'node' && target !== 'edge') return 'unreadable fields change';
+  const id = safeId(candidate.id, target === 'node');
+  if (!id || !isRecord(candidate.set)) return 'unreadable fields change';
+  const set = candidate.set;
+  const unset = candidate.unset === undefined ? [] : candidate.unset;
+  if (!Array.isArray(unset) || unset.some((key) => typeof key !== 'string')) return 'unreadable fields change';
+  const keys = Object.keys(set).filter((key) => set[key] !== undefined);
+  if (keys.length + unset.length > MAX_FIELDS) return 'too many fields';
+  for (const key of [...keys, ...(unset as string[])]) {
+    if (key === 'id' || key === 'inside' || key === '__proto__') return `a fields change cannot name ${key}`;
+  }
+  // The ends of a connector are references, read as one before anything is built on them.
+  if (target === 'edge') {
+    if ((set.source !== undefined && !safeId(set.source, true)) || (set.target !== undefined && !safeId(set.target, true))) return `unreadable connector ${id}`;
+    if ((unset as string[]).some((key) => key === 'source' || key === 'target')) return `a connector cannot lose an end: ${id}`;
+  }
+
+  const located = elementsOf(indexOf(file), target).get(id);
+  if (!located) return null;
+  const current = (target === 'node' ? nodeValue(located.value as Parameters<typeof nodeValue>[0]) : located.value) as Record<string, unknown>;
+  const read = (names: readonly string[]) => {
+    const merged: Record<string, unknown> = { ...current };
+    for (const key of names) merged[key] = set[key];
+    for (const key of unset as string[]) delete merged[key];
+    return (target === 'node' ? sanitizeNode(merged, id) : sanitizeEdge(merged, id)) as Record<string, unknown> | null;
+  };
+
+  let kept = keys;
+  let result = read(kept);
+  // Unreadable as this element now (a connector whose two ends became one shape): not applied.
+  if (!result) return null;
+  const taken = kept.filter((key) => result![key] !== undefined);
+  if (taken.length < kept.length) {
+    // Without what the element does not take, so a field it refused is left as it was, not removed.
+    kept = taken;
+    result = read(kept);
+    if (!result) return null;
+  }
+  for (const key of kept) if (!keptAs(set[key], result[key])) return `unreadable ${key} on ${id}`;
+  // A field every element of its kind has (its type, its position) cannot be taken away.
+  for (const key of unset as string[]) if (result[key] !== undefined) return `${key} cannot be removed from ${id}`;
+  const fields = fieldsBetween(current, result);
+  return fields ? ({ kind: 'fields', target, id, ...fields } as Change) : null;
+}
+
+/** Whether validation kept a field as it was sent, give or take what it may tidy (`sanitizeFields`). */
+function keptAs(sent: unknown, kept: unknown): boolean {
+  if (typeof sent === 'number') return typeof kept === 'number';
+  if (sent === null || typeof sent !== 'object') return sent === kept;
+  return kept !== null && typeof kept === 'object' && Array.isArray(sent) === Array.isArray(kept);
+}
+
+/**
+ * Whether a shape or a connector is one a load would keep exactly as it is. What selective undo
+ * asks of an element it has put together from two people's fields, before it lets it stand.
+ */
+export function keptByLoad(kind: 'node' | 'edge', value: Record<string, unknown>): boolean {
+  if (typeof value.id !== 'string') return false;
+  const read = kind === 'node' ? sanitizeNode(value, value.id) : sanitizeEdge(value, value.id);
+  return read !== null && fieldsBetween(value, read) === null;
 }
 
 /* --------------------------------------------- one-element documents -- */

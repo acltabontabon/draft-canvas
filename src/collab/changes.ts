@@ -15,6 +15,11 @@
  * changes to the elements in it; carrying it along with the node would turn renaming a Service into
  * a copy of every room under it, and two people editing different rooms of the same shape into a
  * conflict.
+ *
+ * A shape or a connector that is already there is changed field by field (`fields`), for the same
+ * reason one level down: carried whole, one person's rename put back where another had just dragged
+ * the shape to, and an edit that arrived after a deletion brought the shape back. A whole value is
+ * for what is new.
  */
 import type { DraftEdge, DraftFlow, DraftInk, DraftNode, DraftSettings, OpenPoint, ViewLevel } from '../document/types';
 import type { DocumentStyle } from '../document/style';
@@ -30,10 +35,27 @@ export type NodeValue = Omit<DraftNode, 'inside'>;
 /** The ordered collections a room has, plus the file's own list of open points. */
 export type Collection = 'nodes' | 'edges' | 'flows' | 'ink' | 'points';
 
+/** The fields of a shape a `fields` change may name: all but its id, and never the room it owns. */
+export type NodeFields = Omit<NodeValue, 'id'>;
+/** The fields of a connector a `fields` change may name: all but its id. */
+export type EdgeFields = Omit<DraftEdge, 'id'>;
+
+/**
+ * Some fields of one shape or connector that is already in the file: the top-level fields that
+ * differ, each whole, and the ones that are gone. Applied onto the element as it is when the change
+ * arrives, wherever it is by then, so two people changing different fields of one element both
+ * keep their change; on one field, the later change is the field. It never adds: for an element
+ * that is no longer there it does nothing.
+ */
+export type FieldsChange =
+  | { kind: 'fields'; target: 'node'; id: string; set: Partial<NodeFields>; unset?: (keyof NodeFields)[] }
+  | { kind: 'fields'; target: 'edge'; id: string; set: Partial<EdgeFields>; unset?: (keyof EdgeFields)[] };
+
 export type Change =
   /** Adds the node to `room` when it does not exist yet; otherwise replaces it where it already is. `null` removes it, with everything inside it. */
   | { kind: 'node'; id: string; room: RoomId; value: NodeValue | null }
   | { kind: 'edge'; id: string; room: RoomId; value: DraftEdge | null }
+  | FieldsChange
   | { kind: 'flow'; id: string; room: RoomId; value: DraftFlow | null }
   /** A handwritten stroke. Whole strokes travel, once each — never the samples of one being drawn. */
   | { kind: 'ink'; id: string; room: RoomId; value: DraftInk | null }
@@ -73,6 +95,8 @@ export function keyOf(change: Change): string {
     case 'point':
       return `point:${change.id}`;
     case 'move':
+    // The element it changes, as a whole value for it would be: undo and rebase ask "was this touched".
+    case 'fields':
       return `${change.target}:${change.id}`;
     case 'title':
       return 'title';

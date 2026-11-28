@@ -196,7 +196,7 @@ describe('titles', () => {
     if (!loaded.ok) return;
     expect(loaded.document.metadata.title).toBe(renamed);
     const { sanitizeChanges } = await import('../src/collab/sanitize');
-    const shared = sanitizeChanges([{ kind: 'title', value: messy }]);
+    const shared = sanitizeChanges([{ kind: 'title', value: messy }], createDocument());
     expect(shared).toEqual({ ok: true, changes: [{ kind: 'title', value: renamed }] });
     expect(renamed).toHaveLength(LIMITS.maxTitleLength);
   });

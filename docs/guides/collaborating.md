@@ -58,14 +58,18 @@ read by whatever answers there later.
 ![The owner's canvas with Grace's face in the people column, her named pointer, and her selection outlined in her colour.](../media/guides/collab-live.png)
 
 - Edits reach everyone when committed. Changes from others wait while you drag or resize.
-- Undo takes back only your own edits. If someone changed or built on the same thing since, their
-  work stays and Draft Canvas says why.
+- Undo takes back only your own edits, down to the detail you changed: undoing a rename leaves a
+  shape where someone else has since moved it. If someone changed the same detail or built on the
+  same thing since, their work stays and Draft Canvas says why.
 - The people column (top right) shows everyone, each in a colour. Hover a face to see where they are;
   **Find** takes you there.
 - Pointers and selections show for people inside the same shape (level) as you.
 - Collaborators can follow the owner's presentation. Moving the canvas, stepping into or out of a
   shape, or `Esc` stops following.
-- If two people change the same shape at the same moment, the last change to reach the owner wins.
+- Two people can change the same shape or connector at the same moment and both keep their change,
+  as long as they changed different things about it: one renames it while the other moves it. If
+  they change the same thing (both rename it), the last change to reach the owner wins. A change
+  to a shape someone has just deleted does not bring it back.
 
 ## Owner controls
 

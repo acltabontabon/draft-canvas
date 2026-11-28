@@ -7,14 +7,21 @@
  * there. Something another person changed since is theirs now and is left alone; an undo that would
  * have to take away something another person built on it (a connector to the shape being un-added)
  * is refused rather than taking it.
+ *
+ * For a shape or a connector the edit changed (and neither made nor deleted), "those things" are
+ * its fields: each field the edit wrote goes back where it still holds what the edit left, and a
+ * field somebody else has written since stays theirs. Undoing a rename leaves where another person
+ * has dragged the shape to; it does not put the old name back over a newer one.
  */
 import type { DraftDocument } from '../document/types';
-import { applyChanges } from './apply';
+import type { DraftNode } from '../document/types';
+import { applyChanges, withFields } from './apply';
 import { keyOf, ROOT_ROOM, type Change, type Collection, type RoomId } from './changes';
-import { diffFile, nodeValue } from './diff';
+import { diffFile, fieldsBetween, nodeValue, type FieldsPatch } from './diff';
 import { sameExcept, sameValue } from './equal';
 import { COLLECTION_OF, elementsOf, indexOf, itemsOf } from './fileIndex';
 import { repairReferences } from './repair';
+import { keptByLoad } from './sanitize';
 
 /** Everything an edit from `before` to `after` touched, nested contents of what it removed included. */
 export function changeKeys(before: DraftDocument, after: DraftDocument): string[] {
@@ -76,6 +83,16 @@ export function revertEach(current: DraftDocument, reverts: readonly KeyRevert[]
       wanted.add(revert.key);
       continue;
     }
+    const changed = fieldsBack(current, revert);
+    if (changed) {
+      if (changed.partial) partial = true;
+      if (changed.changes.length === 0) continue;
+      wanted.add(revert.key);
+      kept.push(...changed.changes);
+      const arrival = changed.changes.some((change) => change.kind === 'move') ? arrivalOf(current, revert.found, revert.key) : null;
+      if (arrival) arrivals.push(arrival);
+      continue;
+    }
     if (!sameAt(current, revert.left, revert.key)) {
       partial = true;
       continue;
@@ -95,6 +112,59 @@ export function revertEach(current: DraftDocument, reverts: readonly KeyRevert[]
   const extra = changeKeys(current, result).filter((key) => !wanted.has(key));
   if (extra.length > 0) return { file: current, partial, blocked: true };
   return { file: result, partial, blocked: false };
+}
+
+/**
+ * Taking back an edit to a shape or connector that was there before the edit and after it: field by
+ * field, and the room it is in as one more thing the edit may have changed. `null` when the edit
+ * made or deleted the element, which is taken back whole or not at all.
+ *
+ * A field goes back only where `current` still holds what the edit left in it; one somebody else
+ * has written since is theirs, and the step says it was partial. The same for the room. What comes
+ * out must still be an element a load keeps: fields put back beside fields another person changed
+ * can add up to something neither of them made (a kind for a type the shape no longer is), and then
+ * nothing of this element is taken back.
+ */
+function fieldsBack(current: DraftDocument, revert: KeyRevert): { changes: Change[]; partial: boolean } | null {
+  const colon = revert.key.indexOf(':');
+  const kind = revert.key.slice(0, colon);
+  const id = revert.key.slice(colon + 1);
+  if (kind !== 'node' && kind !== 'edge') return null;
+  const left = elementsOf(indexOf(revert.left), kind).get(id);
+  const found = elementsOf(indexOf(revert.found), kind).get(id);
+  if (!left || !found) return null;
+  const now = elementsOf(indexOf(current), kind).get(id);
+  // Deleted since: there is nothing of the edit left to take back.
+  if (!now) return { changes: [], partial: true };
+
+  const own = (value: { id: string }): Record<string, unknown> => (kind === 'node' ? nodeValue(value as DraftNode) : value) as Record<string, unknown>;
+  const changes: Change[] = [];
+  let partial = false;
+  if (left.room !== found.room) {
+    if (now.room === left.room) changes.push({ kind: 'move', target: kind, id, room: found.room });
+    else partial = true;
+  }
+  const back = fieldsBetween(own(left.value), own(found.value));
+  if (!back) return { changes, partial };
+  const here = own(now.value);
+  const there = own(left.value);
+  const set: Record<string, unknown> = {};
+  const unset: string[] = [];
+  for (const key of Object.keys(back.set)) {
+    if (sameValue(here[key], there[key])) set[key] = back.set[key];
+    else partial = true;
+  }
+  for (const key of back.unset ?? []) {
+    if (sameValue(here[key], there[key])) unset.push(key);
+    else partial = true;
+  }
+  const fields: FieldsPatch = unset.length > 0 ? { set, unset } : { set };
+  const next = withFields(here, fields);
+  if (next === here) return { changes, partial };
+  // Unless it was already something a load would alter: then the fields going back are not why.
+  if (!keptByLoad(kind, next) && keptByLoad(kind, here)) return { changes: [], partial: true };
+  changes.push({ kind: 'fields', target: kind, id, ...fields } as Change);
+  return { changes, partial };
 }
 
 /** Something a revert brings back into a list it is not in now: undeleted, or moved back to its room. */

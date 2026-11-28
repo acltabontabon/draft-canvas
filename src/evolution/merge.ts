@@ -126,8 +126,9 @@ type Choices = ReadonlyMap<string, Side>;
  * an unresolved conflict takes `ours` in the candidate (and stays listed).
  */
 export function merge(base: DraftDocument, ours: DraftDocument, theirs: DraftDocument, choices: Choices = new Map()): MergeResult {
-  const mine = byKey(diffFile(base, ours));
-  const yours = byKey(diffFile(base, theirs));
+  // Each changed element whole: the merge below works out its own field-by-field answer from them.
+  const mine = byKey(diffFile(base, ours, { whole: true }));
+  const yours = byKey(diffFile(base, theirs, { whole: true }));
   const baseIndex = indexOf(base);
   const conflicts: Conflict[] = [];
   let out: Change[] = [];

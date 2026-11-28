@@ -154,7 +154,8 @@ function addedCategories(kind: ElementKind): Category[] {
  */
 export function semanticDiff(before: DraftDocument | null, after: DraftDocument): SemanticDiff {
   const prev = before ?? { ...after, nodes: [], edges: [], flows: [], ink: [], openPoints: [], style: undefined, metadata: { ...after.metadata, title: '' } };
-  const changes = diffFile(prev, after);
+  // Each changed element whole: what is compared here is the element, not what would be sent.
+  const changes = diffFile(prev, after, { whole: true });
   const a = indexOf(prev);
   const b = indexOf(after);
   const byKey = new Map<string, ElementChange>();

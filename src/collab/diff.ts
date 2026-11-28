@@ -9,6 +9,10 @@
  *
  * Operations share unchanged structure, so most comparisons end at identity; the rest compare values,
  * never serialized text — a keystroke in a thousand-shape diagram must not stringify the diagram.
+ *
+ * A shape or connector that is in both versions is told field by field (`fields`): only the
+ * top-level fields that differ. That is what lets two people's changes to different fields of one
+ * element both land. Something new is told whole, and something gone as `null`.
  */
 import type { DraftDocument, DraftNode } from '../document/types';
 import { ROOT_ROOM, type Change, type NodeValue, type RoomId } from './changes';
@@ -29,6 +33,42 @@ export interface DiffOptions {
    * touched does: undoing a deleted Service has to know what was inside it.
    */
   implied?: boolean;
+  /**
+   * Tell a changed shape or connector as its whole new value, not its changed fields: for a reader
+   * that wants each element as it became (history's comparison and merge), never for what is sent.
+   */
+  whole?: boolean;
+}
+
+const own = (value: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
+
+/** What a `fields` change says: the fields that are different now, and the ones that are gone. */
+export interface FieldsPatch {
+  set: Record<string, unknown>;
+  unset?: string[];
+}
+
+/**
+ * The top-level fields that turn `before` into `after`, or `null` when the two hold the same.
+ * Compared as `sameValue` compares, so a field holding `undefined` is a field that is not there.
+ * Never names `id`, which says which element it is, nor `inside`, which is a room of its own.
+ */
+export function fieldsBetween(before: object, after: object): FieldsPatch | null {
+  const was = before as Record<string, unknown>;
+  const now = after as Record<string, unknown>;
+  let set: Record<string, unknown> | undefined;
+  let unset: string[] | undefined;
+  for (const key in now) {
+    if (key === 'id' || key === 'inside' || !own(now, key) || now[key] === undefined) continue;
+    if (own(was, key) && sameValue(was[key], now[key])) continue;
+    (set ??= {})[key] = now[key];
+  }
+  for (const key in was) {
+    if (key === 'id' || key === 'inside' || !own(was, key) || was[key] === undefined) continue;
+    if (!own(now, key) || now[key] === undefined) (unset ??= []).push(key);
+  }
+  if (!set && !unset) return null;
+  return unset ? { set: set ?? {}, unset } : { set: set ?? {} };
 }
 
 export function diffFile(prev: DraftDocument, next: DraftDocument, options: DiffOptions = {}): Change[] {
@@ -42,10 +82,11 @@ export function diffFile(prev: DraftDocument, next: DraftDocument, options: Diff
   if (prev.style !== next.style && !sameValue(prev.style, next.style)) out.push({ kind: 'style', value: next.style ?? null });
 
   const implied = options.implied === true;
-  diffElements(before, after, 'node', out, implied);
-  diffElements(before, after, 'edge', out, implied);
-  diffElements(before, after, 'flow', out, implied);
-  diffElements(before, after, 'ink', out, implied);
+  const whole = options.whole === true;
+  diffElements(before, after, 'node', out, implied, whole);
+  diffElements(before, after, 'edge', out, implied, whole);
+  diffElements(before, after, 'flow', out, implied, true);
+  diffElements(before, after, 'ink', out, implied, true);
   diffRooms(before, after, out, implied);
   diffPoints(prev, next, out);
   return out;
@@ -62,7 +103,7 @@ function sameElement(kind: ElementKind, a: { id: string }, b: { id: string }): b
     : sameValue(a, b);
 }
 
-function diffElements(before: FileIndex, after: FileIndex, kind: ElementKind, out: Change[], implied: boolean): void {
+function diffElements(before: FileIndex, after: FileIndex, kind: ElementKind, out: Change[], implied: boolean, whole: boolean): void {
   const was = locationsOf(before, kind);
   const now = locationsOf(after, kind);
 
@@ -73,7 +114,10 @@ function diffElements(before: FileIndex, after: FileIndex, kind: ElementKind, ou
       continue;
     }
     if (old.room !== located.room) out.push({ kind: 'move', target: kind, id, room: located.room });
-    if (!sameElement(kind, old.value, located.value)) out.push(changeOf(kind, id, located.room, located.value));
+    if (sameElement(kind, old.value, located.value)) continue;
+    const fields = whole || (kind !== 'node' && kind !== 'edge') ? null : fieldsBetween(old.value, located.value);
+    if (fields) out.push({ kind: 'fields', target: kind, id, ...fields } as Change);
+    else out.push(changeOf(kind, id, located.room, located.value));
   }
 
   for (const [id, old] of was) {

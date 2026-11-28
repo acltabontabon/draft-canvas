@@ -25,7 +25,7 @@ describe('device-wide connector drawing style', () => {
     if (!parsed.ok) return;
     expect(parsed.document.edges[0]).toEqual(original);
     expect(parsed.document.nodes[0]!.inside!.edges[0]).not.toHaveProperty('appearance');
-    const changes = sanitizeChanges([{ kind: 'edge', id: edge.id, room: '', value: edge }]);
+    const changes = sanitizeChanges([{ kind: 'edge', id: edge.id, room: '', value: edge }], parsed.document);
     expect(changes).toEqual({ ok: true, changes: [{ kind: 'edge', id: edge.id, room: '', value: original }] });
   });
 

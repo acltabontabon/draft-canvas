@@ -556,7 +556,8 @@ export class GuestSession {
       if (message.rejected) this.events.rejected(message.rejected);
     } else {
       if (this.awaitingSnapshot) return;
-      const changes = sanitizeChanges(message.changes);
+      // Read against the confirmed copy: the file the owner's commit was made from, and is applied to.
+      const changes = sanitizeChanges(message.changes, replica!.confirmed);
       if (!changes.ok) return this.resync();
       const own = message.origin === this.selfId ? message.clientSeq : undefined;
       const outcome = replica!.receiveCommit(message.seq, changes.changes, own);

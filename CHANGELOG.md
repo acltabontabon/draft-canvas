@@ -46,6 +46,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 - **Comparing versions** — Changing what kind of boundary a group is now counts as a change of
   meaning, not of style.
+- **Editing together** — Two people can change the same shape or connector at the same moment and
+  both keep their change when they changed different things about it: one renames it while the
+  other moves it. Undo takes back only the detail you changed. Everyone in a session needs this
+  version.
 
 #### Removed
 

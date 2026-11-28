@@ -10,8 +10,12 @@
 import { isRecord } from '../lib/isRecord';
 import { LIMITS } from '../document/limits';
 
-/** 2: per-collaborator epochs (`Resend`) and resume proofs. A copy speaking another is refused at the hello. */
-export const PROTOCOL_VERSION = 2;
+/**
+ * 2: per-collaborator epochs (`Resend`) and resume proofs. 3: a shape or connector that is already
+ * there is changed field by field (`fields`), which a copy speaking 2 reads as an unknown change
+ * and refuses, patch after patch. A copy speaking another is refused at the hello.
+ */
+export const PROTOCOL_VERSION = 3;
 
 /**
  * The largest message either end sends or accepts — the transports' own cap (`transport/chunk.ts`,

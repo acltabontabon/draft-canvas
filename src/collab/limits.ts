@@ -83,7 +83,11 @@ export function growthOf(before: DraftDocument, after: DraftDocument, changes: r
     for (const [id, located] of index.ink) if (inRemoved(located.room) && !next.ink.has(id)) bytes -= gone(located.value, located.room);
   }
   // Elements whose value this edit also sets: that change counts them at their new depth already.
-  const valued = new Set(changes.filter((change) => (change.kind === 'node' || change.kind === 'edge' || change.kind === 'flow' || change.kind === 'ink') && change.value !== null).map((change) => `${change.kind}:${(change as { id: string }).id}`));
+  const valued = new Set(
+    changes
+      .filter((change) => change.kind === 'fields' || ((change.kind === 'node' || change.kind === 'edge' || change.kind === 'flow' || change.kind === 'ink') && change.value !== null))
+      .map((change) => `${change.kind === 'fields' ? change.target : change.kind}:${(change as { id: string }).id}`),
+  );
   for (const change of changes) {
     switch (change.kind) {
       case 'node':
@@ -95,6 +99,16 @@ export function growthOf(before: DraftDocument, after: DraftDocument, changes: r
         const own = (value: unknown) => (change.kind === 'node' ? nodeValue(value as DraftNode) : value);
         if (change.value) bytes += written(change.value, depth(next, room)).bytes + (was ? 0 : SEPARATOR_BYTES);
         if (was) bytes -= written(own(was.value), depth(index, was.room)).bytes + (change.value ? 0 : SEPARATOR_BYTES);
+        break;
+      }
+      // Some of its fields: the element as it is now, less the element as it was. Each at its own
+      // depth, as a whole value is counted, so a move in the same edit is not counted twice.
+      case 'fields': {
+        const was = elementsOf(index, change.target).get(change.id);
+        const now = elementsOf(next, change.target).get(change.id);
+        if (!was || !now) break;
+        const own = (value: unknown) => (change.target === 'node' ? nodeValue(value as DraftNode) : value);
+        bytes += written(own(now.value), depth(next, now.room)).bytes - written(own(was.value), depth(index, was.room)).bytes;
         break;
       }
       case 'point': {
