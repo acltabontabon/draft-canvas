@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { buildUpOf, edgeBuildUp, edgeRevealLate, nodeBuildUp, nodeRevealWait } from '../src/presentation/buildUp';
+import { explaining } from '../src/presentation/stepContext';
+import { seenCrossings } from '../src/presentation/visibleEdges';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { IndexedDbRepository } from '../src/storage/IndexedDbRepository';
 import { __resetKeyCacheForTests } from '../src/crypto/keyStore';
@@ -988,4 +993,65 @@ describe('Arrange and Tidy up are bounded by work, at 100, 300 and 1000 shapes',
     record('arrange', doc.nodes.length, performance.now() - started, `${result.plan.used} units of ${ARRANGE_WORK_UNITS}`);
     expect(result.plan.used).toBeLessThanOrEqual(ARRANGE_WORK_UNITS * OVERSHOOT);
   }, 300_000);
+});
+
+/**
+ * Build-up (a flow whose picture arrives as it is told) must cost ordinary editing nothing. Every
+ * shape and connector asks about it on every store update; and its stylesheet asks every shape and
+ * connector what it holds (`:has`), which a browser keeps answered on every change to the canvas
+ * for as long as the rules are in the page. Both were measured: with the rules in the editor's own
+ * stylesheet, dragging one shape among 200 took 34% of the main thread where it had taken 26%,
+ * typing a label 65% where it had taken 46%, and a click on a shape missed a frame.
+ */
+describe('build-up while nothing is being presented', () => {
+  const NODES = 400;
+  const UPDATES = 60;
+
+  it('asks nothing of the document, and answers every shape and connector with the same primitive, update after update', () => {
+    const nodes = Array.from({ length: NODES }, (_, index) => createNode({ id: `n${index}`, type: 'service', x: index * 200, y: 0 }));
+    const edges = nodes.slice(1).map((node, index) => createEdge({ id: `e${index}`, source: nodes[index]!.id, target: node.id }));
+    const flow = { ...createFlow({ title: 'Told' }), buildUp: true as const, steps: edges.slice(0, 20).map((edge, index) => ({ id: `s${index}`, edgeId: edge.id })) };
+    const base = { ...createDocument('Big'), nodes, edges, flows: [flow] };
+    let reads = 0;
+    /** The document as each update leaves it, counting every look at what build-up is worked out from. */
+    const counted = (doc: DraftDocument): DraftDocument =>
+      new Proxy(doc, {
+        get(target, key, receiver) {
+          if (key === 'nodes' || key === 'edges' || key === 'flows') reads += 1;
+          return Reflect.get(target, key, receiver);
+        },
+      });
+    const atRest = { active: false, flowId: null, step: 0 };
+    const answers = new Set<unknown>();
+    let doc: DraftDocument = base;
+    for (let update = 0; update < UPDATES; update += 1) {
+      // One shape moved: a new document and a new nodes array, as a drag frame makes.
+      doc = moveNodes(doc, new Map([['n0', { x: update, y: update }]]));
+      const state = { document: counted(doc), flowPlayback: atRest };
+      expect(buildUpOf(state)).toBeNull();
+      for (const node of nodes) answers.add(nodeBuildUp(state, node.id)).add(nodeRevealWait(state, node.id));
+      for (const edge of edges) answers.add(edgeBuildUp(state, edge.id)).add(edgeRevealLate(state, edge.id));
+      expect(explaining(state)).toBe(false);
+    }
+    expect(reads).toBe(0);
+    expect([...answers]).toEqual([null, false]);
+    // A connector's line jumps are the plan's own list, not a copy of it.
+    const crossings = crossingPlan(doc.nodes, doc.edges).crossingsFor('e0');
+    expect(seenCrossings(crossings, null)).toBe(crossings);
+  });
+
+  it('keeps its rules out of the stylesheets the editor always has', () => {
+    const always = ['tokens.css', 'app.css', 'share.css', 'canvas.css'];
+    for (const name of always) {
+      const css = readFileSync(resolve(process.cwd(), 'src/styles', name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      expect(css, name).not.toMatch(/data-buildup|data-reveal[=\]]|data-drawing|dc-edge-draw/);
+    }
+    // They are in a sheet of their own, which only a presentation that builds up puts in the page
+    // (`canvas/BuildUpStyles.tsx`, `tests/build-up-styles.test.tsx`).
+    const own = readFileSync(resolve(process.cwd(), 'src/styles/buildUp.css'), 'utf8');
+    expect(own).toMatch(/:has\(\.dc-node\[data-buildup='unseen'\]\)/);
+    const canvas = readFileSync(resolve(process.cwd(), 'src/canvas/Canvas.tsx'), 'utf8');
+    expect(canvas).toContain('<BuildUpStyles />');
+    expect(readFileSync(resolve(process.cwd(), 'src/ui/Editor/EditorScreen.tsx'), 'utf8')).not.toContain('buildUp.css');
+  });
 });

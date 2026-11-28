@@ -34,6 +34,7 @@ import { centerOf, pointInBox } from '../lib/math';
 import { pathKey } from '../depth/tree';
 
 import { explaining } from '../presentation/stepContext';
+import { BuildUpStyles } from './BuildUpStyles';
 import { FramePreview } from './FramePreview';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
 import { buildUpOf, pickable } from '../presentation/buildUp';
@@ -2594,6 +2595,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         {outageActive && <OutageDock />}
         {mode === 'edit' && <FramePreview />}
       </ReactFlow>
+      <BuildUpStyles />
     </div>
   );
 });

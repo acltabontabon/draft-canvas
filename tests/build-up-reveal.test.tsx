@@ -213,7 +213,7 @@ describe('the first step shown after a room change', () => {
 });
 
 describe('what is not in the picture yet is not there for assistive technology either', () => {
-  const css = readFileSync(resolve(process.cwd(), 'src/styles/canvas.css'), 'utf8');
+  const css = readFileSync(resolve(process.cwd(), 'src/styles/buildUp.css'), 'utf8');
   const buildUpCss = css.slice(css.indexOf('- build-up ---'));
 
   it('hides the connector React Flow names, not only the drawing inside it', () => {

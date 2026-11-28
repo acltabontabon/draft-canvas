@@ -425,12 +425,16 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
                         <strong>Add to {flow.title}</strong> in its popover.
                       </li>
                     )}
-                  </ol>
+                    {/* A row of the flow's own group, like its steps: a tree owns only treeitems and groups of
+                        them, and these controls sat under the tree as bare buttons, which is not a tree
+                        any more to whoever reads it by role. Named by the words on it, as every row here
+                        is: a name of its own would leave out what it shows. */}
                   {/* About the flow as a walkthrough, not about one step: steps that have no
                       connector of their own, and how the picture arrives. Where "+ Selection" sits
                       for a step, in the same quiet row. */}
                   {!readOnly && (
-                    <div className="dc-flow-step-tools dc-flow-tools">
+                    <li className="dc-flow-tools-row" role="none">
+                    <div className="dc-flow-step-tools dc-flow-tools" role="treeitem" aria-level={2}>
                       <Button
                         variant="quiet"
                         title="Add a step that shows what is on screen now, with nothing singled out"
@@ -470,7 +474,9 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
                         Build up
                       </Button>
                     </div>
+                    </li>
                   )}
+                  </ol>
                   </li>
                 )}
               </Fragment>

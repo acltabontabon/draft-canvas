@@ -204,14 +204,14 @@ describe('choreography: a connector drawing itself into a built-up picture', () 
     const whole = REVEAL_SOURCE_MS + Math.max(longest, DRAW_IN_MS * REVEAL_TARGET_AT + fade);
     expect(whole).toBeLessThanOrEqual(REVEAL_MOST_MS);
     expect(REVEAL_MOST_MS).toBeLessThanOrEqual(700);
-    const css = readFileSync(join(SRC, 'styles/canvas.css'), 'utf8');
+    const css = readFileSync(join(SRC, 'styles/buildUp.css'), 'utf8');
     expect(css).toContain('--dc-reveal-source-ms: var(--dc-dur);');
     expect(REVEAL_SOURCE_MS).toBe(CONTEXTUAL_MIN_MS);
     expect(css).toContain(`calc(var(--dc-draw-ms) * ${REVEAL_TARGET_AT})`);
   });
 
   it('the stylesheet’s default is the same number', () => {
-    const css = readFileSync(join(SRC, 'styles/canvas.css'), 'utf8');
+    const css = readFileSync(join(SRC, 'styles/buildUp.css'), 'utf8');
     return import('../src/camera/moves').then(({ DRAW_IN_MS }) => {
       expect(css).toContain(`--dc-draw-ms: ${DRAW_IN_MS}ms;`);
     });

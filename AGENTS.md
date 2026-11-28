@@ -109,6 +109,11 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   `updateNodeInternals` only on a real size change.
 - Render handles in every mode, including presentation. Hide them with `visibility: hidden`, never
   `display: none` or opacity alone. Revealing a handle sets both `visibility: visible` and `opacity: 1`.
+- A stylesheet that is always loaded must not put `:has()` on a shape's or connector's wrapper, nor
+  a rule over everything inside one: the browser keeps such rules answered on every canvas change
+  whether or not they match, and that cost a third more main-thread time per drag. Styles that
+  need them are mounted only while their feature is on, as `canvas/BuildUpStyles.tsx` does
+  (`tests/performance.test.ts` holds the build-up names out of the always-loaded sheets).
 - Memoized routing and crossing plans must not retain planner scratch data through closures.
   Build returned lookup objects in module-level functions, as `planOf` in `crossings.ts` does.
 

@@ -238,7 +238,13 @@ describe('FlowPanel', () => {
     fireEvent.click(within(items[1]!).getByRole('button', { name: 'Expand' }));
     const group = within(tree).getByRole('group');
     const steps = within(group).getAllByRole('treeitem');
-    expect(steps).toHaveLength(1);
+    // The flow's one step, and the row that adds to it: a tree owns nothing but treeitems and groups
+    // of them, so the controls under a flow's steps are a row of that group and not bare buttons.
+    expect(steps).toHaveLength(2);
+    expect(steps[1]!.hasAttribute('aria-label')).toBe(false);
+    expect(steps[1]!.textContent).toBe('Add this viewAdd selectionBuild up');
+    expect(within(steps[1]!).getByRole('button', { name: 'Add this view' })).toBeTruthy();
+    for (const button of within(tree).getAllByRole('button')) expect(button.closest('[role="treeitem"]'), button.textContent ?? button.getAttribute('aria-label') ?? '').not.toBeNull();
     expect(steps[0]!.getAttribute('aria-level')).toBe('2');
     expect(steps[0]!.getAttribute('aria-label')).toBe('Step 1: A → B, calls');
     expect(within(steps[0]!).getByRole('button', { name: 'Remove step 1' })).toBeTruthy();
