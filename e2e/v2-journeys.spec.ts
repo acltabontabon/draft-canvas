@@ -378,4 +378,109 @@ test.describe('journeys', () => {
     await expect(popover(page).locator('.dc-element-explore')).toHaveCount(0);
     await expect(popover(page)).not.toContainText(/Reaches|Reached by/);
   });
+
+  test('a walkthrough across views, authored by hand', async ({ page }) => {
+    // The online store, with nothing told anywhere: an engineer writes the explanation from scratch.
+    await importDocument(page, twoViewStore(), 'store.draftcanvas');
+    const panel = page.locator('.dc-flow-panel');
+    const rows = panel.locator('.dc-flow-step-row');
+    /** Clicks a connector on its own line, and adds it to a flow from its popover. */
+    const tell = async (edgeId: string, newFlow?: string) => {
+      await cameraAtRest(page);
+      const at = await page.locator(`.react-flow__edge[data-id="${edgeId}"] .dc-edge-line`).evaluate((line: SVGPathElement) => {
+        const point = line.getPointAtLength(line.getTotalLength() / 2);
+        const on = new DOMPoint(point.x, point.y).matrixTransform(line.getScreenCTM()!);
+        return { x: on.x, y: on.y };
+      });
+      await page.mouse.click(at.x, at.y);
+      const chip = page.locator('.dc-edge-inspector [data-flow-state]');
+      await expect(chip).toBeVisible();
+      await chip.click();
+      if (newFlow) {
+        const name = page.locator('.dc-flow-title-input');
+        await expect(name).toBeFocused();
+        await name.fill(newFlow);
+        await name.press('Enter');
+      }
+      await page.keyboard.press('Escape');
+    };
+    const caption = async (step: number, words: string) => {
+      await panel.locator('.dc-flow-step-row-group').nth(step - 1).locator('.dc-flow-step-caption').click();
+      const field = panel.getByRole('textbox', { name: `Caption for step ${step}` });
+      await field.fill(words);
+      await field.press('Enter');
+    };
+
+    // What the Storefront is made of gets a flow of its own, inside it.
+    await shape(page, 'storefront').click();
+    await page.keyboard.press(`${MOD}+ArrowDown`);
+    await expect(shape(page, 'basket')).toBeVisible();
+    await tell('catalog-basket', 'Into the basket');
+    await expect(panel).toBeVisible();
+    await expect(rows).toHaveCount(1);
+    await caption(1, 'The catalog hands the item to the basket');
+    await tell('basket-events');
+    await expect(rows).toHaveCount(2);
+    await page.locator('.react-flow__pane').click({ position: { x: 40, y: 500 } });
+    await page.keyboard.press(`${MOD}+ArrowUp`);
+    await expect(shape(page, 'orders')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // The story across the top: a shopper, the Storefront taken apart, then the order.
+    await tell('shopper-storefront', 'A visit');
+    await expect(rows).toHaveCount(1);
+    await caption(1, 'A shopper opens the store');
+    await shape(page, 'storefront').click();
+    await panel.getByRole('button', { name: 'Add selection' }).click();
+    await expect(rows).toHaveCount(2);
+    await caption(2, 'What the Storefront is made of');
+    await panel.locator('.dc-flow-step-row-group').nth(1).hover();
+    await panel.getByRole('button', { name: 'More for step 2' }).click();
+    await panel.getByRole('button', { name: 'Go inside here' }).click();
+    await panel.getByRole('combobox', { name: 'What to show inside Storefront' }).selectOption({ label: 'Play “Into the basket”' });
+    await page.locator('.react-flow__pane').click({ position: { x: 40, y: 500 } });
+    await tell('storefront-orders');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toHaveAccessibleName('Step 1: Shopper → Storefront, A shopper opens the store');
+    await expect(rows.nth(1)).toHaveAccessibleName('Step 2: Storefront, What the Storefront is made of');
+    await panel.getByRole('button', { name: 'Build up' }).click();
+
+    // Presented with the keyboard, start to finish: in, through the Storefront's own flow, and out.
+    await panel.getByRole('button', { name: 'Present A visit' }).click();
+    await expect(page.locator('.dc-present-card[data-kind="opening"]')).toContainText('A visit');
+    const count = page.locator('.dc-explain-count');
+    // Built up: at the opening Orders is still to come, and the payment provider nobody tells is there.
+    await expect(shape(page, 'orders')).toHaveCSS('opacity', '0');
+    await expect(shape(page, 'payments')).not.toHaveCSS('opacity', '0');
+    await page.keyboard.press('ArrowRight');
+    await expect(count).toHaveText('Step 1 / 3');
+    await expect(page.locator('.dc-present-caption')).toContainText('A shopper opens the store');
+    await page.keyboard.press('ArrowRight');
+    await expect(count).toHaveText('Step 2 / 3');
+    await expect(page.getByRole('button', { name: 'Next step: inside Storefront' })).toBeVisible();
+    await cameraAtRest(page);
+    const before = await cameraStyle(page);
+    await page.keyboard.press('ArrowRight');
+    await expect(shape(page, 'basket')).toBeVisible();
+    // One move into the room, and nothing after it.
+    const moves = await cameraChangesWithin(page, 900);
+    expect(new Set(moves).size).toBeLessThanOrEqual(1);
+    expect(await cameraStyle(page)).not.toBe(before);
+    await expect(page.locator('.dc-explain-flow-title')).toHaveText('Into the basket');
+    await expect(count).toHaveText('Step 1 / 2');
+    await expect(page.locator('.dc-present-caption')).toContainText('The catalog hands the item to the basket');
+    await page.keyboard.press('ArrowRight');
+    await expect(count).toHaveText('Step 2 / 2');
+    await page.keyboard.press('ArrowRight');
+    await expect(shape(page, 'orders')).toBeVisible();
+    await expect(page.locator('.dc-explain-flow-title')).toHaveText('A visit');
+    await expect(count).toHaveText('Step 3 / 3');
+    await expect(shape(page, 'orders')).not.toHaveCSS('opacity', '0');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.dc-present-card[data-kind="closing"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-editor')).toHaveAttribute('data-mode', 'edit');
+    // The editor shows the whole diagram: build-up was the telling's, never the diagram's.
+    await expect(page.locator('[data-buildup]')).toHaveCount(0);
+  });
 });

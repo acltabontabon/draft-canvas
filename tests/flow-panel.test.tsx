@@ -341,8 +341,12 @@ describe('FlowPanel', () => {
     mount();
 
     fireEvent.click(screen.getByLabelText('Expand'));
-    const step = screen.getByRole('button', { name: /^A.*B.*calls$/ });
-    expect(step.textContent).toBe('A → B calls');
+    // Who to whom is one control (it selects the connector); what the step says is the one beside
+    // it, where a caption is written. Together they read as the row always did.
+    const step = screen.getByRole('button', { name: /^A.*B$/ });
+    expect(step.textContent).toBe('A → B');
+    expect(step.parentElement?.textContent).toBe('A → B calls');
+    expect(screen.getByRole('treeitem', { name: 'Step 1: A → B, calls' })).toBeTruthy();
     fireEvent.click(step);
     expect(useEditorStore.getState().selection.edges).toEqual([edge.id]);
   });

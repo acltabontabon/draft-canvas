@@ -385,6 +385,11 @@ function sanitizeFlow(raw: unknown, id: string): DraftFlow | null {
     if (primary) edgeIds.add(primary);
     for (const ref of strings(step.extraEdgeIds).slice(0, LIMITS.maxExtraMembersPerStep)) if (safeId(ref)) edgeIds.add(ref);
     for (const ref of strings(step.extraNodeIds).slice(0, LIMITS.maxExtraMembersPerStep)) if (safeId(ref, true)) nodeIds.add(ref);
+    // The shape a step goes inside needs a stand-in too, or validation drops `enter` as dangling.
+    // Whether the real shape is there is `repairReferences`'s question; the flow it names is in
+    // another room and is nobody's to check here.
+    const entered = isRecord(step.enter) ? step.enter.nodeId : undefined;
+    if (typeof entered === 'string' && safeId(entered, true)) nodeIds.add(entered);
   }
   // Reuse spotlighted shapes for the stand-in connectors. Two extra stubs would push a valid flow
   // covering every allowed shape past maxNodes, silently trimming its last two references.

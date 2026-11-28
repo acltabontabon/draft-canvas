@@ -3069,6 +3069,97 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   box-shadow: var(--dc-shadow-panel);
 }
 
+/* A second line in the strip itself, above its controls: the presenter's note for the step, or a
+   plain fact about what is being shown. Set like the strip's secondary text and wrapping within
+   it, so it is never a card over the diagram; the strip's own height cap bounds it, and a long
+   note scrolls there. With a line above the controls the strip is a panel rather than a pill. */
+.dc-explain-bar[data-note] {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding-top: 8px;
+  border-radius: var(--dc-radius);
+}
+
+/* The strip is anchored by its bottom edge and the note is its first line, so opening one grows
+   the strip upward: the controls' row stays exactly where it was, under the presenter's pointer. */
+.dc-explain-bar[data-note] {
+  transition: border-radius var(--dc-dur-slow) var(--dc-ease-out);
+}
+
+/* Pressed, the Notes control is set heavier, and heavier is wider: the strip is centred, so every
+   control in it moved a few pixels as notes went on and off. It is always as wide as its heavier
+   self (an unseen copy of its word at that weight), and nothing moves. */
+.dc-explain-notes {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+}
+
+.dc-explain-notes::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  font-weight: 600;
+  visibility: hidden;
+}
+
+/* The mark a shape with an inside wears, on the Next control when the next press goes inside. */
+.dc-explain-inside .dc-depth-glyph {
+  display: block;
+}
+
+/* As wide as the strip and no wider: it asks for no width of its own (so the controls still set
+   the strip's size and stay on one line) and then takes the whole of the line it is on. */
+.dc-explain-bar > .dc-explain-note {
+  flex: 0 0 auto;
+  width: 0;
+  min-width: 100%;
+  max-height: 60px;
+  overflow-y: auto;
+  /* Nothing of its own across, not even padding or the gap to the next control: any of it would
+     be added to the strip's width, and the controls would shift as a note came and went. */
+  box-sizing: border-box;
+  margin-right: -6px;
+  padding: 0 0 6px;
+  border-bottom: 1px solid var(--dc-border);
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* One contextual beat to open and one to close, upward from the controls. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-explain-bar > .dc-explain-note {
+    animation: dc-explain-note-open var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  .dc-explain-bar[data-note='closing'] > .dc-explain-note {
+    animation: dc-explain-note-close var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  @keyframes dc-explain-note-open {
+    from {
+      max-height: 0;
+      margin-bottom: -4px;
+      padding-bottom: 0;
+      border-bottom-width: 0;
+      opacity: 0;
+    }
+  }
+
+  @keyframes dc-explain-note-close {
+    to {
+      max-height: 0;
+      margin-bottom: -4px;
+      padding-bottom: 0;
+      border-bottom-width: 0;
+      opacity: 0;
+    }
+  }
+}
+
 /* Keep each control's readable width. The strip scrolls on small windows rather than crushing
    its flow name into a vertical column; its height stays inside PRESENTATION_INSETS.bottom. */
 .dc-explain-bar > * {
@@ -4418,11 +4509,102 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   color: var(--dc-text-faint);
 }
 
+/* The row's words: who to whom, then what the step says, wrapping together as one sentence. */
+.dc-flow-step-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.dc-flow-step-words .dc-flow-step-label {
+  flex: none;
+}
+
+/* The caption, written where it is read: a button that becomes a field. */
 .dc-flow-step-caption {
   margin-left: 2px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
   color: var(--dc-text-faint);
+  font: inherit;
   font-size: 11px;
   font-style: normal;
+  text-align: left;
+  cursor: text;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dc-flow-step-caption:hover:not(:disabled) {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text-muted);
+}
+
+/* With nothing to say yet, the invitation is there only while the row is being looked at. */
+.dc-flow-step-caption[data-empty='true'] {
+  opacity: 0;
+  font-style: italic;
+}
+
+.dc-flow-step-row-group:hover .dc-flow-step-caption[data-empty='true'],
+.dc-flow-step-row-group:focus-within .dc-flow-step-caption[data-empty='true'] {
+  opacity: 1;
+}
+
+.dc-flow-step-input {
+  width: 100%;
+  margin-top: 2px;
+  padding: 3px 6px;
+  border: 1px solid var(--dc-border-strong, var(--dc-border));
+  border-radius: var(--dc-radius-xs);
+  background: var(--dc-surface-raised);
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.dc-flow-step-note {
+  padding: 0 4px 5px 28px;
+}
+
+.dc-flow-step-note-input {
+  display: block;
+  resize: vertical;
+  min-height: 52px;
+}
+
+/* A step that has a note says so, quietly: the note itself is the presenter's. */
+.dc-flow-step-note-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 0 2px;
+  color: var(--dc-text-faint);
+}
+
+.dc-flow-step-chip[data-warn='true'] {
+  border-color: color-mix(in srgb, var(--dc-caution) 45%, var(--dc-border));
+  white-space: normal;
+}
+
+.dc-flow-step-select {
+  height: 22px;
+  max-width: 100%;
+  padding: 0 4px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-xs);
+  background: var(--dc-surface-raised);
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* The flow's own row of tools, under its steps. */
+.dc-flow-tools {
+  padding-top: 2px;
+  padding-bottom: 8px;
 }
 
 .dc-flow-step-actions {

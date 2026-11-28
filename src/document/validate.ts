@@ -12,6 +12,7 @@ import { isArchitecture } from './architectureShapes';
  * recognise at all, or one written by a newer format, is refused outright.
  */
 import { createId } from './ids';
+import { cleanStepFrame } from './flow';
 import { LIMITS } from './limits';
 import { cleanDescription, cleanEdgeLabel, cleanTechnology, cleanTitle, DEFAULT_TITLE } from './sanitize';
 import { repairCompensationLinks } from './compensation';
@@ -60,6 +61,7 @@ import {
   type DraftEdge,
   type DraftFlow,
   type DraftFlowStep,
+  type DraftStepEnter,
   type DraftNode,
   type DraftNodeType,
   type EdgeAnchor,
@@ -894,9 +896,24 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
           }
         : undefined;
 
+      // The picture a step shows, fitted to whatever window presents it. Unreadable, it is dropped
+      // rather than guessed at: the step then frames itself, as one without it always has.
+      const frame = isRecord(candidateStep.frame) ? cleanStepFrame(candidateStep.frame) : undefined;
+
+      // The shape a step goes inside must be one of this room that can hold an inside. The flow it
+      // names is in that shape's room, not this one, and is kept as given: it is looked up when the
+      // step is played, and one that is not there by then shows the room instead.
+      const rawEnter = isRecord(candidateStep.enter) ? candidateStep.enter : undefined;
+      const enterNodeId = typeof rawEnter?.nodeId === 'string' ? nodeIdRemap.get(rawEnter.nodeId) : undefined;
+      const enterNode = enterNodeId ? byId.get(enterNodeId) : undefined;
+      const enter: DraftStepEnter | undefined =
+        enterNode && CAN_HOLD_INSIDE.includes(enterNode.type)
+          ? { nodeId: enterNode.id, ...(safeId(rawEnter?.flowId) ? { flowId: safeId(rawEnter?.flowId)! } : {}) }
+          : undefined;
+
       // A step with nothing left to show at all — no primary, no extras, no
-      // explicit view — is the only case actually dropped.
-      if (!edgeId && extraEdgeIds.length === 0 && extraNodeIds.length === 0 && !viewport) {
+      // view of its own, no shape to go inside — is the only case actually dropped.
+      if (!edgeId && extraEdgeIds.length === 0 && extraNodeIds.length === 0 && !viewport && !frame && !enter) {
         droppedFlowSteps += 1;
         continue;
       }
@@ -912,14 +929,21 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       if (edgeId) step.edgeId = edgeId;
       if (extraEdgeIds.length > 0) step.extraEdgeIds = extraEdgeIds;
       if (extraNodeIds.length > 0) step.extraNodeIds = extraNodeIds;
-      if (viewport) step.viewport = viewport;
+      // One view of its own, never two: a frame is what is shown, and the older camera beside it
+      // would only be something to disagree with.
+      if (frame) step.frame = frame;
+      else if (viewport) step.viewport = viewport;
+      if (enter) step.enter = enter;
       const caption = text(candidateStep.caption, LIMITS.maxLabelLength)?.trim();
       if (caption) step.caption = caption;
+      const note = text(candidateStep.note, LIMITS.maxStepNoteLength)?.trim();
+      if (note) step.note = note;
       steps.push(step);
     }
 
     const flow: DraftFlow = { id, title, steps };
     if (flowAccent !== undefined) flow.accent = flowAccent;
+    if (candidateFlow.buildUp === true) flow.buildUp = true;
     flows.push(flow);
   }
 

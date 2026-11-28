@@ -63,3 +63,36 @@ export function threeLevelStore(): OutageDocument {
   storefront.inside.nodes.push(node('checkout', 'service', 'Checkout', 640, 0));
   return store;
 }
+
+/**
+ * The store with a walkthrough across both views already written: a flow over the overview whose
+ * second step goes inside the Storefront and plays that room's own flow, then carries on outside.
+ * Every step has a caption, two have a presenter's note, and `buildUp` is left for a journey to turn on.
+ */
+export function walkthroughStore(): OutageDocument {
+  const store = twoViewStore();
+  const storefront = store.nodes.find((entry) => entry.id === 'storefront') as { inside: { flows: Array<Record<string, unknown>> } };
+  storefront.inside.flows = [
+    {
+      id: 'in-the-basket',
+      title: 'Into the basket',
+      steps: [
+        { id: 'b1', edgeId: 'catalog-basket', caption: 'The catalog hands the item to the basket' },
+        { id: 'b2', edgeId: 'basket-events', caption: 'and the basket says so' },
+      ],
+    },
+  ];
+  store.flows = [
+    {
+      id: 'visit',
+      title: 'A visit',
+      steps: [
+        { id: 'v1', edgeId: 'shopper-storefront', caption: 'A shopper opens the store', note: 'Say who the shopper is before going on.' },
+        { id: 'v2', extraNodeIds: ['storefront'], enter: { nodeId: 'storefront', flowId: 'in-the-basket' }, caption: 'What the Storefront is made of' },
+        { id: 'v3', edgeId: 'storefront-orders', caption: 'The order is placed', note: 'Payments come next: keep it short.' },
+        { id: 'v4', edgeId: 'orders-payments' },
+      ],
+    },
+  ];
+  return store;
+}

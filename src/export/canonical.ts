@@ -19,6 +19,8 @@ import type {
   DraftEdge,
   DraftFlow,
   DraftFlowStep,
+  DraftStepEnter,
+  DraftStepFrame,
   DraftInk,
   DraftInside,
   DraftNode,
@@ -159,8 +161,10 @@ const EDGE_KEYS = [
   'evidence',
   'deliveryAttempts',
 ] as const satisfies KeysOf<DraftEdge>;
-const STEP_KEYS = ['id', 'edgeId', 'extraEdgeIds', 'extraNodeIds', 'viewport', 'caption'] as const satisfies KeysOf<DraftFlowStep>;
-const FLOW_KEYS = ['id', 'title', 'steps', 'accent', 'variantOf'] as const satisfies KeysOf<DraftFlow>;
+const STEP_KEYS = ['id', 'edgeId', 'extraEdgeIds', 'extraNodeIds', 'viewport', 'frame', 'enter', 'caption', 'note'] as const satisfies KeysOf<DraftFlowStep>;
+const STEP_FRAME_KEYS = ['x', 'y', 'width', 'height'] as const satisfies KeysOf<DraftStepFrame>;
+const STEP_ENTER_KEYS = ['nodeId', 'flowId'] as const satisfies KeysOf<DraftStepEnter>;
+const FLOW_KEYS = ['id', 'title', 'steps', 'accent', 'variantOf', 'buildUp'] as const satisfies KeysOf<DraftFlow>;
 const INSIDE_KEYS = ['nodes', 'edges', 'flows', 'ink', 'viewport', 'level'] as const satisfies KeysOf<DraftInside>;
 const INK_KEYS = ['id', 'tool', 'color', 'size', 'x', 'y', 'points', 'pressure'] as const satisfies KeysOf<DraftInk>;
 const SETTINGS_KEYS = ['showSequence', 'grid'] as const satisfies KeysOf<DraftSettings>;
@@ -222,7 +226,7 @@ const edge = orderedIfObject(EDGE_KEYS, {
   targetAnchor: anchor,
   attachments,
 });
-const step = orderedIfObject(STEP_KEYS, { viewport });
+const step = orderedIfObject(STEP_KEYS, { viewport, frame: orderedIfObject(STEP_FRAME_KEYS), enter: orderedIfObject(STEP_ENTER_KEYS) });
 const flow = orderedIfObject(FLOW_KEYS, { steps: list(step) });
 const flows = list(flow);
 const edges = list(edge);

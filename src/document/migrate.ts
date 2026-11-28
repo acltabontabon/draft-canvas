@@ -953,6 +953,12 @@ const MIGRATIONS: Record<number, Migration> = {
   // shapes that merely share a name are never made one thing by a guess. The version moves so an
   // older build refuses the file rather than making every drawing a thing of its own on save.
   34: (document) => document,
+  // Optional `note`, `frame` and `enter` on a flow's steps, and `buildUp` on a flow: what the
+  // presenter means to say, the part of the room a step shows, the shape it goes inside, and a
+  // picture built up as it is told. A flow without them plays as it always did. The version moves
+  // so an older build refuses the file rather than playing a walkthrough with its scenes, its
+  // steps inside and its build-up missing, and dropping them on save.
+  35: (document) => document,
 };
 
 export class UnsupportedVersionError extends Error {

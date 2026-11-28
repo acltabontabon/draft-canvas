@@ -33,6 +33,8 @@ import { motionMs } from '../lib/motion';
 import { centerOf, pointInBox } from '../lib/math';
 import { pathKey } from '../depth/tree';
 
+import { explaining } from '../presentation/stepContext';
+import { FramePreview } from './FramePreview';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
 import { accentOf } from '../render/theme/tokens';
 import { lensFlow, useEditorStore } from '../store/editorStore';
@@ -445,6 +447,9 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   const selection = useEditorStore((state) => state.selection);
   const mode = useEditorStore((state) => state.mode);
   const explainActive = useEditorStore((state) => state.flowPlayback.active);
+  // Whether the presentation is singling something out. A scene (a step that lights nothing) and a
+  // room shown as a whole are presented with nothing dimmed: the diagram as it is.
+  const explainDimming = useEditorStore(explaining);
   // The opening and closing overviews light the whole path at full strength; a step lights one
   // interaction. One attribute on the container, so the switch costs no per-node work.
   const explainOverview = useEditorStore((state) => state.flowPlayback.active && state.flowPlayback.stage !== undefined);
@@ -2363,7 +2368,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       ref={paneRef}
       className="dc-canvas"
       data-attach-drag={carryingCapsule ? 'true' : undefined}
-      data-explain={explainActive ? 'on' : undefined}
+      data-explain={explainDimming ? 'on' : undefined}
       data-explain-stage={explainOverview ? 'overview' : undefined}
       data-focus={focusActive ? 'on' : undefined}
       data-trace={traceActive ? 'on' : undefined}
@@ -2565,6 +2570,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         <CompareOverlay />
         <CompareSplit />
         {outageActive && <OutageDock />}
+        {mode === 'edit' && <FramePreview />}
       </ReactFlow>
     </div>
   );

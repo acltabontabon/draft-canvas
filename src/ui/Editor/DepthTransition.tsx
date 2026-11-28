@@ -9,6 +9,7 @@ import { useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
 import { takePicture, type RoomPicture } from '../../commands/depthRects';
 import { clearRoomImages, createRoomImage } from '../../commands/depthImage';
+import { roomShown } from '../../presentation/shown';
 
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 /** 0 before `from`, 1 after `to`, smoothly between: when each room is seen, over the move. */
@@ -61,6 +62,7 @@ export function DepthTransition() {
     const box = root?.getBoundingClientRect();
     const state = useEditorStore.getState();
     const room = state.document;
+    const shown = roomShown(state);
     // Where the person will be when the flight ends: Fit to view, or the landing a command asked
     // for on the way here (the view this room was left with, the frame of what a jump is going to).
     // Taken here, once, so nothing flies a second move to it after this one has landed.
@@ -122,7 +124,9 @@ export function DepthTransition() {
     let arrival: HTMLDivElement | null = null;
     const images = Promise.all([
       picture?.image ?? Promise.resolve(null),
-      createRoomImage(room, to, box, { selectedFlowId: state.selectedFlowId ?? undefined }).catch(() => null),
+      // The room arrived in, as the step it lands on shows it: dimmed and lit as that step is, with
+      // what a built-up telling has not reached left out. Plain, it landed lit whole and then dimmed.
+      createRoomImage(shown.room, to, box, { selectedFlowId: state.selectedFlowId ?? undefined, shown }).catch(() => null),
     ]);
     const changedRoom = () => {
       const current = useEditorStore.getState();

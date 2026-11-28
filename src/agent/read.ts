@@ -186,14 +186,23 @@ export function readEdit(file: DraftDocument, args: Record<string, unknown>, rev
 
 /**
  * A flow step as `update_diagram` takes it back: a bare relationship id; the object form when it says
- * more (a caption, extra highlights, a camera a person pinned); or, for a step with no relationship,
- * `{frame, spotlight?, caption?, pinnedView?}`. Sent back unchanged, it changes nothing.
+ * more (a caption, a presenter's note, extra highlights, the element it goes inside, a view a person
+ * pinned); or, for a step with no relationship, `{frame, spotlight?, caption?, note?, inside?,
+ * pinnedView?}`. Sent back unchanged, it changes nothing.
  */
 export function stepOf(step: DraftFlowStep): unknown {
   const lit = [...(step.extraNodeIds ?? []), ...(step.extraEdgeIds ?? [])];
-  const rest = { ...(step.caption ? { caption: step.caption } : {}), ...(step.viewport ? { pinnedView: true } : {}) };
+  // A view pinned on the step, whichever way the file holds it: the picture a person framed
+  // (`frame`), or the camera an older build kept (`viewport`).
+  const pinned = step.frame !== undefined || step.viewport !== undefined;
+  const rest = {
+    ...(step.caption ? { caption: step.caption } : {}),
+    ...(step.note ? { note: step.note } : {}),
+    ...(step.enter ? { inside: { shape: step.enter.nodeId, ...(step.enter.flowId ? { flow: step.enter.flowId } : {}) } } : {}),
+    ...(pinned ? { pinnedView: true } : {}),
+  };
   if (!step.edgeId) return { frame: step.id, ...(lit.length ? { spotlight: lit } : {}), ...rest };
-  return lit.length || step.caption || step.viewport ? { relationship: step.edgeId, ...(lit.length ? { highlight: lit } : {}), ...rest } : step.edgeId;
+  return lit.length || Object.keys(rest).length ? { relationship: step.edgeId, ...(lit.length ? { highlight: lit } : {}), ...rest } : step.edgeId;
 }
 
 const hundredths = (n: number) => Math.round(n * 100) / 100;
@@ -675,6 +684,7 @@ function project(
       title: f.title,
       ...(f.variantOf ? { variantOf: f.variantOf } : {}),
       ...(f.accent ? { color: f.accent } : {}),
+      ...(f.buildUp ? { buildUp: true } : {}),
       // As update_diagram takes them back — see `stepOf`.
       steps: f.steps.map(stepOf),
     })),

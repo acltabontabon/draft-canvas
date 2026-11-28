@@ -3,6 +3,9 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { NodeResizer, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { displayNameFor, maxSizeFor } from '../document/factory';
 import { lensNodeTier, nodeTierInPlayback, type ExplainTier } from '../document/flow';
+import { REVEAL_MOST_MS } from '../camera/moves';
+import { motionMs, prefersReducedMotion } from '../lib/motion';
+import { nodeBuildUp, nodeRevealWait, type RevealWait } from '../presentation/buildUp';
 import { stepContextOf } from '../presentation/stepContext';
 import { normalizeNoteText } from '../document/noteText';
 import { anchorBandOf, bandSpan, bandWords } from '../document/queueGeometry';
@@ -81,6 +84,23 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // A string, not an object: the selector runs for every node on every store
   // change, and only the nodes whose tier actually flips re-render.
   const explainTier = useEditorStore((state) => explainTierFor(state, id));
+  // A flow built up as it is told: not in the picture yet, or just come into it (`presentation/buildUp.ts`).
+  const buildUp = useEditorStore((state) => nodeBuildUp(state, id));
+  // A shape an arriving connector points at appears as the line reaches it, not ahead of it. Only
+  // on the way in (unseen, then arriving), and let go of once the reveal is over, so nothing the
+  // step does afterwards is held back by it.
+  const revealWait = useEditorStore((state) => nodeRevealWait(state, id));
+  const [buildUpBefore, setBuildUpBefore] = useState(buildUp);
+  const [waitingFor, setWaitingFor] = useState<RevealWait | null>(null);
+  if (buildUpBefore !== buildUp) {
+    setBuildUpBefore(buildUp);
+    setWaitingFor(buildUpBefore === 'unseen' && buildUp === 'arriving' && !prefersReducedMotion() ? revealWait : null);
+  }
+  useEffect(() => {
+    if (!waitingFor) return;
+    const timer = window.setTimeout(() => setWaitingFor(null), motionMs(REVEAL_MOST_MS));
+    return () => window.clearTimeout(timer);
+  }, [waitingFor]);
   // Its part in the step being explained (where the signal leaves from, where it arrives, or the
   // boundary it crosses) — a string, for the same reason as the tier; `null` everywhere else.
   const explainRole = useEditorStore((state) => explainRoleFor(state, id));
@@ -538,6 +558,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       data-explain-shown={explainTier === 'shown' ? 'true' : undefined}
       data-explain-role={explainRole === 'crossed' ? undefined : (explainRole ?? undefined)}
       data-explain-crossed={explainRole === 'crossed' ? 'true' : undefined}
+      data-buildup={buildUp ?? undefined}
+      data-reveal={waitingFor ?? undefined}
       data-focused={focused ? 'true' : undefined}
       data-lens-member={lensMember ? 'true' : undefined}
       data-outage={outageReading ?? undefined}

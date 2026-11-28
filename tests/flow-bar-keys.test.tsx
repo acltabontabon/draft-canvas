@@ -58,7 +58,7 @@ describe('FlowBar presentation keys', () => {
   });
 
   it('jumps with Home, End and a digit, and steers the camera and pointer with O, R and P', () => {
-    const steps = [1, 2, 3].map((step) => ({ edges: [], extraNodes: [], index: step - 1, step }));
+    const steps = [1, 2, 3].map((step) => ({ edges: [], extraNodes: [], index: step - 1, step, scene: false }));
     const playback = stubPlayback({ active: true, steps });
     render(<FlowBar playback={playback} />);
 

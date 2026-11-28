@@ -53,7 +53,7 @@ export const SET_FIELDS = {
   code: ['code', 'language', 'kind', 'about', 'near', 'group', 'color', 'attach', 'place'],
   label: ['label', 'text', 'kind', 'style', 'about', 'near', 'group', 'color', 'attach', 'place'],
   relationship: ['label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'from', 'to', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'evidence', 'route'],
-  flow: ['title', 'color', 'steps', 'variantOf'],
+  flow: ['title', 'color', 'steps', 'variantOf', 'buildUp'],
   // A sequence is replaced whole by new text; `links` alone re-links the participants it has.
   sequence: ['title', 'mermaid', 'links', 'place'],
   attachment: ['label', 'text', 'kind', 'code', 'language', 'about', 'attach'],
@@ -66,7 +66,7 @@ export const CREATE_FIELDS = {
   group: ['id', 'label', 'kind', 'parent', 'color'],
   element: ['id', 'type', 'label', 'description', 'technology', 'replicas', 'link', 'group', 'color', 'attachments', 'inside', 'evidence', 'place'],
   relationship: ['id', 'from', 'to', 'label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'attachments', 'evidence', 'route'],
-  flow: ['id', 'title', 'color', 'variantOf', 'steps'],
+  flow: ['id', 'title', 'color', 'variantOf', 'buildUp', 'steps'],
   note: ['id', 'text', 'kind', 'code', 'language', 'about', 'near', 'attach', 'style', 'color'],
   sequence: ['id', 'title', 'mermaid', 'links'],
 } as const;

@@ -137,7 +137,13 @@ import {
   renameFlow,
   setFlowAccent as setFlowAccentOp,
   setStepViewport,
+  addSceneStep,
+  setFlowBuildUp as setFlowBuildUpOp,
+  setStepEnter,
+  setStepFrame,
   updateFlowStepCaption as updateFlowStepCaptionOp,
+  updateFlowStepNote as updateFlowStepNoteOp,
+  type SceneStepInput,
 } from '../document/flow';
 import {
   addOpenPoint as addOpenPointOp,
@@ -189,6 +195,8 @@ import type {
   ConnectorKind,
   DatabaseKind,
   DraftSettings,
+  DraftStepEnter,
+  DraftStepFrame,
   DraftViewport,
   EdgeSemantic,
   QueueKind,
@@ -269,6 +277,36 @@ export interface FlowPlaybackState {
    * the flow's whole path at once; only a step lights one interaction. Never persisted — see above.
    */
   stage?: 'opening' | 'closing';
+  /**
+   * The tellings a step that went inside a shape left waiting, outermost first: with the fields
+   * above (what is being told in the room on screen) they are the whole stack of a walkthrough
+   * across views. Stepping past the end of what is told here comes back out to the last of them, at
+   * the step after the one that went inside; stepping back from its start returns to that step.
+   * Written only by `commands/presentation.ts`, and never present while playback is off.
+   *
+   * With frames waiting, `flowId: null` is not the picker: it is the room shown as a whole, because
+   * the step named no flow to tell in it (or named one that could not be told, `unplayed`).
+   */
+  outer?: PlaybackFrame[];
+  /**
+   * The flow a step meant to tell in the room on screen, when it could not be: gone since the step
+   * was written (no `title`), or with nothing left to show (`title` is its name). The room is
+   * shown as a whole instead, never another flow in its place, and the bar says so.
+   */
+  unplayed?: { flowId: string; title?: string };
+}
+
+/**
+ * One telling left waiting by a step that went inside a shape (`FlowPlaybackState.outer`). Always
+ * a flow at a step: only a step of a flow the file holds can go inside, so a waiting frame is
+ * never the picker, an opening or a closing.
+ */
+export interface PlaybackFrame {
+  /** The room that flow is told in. */
+  path: DepthPath;
+  flowId: string;
+  /** The step that went inside, as playback numbers them. */
+  step: number;
 }
 
 /**
@@ -414,8 +452,14 @@ export interface EditorStore {
    * camera lives in React Flow rather than the store, so `EditorScreen` captures and restores that
    * half; this carries it only so the two can't disagree about whether there is anything to go
    * back to.
+   *
+   * `room` is set while a walkthrough is inside a shape one of its steps went into
+   * (`commands/presentation.ts`): the room it began in. The presenter did not choose to be in
+   * there, so leaving Present from inside goes back to that room first, and its selection and
+   * camera are restored as they are for any presentation that ends where it started. Looking
+   * inside a shape by hand leaves this unset, and leaving Present from there stays there.
    */
-  editReturn: { selection: Selection; viewport: DraftViewport | null } | null;
+  editReturn: { selection: Selection; viewport: DraftViewport | null; room?: DepthPath } | null;
   focus: FocusState;
   outage: OutageView;
   /** The active flow: which flow's step badges show on the canvas, which the Flows panel
@@ -845,6 +889,16 @@ export interface EditorStore {
   removeFlowStepExtraEdge: (flowId: string, stepId: string, edgeId: string) => void;
   /** Sets, or clears (`viewport: null`), a step's explicit playback viewport. */
   setFlowStepViewport: (flowId: string, stepId: string, viewport: DraftViewport | null) => void;
+  /** What the presenter wants to remember to say at a step; empty takes it away. */
+  updateFlowStepNote: (flowId: string, stepId: string, note: string) => void;
+  /** Appends a step with no connector of its own: a view, some shapes and connectors lit, or both. */
+  addFlowSceneStep: (flowId: string, scene: SceneStepInput) => void;
+  /** Sets, or clears (`null`), the part of the room a step shows. Takes the place of a pinned viewport. */
+  setFlowStepFrame: (flowId: string, stepId: string, frame: DraftStepFrame | null) => void;
+  /** Sets, or clears (`null`), the shape a step goes inside, and the flow told in there. */
+  setFlowStepEnter: (flowId: string, stepId: string, enter: DraftStepEnter | null) => void;
+  /** Whether a flow's picture is built up as it is told. */
+  setFlowBuildUp: (flowId: string, buildUp: boolean) => void;
   /** Which flow's step badges show on the canvas. `null` shows none. */
   setSelectedFlowId: (flowId: string | null) => void;
 
@@ -890,6 +944,8 @@ export interface EditorStore {
   /** Switches between editing and presenting. `viewport` is the camera to come back to when the
    *  presentation ends — passed only by the one entry point that starts a presentation. */
   setMode: (mode: EditorMode, viewport?: DraftViewport) => void;
+  /** The room leaving Present goes back to, or `null` to stay wherever it ends — see `editReturn.room`. */
+  setEditReturnRoom: (room: DepthPath | null) => void;
   setFlowPlayback: (playback: Partial<FlowPlaybackState>) => void;
 
   /* Focus mode */
@@ -1542,6 +1598,8 @@ function resetViewSession(): Pick<EditorStore, 'selection' | 'flowPlayback' | 'e
     presentation: PRESENTATION_AT_REST,
     flowRenameRequestId: null,
     jumpFlashId: null,
+    // An outline of a part of the room being left.
+    framePreview: null,
     editRequestId: null,
     recoveryRequestEdgeId: null,
     recoveryRequestActionId: null,
@@ -4225,6 +4283,33 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     get().apply('Set step view', (doc) => setStepViewport(doc, flowId, stepId, viewport ?? undefined));
   },
 
+  updateFlowStepNote(flowId, stepId, note) {
+    get().apply('Edit note', (doc) => updateFlowStepNoteOp(doc, flowId, stepId, note), {
+      coalesceKey: `flow-step-note:${stepId}`,
+    });
+  },
+
+  addFlowSceneStep(flowId, scene) {
+    get().apply('Add step', (doc) => addSceneStep(doc, flowId, scene));
+  },
+
+  setFlowStepFrame(flowId, stepId, frame) {
+    get().apply('Set step view', (doc) => setStepFrame(doc, flowId, stepId, frame ?? undefined));
+  },
+
+  setFlowStepEnter(flowId, stepId, enter) {
+    get().apply(enter ? 'Go inside at step' : 'Stay outside at step', (doc) => {
+      // The same shapes Look inside is offered on, or one that already has an inside.
+      const node = enter ? doc.nodes.find((candidate) => candidate.id === enter.nodeId) : undefined;
+      if (enter && !(node && (hasInside(node) || canCreateInside(node)))) return doc;
+      return setStepEnter(doc, flowId, stepId, enter ?? undefined);
+    });
+  },
+
+  setFlowBuildUp(flowId, buildUp) {
+    get().apply(buildUp ? 'Build up flow' : 'Show flow whole', (doc) => setFlowBuildUpOp(doc, flowId, buildUp));
+  },
+
   setSelectedFlowId(flowId) {
     set({ selectedFlowId: flowId });
   },
@@ -4426,6 +4511,18 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // The pointer, a manual camera, a receded strip: all of it was about the walkthrough that is
     // ending, and none of it may greet the next one.
     if (mode === 'edit') useUiStore.getState().resetPresentation();
+    // Out of a walkthrough that went inside a shape: back to the room it began in, so what is
+    // restored below (and the camera, by `EditorScreen`) belongs to the room being shown. One move:
+    // the room lands on the view presenting started from. Not mid-gesture, where no room changes.
+    const leavingFrom = get();
+    const began = leavingFrom.mode === 'present' && mode === 'edit' ? leavingFrom.editReturn?.room : undefined;
+    if (began && !samePath(began, leavingFrom.path) && !interaction) {
+      const viewport = leavingFrom.editReturn?.viewport;
+      useUiStore.getState().setArrival(viewport ? { path: began, camera: viewport } : null);
+      navigateTo(set, get, began);
+      // That room is gone too: wherever was nearest is landed as a room always is.
+      if (!samePath(get().path, began)) useUiStore.getState().setArrival(null);
+    }
     set((s) => {
       const entering = mode === 'present' && s.mode !== 'present';
       const leaving = mode === 'edit' && s.mode === 'present';
@@ -4448,6 +4545,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     });
   },
 
+  setEditReturnRoom(room) {
+    set((s) => {
+      if (!s.editReturn) return s;
+      const { room: _before, ...rest } = s.editReturn;
+      return { editReturn: room ? { ...rest, room } : rest };
+    });
+  },
+
   setFlowPlayback(playback) {
     set((s) => {
       const unchanged = (Object.keys(playback) as (keyof typeof playback)[]).every(
@@ -4460,8 +4565,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // Playback re-asserts its phase on every step (and on mount, while editing): a write that changes
       // nothing would still hand every subscriber new objects and re-render them all.
       if (unchanged && !exitsFocus && !exitsOutage) return s;
+      const merged = { ...s.flowPlayback, ...playback };
+      // A stack of waiting frames belongs to a telling under way: playback that has stopped keeps
+      // none, so the next one cannot start in the middle of a walkthrough that ended.
+      if (!merged.active) {
+        delete merged.outer;
+        delete merged.unplayed;
+      }
       return {
-        flowPlayback: unchanged ? s.flowPlayback : { ...s.flowPlayback, ...playback },
+        flowPlayback: unchanged ? s.flowPlayback : merged,
         focus: exitsFocus ? { active: false, nodeIds: [], edgeIds: [] } : s.focus,
         outage: exitsOutage ? OUTAGE_OFF : s.outage,
       };

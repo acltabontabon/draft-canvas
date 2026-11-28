@@ -5,8 +5,13 @@ import type { ThemeName } from '../render/theme/tokens';
 import { resolveStyle } from '../render/style/resolve';
 import { deviceHand } from '../theme/deviceHand';
 import { deviceStyle } from '../store/styleStore';
+import type { RoomShown } from '../presentation/shown';
 
-export type RoomImageOptions = Pick<ExportOptions, 'theme' | 'preset' | 'deviceStyle' | 'selectedFlowId'>;
+export type RoomImageOptions = Pick<ExportOptions, 'theme' | 'preset' | 'deviceStyle' | 'selectedFlowId'> & {
+  /** The room as the audience is seeing it (`presentation/shown.ts`): the strength each part is
+   *  drawn at, and a key standing for all of it. Without one the room is drawn plainly. */
+  shown?: Pick<RoomShown, 'key' | 'node' | 'edge'>;
+};
 
 /** Two decoded cameras cover the usual in/out pair without retaining a visited-room gallery. */
 const pictures = new Map<string, Promise<HTMLImageElement>>();
@@ -46,7 +51,7 @@ export async function createRoomImage(
     // same picture when a fitted arrival becomes the outgoing room on the return trip.
     [Math.round(camera.x * 100) / 100, Math.round(camera.y * 100) / 100, Math.round(camera.zoom * 1_000_000) / 1_000_000],
     pane.width, pane.height,
-    options.theme ?? theme, options.preset ?? preset, options.selectedFlowId,
+    options.theme ?? theme, options.preset ?? preset, options.selectedFlowId, options.shown?.key,
     // A style is the same object until it changes, so its key stands for all of it.
     resolveStyle(room.style ?? mine, options.preset ?? preset).key,
   ]);
@@ -78,8 +83,10 @@ async function prepareImage(
   options: RoomImageOptions,
 ): Promise<HTMLImageElement> {
   await loadTechnologyIcons(room.nodes);
+  const { shown, ...look } = options;
   const rendered = renderDocumentSvg(room, {
-    ...options,
+    ...look,
+    ...(shown ? { decorateNode: shown.node, decorateEdge: shown.edge } : {}),
     transparent: true,
     includeBackground: false,
     openPointKey: false,

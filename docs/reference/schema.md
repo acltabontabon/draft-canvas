@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **35** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **36** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -38,6 +38,18 @@ the same shape.
   `same` may equal a node id. It is read on its own: a value no other shape shares is valid. Beside
   it, `ownName: true` marks a drawing whose `text` is its own and not the part's name. Both are
   dropped from any other node type, and `ownName` from a node without `same`.
+- A flow (`DraftFlow`) is `id`, `title`, `steps`, and optionally `accent`, `variantOf` (a flow of
+  the same room it is a variant of) and `buildUp: true` (while presenting, what its later steps name
+  stays unseen until the telling reaches it). A step (`DraftFlowStep`) is `id` and any of:
+  `edgeId` (the connector it tells, at most one step per connector in a flow), `extraEdgeIds` and
+  `extraNodeIds` (more to light), `caption`, `note` (what the presenter wants to remember to say),
+  `frame` (`x`, `y`, `width`, `height`: the part of the room the step shows, fitted to whatever
+  window presents it) and `enter` (`nodeId`, a shape of the step's own room the step goes inside,
+  and optionally `flowId`, a flow of that shape's room to play there). `enter.flowId` names a flow
+  in another room and is never checked or repaired: it is looked up when the step is presented, and
+  a flow that is not there shows the room as a whole. `viewport` (`x`, `y`, `zoom`) is the camera
+  older builds pinned; it is read when a step has no `frame`, and nothing writes it now. `note`,
+  `frame`, `enter` and `buildUp` came with v36.
 - A Text node's `text` is Markdown (`src/render/text/markdown.ts`); the migration to v21 escaped
   older Text nodes and attachments to read the same. Every other node's `text` is plain.
 - `textFont` and `textBackground` on Text nodes, and `actorFrame` on Actors, came without a version
@@ -85,7 +97,10 @@ newer `version`. After migration:
 - Collections over their limit are truncated. `maxNodes`, `maxEdges`, `maxFlows` and
   `maxInkStrokes` are each one allowance across the file, spent outermost first.
 - Dangling references are dropped: edges to missing nodes, missing `parentId` boundaries, flow steps
-  to missing edges. `openPoints` is read at the root only, and its targets are resolved after every
+  to missing edges. A step's `enter` is dropped when its `nodeId` is not a shape of the room that
+  can hold a room of its own; an unreadable `frame` is dropped, one outside the coordinate limit is
+  clamped, and a `viewport` beside a `frame` is dropped. A step left with nothing to show (no
+  connector, nothing lit, no view, nowhere to go inside) is dropped. `openPoints` is read at the root only, and its targets are resolved after every
   room is loaded; a missing target is dropped, and so is a point left with none. A sequence
   participant's `ref` to a missing shape is cleared, and the participant kept.
 - Boundaries nested deeper than `maxGroupDepth` lose the link (the editor refuses to nest that
@@ -108,6 +123,7 @@ From `LIMITS` in `src/document/limits.ts`:
 | `maxZ` | ±10,000 (stacking order) |
 | `maxAttachmentsPerNode` / `maxAttachmentsPerEdge` | 12 / 4 |
 | `maxFlows` / `maxStepsPerFlow` / `maxExtraMembersPerStep` | 50 / 200 / 40 |
+| `maxLabelLength` (a step's caption) / `maxStepNoteLength` | 500 / 2,000 |
 | `maxOpenPoints` / `maxOpenPointTargets` | 200 / 40 |
 | `maxWaypointsPerEdge` | 32 |
 | `maxSequenceParticipants` / `maxSequenceItems` | 40 / 600 |

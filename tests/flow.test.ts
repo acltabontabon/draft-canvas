@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import {
   addFlow,
+  addSceneStep,
   addStepExtraEdge,
   addStepExtraNode,
   addStepToFlow,
@@ -23,13 +24,18 @@ import {
   removeStepFromFlow,
   renameFlow,
   setFlowAccent,
+  setFlowBuildUp,
   setFlowVariantOf,
+  setStepEnter,
+  setStepFrame,
   setStepViewport,
   spliceEdgeInFlows,
   stepIndexOf,
   updateFlowStepCaption,
+  updateFlowStepNote,
 } from '../src/document/flow';
-import { removeElements } from '../src/document/operations';
+import { pasteDocument, removeElements } from '../src/document/operations';
+import type { DraftFlow } from '../src/document/types';
 import { resolveFlowStep } from '../src/presentation/useFlowPlayback';
 import { parseDocument } from '../src/document/validate';
 import { CURRENT_VERSION, DRAFT_FORMAT } from '../src/document/types';
@@ -407,7 +413,7 @@ describe('useFlowPlayback pure helpers', () => {
       index: 0,
       step: 1,
       caption: 'Go',
-      viewport: undefined,
+      scene: false,
     });
   });
 
@@ -952,5 +958,233 @@ describe('parseDocument: variantOf survives, and is repaired rather than left da
     expect(a?.variantOf).toBe(b?.id);
     expect(b?.variantOf).toBeUndefined();
     expect(c?.variantOf).toBeUndefined();
+  });
+});
+
+describe('a walkthrough’s own steps: scenes, frames, notes, going inside, building up', () => {
+  const room = (): ReturnType<typeof createDocument> => {
+    const a = createNode({ id: 'a', type: 'service', x: 0, y: 0, text: 'A' });
+    const b = createNode({ id: 'b', type: 'service', x: 300, y: 0, text: 'B' });
+    const note = createNode({ id: 'n', type: 'note', x: 0, y: 300 });
+    const flow: DraftFlow = { ...createFlow({ id: 'f', title: 'Told' }), steps: [] };
+    return { ...createDocument('Room'), nodes: [a, b, note], edges: [createEdge({ id: 'ab', source: 'a', target: 'b' })], flows: [flow] };
+  };
+  const stepsOf = (doc: ReturnType<typeof createDocument>) => doc.flows[0]!.steps;
+
+  it('adds a scene: a view of the room with nothing lit, which plays', () => {
+    const doc = addSceneStep(room(), 'f', { frame: { x: -40, y: -20, width: 800, height: 500 } });
+    expect(stepsOf(doc)).toHaveLength(1);
+    expect(stepsOf(doc)[0]).toMatchObject({ frame: { x: -40, y: -20, width: 800, height: 500 } });
+    expect(stepsOf(doc)[0]!.edgeId).toBeUndefined();
+    expect(flowIsPlayable(doc, doc.flows[0]!)).toBe(true);
+    // Nothing lit, so no lens: selecting the flow must not dim the whole diagram.
+    expect(flowHasMembers(doc, doc.flows[0]!)).toBe(false);
+  });
+
+  it('adds a step that lights a selection with no connector leading it, any number of times over', () => {
+    // The one-connector-leads-one-step rule is `addStepToFlow`'s, and still holds there.
+    let doc = addStepToFlow(addStepToFlow(room(), 'f', 'ab'), 'f', 'ab');
+    expect(stepsOf(doc).filter((step) => step.edgeId === 'ab')).toHaveLength(1);
+    doc = addSceneStep(doc, 'f', { extraNodeIds: ['a', 'a', 'gone'], extraEdgeIds: ['ab'] });
+    doc = addSceneStep(doc, 'f', { extraEdgeIds: ['ab'] });
+    expect(stepsOf(doc).map((step) => [step.edgeId, step.extraNodeIds, step.extraEdgeIds])).toEqual([
+      ['ab', undefined, undefined],
+      [undefined, ['a'], ['ab']],
+      [undefined, undefined, ['ab']],
+    ]);
+  });
+
+  it('refuses a scene with nothing to show, and one past the cap', () => {
+    const doc = room();
+    expect(addSceneStep(doc, 'f', {})).toBe(doc);
+    expect(addSceneStep(doc, 'f', { extraNodeIds: ['gone'] })).toBe(doc);
+    expect(addSceneStep(doc, 'f', { frame: { x: 0, y: 0, width: 0, height: 100 } })).toBe(doc);
+    expect(addSceneStep(doc, 'f', { frame: { x: Number.NaN, y: 0, width: 100, height: 100 } })).toBe(doc);
+  });
+
+  it('pinning a view writes a frame and takes the older camera away; unpinning takes both', () => {
+    let doc = addStepToFlow(room(), 'f', 'ab');
+    const id = stepsOf(doc)[0]!.id;
+    doc = setStepViewport(doc, 'f', id, { x: 1, y: 2, zoom: 0.5 });
+    doc = setStepFrame(doc, 'f', id, { x: 0, y: 0, width: 640, height: 400 });
+    expect(stepsOf(doc)[0]).toEqual({ id, edgeId: 'ab', frame: { x: 0, y: 0, width: 640, height: 400 } });
+    expect(setStepFrame(doc, 'f', id, { x: 0, y: 0, width: 640, height: 400 })).toBe(doc);
+    doc = setStepFrame(doc, 'f', id, undefined);
+    expect(stepsOf(doc)[0]).toEqual({ id, edgeId: 'ab' });
+    // A scene that is only its view keeps it: without it the step would show nothing.
+    const scene = addSceneStep(room(), 'f', { frame: { x: 0, y: 0, width: 100, height: 100 } });
+    expect(setStepFrame(scene, 'f', stepsOf(scene)[0]!.id, undefined)).toBe(scene);
+  });
+
+  it('a frame is clamped to the coordinate space', () => {
+    const doc = addSceneStep(room(), 'f', { frame: { x: -9e9, y: 0, width: 9e9, height: 100 } });
+    expect(stepsOf(doc)[0]!.frame).toEqual({ x: -LIMITS.maxCoordinate, y: 0, width: LIMITS.maxCoordinate * 2, height: 100 });
+  });
+
+  it('keeps a note, trims it to its limit, and takes an empty one away', () => {
+    let doc = addStepToFlow(room(), 'f', 'ab');
+    const id = stepsOf(doc)[0]!.id;
+    doc = updateFlowStepNote(doc, 'f', id, '  Say who calls whom.\nThen pause.  ');
+    expect(stepsOf(doc)[0]!.note).toBe('Say who calls whom.\nThen pause.');
+    expect(updateFlowStepNote(doc, 'f', id, 'Say who calls whom.\nThen pause.')).toBe(doc);
+    expect(stepsOf(updateFlowStepNote(doc, 'f', id, 'x'.repeat(LIMITS.maxStepNoteLength + 50)))[0]!.note).toHaveLength(LIMITS.maxStepNoteLength);
+    expect(stepsOf(updateFlowStepNote(doc, 'f', id, '   '))[0]).toEqual({ id, edgeId: 'ab' });
+  });
+
+  it('a step goes inside a shape of its room, and staying outside leaves the shape lit', () => {
+    let doc = addSceneStep(room(), 'f', { extraNodeIds: ['a'] });
+    const id = stepsOf(doc)[0]!.id;
+    expect(setStepEnter(doc, 'f', id, { nodeId: 'elsewhere' })).toBe(doc);
+    doc = setStepEnter(doc, 'f', id, { nodeId: 'a', flowId: 'inner' });
+    expect(stepsOf(doc)[0]).toEqual({ id, extraNodeIds: ['a'], enter: { nodeId: 'a', flowId: 'inner' } });
+    // The shape a step goes inside is a member of the flow: lit at that step, and part of the lens.
+    expect(explainNodeTier(doc.flows[0], doc.edges, 'a', 1)).toBe('active');
+    expect(stepsOf(setStepEnter(doc, 'f', id, undefined))[0]).toEqual({ id, extraNodeIds: ['a'] });
+    // A step that was only its way in keeps the shape, so it is still a step.
+    const bare: DraftFlow = { ...doc.flows[0]!, steps: [{ id: 's', enter: { nodeId: 'b' } }] };
+    expect(stepsOf(setStepEnter({ ...doc, flows: [bare] }, 'f', 's', undefined))[0]).toEqual({ id: 's', extraNodeIds: ['b'] });
+    expect(flowHasMembers({ ...doc, flows: [bare] }, bare)).toBe(true);
+  });
+
+  it('deleting the shape a step goes inside clears `enter`, and drops a step that was nothing else', () => {
+    const flow: DraftFlow = {
+      ...createFlow({ id: 'f', title: 'Told' }),
+      steps: [
+        { id: 's1', enter: { nodeId: 'a', flowId: 'inner' }, caption: 'In we go' },
+        { id: 's2', edgeId: 'ab', enter: { nodeId: 'b' } },
+        { id: 's3', frame: { x: 0, y: 0, width: 100, height: 100 }, enter: { nodeId: 'a' } },
+      ],
+    };
+    const doc = { ...room(), flows: [flow] };
+    const pruned = pruneFlowSteps(doc, new Set(), new Set(['a']));
+    expect(stepsOf(pruned)).toEqual([
+      { id: 's2', edgeId: 'ab', enter: { nodeId: 'b' } },
+      { id: 's3', frame: { x: 0, y: 0, width: 100, height: 100 } },
+    ]);
+    // Through the editor's own delete, which takes the connector at that shape with it.
+    const removed = removeElements(doc, ['b'], []);
+    expect(stepsOf(removed).map((step) => step.id)).toEqual(['s1', 's3']);
+  });
+
+  it('build-up is a flag on the flow, absent when off', () => {
+    const doc = setFlowBuildUp(room(), 'f', true);
+    expect(doc.flows[0]!.buildUp).toBe(true);
+    expect(setFlowBuildUp(doc, 'f', true)).toBe(doc);
+    expect('buildUp' in setFlowBuildUp(doc, 'f', false).flows[0]!).toBe(false);
+  });
+
+  it('a copied room re-points `enter` at the copies: the shape, and the flow told inside it', () => {
+    const innermost = { nodes: [createNode({ id: 'deep', type: 'component', x: 0, y: 0 })], edges: [], flows: [{ id: 'deep-flow', title: 'Deep', steps: [{ id: 'd1', extraNodeIds: ['deep'] }] }], viewport: { x: 0, y: 0, zoom: 1 } };
+    const part = { ...createNode({ id: 'part', type: 'component', x: 0, y: 0 }), inside: innermost };
+    const inner = {
+      nodes: [part],
+      edges: [],
+      flows: [{ id: 'inner-flow', title: 'Inner', steps: [{ id: 'i1', extraNodeIds: ['part'], enter: { nodeId: 'part', flowId: 'deep-flow' } }, { id: 'i2', enter: { nodeId: 'part', flowId: 'never-there' } }] }],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    };
+    const shop = { ...createNode({ id: 'shop', type: 'service', x: 0, y: 0, text: 'Shop' }), inside: inner };
+    const outer: DraftFlow = { id: 'outer', title: 'Outer', steps: [{ id: 'o1', extraNodeIds: ['shop'], enter: { nodeId: 'shop', flowId: 'inner-flow' }, frame: { x: 10, y: 20, width: 300, height: 200 } }] };
+    const source = { ...createDocument('Source'), nodes: [shop], edges: [], flows: [outer] };
+
+    const pasted = pasteDocument(createDocument('Target'), source, { x: 100, y: 50 });
+    const copy = pasted.doc.nodes[0]!;
+    const copiedOuter = pasted.doc.flows[0]!;
+    expect(copy.id).not.toBe('shop');
+    expect(copiedOuter.steps[0]!.enter).toEqual({ nodeId: copy.id, flowId: copy.inside!.flows[0]!.id });
+    expect(copy.inside!.flows[0]!.id).not.toBe('inner-flow');
+    // The picture it shows moved with the shapes.
+    expect(copiedOuter.steps[0]!.frame).toEqual({ x: 110, y: 70, width: 300, height: 200 });
+    // One room down: the copy of the part, and the copy of the flow told inside that.
+    const copiedPart = copy.inside!.nodes[0]!;
+    expect(copy.inside!.flows[0]!.steps[0]!.enter).toEqual({ nodeId: copiedPart.id, flowId: copiedPart.inside!.flows[0]!.id });
+    // A flow that was never there stays named as it was: nothing resolves it either way.
+    expect(copy.inside!.flows[0]!.steps[1]!.enter).toEqual({ nodeId: copiedPart.id, flowId: 'never-there' });
+  });
+});
+
+describe('parseDocument: a walkthrough’s fields are kept, repaired, and migrated to', () => {
+  const file = (flows: unknown[], version = CURRENT_VERSION) => ({
+    format: DRAFT_FORMAT,
+    version,
+    metadata: { id: 'd', title: 'Store', createdAt: 1, updatedAt: 2 },
+    nodes: [
+      { id: 'shop', type: 'service', x: 0, y: 0, width: 180, height: 84, z: 0, text: 'Shop', inside: { nodes: [{ id: 'cart', type: 'component', x: 0, y: 0, width: 150, height: 56, z: 0 }], edges: [], flows: [{ id: 'inner', title: 'Inner', steps: [{ id: 'i1', extraNodeIds: ['cart'] }] }], viewport: { x: 0, y: 0, zoom: 1 } } },
+      { id: 'memo', type: 'note', x: 300, y: 0, width: 200, height: 56, z: 0 },
+      { id: 'pay', type: 'service', x: 600, y: 0, width: 180, height: 84, z: 0, text: 'Pay' },
+    ],
+    edges: [{ id: 'sp', source: 'shop', target: 'pay', directed: true, routing: 'smoothstep' }],
+    viewport: { x: 0, y: 0, zoom: 1 },
+    settings: { showSequence: false, grid: 'dots', background: { enabled: false, fit: 'cover', dim: 0, blur: 0 } },
+    flows,
+  });
+  const read = (flows: unknown[], version?: number) => {
+    const result = parseDocument(JSON.stringify(file(flows, version)));
+    if (!result.ok) throw new Error(result.error);
+    return result.document.flows;
+  };
+
+  it('keeps note, frame, enter and buildUp through a round trip', () => {
+    const flows = [
+      {
+        id: 'f',
+        title: 'Told',
+        buildUp: true,
+        steps: [
+          { id: 's1', frame: { x: -10, y: -20, width: 900, height: 500 }, caption: 'The store', note: 'Start slowly.\nName the parts.' },
+          { id: 's2', extraNodeIds: ['shop'], enter: { nodeId: 'shop', flowId: 'inner' } },
+          { id: 's3', edgeId: 'sp', note: 'Money.' },
+        ],
+      },
+    ];
+    const once = read(flows);
+    expect(once).toEqual(flows);
+    expect(read(JSON.parse(JSON.stringify(once)) as unknown[])).toEqual(once);
+  });
+
+  it('a flow in another room is never checked: `enter.flowId` is kept as given', () => {
+    const [flow] = read([{ id: 'f', title: 'Told', steps: [{ id: 's', enter: { nodeId: 'shop', flowId: 'not-a-flow-anywhere' } }] }]);
+    expect(flow!.steps[0]!.enter).toEqual({ nodeId: 'shop', flowId: 'not-a-flow-anywhere' });
+  });
+
+  it('repairs what cannot be played, and drops a step left with nothing', () => {
+    const [flow] = read([
+      {
+        id: 'f',
+        title: 'Told',
+        buildUp: 'yes',
+        steps: [
+          { id: 'gone', enter: { nodeId: 'nobody' } },
+          { id: 'note', enter: { nodeId: 'memo' }, extraNodeIds: ['memo'] },
+          { id: 'bad-frame', edgeId: 'sp', frame: { x: 0, y: 0, width: -5, height: 10 }, viewport: { x: 5, y: 6, zoom: 2 } },
+          { id: 'both', extraNodeIds: ['pay'], frame: { x: 0, y: 0, width: 50, height: 50 }, viewport: { x: 5, y: 6, zoom: 2 } },
+          { id: 'long', extraNodeIds: ['shop'], note: 'n'.repeat(LIMITS.maxStepNoteLength + 10) },
+          { id: 'empty-note', extraNodeIds: ['shop'], note: '   ' },
+        ],
+      },
+    ]);
+    expect(flow!.buildUp).toBeUndefined();
+    expect(flow!.steps.map((step) => step.id)).toEqual(['note', 'bad-frame', 'both', 'long', 'empty-note']);
+    // A Note holds no inside, so nothing goes inside one.
+    expect(flow!.steps[0]).toEqual({ id: 'note', extraNodeIds: ['memo'] });
+    // An unreadable frame is dropped, and the older camera reads as it always did.
+    expect(flow!.steps[1]).toEqual({ id: 'bad-frame', edgeId: 'sp', viewport: { x: 5, y: 6, zoom: 2 } });
+    // One view of its own, never two: the frame is what is shown.
+    expect(flow!.steps[2]).toEqual({ id: 'both', extraNodeIds: ['pay'], frame: { x: 0, y: 0, width: 50, height: 50 } });
+    expect(flow!.steps[3]!.note).toHaveLength(LIMITS.maxStepNoteLength);
+    expect('note' in flow!.steps[4]!).toBe(false);
+  });
+
+  it('opens a file from the version before and plays it as it always did', () => {
+    const before = [{ id: 'f', title: 'Told', steps: [{ id: 's1', edgeId: 'sp', caption: 'Pays', viewport: { x: 1, y: 2, zoom: 1.5 } }] }];
+    const result = parseDocument(JSON.stringify(file(before, 35)));
+    if (!result.ok) throw new Error(result.error);
+    expect(result.document.version).toBe(36);
+    expect(result.document.flows).toEqual(before);
+  });
+
+  it('is refused by nothing newer than itself: the version is 36', () => {
+    expect(CURRENT_VERSION).toBe(36);
+    const newer = parseDocument(JSON.stringify(file([], 37)));
+    expect(newer.ok).toBe(false);
   });
 });

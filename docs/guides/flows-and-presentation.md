@@ -25,14 +25,64 @@ In **Flows**:
 
 | Control | Does |
 | --- | --- |
+| A step's caption | Click it to write what the step says. `Enter` keeps it, `Esc` cancels, and an empty caption removes it |
 | Up / down arrows | Reorder a step |
+| **⋯ → Note…** | Write what you want to remember to say at that step ([notes](#notes)) |
 | **⋯ → + Selection** | Also highlight the selected shapes in that step |
-| **⋯ → Pin view** | Present the step from the current camera |
+| **⋯ → Pin this view** | Present the step showing what is on screen now |
+| **⋯ → Go inside here** | Make the step go inside its shape ([across views](#go-inside-a-shape)) |
 | **Remove step** | Remove a step |
+| **Add this view** | Add a step that shows what is on screen now, with nothing singled out |
+| **Add selection** | Add a step that lights the selected shapes and connectors |
+| **Build up** | Bring the picture in as it is told ([build up](#build-up)) |
 | **New flow** (+) | Start another flow on the same diagram |
 | **Rename** (`F2`) / **Delete** | Manage a flow |
 
-A step shows its connector's label; rename the connector to change it.
+Until a step has a caption of its own it shows its connector's label. Each of these is one undo
+step.
+
+A pinned view is a part of the diagram, not a zoom level: it is fitted into whatever window you
+present in, so it shows the same thing on a laptop and on a projector. What is taken is what you
+can see beside the **Flows** panel. It is outlined on the canvas for a moment when you take it, and
+again whenever you point at that step.
+
+### Go inside a shape
+
+A step can go [inside a shape](depth.md) and come back.
+
+1. Select the shape and choose **Add selection**.
+2. On the new step, choose **⋯ → Go inside here**.
+3. If the shape's inside has flows of its own, choose which to play there. **Show the whole view**
+   shows its inside without one.
+
+When you present, the step shows the shape with its caption, and the **Next** control on the bar
+wears the mark a shape with an inside wears. `→` then goes inside and plays that flow from its
+first step; `→` past its end comes back out to your next step. `←` from the start of the inside
+comes back to the step itself. The caption and the bar change when the new view has arrived, not
+before.
+
+If the flow a step plays is later deleted, the step shows the whole view and the bar says so. **⋯ →
+Stay outside** takes the step back to being about the shape alone. A shape with nothing inside yet
+is presented as an ordinary step.
+
+### Build up
+
+With **Build up** on, a presentation starts with only what no step is about, and each step brings
+in its own connector and shapes: a connector draws itself once from where it leaves, and the shape
+it points at appears as the line reaches it. The opening card names the flow and nothing that is
+still to come. `←` takes back what the step you are leaving brought in. Build-up
+changes what you see while presenting only; the diagram, its exports and its picture in the library
+always show everything.
+
+### Notes
+
+A note is for you: what you want to remember to say at a step. It is saved in the diagram like the
+rest of the flow, so anyone you share the file or a live session with can read it in **Flows**.
+
+While presenting, press `N` to show your notes in the bar at the bottom. They are on the screen you
+present from, so anyone who can see that screen can read them: leave them off when you share your
+whole screen. People following you in a [live session](collaborating.md) never see your notes in
+their bar, and a shared read-only link does not show them.
 
 Click a flow in **Flows** to choose it: its connectors light up with step numbers and the rest dims.
 To see everything again, choose **Whole diagram** (on the canvas or at the top of **Flows**), or
@@ -75,6 +125,7 @@ choose **Keep as a flow** (`K`): it is added to **Flows** in the order you took,
 | `O` | Whole-flow overview |
 | `R` | Re-centre and resume guided camera |
 | `P` | Pointer ring |
+| `N` | Show or hide your [notes](#notes) |
 | `K` | Keep the walk as a flow |
 | `⌘↓` / `⌘↑` | Step back into the shape you last came out of / go back out |
 | `Esc` | Close a reveal, then leave |
@@ -83,7 +134,8 @@ Pan and zoom freely; `R` hands the camera back. For a long step, choose **Read f
 
 Click a [linked junction](shapes-and-connectors.md#linked-junctions) to travel to where the flow
 continues. `⇧G` or the bar at the top left brings you back, and the presentation carries on from its
-step. [Looking inside a shape](depth.md#present-and-export) and coming back out does the same.
+step. [Looking inside a shape](depth.md#present-and-export) and coming back out does the same, and
+a flow can [do it for you](#go-inside-a-shape) as one of its steps.
 
 A [sequence](sequence-diagrams.md) presents the same way, one message at a time: select it and
 choose **Present this sequence**.

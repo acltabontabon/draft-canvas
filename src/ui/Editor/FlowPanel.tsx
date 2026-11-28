@@ -1,10 +1,13 @@
-import { Fragment, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
-import { useReactFlow } from '@xyflow/react';
+import { Fragment, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
+import { useReactFlow, useReactFlowStoreApi } from '@xyflow/react';
+import { canCreateInside, hasInside } from '../../depth/tree';
 import { categoryOf } from '../../document/connectorSemantics';
 import { effectiveConnectorText } from '../../document/edgeSemantics';
 import { displayNameFor } from '../../document/factory';
 import { flowIsPlayable } from '../../document/flow';
-import type { DraftFlow, DraftFlowStep } from '../../document/types';
+import { LIMITS } from '../../document/limits';
+import type { DraftFlow, DraftFlowStep, DraftStepFrame } from '../../document/types';
+import { coveredBy, shownRect } from '../../presentation/framing';
 import { isEditableTarget, isImeKeyEvent } from '../../lib/isEditableTarget';
 import { count } from '../../lib/plural';
 import { useEditorStore } from '../../store/editorStore';
@@ -23,6 +26,11 @@ import { Icon } from '../common/Icon';
  * creating, never a separate errand. Present, rename and delete stay out of the way until a row
  * is hovered or focused; the active row keeps its Present button showing, so the primary action
  * for "the flow I'm working on" is always one click. Expanding a row reveals its ordered steps.
+ *
+ * A step's caption is written where it is read, in its row. Under the steps sit the three things
+ * that are about the flow as a walkthrough rather than about one step: a step that is a view of
+ * the diagram, a step that lights what is selected, and whether the picture is built up as it is
+ * told. A step's own tools (its note, its view, the shape it goes inside) open under it from More.
  *
  * Semantics: a tree, as the Outline is — each flow is a treeitem that opens onto its steps (a group
  * beside its row, the row's through `aria-owns`), with `aria-expanded`. It used to be a listbox of options, whose children are
@@ -53,6 +61,7 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
   const [activeRow, setActiveRow] = useState<string | null>(null);
   const rootRef = useRef<HTMLElement>(null);
   const stepsIdBase = useId();
+  const viewNow = useViewNow(rootRef);
 
   // A "new flow" made elsewhere (palette, a connector's chip) asks to be named here. One-shot:
   // consumed and cleared at once, so it can't re-fire on a remount — see `flowRenameRequestId`.
@@ -130,6 +139,8 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     if (isEditableTarget(target)) return; // the rename field owns its own keys
+    // A menu of a step's own (which flow to tell inside a shape) keeps its keys.
+    if (target instanceof HTMLSelectElement) return;
     // A flow's steps sit beside its row, not inside it: a key pressed among them is still that flow's.
     const holder = target.closest<HTMLElement>('.dc-flow-steps-holder');
     const row = target.closest<HTMLElement>('.dc-flow-row') ?? (holder?.previousElementSibling as HTMLElement | null) ?? null;
@@ -373,6 +384,7 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
                         toolsOpen={toolsStepId === step.id}
                         onToggleTools={() => setToolsStepId(toolsStepId === step.id ? null : step.id)}
                         canAddSelection={selection.nodes.length > 0 || selection.edges.length > 0}
+                        viewNow={viewNow}
                         addSelection={() => {
                           // One undo step for the whole selection, not one per element.
                           const state = useEditorStore.getState();
@@ -393,6 +405,48 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
                       </li>
                     )}
                   </ol>
+                  {/* About the flow as a walkthrough, not about one step: steps that have no
+                      connector of their own, and how the picture arrives. Where "+ Selection" sits
+                      for a step, in the same quiet row. */}
+                  {!readOnly && (
+                    <div className="dc-flow-step-tools dc-flow-tools">
+                      <Button
+                        variant="quiet"
+                        title="Add a step that shows what is on screen now, with nothing singled out"
+                        disabled={flow.steps.length >= LIMITS.maxStepsPerFlow}
+                        onClick={() => {
+                          const frame = viewNow();
+                          if (!frame) return;
+                          useEditorStore.getState().addFlowSceneStep(flow.id, { frame });
+                          // Shown what it took: the part of the canvas the panel leaves, outlined for a moment.
+                          flashFrame(frame, flow);
+                        }}
+                      >
+                        Add this view
+                      </Button>
+                      <Button
+                        variant="quiet"
+                        title={
+                          selection.nodes.length > 0 || selection.edges.length > 0
+                            ? 'Add a step that lights what is selected'
+                            : 'Select shapes or connectors on the canvas first, then add them as a step'
+                        }
+                        disabled={(selection.nodes.length === 0 && selection.edges.length === 0) || flow.steps.length >= LIMITS.maxStepsPerFlow}
+                        onClick={() => useEditorStore.getState().addFlowSceneStep(flow.id, { extraNodeIds: selection.nodes, extraEdgeIds: selection.edges })}
+                      >
+                        Add selection
+                      </Button>
+                      <Button
+                        variant="quiet"
+                        icon={flow.buildUp ? 'check' : undefined}
+                        active={flow.buildUp === true}
+                        title="While presenting, each step’s shapes and connectors appear when the telling reaches them"
+                        onClick={() => useEditorStore.getState().setFlowBuildUp(flow.id, flow.buildUp !== true)}
+                      >
+                        Build up
+                      </Button>
+                    </div>
+                  )}
                   </li>
                 )}
               </Fragment>
@@ -477,6 +531,85 @@ function FlowTitleInput({ flow, onDone }: { flow: DraftFlow; onDone: (title: str
   );
 }
 
+/** How long a frame just taken shows itself on the canvas (`.dc-frame-preview[data-flash]`). */
+const FRAME_FLASH_MS = 900;
+
+/** Outlines `frame` on the canvas for a moment, then lets go of it unless something else took its place. */
+function flashFrame(frame: DraftStepFrame, flow: DraftFlow): void {
+  const preview = { frame, flash: true, ...(flow.accent ? { accent: flow.accent } : {}) };
+  useUiStore.getState().setFramePreview(preview);
+  window.setTimeout(() => {
+    if (useUiStore.getState().framePreview === preview) useUiStore.getState().setFramePreview(null);
+  }, FRAME_FLASH_MS);
+}
+
+/**
+ * What is on screen now, as a step's frame: the part of the room the canvas shows, less what this
+ * panel lies over. Read when asked, from the canvas itself: the store's live viewport follows only
+ * the person's own pans, so after Fit, a zoom shortcut or a jump it would frame somewhere else.
+ */
+function useViewNow(panel: RefObject<HTMLElement | null>): () => DraftStepFrame | null {
+  const { getViewport } = useReactFlow();
+  const store = useReactFlowStoreApi().optionsStore;
+  return () => {
+    const pane = store.getState().domNode?.getBoundingClientRect();
+    if (!pane || pane.width <= 0 || pane.height <= 0) return null;
+    const cover = panel.current?.getBoundingClientRect() ?? null;
+    const view = { x: pane.left, y: pane.top, width: pane.width, height: pane.height };
+    const insets = coveredBy(view, cover ? { x: cover.left, y: cover.top, width: cover.width, height: cover.height } : null);
+    const rect = shownRect(getViewport(), view, insets);
+    // Whole numbers: a frame is a picture of the room, not a measurement of this window.
+    return { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
+  };
+}
+
+/**
+ * A field written in place, in a step's row: its caption (one line) or its note (several). Enter
+ * commits a caption and ⌘Enter a note, leaving the field commits either, Escape keeps what was
+ * there. The cancel is a ref for the reason `FlowTitleInput`'s is: `blur()` fires synchronously
+ * from the Escape handler, before a render could carry a flag across.
+ */
+function StepField({
+  kind,
+  label,
+  value,
+  placeholder,
+  onDone,
+}: {
+  kind: 'caption' | 'note';
+  label: string;
+  value: string;
+  placeholder: string;
+  onDone: (value: string | null) => void;
+}) {
+  const cancelled = useRef(false);
+  const shared = {
+    autoFocus: true,
+    'aria-label': label,
+    defaultValue: value,
+    placeholder,
+    onBlur: (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => onDone(cancelled.current ? null : event.currentTarget.value),
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      event.stopPropagation();
+      if (isImeKeyEvent(event)) return;
+      if (event.key === 'Enter' && (kind === 'caption' || event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        event.currentTarget.blur();
+      }
+      if (event.key === 'Escape') {
+        cancelled.current = true;
+        event.currentTarget.blur();
+      }
+    },
+    onClick: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  };
+  return kind === 'caption' ? (
+    <input {...shared} className="dc-flow-step-input" maxLength={LIMITS.maxLabelLength} onFocus={(event) => event.currentTarget.select()} />
+  ) : (
+    <textarea {...shared} className="dc-flow-step-input dc-flow-step-note-input" rows={3} maxLength={LIMITS.maxStepNoteLength} />
+  );
+}
+
 function StepRow({
   flow,
   step,
@@ -487,6 +620,7 @@ function StepRow({
   onToggleTools,
   canAddSelection,
   addSelection,
+  viewNow,
   readOnly,
 }: {
   flow: DraftFlow;
@@ -498,11 +632,11 @@ function StepRow({
   onToggleTools: () => void;
   canAddSelection: boolean;
   addSelection: () => void;
+  viewNow: () => DraftStepFrame | null;
   readOnly: boolean;
 }) {
-  // The camera on screen. The store's live viewport follows only the person's own pans, so after
-  // Shift+1, a zoom shortcut or a jump it pinned somewhere else than the button promises.
-  const { getViewport } = useReactFlow();
+  const [editing, setEditing] = useState<'caption' | 'note' | null>(null);
+  const captionRef = useRef<HTMLButtonElement>(null);
   const edge = step.edgeId ? edges.get(step.edgeId) : undefined;
   if (step.edgeId && !edge) return null; // dangling — pruned on next edit, not shown meanwhile
   const source = edge ? nodes.get(edge.source) : undefined;
@@ -513,61 +647,147 @@ function StepRow({
   const extraEdges = (step.extraEdgeIds ?? [])
     .map((id) => edges.get(id))
     .filter((e): e is NonNullable<typeof e> => Boolean(e));
-  // The step's own caption, else whatever the connector itself says on the canvas — its label when
-  // it has one, otherwise its relationship. Reading `edge.label` alone left every step of a flow
-  // built from plain connectors with a blank line here while the canvas said "writes to".
-  const detail =
-    step.caption?.trim() ||
-    (edge
-      ? effectiveConnectorText(edge, {
-          source: source ? categoryOf(source) : undefined,
-          target: target ? categoryOf(target) : undefined,
-        })
-      : undefined);
+  // The shape this step goes inside, and the flows of that shape's own room it could tell there.
+  const entered = step.enter ? nodes.get(step.enter.nodeId) : undefined;
+  const innerFlows = entered?.inside?.flows ?? [];
+  // The flow the step names is not in that room: when presented, the room is shown instead.
+  const flowGone = entered !== undefined && step.enter?.flowId !== undefined && !innerFlows.some((inner) => inner.id === step.enter?.flowId);
+  // "Go inside here" is about one shape: the only one the step lights, when it can hold an inside.
+  const lit = [...new Set([...(edge ? [edge.source, edge.target] : []), ...extraNodes.map((node) => node.id)])];
+  const only = !edge && lit.length === 1 ? nodes.get(lit[0]!) : undefined;
+  const canGoInside = !entered && only !== undefined && (hasInside(only) || canCreateInside(only));
+  const pinned = step.frame !== undefined || step.viewport !== undefined;
+  // The connector's own words: what the canvas says where the step has no caption of its own. Reading
+  // `edge.label` alone left every step of a flow built from plain connectors with a blank line here
+  // while the canvas said "writes to".
+  const connectorWords = edge
+    ? effectiveConnectorText(edge, {
+        source: source ? categoryOf(source) : undefined,
+        target: target ? categoryOf(target) : undefined,
+      })
+    : undefined;
+  const caption = step.caption?.trim() || undefined;
+  const detail = caption || connectorWords || undefined;
   /** The words on the step's row, which its name repeats. */
   const shown = edge
     ? `${source ? displayNameFor(source) : 'Untitled'} → ${target ? displayNameFor(target) : 'Untitled'}`
     : extraNodes.length > 0
       ? extraNodes.map((n) => displayNameFor(n)).join(', ')
-      : step.viewport
-        ? 'Pinned view'
-        : 'Empty step';
-  const hasExtras = extraNodes.length > 0 || extraEdges.length > 0 || step.viewport !== undefined;
+      : entered
+        ? displayNameFor(entered)
+        : pinned
+          ? 'This view'
+          : 'Empty step';
+  // A scene that is only its view keeps it: taking it away would leave a step that shows nothing.
+  const viewIsAll = !edge && extraNodes.length === 0 && extraEdges.length === 0 && !entered;
+  const hasExtras = extraNodes.length > 0 || extraEdges.length > 0 || (pinned && !viewIsAll) || entered !== undefined;
+  const store = () => useEditorStore.getState();
+  // The part of the canvas this step shows, outlined there while its row is being looked at.
+  const showFrame = () => {
+    if (step.frame) useUiStore.getState().setFramePreview({ frame: step.frame, ...(flow.accent ? { accent: flow.accent } : {}) });
+  };
+  const hideFrame = () => {
+    const shown = useUiStore.getState().framePreview;
+    if (shown && shown.frame === step.frame && !shown.flash) useUiStore.getState().setFramePreview(null);
+  };
+  // One chip, not two: a step that goes inside the only shape it lights says so once.
+  const chipNodes = entered && !edge && extraNodes.length === 1 && extraNodes[0]!.id === entered.id ? [] : extraNodes;
+  const editCaption = () => {
+    if (!readOnly) setEditing('caption');
+  };
 
   return (
     // The step is its row alone, not the chips and tools under it: a step's name ("Step 1: Shopper →
     // Orders API, places order") says the words on its row, in their order, and nothing else is in it.
-    <li className="dc-flow-step-row-group" role="none">
-      <div className="dc-flow-step-row" role="treeitem" aria-level={2} aria-label={`Step ${index + 1}: ${shown}${detail ? `, ${detail}` : ''}`}>
+    <li
+      className="dc-flow-step-row-group"
+      role="none"
+      onMouseEnter={showFrame}
+      onMouseLeave={hideFrame}
+      onFocus={showFrame}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) hideFrame();
+      }}
+    >
+      <div
+        className="dc-flow-step-row"
+        role="treeitem"
+        aria-level={2}
+        aria-label={`Step ${index + 1}: ${shown}${detail ? `, ${detail}` : ''}`}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          // Enter on the row itself writes its caption; a focused button inside it activates on its own.
+          if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
+          event.preventDefault();
+          event.stopPropagation();
+          editCaption();
+        }}
+      >
         <span className="dc-flow-step-index">{index + 1}</span>{' '}
-        <button
-          type="button"
-          className="dc-flow-step-label"
-          title={
-            edge
-              ? `${source ? displayNameFor(source) : 'Untitled'} → ${target ? displayNameFor(target) : 'Untitled'}${detail ? ` · ${detail}` : ''} — select this connector`
-              : detail
-          }
-          onClick={() => (edge ? useEditorStore.getState().setSelection({ nodes: [], edges: [edge.id] }) : undefined)}
-        >
-          {edge ? (
-            <>
-              {source ? displayNameFor(source) : 'Untitled'}
-              {' '}
-              <span className="dc-flow-step-arrow">→</span>
-              {' '}
-              {target ? displayNameFor(target) : 'Untitled'}
-            </>
+        <span className="dc-flow-step-words">
+          <button
+            type="button"
+            className="dc-flow-step-label"
+            title={
+              edge
+                ? `${source ? displayNameFor(source) : 'Untitled'} → ${target ? displayNameFor(target) : 'Untitled'}${detail ? ` · ${detail}` : ''} — select this connector`
+                : detail
+            }
+            onClick={() => (edge ? store().setSelection({ nodes: [], edges: [edge.id] }) : undefined)}
+          >
+            {edge ? (
+              <>
+                {source ? displayNameFor(source) : 'Untitled'}
+                {' '}
+                <span className="dc-flow-step-arrow">→</span>
+                {' '}
+                {target ? displayNameFor(target) : 'Untitled'}
+              </>
+            ) : (
+              shown
+            )}
+          </button>
+          {editing === 'caption' ? (
+            <StepField
+              kind="caption"
+              label={`Caption for step ${index + 1}`}
+              value={caption ?? ''}
+              placeholder={connectorWords ?? 'What this step says'}
+              onDone={(value) => {
+                if (value !== null) store().updateFlowStepCaption(flow.id, step.id, value);
+                setEditing(null);
+                captionRef.current?.focus();
+              }}
+            />
           ) : (
-            shown
+            (detail || !readOnly) && (
+              <>
+                {' '}
+                {/* The caption is written where it is read. With none (and no words from the
+                    connector to stand in), the invitation shows only while the row is being looked at. */}
+                <button
+                  ref={captionRef}
+                  type="button"
+                  className="dc-flow-step-caption"
+                  data-empty={detail ? undefined : 'true'}
+                  // Named by its words when it has some: what the row says is what it is called.
+                  aria-label={detail ? undefined : `Add a caption to step ${index + 1}`}
+                  title={readOnly ? detail : caption ? 'Edit caption' : 'Add a caption'}
+                  disabled={readOnly}
+                  onClick={editCaption}
+                >
+                  {detail ?? 'Add a caption'}
+                </button>
+              </>
+            )
           )}
-          {detail && (
-            <>
-              {' '}
-              <em className="dc-flow-step-caption">{detail}</em>
-            </>
-          )}
-        </button>
+        </span>
+        {step.note && (
+          // A quiet mark, not the words: a note is for the presenter, and the row is read by everyone.
+          <span className="dc-flow-step-note-mark" role="img" aria-label="Has a note" title={`Note: ${step.note}`}>
+            <Icon name="quote" size={11} />
+          </span>
+        )}
         <span className="dc-flow-step-actions">
           {/* Steps run down the list, so up and down — and each label names its step, since every row
               repeats the same buttons. */}
@@ -577,7 +797,7 @@ function StepRow({
             aria-label={`Move step ${index + 1} earlier`}
             title="Move earlier"
             disabled={readOnly || index === 0}
-            onClick={() => useEditorStore.getState().moveFlowStep(flow.id, step.id, -1)}
+            onClick={() => store().moveFlowStep(flow.id, step.id, -1)}
           />
           <Button
             icon="down"
@@ -585,7 +805,7 @@ function StepRow({
             aria-label={`Move step ${index + 1} later`}
             title="Move later"
             disabled={readOnly || index === flow.steps.length - 1}
-            onClick={() => useEditorStore.getState().moveFlowStep(flow.id, step.id, 1)}
+            onClick={() => store().moveFlowStep(flow.id, step.id, 1)}
           />
           <Button
             icon="more"
@@ -593,7 +813,7 @@ function StepRow({
             active={toolsOpen}
             aria-expanded={toolsOpen}
             aria-label={`More for step ${index + 1}`}
-            title="Spotlight extra shapes, or pin the camera for this step"
+            title="A note, more to light, this step’s view, or going inside a shape"
             disabled={readOnly}
             onClick={onToggleTools}
           />
@@ -603,14 +823,14 @@ function StepRow({
             aria-label={`Remove step ${index + 1}`}
             title="Remove step"
             disabled={readOnly}
-            onClick={() => useEditorStore.getState().removeFlowStep(flow.id, step.id)}
+            onClick={() => store().removeFlowStep(flow.id, step.id)}
           />
         </span>
       </div>
 
       {hasExtras && (
         <div className="dc-flow-step-extras">
-          {extraNodes.map((node) => (
+          {chipNodes.map((node) => (
             <span key={node.id} className="dc-flow-step-chip">
               <span className="dc-flow-step-chip-label" title={displayNameFor(node)}>
                 {displayNameFor(node)}
@@ -620,7 +840,7 @@ function StepRow({
                 variant="quiet"
                 aria-label={`Remove ${displayNameFor(node)} from step`}
                 disabled={readOnly}
-                onClick={() => useEditorStore.getState().removeFlowStepExtraNode(flow.id, step.id, node.id)}
+                onClick={() => store().removeFlowStepExtraNode(flow.id, step.id, node.id)}
               />
             </span>
           ))}
@@ -638,12 +858,12 @@ function StepRow({
                   variant="quiet"
                   aria-label="Remove connector from step"
                   disabled={readOnly}
-                  onClick={() => useEditorStore.getState().removeFlowStepExtraEdge(flow.id, step.id, extraEdge.id)}
+                  onClick={() => store().removeFlowStepExtraEdge(flow.id, step.id, extraEdge.id)}
                 />
               </span>
             );
           })}
-          {step.viewport && (
+          {pinned && !viewIsAll && (
             <span className="dc-flow-step-chip">
               <span className="dc-flow-step-chip-label">Pinned view</span>
               <Button
@@ -651,16 +871,51 @@ function StepRow({
                 variant="quiet"
                 aria-label="Clear this step’s pinned view"
                 disabled={readOnly}
-                onClick={() => useEditorStore.getState().setFlowStepViewport(flow.id, step.id, null)}
+                onClick={() => store().setFlowStepFrame(flow.id, step.id, null)}
+              />
+            </span>
+          )}
+          {entered && (
+            <span className="dc-flow-step-chip" data-warn={flowGone ? 'true' : undefined}>
+              <span className="dc-flow-step-chip-label">
+                {flowGone
+                  ? `Goes inside ${displayNameFor(entered)}. The flow it plays is no longer there: it shows the whole view`
+                  : `Goes inside ${displayNameFor(entered)}`}
+              </span>
+              <Button
+                icon="close"
+                variant="quiet"
+                aria-label={`Stay outside ${displayNameFor(entered)}`}
+                title="Stay outside"
+                disabled={readOnly}
+                onClick={() => store().setFlowStepEnter(flow.id, step.id, null)}
               />
             </span>
           )}
         </div>
       )}
 
+      {!readOnly && editing === 'note' && (
+        <div className="dc-flow-step-note">
+          <StepField
+            kind="note"
+            label={`Note for step ${index + 1}`}
+            value={step.note ?? ''}
+            placeholder="What you want to remember to say here. Saved with the diagram; shown while presenting when you press N."
+            onDone={(value) => {
+              if (value !== null) store().updateFlowStepNote(flow.id, step.id, value);
+              setEditing(null);
+            }}
+          />
+        </div>
+      )}
+
       {!readOnly && toolsOpen && (
         <div className="dc-flow-step-tools">
           {/* No aria-label: the visible words are the name, so speech control users can say them. */}
+          <Button variant="quiet" title="What you want to remember to say at this step" onClick={() => setEditing('note')}>
+            Note…
+          </Button>
           <Button
             variant="quiet"
             title={canAddSelection ? 'Spotlight whatever is selected on the canvas during this step' : 'Select shapes or connectors on the canvas first, then add them to this step'}
@@ -671,11 +926,48 @@ function StepRow({
           </Button>
           <Button
             variant="quiet"
-            title="Present this step from exactly the current camera position"
-            onClick={() => useEditorStore.getState().setFlowStepViewport(flow.id, step.id, getViewport())}
+            title="Present this step showing what is on screen now, fitted to whatever window it is presented in"
+            onClick={() => {
+              const frame = viewNow();
+              if (!frame) return;
+              store().setFlowStepFrame(flow.id, step.id, frame);
+              flashFrame(frame, flow);
+            }}
           >
-            {step.viewport ? 'Update pinned view' : 'Pin view'}
+            {pinned ? 'Update pinned view' : 'Pin this view'}
           </Button>
+          {canGoInside && only && (
+            <Button
+              variant="quiet"
+              title={`Stepping on from here goes inside ${displayNameFor(only)}, and comes back out to the next step`}
+              onClick={() => store().setFlowStepEnter(flow.id, step.id, { nodeId: only.id })}
+            >
+              Go inside here
+            </Button>
+          )}
+          {entered && (
+            <>
+              <Button variant="quiet" title={`Present this step without going inside ${displayNameFor(entered)}`} onClick={() => store().setFlowStepEnter(flow.id, step.id, null)}>
+                Stay outside
+              </Button>
+              {/* Which of the room's flows to tell in there; the whole view unless one is chosen. */}
+              {(innerFlows.length > 0 || flowGone) && (
+                <select
+                  className="dc-flow-step-select"
+                  aria-label={`What to show inside ${displayNameFor(entered)}`}
+                  value={flowGone ? '' : (step.enter?.flowId ?? '')}
+                  onChange={(event) => store().setFlowStepEnter(flow.id, step.id, { nodeId: entered.id, ...(event.target.value ? { flowId: event.target.value } : {}) })}
+                >
+                  <option value="">Show the whole view</option>
+                  {innerFlows.map((inner) => (
+                    <option key={inner.id} value={inner.id}>
+                      Play “{inner.title}”
+                    </option>
+                  ))}
+                </select>
+              )}
+            </>
+          )}
         </div>
       )}
     </li>

@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   captionCornerFor,
   composeStep,
+  coveredBy,
+  fitFrame,
   frameManualStep,
   frameOverview,
   frameStep,
   OVERVIEW_MAX_ZOOM,
   screenRectOf,
+  shownRect,
   STEP_MAX_ZOOM,
 } from '../src/presentation/framing';
 
@@ -173,5 +176,109 @@ describe('frameManualStep', () => {
     const camera = { x: 0, y: 0, zoom: 1 };
     expect(frameManualStep({ x: 1200, y: 300, width: 100, height: 100 }, camera, view, insets).kind).not.toBe('stay');
     expect(frameManualStep({ x: 1199, y: 300, width: 100, height: 100 }, camera, view, insets).kind).toBe('stay');
+  });
+});
+
+describe('fitFrame: a step’s own picture, fitted to whatever window presents it', () => {
+  /** What the presenter framed: a landscape rectangle of the room, somewhere off the origin. */
+  const frame = { x: 400, y: 200, width: 1600, height: 900 };
+  const chrome = { top: 64, right: 40, bottom: 128, left: 40 };
+  const windows = {
+    '16:9': { width: 1920, height: 1080 },
+    '4:3': { width: 1024, height: 768 },
+    'narrow and tall': { width: 480, height: 900 },
+  };
+
+  for (const [name, window] of Object.entries(windows)) {
+    it(`shows all of the frame, centred in the room the chrome leaves, at ${name}`, () => {
+      const camera = fitFrame(frame, window, chrome);
+      const rect = screenRectOf(frame, camera);
+      const safe = { x: chrome.left, y: chrome.top, width: window.width - chrome.left - chrome.right, height: window.height - chrome.top - chrome.bottom };
+      // All of it is inside the safe area…
+      expect(rect.x).toBeGreaterThanOrEqual(safe.x - 0.001);
+      expect(rect.y).toBeGreaterThanOrEqual(safe.y - 0.001);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(safe.x + safe.width + 0.001);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(safe.y + safe.height + 0.001);
+      // …as large as it goes: one pair of its edges touches the safe area's…
+      const touchesAcross = Math.abs(rect.width - safe.width) < 0.001;
+      const touchesDown = Math.abs(rect.height - safe.height) < 0.001;
+      expect(touchesAcross || touchesDown).toBe(true);
+      // …and centred in it.
+      expect(rect.x + rect.width / 2).toBeCloseTo(safe.x + safe.width / 2, 3);
+      expect(rect.y + rect.height / 2).toBeCloseTo(safe.y + safe.height / 2, 3);
+    });
+  }
+
+  it('is the same picture on every window: only its size differs', () => {
+    const cameras = Object.values(windows).map((window) => fitFrame(frame, window, chrome));
+    expect(new Set(cameras.map((camera) => camera.zoom.toFixed(4))).size).toBe(3);
+    expect(cameras[0]!.zoom).toBeGreaterThan(cameras[1]!.zoom);
+    expect(cameras[1]!.zoom).toBeGreaterThan(cameras[2]!.zoom);
+  });
+
+  it('never goes past the canvas’s own limits: a very large diagram is centred at the widest, a tiny frame at the closest', () => {
+    const window = windows['16:9'];
+    const vast = { x: -50_000, y: -30_000, width: 100_000, height: 60_000 };
+    const wide = fitFrame(vast, window, chrome);
+    expect(wide.zoom).toBe(0.1);
+    const rect = screenRectOf(vast, wide);
+    expect(rect.x + rect.width / 2).toBeCloseTo(chrome.left + (window.width - chrome.left - chrome.right) / 2, 3);
+    expect(rect.y + rect.height / 2).toBeCloseTo(chrome.top + (window.height - chrome.top - chrome.bottom) / 2, 3);
+    expect(fitFrame({ x: 0, y: 0, width: 30, height: 30 }, window, chrome).zoom).toBe(4);
+  });
+
+  it('keeps clear of the step’s caption: beside it on a wide window, above it on a tall one, whichever leaves the picture larger', () => {
+    const caption = { width: 360, height: 132 };
+    const captionBox = (window: { width: number; height: number }) => ({ x: chrome.left, y: window.height - chrome.bottom - caption.height, width: caption.width, height: caption.height });
+    const overlaps = (a: { x: number; y: number; width: number; height: number }, b: typeof a) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+    for (const window of Object.values(windows)) {
+      const camera = fitFrame(frame, window, chrome, caption);
+      expect(overlaps(screenRectOf(frame, camera), captionBox(window))).toBe(false);
+      expect(camera.zoom).toBeLessThanOrEqual(fitFrame(frame, window, chrome).zoom);
+    }
+    // A landscape picture on a tall window goes above the caption; a tall picture on a wide one, beside it.
+    const tall = fitFrame(frame, windows['narrow and tall'], chrome, caption);
+    expect(screenRectOf(frame, tall).y + screenRectOf(frame, tall).height).toBeLessThanOrEqual(captionBox(windows['narrow and tall']).y);
+    const column = { x: 0, y: 0, width: 400, height: 1200 };
+    const beside = fitFrame(column, windows['16:9'], chrome, caption);
+    expect(screenRectOf(column, beside).x).toBeGreaterThanOrEqual(chrome.left + caption.width);
+  });
+
+  it('with no room at all it still answers, and with a window too small for the caption it uses what there is', () => {
+    expect(Number.isFinite(fitFrame(frame, { width: 0, height: 0 }, chrome).zoom)).toBe(true);
+    const cramped = { width: 300, height: 260 };
+    expect(fitFrame(frame, cramped, chrome, { width: 360, height: 132 })).toEqual(fitFrame(frame, cramped, chrome));
+  });
+});
+
+describe('shownRect and coveredBy: what "Add this view" keeps', () => {
+  const window = { width: 1280, height: 800 };
+  const none = { top: 0, right: 0, bottom: 0, left: 0 };
+
+  it('is the part of the room on screen, and fitting it back shows the same thing', () => {
+    const camera = { x: -300, y: 120, zoom: 0.8 };
+    const rect = shownRect(camera, window, none);
+    expect(rect).toEqual({ x: 375, y: -150, width: 1600, height: 1000 });
+    const back = fitFrame(rect, window, none);
+    expect(back.zoom).toBeCloseTo(camera.zoom, 6);
+    expect(back.x).toBeCloseTo(camera.x, 6);
+    expect(back.y).toBeCloseTo(camera.y, 6);
+  });
+
+  it('leaves out what a panel docked over the canvas covers, from whichever side it reaches', () => {
+    const pane = { x: 56, y: 48, width: 1280, height: 800 };
+    const onTheRight = { x: 56 + 1280 - 312, y: 60, width: 300, height: 500 };
+    expect(coveredBy(pane, onTheRight)).toEqual({ ...none, right: 312 });
+    expect(coveredBy(pane, { x: 68, y: 60, width: 300, height: 500 })).toEqual({ ...none, left: 312 });
+    const rect = shownRect({ x: 0, y: 0, zoom: 1 }, window, coveredBy(pane, onTheRight));
+    expect(rect).toEqual({ x: 0, y: 0, width: 968, height: 800 });
+  });
+
+  it('takes nothing for a panel that is not there, is elsewhere, or covers everything', () => {
+    const pane = { x: 0, y: 0, width: 1000, height: 600 };
+    expect(coveredBy(pane, null)).toEqual(none);
+    expect(coveredBy(pane, { x: 1200, y: 0, width: 300, height: 600 })).toEqual(none);
+    expect(coveredBy(pane, { x: 0, y: 700, width: 300, height: 100 })).toEqual(none);
+    expect(coveredBy(pane, { x: -10, y: -10, width: 1100, height: 700 })).toEqual(none);
   });
 });

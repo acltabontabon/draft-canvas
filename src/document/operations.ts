@@ -11,7 +11,7 @@ import { addInk, reissueInk } from './ink';
 import { OPEN_POINT_ID_PREFIX, pruneOpenPoints } from './openPoints';
 import { defaultSizeFor, maxSizeFor } from './factory';
 import { anchorBandOf, bandWords } from './queueGeometry';
-import { pruneFlowSteps } from './flow';
+import { cleanStepFrame, pruneFlowSteps, stepShowsSomething } from './flow';
 import { LIMITS } from './limits';
 import { cleanDescription, cleanEdgeLabel, cleanText, cleanTextFields, cleanTitle, cleanTechnology } from './sanitize';
 import { replicasField } from './replicas';
@@ -28,6 +28,7 @@ import type {
   DraftEdge,
   DraftFlow,
   DraftFlowStep,
+  DraftStepEnter,
   DraftInside,
   DraftNode,
   DraftPoint,
@@ -505,7 +506,7 @@ export function extractFragment(doc: DraftDocument, nodeIds: Iterable<string>): 
  * membership, flows and their steps. Positions are untouched: an inside has its own space, and a
  * copy of it opens looking exactly like the original did.
  */
-function reidentifyInside(inside: DraftInside, renamed?: IdRenames): DraftInside {
+function reidentifyInside(inside: DraftInside, renamed?: IdRenames, flowRenames: Map<string, string> = new Map()): DraftInside {
   const nodeIds = new Map(inside.nodes.map((node) => [node.id, createId('n')]));
   const edgeIds = new Map(inside.edges.map((edge) => [edge.id, createId('e')]));
   if (renamed) {
@@ -521,7 +522,7 @@ function reidentifyInside(inside: DraftInside, renamed?: IdRenames): DraftInside
       else delete next.parentId;
     }
     if (node.attachments) next.attachments = node.attachments.map((a) => ({ ...a, id: createId('a') }));
-    if (node.inside) next.inside = reidentifyInside(node.inside, renamed);
+    if (node.inside) next.inside = reidentifyInside(node.inside, renamed, flowRenames);
     return repointParticipantLinks(next, nodeIds);
   });
 
@@ -547,6 +548,8 @@ function reidentifyInside(inside: DraftInside, renamed?: IdRenames): DraftInside
   // Every flow's new id first, so a variant points at the copy of the flow it varies. Carried over
   // as it was, it named the original room's flow, which validation then dropped on the next open.
   const flowIds = new Map(inside.flows.map((flow) => [flow.id, createId('f')]));
+  // For the room above: a step there that goes inside one of its shapes names a flow of this room.
+  for (const [from, to] of flowIds) flowRenames.set(from, to);
   const flows = inside.flows.map((flow) => {
     const next: DraftFlow = {
       ...flow,
@@ -556,6 +559,9 @@ function reidentifyInside(inside: DraftInside, renamed?: IdRenames): DraftInside
         if (step.edgeId) next.edgeId = edgeIds.get(step.edgeId) ?? step.edgeId;
         if (step.extraEdgeIds) next.extraEdgeIds = step.extraEdgeIds.map((id) => edgeIds.get(id) ?? id);
         if (step.extraNodeIds) next.extraNodeIds = step.extraNodeIds.map((id) => nodeIds.get(id) ?? id);
+        // The shape it goes inside is a copy now, and so is the flow told in there (the rooms
+        // below were copied first, above, and said what each of their flows became).
+        if (step.enter) next.enter = copiedEnter(step.enter, nodeIds.get(step.enter.nodeId) ?? step.enter.nodeId, flowRenames);
         return next;
       }),
     };
@@ -575,6 +581,13 @@ function reidentifyInside(inside: DraftInside, renamed?: IdRenames): DraftInside
   // as just a drawing would quietly stop being one.
   if (inside.level !== undefined) next.level = inside.level;
   return next;
+}
+
+/** A step's `enter`, re-pointed at the copy of its shape and of the flow told inside it. A flow
+ *  that was not copied (it was never there) is left named as it was: nothing resolves it either way. */
+function copiedEnter(enter: DraftStepEnter, nodeId: string, flowRenames: ReadonlyMap<string, string>): DraftStepEnter {
+  const flowId = enter.flowId === undefined ? undefined : (flowRenames.get(enter.flowId) ?? enter.flowId);
+  return flowId === undefined ? { nodeId } : { nodeId, flowId };
 }
 
 interface ContentCount {
@@ -636,6 +649,9 @@ function pasteUsage(doc: DraftDocument, used: PasteUsage | undefined): ContentCo
 export interface IdRenames {
   nodes: Map<string, string>;
   edges: Map<string, string>;
+  /** The flows of every room that was copied along, inside the shapes: what a step that goes
+   *  inside one of those shapes is re-pointed by. Absent where no caller reads it. */
+  flows?: Map<string, string>;
 }
 
 /**
@@ -731,6 +747,7 @@ function instantiateFragment(
   for (const node of fragment.nodes) idMap.set(node.id, createId('n'));
   // Only collected when a point could need it: most fragments carry none.
   const inner: IdRenames | undefined = fragment.openPoints?.length ? { nodes: new Map(), edges: new Map() } : undefined;
+  const innerFlows = new Map<string, string>();
 
   const copied = fragment.nodes.map((node) => {
     const next: DraftNode = {
@@ -755,7 +772,7 @@ function instantiateFragment(
     // And so does everything inside it, all the way down: a copy that kept the original's inner
     // ids would give two shapes rooms full of the same nodes, and the second copy of a copy would
     // then be ambiguous to every id-keyed thing in the app.
-    if (node.inside) next.inside = reidentifyInside(node.inside, inner);
+    if (node.inside) next.inside = reidentifyInside(node.inside, inner, innerFlows);
     // A sequence copied with the shapes its participants stand for follows the copies; one copied
     // alone goes on standing for the originals.
     return repointParticipantLinks(next, idMap);
@@ -802,7 +819,7 @@ function instantiateFragment(
     if (targets.length > 0) openPoints.push({ ...point, id: createId(OPEN_POINT_ID_PREFIX), targets });
   }
 
-  const renamed: IdRenames = { nodes: idMap, edges: edgeIdMap };
+  const renamed: IdRenames = { nodes: idMap, edges: edgeIdMap, flows: innerFlows };
   return openPoints.length > 0 ? { nodes, edges, openPoints, renamed } : { nodes, edges, renamed };
 }
 
@@ -905,6 +922,7 @@ export function pasteFragment(
     renamed: {
       nodes: new Map([...instantiated.renamed.nodes].filter(([, id]) => landedNodes.has(id))),
       edges: new Map([...instantiated.renamed.edges].filter(([, id]) => landedEdges.has(id))),
+      flows: instantiated.renamed.flows,
     },
   };
 }
@@ -939,7 +957,20 @@ export function pasteDocument(
       if (edgeId) next.edgeId = edgeId;
       if (step.extraEdgeIds) next.extraEdgeIds = step.extraEdgeIds.flatMap((id) => edges.get(id) ?? []);
       if (step.extraNodeIds) next.extraNodeIds = step.extraNodeIds.flatMap((id) => nodes.get(id) ?? []);
-      if (!edgeId && !next.extraEdgeIds?.length && !next.extraNodeIds?.length && !next.viewport) continue;
+      // The shape it goes inside, where that landed; and the flow told in there, which was copied
+      // with the shape under a new id.
+      if (step.enter) {
+        const entered = nodes.get(step.enter.nodeId);
+        if (entered) next.enter = copiedEnter(step.enter, entered, pasted.renamed.flows ?? new Map());
+        else delete next.enter;
+      }
+      // The picture it shows is of the same shapes, now `offset` away.
+      if (step.frame) {
+        const frame = cleanStepFrame({ ...step.frame, x: step.frame.x + offset.x, y: step.frame.y + offset.y });
+        if (frame) next.frame = frame;
+        else delete next.frame;
+      }
+      if (!stepShowsSomething(next)) continue;
       // A step's camera looks at the same shapes, now `offset` away, and stays within the coordinate
       // limit as a load keeps it (unclamped, one beside the edge was moved by the next open).
       if (step.viewport) {

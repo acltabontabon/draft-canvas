@@ -75,6 +75,13 @@ export interface ExportOptions {
   /** Preserve element ids in SVG data attributes for an interactive embedding. */
   identifyElements?: boolean;
   /**
+   * The strength each shape and connector is drawn at, for a transient picture of the canvas as it
+   * is being shown (a room flown between views while presenting, `presentation/shown.ts`). Never
+   * passed by an export of a diagram: left out, the picture is the plain one.
+   */
+  decorateNode?: SceneOptions['decorateNode'];
+  decorateEdge?: SceneOptions['decorateEdge'];
+  /**
    * Whether the picture keeps the room's handwritten sketches, drawn over everything as on the
    * canvas. Defaults to `true`. A selection-only export (`only`) leaves them out: a sketch belongs
    * to the view, not to any one shape.
@@ -427,6 +434,7 @@ export function renderDocumentSvg(
   const openPoints = options.openPoints === false ? [] : unresolvedOpenPoints(document);
   const scene = buildScene(document, nodeCtx, edgeCtx, {
     only: options.only, selectedFlow, openPoints, identifyElements: options.identifyElements,
+    decorateNode: options.decorateNode, decorateEdge: options.decorateEdge,
   });
   const withInk = options.ink !== false && !options.only;
   const inkEls = withInk ? inkSvgEls(document, theme.name) : [];

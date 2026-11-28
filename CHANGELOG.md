@@ -10,6 +10,24 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **Walkthroughs across views** — A step of a flow can go inside a shape, play that shape's own
+  flow, and come back out to the next step, so one presentation explains a system at more than one
+  level. In **Flows**, choose **⋯ → Go inside here** on a step. See
+  [Go inside a shape](docs/guides/flows-and-presentation.md#go-inside-a-shape).
+- **Write a flow in the Flows panel** — Click a step's caption to write it. **Add this view** adds
+  a step that shows what is on screen with nothing singled out, and **Add selection** one that
+  lights the shapes and connectors you have selected.
+- **Build up** — Turn it on for a flow and its picture arrives as you tell it: each step brings in
+  its own shapes, and its connector draws itself once.
+- **Presenter notes** — **⋯ → Note…** keeps what you want to remember to say at a step. Press `N`
+  while presenting to show your notes in the bar. They are on the screen you present from, so
+  anyone who can see it can read them.
+- **Pinned views fit the window** — A view pinned on a step is now a part of the diagram and not a
+  zoom level, so it shows the same thing on a laptop and on a projector. The part taken is outlined
+  on the canvas when you take it and when you point at its step.
+- **A fuller example** — **Try an example** now opens a small online store that shows what a
+  diagram can hold: a view inside one of its applications and another inside that, one part drawn
+  in two views, and a walkthrough that goes inside and comes back out.
 - **Checks** — The status bar counts what the drawing itself says is unfinished or tangled: a
   queue nothing consumes, services that call each other in a loop, connectors that lead nowhere.
   Open the list to go to each one, in any view. <!-- highlight -->

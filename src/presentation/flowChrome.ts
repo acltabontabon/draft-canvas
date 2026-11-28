@@ -73,6 +73,8 @@ export function describeFlowStep(step: FlowPlaybackStep, nodes: ReadonlyMap<stri
     return { headline: from === to ? from : `${from} to ${to}`, from, to, caption: step.caption };
   }
   if (!primary) {
+    // A scene names nothing: it is a view of the diagram, and its caption is all it says.
+    if (step.scene) return { headline: 'A view of the diagram', caption: step.caption };
     const named = step.extraNodes.map((node) => displayNameFor(node)).join(', ');
     return { headline: named || 'Frame', caption: step.caption };
   }
@@ -90,4 +92,15 @@ export function describeFlowStep(step: FlowPlaybackStep, nodes: ReadonlyMap<stri
     }) ||
     undefined;
   return { headline: `${from} to ${to}`, from, to, caption };
+}
+
+/**
+ * Said in the strip when a step meant to tell a flow inside a shape and it could not be told. A
+ * flow that is gone is known only by its id, so it cannot be named; one that is still there with
+ * nothing to show can.
+ */
+export function unplayedNotice(unplayed: { title?: string }): string {
+  return unplayed.title
+    ? `The flow “${unplayed.title}” has no steps to show: showing the whole view`
+    : 'The flow this step plays is no longer there: showing the whole view';
 }

@@ -19,14 +19,20 @@ import { useUiStore, type PresentationState } from '../store/uiStore';
 
 export interface Telling {
   path: DepthPath;
-  /** The flow and the step it was on; with no flow, the picker was showing (`flowId: null`). */
-  playback: Pick<FlowPlaybackState, 'flowId' | 'sequenceNodeId' | 'walk' | 'step' | 'stage'>;
+  /**
+   * The flow and the step it was on; with no flow, the picker was showing (`flowId: null`), or,
+   * with frames waiting (`outer`), the room a step went inside shown as a whole. The frames a
+   * walkthrough across views left waiting go with it: a look inside a shape and back by hand, in
+   * the middle of one, carries on with the whole stack as it was.
+   */
+  playback: Pick<FlowPlaybackState, 'flowId' | 'sequenceNodeId' | 'walk' | 'step' | 'stage' | 'outer' | 'unplayed'>;
   selectedFlowId: string | null;
   /**
-   * How it was being shown: whose the camera was, and where the caption sat to keep off the step.
-   * Leaving a room puts all of it back to rest; the camera returns to where it was, so these do too.
+   * How it was being shown: whose the camera was, where the caption sat to keep off the step, and
+   * whether the presenter's notes were up. Leaving a room puts all of it back to rest; the camera
+   * returns to where it was, so these do too.
    */
-  shown: Pick<PresentationState, 'framing' | 'captionCorner' | 'focus'>;
+  shown: Pick<PresentationState, 'framing' | 'captionCorner' | 'focus' | 'notes'>;
 }
 
 /**
@@ -66,9 +72,9 @@ function toldIn(stop: Stop): Telling | undefined {
 export function tellingOf(editor: EditorStore): Telling | undefined {
   const { mode, flowPlayback, selectedFlowId, path } = editor;
   if (mode !== 'present' || !flowPlayback.active) return undefined;
-  const { flowId, sequenceNodeId, walk, step: at, stage } = flowPlayback;
-  const { framing, captionCorner, focus } = useUiStore.getState().presentation;
-  return { path, playback: { flowId, sequenceNodeId, walk, step: at, stage }, selectedFlowId, shown: { framing, captionCorner, focus } };
+  const { flowId, sequenceNodeId, walk, step: at, stage, outer, unplayed } = flowPlayback;
+  const { framing, captionCorner, focus, notes } = useUiStore.getState().presentation;
+  return { path, playback: { flowId, sequenceNodeId, walk, step: at, stage, outer, unplayed }, selectedFlowId, shown: { framing, captionCorner, focus, notes } };
 }
 
 /** Keeps what was being told with the place it was told in, for `resumeTelling` on the way back. */
@@ -96,13 +102,27 @@ export function resumeTelling(stop: Stop): boolean {
   const editor = useEditorStore.getState();
   if (editor.flowPlayback.active || !samePath(editor.path, told.path)) return false;
   const { flowId, sequenceNodeId, walk } = told.playback;
+  if (flowId === null && told.playback.outer?.length) {
+    // A room a step went inside, shown as a whole: there is nothing in it that could be gone.
+    editor.setFlowPlayback({ active: true, ...told.playback });
+    useUiStore.getState().setPresentation(told.shown);
+    return true;
+  }
   if (flowId === null) {
     // The picker, while there is still something to pick.
     if (!editor.document.flows.some((flow) => flowIsPlayable(editor.document, flow))) return false;
-    editor.setFlowPlayback({ active: true, flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined });
+    editor.setFlowPlayback({ active: true, flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined, outer: undefined, unplayed: undefined });
     return true;
   }
-  if (!playbackFlowOf(editor.document, flowId, sequenceNodeId, walk)) return false;
+  if (!playbackFlowOf(editor.document, flowId, sequenceNodeId, walk)) {
+    // Gone while the presenter was elsewhere. Inside a shape a step went into, the walkthrough is
+    // still under way: the room is shown as a whole, as it is when a step names a flow that is not
+    // there, and stepping on comes back out. Anywhere else there is nothing to carry on with.
+    if (!told.playback.outer?.length) return false;
+    editor.setFlowPlayback({ active: true, flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined, outer: told.playback.outer, unplayed: { flowId } });
+    useUiStore.getState().setPresentation({ notes: told.shown.notes });
+    return true;
+  }
   editor.setFlowPlayback({ active: true, ...told.playback });
   if (told.selectedFlowId !== null && editor.document.flows.some((flow) => flow.id === told.selectedFlowId)) editor.setSelectedFlowId(told.selectedFlowId);
   useUiStore.getState().setPresentation(told.shown);

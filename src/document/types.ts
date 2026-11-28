@@ -11,7 +11,7 @@ import type { DocumentStyle } from './style';
 export const DRAFT_FORMAT = 'draft-canvas' as const;
 
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 35;
+export const CURRENT_VERSION = 36;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -909,9 +909,47 @@ export interface DraftFlowStep {
   /** Additional nodes this step highlights, beyond the primary connector's own endpoints. */
   extraNodeIds?: string[];
   /** An explicit viewport this step shows verbatim — auto-fit-to-bounds is
-   *  skipped entirely when present. */
+   *  skipped entirely when present. Read as it always was when a step has it and no `frame`;
+   *  nothing writes it any more (a view pinned from now on is a `frame`). */
   viewport?: DraftViewport;
+  /**
+   * The part of the room this step shows: a rectangle in the room's own space, fitted into
+   * whatever window it is presented in (`presentation/framing.ts`'s `fitFrame`). Where `viewport`
+   * is one window's camera, kept verbatim, this is the picture itself, so it reads the same on a
+   * laptop and a projector. A step with only this (and perhaps a caption) is a scene: the diagram
+   * shown as it is, with nothing singled out.
+   */
+  frame?: DraftStepFrame;
+  /**
+   * The step goes inside this shape of its own room: stepping on from it enters the shape's inside,
+   * and stepping on from there comes back out to the step after this one. `flowId` names a flow of
+   * that inner room to tell there; without it the inner room is shown as a whole.
+   *
+   * `flowId` is a reference into another room, so nothing here validates or repairs it: it is
+   * resolved when the step is played (`commands/presentation.ts`), and a flow that is gone by then
+   * shows the room instead.
+   */
+  enter?: DraftStepEnter;
   caption?: string;
+  /**
+   * What the presenter wants to remember to say at this step. Document content, saved and shared
+   * like the rest of the flow, and shown only to whoever is presenting and asks for it (`N`).
+   */
+  note?: string;
+}
+
+/** A rectangle of a room, in the room's own coordinates — see `DraftFlowStep.frame`. */
+export interface DraftStepFrame {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Where a step goes inside — see `DraftFlowStep.enter`. */
+export interface DraftStepEnter {
+  nodeId: string;
+  flowId?: string;
 }
 
 /**
@@ -946,6 +984,14 @@ export interface DraftFlow {
    * step (by shared `edgeId`) instead of always resetting to the first one.
    */
   variantOf?: string;
+  /**
+   * The picture is built up as the flow is told: whatever a later step names (its connector and
+   * the two shapes it joins, the extra shapes and connectors it lights, the shape it goes inside)
+   * stays unseen until the telling reaches it, and everything no step names is there from the start
+   * as context. Presentation only (`presentation/buildUp.ts`): the editor, an export and a
+   * thumbnail always show the whole diagram.
+   */
+  buildUp?: true;
 }
 
 export interface DraftViewport {

@@ -7,7 +7,7 @@ import { ANY_CANDIDATE, dismissalKey } from '../continuation/dismissal';
 import type { DismissalKey, MaterializedContinuation } from '../continuation';
 import { EMPTY_PLACES, type Places } from '../depth/history';
 import type { DepthPath } from '../depth/tree';
-import type { DraftDocument, DraftEdge, DraftInk, DraftNode, DraftViewport, InkColor, OpenPointTarget } from '../document/types';
+import type { Accent, DraftDocument, DraftEdge, DraftInk, DraftNode, DraftViewport, InkColor, OpenPointTarget } from '../document/types';
 import type { InkShapeChoice } from '../ink/choices';
 import type { Box } from '../ink/geometry';
 import type { CaptionCorner } from '../presentation/framing';
@@ -358,6 +358,18 @@ export interface PresentationState {
   /** The flow-space box the camera was last asked to frame (a step's interaction, or a whole flow)
    *  — `null` with nothing framed. Read by the caption to stay off it as the camera moves. */
   focus: { x: number; y: number; width: number; height: number } | null;
+  /**
+   * The presenter's notes are showing in the control strip (`N`). Off until asked for: they are on
+   * the screen being presented from, so anyone who can see that screen can read them.
+   */
+  notes: boolean;
+  /**
+   * A walkthrough is between rooms (`commands/presentation.ts`): a step went inside a shape, or
+   * the telling is coming back out, and the room has not landed yet. The words wait for the
+   * picture: no caption shows and the strip holds what it said, until the audience is looking at
+   * what the words are about.
+   */
+  crossing: boolean;
 }
 
 export const PRESENTATION_AT_REST: PresentationState = {
@@ -366,6 +378,8 @@ export const PRESENTATION_AT_REST: PresentationState = {
   pointer: false,
   idle: false,
   focus: null,
+  notes: false,
+  crossing: false,
 };
 
 /**
@@ -688,6 +702,12 @@ export interface UiStore {
    * one-shot request into memoized views that have no imperative API.
    */
   jumpFlashId: string | null;
+  /**
+   * The part of the room a flow's step shows (`DraftFlowStep.frame`), outlined on the canvas while
+   * its row in Flows is looked at, or for a moment after `Add this view` took it (`flash`). Canvas
+   * chrome: transient, never saved, undone, shared or exported.
+   */
+  framePreview: { frame: { x: number; y: number; width: number; height: number }; accent?: Accent; flash?: boolean } | null;
   /** The Junction whose linked places are showing. Transient: never saved, undone or exported. */
   junctionPeek: JunctionPeekState | null;
   /**
@@ -942,6 +962,7 @@ export interface UiStore {
   openCommandPaletteOn: (stage: CommandStage) => void;
   requestExportSelection: (requested: boolean) => void;
   setJumpFlashId: (id: string | null) => void;
+  setFramePreview: (preview: UiStore['framePreview']) => void;
   setJunctionPeek: (peek: JunctionPeekState | null) => void;
   setJunctionPlacing: (placing: PlacingState | null) => void;
   setJunctionPeerLink: (link: string | null) => void;
@@ -1142,6 +1163,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   commandPaletteStage: null,
   exportSelectionRequested: false,
   jumpFlashId: null,
+  framePreview: null,
   junctionPeek: null,
   junctionPlacing: null,
   junctionPeerLink: null,
@@ -1371,6 +1393,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   requestExportSelection: (exportSelectionRequested) => set({ exportSelectionRequested }),
   setJumpFlashId: (jumpFlashId) =>
     set((state) => (state.jumpFlashId === jumpFlashId ? state : { jumpFlashId })),
+  setFramePreview: (framePreview) => set((state) => (state.framePreview === framePreview ? state : { framePreview })),
   setJunctionPeek: (junctionPeek) =>
     set((state) => (state.junctionPeek?.id === junctionPeek?.id && state.junctionPeek?.by === junctionPeek?.by ? state : { junctionPeek })),
   setJunctionPlacing: (junctionPlacing) =>

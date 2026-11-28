@@ -11,7 +11,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { DraftEdge, DraftNode, DraftPoint } from '../document/types';
 import { capabilityFor, categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { edgeTierInPlayback, findFlow, lensEdgeTier, stepIndexOf, type ExplainTier } from '../document/flow';
-import { stepContextOf } from '../presentation/stepContext';
+import { explaining, stepContextOf } from '../presentation/stepContext';
 import { markerRef, originRef } from '../render/svg/markers';
 import {
   rectOf,
@@ -62,8 +62,9 @@ import { useDiagramStyle } from './useDiagramStyle';
 import { useThemeValue } from '../theme/useTheme';
 import { FONTS, cssFont } from '../render/text/fonts';
 import { Lru } from '../lib/lru';
-import { CAMERA_MS } from '../camera/moves';
-import { motionMs } from '../lib/motion';
+import { CAMERA_MS, REVEAL_SOURCE_MS, drawInMs } from '../camera/moves';
+import { motionMs, prefersReducedMotion } from '../lib/motion';
+import { edgeBuildUp, edgeRevealLate } from '../presentation/buildUp';
 import { pointInBox } from '../lib/math';
 import { isImeKeyEvent } from '../lib/isEditableTarget';
 import { EdgeBendHandles, type BendPreview } from './EdgeBendHandles';
@@ -256,7 +257,26 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // `flows`/`flowPlayback`/`focus` objects: a step change then re-renders only the connectors whose
   // own tier actually flipped, instead of every connector on the canvas (same as `DraftNodeView`).
   const tier = useEditorStore((state) => explainTierForEdge(state, id));
-  const playbackActive = useEditorStore((state) => state.flowPlayback.active);
+  // Not merely "presenting": a scene (a step that lights nothing) shows the diagram as it is, so
+  // nothing here is dimmed or shown-as-told for it (`explaining`).
+  const playbackActive = useEditorStore(explaining);
+  // A flow that is built up as it is told: this connector is not in the picture yet, or has just
+  // come into it (`presentation/buildUp.ts`). Derived from the flow and the step, never stored.
+  const buildUp = useEditorStore((state) => edgeBuildUp(state, id));
+  // Coming into the picture going forward, the connector draws itself once, from where it leaves
+  // to where it arrives. Only on the way in (unseen, then arriving): stepping back onto the step
+  // that brought it finds it already drawn, and it does not perform again. The previous value is
+  // kept in state and compared during render, which is how React asks for "what changed" without
+  // an effect a frame late.
+  // Leaving from a shape that is arriving with it, the line waits a beat for that shape.
+  const drawsLate = useEditorStore((state) => edgeRevealLate(state, id));
+  const [buildUpBefore, setBuildUpBefore] = useState(buildUp);
+  const [drawingIn, setDrawingIn] = useState(false);
+  if (buildUpBefore !== buildUp) {
+    setBuildUpBefore(buildUp);
+    setDrawingIn(buildUpBefore === 'unseen' && buildUp === 'arriving' && !prefersReducedMotion());
+  }
+  const groupRef = useRef<SVGGElement>(null);
   // The opening and closing overviews draw the whole path with a little more presence than an
   // already-told step has mid-story — the width is inline, so it has to be decided here.
   const overview = useEditorStore((state) => state.flowPlayback.active && state.flowPlayback.stage !== undefined);
@@ -457,6 +477,20 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const traced = useUiStore((state) => state.traceIds?.has(id) ?? false);
   // The drawn line, for `RouteMorph` below. Declared here, before this component's early returns.
   const lineRef = useRef<SVGPathElement>(null);
+  // How long the draw takes is the line's own to say (`drawInMs`: one length, eased a little for a
+  // very short or very long one), read once as it begins and handed to the CSS that plays it. When
+  // it is over the connector is itself again, dashes, arrowhead and all, and its signal plays.
+  useLayoutEffect(() => {
+    if (!drawingIn) return;
+    const length = typeof lineRef.current?.getTotalLength === 'function' ? lineRef.current.getTotalLength() : 0;
+    const ms = motionMs(drawInMs(length));
+    const wait = drawsLate ? motionMs(REVEAL_SOURCE_MS) : 0;
+    groupRef.current?.style.setProperty('--dc-draw-ms', `${ms}ms`);
+    groupRef.current?.style.setProperty('--dc-draw-wait', `${wait}ms`);
+    const timer = window.setTimeout(() => setDrawingIn(false), wait + ms);
+    return () => window.clearTimeout(timer);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- read as the draw begins; a draw under way keeps its timing.
+  }, [drawingIn]);
   // Stable per plan: the plan interns nothing, but its slot objects live as long as it does, and it
   // is rebuilt only when the document's shapes or connectors change.
   const portalSlots = useEditorStore((state) => (edge?.portal ? portalPlan(state.document.nodes, state.document.edges).slotsFor(id) : undefined));
@@ -876,7 +910,10 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
 
   return (
     <g
+      ref={groupRef}
       className="dc-edge"
+      data-buildup={buildUp ?? undefined}
+      data-drawing={drawingIn ? 'true' : undefined}
       data-selected={selected ? 'true' : undefined}
       data-active={isActiveStep ? 'true' : undefined}
       data-shown={isShownStep ? 'true' : undefined}
@@ -1066,7 +1103,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           with `pathLength="1"` so the CSS keyframes are the same for a short bend and a long
           sweep; the dash is the signal, the gap hides everything else. Canvas-only chrome, never
           exported (`edges/describe.ts` keeps its own pulse for a decorated export instead). */}
-      {isActiveStep && transitionKey !== null && (
+      {/* A connector coming into a built-up picture draws itself first (below), and is then told. */}
+      {isActiveStep && transitionKey !== null && !drawingIn && (
         <g key={transitionKey} className="dc-signal" data-async={asyncSignal ? 'true' : undefined} aria-hidden="true">
           <path
             className="dc-signal-glow"
@@ -1087,6 +1125,25 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             strokeLinecap="round"
           />
         </g>
+      )}
+
+      {/* Build-up's draw: one plain stroke along the connector's own path, source to target, once,
+          while everything else of the connector waits underneath. A stroke of its own rather than
+          the line's dashes animated, so a dashed connector keeps its pattern and the arrowhead
+          lands when the line does. `pathLength="1"` as the signal uses it: one keyframe for a short
+          bend and a long sweep. Canvas-only chrome, never exported. */}
+      {drawingIn && (
+        <path
+          className="dc-edge-draw"
+          d={drawnPath}
+          pathLength={1}
+          fill="none"
+          pointerEvents="none"
+          stroke={strokeColor}
+          strokeWidth={Math.max(diagramStyle.connector.lineWidth, 2.6)}
+          strokeLinecap="butt"
+          aria-hidden="true"
+        />
       )}
 
       {/* Where a dropped Note/Code will actually land: this connector's own label point, the
@@ -1168,7 +1225,13 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
       <EdgeLabels>
         {/* `display: contents` — no box of its own, so every chip below still positions against the
             label layer. It only tells `edgePick.ts` whose chip the pointer is on. */}
-        <div className="dc-edge-overlay" data-edge-overlay={edge.id} data-traced={traced ? 'true' : undefined}>
+        <div
+          className="dc-edge-overlay"
+          data-edge-overlay={edge.id}
+          data-traced={traced ? 'true' : undefined}
+          // Its words and chips come into a built-up picture with the line, not ahead of it.
+          data-buildup={drawingIn ? 'unseen' : (buildUp ?? undefined)}
+        >
           {hovering && edge.compensationFor && (
             <RecoveryHoverTooltip parentId={edge.compensationFor} x={labelX} y={labelY} side={route.labelSide} />
           )}

@@ -266,7 +266,7 @@ RELATIONSHIP_FIELDS = {
     'evidence',
     'route',
 }
-FLOW_FIELDS = {'id', 'title', 'color', 'variantOf', 'steps'}
+FLOW_FIELDS = {'id', 'title', 'color', 'variantOf', 'buildUp', 'steps'}
 NOTE_FIELDS = {'id', 'text', 'kind', 'code', 'language', 'about', 'near', 'attach', 'style', 'color'}
 SEQUENCE_FIELDS = {'id', 'title', 'mermaid', 'links'}
 

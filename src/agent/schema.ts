@@ -166,7 +166,23 @@ const group: Schema = {
 
 const caption = { anyOf: [text(AGENT_LIMITS.captionLength), { type: 'null' }], description: 'What happens at this step, shown while presenting. null clears it.' };
 const lit = (description: string): Schema => ({ anyOf: [{ type: 'array', minItems: 1, maxItems: AGENT_LIMITS.highlightsPerStep * 2, items: { type: 'string' } }, { type: 'null' }], description });
-const pinnedView = { type: 'boolean', description: 'false drops a camera a person pinned on the step, so the presentation frames what it lights again.' };
+const pinnedView = { type: 'boolean', description: 'false drops a view a person pinned on the step, so the presentation frames what it lights again.' };
+const stepNote = { anyOf: [text(AGENT_LIMITS.stepNoteLength), { type: 'null' }], description: 'What the presenter wants to remember to say at this step. Not shown to the audience: only to the person presenting, when they ask for their notes. null clears it.' };
+const inside = {
+  anyOf: [
+    {
+      type: 'object',
+      properties: {
+        shape: { type: 'string', description: 'Id of an element of this view that has an inside view (a service or a component).' },
+        flow: { type: 'string', description: 'Id of a flow of that inside view to play there. Without it the inside view is shown as a whole.' },
+      },
+      required: ['shape'],
+      additionalProperties: false,
+    },
+    { type: 'null' },
+  ],
+  description: 'The step goes inside this element: presenting steps on from it into the element\'s inside view, and comes back out to the next step. null clears it.',
+};
 
 /** A flow's steps: one definition, referenced from a new flow and from an update's `set.steps`. */
 const steps: Schema = {
@@ -178,14 +194,14 @@ const steps: Schema = {
           { type: 'string' },
           {
             type: 'object',
-            properties: { relationship: { type: 'string' }, caption, highlight: lit('More element, boundary or relationship ids lit with this step. null clears them.'), pinnedView },
+            properties: { relationship: { type: 'string' }, caption, note: stepNote, highlight: lit('More element, boundary or relationship ids lit with this step. null clears them.'), inside, pinnedView },
             required: ['relationship'],
             additionalProperties: false,
           },
-          { type: 'object', properties: { spotlight: lit('The element, boundary or relationship ids this step lights, with no relationship of its own.'), caption }, required: ['spotlight'], additionalProperties: false },
+          { type: 'object', properties: { spotlight: lit('The element, boundary or relationship ids this step lights, with no relationship of its own.'), caption, note: stepNote, inside }, required: ['spotlight'], additionalProperties: false },
           {
             type: 'object',
-            properties: { frame: { type: 'string', description: 'Keeps an existing step with no relationship (as read_diagram returns it).' }, spotlight: lit('Replaces what it lights.'), caption, pinnedView },
+            properties: { frame: { type: 'string', description: 'Keeps an existing step with no relationship (as read_diagram returns it).' }, spotlight: lit('Replaces what it lights.'), caption, note: stepNote, inside, pinnedView },
             required: ['frame'],
             additionalProperties: false,
           },
@@ -200,6 +216,7 @@ const flow: Schema = {
     title: text(AGENT_LIMITS.flowTitleLength),
     color: ref('accent'),
     variantOf: { type: 'string', description: 'Id of the flow this is a named alternative telling of (e.g. a failure path) — that flow itself must not also be a variant.' },
+    buildUp: { type: 'boolean', description: 'While presenting, what each step names stays unseen until the telling reaches it; everything no step names is there from the start.' },
     steps: ref('steps'),
   },
   required: ['id', 'title', 'steps'],
@@ -403,7 +420,7 @@ const setProperties: Record<string, Schema> = {
   compensationDescription: nullable(text(280)),
   from: { type: 'string', description: 'Re-points a relationship (swap with to to reverse it), keeping its id and flows.' },
   to: { type: 'string' },
-  steps: ref('steps'), variantOf: nullable({ type: 'string' }),
+  steps: ref('steps'), variantOf: nullable({ type: 'string' }), buildUp: { type: 'boolean' },
   code: text(4000), language: ref('codeLanguage'),
   mermaid: text(AGENT_LIMITS.sequenceSourceLength), links: nullable(sequenceLinks),
   style: nullable(ref('labelStyle')),

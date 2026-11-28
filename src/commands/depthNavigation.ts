@@ -8,6 +8,7 @@ import { LIMITS } from '../document/limits';
 import type { DraftDocument, DraftViewport } from '../document/types';
 import { isEditableTarget } from '../lib/isEditableTarget';
 import { prefersReducedMotion } from '../lib/motion';
+import { roomShown } from '../presentation/shown';
 import { fileOf, useEditorStore, type EditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import { pictureRoom, takePicture, rectOfEntrance, rectOfRoom, type ScreenRect } from './depthRects';
@@ -89,6 +90,18 @@ interface Step {
   landing?: AskedLanding | null;
   /** Where the camera is, from a caller that holds one. */
   standing?: Standing;
+  /**
+   * A step of a walkthrough going inside a shape, or coming back out (`commands/presentation.ts`).
+   * A room change like any other asked for by itself: written on the history, with what was being
+   * told kept with the place left. But the walkthrough says where it lands (`landing`) and what is
+   * told on arrival (`arrive`), so nothing kept in the room arrived in is picked up in its place.
+   */
+  authored?: {
+    /** Writes what is told in the room arrived in, in the same breath as the room change. */
+    arrive: () => void;
+    /** Coming back out onto the step that went inside: the view it was left with, when the history has it. */
+    resume?: boolean;
+  };
 }
 
 async function stepIn(nodeId: string, how: Step): Promise<boolean> {
@@ -106,9 +119,15 @@ async function stepIn(nodeId: string, how: Step): Promise<boolean> {
   // from before a room change it never saw.
   const known = how.own && state.mode === 'present' && standingAt(ui.places, documentId, state.path) !== undefined;
   const left = known ? lastAt(ui.places, documentId, path) : undefined;
-  const told = left && hasTelling(left) ? left : undefined;
-  const landing = how.own ? (told ? { camera: told.camera } : null) : (how.landing ?? null);
-  if (!prefersReducedMotion()) pictureRoom({ grid: true, room: state.document, selectedFlowId: state.selectedFlowId });
+  const told = !how.authored && left && hasTelling(left) ? left : undefined;
+  const landing = how.authored ? (how.landing ?? null) : how.own ? (told ? { camera: told.camera } : null) : (how.landing ?? null);
+  // Flown as the audience was seeing it (`presentation/shown.ts`): what a built-up telling has not
+  // reached left out, and each part at the strength its step gave it. Drawn whole and plain, going
+  // inside a shape showed everything still to come, at full strength, for the length of the move.
+  if (!prefersReducedMotion()) {
+    const shown = roomShown(state);
+    pictureRoom({ grid: true, room: shown.room, selectedFlowId: state.selectedFlowId, shown });
+  }
   // Before the room changes: whatever lands it reads this as it does (`canvas/arrival.ts`).
   ui.setArrival(landing ? { path, ...landing } : null);
   if (!useEditorStore.getState().enterInside(nodeId)) {
@@ -126,6 +145,7 @@ async function stepIn(nodeId: string, how: Step): Promise<boolean> {
     );
   }
   if (told) resumeTelling(told);
+  how.authored?.arrive();
   if (entrance) play('in', nodeId, entrance);
   else takePicture();
   return true;
@@ -155,8 +175,19 @@ async function stepOut(depth: number | undefined, how: Step): Promise<boolean> {
   const known = how.own && owner !== undefined && standingAt(ui.places, documentId, state.path) !== undefined;
   const left = known ? lastAt(ui.places, documentId, path) : undefined;
   const told = left && state.mode === 'present' && hasTelling(left);
-  const landing = how.own ? (left && owner ? { camera: left.camera, ...(told ? {} : { show: owner }) } : null) : (how.landing ?? null);
-  if (!prefersReducedMotion()) pictureRoom({ grid: false, room: state.document, selectedFlowId: state.selectedFlowId });
+  const landing = how.authored
+    ? how.authored.resume && left
+      ? { camera: left.camera }
+      : (how.landing ?? null)
+    : how.own
+      ? left && owner
+        ? { camera: left.camera, ...(told ? {} : { show: owner }) }
+        : null
+      : (how.landing ?? null);
+  if (!prefersReducedMotion()) {
+    const shown = roomShown(state);
+    pictureRoom({ grid: false, room: shown.room, selectedFlowId: state.selectedFlowId, shown });
+  }
   ui.setArrival(landing ? { path, ...landing } : null);
   state.exitTo(target);
   // Refused (a drag or a resize is still under way): nothing moved, so nothing is selected or played.
@@ -179,7 +210,8 @@ async function stepOut(depth: number | undefined, how: Step): Promise<boolean> {
       telling,
     );
   }
-  if (left) resumeTelling(left);
+  if (how.authored) how.authored.arrive();
+  else if (left) resumeTelling(left);
   play('out', owner, room);
   return true;
 }
@@ -207,6 +239,23 @@ export function shapeLeft(): string | undefined {
 /** Step into a shape's own architecture. */
 export async function lookInside(nodeId: string): Promise<void> {
   await stepIn(nodeId, { own: true });
+}
+
+/**
+ * A step of a walkthrough goes inside a shape: one room change, landing where the walkthrough says
+ * (`null` is Fit to view), with `arrive` writing what is told there before anything is drawn.
+ */
+export async function stepInside(nodeId: string, landing: AskedLanding | null, arrive: () => void): Promise<boolean> {
+  return stepIn(nodeId, { own: true, landing, authored: { arrive } });
+}
+
+/**
+ * A walkthrough comes back out of the shape a step went inside: one room change. `resume` lands on
+ * the view the room was left with, when the history still has it (back onto the step that went
+ * inside); otherwise it lands on `landing`, the frame of the step being carried on with.
+ */
+export async function stepBackOut(landing: AskedLanding | null, arrive: () => void, resume = false): Promise<boolean> {
+  return stepOut(undefined, { own: true, landing, authored: { arrive, resume } });
 }
 
 /** Climb back out — one room by default, or all the way out to `depth`. */

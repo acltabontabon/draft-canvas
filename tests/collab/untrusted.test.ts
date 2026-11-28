@@ -74,6 +74,83 @@ describe('sanitizeChanges', () => {
     expect(result.ok && result.changes).toEqual(changes);
   });
 
+  describe('a walkthrough’s fields travel with its flow, whole', () => {
+    const shared = () => {
+      const shop: DraftNode = {
+        ...createNode({ id: 'n_shop', type: 'service', text: 'Shop', x: 0, y: 0 }),
+        inside: { nodes: [createNode({ id: 'n_cart', type: 'component', text: 'Cart', x: 0, y: 0 })], edges: [], flows: [{ id: 'f_inner', title: 'Inner', steps: [{ id: 'i1', extraNodeIds: ['n_cart'] }] }], viewport: { x: 0, y: 0, zoom: 1 } },
+      };
+      const pay = createNode({ id: 'n_pay', type: 'service', text: 'Pay', x: 400, y: 0 });
+      return { ...createDocument('Told'), nodes: [shop, pay], edges: [createEdge({ id: 'e_pay', source: shop.id, target: pay.id })] };
+    };
+    const told = () => ({
+      id: 'f_told',
+      title: 'A visit',
+      buildUp: true as const,
+      steps: [
+        { id: 's1', frame: { x: -40, y: -20, width: 900, height: 500 }, caption: 'The store', note: 'Start slowly.' },
+        // A flow of another room: named, never checked.
+        { id: 's2', extraNodeIds: ['n_shop'], enter: { nodeId: 'n_shop', flowId: 'f_inner' } },
+        { id: 's3', edgeId: 'e_pay', enter: { nodeId: 'n_shop', flowId: 'f_gone_since' }, note: 'Money.' },
+      ],
+    });
+
+    it('sanitize keeps note, frame, enter and buildUp as an honest copy sends them', () => {
+      const changes = [{ kind: 'flow', id: 'f_told', room: '', value: told() }];
+      const result = sanitizeChanges(JSON.parse(JSON.stringify(changes)), shared());
+      expect(result.ok).toBe(true);
+      expect(result.ok && result.changes).toEqual(changes);
+    });
+
+    it('diff, sanitize and apply carry them from one copy to the other', () => {
+      const before = shared();
+      const after = { ...before, flows: [told()] };
+      const changes = diffFile(before, after);
+      const wire = sanitizeChanges(JSON.parse(JSON.stringify(changes)), before);
+      expect(wire.ok).toBe(true);
+      const applied = applyChanges(before, wire.ok ? wire.changes : []);
+      expect(JSON.parse(JSON.stringify(applied.flows))).toEqual([told()]);
+      // Turned off again, and a note cleared: the fields go, they are not left behind.
+      const plain = { ...after, flows: [{ id: 'f_told', title: 'A visit', steps: [{ id: 's3', edgeId: 'e_pay' }] }] };
+      const back = applyChanges(applied, diffFile(applied, plain));
+      expect(JSON.parse(JSON.stringify(back.flows))).toEqual(plain.flows);
+    });
+
+    it('what is not a walkthrough’s is cleaned out of them', () => {
+      const hostile = {
+        ...told(),
+        buildUp: 'always',
+        steps: [
+          { id: 's1', frame: { x: 'left', y: 0, width: 10, height: 10 }, extraNodeIds: ['n_pay'], note: 42 },
+          { id: 's2', extraNodeIds: ['n_shop'], enter: { nodeId: 'n_shop', flowId: { $ne: null }, script: 'x' }, note: 'n'.repeat(LIMITS.maxStepNoteLength + 100) },
+          { id: 's3', enter: 'n_shop', frame: { x: 0, y: 0, width: 1e12, height: 50 } },
+        ],
+      };
+      const result = sanitizeChanges([{ kind: 'flow', id: 'f_told', room: '', value: hostile }], shared());
+      expect(result.ok).toBe(true);
+      const flow = (result.ok ? result.changes[0] : undefined) as unknown as { value: { buildUp?: unknown; steps: Array<Record<string, unknown>> } };
+      expect('buildUp' in flow.value).toBe(false);
+      expect(flow.value.steps).toEqual([
+        { id: 's1', extraNodeIds: ['n_pay'] },
+        { id: 's2', extraNodeIds: ['n_shop'], enter: { nodeId: 'n_shop' }, note: 'n'.repeat(LIMITS.maxStepNoteLength) },
+        { id: 's3', frame: { x: 0, y: 0, width: LIMITS.maxCoordinate * 2, height: 50 } },
+      ]);
+    });
+
+    it('the owner drops `enter` with the shape it went inside, and keeps the step that still shows something', () => {
+      const file = { ...shared(), flows: [told()] };
+      const host = new HostCore(file);
+      const removal = diffFile(file, removeElements(file, ['n_shop'], []));
+      // A guest who deleted the shape but not the references to it: the owner's repair is what holds.
+      const withoutFlowChange = removal.filter((change) => change.kind !== 'flow');
+      const outcome = host.receivePatch('p', { role: 'editor', lastClientSeq: 0 }, 1, JSON.parse(JSON.stringify(withoutFlowChange)));
+      expect(outcome.commit).toBeDefined();
+      expect(host.file.flows[0]!.steps).toEqual([{ id: 's1', frame: { x: -40, y: -20, width: 900, height: 500 }, caption: 'The store', note: 'Start slowly.' }]);
+      const parsed = parseDocument(JSON.parse(JSON.stringify(host.file)));
+      expect(parsed.ok && parsed.repairs).toEqual([]);
+    });
+  });
+
   it('keeps a compensating action linked to the connector it undoes', () => {
     const a = createNode({ id: 'n_a', type: 'service', x: 0, y: 0 });
     const b = createNode({ id: 'n_b', type: 'service', x: 300, y: 0 });

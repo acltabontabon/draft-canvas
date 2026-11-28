@@ -723,8 +723,7 @@ describe('in the file', () => {
     const old = { ...JSON.parse(serializeDocument(file)), version: 34 };
     const parsed = parseDocument(old);
     if (!parsed.ok) throw new Error(parsed.error);
-    expect(CURRENT_VERSION).toBe(35);
-    expect(parsed.document.version).toBe(35);
+    expect(parsed.document.version).toBe(CURRENT_VERSION);
     expect(serializeDocument(parsed.document)).toBe(serializeDocument(file));
     expect(roomsOf(parsed.document).every((view) => view.graph.nodes.every((node) => !('same' in node) && !('ownName' in node)))).toBe(true);
   });

@@ -174,3 +174,46 @@ describe('camera durations', () => {
     expect(literals).toEqual([]);
   });
 });
+
+describe('choreography: a connector drawing itself into a built-up picture', () => {
+  it('takes one short length, whatever the connector’s, within a sixth either way', async () => {
+    const { DRAW_IN_MS, drawInMs } = await import('../src/camera/moves');
+    const lengths = [0, 1, 40, 120, 240, 600, 2000, 50_000];
+    for (const length of lengths) {
+      const ms = drawInMs(length);
+      expect(ms).toBeGreaterThanOrEqual(DRAW_IN_MS * (5 / 6));
+      expect(ms).toBeLessThanOrEqual(DRAW_IN_MS * (7 / 6));
+    }
+    // An ordinary connector takes the length itself; an unmeasured one too.
+    expect(drawInMs(240)).toBe(DRAW_IN_MS);
+    expect(drawInMs(0)).toBe(DRAW_IN_MS);
+    expect(drawInMs(Number.NaN)).toBe(DRAW_IN_MS);
+    // Never slower for a shorter line, and nothing like proportional: it must not read as speed.
+    const measured = lengths.filter((length) => length > 0).map(drawInMs);
+    expect(measured).toEqual([...measured].sort((a, b) => a - b));
+    expect(drawInMs(50_000) / drawInMs(40)).toBeLessThan(1.5);
+  });
+
+  it('a step’s whole reveal (source, line, then what the line reaches) stays under its limit', async () => {
+    const { DRAW_IN_MS, REVEAL_MOST_MS, REVEAL_SOURCE_MS, REVEAL_TARGET_AT, drawInMs } = await import('../src/camera/moves');
+    const longest = drawInMs(50_000);
+    // A shape's own fade, the canvas's (`.dc-canvas .react-flow__node`).
+    const fade = 180;
+    // The source's head start, then whichever ends later: the longest line, or the target's fade,
+    // begun part-way along a line of the usual length (which is what the stylesheet times it by).
+    const whole = REVEAL_SOURCE_MS + Math.max(longest, DRAW_IN_MS * REVEAL_TARGET_AT + fade);
+    expect(whole).toBeLessThanOrEqual(REVEAL_MOST_MS);
+    expect(REVEAL_MOST_MS).toBeLessThanOrEqual(700);
+    const css = readFileSync(join(SRC, 'styles/canvas.css'), 'utf8');
+    expect(css).toContain('--dc-reveal-source-ms: var(--dc-dur);');
+    expect(REVEAL_SOURCE_MS).toBe(CONTEXTUAL_MIN_MS);
+    expect(css).toContain(`calc(var(--dc-draw-ms) * ${REVEAL_TARGET_AT})`);
+  });
+
+  it('the stylesheet’s default is the same number', () => {
+    const css = readFileSync(join(SRC, 'styles/canvas.css'), 'utf8');
+    return import('../src/camera/moves').then(({ DRAW_IN_MS }) => {
+      expect(css).toContain(`--dc-draw-ms: ${DRAW_IN_MS}ms;`);
+    });
+  });
+});

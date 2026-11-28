@@ -403,7 +403,7 @@ describe('draftcanvas on a diagram where every part is drawn once', () => {
         "  Handler → Repository  calls",
       ].join('\n') + '\n',
     );
-    expect(await report('inspect', store)).toBe('7143afa9e95b79e4');
+    expect(await report('inspect', store)).toBe('1cc85a0adbd38cf8');
   });
 
   it('prints check as it always has', async () => {
@@ -451,7 +451,7 @@ describe('draftcanvas on a diagram where every part is drawn once', () => {
         "11 errors, 2 warnings, 4 notes.",
       ].join('\n') + '\n',
     );
-    expect(await report('check', store, '--config', rulesFile, '--today', '2026-01-01')).toBe('bf9699c09101de94');
+    expect(await report('check', store, '--config', rulesFile, '--today', '2026-01-01')).toBe('974f52a3d77e0671');
     expect(JSON.parse((await main(['check', store, '--json'])).stdout).checked).toEqual({ views: 2, parts: 10, relations: 11 });
   });
 
@@ -479,7 +479,7 @@ describe('draftcanvas on a diagram where every part is drawn once', () => {
         "  ? Orders is drawn as a single instance, so nothing takes over when it goes.",
       ].join('\n') + '\n',
     );
-    expect(await report('impact', store, 'orders')).toBe('1d43b7ac0a2a747b');
+    expect(await report('impact', store, 'orders')).toBe('1e63d257f4d58192');
   });
 
   it('prints diff as it always has', async () => {

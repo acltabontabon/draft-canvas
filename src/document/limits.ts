@@ -52,6 +52,9 @@ export const LIMITS = {
   /** Per step, per array (`extraNodeIds`, `extraEdgeIds`) — a "frame" step spotlighting more than this is not a walkthrough anymore. */
   maxExtraMembersPerStep: 40,
   maxFlowTitleLength: 100,
+  /** What a presenter wants to remember to say at one step: a few sentences, four captions' worth.
+   *  Speaker notes, not a script, and it travels with the file to every collaborator. */
+  maxStepNoteLength: 2000,
   /** A point can be raised for every connector of a busy diagram, and a meeting that raises more
    *  than this has stopped being a meeting. */
   maxOpenPoints: 200,

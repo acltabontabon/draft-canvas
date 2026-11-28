@@ -101,7 +101,7 @@ than its own arrows show. See
 | Keys for | Guide |
 | --- | --- |
 | The Pencil (`P`) and its tools | [Sketch and Smart Ink](sketching.md) |
-| Presenting (`⌘Enter`) | [Flows and presenting](flows-and-presentation.md#present) |
+| Presenting (`⌘Enter`), and your notes while presenting (`N`) | [Flows and presenting](flows-and-presentation.md#present) |
 | Sequences | [Sequence diagrams](sequence-diagrams.md#keyboard) |
 | The timeline | [Diagram history](history.md#the-timeline) |
 | Files and windows in the desktop app | [Desktop app](desktop.md#keyboard) |

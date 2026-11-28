@@ -73,6 +73,40 @@ export const SCOPE_MS = 640;
  */
 export const CHOREOGRAPHY_BEAT_MS = 1300;
 
+/**
+ * Choreography: a connector coming into a picture that is built up as it is told
+ * (`DraftFlow.buildUp`) draws itself once, from the shape it leaves to the shape it arrives at,
+ * and is then told like any other. One length, so the draw says "this is here now" and nothing
+ * about how long the call takes or how far it goes: it must never read as traffic or as timing. A
+ * very short connector is given a little less and a very long one a little more, so neither snaps
+ * nor races, and that is all its length changes.
+ */
+export const DRAW_IN_MS = 420;
+const DRAW_IN_LEAST_MS = 360;
+const DRAW_IN_MOST_MS = 480;
+/** The length (in the diagram's own units) a connector between two neighbouring shapes usually has. */
+const DRAW_IN_USUAL_LENGTH = 240;
+
+/**
+ * Choreography: the order a built-up step arrives in. A connector must not point at nothing, so
+ * what it leaves from comes first (when that is new too), then the line, and what it arrives at
+ * as the line reaches it. One thing at a time, and all of it inside `REVEAL_MOST_MS`.
+ */
+/** The head start a connector's source gets before the line begins: one contextual beat. */
+export const REVEAL_SOURCE_MS = CONTEXTUAL_MIN_MS;
+/** How far along its draw a connector is when what it points at begins to appear. */
+export const REVEAL_TARGET_AT = 0.7;
+/** The longest a step's reveal takes, start to finish; what was waiting on it stops waiting then. */
+export const REVEAL_MOST_MS = 700;
+
+/** How long a connector of `length` takes to draw itself in: `DRAW_IN_MS`, within a sixth either way. */
+export function drawInMs(length: number): number {
+  if (!(length > 0)) return DRAW_IN_MS;
+  // Grows with the square root of the length, so four times the distance is not four times the wait.
+  const scaled = DRAW_IN_MS * Math.sqrt(length / DRAW_IN_USUAL_LENGTH);
+  return Math.round(Math.min(DRAW_IN_MOST_MS, Math.max(DRAW_IN_LEAST_MS, scaled)));
+}
+
 /** Soft landing, quick start: a short pan should feel answered at once. */
 export const easeOut = (t: number): number => 1 - (1 - t) ** 3;
 /** Soft at both ends: a flight that starts hard reads as a lurch. */

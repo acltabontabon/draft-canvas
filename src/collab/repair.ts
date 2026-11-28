@@ -97,6 +97,9 @@ function repairFlows(flows: DraftFlow[], nodeIds: ReadonlySet<string>, edgeIds: 
       if (step.edgeId !== undefined && !edgeIds.has(step.edgeId)) missingEdges.add(step.edgeId);
       for (const id of step.extraEdgeIds ?? []) if (!edgeIds.has(id)) missingEdges.add(id);
       for (const id of step.extraNodeIds ?? []) if (!nodeIds.has(id)) missingNodes.add(id);
+      // The shape a step goes inside is one of its references too: left dangling, the step would
+      // keep offering a way into a room that is no longer there.
+      if (step.enter && !nodeIds.has(step.enter.nodeId)) missingNodes.add(step.enter.nodeId);
     }
   }
   let out = flows;

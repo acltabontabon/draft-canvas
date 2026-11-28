@@ -591,11 +591,25 @@ bold, italic, colour).
 use them). There is no stored "main" flow: agents build flows only from an order
 the person or code gives.
 
-- A step is a relationship id, `{relationship, caption?, highlight?}`, or
-  `{spotlight: [ids], caption?}`.
-- Updating `set.steps` keeps each surviving step's id, caption, highlights and camera. Reads return
-  steps in the form an update takes.
-- `pinnedView: false` drops a pinned camera; agents cannot pin one.
+- A step is a relationship id, `{relationship, caption?, note?, highlight?, inside?}`, or
+  `{spotlight: [ids], caption?, note?, inside?}`.
+- Updating `set.steps` keeps each surviving step's id, caption, note, highlights, the element it
+  goes inside and its pinned view. Reads return steps in the form an update takes, so a step sent
+  back unchanged keeps all of them.
+- `note` is what the presenter wants to remember to say at the step; `null` clears it. The
+  audience never sees it.
+- `inside: {shape, flow?}` sends the step inside an element of the view: presenting steps on from
+  it into that element's inside view, plays the named flow of that view (or shows the view as a
+  whole), and comes back out to the next step. `shape` must be a service or a component of the
+  view, and `flow` a flow of its inside view, or the update is `INVALID_REFERENCE`. A step read
+  with a flow that has since been deleted is kept as read. `null` clears it. On a new flow, a shape
+  that cannot hold an inside keeps the step and drops `inside`, with an advisory.
+- `buildUp: true` on a flow (`set.buildUp` on an update) keeps what each step names unseen while
+  presenting until the telling reaches it; `false` clears it.
+- `pinnedView: true` reads for a step a person pinned a view on, whichever way the file holds it;
+  `pinnedView: false` drops it. Agents cannot pin one.
+- These came without a contract change: every one is an optional addition, and requests written
+  before them mean what they did.
 - Duplicate titles are `DUPLICATE_FLOW`. A relationship appears once per flow.
 - `variantOf` links a variant to a base flow; a variant of a variant is `INVALID_REFERENCE`.
 

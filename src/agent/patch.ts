@@ -61,7 +61,7 @@ import { classOfField } from '../document/fieldClasses';
 import { DEFAULTS, LIMITS } from '../document/limits';
 import type { Accent, AttachableType, Attachment, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftInside, DraftNode, DraftSequence } from '../document/types';
 import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS } from '../document/types';
-import { embed, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
+import { canCreateInside, embed, hasInside, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
 import { effectiveLevel, inheritedLevel } from '../depth/level';
 import { assignAnchors } from '../layout/anchors';
 import { naturalCodeSize, naturalTextSize } from '../nodes/describe';
@@ -1336,8 +1336,13 @@ function updateOne(
     }
     // Steps are only rebuilt when given — and even then each keeps its id, its extra highlights and
     // its camera when its relationship is still there, so a small edit never resets a flow's details.
+    if (set.buildUp !== undefined) {
+      const buildUp = r.bool(set.buildUp, `${at}/buildUp`);
+      if (buildUp) flow.buildUp = true;
+      else if (buildUp === false) delete flow.buildUp;
+    }
     if (set.steps !== undefined) {
-      const steps = flowStepsFor(r, set.steps, `${at}/steps`, existing, lightableIn(view));
+      const steps = flowStepsFor(r, set.steps, `${at}/steps`, existing, lightableIn(view), view.nodes);
       if (steps) flow.steps = steps;
     }
     if (set.variantOf === null) delete flow.variantOf;
@@ -1564,7 +1569,7 @@ function addToView(
 
   // Flows (they may use new and existing connectors alike). variantOf is linked in a second pass,
   // once every flow in this batch has been added — its target may be another flow added right here.
-  next = { ...next, flows: [...next.flows, ...room.flows.map(flowFromSpec)] };
+  next = { ...next, flows: [...next.flows, ...room.flows.map((spec) => settleInside(flowFromSpec(spec), next.nodes, advisories))] };
   for (const f of room.flows) {
     if (!f.variantOf) continue;
     next = setFlowVariantOf(next, f.id, f.variantOf);
@@ -1743,6 +1748,31 @@ function updateAttachmentOp(
 }
 
 /**
+ * A new flow's steps that go inside an element, held to what the view is now that it is placed: an
+ * element that cannot hold an inside keeps the step and loses the way in, said as an advisory (the
+ * rest of the flow is good); a flow named that its inside view has not got is kept and said too,
+ * since the presentation shows the whole inside view until there is one.
+ */
+function settleInside(flow: DraftFlow, nodes: readonly DraftNode[], advisories: string[]): DraftFlow {
+  if (!flow.steps.some((step) => step.enter)) return flow;
+  const steps = flow.steps.map((step, index) => {
+    if (!step.enter) return step;
+    const node = nodes.find((candidate) => candidate.id === step.enter!.nodeId);
+    if (!node || !(hasInside(node) || canCreateInside(node))) {
+      advisories.push(`Step ${index + 1} of flow "${flow.id}" does not go inside "${step.enter.nodeId}": only a service or a component has an inside view.`);
+      const { enter: _dropped, ...rest } = step;
+      return rest;
+    }
+    const flowId = step.enter.flowId;
+    if (flowId && !node.inside?.flows.some((inner) => inner.id === flowId)) {
+      advisories.push(`Step ${index + 1} of flow "${flow.id}" names flow "${flowId}", which is not inside "${node.id}" yet: presenting shows that inside view as a whole until it is.`);
+    }
+    return step;
+  });
+  return { ...flow, steps };
+}
+
+/**
  * A flow's new step list, read against the steps it has, in the forms `read_diagram` writes:
  *
  * - a relationship id, or `{relationship, caption?, highlight?, pinnedView?}`: a step whose
@@ -1753,10 +1783,16 @@ function updateAttachmentOp(
  *   the same field rules (`spotlight` is that step's extras);
  * - `{spotlight: [ids], caption?}`: a new step with no relationship, lighting just those.
  *
- * `pinnedView: false` drops a camera a person pinned on the step (the Flows panel's Pin view), so the
- * presentation frames what it lights again; `true` only keeps one — a view is pinned in the app.
+ * `pinnedView: false` drops a view a person pinned on the step (the Flows panel's Pin this view,
+ * held as a `frame`, or as a `viewport` by an older build), so the presentation frames what it
+ * lights again; `true` only keeps one — a view is pinned in the app.
+ *
+ * `note` is the presenter's own (`null` clears it). `inside: {shape, flow?}` sends the step inside
+ * an element of this view (`null` keeps it outside): the element must be able to hold an inside,
+ * and a flow named must be one of its inside view's — except sent back as it was read, which is
+ * kept as it is: a flow deleted since is the app's to show for what it is, not an agent's to repair.
  */
-function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, known: Lightable): DraftFlowStep[] | undefined {
+function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, known: Lightable, nodes: readonly DraftNode[]): DraftFlowStep[] | undefined {
   const items = r.array(raw, at, AGENT_LIMITS.stepsPerFlow);
   if (!Array.isArray(raw)) return undefined;
   const unused = [...flow.steps];
@@ -1788,10 +1824,44 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       delete base.extraEdgeIds;
       Object.assign(base, extrasOf(lit));
     }
+    if (step.note === null) delete base.note;
+    else if (step.note !== undefined) {
+      const note = r.text(step.note, `${stepAt}/note`, AGENT_LIMITS.stepNoteLength);
+      if (note) base.note = note;
+    }
+    if (step.inside === null) delete base.enter;
+    else if (step.inside !== undefined) {
+      const inside = r.object(step.inside, `${stepAt}/inside`, ['shape', 'flow']);
+      if (!inside) return false;
+      const shape = typeof inside.shape === 'string' ? inside.shape : undefined;
+      const flowId = typeof inside.flow === 'string' ? inside.flow : undefined;
+      if (inside.flow !== undefined && flowId === undefined) {
+        r.problems.add('INVALID_INPUT', `${stepAt}/inside/flow`, 'must be the id of a flow of that element\'s inside view');
+        return false;
+      }
+      // As it was read: kept as it is, whatever has become of the flow it names.
+      const unchanged = base.enter !== undefined && base.enter.nodeId === shape && base.enter.flowId === flowId;
+      if (!unchanged) {
+        const node = shape ? nodes.find((candidate) => candidate.id === shape) : undefined;
+        if (!node || !(hasInside(node) || canCreateInside(node))) {
+          r.problems.add('INVALID_REFERENCE', `${stepAt}/inside/shape`, node ? `"${shape}" has no inside view: only a service or a component does` : shape ? `no element "${shape}" in this view` : 'must be an element id');
+          return false;
+        }
+        const flows = node.inside?.flows ?? [];
+        if (flowId !== undefined && !flows.some((inner) => inner.id === flowId)) {
+          const has = flows.length ? `its flows are ${flows.slice(0, 6).map((inner) => `"${inner.id}"`).join(', ')}${flows.length > 6 ? ', …' : ''}` : 'it has no flows yet';
+          r.problems.add('INVALID_REFERENCE', `${stepAt}/inside/flow`, `no flow "${flowId}" inside "${shape}" (${has}); leave flow out to show the inside view as a whole`);
+          return false;
+        }
+        base.enter = { nodeId: node.id, ...(flowId ? { flowId } : {}) };
+      }
+    }
     if (step.pinnedView !== undefined) {
       const pinned = r.bool(step.pinnedView, `${stepAt}/pinnedView`);
-      if (pinned === false) delete base.viewport;
-      else if (pinned && !base.viewport) {
+      if (pinned === false) {
+        delete base.viewport;
+        delete base.frame;
+      } else if (pinned && !base.viewport && !base.frame) {
         r.problems.add('INVALID_INPUT', `${stepAt}/pinnedView`, 'only a person pins a camera view, in the app; leave pinnedView out (the presentation frames what the step lights)');
         return false;
       }
@@ -1803,7 +1873,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
     const step = typeof item === 'string' ? { relationship: item } : r.object(item, stepAt);
     if (!step) return;
     if (step.frame !== undefined || step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'pinnedView']);
+      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'pinnedView']);
       let base: DraftFlowStep;
       if (step.frame !== undefined) {
         const frame = typeof step.frame === 'string' ? unused.find((s) => s.id === step.frame && !s.edgeId) : undefined;
@@ -1829,14 +1899,14 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       }
       if (!details(step, stepAt, base, 'spotlight')) return;
       // A step that lights nothing is skipped by the presentation; refuse it rather than store it.
-      if (!base.extraNodeIds?.length && !base.extraEdgeIds?.length && !base.viewport) {
+      if (!base.extraNodeIds?.length && !base.extraEdgeIds?.length && !base.viewport && !base.frame && !base.enter) {
         r.problems.add('INVALID_INPUT', `${stepAt}/spotlight`, 'a step without a relationship needs at least one id to light');
         return;
       }
       out.push(base);
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'pinnedView']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'pinnedView']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');

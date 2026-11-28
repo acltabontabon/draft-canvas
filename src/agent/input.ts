@@ -63,6 +63,8 @@ export const AGENT_LIMITS = {
   codeLength: 4_000,
   flowTitleLength: LIMITS.maxFlowTitleLength,
   captionLength: 120,
+  /** A presenter's note on a flow step. As long as the app keeps one, so a step read is a step that can be sent back. */
+  stepNoteLength: LIMITS.maxStepNoteLength,
   /** Extra elements, and extra relationships, one flow step may light (each, not together). */
   highlightsPerStep: LIMITS.maxExtraMembersPerStep,
   responseLength: LIMITS.maxResponseLength,
@@ -149,6 +151,8 @@ export interface FlowSpec {
   /** The flow this is a named alternative telling of (e.g. a failure path) — see `setFlowVariantOf`
    *  for the hub-and-spoke rule this must still pass once the whole room has been read. */
   variantOf?: string;
+  /** The picture is built up as the flow is told — see `DraftFlow.buildUp`. */
+  buildUp?: boolean;
   steps: StepSpec[];
 }
 
@@ -161,8 +165,35 @@ export interface FlowSpec {
 export interface StepSpec {
   relationship?: string;
   caption?: string;
+  /** What the presenter wants to remember to say — see `DraftFlowStep.note`. */
+  note?: string;
+  /** The element the step goes inside, and the flow of its inside view to play — `DraftFlowStep.enter`.
+   *  Whether the element can hold an inside is checked once the room is placed (`place.ts`). */
+  inside?: { shape: string; flow?: string };
   extraNodeIds?: string[];
   extraEdgeIds?: string[];
+}
+
+/**
+ * A step's `note` and `inside` as a new flow gives them. `inside.shape` must be an element of this
+ * view; the flow it names is in another view and is looked up when the flow is placed.
+ */
+export function readStepExtras(r: Reader, step: Json, at: string, known: Lightable): Pick<StepSpec, 'note' | 'inside'> {
+  const out: Pick<StepSpec, 'note' | 'inside'> = {};
+  if (step.note !== undefined && step.note !== null) {
+    const note = r.text(step.note, `${at}/note`, AGENT_LIMITS.stepNoteLength);
+    if (note) out.note = note;
+  }
+  if (step.inside !== undefined && step.inside !== null) {
+    const inside = r.object(step.inside, `${at}/inside`, ['shape', 'flow']);
+    if (inside) {
+      const shape = typeof inside.shape === 'string' && known.nodeIds.has(inside.shape) ? inside.shape : undefined;
+      if (!shape) r.problems.add('INVALID_REFERENCE', `${at}/inside/shape`, typeof inside.shape === 'string' ? `no element "${inside.shape}" in this view` : 'must be an element id');
+      if (inside.flow !== undefined && typeof inside.flow !== 'string') r.problems.add('INVALID_INPUT', `${at}/inside/flow`, 'must be the id of a flow of that element\'s inside view');
+      if (shape) out.inside = { shape, ...(typeof inside.flow === 'string' ? { flow: inside.flow } : {}) };
+    }
+  }
+  return out;
 }
 
 /**
@@ -840,6 +871,7 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
   // itself is `setFlowVariantOf`'s, applied as the flows are linked.
   const variantOf = typeof item.variantOf === 'string' ? item.variantOf : undefined;
   if (item.variantOf !== undefined && variantOf === undefined) r.problems.add('INVALID_INPUT', `${at}/variantOf`, 'must be a flow id');
+  const buildUp = item.buildUp === undefined ? undefined : r.bool(item.buildUp, `${at}/buildUp`);
   const steps: StepSpec[] = [];
   const seen = new Set<string>();
   r.array(item.steps, `${at}/steps`, AGENT_LIMITS.stepsPerFlow).forEach((s, j) => {
@@ -853,7 +885,7 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
       return;
     }
     if (step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['spotlight', 'caption']);
+      r.fields(step, stepAt, ['spotlight', 'caption', 'note', 'inside']);
       if (step.spotlight === undefined) {
         r.problems.add('INVALID_INPUT', `${stepAt}/relationship`, 'is required (or spotlight: the ids a step lights without a relationship)');
         return;
@@ -861,10 +893,10 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
       const lit = readHighlight(r, step.spotlight, `${stepAt}/spotlight`, known);
       if (lit && lit.nodes.length + lit.edges.length === 0) r.problems.add('INVALID_INPUT', `${stepAt}/spotlight`, 'needs at least one id');
       const caption = r.text(step.caption, `${stepAt}/caption`, AGENT_LIMITS.captionLength, { singleLine: true });
-      if (lit && lit.nodes.length + lit.edges.length > 0) steps.push({ ...extrasOf(lit), ...(caption ? { caption } : {}) });
+      if (lit && lit.nodes.length + lit.edges.length > 0) steps.push({ ...extrasOf(lit), ...(caption ? { caption } : {}), ...readStepExtras(r, step, stepAt, known) });
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'highlight']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'note', 'inside']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');
@@ -878,10 +910,10 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
     seen.add(relationship);
     const caption = r.text(step.caption, `${stepAt}/caption`, AGENT_LIMITS.captionLength, { singleLine: true });
     const lit = step.highlight === undefined ? undefined : readHighlight(r, step.highlight, `${stepAt}/highlight`, known, relationship);
-    steps.push({ relationship, ...(caption ? { caption } : {}), ...(lit ? extrasOf(lit) : {}) });
+    steps.push({ relationship, ...(caption ? { caption } : {}), ...(lit ? extrasOf(lit) : {}), ...readStepExtras(r, step, stepAt, known) });
   });
   if (!id || !title) return undefined;
-  return { id, title, ...(color ? { color } : {}), ...(variantOf ? { variantOf } : {}), steps };
+  return { id, title, ...(color ? { color } : {}), ...(variantOf ? { variantOf } : {}), ...(buildUp ? { buildUp: true } : {}), steps };
 }
 
 /** A step's extras as the document stores them — absent rather than empty. */

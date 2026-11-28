@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { useReactFlowStoreApi, useViewportStore } from '@xyflow/react';
+import { CONTEXTUAL_MAX_MS } from '../../camera/moves';
+import { DepthGlyph } from '../../canvas/DepthGlyph';
+import { useDiagramStyle } from '../../canvas/useDiagramStyle';
+import { motionMs } from '../../lib/motion';
 import type { DraftEdge, DraftFlow, DraftNode } from '../../document/types';
+import { hasInside, ownerAt } from '../../depth/tree';
+import { displayNameFor } from '../../document/factory';
 import { isActivatableTarget, isEditableTarget, overlayAboveCanvasIsOpen } from '../../lib/isEditableTarget';
 import { count } from '../../lib/plural';
 import { edgeIndex, nodeIndex } from '../../store/selectors';
 import { crossedBoundaries } from '../../presentation/composition';
-import { describeFlowStep as describeStep, orderedWithVariants, routeOf, type StepStory } from '../../presentation/flowChrome';
+import { describeFlowStep as describeStep, orderedWithVariants, routeOf, unplayedNotice, type StepStory } from '../../presentation/flowChrome';
 import { captionCornerFor, screenRectOf } from '../../presentation/framing';
 import {
   describePresentationSubject,
@@ -42,7 +48,14 @@ const TIMELINE_TICK_LIMIT = 14;
  * a question mid-sentence has to reach for the second without thinking, and without landing on the
  * first by mistake. The camera has its own two: Overview (`O`) pulls back with the step kept, and
  * Re-centre (`R`) hands the camera back after a manual pan. The pointer (`P`) is for pointing.
+ *
+ * The presenter's own notes (`N`) are the one thing here that is not for the audience: off until
+ * asked for, set in the strip itself and never over the diagram, and never shown to someone
+ * following (their bar is the caption alone) or to a shared reader (which has no strip).
  */
+
+/** What the Notes control says it does, in full: where notes show is part of what it is. */
+const NOTES_DESCRIPTION = 'Your notes for each step show on this screen, so anyone who can see it can read them.';
 export function FlowBar({ playback, follower = false }: { playback: FlowPlaybackController; follower?: boolean }) {
   // Only while presenting — the bar isn't shown otherwise, so it needn't follow every edit.
   const document = useEditorStore((state) => (playback.active ? state.document : null));
@@ -53,6 +66,18 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
   const framing = useUiStore((state) => state.presentation.framing);
   const pointer = useUiStore((state) => state.presentation.pointer);
   const idle = useUiStore((state) => state.presentation.idle);
+  const notes = useUiStore((state) => state.presentation.notes);
+  // Between rooms the words wait for the picture (`PresentationState.crossing`): no caption, and
+  // the strip as it last was, until the room the walkthrough is going to has landed.
+  const crossing = useUiStore((state) => state.presentation.crossing);
+  const diagramStyle = useDiagramStyle();
+  // The shape whose inside this is, while a step of a walkthrough has gone into it.
+  const insideOf = useEditorStore((state) => {
+    if (!playback.active || playback.depth === 0 || state.path.length === 0 || !state.outer) return null;
+    // The room above as it was entered is enough for a name: no need to put the file back together.
+    const owner = ownerAt(state.outer, state.path);
+    return owner ? displayNameFor(owner) : null;
+  });
   // Which flow the picker was opened over, rather than a bare boolean — so "the question has been
   // answered" is *derived* from arriving somewhere else rather than swept up by an effect after
   // the fact. Switching flow, ending the walkthrough and leaving presentation all close it for
@@ -79,6 +104,10 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
   const togglePointer = useCallback(() => {
     const ui = useUiStore.getState();
     ui.setPresentation({ pointer: !ui.presentation.pointer });
+  }, []);
+  const toggleNotes = useCallback(() => {
+    const ui = useUiStore.getState();
+    ui.setPresentation({ notes: !ui.presentation.notes });
   }, []);
   const toggleOverview = useCallback(() => {
     if (useUiStore.getState().presentation.framing === 'overview') playback.resumeFraming();
@@ -165,6 +194,11 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
           event.preventDefault();
           togglePointer();
           return;
+        case 'n':
+        case 'N':
+          event.preventDefault();
+          toggleNotes();
+          return;
         case 'k':
         case 'K':
           if (!canKeep) return;
@@ -183,7 +217,7 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [playback, follower, toggleOverview, togglePointer, canKeep, keep]);
+  }, [playback, follower, toggleOverview, togglePointer, toggleNotes, canKeep, keep]);
 
   // A presenter's reveal (a chip or badge clicked while presenting — see `presentationReveal`) is
   // scoped to the step it was made on (`revealIn` ignores it elsewhere, from the very first render),
@@ -220,6 +254,21 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
     };
   }, [playback.active, follower]);
 
+  // The note that was showing, kept for as long as its line takes to close: the strip gives its
+  // height back over one contextual beat and does not drop it.
+  const noteNow = notes && playback.stage === 'step' ? (playback.current?.note ?? null) : null;
+  const [closingNote, setClosingNote] = useState<string | null>(null);
+  const [noteBefore, setNoteBefore] = useState<string | null>(noteNow);
+  if (noteBefore !== noteNow) {
+    setNoteBefore(noteNow);
+    setClosingNote(noteNow === null ? noteBefore : null);
+  }
+  useEffect(() => {
+    if (closingNote === null) return;
+    const timer = window.setTimeout(() => setClosingNote(null), motionMs(CONTEXTUAL_MAX_MS));
+    return () => window.clearTimeout(timer);
+  }, [closingNote]);
+
   if (!playback.active) return null;
   // Following a presenter (`useFollowPresenter`) lights their step on this canvas, and the step's
   // caption is all of the bar that belongs here: the controls are the presenter's, and the follow
@@ -248,6 +297,52 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
     );
   }
 
+  // Inside a shape a step went into, with no flow of that room to tell: the room as a whole is the
+  // moment, and the strip is the way on (back out to the step after) and the way back.
+  if (playback.wholeRoom) {
+    const where = insideOf ? `Inside ${insideOf}` : 'Inside';
+    const notice = playback.unplayed ? unplayedNotice(playback.unplayed) : null;
+    const strip = (
+      <div key="strip" className="dc-explain" role="region" aria-label="Flow playback" data-receded={idle && !notice ? 'true' : undefined} data-stage="room">
+        <span className="dc-sr-only" role="status">
+          {`${where}: the whole view.${notice ? ` ${notice}.` : ''} Press the right arrow to carry on.`}
+        </span>
+        <div className="dc-explain-bar" data-note={notice ? 'true' : undefined}>
+          {notice && (
+            <span className="dc-explain-note" data-kind="notice">
+              {notice}
+            </span>
+          )}
+          <span className="dc-explain-flow-pick dc-explain-flow-name" title={where}>
+            <span className="dc-explain-flow-title">{where}</span>
+          </span>
+          <span className="dc-inspector-divider" />
+          <Tooltip content={{ title: 'Back out, to the step that came in here', shortcut: '←' }}>
+            {(tip) => <Button {...tip} icon="back" variant="quiet" aria-label="Previous step" onClick={playback.previous} />}
+          </Tooltip>
+          <Tooltip content={{ title: 'Carry on, back outside', shortcut: '→' }}>
+            {(tip) => <Button {...tip} icon="forward" variant="quiet" aria-label="Next step" onClick={playback.next} />}
+          </Tooltip>
+          <span className="dc-explain-count" aria-hidden="true">
+            The whole view
+          </span>
+          <span className="dc-inspector-divider" />
+          <Tooltip content={{ title: pointer ? 'Pointer off' : 'Pointer', shortcut: 'P' }}>
+            {(tip) => <Button {...tip} icon="pointer" variant="quiet" active={pointer} aria-label="Pointer" onClick={togglePointer} />}
+          </Tooltip>
+          <Tooltip content={{ title: 'Exit presentation', shortcut: 'Esc' }}>
+            {(tip) => (
+              <Button {...tip} variant="quiet" onClick={leave}>
+                Exit
+              </Button>
+            )}
+          </Tooltip>
+        </div>
+      </div>
+    );
+    return <BetweenRooms crossing={crossing} cards={null} strip={strip} />;
+  }
+
   if (!playback.flow || !document) return null;
 
   const nodes = nodeIndex(document.nodes);
@@ -272,31 +367,32 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
       })
     : null;
   const story = playback.current ? describeStep(playback.current, nodes) : null;
+  // The presenter's note for the step, only while they have asked to see their notes; and, for one
+  // beat after it goes, the note that was there, closing.
+  const note = noteNow ?? closingNote;
+  const noteState = noteNow !== null ? 'true' : closingNote !== null ? 'closing' : undefined;
+  const hasNotes = playback.steps.some((entry) => entry.note);
+  // Stepping on from this step goes inside its shape (`commands/presentation.ts` decides the same way).
+  const goesInside = stage === 'step' && playback.current?.enter && hasInside(playback.current.enter.node) ? displayNameFor(playback.current.enter.node) : null;
+  // In the room presenting began in the opening is as far back as it goes; inside a shape a step
+  // went into, back from the start is the way out.
+  const atStart = stage === 'opening' && playback.depth === 0;
   const position = manyFlows ? `${playback.flow.title}, flow ${flowIndex + 1} of ${flows.length}. ` : '';
   const announcement =
     stage === 'opening'
       ? `${position}${playback.flow.title}: ${count(total, 'step')}. Press the right arrow to begin.`
       : stage === 'closing'
         ? `${position}End of ${playback.flow.title}.${upcoming ? ` Next flow: ${upcoming.title}.` : ' End of the presentation.'}`
-        : `${position}Step ${playback.step} of ${total}: ${story?.headline ?? ''}${story?.caption ? `. ${story.caption}` : ''}${spoken ? `. ${describePresentationSubject(spoken)}` : ''}`;
+        : `${position}Step ${playback.step} of ${total}: ${story?.headline ?? ''}${story?.caption ? `. ${story.caption}` : ''}${spoken ? `. ${describePresentationSubject(spoken)}` : ''}${goesInside ? `. The next step goes inside ${goesInside}` : ''}`;
 
-  return (
-    <>
-      {stage === 'opening' && (
-        <PresentationCard kind="opening" flow={playback.flow} playback={playback} title={document.metadata.title} nodes={nodes} onKeep={canKeep ? keep : undefined} />
-      )}
-      {stage === 'closing' && (
-        <PresentationCard kind="closing" flow={playback.flow} playback={playback} title={document.metadata.title} nodes={nodes} onKeep={canKeep ? keep : undefined} />
-      )}
-      {stage === 'step' && playback.current && story && (
-        <StepCaption step={playback.current} story={story} total={total} flow={playback.flow} nodes={nodes} />
-      )}
-
+  const strip = (
       <div
+        key="strip"
         className="dc-explain"
         role="region"
         aria-label="Flow playback"
-        data-receded={idle && !pickerOpen ? 'true' : undefined}
+        // A note being read keeps the strip up: it is what the presenter is looking at while talking.
+        data-receded={idle && !pickerOpen && noteNow === null ? 'true' : undefined}
         data-stage={stage}
       >
         {pickerOpen && (
@@ -314,7 +410,15 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
         <span className="dc-sr-only" role="status">
           {announcement}
         </span>
-        <div className="dc-explain-bar">
+        <div className="dc-explain-bar" data-note={noteState}>
+          {/* In the strip itself, as its secondary text: never a card over the diagram. Not announced
+              (the status above is the audience's): it is on screen for the presenter to read. It
+              opens upward and closes again over a beat, so the controls under it never move. */}
+          {note && (
+            <span className="dc-explain-note" role="note" aria-label="Your note for this step" aria-hidden={noteNow === null ? true : undefined}>
+              {note}
+            </span>
+          )}
           {manyFlows && (
             <Tooltip content={{ title: 'Previous flow', shortcut: 'Shift ←' }}>
               {(tip) => (
@@ -389,7 +493,7 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
                 icon="back"
                 variant="quiet"
                 aria-label="Previous step"
-                disabled={stage === 'opening'}
+                disabled={atStart}
                 onClick={playback.previous}
               />
             )}
@@ -398,15 +502,20 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
           {playback.atEnd ? (
             <span className="dc-explain-end">End</span>
           ) : (
-            <Tooltip content={{ title: stage === 'opening' ? 'Begin' : 'Next step', shortcut: '→' }}>
+            <Tooltip content={{ title: stage === 'opening' ? 'Begin' : goesInside ? `Next step: inside ${goesInside}` : 'Next step', shortcut: '→' }}>
               {(tip) => (
                 <Button
                   {...tip}
-                  icon="forward"
+                  // Where the presenter looks: when the next press goes inside a shape, the control
+                  // wears the mark a shape with an inside wears, in place of the chevron.
+                  icon={goesInside ? undefined : 'forward'}
                   variant="quiet"
-                  aria-label={stage === 'opening' ? 'Begin' : stage === 'closing' ? (upcoming ? `Next flow: ${upcoming.title}` : 'Next step') : 'Next step'}
+                  className={goesInside ? 'dc-explain-inside' : undefined}
+                  aria-label={stage === 'opening' ? 'Begin' : stage === 'closing' ? (upcoming ? `Next flow: ${upcoming.title}` : 'Next step') : goesInside ? `Next step: inside ${goesInside}` : 'Next step'}
                   onClick={playback.next}
-                />
+                >
+                  {goesInside ? <DepthGlyph diagramStyle={diagramStyle} seedId="present-next-inside" /> : undefined}
+                </Button>
               )}
             </Tooltip>
           )}
@@ -446,6 +555,17 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
           <Tooltip content={{ title: pointer ? 'Pointer off' : 'Pointer', shortcut: 'P' }}>
             {(tip) => <Button {...tip} icon="pointer" variant="quiet" active={pointer} aria-label="Pointer" onClick={togglePointer} />}
           </Tooltip>
+          {/* Only where there is one to show: a flow nobody wrote notes for has no use for the control
+              (`N` still answers, and says nothing). */}
+          {(hasNotes || notes) && (
+            <Tooltip content={{ title: notes ? 'Hide your notes' : 'Show your notes', shortcut: 'N', description: NOTES_DESCRIPTION }}>
+              {(tip) => (
+                <Button {...tip} variant="quiet" active={notes} className="dc-explain-notes" data-label="Notes" onClick={toggleNotes}>
+                  Notes
+                </Button>
+              )}
+            </Tooltip>
+          )}
           <Tooltip content={{ title: 'Exit presentation', shortcut: 'Esc' }}>
             {(tip) => (
               <Button {...tip} variant="quiet" onClick={leave}>
@@ -455,8 +575,51 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
           </Tooltip>
         </div>
       </div>
+  );
+  return (
+    <BetweenRooms
+      crossing={crossing}
+      strip={strip}
+      cards={
+        <>
+      {stage === 'opening' && (
+        <PresentationCard kind="opening" flow={playback.flow} playback={playback} title={document.metadata.title} nodes={nodes} onKeep={canKeep ? keep : undefined} />
+      )}
+      {stage === 'closing' && (
+        <PresentationCard kind="closing" flow={playback.flow} playback={playback} title={document.metadata.title} nodes={nodes} onKeep={canKeep ? keep : undefined} />
+      )}
+      {/* A scene with nothing to say is the picture and nothing else: no card over it. */}
+      {stage === 'step' && playback.current && story && !(playback.current.scene && !story.caption) && (
+        <StepCaption step={playback.current} story={story} total={total} flow={playback.flow} nodes={nodes} />
+      )}
+        </>
+      }
+    />
+  );
+}
+
+/**
+ * The cards and the strip, with the words waiting for the picture. While a walkthrough is between
+ * rooms (`PresentationState.crossing`) no card shows, and the strip is the one that was showing
+ * when the move began: its flow, its count, its marks. They change when the room has landed, and
+ * the audience is looking at what they are about.
+ */
+function BetweenRooms({ crossing, cards, strip }: { crossing: boolean; cards: ReactNode; strip: ReactNode }) {
+  const held = useHeldWhile(strip, crossing);
+  return (
+    <>
+      <Fragment key="cards">{crossing ? null : cards}</Fragment>
+      {held}
     </>
   );
+}
+
+/** `value`, or while `hold` is set, what it was when the hold began. */
+function useHeldWhile<T>(value: T, hold: boolean): T {
+  const [held, setHeld] = useState(value);
+  // Kept up to date during render while nothing is held: no effect a frame late.
+  if (!hold && held !== value) setHeld(value);
+  return hold ? held : value;
 }
 
 /** The connector's own semantics, as chips — shown, never inferred beyond what the edge says. */
@@ -570,7 +733,7 @@ function StepCaption({
             <span className="dc-present-arrow">→</span>
             <span className="dc-present-name">{story.to}</span>
           </>
-        ) : (
+        ) : step.scene ? null : (
           <span className="dc-present-name">{story.headline}</span>
         )}
       </span>
@@ -661,7 +824,9 @@ function PresentationCard({
       {playback.derived && kind === 'opening' && (
         <span className="dc-present-text">Following the arrows. Click a connector to tell it next.</span>
       )}
-      {route.length > 0 && (
+      {/* A flow that builds its picture up says nothing at its opening of what is about to appear:
+          the canvas is nearly empty, and the names would give the story away before it is told. */}
+      {route.length > 0 && !(kind === 'opening' && flow.buildUp) && (
         <span className="dc-present-route" aria-hidden={kind === 'closing' ? true : undefined}>
           {route.map((name, index) => (
             <span key={`${name}:${index}`} className="dc-present-route-stop">

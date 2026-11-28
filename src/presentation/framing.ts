@@ -144,6 +144,74 @@ export function frameOverview(box: Bounds, view: View, insets: Insets, maxZoom =
   return centredIn(box, safe, zoom);
 }
 
+/** The canvas's own limits (`minZoom`/`maxZoom` in `Canvas.tsx`): a frame never asks for more. */
+const CANVAS_MAX_ZOOM = 4;
+/** The gap a caption keeps from the picture it sits beside. */
+const CAPTION_GAP = 16;
+
+/**
+ * The camera that shows a step's own `frame`: the rectangle of the room its author chose, as large
+ * as the window allows and centred in the room presentation chrome leaves, never past the canvas's
+ * own zoom limits. A frame is a picture, not a camera, so the same step reads the same on a laptop
+ * and on a projector: a wide window shows more beside it, a narrow one more above and below, and
+ * all of the frame is in view in both (down to the canvas's widest, where a very large one is
+ * centred instead).
+ *
+ * `caption` is the footprint of the step's caption card, when it has one. The card sits in the
+ * bottom-left corner, so the frame is fitted beside it or above it, whichever leaves the picture
+ * larger: an authored view must never end up under the words about it.
+ */
+export function fitFrame(frame: Bounds, view: View, insets: Insets, caption?: View): DraftViewport {
+  const fit = (area: Bounds): DraftViewport =>
+    centredIn(frame, area, Math.min(CANVAS_MAX_ZOOM, fittingZoom(frame, area, 0, CANVAS_MAX_ZOOM)));
+  const safe = usableArea(view, insets);
+  if (!caption) return fit(safe);
+  const beside = usableArea(view, { ...insets, left: insets.left + caption.width + CAPTION_GAP });
+  const above = usableArea(view, { ...insets, bottom: insets.bottom + caption.height + CAPTION_GAP });
+  const roomy = (area: Bounds) => area.width > 1 && area.height > 1;
+  if (!roomy(beside) && !roomy(above)) return fit(safe);
+  if (!roomy(beside)) return fit(above);
+  if (!roomy(above)) return fit(beside);
+  const [a, b] = [fit(beside), fit(above)];
+  return a.zoom >= b.zoom ? a : b;
+}
+
+/**
+ * The part of the room on screen under `camera`, less what covers the view (`insets`: a panel
+ * docked over the canvas): what "Add this view" keeps as a step's frame. The inverse of `fitFrame`
+ * with nothing in the way.
+ */
+export function shownRect(camera: DraftViewport, view: View, insets: Insets): Bounds {
+  const area = usableArea(view, insets);
+  return {
+    x: (area.x - camera.x) / camera.zoom,
+    y: (area.y - camera.y) / camera.zoom,
+    width: area.width / camera.zoom,
+    height: area.height / camera.zoom,
+  };
+}
+
+/**
+ * What a panel lying over the view takes from it: the strip between the panel and the nearest side
+ * it reaches, so the part of the canvas a person can actually see is what is measured. A panel
+ * that does not touch the view, or sits in the middle of it, takes nothing.
+ */
+export function coveredBy(view: Bounds, cover: Bounds | null): Insets {
+  const none = { top: 0, right: 0, bottom: 0, left: 0 };
+  if (!cover) return none;
+  const left = Math.max(view.x, cover.x);
+  const right = Math.min(view.x + view.width, cover.x + cover.width);
+  const top = Math.max(view.y, cover.y);
+  const bottom = Math.min(view.y + view.height, cover.y + cover.height);
+  if (right <= left || bottom <= top) return none;
+  // The side it reaches from is the side it takes, out to its far edge.
+  const fromLeft = right - view.x;
+  const fromRight = view.x + view.width - left;
+  // Over all of it: nothing is left to measure, so the whole view is what is on screen.
+  if (Math.min(fromLeft, fromRight) >= view.width) return none;
+  return fromRight <= fromLeft ? { ...none, right: fromRight } : { ...none, left: fromLeft };
+}
+
 /** Which corner of the canvas the step caption sits in — chosen to keep off the interaction. */
 export type CaptionCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
 

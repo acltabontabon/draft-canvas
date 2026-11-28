@@ -832,12 +832,15 @@ export function placeRoom(room: RoomSpec, layout: LayoutSpec, ctx: DescribeConte
 export function flowFromSpec(spec: FlowSpec): DraftFlow {
   const flow = createFlow({ id: spec.id, title: spec.title });
   if (spec.color) flow.accent = spec.color;
+  if (spec.buildUp) flow.buildUp = true;
   flow.steps = spec.steps.map((s, i): DraftFlowStep => ({
     id: `${spec.id}.s${i + 1}`,
     ...(s.relationship ? { edgeId: s.relationship } : {}),
     ...(s.extraNodeIds ? { extraNodeIds: [...s.extraNodeIds] } : {}),
     ...(s.extraEdgeIds ? { extraEdgeIds: [...s.extraEdgeIds] } : {}),
+    ...(s.inside ? { enter: { nodeId: s.inside.shape, ...(s.inside.flow ? { flowId: s.inside.flow } : {}) } } : {}),
     ...(s.caption ? { caption: s.caption } : {}),
+    ...(s.note ? { note: s.note } : {}),
   }));
   return flow;
 }
