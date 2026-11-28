@@ -863,6 +863,59 @@ describe('selective undo of an edit to a shape or connector that is still there'
     expect(node(revertKeys(f1, f1, f0, changeKeys(f0, f1)).file, 'n_b')).toEqual(b);
   });
 
+  it('does not send a connector’s end back to a shape that is gone, taking the connector with it', () => {
+    const z = createNode({ id: 'n_z', type: 'service', x: 0, y: 300, text: 'Z' });
+    const x = createNode({ id: 'n_x', type: 'service', x: 300, y: 300, text: 'X' });
+    const y = createNode({ id: 'n_y', type: 'service', x: 600, y: 300, text: 'Y' });
+    const e1 = createEdge({ id: 'e_1', source: z.id, target: x.id });
+    const g0 = addEdges(addNodes(createDocument('Ends'), [z, x, y]), [e1]);
+    // The edit re-points it at Y; somebody labels it; X is deleted.
+    const g1: DraftDocument = { ...g0, edges: [{ ...e1, target: y.id }] };
+    const g2: DraftDocument = { ...g1, edges: [{ ...g1.edges[0]!, label: 'Theirs' }] };
+    const g3 = removeElements(g2, [x.id]);
+    expect(g3.edges).toHaveLength(1);
+    const step = revertKeys(g3, g1, g0, changeKeys(g0, g1));
+    // Back at X it would have nothing to end on: the connector, and their label on it, stay.
+    expect(step).toMatchObject({ partial: true, blocked: false });
+    expect(step.file.edges).toEqual(g3.edges);
+    // With X still there the end goes back, under their label.
+    expect(revertKeys(g2, g1, g0, changeKeys(g0, g1)).file.edges[0]).toEqual({ ...e1, label: 'Theirs' });
+  });
+
+  it('takes back a flag an editor turned off as `false`, once the shared file holds it as a load does', () => {
+    const words = { ...createNode({ id: 'n_w', type: 'text', x: 0, y: 600, text: 'Heading' }), textBold: true };
+    const g0 = addNodes(f0, [words]);
+    // What the editor's history holds: the flag as the editor wrote it.
+    const g1 = patch(g0, 'n_w', { textBold: false });
+    // What the session holds: the same edit as a load keeps it, and somebody's move since.
+    const { textBold: _bold, ...plain } = node(g1, 'n_w');
+    const g2: DraftDocument = { ...g1, nodes: g1.nodes.map((candidate) => (candidate.id === 'n_w' ? { ...plain, x: 50 } : candidate)) };
+    const step = revertKeys(g2, g1, g0, changeKeys(g0, g1));
+    expect(step).toMatchObject({ partial: false, blocked: false });
+    expect(node(step.file, 'n_w')).toEqual({ ...words, x: 50 });
+  });
+
+  it('leaves the first shape in its group when undoing "draw again" would strand somebody else’s drawing', () => {
+    const owner = createNode({ id: 'n_owner', type: 'service', x: 0, y: 300, text: 'Owner' });
+    const other = createNode({ id: 'n_other', type: 'service', x: 0, y: 600, text: 'Other' });
+    const g0 = addNodes(f0, [owner, other]);
+    const drawing = (id: string) => ({ ...createNode({ id, type: 'service', x: 0, y: 0, text: 'A' }), same: 'n_a' });
+    // The edit draws A again: A founds the group under its own id, and the drawing is added.
+    const g1 = embed(patch(g0, 'n_a', { same: 'n_a' }), ['n_owner'], addNodes(viewOf(g0, ['n_owner'])!, [drawing('n_d1')]));
+    // Somebody else draws A again too.
+    const g2 = embed(g1, ['n_other'], addNodes(viewOf(g1, ['n_other'])!, [drawing('n_d2')]));
+    const step = revertKeys(g2, g1, g0, changeKeys(g0, g1));
+    expect(step).toMatchObject({ partial: true, blocked: false });
+    // Their drawing still names a shape that is in its group; the edit's own drawing is gone.
+    expect(node(step.file, 'n_a').same).toBe('n_a');
+    expect(viewOf(step.file, ['n_other'])!.nodes[0]).toMatchObject({ id: 'n_d2', same: 'n_a' });
+    expect(viewOf(step.file, ['n_owner'])!.nodes).toEqual([]);
+    // Nobody else drew it: the whole edit comes off.
+    const alone = revertKeys(g1, g1, g0, changeKeys(g0, g1));
+    expect(alone).toMatchObject({ partial: false, blocked: false });
+    expect(node(alone.file, 'n_a')).toEqual(a);
+  });
+
   it('moves a shape back to the room the edit took it from, keeping what was changed about it since', () => {
     const owner = createNode({ id: 'n_owner', type: 'service', x: 0, y: 300, text: 'Owner' });
     const g0 = addNodes(f0, [owner]);

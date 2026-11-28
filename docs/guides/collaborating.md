@@ -60,7 +60,8 @@ read by whatever answers there later.
 - Edits reach everyone when committed. Changes from others wait while you drag or resize.
 - Undo takes back only your own edits, down to the detail you changed: undoing a rename leaves a
   shape where someone else has since moved it. If someone changed the same detail or built on the
-  same thing since, their work stays and Draft Canvas says why.
+  same thing since, their work stays and Draft Canvas says why. Redo puts back only what the undo
+  before it took.
 - The people column (top right) shows everyone, each in a colour. Hover a face to see where they are;
   **Find** takes you there.
 - Pointers and selections show for people inside the same shape (level) as you.
@@ -78,7 +79,7 @@ Hover a face in the people column, or open the faces beside **Share** in the too
 | Control | Does |
 | --- | --- |
 | **Can edit** / **Can view** | Changes what that person may do, at once |
-| **Undo changes** | Takes back everything that person changed this session, even after they leave; one undo reverses it |
+| **Undo changes** | Takes back what that person changed this session, detail by detail, even after they leave: their rename goes back although someone else has since moved the shape. One undo reverses it |
 | **Remove** | Takes them out of the session, without a copy of the diagram; offers **Undo their changes** if they edited |
 | **Re-invite** | Makes a new direct invite for someone who joined by one |
 | **End session** | Disconnects everyone; their canvases close |

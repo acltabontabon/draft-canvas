@@ -611,6 +611,10 @@ export class HostSession {
       file = repaired;
     }
     const commit = this.core.commitLocal(file);
+    // What was sent is the edit as a load keeps it (`HostCore.commitLocal`); where that is not what
+    // the editor wrote, the owner's canvas takes it too, so the owner looks at what everyone holds.
+    // Mid-gesture it waits: the next commit finds the same difference and tries again.
+    if (this.core.file !== file && !this.env.isBusy()) this.env.applyRemote(this.core.file);
     if (commit) this.broadcast({ t: 'commit', ...commit });
     return commit;
   }

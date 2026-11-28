@@ -33,11 +33,20 @@ export const MAX_CHANGES_PER_PATCH = LIMITS.maxNodes + LIMITS.maxEdges + LIMITS.
 
 export type SanitizeResult = { ok: true; changes: Change[] } | { ok: false; reason: string };
 
+export interface SanitizeOptions {
+  /**
+   * The owner's own edit, about to be sent (`HostCore.commitLocal`). Nothing in it is refused for
+   * being something a load would change: the owner's file is the authority, and what matters is
+   * that every copy is sent it the way a load keeps it. From anybody else, such a field is refused.
+   */
+  own?: boolean;
+}
+
 /**
  * `raw` as changes that may be applied to `file`, and to no other: the file the owner holds when a
  * collaborator's patch arrives, the confirmed copy a collaborator holds when the owner's commit does.
  */
-export function sanitizeChanges(raw: unknown, file: DraftDocument): SanitizeResult {
+export function sanitizeChanges(raw: unknown, file: DraftDocument, options: SanitizeOptions = {}): SanitizeResult {
   if (!Array.isArray(raw)) return refuse('changes must be a list');
   if (raw.length > MAX_CHANGES_PER_PATCH) return refuse('too many changes');
   const changes: Change[] = [];
@@ -52,7 +61,7 @@ export function sanitizeChanges(raw: unknown, file: DraftDocument): SanitizeResu
       if (named.has(key)) return refuse('the same element twice');
       named.add(key);
     }
-    const change = sanitizeChange(candidate, file);
+    const change = sanitizeChange(candidate, file, options.own === true);
     if (typeof change === 'string') return refuse(change);
     if (change) changes.push(change);
   }
@@ -99,11 +108,11 @@ function roomOf(value: unknown): string | null {
 }
 
 /** A change, a reason it is refused, or `null` for one that is read and changes nothing. */
-function sanitizeChange(candidate: unknown, file: DraftDocument): Change | string | null {
+function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean): Change | string | null {
   if (!isRecord(candidate)) return 'unreadable change';
   switch (candidate.kind) {
     case 'fields':
-      return sanitizeFields(candidate, file);
+      return sanitizeFields(candidate, file, own);
     case 'node': {
       const id = safeId(candidate.id, true);
       const room = roomOf(candidate.room);
@@ -217,17 +226,22 @@ const MAX_FIELDS = 96;
  * so applying it is a plain overlay and still leaves an element a load would not alter. Along the way:
  *
  * - It can never name `id` or `inside`: refused outright.
- * - A field validation would change is refused: a type that is no type, a name past its length, a
- *   word where a number goes. An honest copy only sends what a load keeps. Two things a load tidies
- *   are taken as tidied instead, as they are in a whole value: a number (rounded, held within its
- *   limits), and what is inside a list or a record (a shape's notes, a sequence, an anchor), which
- *   has rules of its own.
- * - A field validation leaves off the element altogether is dropped from the change: a name the
- *   schema does not have, or a kind chosen for a shape somebody has since turned into something
- *   else. Refusing those would refuse a whole patch for one field that lost a race.
+ * - A field validation would replace with something else is refused: a type that is no type, a
+ *   kind there is no such kind of, a word where a number goes. What a load only tidies is taken as
+ *   tidied, as it is in a whole value: a number (rounded, held within its limits), text (trimmed,
+ *   cut to its length: editors do send a condition with a space after it), and what is inside a
+ *   list or a record (a shape's notes, a sequence, an anchor), which has rules of its own.
+ * - A field validation leaves off the element altogether is a field the element does not have
+ *   afterwards. For a name the schema does not have, or a kind chosen for a shape somebody has
+ *   since turned into something else, that changes nothing, and refusing it would refuse a whole
+ *   patch for one field that lost a race. For a field the element did have, it is the field taken
+ *   away: `textBold: false` is how an editor says "not bold", a load keeps `textBold` only while it
+ *   is true, and keeping the old value there left the two ends disagreeing about a toggle.
  * - Fields of an element `file` does not have change nothing: `null`.
+ *
+ * `own` is the owner's own edit, sent as a load keeps it and never refused for needing that.
  */
-function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument): Change | string | null {
+function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument, own: boolean): Change | string | null {
   const target = candidate.target;
   if (target !== 'node' && target !== 'edge') return 'unreadable fields change';
   const id = safeId(candidate.id, target === 'node');
@@ -249,27 +263,18 @@ function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument)
   const located = elementsOf(indexOf(file), target).get(id);
   if (!located) return null;
   const current = (target === 'node' ? nodeValue(located.value as Parameters<typeof nodeValue>[0]) : located.value) as Record<string, unknown>;
-  const read = (names: readonly string[]) => {
-    const merged: Record<string, unknown> = { ...current };
-    for (const key of names) merged[key] = set[key];
-    for (const key of unset as string[]) delete merged[key];
-    return (target === 'node' ? sanitizeNode(merged, id) : sanitizeEdge(merged, id)) as Record<string, unknown> | null;
-  };
-
-  let kept = keys;
-  let result = read(kept);
+  const merged: Record<string, unknown> = { ...current };
+  for (const key of keys) merged[key] = set[key];
+  for (const key of unset as string[]) delete merged[key];
+  const result = (target === 'node' ? sanitizeNode(merged, id) : sanitizeEdge(merged, id)) as Record<string, unknown> | null;
   // Unreadable as this element now (a connector whose two ends became one shape): not applied.
   if (!result) return null;
-  const taken = kept.filter((key) => result![key] !== undefined);
-  if (taken.length < kept.length) {
-    // Without what the element does not take, so a field it refused is left as it was, not removed.
-    kept = taken;
-    result = read(kept);
-    if (!result) return null;
+  if (!own) {
+    // A field the result does not have is the field taken away, never a reason to refuse.
+    for (const key of keys) if (result[key] !== undefined && !keptAs(set[key], result[key])) return `unreadable ${key} on ${id}`;
+    // A field every element of its kind has (its type, its position) cannot be taken away.
+    for (const key of unset as string[]) if (result[key] !== undefined) return `${key} cannot be removed from ${id}`;
   }
-  for (const key of kept) if (!keptAs(set[key], result[key])) return `unreadable ${key} on ${id}`;
-  // A field every element of its kind has (its type, its position) cannot be taken away.
-  for (const key of unset as string[]) if (result[key] !== undefined) return `${key} cannot be removed from ${id}`;
   const fields = fieldsBetween(current, result);
   return fields ? ({ kind: 'fields', target, id, ...fields } as Change) : null;
 }
@@ -277,6 +282,8 @@ function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument)
 /** Whether validation kept a field as it was sent, give or take what it may tidy (`sanitizeFields`). */
 function keptAs(sent: unknown, kept: unknown): boolean {
   if (typeof sent === 'number') return typeof kept === 'number';
+  // Trimmed or cut, what is kept is still part of what was sent; a default put in its place is not.
+  if (typeof sent === 'string') return typeof kept === 'string' && (kept === sent || (kept.length > 0 && sent.includes(kept)));
   if (sent === null || typeof sent !== 'object') return sent === kept;
   return kept !== null && typeof kept === 'object' && Array.isArray(sent) === Array.isArray(kept);
 }
@@ -286,9 +293,14 @@ function keptAs(sent: unknown, kept: unknown): boolean {
  * asks of an element it has put together from two people's fields, before it lets it stand.
  */
 export function keptByLoad(kind: 'node' | 'edge', value: Record<string, unknown>): boolean {
-  if (typeof value.id !== 'string') return false;
-  const read = kind === 'node' ? sanitizeNode(value, value.id) : sanitizeEdge(value, value.id);
+  const read = asLoadKeeps(kind, value);
   return read !== null && fieldsBetween(value, read) === null;
+}
+
+/** A shape or a connector as a load would keep it, or `null` for one it would not keep at all. */
+export function asLoadKeeps(kind: 'node' | 'edge', value: Record<string, unknown>): Record<string, unknown> | null {
+  if (typeof value.id !== 'string') return null;
+  return (kind === 'node' ? sanitizeNode(value, value.id) : sanitizeEdge(value, value.id)) as Record<string, unknown> | null;
 }
 
 /* --------------------------------------------- one-element documents -- */

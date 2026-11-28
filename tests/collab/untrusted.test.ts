@@ -285,8 +285,6 @@ describe('a change to some fields of a shape or connector', () => {
       { x: 'left' },
       { width: [300] },
       { z: { value: 3 } },
-      { text: 'x'.repeat(LIMITS.maxTextLength + 1) },
-      { technology: 'x'.repeat(5000) },
       { databaseKind: 'quantum' },
       { databaseKind: 7 },
     ]) {
@@ -294,12 +292,24 @@ describe('a change to some fields of a shape or connector', () => {
       expect(outcome.ack?.rejected).toBe('malformed');
       expect(node('n_db')).toEqual(start().nodes[1]);
     }
-    // Optional fields that do not read are left exactly as they were, as an unknown name is.
-    for (const set of [{ accent: 'ultraviolet' }, { text: { nested: 'name' } }, { replicas: 2 }, { held: 'yes' }, { parentId: 'n_db' }, { parentId: 42 }]) {
+    // A value a load leaves off, for a field the shape does not have: nothing to change.
+    for (const set of [{ accent: 'ultraviolet' }, { replicas: 2 }, { held: 'yes' }, { parentId: 'n_db' }, { parentId: 42 }, { description: 7 }]) {
       const { outcome, node } = receive(fields('node', 'n_db', set));
       expect(outcome).toEqual({ ack: { clientSeq: 1 } });
       expect(node('n_db')).toEqual(start().nodes[1]);
     }
+    // For a field it does have, that is the field taken away, as the same value in a whole shape
+    // would be: never kept as sent, and never a reason for the two ends to disagree.
+    const emptied = receive(fields('node', 'n_db', { text: { nested: 'name' } }));
+    expect(emptied.outcome.commit?.changes).toEqual([{ kind: 'fields', target: 'node', id: 'n_db', set: {}, unset: ['text'] }]);
+    expect('text' in emptied.node('n_db')!).toBe(false);
+    // Text is trimmed and cut the way a load cuts it, never kept past its length.
+    const long = receive(fields('node', 'n_db', { text: 'x'.repeat(LIMITS.maxTextLength + 50), technology: ` ${'t'.repeat(5000)} ` }));
+    expect(long.node('n_db')!.text).toHaveLength(LIMITS.maxTextLength);
+    expect(long.node('n_db')!.technology!.length).toBeLessThan(500);
+    const worded = receive(fields('edge', 'e_reads', { label: ` ${'x'.repeat(100000)} `, condition: 'when paid ' }));
+    expect(worded.edge('e_reads')!.label!.length).toBeLessThan(1000);
+    expect(worded.edge('e_reads')!.condition).toBe('when paid');
     // A number is tidied the way a load tidies it, never kept past a limit.
     const sized = receive(fields('node', 'n_db', { x: Number.MAX_VALUE, y: -Number.MAX_VALUE, width: 1e9, z: 1e12 }));
     expect(sized.node('n_db')).toMatchObject({ x: LIMITS.maxCoordinate, y: -LIMITS.maxCoordinate, width: LIMITS.maxNodeSize, z: LIMITS.maxZ });
@@ -308,7 +318,7 @@ describe('a change to some fields of a shape or connector', () => {
     const noted = receive(fields('node', 'n_db', { attachments: notes }));
     expect(noted.node('n_db')!.attachments).toHaveLength(LIMITS.maxAttachmentsPerNode);
     expect(JSON.stringify(noted.node('n_db')).length).toBeLessThan(LIMITS.maxAttachmentsPerNode * (LIMITS.maxTextLength + 200));
-    for (const set of [{ source: 42 }, { target: '' }, { target: 'bad\u0001id' }, { label: 'x'.repeat(100000) }, { routing: 'zigzag' }]) {
+    for (const set of [{ source: 42 }, { target: '' }, { target: 'bad\u0001id' }, { routing: 'zigzag' }]) {
       const { outcome, edge } = receive(fields('edge', 'e_reads', set));
       expect(outcome.ack?.rejected).toBe('malformed');
       expect(edge('e_reads')).toEqual(start().edges[0]);
@@ -334,6 +344,58 @@ describe('a change to some fields of a shape or connector', () => {
     // Nothing left of it: answered, nothing committed.
     expect(receive(fields('node', 'n_db', { bogus: 1, serviceKind: 'api' })).outcome).toEqual({ ack: { clientSeq: 1 } });
     expect(receive(fields('node', 'n_db', { text: 'Store' })).outcome).toEqual({ ack: { clientSeq: 1 } });
+  });
+
+  /** A Text shape in bold and a connector with everything a load keeps only while it is truthy. */
+  const flagged = () => {
+    const base = start();
+    const words = { ...createNode({ id: 'n_words', type: 'text', text: 'Heading', x: 0, y: 300 }), textBold: true, textItalic: true };
+    const reads = { ...base.edges[0]!, async: true, hasResponse: true, portal: true, condition: 'when paid', details: { language: 'json' as const, code: '{}' } };
+    return { ...base, nodes: [...base.nodes, words], edges: [reads] };
+  };
+
+  it('takes a field set to a value a load leaves off as the field taken away', () => {
+    // What "bold off" is when an editor writes `false`: a load keeps `textBold` only while it is true.
+    const off = receive(fields('node', 'n_words', { textBold: false, textItalic: false }), flagged());
+    expect(off.outcome.commit?.changes).toEqual([{ kind: 'fields', target: 'node', id: 'n_words', set: {}, unset: ['textBold', 'textItalic'] }]);
+    expect('textBold' in off.node('n_words')!).toBe(false);
+    expect('textItalic' in off.node('n_words')!).toBe(false);
+    // The same for a connector's flags, an emptied condition and emptied details.
+    const plain = receive(fields('edge', 'e_reads', { async: false, hasResponse: false, portal: false, condition: '', details: { language: 'json', code: '' } }), flagged());
+    expect(plain.outcome.commit?.changes).toEqual([{ kind: 'fields', target: 'edge', id: 'e_reads', set: {}, unset: ['async', 'hasResponse', 'portal', 'condition', 'details'] }]);
+    expect(plain.edge('e_reads')).toEqual(start().edges[0]);
+  });
+
+  it('sends the owner’s own edit as a load keeps it, so every copy holds the owner’s file', () => {
+    const file = flagged();
+    const host = new HostCore(file);
+    const copy = new Replica(file, 0);
+    // The owner's editor writes what a load would not keep: flags turned off as `false`, a condition
+    // with a space after it, a name padded out.
+    const next = {
+      ...file,
+      nodes: file.nodes.map((node) => (node.id === 'n_words' ? { ...node, textBold: false } : node)),
+      edges: [{ ...file.edges[0]!, async: false, condition: 'when shipped ', label: ' reads ' }],
+    };
+    const commit = host.commitLocal(next)!;
+    // Read as strictly as anybody's: nothing in it a collaborator has to refuse or alter.
+    const wire = JSON.parse(JSON.stringify(commit.changes));
+    const read = sanitizeChanges(wire, copy.confirmed);
+    expect(read.ok && read.changes).toEqual(wire);
+    expect(read.ok && copy.receiveCommit(commit.seq, read.changes)).toBe('applied');
+    expect(JSON.parse(JSON.stringify({ nodes: copy.confirmed.nodes, edges: copy.confirmed.edges }))).toEqual(JSON.parse(JSON.stringify({ nodes: host.file.nodes, edges: host.file.edges })));
+    expect('textBold' in host.file.nodes.find((node) => node.id === 'n_words')!).toBe(false);
+    expect(host.file.edges[0]).toMatchObject({ condition: 'when shipped', label: 'reads' });
+    expect('async' in host.file.edges[0]!).toBe(false);
+    // And what the owner's file reopens as.
+    const reopened = parseDocument(JSON.parse(JSON.stringify(host.file)));
+    expect(reopened.ok && JSON.parse(JSON.stringify(reopened.document.edges))).toEqual(JSON.parse(JSON.stringify(host.file.edges)));
+    // An edit that is already as a load keeps it leaves the owner's file the very object it was given.
+    const tidy = { ...host.file, nodes: host.file.nodes.map((node) => (node.id === 'n_db' ? { ...node, text: 'Orders DB' } : node)) };
+    host.commitLocal(tidy);
+    expect(host.file).toBe(tidy);
+    // The same untidy file again says nothing new.
+    expect(host.commitLocal({ ...host.file, edges: [{ ...host.file.edges[0]!, async: false }] })).toBeNull();
   });
 
   it('keeps a shape whole when a change of type takes its other fields with it', () => {
@@ -399,7 +461,7 @@ describe('a change to some fields of a shape or connector', () => {
 
   it('holds an owner’s commit to the same rules', () => {
     const copy = new Replica(start(), 0);
-    for (const raw of [fields('node', 'n_db', { inside: { nodes: [], edges: [], flows: [] } }), fields('node', 'n_db', { id: 'n_api' }), fields('node', 'n_db', { type: 42 }), fields('node', 'n_db', { text: 'x'.repeat(LIMITS.maxTextLength + 1) })]) {
+    for (const raw of [fields('node', 'n_db', { inside: { nodes: [], edges: [], flows: [] } }), fields('node', 'n_db', { id: 'n_api' }), fields('node', 'n_db', { type: 42 }), fields('node', 'n_db', { type: 'spaceship' })]) {
       expect(sanitizeChanges(raw, copy.confirmed).ok).toBe(false);
     }
     const read = sanitizeChanges(fields('node', 'n_db', { text: 'Orders DB', bogus: 1 }), copy.confirmed);

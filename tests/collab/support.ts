@@ -76,9 +76,50 @@ function growSequence(sequence: DraftSequence, n: number): DraftSequence {
   return n % 4 === 0 ? wrapItems(grown, [message.id], { id: `sf_${n}`, operator: 'opt', guard: `case ${n}` }) : grown;
 }
 
+/**
+ * A write no operation of the document's own makes, but an editor can: a flag turned off as `false`
+ * where a load keeps it only while it is true, text with a space left on the end of it, details
+ * emptied without being removed. Each is a value a load would change or leave off.
+ */
+function untidyEdit(file: DraftDocument, path: DepthPath, rng: Rng): DraftDocument {
+  const room = viewOf(file, path)!;
+  const node = pick(rng, room.nodes);
+  const edge = pick(rng, room.edges);
+  const flag = rng() < 0.5;
+  const nodeWrites: Partial<DraftNode>[] = [{ textBold: flag }, { textItalic: flag }, { held: flag }, { textBold: false, textItalic: false }];
+  const edgeWrites: Partial<DraftDocument['edges'][number]>[] = [
+    { async: flag },
+    { hasResponse: flag },
+    { portal: flag },
+    { condition: flag ? `when ${counter} ` : '' },
+    { cadence: ` every ${counter}` },
+    { response: flag ? ' ok ' : '' },
+    { label: ` label ${counter} ` },
+    { details: { language: 'json', code: flag ? '{}' : '' } },
+    { async: false, hasResponse: false, condition: ' ' },
+  ];
+  if (edge && (!node || rng() < 0.6)) {
+    const write = pick(rng, edgeWrites)!;
+    return inRoom(file, path, (view) => ({ ...view, edges: view.edges.map((item) => (item.id === edge.id ? { ...item, ...write } : item)) }));
+  }
+  if (!node) return file;
+  const write = pick(rng, nodeWrites)!;
+  return inRoom(file, path, (view) => ({ ...view, nodes: view.nodes.map((item) => (item.id === node.id ? { ...item, ...write } : item)) }));
+}
+
+export interface RandomEditOptions {
+  /** Now and then, write something a load would not keep as written (`untidyEdit`). */
+  untidy?: boolean;
+}
+
 /** One random edit, made with the document's own operations. Returns the file unchanged when the dice pick something impossible. */
-export function randomEdit(file: DraftDocument, rng: Rng): DraftDocument {
+export function randomEdit(file: DraftDocument, rng: Rng, options: RandomEditOptions = {}): DraftDocument {
   const path = chooseRoom(file, rng);
+  // Asked for before the dice below are thrown, and only when asked: every other seed plays as it did.
+  if (options.untidy && rng() < 0.25) {
+    counter += 1;
+    return untidyEdit(file, path, rng);
+  }
   const room = viewOf(file, path)!;
   const node = pick(rng, room.nodes);
   const other = room.nodes.length > 1 ? room.nodes.filter((candidate) => candidate !== node)[Math.floor(rng() * (room.nodes.length - 1))] : undefined;

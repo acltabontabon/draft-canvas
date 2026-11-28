@@ -136,6 +136,10 @@ function heldToWhatALoadKeeps(patch: Partial<Omit<DraftNode, 'id'>>): Partial<Om
     const replicas = replicasField(patch.replicas);
     if (replicas !== patch.replicas) set('replicas', replicas);
   }
+  // A load keeps these only while they are true. Every "Toggle bold" writes `!node.textBold`, and
+  // the `false` that left behind was a field one copy of a shared diagram had and another did not.
+  if (patch.textBold === false) set('textBold', undefined);
+  if (patch.textItalic === false) set('textItalic', undefined);
   return next;
 }
 

@@ -1553,7 +1553,11 @@ function selectiveStep(set: SetEditorState, get: GetEditorState, direction: 'und
     return;
   }
   if (result.file === current) {
-    set({ history: step.history });
+    // Dropped, not moved to the other stack: a step that took nothing back has nothing to put back,
+    // and left there its redo read "still as it was before my edit" off a name somebody else had
+    // since typed back, and wrote the owner's over it.
+    const { past, future } = state.history;
+    set({ history: direction === 'undo' ? { past: past.slice(0, -1), future } : { past, future: future.slice(1) } });
     notify(`Nothing left to ${direction} in "${entry.label}" — someone else changed it since.`);
     return;
   }
@@ -1565,8 +1569,16 @@ function selectiveStep(set: SetEditorState, get: GetEditorState, direction: 'und
     notify(`Couldn’t ${direction} "${entry.label}" — that would make this diagram too large.`, 'error');
     return;
   }
+  // The entry goes to the other stack as what this step did, no more: from the file it left to the
+  // file it started from. Stepping back the other way then touches only what was taken back here,
+  // never the parts of the edit this step had to leave to somebody else.
+  const stepped: HistoryEntry =
+    direction === 'undo'
+      ? { ...entry, before: result.file, after: current, keys: changeKeys(result.file, current) }
+      : { ...entry, before: current, after: result.file, keys: changeKeys(current, result.file) };
+  const { past, future } = step.history;
   restoreSnapshot(set, get, {
-    history: step.history,
+    history: direction === 'undo' ? { past, future: [stepped, ...future.slice(1)] } : { past: [...past.slice(0, -1), stepped], future },
     file: result.file,
     path: entry.path,
     selection: direction === 'undo' ? entry.selectionBefore : entry.selectionAfter,

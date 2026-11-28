@@ -121,7 +121,10 @@ export async function restoreElements(oid: Oid, chosen: ElementChange[]): Promis
     const live = fileOf(useEditorStore.getState());
     const expectedRevision = useEditorStore.getState().revision;
     const historical = withLiveBookkeeping(await snapshotOf(oid), live);
-    const all = diffFile(live, historical);
+    // Each changed element whole, not its changed fields: what is picked below is applied to this
+    // very file at once, and the connectors a restored shape needs are found by reading where each
+    // one ended then, which only its whole earlier value says.
+    const all = diffFile(live, historical, { whole: true });
     const wanted = new Set(chosen.map((change) => `${change.kind}:${change.id}`));
     const nodes = new Set(chosen.filter((change) => change.kind === 'node').map((change) => change.id));
     const now = indexOf(live);

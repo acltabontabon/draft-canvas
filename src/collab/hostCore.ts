@@ -12,6 +12,7 @@
 import type { DraftDocument } from '../document/types';
 import type { Change } from './changes';
 import { diffFile } from './diff';
+import { sameValue } from './equal';
 import type { RejectReason, Role } from './protocol';
 import { fileBytes, growthOf, idsUnique, MAX_SHARED_FILE_BYTES, withinLimits } from './limits';
 import { applyChanges } from './apply';
@@ -67,6 +68,10 @@ export class HostCore {
     this.measuredAt = now();
   }
 
+  /**
+   * The owner's file. After `commitLocal` this can be a different object from the one handed in:
+   * the same edit, as a load keeps it.
+   */
   get file(): DraftDocument {
     return this.current;
   }
@@ -86,11 +91,34 @@ export class HostCore {
    * shared changed — a camera move, a timestamp.
    */
   commitLocal(next: DraftDocument): Commit | null {
-    const changes = diffFile(this.current, next);
-    this.size += growthOf(this.current, next, changes).bytes;
-    this.current = next;
+    const kept = this.asLoadKeeps(next);
+    const changes = kept === next ? diffFile(this.current, next) : diffFile(this.current, kept);
+    this.size += growthOf(this.current, kept, changes).bytes;
+    this.current = kept;
     if (changes.length === 0) return null;
     return this.record({ seq: this.seqNo + 1, changes, origin: HOST_ORIGIN });
+  }
+
+  /**
+   * `next` with what the owner's edit changed held to what a load keeps, or `next` itself when it
+   * already is, which is nearly always.
+   *
+   * Every collaborator reads a commit through `sanitizeChanges`. An editor that writes something a
+   * load would not keep (a flag turned off as `false`, a condition with a space after it) made
+   * each of them read the owner's commit differently from the file the owner held: silently for a
+   * dropped flag, and for a trimmed string by refusing the commit and asking for a fresh copy, edit
+   * after edit. So the owner's own changes go through the same reading, and what comes out is both
+   * what is sent and what `file` is, for the session to put on the owner's canvas (`HostSession`).
+   */
+  private asLoadKeeps(next: DraftDocument): DraftDocument {
+    const raw = diffFile(this.current, next);
+    if (raw.length === 0) return next;
+    const read = sanitizeChanges(raw, this.current, { own: true });
+    // Unreadable as a whole (it never should be): sent as it is, as it always was.
+    if (!read.ok || sameValue(read.changes, raw)) return next;
+    // Onto `next`, so its cameras and bookkeeping, which are not shared, stay the owner's.
+    const fix = diffFile(next, applyChanges(this.current, read.changes));
+    return fix.length === 0 ? next : applyChanges(next, fix);
   }
 
   /** `refused`: the session turned this patch down already (`HostSession`'s limits); it is answered so. */
