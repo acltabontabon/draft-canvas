@@ -6921,17 +6921,14 @@ button.dc-status-checks[aria-expanded='true'] {
   color: var(--dc-text);
 }
 
-/* A small diamond: a mark to look at, where the open point beside it is a square. */
+/* A small diamond: a mark to look at, where the open point beside it is a square. Faint on
+   purpose: a note about the drawing never asks for attention. */
 .dc-status-checks-glyph {
   display: inline-block;
   width: 7px;
   height: 7px;
-  border: 1.4px solid var(--dc-text-muted);
+  border: 1.4px solid var(--dc-text-faint);
   transform: rotate(45deg);
-}
-
-button.dc-status-checks[data-quiet] .dc-status-checks-glyph {
-  border-color: var(--dc-text-faint);
 }
 
 /* The Checks list, on the same panel surface as the open points (`.dc-points`). */

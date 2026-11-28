@@ -65,7 +65,7 @@ export function builtinFindings(file: DraftDocument, model: ArchModel = modelOf(
   }
 
   // The review names two parts that call each other. A loop through three or more is the same
-  // trouble, harder to see.
+  // fact, harder to see. It is a loop in what is drawn: nothing here says what runs.
   for (const loop of cyclesOf(model, isSyncCall)) {
     if (loop.length < 3) continue;
     const first = model.entities.get(loop[0]!) ?? model.boundaries.get(loop[0]!);
@@ -79,7 +79,7 @@ export function builtinFindings(file: DraftDocument, model: ArchModel = modelOf(
         class: 'advisory',
         severity: 'warning',
         subjects: loop,
-        message: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''} call each other in a loop: none of them can change or fail on its own.`,
+        message: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''} call each other in a loop, as drawn.`,
         ...(first && first.room.length ? { room: [...first.room] } : {}),
       }),
     );

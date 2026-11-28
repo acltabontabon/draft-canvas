@@ -43,10 +43,10 @@ const shape = (page: Page, id: string) => page.locator(`.react-flow__node[data-i
 test.describe('Checks', () => {
   test('counts what the drawing says and lists it, in this view and inside others', async ({ page }) => {
     await importDocument(page, store(), 'store.draftcanvas');
-    await expect(chip(page)).toHaveText('2 to check');
+    await expect(chip(page)).toHaveText('2 notes');
     await expect(chip(page)).toHaveAttribute('aria-expanded', 'false');
     // Its accessible name carries the words it shows.
-    await expect(chip(page)).toHaveAttribute('aria-label', 'Checks: 2 to check, review');
+    await expect(chip(page)).toHaveAttribute('aria-label', 'Checks: 2 notes');
 
     await chip(page).click();
     await expect(panel(page)).toBeVisible();
@@ -74,7 +74,7 @@ test.describe('Checks', () => {
     await expect(shape(page, 'q')).toHaveClass(/\bselected\b/);
     // The list is of the whole file, so it is still there, and still counts both.
     await expect(panel(page)).toBeVisible();
-    await expect(chip(page)).toHaveText('2 to check');
+    await expect(chip(page)).toHaveText('2 notes');
   });
 
   test('opens from the command palette and closes from its own button, giving focus back to the canvas', async ({ page }) => {

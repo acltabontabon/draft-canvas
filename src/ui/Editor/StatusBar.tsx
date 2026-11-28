@@ -339,8 +339,9 @@ function ChecksChip() {
   const panelOpen = useUiStore((state) => state.checksPanelOpen);
   const total = checks.findings.length;
   if (total === 0 && !panelOpen) return null;
-  const pressing = checks.counts.error + checks.counts.warning;
-  const label = pressing > 0 ? `${pressing} to check` : count(total, 'note');
+  // Always a count of notes, never a call to act: what the drawing says is a fact to look at, and
+  // the list's own words tell a loop from a loose end.
+  const label = count(total, 'note');
   return (
     <>
       <Tooltip content={{ title: 'Checks', description: total === 0 ? 'Nothing found in the drawing.' : `${count(total, 'finding')} in the drawing. Open the list to go to each one.` }}>
@@ -348,9 +349,8 @@ function ChecksChip() {
           <button
             type="button"
             className="dc-status-checks"
-            data-quiet={pressing === 0 || undefined}
             // The name a screen reader or a voice command uses holds the words on the chip itself.
-            aria-label={total === 0 ? 'Checks, nothing found' : `Checks: ${label}, review`}
+            aria-label={total === 0 ? 'Checks, nothing found' : `Checks: ${label}`}
             aria-expanded={panelOpen}
             onClick={() => useUiStore.getState().setChecksPanelOpen(!panelOpen)}
             {...tip}

@@ -6,7 +6,7 @@ changes a diagram, and none of it asks a model.
 
 ## In the editor
 
-When the drawing has something to say, the status bar shows a count, such as **2 to check**. Click
+When the drawing has something to say, the status bar shows a quiet count, such as **2 notes**. Click
 it, or choose **Check this diagram** from the command palette (`⌘K`), to open the list.
 
 - Each row is one finding, in every view of the file: a queue nothing consumes, a database two
