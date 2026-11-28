@@ -7,8 +7,10 @@ Shortcuts use Mac keys. On Windows and Linux, use `Ctrl` for `⌘`.
 
 ## Start a diagram
 
-On Home, choose **Quick Draft**. To see a finished diagram first, choose **Try an example**, then
-**Play explanation**. Or begin from a [starter](#start-from-a-starter).
+On Home, choose **Quick Draft**. To see a finished diagram first, choose **Try an example**: a small
+online store, yours to edit, with a view [inside](depth.md) one of its applications and a
+[walkthrough](flows-and-presentation.md#present) that goes in there and comes back. **Play
+explanation** presents it. Or begin from a [starter](#start-from-a-starter).
 
 The web app saves in your browser as you draw; in the desktop app, `⌘S` saves a file. `⌘K` finds
 any command and `?` lists shortcuts.

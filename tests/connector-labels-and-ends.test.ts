@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { createEdge, createNode } from '../src/document/factory';
-import { categoryOf } from '../src/document/connectorSemantics';
-import { relationshipCaptionLabel } from '../src/document/edgeSemantics';
 import { connectorRoutes } from '../src/edges/connectorRoutes';
 import { labelChipBox } from '../src/edges/labelGroups';
 import { LABEL_PADDING_X, LABEL_PADDING_Y, edgeLabelSize, fittedConnectorCaption, layoutConnectorCaption, layoutEdgeLabel } from '../src/edges/labelLayout';
@@ -11,12 +9,10 @@ import {
   MIN_END_RUN,
   labelChipSide,
   placeLabel,
-  rectOf,
   relaxEndJogs,
   routeBetween,
 } from '../src/edges/routing';
 import { stepPolyline } from '../src/edges/waypoints';
-import { exampleCanvas } from '../src/gallery/example';
 
 const far = { x: 900, y: 900, width: 10, height: 10 };
 const near = { x: -90, y: -90, width: 10, height: 10 };
@@ -140,33 +136,8 @@ describe('a line never bends right into its arrowhead', () => {
   });
 });
 
-describe('the example diagram', () => {
-  // The copy that ships with the app, as "Try an example" opens it.
-  const doc = exampleCanvas();
-  const byId = new Map(doc.nodes.map((node) => [node.id, node]));
-
-  it('lines its row up by the arrows: every connector runs straight', () => {
-    for (const edge of doc.edges) {
-      const route = connectorRoutes(edge, doc, 'canvas')!.request;
-      const ys = stepPolyline(route.d).map((point) => point.y);
-      expect(Math.max(...ys) - Math.min(...ys), edge.id).toBeLessThan(0.5);
-    }
-  });
-
-  it('shows every caption whole, clear of the shapes and arrowheads', () => {
-    for (const edge of doc.edges) {
-      const route = connectorRoutes(edge, doc, 'canvas')!.request;
-      const source = byId.get(edge.source)!;
-      const target = byId.get(edge.target)!;
-      const caption = relationshipCaptionLabel(edge.semantic!, { hasResponse: edge.hasResponse, source: categoryOf(source), target: categoryOf(target) });
-      const layout = layoutConnectorCaption(caption, undefined, route.labelRoom);
-      expect(layout.truncated, caption).toBe(false);
-      // Centred on the label point, the caption ends before the shapes it joins.
-      expect(route.labelX - layout.width / 2).toBeGreaterThan(rectOf(source).x + source.width);
-      expect(route.labelX + layout.width / 2).toBeLessThan(route.target.x - LABEL_ARROW_CLEARANCE);
-    }
-  });
-});
+// What the example diagram must go on showing, as a drawing and otherwise, is held in
+// `tests/example-diagram.test.ts`.
 
 describe('words kept off their own lines', () => {
   const crosses = (a: { x: number; y: number }, b: { x: number; y: number }, box: { x: number; y: number; width: number; height: number }) => {
