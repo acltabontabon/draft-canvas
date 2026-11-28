@@ -3,6 +3,7 @@ import { useReactFlow, useViewportStore } from '@xyflow/react';
 import { effectiveConnectorText } from '../../document/edgeSemantics';
 import { displayNameFor } from '../../document/factory';
 import { CAMERA_MS } from '../../camera/moves';
+import { LANDING_MAX_ZOOM } from '../../camera/view';
 import { fitCamera } from '../../canvas/depthCamera';
 import { hasInside, pathKey, viewOf } from '../../depth/tree';
 import type { DraftDocument } from '../../document/types';
@@ -79,6 +80,8 @@ export function SharedReader({ session, playback, children }: {
   // (`visit`). Until it has, the fit below stands aside: it must not frame that room a second time,
   // nor refit the room being left because the walkthrough in it was stopped on the way out.
   const landedRoom = useRef<string | null>(null);
+  /** Whether the view on screen is one a level change landed (`LANDING_MAX_ZOOM`), not one the reader asked to have fitted. */
+  const landedAtFullSize = useRef(false);
   useEffect(() => {
     if (landedRoom.current !== null) {
       if (landedRoom.current === pathKey(path)) landedRoom.current = null;
@@ -86,7 +89,9 @@ export function SharedReader({ session, playback, children }: {
     }
     if (playbackActive || viewWidth <= 0 || viewHeight <= 0) return;
     if (useUiStore.getState().presentation.framing === 'manual') return;
-    void fitView({ padding: readerPadding, duration: 0 });
+    // A level that was landed is shown no closer than it is drawn, and stays so when the pane
+    // changes size under it; the reader's own Fit diagram goes as close as the pane allows.
+    void fitView({ padding: readerPadding, duration: 0, ...(landedAtFullSize.current ? { maxZoom: LANDING_MAX_ZOOM } : {}) });
   }, [playbackActive, viewWidth, viewHeight, path, readerPadding, fitView]);
 
   useEffect(() => {
@@ -100,6 +105,7 @@ export function SharedReader({ session, playback, children }: {
     if (playback.active) playback.overview();
     else {
       useUiStore.getState().setPresentation({ framing: 'guided' });
+      landedAtFullSize.current = false;
       void fitView({ padding: readerPadding, duration: motionMs(CAMERA_MS.reader) });
     }
   };
@@ -131,7 +137,7 @@ export function SharedReader({ session, playback, children }: {
     const ids = room && show ? show(room) : null;
     // A fit either way, so it is worked out again for the pane the room lands in: the heading above
     // the canvas gains a line inside a level, and the pane is that much shorter by then.
-    const refit = ids ? { padding: REVEAL_PADDING, closest: 1, ids } : { padding: readerPadding, closest: 4 };
+    const refit = ids ? { padding: REVEAL_PADDING, closest: LANDING_MAX_ZOOM, ids } : { padding: readerPadding, closest: LANDING_MAX_ZOOM };
     const landing = !room ? null : fitCamera(ids ? room.nodes.filter((entry) => ids.includes(entry.id)) : room.nodes, pane, refit.padding, refit.closest);
     landedRoom.current = landing && pathKey(roomPath) !== pathKey(useEditorStore.getState().path) ? pathKey(roomPath) : null;
     pendingStep.current = null;
@@ -140,6 +146,7 @@ export function SharedReader({ session, playback, children }: {
     // Off the history: a reader has its own list of levels, and no Back or Forward to use one with.
     const arrived = await navigateToRoom(roomPath, { unrecorded: true, ...(landing ? { landing, refit } : {}) });
     if (!arrived) landedRoom.current = null;
+    else if (landing) landedAtFullSize.current = true;
     useEditorStore.getState().setMode('present');
     setContentsOpen(false);
     return arrived && landing !== null;

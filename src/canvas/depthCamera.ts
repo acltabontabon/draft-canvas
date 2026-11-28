@@ -1,18 +1,22 @@
 import { getViewportForBounds } from '@xyflow/system';
 import { SCOPE_MS, scopeEase } from '../camera/moves';
-import { onScreen } from '../camera/view';
+import { LANDING_MAX_ZOOM, onScreen } from '../camera/view';
 import { boundsOf, type Bounds } from '../document/geometry';
 import type { DraftViewport } from '../document/types';
 import { fitPadding } from '../lib/fitPadding';
+import { SHEET_NAME_RISE, sheetOf } from './roomSheet';
 
 /**
  * Where the camera goes when you step into a shape or back out of one, and where it sets off from.
  *
- * It lands where Fit to view (Shift 1) would: arriving in a room shows all of it, centred, however
- * the room was left. Unless a landing was asked for (`landingCamera`): the view a room was left
- * with, coming back to it, or the frame of what a jump is going to. And it sets off from the shape
- * the move is about, so the room grows out of it going in, and shrinks back into it coming out
- * (`DepthTransition` flies it).
+ * It lands where Fit to view (Shift 1) would, for any room that Fit to view would shrink: arriving
+ * in a room shows all of it, centred, however the room was left. Two things differ from that fit.
+ * A room that would fit with room to spare is shown at its drawn size and no closer
+ * (`LANDING_MAX_ZOOM`), where Fit to view would blow it up to fill the window. And a room keeps its
+ * name, written above its sheet, below the Depth chip (`clearOfChip`). Unless a landing was asked
+ * for (`landingCamera`): the view a room was left with, coming back to it, or the frame of what a
+ * jump is going to, which is used as it is. And it sets off from the shape the move is about, so
+ * the room grows out of it going in, and shrinks back into it coming out (`DepthTransition` flies it).
  *
  * Worked out from the document rather than asked of React Flow, because `fitView` measures what is
  * rendered and the shapes it would measure on arrival are the ones being replaced. So the landing is
@@ -35,15 +39,45 @@ type Size = { width: number; height: number };
 export type PaneRect = { x: number; y: number; width: number; height: number };
 
 /**
- * The camera Fit to view would choose for these shapes on a pane this size, or none for nothing.
- * `padding` and `closest` are for a surface that fits to its own taste (the shared reader, tighter;
- * one shape shown with air around it and no closer than full size): the same arithmetic, so what it
- * asks a room change to land on is where its own fit would put the camera.
+ * The camera a fit lands these shapes with on a pane this size, or none for nothing: the one Fit
+ * to view would choose, to the pixel, whenever that is at full size or smaller, and full size, in
+ * the middle, when Fit to view would go closer (`LANDING_MAX_ZOOM`).
+ *
+ * `padding` is for a surface that fits to its own taste (the shared reader, tighter; one shape
+ * shown with air around it): the same arithmetic, so what it asks a room change to land on is
+ * where its own fit would put the camera. `closest` is the limit, and the canvas's own
+ * (`DEPTH_MAX_ZOOM`) gives Fit to view itself back, for whoever needs to say what that would be.
  */
-export function fitCamera(nodes: readonly Bounds[], pane: Size, padding: ReturnType<typeof fitPadding> = FIT_PADDING, closest = DEPTH_MAX_ZOOM): DraftViewport | null {
+export function fitCamera(nodes: readonly Bounds[], pane: Size, padding: ReturnType<typeof fitPadding> = FIT_PADDING, closest = LANDING_MAX_ZOOM): DraftViewport | null {
   const bounds = boundsOf(nodes);
   if (!bounds || pane.width <= 0 || pane.height <= 0) return null;
   return getViewportForBounds(bounds, pane.width, pane.height, DEPTH_MIN_ZOOM, closest, padding);
+}
+
+/**
+ * How far down the pane a room's name has to start to be clear of the Depth chip, which sits over
+ * the pane's top left corner: the chip's bottom edge (47 pixels down, `.dc-depth`) and a little air.
+ * The whole width, not only under the chip: the chip is as wide as the room's name is long, and
+ * above it the pane ends, so a name higher than this is under the chip or cut off.
+ */
+export const CHIP_CLEARANCE = 56;
+
+/**
+ * A room's fit, moved the least that keeps its name below the Depth chip. The name is written above
+ * the top left corner of the room's sheet (`roomSheet.ts`), and a fit frames the shapes alone: a
+ * room about as tall as the pane landed with its name under the chip. It slides down while there
+ * is still the fit's own air under the shapes, and past that shrinks, so the name and the shapes
+ * are both on screen. A room whose name is already clear is not touched.
+ */
+function clearOfChip(camera: DraftViewport, bounds: Bounds, pane: Size, padding: ReturnType<typeof fitPadding>): DraftViewport {
+  const nameAt = sheetOf(bounds).y - SHEET_NAME_RISE;
+  const short = CHIP_CLEARANCE - (nameAt * camera.zoom + camera.y);
+  if (short <= 0) return camera;
+  const air = (pane.height * parseFloat(padding)) / 100;
+  const foot = bounds.y + bounds.height;
+  if (foot * camera.zoom + camera.y + short <= pane.height - air) return { ...camera, y: camera.y + short };
+  const zoom = Math.max(DEPTH_MIN_ZOOM, Math.min(camera.zoom, (pane.height - CHIP_CLEARANCE - air) / (foot - nameAt)));
+  return { x: pane.width / 2 - (bounds.x + bounds.width / 2) * zoom, y: CHIP_CLEARANCE - nameAt * zoom, zoom };
 }
 
 /** A camera asked for in place of Fit to view, and the shape it must still show to be worth using. */
@@ -89,14 +123,17 @@ function shows(camera: DraftViewport, box: Bounds, pane: Size): boolean {
  * for: the shape come back out of, or, going anywhere else, some of the room's shapes. A room
  * restored to its own camera unconditionally opened on an empty corner when it had been panned
  * aside, or its shapes had been moved or deleted since; so does a camera kept from a window of
- * another size. Then it is Fit to view, as it always was. `null` for an empty room or a pane with
- * no size, like `fitCamera`.
+ * another size. Then it is the fit (`fitCamera`: Fit to view, no closer than full size). `null` for
+ * an empty room or a pane with no size, like `fitCamera`.
  */
-export function landingCamera(nodes: readonly (Bounds & { id: string })[], pane: Size, asked?: AskedLanding | null): DraftViewport | null {
-  const fit = fitCamera(nodes, pane);
+export function landingCamera(nodes: readonly (Bounds & { id: string })[], pane: Size, asked?: AskedLanding | null, room = false): DraftViewport | null {
+  const plain = fitCamera(nodes, pane);
+  // `room`: inside a shape, where the sheet has a name to keep clear of the Depth chip.
+  const fit = plain && room ? clearOfChip(plain, boundsOf(nodes)!, pane, FIT_PADDING) : plain;
   if (!asked || !fit) return fit;
   const { show, refit } = asked;
-  const again = refit ? fitCamera(refit.ids ? nodes.filter((node) => refit.ids!.includes(node.id)) : nodes, pane, refit.padding, refit.closest) : null;
+  // Worked out again for this pane, and held to full size like any fit that lands a view.
+  const again = refit ? fitCamera(refit.ids ? nodes.filter((node) => refit.ids!.includes(node.id)) : nodes, pane, refit.padding, Math.min(refit.closest, LANDING_MAX_ZOOM)) : null;
   const camera = again ?? asked.camera;
   if (![camera.x, camera.y, camera.zoom].every(Number.isFinite) || camera.zoom < DEPTH_MIN_ZOOM || camera.zoom > DEPTH_MAX_ZOOM) return fit;
   const wanted = show === undefined ? nodes : nodes.filter((node) => node.id === show);

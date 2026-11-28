@@ -38,14 +38,18 @@ async function seed(page: Page, places: 2 | 3 = 3) {
   await expect(page.locator('.react-flow__node')).toHaveCount(places === 3 ? 8 : 6);
 }
 
-/** A Junction at the top level that continues inside the Order Service, beside a Validator. */
+/**
+ * A Junction at the top level that continues inside the Order Service, beside a Validator. A Ledger
+ * sits so far off that the room, fitted whole, is too small to read: where the room lands by itself
+ * and where a jump to the Junction lands are then two different views.
+ */
 async function seedAcrossViews(page: Page) {
   await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/store/editorStore.ts');
     const { createNode, createEdge } = await import('/src/document/factory.ts');
     const junction = (id: string, x: number, y: number) => ({ ...createNode({ id, type: 'ellipse', x, y, text: 'A' }), link: 'pay' });
     const inside = {
-      nodes: [junction('a-in', 80, 96), createNode({ id: 'validator', type: 'service', x: 280, y: 80, text: 'Validator' }), createNode({ id: 'ledger', type: 'database', x: 1400, y: 900, text: 'Ledger' })],
+      nodes: [junction('a-in', 80, 96), createNode({ id: 'validator', type: 'service', x: 280, y: 80, text: 'Validator' }), createNode({ id: 'ledger', type: 'database', x: 4200, y: 2600, text: 'Ledger' })],
       edges: [createEdge({ id: 'checks', source: 'a-in', target: 'validator' })],
       flows: [],
       viewport: { x: 0, y: 0, zoom: 1 },

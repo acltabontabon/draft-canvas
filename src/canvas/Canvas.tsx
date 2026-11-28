@@ -515,7 +515,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     // It has taken the landing asked for, too: its effect runs before this one.
     const move = useUiStore.getState().depthTransition;
     if (duration > 0 && move && (move.direction === 'out' || move.nodeId === path[path.length - 1])) return;
-    const landing = pane ? landingCamera(state.document.nodes, pane, takeArrival(path)) : null;
+    const landing = pane ? landingCamera(state.document.nodes, pane, takeArrival(path), path.length > 0) : null;
     // An empty room starts where a new canvas does. Never a `fitView`: React Flow holds one with
     // nothing to measure and springs it on the first shape drawn in here (or, backing out first,
     // on the room left behind — overriding the camera it had just restored).

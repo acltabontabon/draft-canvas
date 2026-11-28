@@ -60,9 +60,9 @@ export function roomLabel(file: DraftDocument, path: DepthPath): string {
 }
 
 /** The camera a room will be arrived in with, for the history: the landing asked for, else Fit to view. */
-function landedIn(room: DraftDocument, standing: Standing, landing: AskedLanding | null): DraftViewport {
+function landedIn(room: DraftDocument, standing: Standing, landing: AskedLanding | null, path: DepthPath): DraftViewport {
   const { view } = standing;
-  if (view.width > 0 && view.height > 0) return landingCamera(room.nodes, view, landing) ?? room.viewport;
+  if (view.width > 0 && view.height > 0) return landingCamera(room.nodes, view, landing, path.length > 0) ?? room.viewport;
   return landing?.camera ?? room.viewport;
 }
 
@@ -140,7 +140,7 @@ async function stepIn(nodeId: string, how: Step): Promise<boolean> {
     record(
       documentId,
       { path: state.path, camera: standing.camera, kind: 'room', label: roomLabel(file, state.path) },
-      { path, camera: landedIn(useEditorStore.getState().document, standing, landing), kind: 'room', label: roomLabel(file, path) },
+      { path, camera: landedIn(useEditorStore.getState().document, standing, landing, path), kind: 'room', label: roomLabel(file, path) },
       telling,
     );
   }
@@ -206,7 +206,7 @@ async function stepOut(depth: number | undefined, how: Step): Promise<boolean> {
     record(
       documentId,
       { path: state.path, camera: standing.camera, kind: 'room', label: roomLabel(file, state.path) },
-      { path, camera: landedIn(after.document, standing, landing), kind: 'room', label: roomLabel(file, path) },
+      { path, camera: landedIn(after.document, standing, landing, after.path), kind: 'room', label: roomLabel(file, path) },
       telling,
     );
   }
@@ -359,7 +359,7 @@ export async function navigateToRoom(path: readonly string[], going: Going = {})
     record(
       after.document.metadata.id,
       { path: from, camera: standing.camera, kind: 'jump', label: 'Where you were' },
-      { path: after.path, camera: landedIn(after.document, standing, landing), kind: 'jump', ...(going.focusId ? { focusId: going.focusId } : {}), label: going.label ?? roomLabel(file, path) },
+      { path: after.path, camera: landedIn(after.document, standing, landing, after.path), kind: 'jump', ...(going.focusId ? { focusId: going.focusId } : {}), label: going.label ?? roomLabel(file, path) },
       telling,
     );
   }

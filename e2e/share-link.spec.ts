@@ -213,9 +213,12 @@ test('the reader changes level in one camera move, and so does an attachment sho
   expect(await depth()).toBe(1);
   expect(into).toHaveLength(1);
   await expect(page.locator('.dc-depth-ghost')).toHaveCount(0);
-  // Already where Fit diagram puts it.
-  const fitted = await cameraWritesDuring(page, () => page.getByRole('button', { name: 'Fit diagram', exact: true }).click(), 500);
-  expect(fitted).toEqual([]);
+  // No closer than the level is drawn, however small it is: the reader's own Fit diagram is what
+  // fills the pane, when asked.
+  const scale = () => page.locator('.react-flow__viewport').evaluate((viewport: HTMLElement) => Number(/scale\(([-\d.]+)\)/.exec(viewport.style.transform)?.[1]));
+  expect(await scale()).toBe(1);
+  await page.getByRole('button', { name: 'Fit diagram', exact: true }).click();
+  await expect.poll(scale).toBeGreaterThan(1);
 
   // Back to the overview, and an attachment that is on a shape in the other level: one move there,
   // onto the shape it is on.

@@ -13,6 +13,9 @@ Shortcuts use Mac keys. On Windows and Linux, use `Ctrl` for `⌘`.
 3. Press `⌘↑` to go back out, or `Esc` with nothing selected. You come back to the view you left,
    panned and zoomed as it was, with the shape you were inside selected.
 
+A view you step into is shown whole and never larger than it is drawn: a small one sits in the
+middle at 100%. `⇧1` fits it to the window.
+
 Rooms nest three levels deep. A Port has no room. A room exists only while it holds a shape:
 deleting its last shape removes the room with its sketches and flows, and undo brings them back.
 

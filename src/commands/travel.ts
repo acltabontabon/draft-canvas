@@ -17,7 +17,7 @@
  */
 import { SCOPE_MS } from '../camera/moves';
 import { inView, type Insets, type View } from '../camera/view';
-import { fitCamera, landingCamera } from '../canvas/depthCamera';
+import { landingCamera } from '../canvas/depthCamera';
 import { headingTo, settled } from '../canvas/liveCamera';
 import { canGoBack, canGoForward, currentStop, EMPTY_PLACES, keeping, peekStop, step, stepBackFrom, travel, withoutStop, type Step, type Stop } from '../depth/history';
 import { resolvePath, samePath, viewOf, type DepthPath } from '../depth/tree';
@@ -107,8 +107,9 @@ function cameraOfContext(ctx: CommandContext): DraftViewport {
  * to view. Worked out from the file before anything moves, so the room change lands there itself.
  * Without a shape the room is arrived at as a room always is, and there is nothing to ask for.
  */
-function landingIn(room: DraftDocument, context: JunctionContext | undefined, view: View, insets: Insets): { camera: DraftViewport; asked: boolean } {
-  const opens = fitCamera(room.nodes, view) ?? room.viewport;
+function landingIn(room: DraftDocument, context: JunctionContext | undefined, view: View, insets: Insets, inside: boolean): { camera: DraftViewport; asked: boolean } {
+  // As the room lands by itself (`landingCamera`): no closer than full size, its name clear of the chip.
+  const opens = landingCamera(room.nodes, view, null, inside) ?? room.viewport;
   if (!context) return { camera: opens, asked: false };
   return { camera: arrivalFrame(context.bounds, context.node, opens, view, insets).camera, asked: true };
 }
@@ -176,7 +177,7 @@ export async function travelTo(ctx: CommandContext, target: TravelTarget, option
   let camera: DraftViewport;
   let took: number;
   if (crossing) {
-    const landing = landingIn(room, context, view, insetsFor(start));
+    const landing = landingIn(room, context, view, insetsFor(start), target.path.length > 0);
     if (!(await navigateToRoom(target.path, { landing: landing.asked ? landing.camera : undefined, unrecorded: true }))) return false;
     camera = landing.camera;
     took = SCOPE_MS;
@@ -219,7 +220,7 @@ function cameraOf(stop: Stop, room: DraftDocument, view: View, insets: Insets): 
   // shapes may have been moved, arranged or deleted since. A room change guards its landing this
   // way already; a move within the room on screen flew to the kept camera unlooked at, and could
   // arrive on nothing. Then it is Fit to view (`landingCamera`).
-  return landingCamera(room.nodes, view, { camera: asked }) ?? asked;
+  return landingCamera(room.nodes, view, { camera: asked }, stop.path.length > 0) ?? asked;
 }
 
 /** The room a place on the history is in, as the file has it now; nothing when it no longer resolves. */

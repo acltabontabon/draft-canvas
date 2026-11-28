@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cameraEntering, cameraLeaving, fitCamera, landingCamera } from '../src/canvas/depthCamera';
+import { getViewportForBounds } from '@xyflow/system';
+import { LANDING_MAX_ZOOM } from '../src/camera/view';
+import { cameraEntering, cameraLeaving, CHIP_CLEARANCE, DEPTH_MAX_ZOOM, fitCamera, landingCamera } from '../src/canvas/depthCamera';
+import { SHEET_NAME_RISE, sheetOf } from '../src/canvas/roomSheet';
+import { boundsOf } from '../src/document/geometry';
+import { fitPadding } from '../src/lib/fitPadding';
 
 /** Stepping between rooms: lands where Fit to view would, and sets off from the shape the move is about. */
 
@@ -134,5 +139,153 @@ describe('the landing asked for', () => {
   it('has nothing to land on in an empty room or a pane with no size, like Fit to view', () => {
     expect(landingCamera([], pane, { camera: onOrders })).toBeNull();
     expect(landingCamera(shapes, { width: 0, height: 0 }, { camera: onOrders })).toBeNull();
+  });
+});
+
+/**
+ * A room landed by Fit is never made bigger than it is drawn. Fit to view has no upper limit short
+ * of the canvas's own (400%): a room of three or four shapes landed at 133%, with its name tucked
+ * under the Depth chip, and a room of one shape landed with that shape filling the window.
+ */
+describe('a landing never closer than drawn size', () => {
+  const box = (id: string, x: number, y: number, width = 160, height = 84) => ({ id, x, y, width, height });
+  /** What Fit to view (⇧1) itself chooses: the same arithmetic with the canvas's own limit. */
+  const plainFit = (shapes: readonly { x: number; y: number; width: number; height: number }[]) =>
+    getViewportForBounds(boundsOf(shapes)!, pane.width, pane.height, 0.1, DEPTH_MAX_ZOOM, fitPadding(0.2));
+  const centreOf = (camera: { x: number; y: number; zoom: number }, shapes: readonly { x: number; y: number; width: number; height: number }[]) => {
+    const shown = onScreen(camera, boundsOf(shapes)!);
+    return { x: shown.x + shown.width / 2, y: shown.y + shown.height / 2 };
+  };
+
+  it('is named once: full size', () => {
+    expect(LANDING_MAX_ZOOM).toBe(1);
+  });
+
+  it('shows a room of one shape at its drawn size, in the middle', () => {
+    const one = [box('orders', 300, 200)];
+    // Fit to view would fill the window with it.
+    expect(plainFit(one).zoom).toBeGreaterThan(3);
+    const landing = fitCamera(one, pane)!;
+    expect(landing.zoom).toBe(1);
+    expect(centreOf(landing, one).x).toBeCloseTo(500);
+    expect(centreOf(landing, one).y).toBeCloseTo(350);
+    expect(landingCamera(one, pane)).toEqual(landing);
+  });
+
+  it('shows a room of four shapes at its drawn size, in the middle', () => {
+    const four = [box('checkout', 0, 0), box('client', 300, 0), box('provider', 560, -10, 172, 104), box('database', 20, 200, 120, 120)];
+    expect(plainFit(four).zoom).toBeGreaterThan(1);
+    const landing = fitCamera(four, pane)!;
+    expect(landing.zoom).toBe(1);
+    expect(centreOf(landing, four).x).toBeCloseTo(500);
+    expect(centreOf(landing, four).y).toBeCloseTo(350);
+  });
+
+  it('still shrinks a room larger than the pane, exactly as Fit to view does', () => {
+    const large = [box('a', 0, 0), box('b', 2400, 0), box('c', 1200, 1500), box('d', 3000, 1800)];
+    const landing = fitCamera(large, pane)!;
+    expect(landing.zoom).toBeLessThan(1);
+    expect(landing).toEqual(plainFit(large));
+    expect(landingCamera(large, pane)).toEqual(plainFit(large));
+  });
+
+  it('is plain Fit to view, to the pixel, wherever the cap does not bind', () => {
+    // A room that fits at just under full size, and one at just over.
+    const under = [box('a', 0, 0), box('b', 700, 250)];
+    expect(plainFit(under).zoom).toBeLessThan(1);
+    expect(fitCamera(under, pane)).toEqual(plainFit(under));
+    const over = [box('a', 0, 0), box('b', 600, 230)];
+    expect(plainFit(over).zoom).toBeGreaterThan(1);
+    expect(fitCamera(over, pane)!.zoom).toBe(1);
+    // Asked for by name, the canvas's own limit gives Fit to view back.
+    expect(fitCamera(over, pane, fitPadding(0.2), DEPTH_MAX_ZOOM)).toEqual(plainFit(over));
+  });
+
+  it('caps the fit a landing falls back to, and the fit a landing is worked out again as', () => {
+    const one = [box('orders', 300, 200)];
+    const capped = fitCamera(one, pane)!;
+    // A view that no longer shows anything: Fit, at drawn size.
+    expect(landingCamera(one, pane, { camera: { x: 9000, y: 9000, zoom: 1 } })).toEqual(capped);
+    // A surface that fits to its own taste and asks for a closer limit is held to this one too.
+    const tight = fitPadding(0.08);
+    const refitted = landingCamera(one, pane, { camera: capped, refit: { padding: tight, closest: 4 } })!;
+    expect(refitted.zoom).toBe(1);
+    expect(refitted).toEqual(getViewportForBounds(boundsOf(one)!, pane.width, pane.height, 0.1, 1, tight));
+  });
+
+  it('leaves a view that was asked for and still shows its shape as it is, whatever its zoom', () => {
+    const one = [box('orders', 300, 200)];
+    const close = { x: 100 - 300 * 2.5, y: 100 - 200 * 2.5, zoom: 2.5 };
+    expect(landingCamera(one, pane, { camera: close, show: 'orders' })).toBe(close);
+    expect(landingCamera(one, pane, { camera: close })).toBe(close);
+  });
+});
+
+/**
+ * A room is a sheet with its name written above its top left corner (`RoomFrame`), and the Depth
+ * chip sits over the top left of the pane. Fit to view frames the shapes and knows nothing of
+ * either: a room about as tall as the pane landed with its name under the chip, or cut off by the
+ * top of the pane. A room's landing keeps its name below the chip.
+ */
+describe('a room lands with its name clear of the Depth chip', () => {
+  const box = (id: string, x: number, y: number, width = 160, height = 84) => ({ id, x, y, width, height });
+  const nameTop = (camera: { x: number; y: number; zoom: number }, shapes: readonly { x: number; y: number; width: number; height: number }[]) => {
+    const sheet = sheetOf(boundsOf(shapes)!);
+    return (sheet.y - SHEET_NAME_RISE) * camera.zoom + camera.y;
+  };
+  const bottomOf = (camera: { x: number; y: number; zoom: number }, shapes: readonly { x: number; y: number; width: number; height: number }[]) => {
+    const bounds = boundsOf(shapes)!;
+    return (bounds.y + bounds.height) * camera.zoom + camera.y;
+  };
+
+  for (const size of [
+    { width: 1280, height: 717 },
+    { width: 1024, height: 637 },
+  ]) {
+    it(`a small room and a wide one land exactly where the fit puts them (${size.width}×${size.height})`, () => {
+      // Already clear: nothing is moved for the sake of a name that is not under anything.
+      const one = [box('orders', 300, 200)];
+      expect(landingCamera(one, size, null, true)).toEqual(fitCamera(one, size));
+      const wide = [box('a', 0, 0), box('b', 2600, 60)];
+      expect(landingCamera(wide, size, null, true)).toEqual(fitCamera(wide, size));
+      expect(nameTop(landingCamera(wide, size, null, true)!, wide)).toBeGreaterThanOrEqual(CHIP_CLEARANCE);
+    });
+
+    it(`a room about as tall as the pane lands lower, or a little smaller, with its name below the chip (${size.width}×${size.height})`, () => {
+      const tall = [box('a', 0, 0), box('b', 300, 480), box('c', 700, 240)];
+      const plain = fitCamera(tall, size)!;
+      // Where the fit alone would put the name: above the chip's bottom edge.
+      expect(nameTop(plain, tall)).toBeLessThan(CHIP_CLEARANCE);
+      const landing = landingCamera(tall, size, null, true)!;
+      expect(nameTop(landing, tall)).toBeGreaterThanOrEqual(CHIP_CLEARANCE - 0.001);
+      expect(landing.zoom).toBeLessThanOrEqual(plain.zoom);
+      // Still all on screen, with the air the fit leaves under it, and in the middle across.
+      expect(bottomOf(landing, tall)).toBeLessThanOrEqual(size.height - (size.height * parseFloat(fitPadding(0.2))) / 100 + 0.001);
+      const bounds = boundsOf(tall)!;
+      expect((bounds.x + bounds.width / 2) * landing.zoom + landing.x).toBeCloseTo(size.width / 2);
+    });
+  }
+
+  it('slides down without shrinking while there is room under the shapes', () => {
+    // A short window: the name of a one-shape room would be under the chip at full size.
+    const short = { width: 1024, height: 500 };
+    const one = [box('orders', 300, 200)];
+    const plain = fitCamera(one, short)!;
+    expect(nameTop(plain, one)).toBeLessThan(CHIP_CLEARANCE);
+    const landing = landingCamera(one, short, null, true)!;
+    expect(landing.zoom).toBe(1);
+    expect(landing.x).toBe(plain.x);
+    expect(nameTop(landing, one)).toBeCloseTo(CHIP_CLEARANCE);
+  });
+
+  it('only for a room: the top level has no sheet and no name, and lands as the fit says', () => {
+    const tall = [box('a', 0, 0), box('b', 300, 480), box('c', 700, 240)];
+    expect(landingCamera(tall, pane)).toEqual(fitCamera(tall, pane));
+  });
+
+  it('never moves a view that was asked for', () => {
+    const tall = [box('a', 0, 0), box('b', 300, 480)];
+    const asked = { x: 10, y: -400, zoom: 1.5 };
+    expect(landingCamera(tall, pane, { camera: asked }, true)).toBe(asked);
   });
 });

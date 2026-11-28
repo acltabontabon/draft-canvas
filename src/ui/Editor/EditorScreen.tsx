@@ -97,6 +97,7 @@ import { PanelBoundary } from '../common/PanelBoundary';
 import { retryableLazy } from '../common/retryableLazy';
 import { motionMs } from '../../lib/motion';
 import { CAMERA_MS } from '../../camera/moves';
+import { LANDING_MAX_ZOOM } from '../../camera/view';
 import { returnHome } from '../../host/hostInfo';
 import { PRODUCT } from '../../product';
 
@@ -514,6 +515,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       void fitView({
         nodes: flowFitViewNodes(useEditorStore.getState()),
         padding: { top: '9%', right: '9%', bottom: '128px', left: '9%' },
+        // The app's choice of view, not the presenter's: never closer than the diagram is drawn.
+        maxZoom: LANDING_MAX_ZOOM,
         duration: motionMs(CAMERA_MS.nudge),
       });
     },

@@ -10,6 +10,17 @@
 import type { Bounds } from '../document/geometry';
 import type { DraftViewport } from '../document/types';
 
+/**
+ * The closest a view is ever landed by a fit: full size. Arriving somewhere must not make things
+ * bigger than they are drawn. Fit to view has no limit short of the canvas's own 400%, which is
+ * right when a person asks for it and wrong as a place to be put: a room of four shapes landed at
+ * 133% with its name under the Depth chip, and a room of one shape with that shape filling the
+ * window. A small room is shown at its drawn size, in the middle; a large one still shrinks to fit.
+ * Only where the app chooses the fit. A person's own Fit to view, and a view that was asked for or
+ * remembered, are whatever zoom they are.
+ */
+export const LANDING_MAX_ZOOM = 1;
+
 /** The canvas pane, in screen pixels. */
 export interface View {
   width: number;

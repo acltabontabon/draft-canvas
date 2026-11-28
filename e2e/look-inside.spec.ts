@@ -63,12 +63,34 @@ async function pan(page: Page, dx: number, dy: number) {
   await cameraAtRest(page);
 }
 
-/** The camera is already where Fit to view (Shift 1) would put it. */
-async function fitHasNothingToDo(page: Page): Promise<void> {
-  const landed = await page.locator('.react-flow__viewport').getAttribute('style');
-  await page.keyboard.press('Shift+Digit1');
-  await cameraAtRest(page);
-  expect(await page.locator('.react-flow__viewport').getAttribute('style')).toBe(landed);
+/** The camera on screen, read off the viewport's transform. */
+async function cameraOf(page: Page): Promise<{ x: number; y: number; zoom: number }> {
+  return page.locator('.react-flow__viewport').evaluate((viewport: HTMLElement) => {
+    const match = /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/.exec(viewport.style.transform);
+    return match ? { x: Number(match[1]), y: Number(match[2]), zoom: Number(match[3]) } : { x: 0, y: 0, zoom: 1 };
+  });
+}
+
+/**
+ * The camera is where the view on screen lands by itself (`landingCamera`): where Fit to view
+ * (Shift 1) would put it, but never closer than full size, and inside a shape with the room's name
+ * clear of the Depth chip. It used to be Fit to view exactly, which blew a small room up to fill
+ * the window.
+ */
+async function landedByTheFit(page: Page): Promise<{ x: number; y: number; zoom: number }> {
+  const expected = await page.evaluate(async () => {
+    const { landingCamera } = await import('/src/canvas/depthCamera.ts');
+    const { useEditorStore } = await import('/src/store/editorStore.ts');
+    const state = useEditorStore.getState();
+    const pane = document.querySelector('.react-flow')!.getBoundingClientRect();
+    return landingCamera(state.document.nodes, { width: pane.width, height: pane.height }, null, state.path.length > 0)!;
+  });
+  const landed = await cameraOf(page);
+  expect(landed.zoom).toBeLessThanOrEqual(1);
+  expect(landed.zoom).toBeCloseTo(expected.zoom, 4);
+  expect(Math.abs(landed.x - expected.x)).toBeLessThan(0.6);
+  expect(Math.abs(landed.y - expected.y)).toBeLessThan(0.6);
+  return landed;
 }
 
 /** Observe the actual layers while they fly: a stationary camera alone can also mean no animation. */
@@ -227,7 +249,7 @@ test('rapid opposite room moves replace the flight and release every old layer',
   }))).toEqual({ canceled: true, attached: false });
   await noDepthMotion(page);
   await cameraAtRest(page);
-  await fitHasNothingToDo(page);
+  await landedByTheFit(page);
   await entering.dispose();
   await leaving.dispose();
 });
@@ -331,9 +353,10 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     expect(bounds.y + bounds.height).toBeLessThan(pane.y + pane.height);
     expect(Math.abs(bounds.x + bounds.width / 2 - pane.x - pane.width / 2)).toBeLessThan(5);
     expect(Math.abs(bounds.y + bounds.height / 2 - pane.y - pane.height / 2)).toBeLessThan(5);
-    // The transition has already landed on the fitted camera; Shift+1 has nothing left to fix.
+    // The transition has already landed, and stays there: on the fit, which for a room this small
+    // is its drawn size. Fit to view itself would bring it closer; arriving does not.
     expect(await cameraMovesWithin(page, 400)).toEqual([]);
-    await fitHasNothingToDo(page);
+    expect((await landedByTheFit(page)).zoom).toBe(1);
 
     // And back out: to the view the shape was stepped into from, exactly as it was left. It used to
     // be framed by Fit to view as well, which lost someone's place every time they looked inside.
@@ -372,7 +395,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(1);
 
     // A view that no longer shows the shape is not worth coming back to: pan it off screen, step in
-    // and out, and the room is framed by Fit to view, as it always was.
+    // and out, and the view is framed by the fit, no closer than it is drawn.
     await pan(page, 1500, 0);
     await expect(page.locator('.react-flow__node').first()).not.toBeInViewport();
     await lookInside(page);
@@ -382,7 +405,48 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await expect(page.locator('.dc-room')).toHaveCount(0);
     await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
     await cameraAtRest(page);
-    await fitHasNothingToDo(page);
+    await landedByTheFit(page);
+  });
+}
+
+for (const size of [
+  { width: 1280, height: 800 },
+  { width: 1024, height: 720 },
+]) {
+  test(`a room with one small shape lands at its drawn size, with its name clear of the Depth chip (${size.width}×${size.height})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await newCanvas(page, 'Drawn size');
+    await create(page, 'Service', { x: 420, y: 300 });
+    await lookInside(page);
+    await expect(page.locator('.dc-node')).toHaveCount(0);
+    await cameraAtRest(page);
+    await create(page, 'Component', { x: 300, y: 260 });
+    await backOut(page);
+    await expect(page.locator('.dc-room')).toHaveCount(0);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+
+    // Into a room that holds one shape: at 100%, in the middle. It used to fill the window at 400%.
+    await lookInside(page);
+    await expect(page.locator('.dc-room')).toHaveCount(1);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+    const landed = await landedByTheFit(page);
+    expect(landed.zoom).toBe(1);
+    const pane = (await page.locator('.react-flow').boundingBox())!;
+    const shape = (await page.locator('.react-flow__node').boundingBox())!;
+    expect(Math.abs(shape.x + shape.width / 2 - pane.x - pane.width / 2)).toBeLessThan(2);
+    expect(Math.abs(shape.y + shape.height / 2 - pane.y - pane.height / 2)).toBeLessThan(2);
+    expect(shape.width).toBeLessThan(260);
+    // The room's name is written above its sheet, and is not under the Depth chip.
+    const name = (await page.locator('.dc-room-name').boundingBox())!;
+    const chip = (await page.locator('.dc-depth').boundingBox())!;
+    expect(name.y).toBeGreaterThan(chip.y + chip.height);
+
+    // Fit to view is still the person's to ask for, and still fills the window.
+    await page.keyboard.press('Shift+Digit1');
+    await cameraAtRest(page);
+    expect((await cameraOf(page)).zoom).toBeGreaterThan(2);
   });
 }
 
