@@ -344,6 +344,24 @@ describe('what there is to explore about a part', () => {
     expect(explore()).toBeNull();
   });
 
+  it('counts parts only, with a Boundary an arrow reaches as something that can lie beyond', () => {
+    const zone = part('zone', 'Zone', 'group');
+    // Orders → Zone and nothing more: a neighbour in plain sight, and no part to count.
+    mountAmong([zone, part('held', 'Held', 'service', { parentId: 'zone' })], [arrow('e1', 'element', 'zone')]);
+    expect(explore()).toBeNull();
+    cleanup();
+    // Orders → Ledger → Zone: the Boundary is beyond the neighbour, and the number is the one part.
+    mountAmong([ledger, zone], [arrow('e1', 'element', 'ledger'), arrow('e2', 'ledger', 'zone')]);
+    expect(said()).toBe('Reaches 1');
+    act(() => fireEvent.click(item('Reaches 1')));
+    expect(answerOf(editor(), editor().focus.question)).toMatchObject({ parts: 1, boundaries: 1 });
+    act(() => editor().exitFocus());
+    cleanup();
+    // Orders → Zone → another Boundary: beyond the neighbour, but no part at all, so nothing to count.
+    mountAmong([zone, part('region', 'Region', 'group')], [arrow('e1', 'element', 'zone'), arrow('e2', 'zone', 'region')]);
+    expect(explore()).toBeNull();
+  });
+
   it('counts a neighbour drawn only in another view as beyond what this one shows', () => {
     // Orders is drawn again inside Shop, and its only arrow is drawn there: nothing on this canvas says so.
     const inside = { ...room([part('other', 'Orders', 'service', { same: 'orders' }), part('stock', 'Stock', 'database')]), edges: [arrow('e1', 'other', 'stock')] };

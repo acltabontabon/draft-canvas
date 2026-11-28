@@ -75,6 +75,7 @@ import { rightClearance } from './canvasFrame';
 import { rectOfInternal } from './edgeGeometry';
 import { useToolbarHeight } from './useToolbarHeight';
 import { useOverlayPosition, type OverlayFrame } from './useOverlayPosition';
+import { useFocusPill } from './useFocusPill';
 import { usePopoverDrag } from './usePopoverDrag';
 import { useLastPresent, usePopoverPresence } from './usePopoverPresence';
 import { InspectorSelect, type InspectorSelectOption } from './InspectorSelect';
@@ -254,8 +255,9 @@ function DrawnElsewhere({ nodeId, same, buildCommandContext }: { nodeId: string;
  * that says what it is showing, a flow's lens, or the references in Details.
  *
  * A direction is said only when its answer is more than the shape's own arrows already show
- * (`Explore.beyond`), and its number is the one the focus will count. So two boxes and an arrow,
- * or a hub and its neighbours, have nothing here that a glance at the canvas does not give.
+ * (`Reached.beyond`), and its number is the parts the focus will count. So two boxes and an arrow,
+ * or a hub and its neighbours, have nothing here that a glance at the canvas does not give. A
+ * Boundary an arrow reaches is no part: it can be what lies beyond, and is never in the number.
  *
  * The words are what the arrows show ("reaches"), never what runs or what depends on what. While
  * one of the two directions is the focus on screen its item is pressed, and pressing it again
@@ -286,8 +288,8 @@ function ExploreLine({
   // over the shape after a click, which is exactly where the answer is about to be read.
   const items: { key: string; label: string; title: string; pressed?: boolean; run: () => void }[] = [];
   if (reading.inside > 0 && inside) items.push({ key: 'inside', label: `${count(reading.inside, 'part')} inside`, title: inside.title, run: inside.run });
-  if (reading.beyond.reaches) items.push({ key: 'reaches', label: `Reaches ${reading.reaches}`, title: QUESTIONS.reaches, pressed: asked === 'reaches', run: () => toggle('reaches') });
-  if (reading.beyond.reachedBy) items.push({ key: 'reached-by', label: `Reached by ${reading.reachedBy}`, title: QUESTIONS.reachedBy, pressed: asked === 'reachedBy', run: () => toggle('reachedBy') });
+  if (reading.reaches.beyond && reading.reaches.parts > 0) items.push({ key: 'reaches', label: `Reaches ${reading.reaches.parts}`, title: QUESTIONS.reaches, pressed: asked === 'reaches', run: () => toggle('reaches') });
+  if (reading.reachedBy.beyond && reading.reachedBy.parts > 0) items.push({ key: 'reached-by', label: `Reached by ${reading.reachedBy.parts}`, title: QUESTIONS.reachedBy, pressed: asked === 'reachedBy', run: () => toggle('reachedBy') });
   if (reading.flows.length > 0) items.push({ key: 'flows', label: `In ${count(reading.flows.length, 'flow')}`, title: QUESTIONS.flows, run: () => showFlows(buildCommandContext(), nodeId) });
   // "References", not "sources": beside "Reaches", a source reads as where data comes from.
   if (reading.sources.length > 0) items.push({ key: 'references', label: count(reading.sources.length, 'reference'), title: 'Show what it cites, in Details', run: onSources });
@@ -515,11 +517,12 @@ function ElementInspectorBody({
 
   // The pill that says what a focus is showing sits at the top of the canvas, where the popover of
   // a shape near the top would cover part of it: one more thing not to sit on, in the same list.
-  // Subscribed to, so the popover is placed again as the pill arrives; measured at placement time,
-  // with a little room around it (it arrives 4px above where it rests).
-  const focusOn = useEditorStore((state) => state.focus.active);
+  // The popover is placed again as the pill arrives or changes (`useFocusPill` re-renders this for
+  // it), against a box measured then and not on every pan and zoom, with a little room around it
+  // (it arrives 4px above where it rests).
+  const focusPill = useFocusPill();
   const indicatorRects = (frame: OverlayFrame) => {
-    const pill = focusOn ? window.document.querySelector('.dc-focus-indicator')?.getBoundingClientRect() : undefined;
+    const pill = focusPill.current;
     if (!pill) return [];
     const origin = frame.flowToScreenPosition({ x: 0, y: 0 });
     const zoom = frame.flowToScreenPosition({ x: 1, y: 0 }).x - origin.x;

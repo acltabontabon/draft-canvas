@@ -10,14 +10,14 @@
  *
  * The numbers come from the architecture model, which reads every room. A drag hands the store a
  * new file every frame, but moving or restyling a shape changes nothing the model reads, so a file
- * whose rooms hold the same connectors and the same shapes (by what they are and what they cite,
- * not where) is the file already read (`store/checks.ts` keeps its findings the same way). What
- * comes back is the same object for as long as it says the same, so nothing that reads it
- * re-renders for a move either.
+ * whose rooms hold the same shapes and the same connectors (by what they are, what they join and
+ * what they cite, not where they are or how they bend) is the file already read (`store/checks.ts`
+ * keeps its findings the same way). What comes back is the same object for as long as it says the
+ * same, so nothing that reads it re-renders for a move either.
  */
 import { reachScope } from '../checks/impact';
 import { isArchitecture } from '../document/architectureShapes';
-import { sameArchitecture } from '../document/fieldClasses';
+import { ARCHITECTURE_EDGE_FIELDS, sameArchitecture } from '../document/fieldClasses';
 import type { DraftDocument, DraftEdge, DraftFlow, DraftNode, SourceEvidence } from '../document/types';
 import { pathKey, walkGraphs } from '../depth/tree';
 import { downstreamOf, upstreamOf, type Reach } from '../model/graph';
@@ -25,22 +25,31 @@ import { drawingsOf, modelOf, partOf } from '../model/model';
 import { fileOf, useEditorStore, type FileState, type FocusQuestion } from './editorStore';
 import { edgeIndex, nodeIndex } from './selectors';
 
+/** One direction from a part: how far the arrows go, and whether that is news. */
+export interface Reached {
+  /** Parts the arrows lead to that way, however many relations on: each once, however often it is
+   *  drawn, in this view or another. The number the popover's line says and a focus on it counts. */
+  parts: number;
+  /** Boundaries an arrow is drawn to or from on the way. Counted apart: a Boundary is not a part,
+   *  and reaching one says nothing of what it holds. */
+  boundaries: number;
+  /**
+   * Whether the answer says more than the shape's own arrows already show: it goes on past its
+   * neighbours, or one of them is drawn only in another view. The popover's line says a direction
+   * only then, so two boxes and an arrow say nothing; the palette asks whenever there is an answer.
+   */
+  beyond: boolean;
+}
+
 /** What there is to explore about a part. Only what is true of it: a zero is never shown. */
 export interface Explore {
   /** Parts drawn in its inside view: the six kinds of part, never notes or Junctions. For a part
    *  drawn more than once, in whichever drawing holds its inside. */
   inside: number;
-  /** Everything its arrows lead to, however many relations on: each thing once, however often it
-   *  is drawn, in this view or another. The number a focus on that answer counts. */
-  reaches: number;
-  /** Everything whose arrows lead to it, the same way. A line with no arrow counts on both sides. */
-  reachedBy: number;
-  /**
-   * Whether each answer says more than the shape's own arrows already show: it goes on past its
-   * neighbours, or one of them is drawn only in another view. The popover's line shows a direction
-   * only then, so two boxes and an arrow say nothing; the palette asks whenever there is an answer.
-   */
-  beyond: { reaches: boolean; reachedBy: boolean };
+  /** What its arrows lead to. */
+  reaches: Reached;
+  /** What leads to it. A line with no arrow counts on both sides. */
+  reachedBy: Reached;
   /** Flows of the view on screen with a step on this shape or on one of its connectors, in the view's order. */
   flows: readonly { id: string; title: string }[];
   /** What the part cites, over all of its drawings (`Entity.evidence`). */
@@ -51,33 +60,59 @@ export interface Explore {
 export interface Answer {
   nodeIds: string[];
   edgeIds: string[];
-  /** Everything the arrows led to, each thing once: drawn in this view or not. */
+  /** Parts the arrows led to, each once: drawn in this view or not. */
   parts: number;
-  /** Those of them no drawing in this view shows, by what each is known by (`Entity.id`). */
+  /** Boundaries they led to, counted apart from the parts. */
+  boundaries: number;
+  /** What of either no drawing in this view shows, by what each is known by (`Entity.id`). */
   away: readonly string[];
 }
 
 /* ------------------------------------------------------------- what was read -- */
 
 interface Seen {
+  /** The diagram these rooms are of (`metadata.id`). */
+  document: string;
   rooms: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] }[];
-  /** Goes up by one each time a file says something the last one did not. */
   epoch: number;
 }
 
 let seen: Seen | null = null;
+/** Goes up by one each time a file says something the last one read did not. Never reused. */
+let epochs = 0;
 /** Files already compared, so a store update that changed nothing about the document costs one lookup. */
 const stamped = new WeakMap<DraftDocument, number>();
 
-/** Evidence is each drawing's own and no part of what a shape is, but the line counts it. */
+/**
+ * Two versions of one shape that give every reading here the same answer. Beyond what a shape *is*
+ * (`sameArchitecture`), two fields that list leaves out on purpose are read here:
+ *
+ * - `link`, a Junction's group. It is a navigation field and no part of what a shape is, which is
+ *   why it is not an architecture field, but the model follows it: a connector that ends at a
+ *   linked Junction carries on from its counterparts. Linking or unlinking one changes what a part
+ *   reaches without touching a connector.
+ * - `evidence`, which is each drawing's own, and which the line counts.
+ */
 function sameShape(a: DraftNode, b: DraftNode): boolean {
-  return a === b || (a.id === b.id && sameArchitecture(a, b) && a.evidence === b.evidence);
+  return a === b || (a.id === b.id && sameArchitecture(a, b) && a.link === b.link && a.evidence === b.evidence);
 }
 
-function sameShapes(a: readonly DraftNode[], b: readonly DraftNode[]): boolean {
+/**
+ * Two versions of one connector that join the same shapes the same way. A move rewrites connectors
+ * as well as shapes (bends carried along with a selection, `carryWaypoints`), so the arrays differ
+ * by identity on frames where nothing the model reads has changed.
+ */
+function sameConnector(a: DraftEdge, b: DraftEdge): boolean {
+  if (a === b) return true;
+  if (a.id !== b.id || a.evidence !== b.evidence) return false;
+  for (const field of ARCHITECTURE_EDGE_FIELDS) if (a[field] !== b[field]) return false;
+  return true;
+}
+
+function sameAll<T>(a: readonly T[], b: readonly T[], same: (a: T, b: T) => boolean): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index += 1) if (!sameShape(a[index]!, b[index]!)) return false;
+  for (let index = 0; index < a.length; index += 1) if (!same(a[index]!, b[index]!)) return false;
   return true;
 }
 
@@ -85,7 +120,10 @@ function sameShapes(a: readonly DraftNode[], b: readonly DraftNode[]): boolean {
 function epochOf(file: DraftDocument): number {
   const known = stamped.get(file);
   if (known !== undefined && seen && known === seen.epoch) return known;
-  if (seen) {
+  // Another diagram is another drawing, whatever its shapes are called. (The shortcut catalog asks
+  // of a stand-in document with no metadata at all: one more "diagram", of no name.)
+  const document = file.metadata?.id ?? '';
+  if (seen && seen.document === document) {
     const rooms = seen.rooms;
     let index = 0;
     let same = true;
@@ -93,12 +131,13 @@ function epochOf(file: DraftDocument): number {
       const room = rooms[index];
       index += 1;
       if (!same) return;
-      if (!room || room.edges !== graph.edges || !sameShapes(room.nodes, graph.nodes)) {
+      if (!room || !sameAll(room.edges, graph.edges, sameConnector) || !sameAll(room.nodes, graph.nodes, sameShape)) {
         same = false;
         return;
       }
-      // Keep the newest array, so the next comparison is by identity again.
+      // Keep the newest arrays, so the next comparison is by identity again.
       room.nodes = graph.nodes;
+      room.edges = graph.edges;
     });
     if (same && index === rooms.length) {
       stamped.set(file, seen.epoch);
@@ -107,9 +146,10 @@ function epochOf(file: DraftDocument): number {
   }
   const rooms: Seen['rooms'] = [];
   walkGraphs(file, (graph) => rooms.push({ nodes: graph.nodes, edges: graph.edges }));
-  seen = { rooms, epoch: (seen?.epoch ?? 0) + 1 };
-  stamped.set(file, seen.epoch);
-  return seen.epoch;
+  epochs += 1;
+  seen = { document, rooms, epoch: epochs };
+  stamped.set(file, epochs);
+  return epochs;
 }
 
 /**
@@ -155,14 +195,14 @@ function sameList<T>(a: readonly T[], b: readonly T[], same: (a: T, b: T) => boo
   return a.length === b.length && a.every((entry, index) => same(entry, b[index]!));
 }
 
+const sameReached = (a: Reached, b: Reached): boolean => a.parts === b.parts && a.boundaries === b.boundaries && a.beyond === b.beyond;
+
 function sameLine(a: Explore | null, b: Explore | null): boolean {
   if (a === null || b === null) return a === b;
   return (
     a.inside === b.inside &&
-    a.reaches === b.reaches &&
-    a.reachedBy === b.reachedBy &&
-    a.beyond.reaches === b.beyond.reaches &&
-    a.beyond.reachedBy === b.beyond.reachedBy &&
+    sameReached(a.reaches, b.reaches) &&
+    sameReached(a.reachedBy, b.reachedBy) &&
     sameList(a.flows, b.flows, (one, other) => one.id === other.id && one.title === other.title) &&
     sameList(a.sources, b.sources)
   );
@@ -181,10 +221,11 @@ function readLine(state: FileState, file: DraftDocument, nodeId: string): Explor
     .filter((flow) => flow.steps.some((step) => (step.edgeId !== undefined && onIt(step.edgeId)) || step.extraEdgeIds?.some(onIt) || step.extraNodeIds?.includes(nodeId)))
     .map((flow) => ({ id: flow.id, title: flow.title }));
   // One way at a time: how far the arrows go in all (what a focus on it would count), and whether
-  // that is any further than the neighbours the shape's own arrows already point at on screen.
-  const oneWay = (way: 'reaches' | 'reachedBy', neighbours: number) => {
-    const { total, away } = reachScope(file, state.path, nodeId, way, model);
-    return { total, beyond: total > neighbours || away.length > 0 };
+  // that is any further than the neighbours the shape's own arrows already point at on screen. A
+  // Boundary is a neighbour, and something beyond, like any other end of an arrow.
+  const oneWay = (way: 'reaches' | 'reachedBy', neighbours: number): Reached => {
+    const { total, parts, boundaries, away } = reachScope(file, state.path, nodeId, way, model);
+    return { parts, boundaries, beyond: total > neighbours || away.length > 0 };
   };
   const reaches = oneWay('reaches', beside(downstreamOf(model, part.id)));
   const reachedBy = oneWay('reachedBy', beside(upstreamOf(model, part.id)));
@@ -193,15 +234,9 @@ function readLine(state: FileState, file: DraftDocument, nodeId: string): Explor
   const inside = new Set(
     model.rooms.filter((room) => drawings.some((drawing) => room.path.length === drawing.room.length + 1 && room.path[room.path.length - 1] === drawing.id)).flatMap((room) => room.entities),
   ).size;
-  const reading: Explore = {
-    inside,
-    reaches: reaches.total,
-    reachedBy: reachedBy.total,
-    beyond: { reaches: reaches.beyond, reachedBy: reachedBy.beyond },
-    flows,
-    sources: part.evidence,
-  };
-  return inside + reading.reaches + reading.reachedBy + flows.length + reading.sources.length === 0 ? null : reading;
+  const reading: Explore = { inside, reaches, reachedBy, flows, sources: part.evidence };
+  const things = reaches.parts + reaches.boundaries + reachedBy.parts + reachedBy.boundaries;
+  return inside + things + flows.length + reading.sources.length === 0 ? null : reading;
 }
 
 /**
@@ -241,13 +276,13 @@ const answers = new Map<string, AnswerEntry>();
 
 function sameAnswer(a: Answer | null, b: Answer | null): boolean {
   if (a === null || b === null) return a === b;
-  return a.parts === b.parts && sameList(a.nodeIds, b.nodeIds) && sameList(a.edgeIds, b.edgeIds) && sameList(a.away, b.away);
+  return a.parts === b.parts && a.boundaries === b.boundaries && sameList(a.nodeIds, b.nodeIds) && sameList(a.edgeIds, b.edgeIds) && sameList(a.away, b.away);
 }
 
 /**
  * The answer to the question a focus was entered from, as the drawing gives it now: what to keep
- * lit in the view on screen and what the indicator counts. `null` with no question, and when the
- * shape it was asked of is no longer a part of the file.
+ * lit in the view on screen and what the indicator counts. `null` with no question, when the shape
+ * it was asked of is no longer a part of the file, and when the arrows lead nowhere that way.
  */
 export function answerOf(state: FileState, question: FocusQuestion | undefined): Answer | null {
   if (!question) return null;
@@ -257,7 +292,26 @@ export function answerOf(state: FileState, question: FocusQuestion | undefined):
   return remembered(answers, `${question.nodeId}\u0000${question.ask}`, (known) => {
     if (known && known.epoch === epoch && known.room === room) return null;
     const scope = reachScope(file, state.path, question.nodeId, question.ask);
-    const value: Answer | null = scope.nodeIds.length === 0 ? null : { nodeIds: scope.nodeIds, edgeIds: scope.edgeIds, parts: scope.total, away: scope.away };
+    const value: Answer | null = scope.total === 0 || scope.nodeIds.length === 0 ? null : { nodeIds: scope.nodeIds, edgeIds: scope.edgeIds, parts: scope.parts, boundaries: scope.boundaries, away: scope.away };
     return { epoch, room, value: known && sameAnswer(known.value, value) ? known.value : value };
   }).value;
 }
+
+/* ------------------------------------------------------------- letting go -- */
+
+/**
+ * What was read is kept against the arrays it was read from, and those are a whole diagram. Once
+ * another diagram is open nothing will ask about the last one again, so it is let go of then,
+ * rather than held until the next part happens to be selected.
+ */
+let open = '';
+useEditorStore.subscribe((state) => {
+  const id = (state.outer ?? state.document).metadata?.id ?? '';
+  if (id === open) return;
+  open = id;
+  if (seen && seen.document !== id) {
+    seen = null;
+    lines.clear();
+    answers.clear();
+  }
+});

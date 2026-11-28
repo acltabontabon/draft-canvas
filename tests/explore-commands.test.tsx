@@ -175,21 +175,40 @@ describe('the questions a part can be asked', () => {
 
 describe('what a focus says it is showing', () => {
   it('names the question, the part and how many parts, one or many', () => {
-    expect(sentenceOf('reaches', 'Orders', 5, 0)).toEqual({ says: 'What Orders reaches · 5 parts', elsewhere: null });
-    expect(sentenceOf('reaches', 'Orders', 1, 0).says).toBe('What Orders reaches · 1 part');
-    expect(sentenceOf('reachedBy', 'Orders', 3, 0).says).toBe('What reaches Orders · 3 parts');
-    expect(sentenceOf('around', 'Orders', 7, 0).says).toBe('What’s around Orders · 7 parts');
+    expect(sentenceOf('reaches', 'Orders', { parts: 5, boundaries: 0 }, 0)).toEqual({ says: 'What Orders reaches · 5 parts', elsewhere: null });
+    expect(sentenceOf('reaches', 'Orders', { parts: 1, boundaries: 0 }, 0).says).toBe('What Orders reaches · 1 part');
+    expect(sentenceOf('reachedBy', 'Orders', { parts: 3, boundaries: 0 }, 0).says).toBe('What reaches Orders · 3 parts');
+    expect(sentenceOf('around', 'Orders', { parts: 7, boundaries: 0 }, 0).says).toBe('What’s around Orders · 7 parts');
+  });
+
+  it('says a Boundary is a boundary, apart from the parts', () => {
+    expect(sentenceOf('reaches', 'Orders', { parts: 0, boundaries: 1 }, 0).says).toBe('What Orders reaches · 1 boundary');
+    expect(sentenceOf('reaches', 'Orders', { parts: 3, boundaries: 1 }, 0).says).toBe('What Orders reaches · 3 parts, 1 boundary');
+    expect(sentenceOf('around', 'Orders', { parts: 1, boundaries: 2 }, 1)).toEqual({ says: 'What’s around Orders · 1 part, 2 boundaries', elsewhere: '1 in another view' });
   });
 
   it('counts apart what is drawn only in other views', () => {
-    expect(sentenceOf('reaches', 'Orders', 5, 2).elsewhere).toBe('2 in other views');
-    expect(sentenceOf('reaches', 'Orders', 5, 1).elsewhere).toBe('1 in another view');
+    expect(sentenceOf('reaches', 'Orders', { parts: 5, boundaries: 0 }, 2).elsewhere).toBe('2 in other views');
+    expect(sentenceOf('reaches', 'Orders', { parts: 5, boundaries: 0 }, 1).elsewhere).toBe('1 in another view');
   });
 
   it('calls a shape with no name what it is, and a long name by its first line', () => {
     expect(nameIn(shape('a', 'service', ''))).toBe('this Service');
     expect(nameIn(shape('q', 'queue', '', { queueKind: 'topic' }))).toBe('this Topic');
     expect(nameIn(shape('b', 'service', ' Orders \nv2'))).toBe('Orders');
+  });
+
+  it('says so when what an arrow reaches is a Boundary, and offers the question for it', () => {
+    const zone = shape('zone', 'group', 'Zone', { width: 400, height: 300 });
+    open({ ...plainStore(), nodes: [shape('a', 'service', 'A'), shape('d', 'service', 'D'), zone, shape('held', 'service', 'Held', { parentId: 'zone' })], edges: [line('a-zone', 'a', 'zone'), line('d-a', 'd', 'a')] }, 'a');
+    expect(ids('a')).toEqual(expect.arrayContaining([AROUND, REACHES, REACHED_BY]));
+    render(<FocusIndicator />);
+    act(() => void editor().askAbout('a', 'reaches'));
+    expect(screen.getByRole('status')).toHaveTextContent('What A reaches · 1 boundary');
+    // The Boundary is lit; what it holds is not said to be reached.
+    expect(editor().focus.nodeIds).toEqual(['a', 'zone']);
+    act(() => void editor().askAbout('a', 'around'));
+    expect(screen.getByRole('status')).toHaveTextContent('What’s around A · 1 part, 1 boundary');
   });
 
   it('is said by the indicator, which a plain spotlight leaves as it was', () => {

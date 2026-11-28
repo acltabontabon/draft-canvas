@@ -34,7 +34,10 @@ function sameNodes(a: readonly DraftNode[], b: readonly DraftNode[]): boolean {
   for (let index = 0; index < a.length; index += 1) {
     const before = a[index]!;
     const after = b[index]!;
-    if (before !== after && (before.id !== after.id || !sameArchitecture(before, after))) return false;
+    // `link` is a Junction's group: a navigation field, so no part of `sameArchitecture`, but the
+    // model the checks read follows it (a connector that ends at a linked Junction carries on from
+    // its counterparts). Linking or unlinking one changes the findings without touching a connector.
+    if (before !== after && (before.id !== after.id || before.link !== after.link || !sameArchitecture(before, after))) return false;
   }
   return true;
 }

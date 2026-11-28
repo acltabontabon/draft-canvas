@@ -5,8 +5,10 @@
  * Every way in — the line in the shape's popover, the palette, the right-click menu — arrives here,
  * so each asks the same question of the same drawing and gets the same answer. The answer is a
  * view and nothing more: a focus that says what it is showing (`FocusState.question`), or a flow
- * put on as the lens. Nothing is selected, moved, saved or undone by asking, so leaving the answer
- * leaves the canvas as it was.
+ * put on as the lens. Nothing is selected, moved, saved or undone by asking: the selection, the
+ * camera and the drawing are untouched, and are as they were when the answer is left. Other views
+ * are not: like any focus, asking ends an outage walk, a spotlight put together by hand and a
+ * flow being played, and leaving the answer brings none of them back.
  *
  * The words say what the arrows show and no more than that: "reaches", never "depends on" or
  * "calls". Which way work or failure travels is the outage walk's reading, not this one's.
@@ -51,8 +53,8 @@ const NOTHING: Record<ReachWay, string> = {
 
 /**
  * Lights the answer to one question about the shape `nodeId` of the view on screen: itself, and
- * everything the arrows lead to that way, however many relations on. The selection and the camera
- * are left alone; Escape, or the indicator's close, puts the canvas back.
+ * everything the arrows lead to that way, however many relations on. The selection, the camera
+ * and the drawing are left alone; Escape, or the indicator's close, leaves the answer.
  */
 export function ask(ctx: CommandContext, nodeId: string, way: ReachWay): void {
   const now = fresh(ctx);
@@ -98,7 +100,7 @@ export function nameIn(node: DraftNode): string {
 }
 
 export interface Sentence {
-  /** `What Orders reaches · 5 parts`. */
+  /** `What Orders reaches · 5 parts`, `… · 3 parts, 1 boundary`, `… · 1 boundary`. */
   says: string;
   /** `2 in other views`, when some of them are not drawn in the view on screen. */
   elsewhere: string | null;
@@ -112,11 +114,15 @@ const SUBJECTS: Record<ReachWay, (name: string) => string> = {
 
 /**
  * The indicator's words for a focus that answers a question: which question, of what, and how many
- * parts the answer is, each counted once however often it is drawn.
+ * parts the answer is, each counted once however often it is drawn. A Boundary an arrow is drawn to
+ * is said to be a boundary, apart from the parts: it is not one, and the drawing does not say the
+ * arrow reaches what it holds.
  */
-export function sentenceOf(way: ReachWay, name: string, parts: number, away: number): Sentence {
+export function sentenceOf(way: ReachWay, name: string, found: { parts: number; boundaries: number }, away: number): Sentence {
+  const boundaries = found.boundaries === 1 ? '1 boundary' : `${found.boundaries} boundaries`;
+  const counted = found.boundaries === 0 ? count(found.parts, 'part') : found.parts === 0 ? boundaries : `${count(found.parts, 'part')}, ${boundaries}`;
   return {
-    says: `${SUBJECTS[way](name)} · ${count(parts, 'part')}`,
+    says: `${SUBJECTS[way](name)} · ${counted}`,
     elsewhere: away === 0 ? null : away === 1 ? '1 in another view' : `${away} in other views`,
   };
 }
@@ -169,7 +175,7 @@ export function settleAnswer(): void {
   const { focus } = editor;
   if (!focus.active || !focus.question) return;
   const answer = answerOf(editor, focus.question);
-  if (!answer || answer.parts === 0) {
+  if (!answer) {
     editor.exitFocus();
     return;
   }
@@ -190,7 +196,10 @@ export function exploreCommands(ctx: CommandContext, node: DraftNode): Command[]
   const reading = exploreOf(ctx.editor, node.id);
   if (!reading) return [];
   const commands: Command[] = [];
-  if (reading.reaches + reading.reachedBy > 0) {
+  // Asked whenever an arrow leads anywhere that way, to a part or to a Boundary.
+  const reaches = reading.reaches.parts + reading.reaches.boundaries;
+  const reachedBy = reading.reachedBy.parts + reading.reachedBy.boundaries;
+  if (reaches + reachedBy > 0) {
     // Everything the arrows lead to from it and everything that leads to it, at once. The focus
     // says what it is showing, and how much of it is in other views, so nothing is said in a toast.
     commands.push({
@@ -202,7 +211,7 @@ export function exploreCommands(ctx: CommandContext, node: DraftNode): Command[]
       run: (inner) => ask(inner, node.id, 'around'),
     });
   }
-  if (reading.reaches > 0) {
+  if (reaches > 0) {
     commands.push({
       id: REACHES,
       title: QUESTIONS.reaches,
@@ -212,7 +221,7 @@ export function exploreCommands(ctx: CommandContext, node: DraftNode): Command[]
       run: (inner) => ask(inner, node.id, 'reaches'),
     });
   }
-  if (reading.reachedBy > 0) {
+  if (reachedBy > 0) {
     commands.push({
       id: REACHED_BY,
       title: QUESTIONS.reachedBy,

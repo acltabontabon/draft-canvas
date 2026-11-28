@@ -34,7 +34,12 @@ the canvas already shows, its toolbar says so in one quiet line, such as **3 par
 - Click either one to see the answer on the canvas: the shape and everything the arrows lead on to
   stay lit, through Junctions, and the rest dims. The bar at the top says what is showing with the
   same count, such as **What Orders reaches · 5 parts**. Click the other to flip between them.
-- `Esc`, or the bar's close button, puts the canvas back as it was, with the same shape selected.
+- `Esc`, or the bar's close button, leaves the answer. The selection, the camera and the drawing
+  are untouched. Asking ends an outage walk, a spotlight or a flow being played, as any spotlight
+  does, and leaving the answer does not bring them back.
+- An arrow drawn to a boundary counts the boundary, apart from the parts, as in **3 parts, 1
+  boundary**. It does not count what the boundary holds: the drawing does not say the arrow reaches
+  that.
 - **In 1 flow** shows that flow. With several, it lists them to choose from.
 - **2 references** opens the shape's details on the evidence it cites.
 

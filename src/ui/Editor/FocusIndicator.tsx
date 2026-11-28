@@ -38,7 +38,7 @@ export function FocusIndicator() {
   const close = <Button icon="close" variant="quiet" aria-label="Exit spotlight" title="Exit spotlight (Esc)" onClick={exitFocus} />;
 
   if (question && answer && name !== null) {
-    const sentence = sentenceOf(question.ask, name, answer.parts, answer.away.length);
+    const sentence = sentenceOf(question.ask, name, answer, answer.away.length);
     const openElsewhere = () => {
       const editor = useEditorStore.getState();
       const stage = editor.focus.question ? elsewhereStage(editor, editor.focus.question) : null;

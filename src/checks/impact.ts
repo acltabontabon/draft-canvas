@@ -182,6 +182,14 @@ export type ReachWay = 'reaches' | 'reachedBy' | 'around';
 export interface ReachScope extends ImpactScope {
   /** Everything the walk found, each thing once however often it is drawn: lit here, or in `away`. */
   total: number;
+  /** How many of them are parts. */
+  parts: number;
+  /**
+   * How many are Boundaries an arrow is drawn to or from. A Boundary reached is the Boundary alone:
+   * the drawing does not say the arrow reaches what it holds, so its members are neither walked on
+   * to nor lit for being inside it.
+   */
+  boundaries: number;
   /** What it found that no drawing in this view shows, by what each is known by (`Entity.id`), nearest first. */
   away: string[];
 }
@@ -207,7 +215,7 @@ export function impactScope(file: DraftDocument, path: DepthPath, id: string, mo
 export function reachScope(file: DraftDocument, path: DepthPath, id: string, way: ReachWay, model: ArchModel = modelOf(file)): ReachScope {
   const view = viewOf(file, path);
   const key = partOf(model, id)?.id ?? (model.boundaries.has(id) ? id : undefined);
-  if (!view || key === undefined) return { nodeIds: [], edgeIds: [], elsewhere: 0, total: 0, away: [] };
+  if (!view || key === undefined) return { nodeIds: [], edgeIds: [], elsewhere: 0, total: 0, parts: 0, boundaries: 0, away: [] };
   const here = new Set(view.nodes.map((node) => node.id));
   const lines = new Set(view.edges.map((edge) => edge.id));
   const nowhere = { ids: [], relations: [] };
@@ -230,11 +238,15 @@ export function reachScope(file: DraftDocument, path: DepthPath, id: string, way
   const edgeIds = new Set<string>();
   const found = new Set<string>([...down.ids, ...up.ids]);
   const away: string[] = [];
-  for (const reached of found) if (!light(reached)) away.push(reached);
+  let boundaries = 0;
+  for (const reached of found) {
+    if (!light(reached)) away.push(reached);
+    if (model.boundaries.has(reached)) boundaries += 1;
+  }
   for (const relation of model.relations) {
     if (!walked.has(relation.id)) continue;
     for (const edge of relation.edges) if (lines.has(edge)) edgeIds.add(edge);
     for (const junction of relation.via) if (here.has(junction)) nodeIds.add(junction);
   }
-  return { nodeIds: [...nodeIds], edgeIds: [...edgeIds], elsewhere: away.length, total: found.size, away };
+  return { nodeIds: [...nodeIds], edgeIds: [...edgeIds], elsewhere: away.length, total: found.size, parts: found.size - boundaries, boundaries, away };
 }
