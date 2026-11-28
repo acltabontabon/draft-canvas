@@ -39,6 +39,7 @@ import { boundsOf, placeNear } from '../../document/operations';
 import { naturalCodeSize, describeContext } from '../../nodes/describe';
 import { isActivatableTarget, isEditableTarget, isInOwnKeyboardRegion, isTextChord } from '../../lib/isEditableTarget';
 import { followJunction, junctionKey, type JunctionKeyAction } from '../../commands/junctions';
+import { drawingKey, lookInsideFrom } from '../../commands/appearances';
 import { JunctionPeek } from '../../canvas/JunctionPeek';
 import { JunctionPlacing, JunctionTrail } from './JunctionTrail';
 import { handleSequenceKey } from '../../canvas/sequence/sequenceKeys';
@@ -552,7 +553,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
 
   // Filled in below, once the command context exists: the keyboard is wired before it.
   const junctionKeys = useRef<(action: JunctionKeyAction) => boolean>(() => false);
-  useKeyboard({ createAtPointer, onPresent, playback, junctionKeys });
+  const goInside = useRef<(id: string) => void>((id) => void lookInside(id));
+  useKeyboard({ createAtPointer, onPresent, playback, junctionKeys, goInside });
   useSelectionAnnouncements();
 
   // A file or flowchart text dropped onto the canvas. The browser's default for a dropped file is
@@ -586,7 +588,15 @@ function EditorScreen({ session }: { session: DocumentSession }) {
 
   const buildCommandContext = useCommandContext({ createAt, createAtPointer, playback, onPresent });
   useEffect(() => {
-    junctionKeys.current = (action) => junctionKey(buildCommandContext(), action);
+    // G follows a linked Junction first; on a part drawn in more than one view it goes to where
+    // else that part is. Back and forward along the trail are the same keys for both.
+    junctionKeys.current = (action) => {
+      const ctx = buildCommandContext();
+      return junctionKey(ctx, action) || (action === 'follow' && drawingKey(ctx));
+    };
+    // ⌘↓ on a drawing whose thing is detailed in another of its drawings goes there by the trail,
+    // so Back returns; on any other shape it steps in as ever (`commands/appearances.ts`).
+    goInside.current = (id) => void lookInsideFrom(buildCommandContext(), id);
   }, [buildCommandContext]);
 
   // The empty canvas's starter row runs the palette's own command rather than calling the store
@@ -922,12 +932,15 @@ export function useKeyboard({
   onPresent,
   playback,
   junctionKeys,
+  goInside,
 }: {
   createAtPointer: (preset: Preset) => void;
   onPresent: (flowId?: string) => void;
   playback: ReturnType<typeof useFlowPlayback>;
   /** Follows the selected Junction, or steps along where following has led. False when there is nothing to do. */
   junctionKeys?: RefObject<(action: JunctionKeyAction) => boolean>;
+  /** Steps into the shape, or goes to where its thing is taken apart when that is another drawing. */
+  goInside?: RefObject<(id: string) => void>;
 }) {
   const setExportOpen = useUiStore((state) => state.setExportOpen);
   const setShortcutsOpen = useUiStore((state) => state.setShortcutsOpen);
@@ -1310,7 +1323,8 @@ export function useKeyboard({
               return;
             }
             event.preventDefault();
-            void lookInside(nodes[0]!);
+            if (goInside) goInside.current(nodes[0]!);
+            else void lookInside(nodes[0]!);
             return;
           }
           case 'arrowup':
@@ -1424,7 +1438,8 @@ export function useKeyboard({
           }
           // Mid endpoint drag, Escape cancels that drag (the handle's own listener) — and only that.
           if (useUiStore.getState().reconnectDragActive) return;
-          // A linked Junction in hand is put away, and nothing else: Escape backs out one thing.
+          // A linked Junction in hand, or a part being drawn in another view, is put away, and
+          // nothing else: Escape backs out one thing.
           if (useUiStore.getState().junctionPlacing) {
             useUiStore.getState().setJunctionPlacing(null);
             return;
@@ -1716,6 +1731,7 @@ export function useKeyboard({
   }, [
     arm,
     createAtPointer,
+    goInside,
     junctionKeys,
     onPresent,
     openContextMenuFromKeyboard,

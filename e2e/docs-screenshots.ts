@@ -461,7 +461,7 @@ async function junctionScreenshots(page: Page) {
   // Followed: the place it continues, and the way back.
   await page.keyboard.press('Enter');
   await expect(junction('ledger')).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('navigation', { name: 'Junction history' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Where you have been' })).toBeVisible();
 }
 
 /**

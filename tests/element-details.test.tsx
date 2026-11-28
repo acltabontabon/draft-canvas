@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ElementInspectorPopover } from '../src/canvas/ElementInspectorPopover';
 import { createDocument, createNode } from '../src/document/factory';
-import { C4_TEXT_TYPES, type DraftNodeType } from '../src/document/types';
-import { useEditorStore } from '../src/store/editorStore';
+import { C4_TEXT_TYPES, type DraftNode, type DraftNodeType } from '../src/document/types';
+import { fileOf, useEditorStore } from '../src/store/editorStore';
 import { useUiStore } from '../src/store/uiStore';
 import { stubContext } from './commandStubs';
 
@@ -180,5 +180,93 @@ describe('element details shortcut', () => {
     expect(tooltip).toHaveAttribute('data-density', 'rich');
     expect(tooltip).toHaveTextContent('Look inside');
     expect(tooltip).toHaveTextContent('Draw what runs inside Orders');
+  });
+});
+
+describe('a part drawn in more than one view', () => {
+  type Inside = NonNullable<DraftNode['inside']>;
+  const room = (nodes: DraftNode[]): Inside => ({ nodes, edges: [], flows: [], viewport: { x: 0, y: 0, zoom: 1 } });
+  const service = (id: string, text: string, extra: Partial<DraftNode> = {}): DraftNode => ({ ...createNode({ id, type: 'service', x: 300, y: 300, text }), ...extra });
+  /** Orders at the top level, and again inside each of `views`, as `other` draws it. */
+  function mountShared(views: string[], other: Partial<DraftNode> = {}) {
+    const nodes = [
+      service('element', 'Orders', { same: 'orders', technology: 'Java' }),
+      ...views.map((view, index) => service(`view-${index}`, view, { inside: room([service(`other-${index}`, 'Orders', { same: 'orders', technology: 'Java', ...other })]) })),
+    ];
+    useEditorStore.getState().setDocument({ ...createDocument('Online store'), nodes });
+    useEditorStore.setState({ selection: { nodes: ['element'], edges: [] }, mode: 'edit' });
+    useUiStore.setState({ readOnly: null, commandPaletteOpen: false, commandPaletteStage: null });
+    render(<ElementInspectorPopover buildCommandContext={stubContext} />);
+  }
+  const otherIn = (index: number) => fileOf(useEditorStore.getState()).nodes.find((node) => node.id === `view-${index}`)!.inside!.nodes[0]!;
+  const line = () => document.querySelector('.dc-element-same');
+
+  it('adds nothing to the popover of a shape that is its own thing', () => {
+    mount('Java');
+    expect(line()).toBeNull();
+    expect(screen.queryByText(/Also drawn/)).toBeNull();
+  });
+
+  it('names the other view in one quiet line, and nothing more while the drawings agree', () => {
+    mountShared(['Shop']);
+    expect(line()).toHaveTextContent(/^Also drawn inside Shop$/);
+    expect(screen.getByRole('button', { name: 'inside Shop' })).toBeVisible();
+  });
+
+  it('joins the views as a sentence would', () => {
+    mountShared(['Shop', 'Depot']);
+    expect(line()).toHaveTextContent(/^Also drawn inside Shop and inside Depot$/);
+  });
+
+  it('joins three with a comma and an and', () => {
+    mountShared(['Shop', 'Depot', 'Returns']);
+    expect(line()).toHaveTextContent(/^Also drawn inside Shop, inside Depot and inside Returns$/);
+  });
+
+  it('names three views and counts the rest, which opens the list of them', () => {
+    mountShared(['Shop', 'Depot', 'Returns', 'Billing']);
+    expect(line()).toHaveTextContent(/^Also drawn inside Shop, inside Depot, inside Returns and 1 more$/);
+    fireEvent.click(screen.getByRole('button', { name: '1 more' }));
+    const ui = useUiStore.getState();
+    expect(ui.commandPaletteOpen).toBe(true);
+    expect(ui.commandPaletteStage?.options.map((option) => option.title)).toEqual(['Inside Shop', 'Inside Depot', 'Inside Returns', 'Inside Billing']);
+  });
+
+  it('says what it is called elsewhere, and settles the name either way', () => {
+    mountShared(['Shop'], { text: 'Order service' });
+    expect(line()).toHaveTextContent('Called “Order service” elsewhere');
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Keep this name here' })));
+    expect(line()).toHaveTextContent('Keeps its own name here');
+    expect(line()).not.toHaveTextContent('Called');
+    expect(otherIn(0).text).toBe('Order service');
+
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Use the shared name' })));
+    expect(useEditorStore.getState().document.nodes[0]!.text).toBe('Order service');
+    expect(line()).toHaveTextContent(/^Also drawn inside Shop$/);
+  });
+
+  it('writes this name on the others when asked to', () => {
+    mountShared(['Shop'], { text: 'Order service' });
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Use this name everywhere' })));
+    expect(otherIn(0).text).toBe('Orders');
+    expect(line()).toHaveTextContent(/^Also drawn inside Shop$/);
+  });
+
+  it('says which other fields differ, and uses this drawing everywhere', () => {
+    mountShared(['Shop'], { technology: 'Kotlin', serviceKind: 'api' });
+    expect(line()).toHaveTextContent('Differs elsewhere: technology / kind');
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Use this everywhere' })));
+    expect(otherIn(0).technology).toBe('Java');
+    expect(otherIn(0).serviceKind).toBe('generic');
+    expect(line()).toHaveTextContent(/^Also drawn inside Shop$/);
+  });
+
+  it('offers no way to change a shared, read-only diagram', () => {
+    mountShared(['Shop'], { text: 'Order service' });
+    expect(screen.getByRole('button', { name: 'Use this name everywhere' })).toBeVisible();
+    act(() => useUiStore.setState({ readOnly: { sharedTitle: 'Online store' } }));
+    expect(screen.queryByRole('button', { name: 'Use this name everywhere' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Keep this name here' })).toBeNull();
+    act(() => useUiStore.setState({ readOnly: null }));
   });
 });

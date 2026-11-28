@@ -27,6 +27,7 @@ import {
   mapRooms,
   pathKey,
   resolvePath,
+  roomsOf,
   ROOT_PATH,
   samePath,
   totals,
@@ -35,6 +36,20 @@ import {
   type DepthPath,
 } from '../depth/tree';
 import { junctionOf, linkJunctions as linkJunctionsIn, renameJunctionGroup as renameJunctionGroupIn, unlinkJunctions as unlinkJunctionsIn } from '../junctions/groups';
+import {
+  applyEverywhere,
+  drawAgain as drawAgainIn,
+  keepNameHere as keepNameHereIn,
+  separate,
+  settleSame,
+  shareNameHere as shareNameHereIn,
+  touchesSame,
+  appearanceIndex,
+  appearancesOf,
+  type SettledSame,
+  type SharedField,
+} from '../appearances/groups';
+import { detailOf } from '../appearances/places';
 import { getMeasurer } from '../render/text/measure';
 import { naturalArchitectureSize, naturalBoundaryWidth, naturalNoteHeight, naturalSequenceSizeFor, naturalTextHeight, sizingContext } from '../nodes/describe';
 import { fitSequences, recoverCappedSequence } from '../nodes/sequenceFit';
@@ -419,7 +434,7 @@ export interface EditorStore {
    * protect passes nothing and keeps today's behaviour). Never coalesces, so the next keystroke
    * can't fold into it.
    */
-  applyToFile: (label: string, recipe: (file: DraftDocument) => DraftDocument, expectedRevision?: number) => boolean;
+  applyToFile: (label: string, recipe: (file: DraftDocument) => DraftDocument, expectedRevision?: number, options?: ApplyToFileOptions) => boolean;
   /**
    * The file as a collaboration session says it now is — somebody else's edit, or the owner's
    * answer to one of this person's own. Not an edit made here: no undo step, and it lands on a
@@ -668,6 +683,21 @@ export interface EditorStore {
    * same undo step. `null` when the Junction is gone or the file is full.
    */
   addJunctionCounterpart: (sourceId: string, center: { x: number; y: number }) => DraftNode | null;
+  /**
+   * Draws the part `sourceId` again in the room on screen, its top-left corner at `at`, and selects
+   * the new drawing: the same thing, in one more view (`appearances/groups.ts`). One undo step,
+   * which also founds the group when the part was drawn only once. `null` when it cannot go here:
+   * the thing is already in this view, the view is inside one of its drawings, or the file is full.
+   */
+  drawAgain: (sourceId: string, at: { x: number; y: number }) => string | null;
+  /** Makes one drawing its own thing: it keeps what it says and stops following the others. */
+  separateDrawing: (id: string) => boolean;
+  /** Writes what this drawing says on the thing's other drawings: every shared field, or those named. */
+  applySharedEverywhere: (id: string, fields?: readonly SharedField[]) => boolean;
+  /** This drawing keeps its own name from here on; the thing's name no longer reaches it. */
+  keepNameHere: (id: string) => boolean;
+  /** This drawing goes by the thing's name again. */
+  shareNameHere: (id: string) => boolean;
   setEdgeInteractionMode: (id: string, mode: 'sync' | 'async') => void;
   toggleEdgeAsync: (id: string) => void;
   /** Sets (or clears) a connector's flow-behaviour kind — see `ConnectorKind`. */
@@ -867,6 +897,17 @@ export interface EditorStore {
   setViewLevel: (level: ViewLevel | undefined) => void;
   /** Says what the room `depth` levels out from the canvas is showing. See the implementation. */
   setOuterViewLevel: (depth: number, level: ViewLevel | undefined) => void;
+}
+
+/** What `applyToFile` may be told about the file it is handed. */
+export interface ApplyToFileOptions {
+  /**
+   * The file goes in exactly as handed over: one that was whole somewhere else already (a revision
+   * restored, a merge, one person's changes taken back). An edit made here is carried to the other
+   * drawings of the thing it touched (`settleSame`); putting a past file back is not such an edit,
+   * and settling it would rewrite drawings that file had left disagreeing.
+   */
+  asGiven?: boolean;
 }
 
 export interface ApplyOptions {
@@ -1237,6 +1278,85 @@ function emptiedRoom(state: FileState, next: DraftDocument): { view: DraftDocume
   const file = fileOf({ ...state, document: next });
   const view = viewOf(file, state.path);
   return view ? { view, file } : null;
+}
+
+/**
+ * `settled.file` with every drawing `settleSame` wrote on given room for its words. A name carried
+ * to a drawing in another view may be longer than the one it had; the shape somebody renamed grew
+ * to show it (`growArchitectureToFit`), and the ones that followed must too, or they are left
+ * cutting the name short where nobody is looking. Each is read from the file as it now stands, so
+ * the order the rooms are visited in does not matter.
+ */
+function fittedDrawings(settled: SettledSame): DraftDocument {
+  let file = settled.file;
+  for (const { id, path } of settled.changed) {
+    const room = viewOf(file, path);
+    if (!room) continue;
+    const grown = growArchitectureToFit(room, id);
+    if (grown !== room) file = embed(file, path, grown);
+  }
+  return file;
+}
+
+/**
+ * The room to show and the file to record after an edit to a part drawn in more than one view:
+ * what the edit changed about the thing, written on its other drawings wherever they are
+ * (`appearances/groups.ts`). `null` when the others already say the same. Only ever asked once
+ * `touchesSame` has said the edit could reach another drawing: an edit to anything else builds no
+ * file and no index here.
+ */
+function settledEdit(state: FileState, next: DraftDocument): { view: DraftDocument; file: DraftDocument } | null {
+  const settled = settleSame(fileOf(state), fileOf({ ...state, document: next }));
+  if (settled.changed.length === 0) return null;
+  const file = fittedDrawings(settled);
+  const view = viewOf(file, state.path);
+  return view ? { view, file } : null;
+}
+
+/**
+ * `after` with every drawing of the thing `same` that the edit rewrote given room for its words:
+ * `fittedDrawings` for an edit that wrote on a group itself ("Use this name everywhere") rather
+ * than leaving it to `settleSame`.
+ */
+function fittedGroup(before: DraftDocument, after: DraftDocument, same: string | undefined): DraftDocument {
+  if (after === before || !same) return after;
+  const was = appearanceIndex(before).byId;
+  const changed = appearancesOf(after, same)
+    .filter((member) => was.get(member.node.id)?.node !== member.node)
+    .map((member) => ({ id: member.node.id, path: member.path }));
+  return fittedDrawings({ file: after, changed });
+}
+
+/** The last paste that put a cut part back down: the clipboard it came from and the shapes it made. */
+let movedByPaste: { fragment: Clipboard; ids: readonly string[] } | null = null;
+
+/**
+ * The things (`DraftNode.same`) a paste carries over as they are, because it is a move: what was
+ * cut and is put down again is the same drawing somewhere else, where a copy is a new thing
+ * (`pasteFragment`'s `keepSame`). Told from the file, not from which key was pressed: a part is
+ * moved while the shape it was taken from is gone and no earlier paste of it is still there, so
+ * an undone cut pastes copies, an undone paste can be made again, and the second paste of one cut
+ * is a copy like any other. `undefined` for a clipboard with no shared part in it, which is nearly
+ * every one and is answered without reading the file.
+ */
+function movedThings(state: FileState, fragment: Clipboard): ReadonlySet<string> | undefined {
+  const drawings: DraftNode[] = [];
+  const collect = (nodes: readonly DraftNode[]) => {
+    for (const node of nodes) {
+      if (node.same) drawings.push(node);
+      if (node.inside) collect(node.inside.nodes);
+    }
+  };
+  collect(fragment.nodes);
+  if (drawings.length === 0) return undefined;
+  const present = new Set<string>();
+  for (const room of roomsOf(fileOf(state))) for (const node of room.graph.nodes) present.add(node.id);
+  if (movedByPaste?.fragment === fragment && movedByPaste.ids.some((id) => present.has(id))) return undefined;
+  const moved = new Set<string>();
+  const copied = new Set<string>();
+  for (const node of drawings) (present.has(node.id) ? copied : moved).add(node.same!);
+  for (const same of copied) moved.delete(same);
+  return moved.size > 0 ? moved : undefined;
 }
 
 /** Says what went with a room's last shape (`emptiedRoom`); strokes chosen there are let go of. */
@@ -1762,12 +1882,20 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // same object, so no-op commands never create a dead undo step.
     if (next === before || shallowEqualDocument(next, before)) return;
     const emptied = emptiedRoom(state, next);
-    const shown = emptied?.view ?? next;
+    // An edit to one drawing of a part is an edit to the part: its other drawings, in whichever
+    // rooms they are, are written in the same step. Asked of the room's own shapes first, which is
+    // all an edit to anything else ever costs.
+    const settled = !emptied && touchesSame(before.nodes, next.nodes) ? settledEdit(state, next) : null;
+    // Either way the room shown is the one the file now holds, with that file as `outer` when
+    // there is one, so `fileOf` hands back the very file recorded.
+    const replaced = emptied ?? settled;
+    const shown = replaced?.view ?? next;
+    const outerAfter = replaced && state.path.length > 0 ? { outer: replaced.file } : {};
 
     if (interaction) {
       set((s) => ({
         document: shown,
-        ...(emptied ? { outer: emptied.file } : {}),
+        ...outerAfter,
         selection: options?.selection ?? selectionIn(next, before, s.selection),
         revision: s.revision + 1,
         ...focusThatSurvives(shown, s),
@@ -1781,7 +1909,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // History spans the whole file, not the room the edit happened in: undo has to be able to put
     // back a shape you deleted two rooms ago, and it carries the path so it can take you there.
     const fileBefore = fileOf(state);
-    const fileAfter = emptied?.file ?? fileOf({ ...state, document: next });
+    const fileAfter = replaced?.file ?? fileOf({ ...state, document: next });
     const entry = recorded(label, fileBefore, fileAfter, state.path, state.selection, selectionAfter, {
       coalesceKey: options?.coalesceKey,
       amendKey: options?.amendKey,
@@ -1790,7 +1918,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     });
     set((s) => ({
       document: shown,
-      ...(emptied ? { outer: emptied.file } : {}),
+      ...outerAfter,
       selection: selectionAfter,
       revision: s.revision + 1,
       ...focusThatSurvives(shown, s),
@@ -1801,7 +1929,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (emptied) sayRoomEmptied(next);
   },
 
-  applyToFile(label, recipe, expectedRevision) {
+  applyToFile(label, recipe, expectedRevision, options) {
     // A gesture in flight would otherwise absorb this change into its own undo entry — or record
     // its baseline over it. The caller refuses while `isInteracting()`; this is the last guard.
     if (interaction) return false;
@@ -1814,7 +1942,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const state = get();
     if (expectedRevision !== undefined && state.revision !== expectedRevision) return false;
     const file = fileOf(state);
-    const nextFile = touch(recipe(file));
+    const made = recipe(file);
+    // A change to one drawing of a part reaches its other drawings in the same step, as it does
+    // from the canvas (`apply`). A file put back as it was (`asGiven`) is left as it was.
+    const settled = options?.asGiven ? null : settleSame(file, made);
+    const nextFile = touch(settled && settled.changed.length > 0 ? fittedDrawings(settled) : made);
     if (nextFile === file || shallowEqualDocument(nextFile, file)) return false;
     // The room on screen may itself be what changed — or be gone. Stay where you are when it
     // still exists, fall back to the top when it doesn't.
@@ -3120,6 +3252,42 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     return node;
   },
 
+  drawAgain(sourceId, at) {
+    const state = get();
+    let made: string | null = null;
+    const changed = state.applyToFile('Draw in another view', (file) => {
+      const drawn = drawAgainIn(file, sourceId, state.path, { x: Math.round(at.x), y: Math.round(at.y) });
+      if (!drawn) return file;
+      made = drawn.id;
+      // Put down on a boundary it belongs to it, as a shape dropped there does.
+      const room = viewOf(drawn.file, state.path);
+      return room ? embed(drawn.file, state.path, reconcileMembershipOp(room, [drawn.id])) : drawn.file;
+    });
+    const id = made as string | null;
+    if (!changed || !id) return null;
+    // Selected where it landed, like any shape just made — `applyToFile` keeps the old selection.
+    if (get().document.nodes.some((node) => node.id === id)) set({ selection: { nodes: [id], edges: [] } });
+    return id;
+  },
+
+  separateDrawing(id) {
+    return get().applyToFile('Make its own thing', (file) => separate(file, id));
+  },
+
+  applySharedEverywhere(id, fields) {
+    return get().applyToFile(fields?.every((field) => field === 'text' || field === 'textOrigin') ? 'Use name everywhere' : 'Use everywhere', (file) =>
+      fittedGroup(file, applyEverywhere(file, id, fields), appearanceIndex(file).byId.get(id)?.node.same),
+    );
+  },
+
+  keepNameHere(id) {
+    return get().applyToFile('Keep name here', (file) => keepNameHereIn(file, id));
+  },
+
+  shareNameHere(id) {
+    return get().applyToFile('Use shared name', (file) => fittedGroup(file, shareNameHereIn(file, id), appearanceIndex(file).byId.get(id)?.node.same));
+  },
+
   holdSelection(held) {
     const { selection, apply } = get();
     const ids = new Set(selection.nodes);
@@ -3341,7 +3509,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       x: target.x - fragmentCenter.x + stagger,
       y: target.y - fragmentCenter.y + stagger,
     };
-    const result = pasteFragment(state.document, fragment, offset, { ...totals(fileOf(state)), depth: state.path.length });
+    // A part that was cut is the same part where it is put down; one that was copied is a new one.
+    const moved = movedThings(state, fragment);
+    const result = pasteFragment(state.document, fragment, offset, { ...totals(fileOf(state)), depth: state.path.length }, moved ? { keepSame: moved } : undefined);
     if (fragment.nodes.length === 0) {
       if (result.inkIds.length === 0) {
         useUiStore.getState().notify('This canvas holds as many sketch strokes as it can.', 'error');
@@ -3355,6 +3525,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // Pasted onto a boundary, the copy joins it, as a shape dropped there does.
       const homed = reconcileMembershipOp(result.doc, result.nodeIds);
       state.apply('Paste', () => homed, { selection: { nodes: result.nodeIds, edges: result.edgeIds } });
+      if (moved) movedByPaste = { fragment, ids: result.nodeIds };
     }
     useUiStore.getState().setInkSelection(result.inkIds);
     set({ pasteRepeat: repeat + 1 });
@@ -4145,6 +4316,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (interaction) return false;
     const node = state.document.nodes.find((n) => n.id === nodeId);
     if (!node) return false;
+    // A thing is taken apart in one place, however many times it is drawn: a drawing with nothing
+    // inside it leads to the one that has, rather than starting a second inside for the same part
+    // that the two would then disagree about. Only a shape drawn again is asked.
+    if (node.same && !hasInside(node)) {
+      const detail = detailOf(fileOf(state), node);
+      if (detail) {
+        navigateTo(set, get, [...detail.path, detail.node.id]);
+        return true;
+      }
+    }
     // An inside that already exists stays reachable whatever the shape became later; only
     // creating a new one is limited to the shapes whose internals are architecture.
     if (!hasInside(node) && !canCreateInside(node)) {
@@ -4320,6 +4501,7 @@ export function __resetInteraction(): void {
 export function __resetClipboardSync(): void {
   lastSystemClipboardText = null;
   lastPasteTarget = null;
+  movedByPaste = null;
 }
 
 /**

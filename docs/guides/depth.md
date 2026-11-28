@@ -22,6 +22,37 @@ across to a sibling room, or down.
 
 ![The Depth control showing the overview above the current Shop room.](../media/guides/depth-map.png)
 
+## Draw one thing in more than one view
+
+Orders in the overview and Orders inside the Shop can be the same thing, drawn twice.
+
+1. Select a Service, Data Store, Queue, Actor, Component or Artifact and run **Draw this in another
+   view…** from `⌘K`, or right-click it once the diagram has a second view.
+2. Go to the view where it should also appear. A bar at the top says what is in hand; `Esc` stops.
+3. Click where it goes.
+
+Each drawing of a thing wears a small **=** in its bottom-left corner. A thing drawn once shows
+nothing. The mark is the editor's, never part of an exported image.
+
+- **Shared**: the name, the kind of shape, its kind and its technology. Change one drawing and the
+  others follow, in every view, as one undo step.
+- **Each drawing's own**: where it sits, its size and colour, its description, notes and connectors.
+- **Its own name**: when one drawing should read differently, its toolbar offers **Keep this name
+  here** once the names differ; **Use the shared name** takes it back. If drawings come to disagree
+  some other way, such as two people editing at once, the toolbar says what differs and offers
+  **Use this everywhere**.
+- **A copy is a new thing**: copy and paste, or duplicate, makes a separate shape. Cut and paste
+  moves the drawing and keeps what it is a drawing of.
+- **Where else is this?** (`G`, the toolbar's **Also drawn** line, right-click or `⌘K`) goes to the
+  other drawing, or lists the views when there are several. `⇧G` comes back.
+- **Make this its own thing** stops one drawing following the others. Deleting a drawing leaves the
+  rest as they are.
+- A thing is taken apart in one place: **Look inside** on a drawing that holds nothing reads **Go to
+  where it's detailed** and opens the drawing that does. `⇧G` returns to the drawing you came from.
+
+[Checks](checking-a-diagram.md#a-part-drawn-in-more-than-one-view) and agents read the drawings of
+one thing as one part.
+
 ## Set the view level
 
 Run **View level…** from `⌘K`, or click the level chip in the status bar. A level only shapes

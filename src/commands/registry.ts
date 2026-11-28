@@ -34,7 +34,7 @@ import { effectiveTextRole } from '../nodes/describe';
 import { continuationsFor, materialize } from '../continuation';
 import { ALT_SYMBOL, MOD_SYMBOL } from '../lib/platform';
 import { canCreateInside, hasInside, ownerAt, totals } from '../depth/tree';
-import { backOut, lookInside } from './depthNavigation';
+import { backOut } from './depthNavigation';
 import { inheritedLevel, LEVEL_HINTS, LEVEL_LABELS } from '../depth/level';
 import { WALK_OF_DIAGRAM, walkOfSelection } from '../presentation/walk';
 import { historyCommands } from './evolution';
@@ -71,6 +71,8 @@ import { deviceStyle, shapeStartFrom, useStyleStore } from '../store/styleStore'
 import { copyText } from '../ui/collab/clipboard';
 import { focusBounds, focusNodes } from './search';
 import { junctionCommands, junctionSelectionCommands, trailCommands } from './junctions';
+import { detailElsewhere, drawingCommands, lookInsideFrom, WHERE_ELSE } from './appearances';
+import { whereOf } from '../appearances/places';
 import type { GalleryCategory } from '../gallery';
 import { useGalleryStore } from '../store/galleryStore';
 import type { Command, CommandContext, CommandGroup, CommandOption, CommandStage } from './types';
@@ -1485,20 +1487,32 @@ function nameOfOwner(ctx: CommandContext, path: readonly string[]): string {
  */
 /** Whether stepping into `node` from where you stand can succeed — not at the deepest a canvas goes. */
 function canLookInside(ctx: CommandContext, node: DraftNode): boolean {
+  // Detailed in another of its drawings: the way there is open however deep this one sits.
+  if (detailElsewhere(ctx, node)) return true;
   if (ctx.editor.path.length >= LIMITS.maxInsideDepth) return false;
   return hasInside(node) || canCreateInside(node);
 }
 
-function lookInsideCommand(node: DraftNode): Command {
+/**
+ * A part drawn in several views is taken apart in one of them. From a drawing that holds nothing,
+ * the same command goes to the one that does (`editorStore.enterInside`) and says so, rather than
+ * offering to start a second inside for the same thing.
+ */
+function lookInsideCommand(ctx: CommandContext, node: DraftNode): Command {
+  const detail = detailElsewhere(ctx, node);
   return {
     id: 'look-inside',
-    title: 'Look inside',
+    title: detail ? 'Go to where it’s detailed' : 'Look inside',
     group: 'selection',
-    keywords: ['inside', 'internals', 'deeper', 'contains', 'drill down', 'zoom in', 'c4', 'container', 'component'],
-    hint: hasInside(node) ? `What runs inside ${displayNameFor(node)}` : `Draw what runs inside ${displayNameFor(node)}`,
-    primary: hasInside(node),
+    keywords: ['inside', 'internals', 'deeper', 'contains', 'drill down', 'zoom in', 'c4', 'container', 'component', ...(detail ? ['look inside', 'detailed', 'detail'] : [])],
+    hint: detail
+      ? `What runs inside ${displayNameFor(node)}, drawn ${whereOf(detail.owners)}`
+      : hasInside(node)
+        ? `What runs inside ${displayNameFor(node)}`
+        : `Draw what runs inside ${displayNameFor(node)}`,
+    primary: hasInside(node) || detail !== undefined,
     shortcut: `${MOD_SYMBOL} ↓`,
-    run: () => void lookInside(node.id),
+    run: (inner) => void lookInsideFrom(inner, node.id),
   };
 }
 
@@ -1559,11 +1573,11 @@ export function primaryCommandsFor(ctx: CommandContext, node: DraftNode): Comman
   // Offered first wherever it applies: once a shape has architecture inside it, going in is the
   // likeliest thing anyone wants from it. A shape that merely *could* hold one still gets the
   // action, just after whatever else it offers — nothing about it says "fill me in".
-  const inside = canLookInside(ctx, node) ? [lookInsideCommand(node)] : [];
+  const inside = canLookInside(ctx, node) ? [lookInsideCommand(ctx, node)] : [];
   if (node.type === 'queue') return [...inside, ...queueQuickCommands(ctx, node)];
   if (node.type === 'service') {
     const quick = serviceQuickCommands(node, viewLevel(ctx.editor));
-    return hasInside(node) ? [...inside, ...quick] : [...quick, ...inside];
+    return inside[0]?.primary ? [...inside, ...quick] : [...quick, ...inside];
   }
   if (node.type === 'group') return [boundaryUngroupCommand()];
   if (node.type === 'sequence') return sequenceQuickCommands(node).filter((command) => command.primary);
@@ -1698,8 +1712,14 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
     });
   }
   if (canLookInside(ctx, node)) {
-    commands.push(lookInsideCommand(node));
+    commands.push(lookInsideCommand(ctx, node));
   }
+  // The same thing drawn in another view. A part that is drawn again leads with where else it is;
+  // for one that is not, the single way to draw it again waits at the end of the list, so the
+  // commands a shape has always had keep the order they had.
+  const drawing = drawingCommands(ctx, node);
+  const drawnAgain = drawing.some((command) => command.id === WHERE_ELSE);
+  if (drawnAgain) commands.push(...drawing);
   const attachmentCount = node.attachments?.length ?? 0;
   if (attachmentCount < LIMITS.maxAttachmentsPerNode) {
     commands.push(
@@ -1789,6 +1809,7 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
   commands.push(deleteCommand('Delete'));
   const keepingLines = deleteKeepingLinesCommand(ctx);
   if (keepingLines) commands.push(keepingLines);
+  if (!drawnAgain) commands.push(...drawing);
   return commands;
 }
 
@@ -2477,6 +2498,8 @@ const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   'junction-follow',
   'junction-back',
   'junction-forward',
+  // So does going to where else a part is drawn. Drawing it again, or making it its own thing, does not.
+  WHERE_ELSE,
   'spotlight',
   'focus-exit',
   'select-all',

@@ -35,8 +35,8 @@ suggestions** from `⌘K`, or use the switch on the **Canvas** tab of
 | --- | --- |
 | `⌥` + arrow | Select the nearest shape in that direction |
 | `⌥⇧→` / `⌥⇧←` | Follow an outgoing / incoming connector |
-| `G` | Go where the selected [linked junction](shapes-and-connectors.md#linked-junctions) continues; with several places, list them |
-| `⇧G` / `⌥G` | Back to where you followed a junction from / forward again |
+| `G` | Go where the selected [linked junction](shapes-and-connectors.md#linked-junctions) continues, or where else a shape [drawn in more than one view](depth.md#draw-one-thing-in-more-than-one-view) is; with several places, list them |
+| `⇧G` / `⌥G` | Back to where you came from / forward again |
 | Arrow / `Shift` + arrow | Nudge the selection 1 / 10 units |
 | Hold `⌥` while dragging or resizing | Turn off [snapping](shapes-and-connectors.md#line-things-up) |
 | Hold `Shift` and rest on a shape | Light up everything its data comes from and feeds |
@@ -83,6 +83,11 @@ named shapes, connectors and flows in any room, and inserts
 it also aligns, distributes and matches sizes.
 
 ![The command palette finding Add Queue.](../media/guides/command-palette.png)
+
+With one Service, Data Store, Queue, Actor, Component or Artifact selected, **Draw this in another
+view…** draws the same thing in a second view. Once it is drawn again, **Where else is this?** goes
+to its other drawings and **Make this its own thing** separates one. See
+[Draw one thing in more than one view](depth.md#draw-one-thing-in-more-than-one-view).
 
 ## Keys in other guides
 

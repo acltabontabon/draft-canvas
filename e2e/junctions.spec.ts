@@ -41,7 +41,7 @@ async function seed(page: Page, places: 2 | 3 = 3) {
 const shape = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 const camera = (page: Page) => page.evaluate(() => (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform);
 const undoSteps = (page: Page) => page.evaluate(async () => (await import('/src/store/editorStore.ts')).useEditorStore.getState().history.past.length);
-const trail = (page: Page) => page.getByRole('navigation', { name: 'Junction history' });
+const trail = (page: Page) => page.getByRole('navigation', { name: 'Where you have been' });
 const places = (page: Page) => page.getByRole('dialog', { name: /^Where Junction A continues$/ });
 
 test('a counterpart is linked the moment it is placed, and one undo takes both back', async ({ page }) => {
@@ -105,7 +105,7 @@ test('the Go key travels to where a Junction continues, and Back returns to the 
   await expect(shape(page, 'a2')).toBeInViewport();
   await trail(page).getByRole('button', { name: /^Go back to/ }).click();
   await expect(shape(page, 'a1')).toBeInViewport();
-  await trail(page).getByRole('button', { name: 'Close junction history' }).click();
+  await trail(page).getByRole('button', { name: 'Forget where you have been' }).click();
   await expect(trail(page)).toHaveCount(0);
   expect(await undoSteps(page)).toBe(steps);
 });

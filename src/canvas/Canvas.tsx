@@ -38,7 +38,7 @@ import { accentOf } from '../render/theme/tokens';
 import { lensFlow, useEditorStore } from '../store/editorStore';
 import { PresentationPointer } from './presentation/PresentationPointer';
 import { edgeIndex, nodeIndex, selectSequenceMessage, sequenceNodes } from '../store/selectors';
-import { placeCounterpart } from '../commands/junctions';
+import { placeInHand, placingRefused } from '../commands/appearances';
 import { pointer, useUiStore } from '../store/uiStore';
 import { useThemeValue } from '../theme/useTheme';
 import { DiagramTheme } from './DiagramTheme';
@@ -577,7 +577,9 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     } else if (editable && useUiStore.getState().junctionPlacing) {
       // On a shape too: a boundary covers the pane, and "inside this section" is where a
       // counterpart usually goes. The click places it; it does not select what it landed on.
-      placeCounterpart(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+      // A part this view will not take stays in hand, and the click selects as it always does:
+      // that is how someone picks the shape to look inside on the way to another view.
+      placeInHand(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
     } else if (useEditorStore.getState().mode === 'present' && nodeIndex(useEditorStore.getState().document.nodes).get(node.id)?.link) {
       // Nothing is selectable while presenting, so a click on a linked Junction can mean only one
       // thing: go where it continues (or show the places, when there are several). Any other shape
@@ -607,7 +609,11 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   // The Pencil: drawing claims the pointer only while it is in hand on an editable canvas.
   const pencil = useUiStore((state) => state.pencil);
   const armedShape = useUiStore((state) => state.armed !== null);
-  const placingJunction = useUiStore((state) => editable && state.junctionPlacing !== null);
+  const placing = useUiStore((state) => (editable ? state.junctionPlacing : null));
+  // A part in hand in a view that will not take it (its own, one that already shows it) is not
+  // about to be placed: the pointer stays as it was. Constant `false` with nothing in hand.
+  const placingRefusedHere = useEditorStore((state) => placingRefused(state, placing));
+  const placingJunction = placing !== null && !placingRefusedHere;
   const drawing = editable && pencil !== null && !outageActive;
   useInkInput(paneRef, drawing);
 
@@ -2025,9 +2031,10 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     (event: React.MouseEvent) => {
       // A click on empty canvas puts chosen sketch strokes down, as it does shapes.
       useUiStore.getState().setInkSelection([]);
-      // A linked Junction in hand is put down where the click lands (`commands/junctions.ts`).
+      // A linked Junction in hand, or a part being drawn in another view, is put down where the
+      // click lands (`commands/appearances.ts`).
       if (editable && useUiStore.getState().junctionPlacing) {
-        placeCounterpart(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+        placeInHand(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
         return;
       }
       if (!editable || !useUiStore.getState().armed) return;

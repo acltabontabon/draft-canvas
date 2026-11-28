@@ -15,6 +15,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   Open the list to go to each one, in any view. <!-- highlight -->
 - **Show what it touches** — Select a shape and choose it in `⌘K` to light everything it reaches
   and everything that reaches it, by any relation.
+- **One thing in more than one view** — **Draw this in another view…** puts the same Service, Data
+  Store or other part in a second view. Rename it or change its kind or technology in one place and
+  every drawing follows; each keeps its own position, colour and notes. `G` goes to where else it
+  is. See [Explain a system at different levels](docs/guides/depth.md#draw-one-thing-in-more-than-one-view).
 - **Check a diagram from the command line** — `draftcanvas` reads a diagram with the editor's own
   code and reports what it finds: `inspect`, `check`, `impact`, `diff`, `review` and `render`. It never
   changes a diagram and has no network code. See

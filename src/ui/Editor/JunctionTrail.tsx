@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useReactFlow } from '@xyflow/react';
+import { placingNote } from '../../commands/appearances';
 import { stepTrail, trailState } from '../../commands/junctions';
 import type { CommandContext } from '../../commands/types';
 import { nodeIndex } from '../../store/selectors';
@@ -11,10 +12,10 @@ import { Icon } from '../common/Icon';
 import { Tooltip, TooltipGroup } from '../common/Tooltip';
 
 /**
- * The way back from following a Junction, and forward again.
+ * The way back from following a Junction, or a part to where else it is drawn, and forward again.
  *
- * It exists only while there is somewhere to go: nothing is added to the canvas until a Junction
- * has been followed, and Close forgets the trail and takes the bar with it. Each button says where
+ * It exists only while there is somewhere to go: nothing is added to the canvas until one has
+ * been followed, and Close forgets the trail and takes the bar with it. Each button says where
  * it leads. It stays through a presentation, where it is how a presenter returns to the story,
  * and steps back with the rest of the chrome when Appearance takes the editor over (`data-studio`).
  */
@@ -31,7 +32,7 @@ export function JunctionTrail({ buildCommandContext }: { buildCommandContext: ()
   if (!back && !forward) return null;
 
   return (
-    <nav className="dc-junction-trail" aria-label="Junction history" data-presenting={presenting ? 'true' : undefined}>
+    <nav className="dc-junction-trail" aria-label="Where you have been" data-presenting={presenting ? 'true' : undefined}>
       <TooltipGroup>
         <Tooltip content={{ title: back ? `Back to ${back.label}` : 'Nothing to go back to', shortcut: 'Shift G' }}>
           {(tip) => (
@@ -52,7 +53,7 @@ export function JunctionTrail({ buildCommandContext }: { buildCommandContext: ()
         </Tooltip>
         <Tooltip content={{ title: 'Forget where I have been' }}>
           {(tip) => (
-            <button type="button" className="dc-junction-trail-close" {...tip} aria-label="Close junction history" onClick={() => useUiStore.getState().setJunctionTrail(EMPTY_TRAIL)}>
+            <button type="button" className="dc-junction-trail-close" {...tip} aria-label="Forget where you have been" onClick={() => useUiStore.getState().setJunctionTrail(EMPTY_TRAIL)}>
               <Icon name="close" size={12} />
             </button>
           )}
@@ -63,11 +64,85 @@ export function JunctionTrail({ buildCommandContext }: { buildCommandContext: ()
 }
 
 /**
+ * Something in hand (`uiStore.junctionPlacing`): a linked Junction's counterpart, or a part being
+ * drawn in another view. One bar for both, since only one thing is in hand at a time; it stays
+ * through a move to another room, which is where either is usually wanted.
+ */
+export function JunctionPlacing() {
+  const part = useUiStore((state) => state.junctionPlacing?.part === true);
+  return part ? <PartInHand /> : <CounterpartInHand />;
+}
+
+/**
+ * A part in hand: says where to take it, and once it is somewhere it can go, that a click places
+ * it; where it cannot go, why. The box it will take follows the pointer only in a view that will
+ * take it, so a click that would place nothing is never made to look like one that would.
+ */
+function PartInHand() {
+  const sourceId = useUiStore((state) => state.junctionPlacing?.sourceId);
+  const document = useEditorStore((state) => state.document);
+  const path = useEditorStore((state) => state.path);
+  const outer = useEditorStore((state) => state.outer);
+  const { getZoom } = useReactFlow();
+  const ghostRef = useRef<HTMLSpanElement>(null);
+
+  // Read from the whole file: the person has usually changed rooms since picking it up.
+  const note = sourceId ? placingNote({ document, path, outer }, sourceId) : null;
+
+  // The part was deleted while it was in hand: there is nothing left to place.
+  useEffect(() => {
+    if (sourceId && !note) useUiStore.getState().setJunctionPlacing(null);
+  }, [sourceId, note]);
+
+  const placeable = note !== null && note.refusal === null;
+  const width = note?.width ?? 0;
+  const height = note?.height ?? 0;
+  useEffect(() => {
+    if (!placeable || !width || !height) return;
+    const onMove = (event: PointerEvent) => {
+      const ghost = ghostRef.current;
+      if (!ghost) return;
+      const over = event.target instanceof Element && event.target.closest('.react-flow__pane, .react-flow__node') !== null;
+      const zoom = getZoom();
+      ghost.style.opacity = over ? '1' : '0';
+      ghost.style.width = `${width * zoom}px`;
+      ghost.style.height = `${height * zoom}px`;
+      ghost.style.transform = `translate(${event.clientX - (width * zoom) / 2}px, ${event.clientY - (height * zoom) / 2}px)`;
+    };
+    window.addEventListener('pointermove', onMove);
+    return () => window.removeEventListener('pointermove', onMove);
+  }, [placeable, width, height, getZoom]);
+
+  if (!note) return null;
+  const name = <strong>{note.name}</strong>;
+  return (
+    <>
+      <div className="dc-junction-placing" role="status" data-part="true" data-refused={note.refusal ?? undefined}>
+        <span className="dc-same-placing-glyph" aria-hidden="true" />
+        <span>
+          {note.refusal === null ? (
+            <>Click to place {name} here</>
+          ) : note.refusal === 'own-view' ? (
+            <>Go to the view where {name} should also appear, then click to place it</>
+          ) : (
+            <>
+              {name} {note.says}
+            </>
+          )}
+        </span>
+        <kbd>Esc</kbd>
+      </div>
+      {placeable && <span ref={ghostRef} className="dc-junction-ghost" data-part="true" aria-hidden="true" />}
+    </>
+  );
+}
+
+/**
  * A counterpart in hand: says what the next click will do, and draws the Junction under the pointer
  * so where it will land is seen before it is put down. Written to the DOM directly — a pointer
  * move must not become a React render — and removed the moment the placing ends.
  */
-export function JunctionPlacing() {
+function CounterpartInHand() {
   const placing = useUiStore((state) => state.junctionPlacing);
   const document = useEditorStore((state) => state.document);
   const path = useEditorStore((state) => state.path);

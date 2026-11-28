@@ -2,12 +2,15 @@ import { SourceEvidenceDetails } from './SourceEvidenceDetails';
 import { TechnologyInput } from './TechnologyInput';
 import { useTechnologyIcon } from './useTechnologyIcon';
 import { GENERIC_TECHNOLOGY_ICON } from '../nodes/technology';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { LIMITS } from '../document/limits';
 import { createPortal } from 'react-dom';
 import { useInternalNode, useNodesStore, useReactFlow } from '@xyflow/react';
 import { nodeCommands, primaryCommandsFor } from '../commands/registry';
 import { junctionPeerCount } from '../store/junctions';
+import { drawingPeerCount, drawingReading } from '../store/appearances';
+import { whereElse } from '../commands/appearances';
+import type { SharedField } from '../appearances/groups';
 import { menuLabelOf } from '../commands/contextMenu';
 import { DepthGlyph } from './DepthGlyph';
 import { useDiagramStyle } from './useDiagramStyle';
@@ -47,7 +50,7 @@ import { familyOf } from '../render/text/fonts';
 import { useEditorStore } from '../store/editorStore';
 import { sequenceActions } from '../store/sequenceActions';
 import { replicasField } from '../document/replicas';
-import { useUiStore } from '../store/uiStore';
+import { editingLockedIn, useUiStore } from '../store/uiStore';
 import { nodeIndex } from '../store/selectors';
 import { useThemeValue } from '../theme/useTheme';
 import { Button } from '../ui/common/Button';
@@ -143,6 +146,101 @@ const QUICK_ACTION_HINTS: Record<string, string> = {
   'junction-follow': 'Go where this junction continues',
   'junction-add-counterpart': 'Add a linked junction: click where this one continues',
 };
+
+/** How many views the "Also drawn" line names before it says "and N more". */
+const VIEWS_NAMED = 3;
+
+/** What a shared field is called where the popover says drawings differ on it. */
+const SHARED_FIELD_WORDS: Partial<Record<SharedField, string>> = {
+  type: 'shape',
+  technology: 'technology',
+  serviceKind: 'kind',
+  databaseKind: 'kind',
+  queueKind: 'kind',
+  actorKind: 'kind',
+  componentKind: 'kind',
+  artifactKind: 'kind',
+  deliveryRole: 'delivery',
+  replicas: 'instances',
+};
+
+const NAME_FIELDS: readonly SharedField[] = ['text', 'textOrigin'];
+
+/**
+ * What a drawing's popover says about the thing's other drawings: the views they are in, each a
+ * way there, and, only when the drawings have come to disagree, what about and the one thing to do
+ * with it. A line or two of secondary text and nothing more: the thing itself is edited with the
+ * controls above, on whichever drawing is in front of you.
+ */
+function DrawnElsewhere({ nodeId, same, buildCommandContext }: { nodeId: string; same: string; buildCommandContext: () => CommandContext }) {
+  const reading = useEditorStore((state) => drawingReading(state, nodeId, same));
+  const locked = useUiStore((state) => editingLockedIn(state));
+  if (!reading) return null;
+  const named = reading.places.slice(0, VIEWS_NAMED);
+  const more = reading.places.length - named.length;
+  const words = [...new Set(reading.differs.map((field) => SHARED_FIELD_WORDS[field]).filter((word): word is string => word !== undefined))];
+  const editor = () => useEditorStore.getState();
+  return (
+    <div className="dc-element-same">
+      <p>
+        Also drawn{' '}
+        {named.map((place, index) => (
+          <Fragment key={place.id}>
+            {/* Joined as a sentence is: "A", "A and B", "A, B and C", and "A, B, C and 2 more". */}
+            {index > 0 && (index === named.length - 1 && more === 0 ? ' and ' : ', ')}
+            <button type="button" className="dc-element-same-link" data-view="true" onClick={() => whereElse(buildCommandContext(), nodeId, place.id)}>
+              {place.where}
+            </button>
+          </Fragment>
+        ))}
+        {more > 0 && (
+          <>
+            {' and '}
+            <button type="button" className="dc-element-same-link" onClick={() => whereElse(buildCommandContext(), nodeId)}>
+              {more} more
+            </button>
+          </>
+        )}
+      </p>
+      {reading.ownName ? (
+        <p className="dc-element-same-differs">
+          <span>Keeps its own name here</span>
+          {!locked && (
+            <button type="button" className="dc-element-same-link" onClick={() => editor().shareNameHere(nodeId)}>
+              Use the shared name
+            </button>
+          )}
+        </p>
+      ) : (
+        reading.calledElsewhere !== null && (
+          <p className="dc-element-same-differs">
+            <span>{reading.calledElsewhere.trim() ? `Called “${reading.calledElsewhere.trim()}” elsewhere` : 'Unnamed elsewhere'}</span>
+            {!locked && (
+              <span className="dc-element-same-actions">
+                <button type="button" className="dc-element-same-link" onClick={() => editor().applySharedEverywhere(nodeId, NAME_FIELDS)}>
+                  Use this name everywhere
+                </button>
+                <button type="button" className="dc-element-same-link" onClick={() => editor().keepNameHere(nodeId)}>
+                  Keep this name here
+                </button>
+              </span>
+            )}
+          </p>
+        )
+      )}
+      {words.length > 0 && (
+        <p className="dc-element-same-differs">
+          <span>Differs elsewhere: {words.join(' / ')}</span>
+          {!locked && (
+            <button type="button" className="dc-element-same-link" onClick={() => editor().applySharedEverywhere(nodeId, reading.differs)}>
+              Use this everywhere
+            </button>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
 
 /** Must match this component's own `dc-element-inspector-*` CSS animation duration. */
 const POPOVER_EXIT_MS = 120;
@@ -546,10 +644,13 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
   // just because the node moved.
   // A Junction's own actions follow its group: one place to go, several to choose from, or none yet.
   const linkPeers = useEditorStore((state) => junctionPeerCount(state, node.link));
+  // "Look inside" on a part drawn again leads to the drawing that holds its detail, which follows
+  // how many drawings there are. Constant for a shape that is its own thing.
+  const samePeers = useEditorStore((state) => drawingPeerCount(state, node.same));
   const primaryCommands = useMemo(
     () => primaryCommandsFor(buildCommandContext(), node),
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [node.id, node.type, node.queueKind, node.deliveryRole, hasDlqEdge, node.inside, node.link, linkPeers],
+    [node.id, node.type, node.queueKind, node.deliveryRole, hasDlqEdge, node.inside, node.link, linkPeers, node.same, samePeers],
   );
 
   const typeControl = ((): {
@@ -806,6 +907,9 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
           </TooltipGroup>
         </div>
       )}
+
+      {/* Only for a part drawn in another view too: nothing is mounted, or asked, for any other shape. */}
+      {node.same && samePeers > 0 && <DrawnElsewhere nodeId={node.id} same={node.same} buildCommandContext={buildCommandContext} />}
 
       {openPanel === 'color' && (
         <InspectorColourPalette accent={node.accent} onChange={(accent) => {

@@ -1,0 +1,134 @@
+/* One part drawn in more than one view: the mark a drawing wears on the canvas, the line its popover
+   adds, and the part in hand while it is being drawn somewhere else. Loaded with
+   `canvas/DraftNodeView.tsx`. */
+
+/* ---------------------------------------------------------- the mark -- */
+
+/* An equals sign on the shape: this is the same thing as one drawn elsewhere. Canvas chrome, and
+   deliberately not part of the drawing (`nodes/describe.ts`) or a mark on the rail above the
+   corner: whether a shape wears it depends on what is in the diagram's other views, and a picture
+   of one view must never change because of another. So no export draws it, it takes no room from
+   the shape's words, and a thing drawn only once shows nothing at all.
+
+   Where it stands is the shape's own business (`canvas/sameMark.ts`, handed over as two
+   variables): inside a card's bottom-left corner, low inside a barrel or a tube, and beside the
+   lower-left of a glyph or a figure that has no room for it, on that glyph's baseline. Never out
+   at the corner of a box the drawing does not fill. Two hairlines in the chrome's own faintest
+   ink, a step stronger under the pointer or the selection. */
+.dc-same-mark {
+  position: absolute;
+  top: var(--dc-same-y);
+  left: var(--dc-same-x);
+  box-sizing: border-box;
+  width: 7px;
+  height: 5px;
+  border-top: 1px solid var(--dc-text-faint);
+  border-bottom: 1px solid var(--dc-text-faint);
+  pointer-events: none;
+}
+
+.react-flow__node:hover .dc-same-mark,
+.react-flow__node.selected .dc-same-mark {
+  border-color: var(--dc-text-muted);
+}
+
+/* A presentation shows the drawing and nothing about the file around it. */
+.dc-editor[data-mode='present'] .dc-same-mark {
+  display: none;
+}
+
+/* ------------------------------------------------------ the popover -- */
+
+/* One quiet line under a shared shape's actions, in the popover's secondary text. Rendered only for
+   a drawing that has others, so every other shape's popover is laid out exactly as it was. */
+.dc-element-same {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px;
+  border-top: 1px solid var(--dc-border);
+  color: var(--dc-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dc-element-same p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A quiet in-line action, the weight of a link rather than a button, as an open point's are. */
+.dc-element-same-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* A view's name is where the line leads, so it reads a step stronger than the words around it. */
+.dc-element-same-link[data-view] {
+  color: var(--dc-text);
+}
+
+.dc-element-same-link:hover,
+.dc-element-same-link:focus-visible {
+  color: var(--dc-text);
+  text-decoration-color: currentColor;
+}
+
+/* What can be done about a difference follows the sentence that states it, a short gap away, and
+   wraps under it flush left when the popover has no room for both on one line. */
+.dc-element-same-differs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 10px;
+}
+
+/* Two answers to one difference stay side by side, and wrap as a pair. */
+.dc-element-same-actions {
+  display: inline-flex;
+  gap: 10px;
+}
+
+/* ---------------------------------------------------- a part in hand -- */
+
+/* The bar's own glyph for a part: the mark it will wear once it is in two views. */
+.dc-same-placing-glyph {
+  flex: none;
+  box-sizing: border-box;
+  width: 9px;
+  height: 6px;
+  margin: 0 5px 0 6px;
+  border-top: 1.5px solid var(--dc-selection);
+  border-bottom: 1.5px solid var(--dc-selection);
+}
+
+/* A part's bar says more than a Junction's, and says it while the person walks from one view to
+   another: on a narrow window it gives way to two lines rather than run off either side, and
+   keeps clear of what stands at the canvas's top corners. A pill's ends become corners then. */
+.dc-junction-placing[data-part] {
+  box-sizing: border-box;
+  /* Centred, so what it leaves either side is the room the Depth control needs at the left. */
+  /* As wide as its words, up to what the window leaves it: placed from the centre, it would
+     otherwise be held to half the canvas however much room there was. */
+  width: max-content;
+  max-width: min(720px, calc(100vw - 280px));
+  min-height: 32px;
+  border-radius: 16px;
+  white-space: normal;
+}
+
+.dc-junction-placing[data-part] kbd {
+  flex: none;
+}
+
+/* The Junction's ghost is a circle; a part's is the box it will take. */
+.dc-junction-ghost[data-part] {
+  border-radius: 6px;
+}

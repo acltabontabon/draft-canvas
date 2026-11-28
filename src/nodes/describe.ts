@@ -2513,12 +2513,8 @@ function thirdPartyGlyph(
  * participant-card treatment; absent `actorFrame` preserves that look for existing diagrams.
  */
 function actor(node: DraftNode, ctx: DescribeContext): Shape[] {
-  const palette = accentOf(ctx.theme, node.accent);
+  const { palette, stroke, glyphShapes, scale, offsetY, label, detailShapes } = actorStanding(node, ctx);
   const cx = node.width / 2;
-  // 1.5 — same body stroke weight as Service/Data Store/Queue, for one consistent line weight
-  // across every technical shape.
-  const stroke: Stroke = { color: palette.line, width: 1.5 };
-  const kind = node.actorKind ?? 'human';
 
   const card = { x: 0.75, y: 0.75, w: node.width - 1.5, h: node.height - 1.5, r: corner(ctx, 10) };
   const container = outlineShape(node.id, ctx, card, { fill: palette.fill, stroke });
@@ -2537,6 +2533,35 @@ function actor(node: DraftNode, ctx: DescribeContext): Shape[] {
     r: 1.5,
     fill: palette.chip,
   };
+
+  // Keep the glyph's original top inset instead of scaling the empty space above it, then centre
+  // the visible glyph-and-label block in whatever height remains.
+  const grownGlyph = scaledGlyph(glyphShapes, scale, cx, GLYPH_TOP * (1 - scale) + offsetY);
+  const shapes: Shape[] = node.actorFrame === 'borderless' ? grownGlyph : [container, topBar, ...grownGlyph];
+  if (label) shapes.push({ ...label, y: label.y + offsetY });
+  shapes.push(...detailShapes.map((shape) => (shape.t === 'text' ? { ...shape, y: shape.y + offsetY } : shape)));
+  return shapes;
+}
+
+/**
+ * How far either side of its centre each Actor kind's figure reaches at its normal size: the
+ * bust's shoulders, the monitor, the phone, the outer two of a group, the tower of a third party,
+ * a robot's ears.
+ */
+const ACTOR_FIGURE_REACH: Record<NonNullable<DraftNode['actorKind']>, number> = { human: 30, system: 29, device: 13, group: 34, thirdParty: 24, agent: 26 };
+
+/**
+ * Where an Actor's figure stands in its box and what is set under it: everything `actor` draws
+ * from, worked out once, so anything that needs to know where the figure is (`actorFigureBox`)
+ * reads the same arrangement the drawing does.
+ */
+function actorStanding(node: DraftNode, ctx: DescribeContext) {
+  const palette = accentOf(ctx.theme, node.accent);
+  const cx = node.width / 2;
+  // 1.5 — same body stroke weight as Service/Data Store/Queue, for one consistent line weight
+  // across every technical shape.
+  const stroke: Stroke = { color: palette.line, width: 1.5 };
+  const kind = node.actorKind ?? 'human';
 
   const { shapes: glyphShapes, glyphBottom } =
     kind === 'system'
@@ -2598,14 +2623,20 @@ function actor(node: DraftNode, ctx: DescribeContext): Shape[] {
   const extraHeight = Math.max(0, node.height - baseline.contentBottom - ACTOR_CAPTION_MARGIN);
   const scale = Math.max(1, Math.min((node.width - PADDING * 2) / ACTOR_GLYPH_WIDTH, 1 + extraHeight / GLYPH_SLOT));
   const { label, detailShapes, contentBottom } = scale === 1 ? baseline : captionAt(scale);
-  // Keep the glyph's original top inset instead of scaling the empty space above it, then centre
-  // the visible glyph-and-label block in whatever height remains.
   const offsetY = Math.max(0, Math.floor((node.height - contentBottom - GLYPH_TOP) / 2));
-  const grownGlyph = scaledGlyph(glyphShapes, scale, cx, GLYPH_TOP * (1 - scale) + offsetY);
-  const shapes: Shape[] = node.actorFrame === 'borderless' ? grownGlyph : [container, topBar, ...grownGlyph];
-  if (label) shapes.push({ ...label, y: label.y + offsetY });
-  shapes.push(...detailShapes.map((shape) => (shape.t === 'text' ? { ...shape, y: shape.y + offsetY } : shape)));
-  return shapes;
+  return { palette, stroke, kind, glyphShapes, glyphBottom, scale, offsetY, label, detailShapes };
+}
+
+/**
+ * The box an Actor's figure is drawn in, from the node's own top-left corner: what canvas chrome
+ * that stands by the figure rather than by the box (a borderless Actor has no card to stand in)
+ * places itself against. The same standing `actor` draws from, so the two cannot drift.
+ */
+export function actorFigureBox(node: DraftNode, ctx: DescribeContext): { left: number; right: number; top: number; bottom: number } {
+  const { kind, glyphBottom, scale, offsetY } = actorStanding(node, ctx);
+  const reach = ACTOR_FIGURE_REACH[kind] * scale;
+  const top = GLYPH_TOP + offsetY;
+  return { left: node.width / 2 - reach, right: node.width / 2 + reach, top, bottom: top + (glyphBottom - GLYPH_TOP) * scale };
 }
 
 /* ----------------------------------------------------------------- notes -- */

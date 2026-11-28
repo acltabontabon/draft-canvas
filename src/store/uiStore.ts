@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { SequenceEdit, SequenceFocus } from '../sequence/focus';
+import type { CommandStage } from '../commands/types';
 import type { ArrangeFix } from '../lib/arrangeFixes';
 import type { Preset } from '../lib/presets';
 import { ANY_CANDIDATE, dismissalKey } from '../continuation/dismissal';
@@ -113,6 +114,14 @@ export type ContextMenuTarget =
  * the same click converted to document coordinates, used by the pane menu's "Add …"/"Paste" rows —
  * meaningless for `node`/`edge`/`selection` targets, which act on the target itself, not a point.
  */
+/** What is in hand to be put down (`UiStore.junctionPlacing`). */
+export interface PlacingState {
+  /** The Junction to link to, or the part to draw again. */
+  sourceId: string;
+  /** Present when it is a part drawn in another view; absent for a Junction's counterpart. */
+  part?: true;
+}
+
 export interface ContextMenuState {
   target: ContextMenuTarget;
   screenPosition: { x: number; y: number };
@@ -666,6 +675,13 @@ export interface UiStore {
    */
   commandPaletteQuery: string;
   /**
+   * A picker the palette should open straight onto: a surface that already knows which second step
+   * it means (the Go key on a part drawn in several views) hands it over, and the palette shows its
+   * options instead of the command list. Read once, by the open that carried it, and cleared by
+   * every ordinary open like the query. Transient.
+   */
+  commandPaletteStage: CommandStage | null;
+  /**
    * The node or edge id the palette's "Jump to" just landed on, so its view can flash
    * once. Cleared by the palette itself a moment later — the same shape as `editRequestId`: a
    * one-shot request into memoized views that have no imperative API.
@@ -674,11 +690,14 @@ export interface UiStore {
   /** The Junction whose linked places are showing. Transient: never saved, undone or exported. */
   junctionPeek: JunctionPeekState | null;
   /**
-   * A counterpart waiting to be put down: the next click on the canvas places a Junction linked to
-   * this one. Kept apart from `armed` because it has to outlast a move to another room, which is
-   * exactly where a counterpart is often wanted. Transient.
+   * Something in hand waiting to be put down in a view: the next click on the canvas places it.
+   * A counterpart of a linked Junction, which is what this was made for and is named after, or,
+   * with `part`, another drawing of the part `sourceId` (`commands/appearances.ts`). One state for
+   * both, since only one thing is in hand at a time. Kept apart from `armed` because it has to
+   * outlast a move to another room, which is exactly where either is wanted. Transient: never
+   * saved, undone, shared or exported.
    */
-  junctionPlacing: { sourceId: string } | null;
+  junctionPlacing: PlacingState | null;
   /**
    * The group whose other members are pointed out on the canvas while one of them is selected or
    * its linked places are showing. One string, so each Junction's selector is one comparison.
@@ -906,10 +925,12 @@ export interface UiStore {
   markProductReleaseSeen: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
   openCommandPaletteAt: (query: string) => void;
+  /** Opens the palette on a picker's options rather than its command list (`commandPaletteStage`). */
+  openCommandPaletteOn: (stage: CommandStage) => void;
   requestExportSelection: (requested: boolean) => void;
   setJumpFlashId: (id: string | null) => void;
   setJunctionPeek: (peek: JunctionPeekState | null) => void;
-  setJunctionPlacing: (placing: { sourceId: string } | null) => void;
+  setJunctionPlacing: (placing: PlacingState | null) => void;
   setJunctionPeerLink: (link: string | null) => void;
   setJunctionTrail: (trail: Trail) => void;
   setTraceIds: (ids: ReadonlySet<string> | null) => void;
@@ -1103,6 +1124,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   lastSeenProductRelease: readLastSeenRelease(),
   commandPaletteOpen: false,
   commandPaletteQuery: '',
+  commandPaletteStage: null,
   exportSelectionRequested: false,
   jumpFlashId: null,
   junctionPeek: null,
@@ -1325,8 +1347,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
     markLastSeenRelease();
     set({ lastSeenProductRelease: PRODUCT.version });
   },
-  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen, commandPaletteQuery: '' }),
-  openCommandPaletteAt: (commandPaletteQuery) => set({ commandPaletteOpen: true, commandPaletteQuery }),
+  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen, commandPaletteQuery: '', commandPaletteStage: null }),
+  openCommandPaletteAt: (commandPaletteQuery) => set({ commandPaletteOpen: true, commandPaletteQuery, commandPaletteStage: null }),
+  openCommandPaletteOn: (commandPaletteStage) => set({ commandPaletteOpen: true, commandPaletteQuery: '', commandPaletteStage }),
   requestExportSelection: (exportSelectionRequested) => set({ exportSelectionRequested }),
   setJumpFlashId: (jumpFlashId) =>
     set((state) => (state.jumpFlashId === jumpFlashId ? state : { jumpFlashId })),

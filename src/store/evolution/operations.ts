@@ -93,7 +93,7 @@ export async function restoreRevision(oid: Oid): Promise<Outcome> {
     }
     await store.journalPut(operationRecord(opId, 'restore', 'pointer-moved', data, Date.now()));
     closeLens();
-    const applied = useEditorStore.getState().applyToFile(`Restore “${label}”`, () => restored, expectedRevision);
+    const applied = useEditorStore.getState().applyToFile(`Restore “${label}”`, () => restored, expectedRevision, { asGiven: true });
     if (!applied) {
       // Someone changed the diagram meanwhile: the restored version is safe in history, and the live
       // diagram is untouched. The person chooses (Resume / Keep current), as after a crash.
@@ -358,7 +358,7 @@ async function complete(op: Operation): Promise<boolean> {
   if (service.current !== context.token) return false;
   if (op.kind === 'switch') {
     useEditorStore.getState().setDocument(target, { keepPath: true });
-  } else if (!useEditorStore.getState().applyToFile(op.kind === 'restore' ? 'Restore' : 'Finish merging', () => target)) {
+  } else if (!useEditorStore.getState().applyToFile(op.kind === 'restore' ? 'Restore' : 'Finish merging', () => target, undefined, { asGiven: true })) {
     return false;
   }
   await context.store.journalDelete(op.opId);

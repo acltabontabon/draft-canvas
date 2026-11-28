@@ -300,7 +300,7 @@ export function undoChangesOf(peerId: string, name: string): UndoChangesOutcome 
   // Bringing back what they deleted, after others have added their own, could pass the limits —
   // the same check every collaborator's patch gets.
   if (!withinLimits(reverted) || !idsUnique(reverted)) return 'too-large';
-  if (!useEditorStore.getState().applyToFile(`Undo ${name}’s changes`, (file) => withLocalView(reverted, file))) return 'nothing';
+  if (!useEditorStore.getState().applyToFile(`Undo ${name}’s changes`, (file) => withLocalView(reverted, file), undefined, { asGiven: true })) return 'nothing';
   return result.partial || result.kept ? 'partial' : 'done';
 }
 

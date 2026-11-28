@@ -20,6 +20,7 @@ import { SEQUENCE_WRAP_IDS } from './sequence';
 import type { Command, CommandContext } from './types';
 import type { ContextMenuTarget } from '../store/uiStore';
 import { junctionSelectionCommands } from './junctions';
+import { DRAW_AGAIN, hasAnotherView, SEPARATE, WHERE_ELSE } from './appearances';
 
 /**
  * A right-click menu is a small, curated subset of what `commandsFor` already knows how to build —
@@ -236,8 +237,13 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
   // `run()` returns a `CommandStage` (a picker), which the stage-command rule excludes.
   const outgoing = ctx.editor.document.edges.filter((edge) => edge.source === node.id);
   const lastGroup = outgoing.length === 1 ? ['spotlight', 'show-lineage', 'take-down', 'take-down-all', 'flow-start-here'] : ['spotlight', 'show-lineage', 'take-down', 'take-down-all'];
+  // One part in more than one view. Where else it is and making it its own thing exist only for a
+  // part drawn again; drawing it again is offered once the diagram has a second view to draw it in,
+  // so a canvas of boxes and arrows keeps the menu it had. The palette offers it for any part.
+  const drawnAgain = hasAnotherView(ctx) ? [WHERE_ELSE, DRAW_AGAIN, SEPARATE] : [WHERE_ELSE, SEPARATE];
   return grouped(nodeHeader(node), [
     pick(commands, ['edit-text', 'look-inside']),
+    pick(commands, drawnAgain),
     pick(commands, ['add-consumer', 'add-dead-letter-queue', 'remove-dead-letter-queue', 'add-subscriber']),
     pick(commands, ATTACH),
     pick(commands, COPY_AND_ORDER),

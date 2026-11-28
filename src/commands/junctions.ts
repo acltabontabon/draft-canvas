@@ -7,45 +7,27 @@
  *
  * The decisions are made elsewhere and are pure: what surrounds a Junction (`junctions/destination`),
  * where the camera stops and how it gets there (`junctions/journey`), where you have been
- * (`junctions/trail`). This file only reads the stores and moves the camera. It changes no
- * document: following, going back and going forward are navigation, never an edit.
+ * (`junctions/trail`). The journey itself (the room entered, the camera flown, the arrival lit, the
+ * place left on the trail) is `travel.ts`, shared with every other way of going to a shape. This
+ * file only reads the stores and moves the camera. It changes no document: following, going back
+ * and going forward are navigation, never an edit.
  */
 import { displayNameFor } from '../document/factory';
-import { playbackFlowOf } from '../document/sequenceFlow';
-import type { DraftDocument, DraftNode, DraftViewport } from '../document/types';
+import type { DraftDocument, DraftNode } from '../document/types';
 import { resolvePath, samePath, viewOf, type DepthPath } from '../depth/tree';
 import { contextSentence, junctionContext, type JunctionContext } from '../junctions/destination';
 import { counterpartsOf, groupLabel, junctionGroups, junctionOf, membersOf, sameLabelJunctions, type JunctionMember } from '../junctions/groups';
-import { arrivalFrame, journeyOf, type Insets, type Journey } from '../junctions/journey';
-import { canGoBack, canGoForward, EMPTY_TRAIL, peekStop, step, travel, withoutStop, type TrailStop } from '../junctions/trail';
+import { journeyOf } from '../junctions/journey';
+import { canGoBack, canGoForward, EMPTY_TRAIL, peekStop, step, withoutStop, type TrailStop } from '../junctions/trail';
 import { announce } from '../lib/announce';
-import { motionMs } from '../lib/motion';
 import { count } from '../lib/plural';
-import { PRESENTATION_INSETS } from '../presentation/useFlowPlayback';
-import { fileOf, useEditorStore, type EditorStore, type FlowPlaybackState } from '../store/editorStore';
+import { fileOf, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
-import { navigateToRoom } from './depthNavigation';
+import { enter, fly, fresh, keepTelling, lightArrival, resumeTelling, tellingOf, travelTo } from './travel';
 import type { Command, CommandContext, CommandOption, CommandStage } from './types';
 
-/** Room the editor's own chrome needs: the toolbar above, the status bar and the trail below. */
-const EDIT_INSETS: Insets = { top: 64, right: 56, bottom: 88, left: 56 };
-/** `FlowPanel`'s footprint while it is open (`canvas/canvasFrame.ts`): 12 + 300 + 12. */
-const FLOW_PANEL = 324;
-
-/** How far into the journey the arrival ring starts, so it is opening as the camera settles. */
-const ARRIVAL_LEAD = 0.72;
-/** How long the arrival stays lit. Matches `dc-junction-arrive` in `canvas.css`. */
-export const ARRIVAL_MS = 1100;
-
-function insetsFor(ctx: CommandContext): Insets {
-  if (ctx.editor.mode === 'present') return PRESENTATION_INSETS;
-  return ctx.ui.flowPanelOpen ? { ...EDIT_INSETS, right: FLOW_PANEL } : EDIT_INSETS;
-}
-
-/** The context as it is now: a command's own `ctx` is a snapshot from before any room change. */
-function fresh(ctx: CommandContext): CommandContext {
-  return { ...ctx, editor: useEditorStore.getState(), ui: useUiStore.getState() };
-}
+// The arrival's own timing lives with the journey; kept exported here for what times against it.
+export { ARRIVAL_MS } from './travel';
 
 /** The room a member is drawn in, as a graph to read its surroundings from. */
 function roomOf(file: DraftDocument, path: DepthPath): DraftDocument | undefined {
@@ -92,92 +74,6 @@ function stopLabel(member: JunctionMember, context: JunctionContext | undefined)
 }
 
 /**
- * What was being presented in a place a journey left, kept with that place on the trail. A flow is
- * told in its own room: stepping into another lets its playback go, since nothing of it is there to
- * show. Coming back by the trail carries it on from the step it was on, as the guide promises; it
- * used to end there, flow bar and all. As transient as the trail: never saved, undone or shared.
- */
-interface Telling {
-  path: DepthPath;
-  playback: Pick<FlowPlaybackState, 'flowId' | 'sequenceNodeId' | 'walk' | 'step' | 'stage'>;
-  selectedFlowId: string | null;
-}
-
-const toldAt = new WeakMap<TrailStop, Telling>();
-
-/** The presentation under way, if one is being told, to carry on with on the way back. */
-function tellingOf(editor: EditorStore): Telling | undefined {
-  const { mode, flowPlayback, selectedFlowId, path } = editor;
-  if (mode !== 'present' || !flowPlayback.active || flowPlayback.flowId === null) return undefined;
-  const { flowId, sequenceNodeId, walk, step: at, stage } = flowPlayback;
-  return { path, playback: { flowId, sequenceNodeId, walk, step: at, stage }, selectedFlowId };
-}
-
-/** Carries on with what was being told at `stop`, once back in its room, while presenting and if it is still there. */
-function resumeTelling(stop: TrailStop): void {
-  const told = toldAt.get(stop);
-  if (!told) return;
-  toldAt.delete(stop);
-  const editor = useEditorStore.getState();
-  if (editor.mode !== 'present' || editor.flowPlayback.active || !samePath(editor.path, told.path)) return;
-  const { flowId, sequenceNodeId, walk } = told.playback;
-  if (!playbackFlowOf(editor.document, flowId, sequenceNodeId, walk)) return;
-  editor.setFlowPlayback({ active: true, ...told.playback });
-  if (told.selectedFlowId !== null && editor.document.flows.some((flow) => flow.id === told.selectedFlowId)) editor.setSelectedFlowId(told.selectedFlowId);
-}
-
-let arrivalTimer: ReturnType<typeof setTimeout> | null = null;
-let flashTimer: ReturnType<typeof setTimeout> | null = null;
-
-/**
- * Lights a Junction as the camera settles on it. One arrival at a time: a second journey started
- * before the first has landed takes the ring with it rather than leaving two.
- */
-function lightArrival(id: string, journey: Journey): void {
-  if (arrivalTimer) clearTimeout(arrivalTimer);
-  if (flashTimer) clearTimeout(flashTimer);
-  const ui = useUiStore.getState();
-  ui.setJumpFlashId(null);
-  arrivalTimer = setTimeout(
-    () => {
-      arrivalTimer = null;
-      useUiStore.getState().setJumpFlashId(id);
-      flashTimer = setTimeout(() => {
-        flashTimer = null;
-        if (useUiStore.getState().jumpFlashId === id) useUiStore.getState().setJumpFlashId(null);
-      }, ARRIVAL_MS);
-    },
-    // The journey as the camera takes it: under reduced motion the camera jumps at once (`calm`), and
-    // a delay worked out from the full journey lit the ring up to 600 ms after the jump.
-    Math.round(motionMs(journey.duration) * ARRIVAL_LEAD),
-  );
-}
-
-/** Moves the camera along `journey`. A presenter's guided framing steps aside: this is their move. */
-function fly(ctx: CommandContext, to: DraftViewport, journey: Journey): void {
-  if (journey.kind === 'none') return;
-  if (ctx.editor.mode === 'present' && ctx.ui.presentation.framing !== 'manual') ctx.ui.setPresentation({ framing: 'manual' });
-  void ctx.camera.setViewport(to, { duration: journey.duration, interpolate: journey.interpolate, ease: journey.ease });
-}
-
-/** Two frames: long enough for the canvas to have drawn the room just entered and set its camera. */
-function nextPaint(): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof requestAnimationFrame !== 'function') resolve();
-    else requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  });
-}
-
-/** Stands in `path`, and says where the camera is once there. `null` when the room refused. */
-async function enter(ctx: CommandContext, path: DepthPath): Promise<CommandContext | null> {
-  if (samePath(ctx.editor.path, path)) return ctx;
-  if (!(await navigateToRoom(path))) return null;
-  // The room's own arrival (fit to view, and the picture of stepping in) sets the camera first.
-  await nextPaint();
-  return fresh(ctx);
-}
-
-/**
  * Goes to a Junction, wherever in the file it is.
  *
  * `fromId` is the Junction this was followed from, when it was: it is what Back returns to and
@@ -191,44 +87,21 @@ export async function goToJunction(ctx: CommandContext, target: { id: string; pa
   if (!destination) return false;
   const origin = fromId ? junctionOf(file, fromId) : undefined;
   const originRoom = origin ? roomOf(file, origin.path) : undefined;
-  const here: TrailStop = {
-    path: start.editor.path,
-    camera: start.camera.getViewport(),
-    ...(origin ? { junctionId: origin.node.id } : {}),
-    label: origin ? stopLabel(origin, originRoom ? junctionContext(originRoom, origin.node.id) : undefined) : 'Where you were',
-  };
-  start.ui.setJunctionPeek(null);
-  if (start.ui.contextMenu) start.ui.setContextMenu(null);
-  const telling = samePath(start.editor.path, destination.path) ? undefined : tellingOf(start.editor);
-
-  const there = await enter(start, destination.path);
-  if (!there) return false;
-  const context = junctionContext(there.editor.document, target.id);
-  // Deleted while the room was being entered, by this person's undo or somebody else's edit.
-  if (!context) return false;
-
-  const view = { width: there.camera.viewWidth, height: there.camera.viewHeight };
-  const camera = there.camera.getViewport();
-  const arrival = arrivalFrame(context.bounds, context.node, camera, view, insetsFor(there));
-  const journey = journeyOf(camera, arrival.camera, view);
-  fly(there, arrival.camera, journey);
-
-  const documentId = there.editor.document.metadata.id;
-  const member = { ...destination, node: context.node };
-  there.ui.setJunctionTrail(
-    travel(there.ui.junctionTrail, documentId, here, { path: destination.path, camera: arrival.camera, junctionId: target.id, label: stopLabel(member, context) }),
+  // The journey itself is the one every way of going somewhere takes (`travel.ts`); what a Junction
+  // adds is how the places at either end are put in words.
+  return travelTo(
+    start,
+    { id: target.id, path: destination.path, label: stopLabel(destination, undefined) },
+    {
+      from: origin ? { id: origin.node.id, label: stopLabel(origin, originRoom ? junctionContext(originRoom, origin.node.id) : undefined) } : undefined,
+      arrived: (context) => {
+        const member = { ...destination, node: context.node };
+        const where = whereOf(member, context);
+        const sentence = contextSentence(context);
+        return { label: stopLabel(member, context), says: [`${junctionName(context.node)}${where ? `, ${where}` : ''}`, sentence].filter(Boolean).join('. ') };
+      },
+    },
   );
-  if (telling) toldAt.set(here, telling);
-  // Nothing is left selected: what was selected is off screen now, where Delete must not find it,
-  // and selecting the destination would put its inspector over the place just arrived at. The Go
-  // key carries on from here all the same (`junctionKey`).
-  if (there.editor.selection.nodes.length > 0 || there.editor.selection.edges.length > 0) there.editor.setSelection({ nodes: [], edges: [] });
-  lightArrival(target.id, journey);
-
-  const where = whereOf(member, context);
-  const sentence = contextSentence(context);
-  announce([`${junctionName(context.node)}${where ? `, ${where}` : ''}`, sentence].filter(Boolean).join('. '));
-  return true;
 }
 
 /**
@@ -277,7 +150,7 @@ export async function stepTrail(ctx: CommandContext, direction: -1 | 1): Promise
   there.ui.setJunctionTrail(moved.trail);
   // Kept with the place being left as the trail now holds it (`step` writes the camera on it).
   const left = moved.trail.stops[start.ui.junctionTrail.index];
-  if (telling && left) toldAt.set(left, telling);
+  if (telling && left) keepTelling(left, telling);
 
   const view = { width: there.camera.viewWidth, height: there.camera.viewHeight };
   const journey = journeyOf(there.camera.getViewport(), moved.stop.camera, view);

@@ -1,0 +1,184 @@
+import { expect, test, type Page } from '@playwright/test';
+import { connect, create, newCanvas } from './canvas';
+import { drawnTwiceStore, twoViewStore } from './fixtures/twoViews';
+
+/*
+ * Journeys through the editor as a whole, one per promise it makes. Each new capability adds a
+ * journey here rather than a spec of its own, and the first one stays first: whatever else the
+ * editor learns to do, drawing two boxes and an arrow is as plain as it ever was.
+ */
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+async function importDocument(page: Page, document: unknown, fileName: string) {
+  await page.goto('/');
+  const input = page.locator('input[type="file"]');
+  await input.waitFor({ state: 'attached' });
+  await input.setInputFiles({ name: fileName, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+}
+
+const shape = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+const marked = (page: Page) => page.locator('.dc-node[data-same]');
+const bar = (page: Page) => page.locator('.dc-junction-placing');
+const popover = (page: Page) => page.locator('.dc-element-inspector:not([data-closing="true"])');
+const checksChip = (page: Page) => page.locator('button.dc-status-checks');
+
+async function runCommand(page: Page, words: string) {
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.type(words);
+  await page.keyboard.press('Enter');
+}
+
+test.describe('journeys', () => {
+  test('drafting stays plain: two boxes and an arrow show nothing new', async ({ page }) => {
+    await newCanvas(page, 'Plain draft');
+    await create(page, 'Service', { x: 300, y: 300 });
+    await create(page, 'Service', { x: 640, y: 300 });
+    await connect(page, 0, 1);
+    await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+
+    // No mark on either shape, nothing in the status bar to look into, nothing held in hand.
+    await expect(marked(page)).toHaveCount(0);
+    await expect(page.locator('.dc-same-mark')).toHaveCount(0);
+    await expect(checksChip(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+
+    // The shape's popover is the one it has always had.
+    await page.keyboard.press('Escape');
+    await page.locator('.dc-node').first().click();
+    await expect(popover(page)).toBeVisible();
+    await expect(popover(page).locator('.dc-element-same')).toHaveCount(0);
+    await expect(popover(page)).not.toContainText('Also drawn');
+
+    // And its right-click menu offers nothing about other views, since there are none.
+    await page.locator('.dc-node').first().click({ button: 'right' });
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    await expect(menu).not.toContainText('another view');
+    await expect(menu).not.toContainText('Where else');
+  });
+
+  test('one thing in two views: drawn again, renamed once, and still there when a drawing goes', async ({ page }) => {
+    await importDocument(page, twoViewStore(), 'store.draftcanvas');
+    await expect(shape(page, 'orders')).toBeVisible();
+    await expect(marked(page)).toHaveCount(0);
+    await expect(checksChip(page)).toHaveText('1 note');
+
+    // Pick Orders up, and take it to the view where it should also appear.
+    await shape(page, 'orders').locator('.dc-node').click();
+    await runCommand(page, 'Draw this in another view');
+    await expect(bar(page)).toContainText('Go to the view where Orders should also appear, then click to place it');
+
+    // In its own view a click places nothing: it selects, which is how the way in is chosen.
+    await shape(page, 'storefront').locator('.dc-node').click();
+    await expect(shape(page, 'storefront')).toHaveClass(/\bselected\b/);
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    await page.keyboard.press(`${MOD}+ArrowDown`);
+    await expect(shape(page, 'catalog')).toBeVisible();
+    await expect(bar(page)).toContainText('Click to place Orders here');
+
+    // Put it down on open canvas, clear of what is already in this view.
+    const basket = (await shape(page, 'basket').boundingBox())!;
+    await page.mouse.click(basket.x + basket.width + 220, basket.y + basket.height / 2);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    await expect(marked(page)).toHaveCount(1);
+    await expect(marked(page)).toContainText('Orders');
+
+    // The new drawing is selected and says where else the thing is, and nothing else: no toast
+    // repeats it, and Checks has nothing new to say about a part for being drawn again.
+    await expect(popover(page).locator('.dc-element-same')).toHaveText('Also drawn at the top level');
+    await expect(page.getByText(/is now in \d+ views/)).toHaveCount(0);
+    await expect(checksChip(page)).toHaveText('1 note');
+
+    // The mark is on the first drawing too.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press(`${MOD}+ArrowUp`);
+    await expect(shape(page, 'orders')).toBeVisible();
+    await expect(shape(page, 'orders').locator('.dc-node')).toHaveAttribute('data-same', 'true');
+    await expect(marked(page)).toHaveCount(1);
+
+    // Rename one drawing, here.
+    await shape(page, 'orders').locator('.dc-node').click();
+    await page.keyboard.press('Enter');
+    const editor = page.locator('.dc-node-editor');
+    await expect(editor).toBeVisible();
+    await editor.fill('Order desk');
+    await editor.blur();
+    await expect(shape(page, 'orders')).toContainText('Order desk');
+
+    // Where else is this? One other drawing, so G goes straight there, and it has the new name.
+    await shape(page, 'orders').locator('.dc-node').click();
+    await page.keyboard.press('g');
+    await expect(shape(page, 'catalog')).toBeVisible();
+    await expect(marked(page)).toHaveCount(1);
+    await expect(marked(page)).toContainText('Order desk');
+
+    // The way back is the one a Junction leaves.
+    await page.keyboard.press('Shift+g');
+    await expect(shape(page, 'orders')).toBeVisible();
+
+    // Delete the first drawing. The other is a thing drawn once again: still there, no mark.
+    await shape(page, 'orders').locator('.dc-node').click();
+    await page.keyboard.press('Backspace');
+    await expect(shape(page, 'orders')).toHaveCount(0);
+    await shape(page, 'storefront').locator('.dc-node').click();
+    await page.keyboard.press(`${MOD}+ArrowDown`);
+    await expect(shape(page, 'catalog')).toBeVisible();
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    await expect(page.locator('.dc-node', { hasText: 'Order desk' })).toHaveCount(1);
+    await expect(marked(page)).toHaveCount(0);
+
+    // Checks still counts what the drawing says. The second note is the deletion's own: Orders'
+    // connectors went with it, which leaves the Payment provider joined to nothing at the top
+    // level. Neither note is about a part having been drawn twice.
+    await expect(checksChip(page)).toHaveText('2 notes');
+    await checksChip(page).click();
+    const rows = page.getByRole('complementary', { name: 'Checks' }).locator('.dc-checks-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'Queue "basket-events" receives messages from "Basket", but nothing consumes them.' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: '"Payment provider" has no connections in this view.' })).toHaveCount(1);
+    await checksChip(page).click();
+    // "Show what it touches" still reads the view.
+    await shape(page, 'basket').locator('.dc-node').click();
+    await runCommand(page, 'what it touches');
+    await expect(page.getByText('Spotlight · 3 shapes, 2 connectors')).toBeVisible();
+  });
+
+  test('a thing is taken apart in one place: look inside from any drawing, and come back', async ({ page }) => {
+    await importDocument(page, drawnTwiceStore(), 'store.draftcanvas');
+    // A Data Store drawn twice wears the mark on both drawings, at the top level and inside.
+    await expect(shape(page, 'stock').locator('.dc-node')).toHaveAttribute('data-same', 'true');
+    await expect(shape(page, 'orders').locator('.dc-node')).toHaveAttribute('data-same', 'true');
+    await expect(shape(page, 'payments').locator('.dc-node')).not.toHaveAttribute('data-same', 'true');
+
+    await shape(page, 'storefront').locator('.dc-node').click();
+    await page.keyboard.press(`${MOD}+ArrowDown`);
+    await expect(shape(page, 'stock-again')).toBeVisible();
+    await expect(shape(page, 'stock-again').locator('.dc-node')).toHaveAttribute('data-same', 'true');
+    await expect(marked(page)).toHaveCount(2);
+
+    // This drawing of Orders holds nothing; the one at the top level does. The same action, under
+    // the name of where it leads, goes there.
+    await shape(page, 'orders-again').locator('.dc-node').click();
+    await expect(popover(page).locator('.dc-element-same')).toHaveText('Also drawn at the top level');
+    await popover(page).getByRole('button', { name: 'Go to where it’s detailed' }).click();
+    await expect(shape(page, 'intake')).toBeVisible();
+    await expect(shape(page, 'orders-again')).toHaveCount(0);
+
+    // Back returns to the drawing it was asked on, in the view it is in.
+    const trail = page.getByRole('navigation', { name: 'Where you have been' });
+    await expect(trail).toBeVisible();
+    await page.keyboard.press('Shift+g');
+    await expect(shape(page, 'orders-again')).toBeVisible();
+    await expect(shape(page, 'catalog')).toBeVisible();
+    await expect(shape(page, 'intake')).toHaveCount(0);
+
+    // And the key does the same as the button.
+    await shape(page, 'orders-again').locator('.dc-node').click();
+    await page.keyboard.press(`${MOD}+ArrowDown`);
+    await expect(shape(page, 'intake')).toBeVisible();
+    await trail.getByRole('button', { name: /^Go back to Orders · inside Storefront$/ }).click();
+    await expect(shape(page, 'orders-again')).toBeVisible();
+  });
+});

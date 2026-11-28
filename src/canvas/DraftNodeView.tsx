@@ -12,6 +12,7 @@ import {
   NOTE_ACCENTS,
   NOTE_AUTO_MAX_HEIGHT,
   TEXT_AUTO_MAX_HEIGHT,
+  actorFigureBox,
   boundaryTitleX,
   describeContext,
   describeNode,
@@ -38,6 +39,9 @@ import { isNodeFocused, lensFlow, useEditorStore, type EditorStore } from '../st
 import { accentOf, type Theme } from '../render/theme/tokens';
 import { selectNode } from '../store/selectors';
 import { junctionPeerCount } from '../store/junctions';
+import { drawingPeerCount } from '../store/appearances';
+import { sameMarkPlace } from './sameMark';
+import '../styles/appearances.css';
 import { useUiStore } from '../store/uiStore';
 import { useDiagramStyle } from './useDiagramStyle';
 import { useThemeValue } from '../theme/useTheme';
@@ -129,6 +133,10 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // (`store/junctions.ts`). Canvas chrome only: an export draws the Junction and its label.
   const linkPeers = useEditorStore((state) => junctionPeerCount(state, node?.link));
   const linkPointed = useUiStore((state) => state.junctionPeerLink !== null && state.junctionPeerLink === node?.link);
+  // A part drawn in more than one view (`DraftNode.same`): how many other drawings it has. One
+  // comparison for a shape that is its own thing, two lookups for one that is not
+  // (`store/appearances.ts`). Canvas chrome only, like the ring: no export draws the mark.
+  const samePeers = useEditorStore((state) => drawingPeerCount(state, node?.same));
 
   const [editing, setEditing] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
@@ -343,6 +351,15 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     [participants],
   );
   const participantIcons = useTechnologyRevision(participantTechnologies);
+  // Where the mark of a part drawn in more than one view stands on this shape: on what is drawn,
+  // from the geometry its handles use (`sameMark.ts`). Worked out only for a drawing that has
+  // others, and only when the shape itself changes; handed to the stylesheet as two variables.
+  const drawnAgain = samePeers > 0;
+  const sameMark = useMemo(
+    () => (drawnAgain && liveNode ? sameMarkPlace(liveNode, () => actorFigureBox(liveNode, describeContext(theme, diagramStyle))) : null),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- see the comment on `liveNode` above.
+    [drawnAgain, liveNode, theme, diagramStyle],
+  );
   const shapes = useMemo(() => {
     if (!liveNode) return [];
     beginClipScope(liveNode.id);
@@ -533,6 +550,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       data-held={node.held ? 'true' : undefined}
       data-link={node.link ? (linkPeers > 0 ? 'linked' : 'waiting') : undefined}
       data-link-pointed={node.link && linkPointed ? 'true' : undefined}
+      data-same={samePeers > 0 ? 'true' : undefined}
       data-settle={settling ? 'true' : undefined}
       data-arriving={arriving && !settling ? 'true' : undefined}
       data-changed={changed ? 'true' : undefined}
@@ -544,6 +562,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           width: effectiveWidth,
           height: effectiveHeight,
           ...(lensAccent ? { ['--dc-lens-accent']: lensAccent } : {}),
+          ...(sameMark ? { ['--dc-same-x']: `${sameMark.x}px`, ['--dc-same-y']: `${sameMark.y}px` } : {}),
         } as CSSProperties
       }
       onDoubleClick={beginEditing}
@@ -578,6 +597,14 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
               {linkPeers}
             </span>
           )}
+        </>
+      )}
+      {samePeers > 0 && (
+        <>
+          <span className="dc-sr-only">{`, also drawn in ${count(samePeers, 'other view')}`}</span>
+          {/* The same thing as one drawn in another view: an equals sign in the corner
+              (`styles/appearances.css`). Nothing at all for a thing drawn once. */}
+          <span className="dc-same-mark" aria-hidden="true" />
         </>
       )}
       {!readOnly && (

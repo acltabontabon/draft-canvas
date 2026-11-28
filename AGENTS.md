@@ -294,11 +294,40 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   update's ops: a label set on a linked junction is the group's, in every view; a junction joining a
   group takes its label. A change that reaches other views is listed by `diffForReview` with its view.
 
+### One part, drawn more than once
+
+- A part may carry `DraftNode.same`, the id of the thing it is a drawing of, and nothing else says
+  so: no table of things, nothing keyed on a name. Shape ids name drawings; `same` (or the shape id
+  where there is none) names the thing. A group takes the id of the shape it was founded from, so a
+  part keeps its identity the first time it is drawn again; say which kind of id a field holds.
+- What the drawings share is `SHARED_FIELDS` in `src/appearances/groups.ts` (type, kind, technology,
+  replicas, delivery role, name). Position, style, boundary, notes, description, evidence and the
+  inside are each drawing's own, and `ownName` lets one keep its own words. Do not add a field to
+  the shared list without saying why every view must agree on it.
+- Only `settleSame` carries a shared field across drawings, after a local edit, behind the
+  `touchesSame` gate: `editorStore.apply`/`applyToFile` and an agent's update. Never on a remote
+  change, undo or repair. Drawings that disagree are left as they are and read through `readingOf`
+  (the home's value, else the lowest shape id's; never file order), which also says what `differs`.
+- A copy is a new thing; several drawings copied together stay one thing under a new id; a move
+  (cut and paste) keeps identity. Nothing depends on file order, and validation reads `same` on its
+  own: a group of one is valid, and so is a file where two drawings disagree.
+- `src/appearances/` imports `document/` and `depth/` only. The architecture model folds drawings
+  into one part and is the only analysis that reads `same`; routing, flows, Arrange, Tidy up, the
+  outage walk and image export do not. Relations stay one per drawn connector: two alike
+  connectors are never taken for one interaction, and connectivity (`connectionsOf`) is derived
+  apart from them.
+- The mark a shared drawing wears is canvas chrome, never a shape in `nodes/describe.ts`: a picture
+  of one view must not depend on another view.
+
 ### Live collaboration
 
 - `src/collab/` is React-free and store-free: it imports `document/`, `depth/` and `lib/` only (and its own
   `transport/`). The editor meets it in `store/collabBridge.ts`; session state for the UI lives in the
   transient `store/collabStore.ts`, never saved, undone or exported.
+- A change to a shape or connector that exists carries only the fields that differ
+  (`FieldsChange`), applied onto the element as it is: two people changing different things about
+  one shape both keep their change, and a late change never brings back something deleted. A new
+  node or edge field needs no code here, but anything that must travel as a unit must be one field.
 - The owner's file is the single authority. Every incoming change goes through `collab/sanitize.ts`,
   in both directions. A root-level `DraftDocument` field must be handled by `collab/diff.ts` and
   `collab/apply.ts`, or listed as not shared in `tests/collab/untrusted.test.ts`.
@@ -331,7 +360,7 @@ and the presence hooks in `ui/collab/`. The theme and personality hooks live in 
 labels and presets in `lib/`.
 Library and editor are states of `src/App.tsx`, with no router. Keep the editor's Vite `base: './'`.
 
-`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `model/` imports `document/` and `depth/`; `checks/` imports those, `model/` and `traffic/`. `junctions/` imports `document/` and `depth/`. `collab/`
+`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/` and `traffic/`. `junctions/` imports `document/` and `depth/`. `collab/`
 imports `document/`, `depth/` and `lib/`. `history/` imports `document/` and `depth/`, plus `collab/selective`'s
 `changeKeys`, which records what an edit touched while a session is live. `continuation/` also imports
 `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/` types. None of these import UI, canvas or
