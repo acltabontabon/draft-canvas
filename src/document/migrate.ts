@@ -948,6 +948,11 @@ const MIGRATIONS: Record<number, Migration> = {
   // (`migrateApiToGlyph`), and the pins on the top and bottom of every shape that is one stay where
   // they were drawn (`keepGlyphPins`).
   33: everyRoom((graph) => keepGlyphPins(migrateApiToGlyph(migrateExternalToCard(graph)))),
+  // Optional `same` and `ownName` on architecture shapes: the thing a shape is a drawing of, when
+  // one thing is drawn in more than one place. A diagram without them means what it always did, and
+  // shapes that merely share a name are never made one thing by a guess. The version moves so an
+  // older build refuses the file rather than making every drawing a thing of its own on save.
+  34: (document) => document,
 };
 
 export class UnsupportedVersionError extends Error {

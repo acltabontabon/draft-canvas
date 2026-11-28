@@ -70,6 +70,10 @@ const NODE_FIELDS = {
   sequence: 'property',
   held: 'property',
   link: 'navigation',
+  // Which thing a shape is a drawing of, and whether its name is its own: both change what the
+  // architecture model reads from it.
+  same: 'property',
+  ownName: 'property',
 } as const satisfies Record<keyof DraftNode, FieldClass>;
 
 const EDGE_FIELDS = {
@@ -135,7 +139,8 @@ export const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(['x', 'y', 'width', 
  * What a shape says about the architecture: what it is, what it is called, what it is built with
  * and which boundary holds it. Everything an analysis of the diagram may read from a shape, and
  * nothing about where or how it is drawn. `inside` is the room a shape owns, read through
- * `depth/tree.ts`, never compared here.
+ * `depth/tree.ts`, never compared here. `same` and `ownName` say which thing a shape is a drawing
+ * of and whether its name is the thing's, so a change to either changes what is read.
  */
 export const ARCHITECTURE_NODE_FIELDS = [
   'type',
@@ -151,6 +156,8 @@ export const ARCHITECTURE_NODE_FIELDS = [
   'boundaryPreset',
   'deliveryRole',
   'replicas',
+  'same',
+  'ownName',
 ] as const satisfies readonly (keyof DraftNode)[];
 
 /** What a connector says about the architecture: what it joins and what kind of relationship it is. */

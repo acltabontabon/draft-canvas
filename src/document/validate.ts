@@ -1,6 +1,7 @@
 import { finite, oneOf, oneOfOptional, safeId, text } from './validationValues';
 import { parseAttachments, validateAttachableFields } from './validateAttachments';
 import { parseEvidence } from './evidence';
+import { isArchitecture } from './architectureShapes';
 /**
  * The untrusted-input boundary.
  *
@@ -522,6 +523,17 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       // time (`collab/sanitize.ts`), and a group of one is a Junction waiting for its counterpart.
       const link = safeId(candidate.link);
       if (link) node.link = link;
+    }
+    if (isArchitecture(node)) {
+      // The thing this shape is a drawing of. Read on its own for the same reason a Junction's
+      // link is: a shared session checks one shape at a time, and a thing drawn once is no error.
+      // Held to what a node id is, because the first group a shape founds is named by its own id.
+      const same = safeNodeId(candidate.same);
+      if (same) {
+        node.same = same;
+        // Only beside `same`: a shape that is its own thing has no other drawings to differ from.
+        if (candidate.ownName === true) node.ownName = true;
+      }
     }
     if (type === 'text') {
       const textRole = oneOfOptional<TextRole>(candidate.textRole, TEXT_ROLES);

@@ -87,6 +87,8 @@ const NODE_KEYS = [
   'sequence',
   'held',
   'link',
+  'same',
+  'ownName',
 ] as const satisfies KeysOf<DraftNode>;
 const SEQUENCE_KEYS = ['participants', 'groups', 'items', 'numberMessages'] as const satisfies KeysOf<DraftSequence>;
 const SEQ_PARTICIPANT_KEYS = [

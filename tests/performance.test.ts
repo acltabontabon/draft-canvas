@@ -24,7 +24,8 @@ import { routingPlan } from '../src/edges/bundles';
 import { crossingPlan } from '../src/edges/crossings';
 import { labelGroupPlan } from '../src/edges/labelGroups';
 import { embed, totals, viewOf } from '../src/depth/tree';
-import type { DraftDocument, DraftSequence } from '../src/document/types';
+import type { DraftDocument, DraftNode, DraftSequence } from '../src/document/types';
+import { touchesSame } from '../src/appearances/groups';
 import { createMessage, insertItem, updateMessage, wrapItems } from '../src/document/sequenceOps';
 import { describeContext, describeNode, naturalSequenceSizeFor, sequenceLayoutFor } from '../src/nodes/describe';
 import { LIGHT } from '../src/render/theme/tokens';
@@ -249,6 +250,33 @@ describe(`a document with ${NODE_COUNT} nodes and ~${EDGE_COUNT} edges`, () => {
     // A generous budget on top: this exists to catch an accidental quadratic scan
     // per candidate, not to police milliseconds on a variable CI machine.
     expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  /**
+   * `touchesSame` is asked after every edit, a drag's every frame included, before anything looks
+   * for shapes drawn again in the rest of the file. Counted in reads of the shapes, never in
+   * milliseconds: every shape is behind a proxy, and comparing two of them by identity reads nothing.
+   */
+  it('decides whether an edit touches something drawn again by reading only the shapes that changed', () => {
+    let reads = 0;
+    const counted = (node: DraftNode): DraftNode => new Proxy(node, { get: (target, key, receiver) => ((reads += 1), Reflect.get(target, key, receiver)) });
+    const before = Array.from({ length: 5000 }, (_, i) => counted({ ...createNode({ id: `n${i}`, type: 'service', x: i * 10, y: 0 }), ...(i % 50 === 0 ? { same: `s_${i}` } : {}) }));
+    const edited = (index: number, patch: Partial<DraftNode>) => before.map((node, i) => (i === index ? counted({ ...node, ...patch }) : node));
+
+    // One shape dragged, a drawing of something drawn elsewhere at that: nothing to settle, and
+    // nothing asked of the other 4,999.
+    reads = 0;
+    expect(touchesSame(before, edited(2500, { x: 7, y: 7 }))).toBe(false);
+    expect(reads).toBeLessThan(100);
+    // The same for one renamed: found at the shape itself.
+    reads = 0;
+    expect(touchesSame(before, edited(2500, { text: 'Renamed' }))).toBe(true);
+    expect(reads).toBeLessThan(100);
+    // An edit that changes the list's order or length looks each shape up once: a pass, not a scan
+    // per shape.
+    reads = 0;
+    expect(touchesSame(before, [...edited(2500, { x: 7 })].reverse())).toBe(false);
+    expect(reads).toBeLessThan(before.length * 4);
   });
 
   it('asks nothing of the document for a shape that cannot be attached, frame after frame', () => {

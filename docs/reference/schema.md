@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **34** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **35** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -31,6 +31,13 @@ the same shape.
   Junctions with the same `link`, in any room, are one continuation point drawn in several places.
   `link` is never a node id and is read on its own: a link no other Junction shares is valid. Each
   linked Junction's label is its own `text`.
+- An architecture shape (`service`, `database`, `queue`, `actor`, `component`, `artifact`) may carry
+  `same`, an opaque id of at most 128 characters with no control characters. Shapes with the same
+  `same`, in any room, are one part of the architecture drawn in several places; the shape's `id`
+  stays the id of the drawing. The first group a shape founds is named by that shape's own id, so
+  `same` may equal a node id. It is read on its own: a value no other shape shares is valid. Beside
+  it, `ownName: true` marks a drawing whose `text` is its own and not the part's name. Both are
+  dropped from any other node type, and `ownName` from a node without `same`.
 - A Text node's `text` is Markdown (`src/render/text/markdown.ts`); the migration to v21 escaped
   older Text nodes and attachments to read the same. Every other node's `text` is plain.
 - `textFont` and `textBackground` on Text nodes, and `actorFrame` on Actors, came without a version

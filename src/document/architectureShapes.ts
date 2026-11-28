@@ -6,7 +6,7 @@
 import type { DraftNode } from './types';
 
 /** The shapes that stand for a piece of architecture. */
-export function isArchitecture(node: DraftNode): boolean {
+export function isArchitecture(node: Pick<DraftNode, 'type'>): boolean {
   return (
     node.type === 'service' ||
     node.type === 'database' ||

@@ -665,10 +665,63 @@ function regroupCopiedJunctions(nodes: DraftNode[]): DraftNode[] {
   return relink(nodes);
 }
 
+/** What a paste may be told about the fragment it is handed. */
+export interface PasteOptions {
+  /**
+   * The things (`DraftNode.same`) whose drawings keep their group through this paste: what was cut
+   * and is being put down again is the same drawing moved, not a new thing. Absent, every pasted
+   * shape is a copy.
+   */
+  keepSame?: ReadonlySet<string>;
+}
+
+const KEEP_NONE: ReadonlySet<string> = new Set();
+
+/**
+ * What a copy does to the drawings of one thing (`DraftNode.same`), in every room of what was copied.
+ *
+ * A copy is a new thing. A shape copied alone drops `same` and `ownName`: duplicating a Service
+ * never ties the two together, where a Junction copied alone stays in its group. Drawings of one
+ * thing copied together (two or more of them in the one fragment) are one new thing between
+ * themselves, each keeping whether its name is its own, and never the thing they were copied from.
+ * Only a group named in `keep` is carried over as it was: that paste is a move.
+ */
+function regroupCopiedParts(nodes: DraftNode[], keep: ReadonlySet<string>): DraftNode[] {
+  const copies = new Map<string, number>();
+  const count = (list: readonly DraftNode[]) => {
+    for (const node of list) {
+      if (node.same && !keep.has(node.same)) copies.set(node.same, (copies.get(node.same) ?? 0) + 1);
+      if (node.inside) count(node.inside.nodes);
+    }
+  };
+  count(nodes);
+  if (copies.size === 0) return nodes;
+  const fresh = new Map<string, string>();
+  for (const [same, seen] of copies) if (seen > 1) fresh.set(same, createId('s'));
+  const regroup = (list: DraftNode[]): DraftNode[] =>
+    list.map((node) => {
+      const copied = node.same !== undefined && copies.has(node.same);
+      const inner = node.inside ? regroup(node.inside.nodes) : undefined;
+      if (!copied && !inner) return node;
+      const next: DraftNode = { ...node, ...(inner ? { inside: { ...node.inside!, nodes: inner } } : {}) };
+      if (copied) {
+        const same = fresh.get(node.same!);
+        if (same) next.same = same;
+        else {
+          delete next.same;
+          delete next.ownName;
+        }
+      }
+      return next;
+    });
+  return regroup(nodes);
+}
+
 /** Re-identifies a fragment and offsets it, so paste never collides with the original. */
 function instantiateFragment(
   fragment: Clipboard,
   offset: { x: number; y: number },
+  options: PasteOptions = {},
 ): Clipboard & { renamed: IdRenames } {
   const idMap = new Map<string, string>();
   for (const node of fragment.nodes) idMap.set(node.id, createId('n'));
@@ -703,7 +756,7 @@ function instantiateFragment(
     // alone goes on standing for the originals.
     return repointParticipantLinks(next, idMap);
   });
-  const nodes = regroupCopiedJunctions(copied);
+  const nodes = regroupCopiedParts(regroupCopiedJunctions(copied), options.keepSame ?? KEEP_NONE);
 
   const edgeIdMap = new Map(fragment.edges.map((edge) => [edge.id, createId('e')]));
   const edges = fragment.edges.map((edge) => {
@@ -756,8 +809,9 @@ export function pasteFragment(
   /** What the whole file already holds, rooms included, and how deep `doc` sits. Defaults to this
    *  document it was handed, at the top. */
   used?: PasteUsage,
+  options?: PasteOptions,
 ): { doc: DraftDocument; nodeIds: string[]; edgeIds: string[]; inkIds: string[]; nestedFlows: number; truncated: boolean; tooDeep: boolean; renamed: IdRenames } {
-  const instantiated = instantiateFragment(fragment, offset);
+  const instantiated = instantiateFragment(fragment, offset, options);
   const current = pasteUsage(doc, used);
   // `LIMITS.maxNodes`/`maxEdges` are otherwise only enforced on a document taken as a whole (file
   // import, clipboard decode) — pasting/duplicating repeatedly into an already-open document has

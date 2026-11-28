@@ -187,6 +187,8 @@ describe('the dependency rules are kept', () => {
     ['ink', within('document')],
     // Linked Junctions read the file, room by room, and nothing of the editor.
     ['junctions', within('document', 'depth')],
+    // The same thing drawn again is read the same way: the file and its rooms, nothing of the editor.
+    ['appearances', within('document', 'depth')],
     ['layout', (to: string) => layerOf(to) === 'document' || to === 'src/edges/bundles.ts'],
     ['collab', within('document', 'depth', 'lib')],
     ['history', (to: string) => within('document', 'depth')(to) || to === 'src/collab/selective.ts'],
@@ -242,7 +244,7 @@ describe('the dependency rules are kept', () => {
   // "`src/document/` imports neither React nor React Flow." The same holds for the other layers that
   // are React-free by rule (`collab/`, `ink/`, `agent/`) or by what they are. `edges/` is not
   // listed: `routing.ts` builds its paths with React Flow's own path functions.
-  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'evolution', 'model', 'checks'])(
+  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks'])(
     '%s/ imports neither React, React Flow nor the store library',
     (layer) => {
       const packages = IMPORTS.filter((entry) => !entry.relative && layerOf(entry.from) === layer && /^(react|react-dom|@xyflow\/|zustand)/.test(entry.to));

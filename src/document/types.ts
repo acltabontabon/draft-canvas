@@ -11,7 +11,7 @@ import type { DocumentStyle } from './style';
 export const DRAFT_FORMAT = 'draft-canvas' as const;
 
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 34;
+export const CURRENT_VERSION = 35;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -519,6 +519,25 @@ export interface DraftNode {
    * for its counterpart, never an error.
    */
   link?: string;
+  /**
+   * Architecture shapes only (`C4_TEXT_TYPES`). The thing this shape is a drawing of, when the same
+   * thing is drawn more than once: every shape in the file carrying the same value, in any room, is
+   * one part of the architecture drawn again (`src/appearances/`). The shape's `id` stays the id of
+   * the drawing; this is the id of what is drawn. An opaque id, never the name: two things may
+   * both read "Orders" and stay apart.
+   *
+   * The first time a shape is drawn again the group takes that shape's own id, so what the part is
+   * known by does not change. Read on its own, never against other shapes: a value no other shape
+   * shares is a thing drawn once, never an error. Absent is a shape that is its own thing, which is
+   * every shape saved before v35.
+   */
+  same?: string;
+  /**
+   * Only beside `same`. This drawing keeps its own words: a rename of the thing does not reach its
+   * `text`, and its `text` is not written on the other drawings. Everything else the drawings share
+   * (what the thing is, what it is built with) still follows. Absent means the name is shared.
+   */
+  ownName?: true;
 }
 
 /**
