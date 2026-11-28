@@ -97,20 +97,30 @@ test.describe('Checks', () => {
     await expect(panel(page)).toBeHidden();
   });
 
-  test('spotlights what a shape touches, by any relation, from the command palette', async ({ page }) => {
+  test('lights what is around a shape, by any relation, from the command palette', async ({ page }) => {
     const doc = store([edge('e9', 'web', 'stock', 'calls')]);
     doc.nodes.push(node('audit', 'service', 'Audit', 0, 240), node('mail', 'service', 'Mailer', 640, 240));
     doc.edges.push(edge('e8', 'audit', 'mail', 'calls'));
     await importDocument(page, doc, 'store.draftcanvas');
     await page.locator('.react-flow__node[data-id="pricing"] .dc-node').click();
     await page.keyboard.press('ControlOrMeta+k');
-    await page.keyboard.type('what it touches');
+    await page.keyboard.type('around this');
     await page.keyboard.press('Enter');
-    // Pricing is in the loop with Orders and Stock, which Storefront reaches: four shapes, and the
-    // five connectors between them. Audit and Mailer have nothing to do with it.
-    await expect(page.getByText('Spotlight · 4 shapes, 5 connectors')).toBeVisible();
+    // Pricing is in the loop with Orders and Stock, which Storefront reaches: three parts around
+    // it, four shapes lit with the five connectors between them. Audit and Mailer have nothing to
+    // do with it.
+    const indicator = page.locator('.dc-focus-indicator');
+    await expect(indicator).toContainText('What’s around Pricing · 3 parts');
+    await expect(page.locator('.dc-node[data-focused="true"]')).toHaveCount(4);
+    await expect(page.locator('.dc-edge:not([data-focus-dimmed="true"])')).toHaveCount(5);
+    await expect(shape(page, 'audit').locator('.dc-node')).not.toHaveAttribute('data-focused', 'true');
     await page.keyboard.press('Escape');
-    await expect(page.getByText(/^Spotlight ·/)).toHaveCount(0);
+    await expect(indicator).toHaveCount(0);
+    // Whoever knew it as "Show what it touches" still finds it by those words.
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.keyboard.type('what it touches');
+    await expect(page.getByRole('option', { name: /What’s around this\?/ }).first()).toBeVisible();
+    await page.keyboard.press('Escape');
   });
 
   test('says nothing on a diagram with nothing to report', async ({ page }) => {

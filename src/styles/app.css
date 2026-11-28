@@ -2251,11 +2251,51 @@ kbd {
 
 /* The shared close button, sized to the pill: 24px meets the minimum target size. */
 .dc-focus-indicator .dc-button {
+  flex-shrink: 0;
   width: 24px;
   height: 24px;
   justify-content: center;
   padding: 0;
   border-radius: 50%;
+}
+
+/* A focus that answers a question about one part says the question. A long name gives way before
+   the count beside it does, and the pill never runs under the edges of the canvas. */
+.dc-focus-answer {
+  gap: 6px;
+  max-width: min(520px, calc(100% - 32px));
+}
+
+.dc-focus-says {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-focus-answer > [aria-hidden='true'] {
+  color: var(--dc-text-faint);
+}
+
+/* How many of them are in other views, and the way to them: a quiet link, as the popover's are. */
+.dc-focus-elsewhere {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.dc-focus-elsewhere:hover,
+.dc-focus-elsewhere:focus-visible {
+  color: var(--dc-text);
+  text-decoration-color: currentColor;
 }
 
 /* The same pill while a chosen flow dims the canvas: the flow it is showing, and the way back to
@@ -2268,7 +2308,8 @@ kbd {
 
 /* A shared or example diagram's banner holds the top-centre already (an example opens on its
    flow): the pill sits just under it rather than on top of its buttons. */
-.dc-editor-canvas:has(.dc-read-only-banner) .dc-flow-lens-indicator {
+.dc-editor-canvas:has(.dc-read-only-banner) .dc-flow-lens-indicator,
+.dc-editor-canvas:has(.dc-read-only-banner) .dc-focus-answer {
   top: 48px;
 }
 

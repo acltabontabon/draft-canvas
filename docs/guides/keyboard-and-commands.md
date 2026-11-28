@@ -90,6 +90,12 @@ to its other drawings and **Make this its own thing** separates one. While it is
 places it in the middle of the view and `Esc` puts it away. See
 [Draw one thing in more than one view](depth.md#draw-one-thing-in-more-than-one-view).
 
+Once such a shape is connected, **What does this reach?**, **What reaches this?** and **What's
+around this?** light the answer on the canvas until you press `Esc`, and **Which flows include
+this?** shows the flow it is in. The shape's toolbar says the same in one line when there is more
+than its own arrows show. See
+[Ask about one shape](checking-a-diagram.md#ask-about-one-shape).
+
 ## Keys in other guides
 
 | Keys for | Guide |

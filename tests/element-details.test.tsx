@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ElementInspectorPopover } from '../src/canvas/ElementInspectorPopover';
-import { createDocument, createNode } from '../src/document/factory';
-import { C4_TEXT_TYPES, type DraftNode, type DraftNodeType } from '../src/document/types';
+import { createDocument, createEdge, createNode } from '../src/document/factory';
+import { C4_TEXT_TYPES, type DraftDocument, type DraftEdge, type DraftNode, type DraftNodeType, type SourceEvidence } from '../src/document/types';
 import { fileOf, useEditorStore } from '../src/store/editorStore';
+import { answerOf } from '../src/store/explore';
 import { useUiStore } from '../src/store/uiStore';
 import { stubContext } from './commandStubs';
 
@@ -268,5 +269,234 @@ describe('a part drawn in more than one view', () => {
     expect(screen.queryByRole('button', { name: 'Use this name everywhere' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Keep this name here' })).toBeNull();
     act(() => useUiStore.setState({ readOnly: null }));
+  });
+});
+
+describe('what there is to explore about a part', () => {
+  const part = (id: string, text: string, type: DraftNodeType = 'service', extra: Partial<DraftNode> = {}): DraftNode => ({ ...createNode({ id, type, x: 300, y: 300, text }), ...extra });
+  const arrow = (id: string, source: string, target: string, extra: Partial<DraftEdge> = {}): DraftEdge => ({ ...createEdge({ id, source, target, semantic: 'calls', semanticsOrigin: 'explicit' }), ...extra });
+  const seen = (path: string): SourceEvidence => ({ path, basis: 'observed' });
+  const explore = () => document.querySelector('.dc-element-explore');
+  const said = () => explore()!.textContent;
+  const item = (name: string | RegExp) => screen.getByRole('button', { name });
+  const editor = () => useEditorStore.getState();
+
+  /** `element` (Orders) selected, among `others`, joined by `edges`. */
+  function mountAmong(others: DraftNode[], edges: DraftEdge[], rest: Partial<DraftDocument> = {}, element: Partial<DraftNode> = {}) {
+    editor().setDocument({ ...createDocument('Online store'), nodes: [part('element', 'Orders', 'service', element), ...others], edges, ...rest });
+    useEditorStore.setState({ selection: { nodes: ['element'], edges: [] }, mode: 'edit' });
+    useUiStore.setState({ readOnly: null, commandPaletteOpen: false, commandPaletteStage: null });
+    render(<ElementInspectorPopover buildCommandContext={stubContext} />);
+  }
+  const ledger = part('ledger', 'Ledger', 'database');
+  const archive = part('archive', 'Archive', 'database');
+  const shop = part('shop', 'Shop');
+  const shopper = part('shopper', 'Shopper', 'actor');
+  /** Shopper → Shop → Orders → Ledger → Archive: Orders in the middle, with more beyond it each way. */
+  const chain = { others: [ledger, archive, shop, shopper], edges: [arrow('e1', 'element', 'ledger'), arrow('e2', 'ledger', 'archive'), arrow('e3', 'shop', 'element'), arrow('e4', 'shopper', 'shop')] };
+  const room = (nodes: DraftNode[]) => ({ nodes, edges: [], flows: [], viewport: { x: 0, y: 0, zoom: 1 } });
+
+  it('shows nothing for a lone shape', () => {
+    mount();
+    expect(explore()).toBeNull();
+    expect(screen.queryByText(/Reaches|Reached by|flow|reference|parts? inside/)).toBeNull();
+  });
+
+  it.each(['note', 'text', 'code', 'group', 'ellipse'] as const)('shows nothing for a %s, even with a line to a part', (type) => {
+    editor().setDocument({ ...createDocument('Online store'), nodes: [part('element', 'Remember', type), ledger], edges: [arrow('e1', 'element', 'ledger')] });
+    useEditorStore.setState({ selection: { nodes: ['element'], edges: [] }, mode: 'edit' });
+    render(<ElementInspectorPopover buildCommandContext={stubContext} />);
+    expect(screen.getByRole('toolbar', { name: 'Element options' })).toBeVisible();
+    expect(explore()).toBeNull();
+  });
+
+  it('says nothing about two boxes and an arrow, on either of them', () => {
+    mountAmong([ledger], [arrow('e1', 'element', 'ledger')]);
+    expect(explore()).toBeNull();
+    cleanup();
+    mountAmong([shop], [arrow('e1', 'shop', 'element')]);
+    expect(explore()).toBeNull();
+    cleanup();
+    // A line with no arrow is one neighbour each way, and no more than that.
+    mountAmong([shop], [arrow('e1', 'shop', 'element', { directed: false })]);
+    expect(explore()).toBeNull();
+  });
+
+  it('says nothing about a hub whose neighbours are all there is', () => {
+    const spokes = ['a', 'b', 'c', 'd', 'e'].map((id) => part(id, id.toUpperCase()));
+    mountAmong([...spokes, shop], [...spokes.map((spoke) => arrow(`to-${spoke.id}`, 'element', spoke.id)), arrow('from-shop', 'shop', 'element')]);
+    expect(explore()).toBeNull();
+  });
+
+  it('says a direction only where the answer goes past the neighbours, with the number the focus will count', () => {
+    // Orders → Ledger → Archive: two things reached from the first, two reaching the last, and
+    // the one in the middle has a neighbour on each side and nothing beyond either.
+    mountAmong([ledger, archive], [arrow('e1', 'element', 'ledger'), arrow('e2', 'ledger', 'archive')]);
+    expect(said()).toBe('Reaches 2');
+    act(() => fireEvent.click(item('Reaches 2')));
+    expect(answerOf(editor(), editor().focus.question)!.parts).toBe(2);
+    act(() => editor().exitFocus());
+    cleanup();
+    mountAmong([shop, shopper], [arrow('e1', 'shop', 'element'), arrow('e2', 'shopper', 'shop')]);
+    expect(said()).toBe('Reached by 2');
+    cleanup();
+    mountAmong([shop, ledger], [arrow('e1', 'shop', 'element'), arrow('e2', 'element', 'ledger')]);
+    expect(explore()).toBeNull();
+  });
+
+  it('counts a neighbour drawn only in another view as beyond what this one shows', () => {
+    // Orders is drawn again inside Shop, and its only arrow is drawn there: nothing on this canvas says so.
+    const inside = { ...room([part('other', 'Orders', 'service', { same: 'orders' }), part('stock', 'Stock', 'database')]), edges: [arrow('e1', 'other', 'stock')] };
+    mountAmong([part('shop', 'Shop', 'service', { inside })], [], {}, { same: 'orders' });
+    expect(said()).toBe('Reaches 1');
+    // On the line above "Also drawn …", as one block.
+    expect(explore()!.nextElementSibling).toHaveClass('dc-element-same');
+    expect(explore()!.nextElementSibling).toHaveTextContent(/^Also drawn inside Shop$/);
+    act(() => fireEvent.click(item('Reaches 1')));
+    expect(answerOf(editor(), editor().focus.question)).toMatchObject({ parts: 1, away: ['stock'] });
+    act(() => editor().exitFocus());
+  });
+
+  it('leads with the parts inside, counting parts and not notes or Junctions, and goes there as Look inside does', async () => {
+    const inside = room([part('intake', 'Intake', 'component'), part('picking', 'Picking', 'component'), part('jobs', 'Jobs', 'queue'), part('memo', 'Remember', 'note'), part('fan', '', 'ellipse')]);
+    mountAmong([], [], {}, { inside });
+    expect(said()).toBe('3 parts inside');
+    expect(item('3 parts inside')).toHaveAttribute('title', 'Look inside');
+    await act(async () => {
+      fireEvent.click(item('3 parts inside'));
+    });
+    await vi.waitFor(() => expect(editor().path).toEqual(['element']));
+    cleanup();
+    mountAmong([], [], {}, { inside: room([part('intake', 'Intake', 'component'), part('memo', 'Remember', 'note')]) });
+    expect(said()).toBe('1 part inside');
+    cleanup();
+    // Only notes inside: nothing to count.
+    mountAmong([], [], {}, { inside: room([part('memo', 'Remember', 'note')]) });
+    expect(explore()).toBeNull();
+  });
+
+  it('counts what is inside the part wherever it is taken apart, and says where the click leads', () => {
+    const detail = room([part('intake', 'Intake', 'component'), part('picking', 'Picking', 'component')]);
+    mountAmong([part('shop', 'Shop', 'service', { inside: room([part('other', 'Orders', 'service', { same: 'orders', inside: detail })]) })], [], {}, { same: 'orders' });
+    expect(said()).toBe('2 parts inside');
+    expect(item('2 parts inside')).toHaveAttribute('title', 'Go to where it’s detailed');
+  });
+
+  it('joins them with a middle dot, in one order', () => {
+    mountAmong(
+      chain.others,
+      chain.edges,
+      {
+        flows: [
+          { id: 'f1', title: 'Checkout', steps: [{ id: 's1', edgeId: 'e3' }] },
+          { id: 'f2', title: 'Refund', steps: [{ id: 's2', edgeId: 'e1' }] },
+        ],
+      },
+      { evidence: [seen('src/orders.ts'), seen('docs/orders.md')], inside: room([part('intake', 'Intake', 'component')]) },
+    );
+    expect(said()).toBe('1 part inside · Reaches 2 · Reached by 2 · In 2 flows · 2 references');
+    // Under the buttons, and nowhere among them.
+    expect(explore()!.previousElementSibling).toHaveClass('dc-element-action-row');
+  });
+
+  it('says a flow and a reference on their own, with no arrows to speak of', () => {
+    // In a flow by being named in a step, with no connector at all.
+    mountAmong([], [], { flows: [{ id: 'f1', title: 'Checkout', steps: [{ id: 's1', extraNodeIds: ['element'] }] }] });
+    expect(said()).toBe('In 1 flow');
+    cleanup();
+    mountAmong([], [], {}, { evidence: [seen('src/orders.ts')] });
+    expect(said()).toBe('1 reference');
+  });
+
+  it('titles each item with the question the palette asks, and opens no tooltip over the shape', () => {
+    mountAmong(chain.others, chain.edges, { flows: [{ id: 'f1', title: 'Checkout', steps: [{ id: 's1', edgeId: 'e1' }] }] }, { evidence: [seen('src/orders.ts')] });
+    expect(item('Reaches 2')).toHaveAttribute('title', 'What does this reach?');
+    expect(item('Reached by 2')).toHaveAttribute('title', 'What reaches this?');
+    expect(item('In 1 flow')).toHaveAttribute('title', 'Which flows include this?');
+    expect(item('1 reference')).toHaveAttribute('title', 'Show what it cites, in Details');
+    fireEvent.focus(item('Reaches 2'));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('answers a direction as a focus, flips to the other, and leaves on a second press', () => {
+    mountAmong(chain.others, chain.edges);
+    const selection = editor().selection;
+    act(() => fireEvent.click(item('Reaches 2')));
+    expect(editor().focus).toMatchObject({ active: true, nodeIds: ['element', 'ledger', 'archive'], edgeIds: ['e1', 'e2'], question: { ask: 'reaches', nodeId: 'element' } });
+    expect(item('Reaches 2')).toHaveAttribute('aria-pressed', 'true');
+    expect(item('Reached by 2')).toHaveAttribute('aria-pressed', 'false');
+    // The line stays where it is while the focus is on.
+    act(() => fireEvent.click(item('Reached by 2')));
+    expect(editor().focus).toMatchObject({ active: true, nodeIds: ['element', 'shop', 'shopper'], edgeIds: ['e3', 'e4'], question: { ask: 'reachedBy' } });
+    expect(item('Reached by 2')).toHaveAttribute('aria-pressed', 'true');
+    act(() => fireEvent.click(item('Reached by 2')));
+    expect(editor().focus.active).toBe(false);
+    expect(editor().selection).toBe(selection);
+    expect(editor().history.past).toHaveLength(0);
+  });
+
+  it('shows the one flow as the lens, and several as a list of those flows', () => {
+    const flows = [
+      { id: 'f1', title: 'Checkout', steps: [{ id: 's1', edgeId: 'e1' }] },
+      { id: 'f2', title: 'Stocktake', steps: [{ id: 's2', edgeId: 'e9' }] },
+    ];
+    mountAmong([ledger, shop], [arrow('e1', 'element', 'ledger'), arrow('e9', 'shop', 'ledger')], { flows });
+    act(() => fireEvent.click(item('In 1 flow')));
+    expect(editor().selectedFlowId).toBe('f1');
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+    cleanup();
+    mountAmong([ledger, shop], [arrow('e1', 'element', 'ledger'), arrow('e9', 'shop', 'ledger')], { flows: [...flows, { id: 'f3', title: 'Refund', steps: [{ id: 's3', edgeId: 'e1' }] }] });
+    act(() => fireEvent.click(item('In 2 flows')));
+    expect(editor().selectedFlowId).toBeNull();
+    expect(useUiStore.getState().commandPaletteStage?.options.map((option) => option.title)).toEqual(['Checkout', 'Refund']);
+  });
+
+  it('opens Details on the references, already unfolded, without taking the keyboard to a field', () => {
+    mountAmong([], [], {}, { evidence: [seen('src/orders.ts'), seen('docs/orders.md')] });
+    expect(screen.queryByText('Source evidence (2)')).toBeNull();
+    fireEvent.click(item('2 references'));
+    expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Source evidence (2)').closest('details')).toHaveAttribute('open');
+    expect(screen.getByRole('combobox', { name: 'Technology' })).not.toHaveFocus();
+    // Opened from its own chip, Details is as it always was: the field focused, the evidence folded.
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByRole('combobox', { name: 'Technology' })).toHaveFocus();
+    expect(screen.getByText('Source evidence (2)').closest('details')).not.toHaveAttribute('open');
+  });
+
+  it('counts the references of every drawing of the part, and shows those', () => {
+    const inside = room([part('other', 'Orders', 'service', { same: 'orders', evidence: [seen('docs/orders.md')] })]);
+    mountAmong([part('shop', 'Shop', 'service', { inside })], [], {}, { same: 'orders', evidence: [seen('src/orders.ts')] });
+    fireEvent.click(item('2 references'));
+    expect(screen.getByText('src/orders.ts')).toBeVisible();
+    expect(screen.getByText('docs/orders.md')).toBeVisible();
+  });
+
+  it('stays usable on a shared, read-only diagram', () => {
+    mountAmong(chain.others, chain.edges);
+    act(() => useUiStore.setState({ readOnly: { sharedTitle: 'Online store' } }));
+    act(() => fireEvent.click(item('Reaches 2')));
+    expect(editor().focus).toMatchObject({ active: true, question: { ask: 'reaches', nodeId: 'element' } });
+    act(() => {
+      editor().exitFocus();
+      useUiStore.setState({ readOnly: null });
+    });
+  });
+});
+
+describe('the quick actions follow the shape’s name', () => {
+  it('says whose inside "Look inside" draws once the shape has been named', () => {
+    const node = createNode({ id: 'element', type: 'service', x: 300, y: 300, text: '' });
+    useEditorStore.getState().setDocument({ ...createDocument('Details'), nodes: [node] });
+    useEditorStore.setState({ selection: { nodes: [node.id], edges: [] }, mode: 'edit' });
+    render(<ElementInspectorPopover buildCommandContext={stubContext} />);
+    fireEvent.focus(screen.getByRole('button', { name: 'Look inside' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Draw what runs inside Service');
+    fireEvent.blur(screen.getByRole('button', { name: 'Look inside' }));
+    // Named a moment later, as a new shape always is: the tooltip used to go on saying "Service".
+    act(() => useEditorStore.getState().updateNodeById('element', { text: 'Orders' }, 'Rename'));
+    fireEvent.focus(screen.getByRole('button', { name: 'Look inside' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Draw what runs inside Orders');
   });
 });

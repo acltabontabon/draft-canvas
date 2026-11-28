@@ -15,14 +15,41 @@ it, or choose **Check this diagram** from the command palette (`⌘K`), to open 
 - A finding is something to look at, not a verdict. Change the diagram and the list follows; a
   diagram with nothing to report shows no count at all.
 
-To see what a change to one shape would touch, select it and choose **Show what it touches** from
-the command palette. Everything it reaches and everything that reaches it stays lit, by any
-relation and through Junctions, until you press `Esc`. **Show lineage** does the same for data
-alone. Parts it touches in other views are counted in a note, since one view cannot show them.
-
 The list reads the drawing alone. It is never saved with the diagram, shared, exported or undone.
 Evidence and your own rules are checked from the command line, where there is a repository to
 hold them against.
+
+### Ask about one shape
+
+Select a Service, Data Store, Queue, Actor, Component or Artifact. When there is more to it than
+the canvas already shows, its toolbar says so in one quiet line, such as **3 parts inside · Reaches
+5 · Reached by 2 · In 1 flow · 2 references**. Each part of the line is there only when it is true.
+
+- **3 parts inside** counts the parts drawn inside the shape, and [looks inside](depth.md).
+- **Reaches** counts everything its arrows lead to, however many connectors on, and **Reached by**
+  everything whose arrows lead to it. A line with no arrow counts on both sides. A thing drawn in
+  several views counts once.
+- A direction is said only when it goes further than the shape's own neighbours, or when one of
+  them is drawn in another view. Two boxes and an arrow show no line: the arrow already says it.
+- Click either one to see the answer on the canvas: the shape and everything the arrows lead on to
+  stay lit, through Junctions, and the rest dims. The bar at the top says what is showing with the
+  same count, such as **What Orders reaches · 5 parts**. Click the other to flip between them.
+- `Esc`, or the bar's close button, puts the canvas back as it was, with the same shape selected.
+- **In 1 flow** shows that flow. With several, it lists them to choose from.
+- **2 references** opens the shape's details on the evidence it cites.
+
+The command palette (`⌘K`) asks the same questions whenever they have an answer, a single
+neighbour included: **What does this reach?**, **What reaches this?** and **Which flows include
+this?**. **What's around this?** lights both directions at once, and is on the right-click menu
+too. **Show lineage** does the same for data alone.
+
+One view cannot light a part that is drawn only in another, so the bar counts those beside the
+answer, as in **2 in other views**. Click the count to list them by view and go to one; `⇧G` comes
+back.
+
+These say what the arrows show, which is why the word is "reaches" and not "depends on". For what
+stops working when something does, use an [outage walk](outage.md). None of it is saved, shared,
+exported or undone, and it works on a diagram opened read-only.
 
 ## From the command line
 

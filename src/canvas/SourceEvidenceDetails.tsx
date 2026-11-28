@@ -1,9 +1,10 @@
 import type { SourceEvidence } from '../document/types';
 
-export function SourceEvidenceDetails({ sources }: { sources?: SourceEvidence[] }) {
+/** `open` starts the list shown, for whoever asked for the sources themselves; it is folded otherwise. */
+export function SourceEvidenceDetails({ sources, open }: { sources?: readonly SourceEvidence[]; open?: boolean }) {
   if (!sources?.length) return null;
   return (
-    <details className="dc-source-evidence">
+    <details className="dc-source-evidence" open={open || undefined}>
       <summary tabIndex={0}>Source evidence ({sources.length})</summary>
       <ol>
         {sources.map((source, index) => (

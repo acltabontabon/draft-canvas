@@ -61,10 +61,13 @@ test.describe('journeys', () => {
     await expect(checksChip(page)).toHaveCount(0);
     await expect(bar(page)).toHaveCount(0);
 
-    // The shape's popover is the one it has always had.
+    // The shape's popover is the one it has always had: an arrow to the box beside it is in
+    // plain sight, so no line is added to say so.
     await page.keyboard.press('Escape');
     await page.locator('.dc-node').first().click();
     await expect(popover(page)).toBeVisible();
+    await expect(popover(page).locator('.dc-element-explore')).toHaveCount(0);
+    await expect(popover(page)).not.toContainText(/Reaches|Reached by/);
     await expect(popover(page).locator('.dc-element-same')).toHaveCount(0);
     await expect(popover(page)).not.toContainText('Also drawn');
 
@@ -157,10 +160,12 @@ test.describe('journeys', () => {
     await expect(rows.filter({ hasText: 'Queue "basket-events" receives messages from "Basket", but nothing consumes them.' })).toHaveCount(1);
     await expect(rows.filter({ hasText: '"Payment provider" has no connections in this view.' })).toHaveCount(1);
     await checksChip(page).click();
-    // "Show what it touches" still reads the view.
+    // "What's around this?" still reads the view: the Catalog that leads to the Basket, and the
+    // queue it publishes to.
     await shape(page, 'basket').locator('.dc-node').click();
-    await runCommand(page, 'what it touches');
-    await expect(page.getByText('Spotlight · 3 shapes, 2 connectors')).toBeVisible();
+    await runCommand(page, 'around this');
+    await expect(page.locator('.dc-focus-indicator')).toContainText('What’s around Basket · 2 parts');
+    await expect(page.locator('.dc-node[data-focused="true"]')).toHaveCount(3);
   });
 
   test('a thing is taken apart in one place: look inside from any drawing, and come back', async ({ page }) => {
@@ -297,5 +302,80 @@ test.describe('journeys', () => {
     await expect(bar(page)).toHaveCount(0);
     await expect(page.locator('.react-flow__node')).toHaveCount(4);
     await expect(marked(page)).toHaveCount(1);
+  });
+
+  test('depth without a tutorial: a shape says what there is to explore, and the answer leaves no trace', async ({ page }) => {
+    await importDocument(page, twoViewStore(), 'store.draftcanvas');
+    const explore = popover(page).locator('.dc-element-explore');
+    const indicator = page.locator('.dc-focus-indicator');
+    const lit = (id: string) => shape(page, id).locator('.dc-node');
+
+    // The Storefront: three parts are drawn inside it, and its arrow leads on past Orders to the
+    // Payment provider. One quiet line under the popover's buttons says both. The Shopper that
+    // leads to it is its neighbour, in plain sight, so nothing is said of that.
+    await lit('storefront').click();
+    await expect(explore).toHaveText('3 parts inside · Reaches 2');
+    await expect(popover(page).getByRole('button', { name: 'Look inside' })).toBeVisible();
+    await cameraAtRest(page);
+    const camera = await cameraStyle(page);
+
+    // The answer is a focus on the canvas: the Storefront and everything its arrows lead on to
+    // stay lit, the rest dims, and the indicator counts what the line counted.
+    await explore.getByRole('button', { name: 'Reaches 2' }).click();
+    await expect(indicator).toContainText('What Storefront reaches · 2 parts');
+    await expect(page.locator('.dc-canvas[data-focus="on"]')).toBeVisible();
+    for (const id of ['storefront', 'orders', 'payments']) await expect(lit(id)).toHaveAttribute('data-focused', 'true');
+    await expect(lit('shopper')).not.toHaveAttribute('data-focused', 'true');
+    await expect(shape(page, 'shopper')).toHaveCSS('opacity', '0.3');
+    await expect(shape(page, 'orders')).toHaveCSS('opacity', '1');
+    await expect(page.locator('.dc-edge[data-focus-dimmed="true"]')).toHaveCount(1);
+    // The line is still there, its item marked as the one being shown.
+    await expect(explore.getByRole('button', { name: 'Reaches 2' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Escape leaves the answer and nothing else: the same shape selected, the camera where it was.
+    await page.keyboard.press('Escape');
+    await expect(indicator).toHaveCount(0);
+    await expect(page.locator('.dc-canvas[data-focus="on"]')).toHaveCount(0);
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+    await expect(shape(page, 'storefront')).toHaveClass(/\bselected\b/);
+    await expect(explore).toHaveText('3 parts inside · Reaches 2');
+    expect(await cameraStyle(page)).toBe(camera);
+
+    // The palette asks whenever there is an answer, the one the line leaves unsaid included, and
+    // leaves the same way.
+    await runCommand(page, 'What reaches this');
+    await expect(indicator).toContainText('What reaches Storefront · 1 part');
+    await expect(lit('shopper')).toHaveAttribute('data-focused', 'true');
+    await expect(lit('orders')).not.toHaveAttribute('data-focused', 'true');
+    await page.keyboard.press('Escape');
+    await expect(indicator).toHaveCount(0);
+    await expect(shape(page, 'storefront')).toHaveClass(/\bselected\b/);
+    expect(await cameraStyle(page)).toBe(camera);
+
+    // Orders: the Payment provider it reaches is beside it, so only what leads to it is said.
+    await lit('orders').click();
+    await expect(explore).toHaveText('Reached by 2');
+    // The Payment provider, at the end of the row: everything else leads to it.
+    await lit('payments').click();
+    await expect(explore).toHaveText('Reached by 3');
+
+    // What is inside is a way in: the same step "Look inside" takes, and the same way back.
+    await lit('storefront').click();
+    await explore.getByRole('button', { name: '3 parts inside' }).click();
+    await expect(shape(page, 'catalog')).toBeVisible();
+    await expect(page.locator('.react-flow__node')).toHaveCount(3);
+    await page.keyboard.press(`${MOD}+ArrowUp`);
+    await expect(shape(page, 'storefront')).toBeVisible();
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    await cameraAtRest(page);
+
+    // A shape drawn a moment ago, joined to nothing, has nothing to explore and says nothing.
+    await page.keyboard.press('Escape');
+    await create(page, 'Service', { x: 420, y: 470 });
+    await expect(page.locator('.react-flow__node')).toHaveCount(5);
+    await expect(popover(page)).toBeVisible();
+    await expect(popover(page).getByRole('button', { name: 'Look inside' })).toBeVisible();
+    await expect(popover(page).locator('.dc-element-explore')).toHaveCount(0);
+    await expect(popover(page)).not.toContainText(/Reaches|Reached by/);
   });
 });

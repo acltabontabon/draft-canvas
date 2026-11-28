@@ -318,6 +318,28 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - A presentation that leaves a room is kept with the place left (`commands/telling.ts`) and carried
   on from the same step on return. Do not end playback to change rooms.
 
+### Asking about one part
+
+- Every question about one selected part (what it reaches, what reaches it, what is around it,
+  which flows include it) goes through `commands/explore.ts`, from the popover's line, `⌘K` and
+  right-click alike. The words say what the arrows show ("reaches"), never "depends on", "calls"
+  or what runs; no adjective, icon or rating. Only `What's around this?` is on the right-click menu.
+- The popover's line shows an item only when it is true, and a direction only when the answer goes
+  beyond the shape's own arrows (more parts than its direct neighbours, or one drawn in another
+  view): a plain draft shows no line. Its number is the number the focus will show. `N parts
+  inside` goes through `look-inside`. It is read for the one selected shape through
+  `store/explore.ts`, never per node, keeps its answer while shapes are only moved or restyled
+  (`tests/explore-store.test.ts` counts `modelOf` across a drag), and returns the same object while
+  it says the same.
+- The answer is the existing focus with `FocusState.question` (the question and the shape, never
+  the answer), not a second dimming system. What is lit and counted is read from the drawing
+  (`answerOf`) and kept true by `settleAnswer`. Asking never changes the selection or the camera;
+  the focus is never saved, undone, shared or exported, and is cleared on a room or document
+  change and when the asked shape is deleted.
+- `reachScope` in `checks/impact.ts` is the one walk; `impactScope` is it asked both ways. The
+  editor imports `checks/impact`, `model/model` and `model/graph`, never `checks/index`.
+- These commands are views: each is listed in `READ_SAFE_COMMANDS`.
+
 ### One part, drawn more than once
 
 - A part may carry `DraftNode.same`, the id of the thing it is a drawing of, and nothing else says

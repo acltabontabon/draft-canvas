@@ -13,8 +13,13 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Checks** — The status bar counts what the drawing itself says is unfinished or tangled: a
   queue nothing consumes, services that call each other in a loop, connectors that lead nowhere.
   Open the list to go to each one, in any view. <!-- highlight -->
-- **Show what it touches** — Select a shape and choose it in `⌘K` to light everything it reaches
-  and everything that reaches it, by any relation.
+- **What a shape reaches** — When there is more to a shape than the canvas already shows, its
+  toolbar says so in one quiet line: the parts inside it, how far its arrows reach, what reaches
+  it, the flows it is in and its references. Click one to see the answer lit on the canvas; `Esc`
+  puts everything back. See
+  [Ask about one shape](docs/guides/checking-a-diagram.md#ask-about-one-shape).
+- **What's around this?** — Select a shape and choose it in `⌘K` or the right-click menu to light
+  everything it reaches and everything that reaches it, by any relation.
 - **One thing in more than one view** — **Draw this in another view…** puts the same Service, Data
   Store or other part in a second view. Rename it or change its kind or technology in one place and
   every drawing follows; each keeps its own position, colour and notes. `G` goes to where else it

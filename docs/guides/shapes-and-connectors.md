@@ -138,8 +138,9 @@ exports include it. The setting is kept on this device, not in the file.
 ### Large diagrams
 
 Hold `Shift` and rest the pointer on a shape to light up everything its data comes from and feeds.
-**Show lineage** (right-click a shape, or `⌘K`) keeps it lit until you press `Esc`. Zoomed out below
-about 55%, connector captions hide; below about 28%, labels do too.
+**Show lineage** (right-click a shape, or `⌘K`) keeps it lit until you press `Esc`. For every kind
+of connector, not data alone, [ask the shape what it reaches](checking-a-diagram.md#ask-about-one-shape).
+Zoomed out below about 55%, connector captions hide; below about 28%, labels do too.
 
 ## Linked junctions
 

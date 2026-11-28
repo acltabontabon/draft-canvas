@@ -10,6 +10,10 @@ import { nodeCommands, primaryCommandsFor } from '../commands/registry';
 import { junctionPeerCount } from '../store/junctions';
 import { drawingPeerCount, drawingReading } from '../store/appearances';
 import { whereElse } from '../commands/appearances';
+import { ask, QUESTIONS, showFlows } from '../commands/explore';
+import { useExplore, type Explore } from '../store/explore';
+import type { ReachWay } from '../checks/impact';
+import { count } from '../lib/plural';
 import type { SharedField } from '../appearances/groups';
 import { menuLabelOf } from '../commands/contextMenu';
 import { DepthGlyph } from './DepthGlyph';
@@ -36,6 +40,7 @@ import {
   type NoteKind,
   type QueueKind,
   type ServiceKind,
+  type SourceEvidence,
   type TextAlign,
   type TextBackground,
   type TextFont,
@@ -69,7 +74,7 @@ import { DATABASE_ICON_OPTIONS } from './dataStoreOptions';
 import { rightClearance } from './canvasFrame';
 import { rectOfInternal } from './edgeGeometry';
 import { useToolbarHeight } from './useToolbarHeight';
-import { useOverlayPosition } from './useOverlayPosition';
+import { useOverlayPosition, type OverlayFrame } from './useOverlayPosition';
 import { usePopoverDrag } from './usePopoverDrag';
 import { useLastPresent, usePopoverPresence } from './usePopoverPresence';
 import { InspectorSelect, type InspectorSelectOption } from './InspectorSelect';
@@ -238,6 +243,68 @@ function DrawnElsewhere({ nodeId, same, buildCommandContext }: { nodeId: string;
           )}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * What there is to explore about a part, as one quiet line under the popover's buttons: what is
+ * inside it, what it reaches, what reaches it, the flows it is in and what it cites. Each is there
+ * only when it is true, and each is a way to its answer: the view inside it, a focus on the canvas
+ * that says what it is showing, a flow's lens, or the references in Details.
+ *
+ * A direction is said only when its answer is more than the shape's own arrows already show
+ * (`Explore.beyond`), and its number is the one the focus will count. So two boxes and an arrow,
+ * or a hub and its neighbours, have nothing here that a glance at the canvas does not give.
+ *
+ * The words are what the arrows show ("reaches"), never what runs or what depends on what. While
+ * one of the two directions is the focus on screen its item is pressed, and pressing it again
+ * leaves the focus, so the two can be flipped between without going anywhere else.
+ */
+function ExploreLine({
+  nodeId,
+  reading,
+  inside,
+  onSources,
+  buildCommandContext,
+}: {
+  nodeId: string;
+  reading: Explore;
+  /** "Look inside", as this shape offers it: the same command, so a drawing whose detail is elsewhere leads there. */
+  inside: { title: string; run: () => void } | null;
+  onSources: () => void;
+  buildCommandContext: () => CommandContext;
+}) {
+  // Which question about this shape the canvas is answering now, if one is.
+  const asked = useEditorStore((state) => (state.focus.active && state.focus.question?.nodeId === nodeId ? state.focus.question.ask : null));
+  const toggle = (way: ReachWay) => {
+    if (asked === way) useEditorStore.getState().exitFocus();
+    else ask(buildCommandContext(), nodeId, way);
+  };
+  // An item's title is the question it answers, in the words the palette asks it in. A plain title,
+  // as the indicator's own buttons have, and not the toolbar's rich tooltip: that one can stay open
+  // over the shape after a click, which is exactly where the answer is about to be read.
+  const items: { key: string; label: string; title: string; pressed?: boolean; run: () => void }[] = [];
+  if (reading.inside > 0 && inside) items.push({ key: 'inside', label: `${count(reading.inside, 'part')} inside`, title: inside.title, run: inside.run });
+  if (reading.beyond.reaches) items.push({ key: 'reaches', label: `Reaches ${reading.reaches}`, title: QUESTIONS.reaches, pressed: asked === 'reaches', run: () => toggle('reaches') });
+  if (reading.beyond.reachedBy) items.push({ key: 'reached-by', label: `Reached by ${reading.reachedBy}`, title: QUESTIONS.reachedBy, pressed: asked === 'reachedBy', run: () => toggle('reachedBy') });
+  if (reading.flows.length > 0) items.push({ key: 'flows', label: `In ${count(reading.flows.length, 'flow')}`, title: QUESTIONS.flows, run: () => showFlows(buildCommandContext(), nodeId) });
+  // "References", not "sources": beside "Reaches", a source reads as where data comes from.
+  if (reading.sources.length > 0) items.push({ key: 'references', label: count(reading.sources.length, 'reference'), title: 'Show what it cites, in Details', run: onSources });
+  // Connected, but with nothing a glance at the canvas does not already give: no line.
+  if (items.length === 0) return null;
+  return (
+    <div className="dc-element-explore">
+      <p>
+        {items.map((item, index) => (
+          <Fragment key={item.key}>
+            {index > 0 && <span aria-hidden="true"> · </span>}
+            <button type="button" className="dc-element-same-link dc-element-explore-item" data-explore={item.key} title={item.title} aria-pressed={item.pressed} onClick={item.run}>
+              {item.label}
+            </button>
+          </Fragment>
+        ))}
+      </p>
     </div>
   );
 }
@@ -446,6 +513,20 @@ function ElementInspectorBody({
     return out;
   };
 
+  // The pill that says what a focus is showing sits at the top of the canvas, where the popover of
+  // a shape near the top would cover part of it: one more thing not to sit on, in the same list.
+  // Subscribed to, so the popover is placed again as the pill arrives; measured at placement time,
+  // with a little room around it (it arrives 4px above where it rests).
+  const focusOn = useEditorStore((state) => state.focus.active);
+  const indicatorRects = (frame: OverlayFrame) => {
+    const pill = focusOn ? window.document.querySelector('.dc-focus-indicator')?.getBoundingClientRect() : undefined;
+    if (!pill) return [];
+    const origin = frame.flowToScreenPosition({ x: 0, y: 0 });
+    const zoom = frame.flowToScreenPosition({ x: 1, y: 0 }).x - origin.x;
+    const room = 6;
+    return [{ x: (pill.left - room - origin.x) / zoom, y: (pill.top - room - origin.y) / zoom, width: (pill.width + room * 2) / zoom, height: (pill.height + room * 2) / zoom }];
+  };
+
   // Measured, not guessed: the toolbar wraps to two rows below 720px (the later `@media (max-width: 720px)`
   // block in app.css, the one with `.dc-toolbar`'s grid areas — not the Library's), and a long diagram title can force that wrap even above
   // it — a static constant can't account for either. `TOP_CLEARANCE` stays as the fallback for
@@ -483,7 +564,7 @@ function ElementInspectorBody({
     const clearances = { ...baseClearances, right: rightClearance(flowPanelOpen, LEFT_CLEARANCE, frame.root.right) };
     const next = interactionActive
       ? current
-      : resolvePlacement(current, anchors, frame.flowToScreenPosition, frame.size, clearances, connectedRects());
+      : resolvePlacement(current, anchors, frame.flowToScreenPosition, frame.size, clearances, [...connectedRects(), ...indicatorRects(frame)]);
     // Clamped on screen, a popover whose shape is wholly out of view (the window was made smaller, or
     // the camera panned away) floats over empty canvas pointing at nothing. Hidden then, in place —
     // it returns, state and all, when the shape does.
@@ -580,7 +661,7 @@ const C4_TYPES: ReadonlySet<string> = new Set(C4_TEXT_TYPES);
  * technology input synchronizes its draft, so an undo shows through. Without that the field kept
  * the undone text, and the next blur committed it again, silently reversing the undo.
  */
-function C4DetailsPanel({ node }: { node: DraftNode }) {
+function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; sources: readonly SourceEvidence[] | undefined; forSources: boolean }) {
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const commit = (patch: { technology?: string; description?: string }) => useEditorStore.getState().setNodeC4Text(node.id, patch);
   const stop = (event: ReactKeyboardEvent<HTMLElement>) => event.stopPropagation();
@@ -590,7 +671,8 @@ function C4DetailsPanel({ node }: { node: DraftNode }) {
         value={node.technology ?? ''}
         onCommit={(technology) => commit({ technology })}
         onConfirm={() => descriptionRef.current?.focus()}
-        autoFocus
+        // Opened for the sources, the typing field is not what was asked for: focus stays where it was.
+        autoFocus={!forSources}
       />
       <label className="dc-c4-field">
         <span>Description</span>
@@ -609,7 +691,7 @@ function C4DetailsPanel({ node }: { node: DraftNode }) {
           onKeyDown={stop}
         />
       </label>
-      <SourceEvidenceDetails sources={node.evidence} />
+      <SourceEvidenceDetails sources={sources} open={forSources} />
     </div>
   );
 }
@@ -647,11 +729,20 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
   // "Look inside" on a part drawn again leads to the drawing that holds its detail, which follows
   // how many drawings there are. Constant for a shape that is its own thing.
   const samePeers = useEditorStore((state) => drawingPeerCount(state, node.same));
+  // What there is to explore about a part. Asked for a part alone: any other shape reads nothing.
+  const explore = useExplore(C4_TYPES.has(node.type) ? node.id : null);
+  // Details opened from the line's "references" shows them, open, rather than waiting on a second click.
+  const [detailsForSources, setDetailsForSources] = useState(false);
+  // What the shape is called is among them: "Look inside" says whose inside it is ("Draw what runs
+  // inside Orders"), by its name or, unnamed, its kind. Without those a shape named a moment ago
+  // was still called "Service" in the tooltip.
   const primaryCommands = useMemo(
     () => primaryCommandsFor(buildCommandContext(), node),
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [node.id, node.type, node.queueKind, node.deliveryRole, hasDlqEdge, node.inside, node.link, linkPeers, node.same, samePeers],
+    [node.id, node.type, node.text, node.queueKind, node.serviceKind, node.databaseKind, node.actorKind, node.componentKind, node.artifactKind, node.deliveryRole, hasDlqEdge, node.inside, node.link, linkPeers, node.same, samePeers],
   );
+  // "Look inside" as the explore line offers it: the very command the button above runs.
+  const lookInside = primaryCommands.find((command) => command.id === 'look-inside');
 
   const typeControl = ((): {
     options: InspectorSelectOption[];
@@ -841,7 +932,10 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
                 aria-label={node.technology ? `Technology: ${node.technology}, edit` : 'Details'}
                 aria-expanded={openPanel === 'details'}
                 {...tip}
-                onClick={() => setOpenPanel(openPanel === 'details' ? null : 'details')}
+                onClick={() => {
+                  setDetailsForSources(false);
+                  setOpenPanel(openPanel === 'details' ? null : 'details');
+                }}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                   <path d={technologyIcon.path} fill="currentColor" />
@@ -908,6 +1002,20 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
         </div>
       )}
 
+      {/* Only for a part with something to explore: a lone shape, and anything that is not a part, shows nothing. */}
+      {explore && (
+        <ExploreLine
+          nodeId={node.id}
+          reading={explore}
+          inside={lookInside ? { title: menuLabelOf(lookInside), run: () => void lookInside.run(buildCommandContext()) } : null}
+          onSources={() => {
+            setDetailsForSources(true);
+            setOpenPanel('details');
+          }}
+          buildCommandContext={buildCommandContext}
+        />
+      )}
+
       {/* Only for a part drawn in another view too: nothing is mounted, or asked, for any other shape. */}
       {node.same && samePeers > 0 && <DrawnElsewhere nodeId={node.id} same={node.same} buildCommandContext={buildCommandContext} />}
 
@@ -918,7 +1026,8 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
         }} />
       )}
 
-      {openPanel === 'details' && C4_TYPES.has(node.type) && <C4DetailsPanel key={node.id} node={node} />}
+      {/* The sources are the part's, over all of its drawings: what the line above counted. */}
+      {openPanel === 'details' && C4_TYPES.has(node.type) && <C4DetailsPanel key={node.id} node={node} sources={explore?.sources ?? node.evidence} forSources={detailsForSources} />}
 
       {openPanel === 'typography' && node.type === 'text' && (
         <div className="dc-popover-panel dc-typography-panel">

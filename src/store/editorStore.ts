@@ -167,7 +167,7 @@ import { inferRelationshipThroughJunctions, reinferIfEligible } from '../documen
 import { plainShortcut } from '../lib/platform';
 import { technologyKindPatch } from '../document/technologyKind';
 import { lineageOf } from '../document/dataFlow';
-import { impactScope } from '../checks/impact';
+import { reachScope, type ReachWay } from '../checks/impact';
 import { makeRoom as makeRoomOp, type RoomPush } from '../document/makeRoom';
 import { fixedIds } from '../document/held';
 import { replicasField, splitReplicaCount } from '../document/replicas';
@@ -284,6 +284,19 @@ export interface FocusState {
   active: boolean;
   nodeIds: string[];
   edgeIds: string[];
+  /**
+   * Set when what is lit answers a question about one part ("What does this reach?"), so the
+   * indicator can say which. What was asked and of which shape, never the answer: that is read
+   * from the drawing (`store/explore.ts`) for as long as the focus is on. Absent for a spotlight
+   * someone put together by hand.
+   */
+  question?: FocusQuestion;
+}
+
+/** A question whose answer a focus shows: which way the arrows are followed, and from which shape of this view. */
+export interface FocusQuestion {
+  ask: ReachWay;
+  nodeId: string;
 }
 
 /**
@@ -606,9 +619,11 @@ export interface EditorStore {
   setEdgesPortal: (ids: readonly string[], portal: boolean) => boolean;
   /** Spotlights everything `nodeId`'s data comes from and everything it feeds (`lineageOf`). */
   showLineage: (nodeId: string) => void;
-  /** Lights what a change to this shape touches in the view: what it reaches and what reaches it,
-   *  by any relation. Returns how many more it touches in other views. A view like the spotlight. */
-  showImpact: (nodeId: string) => number;
+  /** Lights the answer to a question about this shape in the view: what its arrows lead to, what
+   *  leads to it, or both, by any relation, however many relations on. The focus remembers the
+   *  question, so the indicator can say it and count what is in other views. `false`, and nothing
+   *  changed, when the drawing has no answer. A view like the spotlight. */
+  askAbout: (nodeId: string, ask: ReachWay) => boolean;
   setEdgeCondition: (id: string, condition: string) => void;
   /** Free-text response chip, e.g. "200 Customer" — display only, see `DraftEdge.response`. */
   setEdgeResponse: (id: string, response: string) => void;
@@ -878,7 +893,8 @@ export interface EditorStore {
   setFlowPlayback: (playback: Partial<FlowPlaybackState>) => void;
 
   /* Focus mode */
-  enterFocus: (nodeIds: string[], edgeIds: string[]) => void;
+  /** `question` only when what is lit is the answer to one (`askAbout`). */
+  enterFocus: (nodeIds: string[], edgeIds: string[], question?: FocusQuestion) => void;
   exitFocus: () => void;
 
   /* Outage walk */
@@ -1224,14 +1240,17 @@ function reconcileSessionState(
     const edgeIds = new Set(document.edges.map((edge) => edge.id));
     const survivingNodeIds = state.focus.nodeIds.filter((id) => nodeIds.has(id));
     const survivingEdgeIds = state.focus.edgeIds.filter((id) => edgeIds.has(id));
+    const { question } = state.focus;
     if (
       survivingNodeIds.length !== state.focus.nodeIds.length ||
       survivingEdgeIds.length !== state.focus.edgeIds.length
     ) {
+      // A question about a shape that is gone has no answer left to show: what it reached stays
+      // drawn, but nothing on screen would say what the lit shapes have in common.
       patch.focus =
-        survivingNodeIds.length + survivingEdgeIds.length === 0
+        survivingNodeIds.length + survivingEdgeIds.length === 0 || (question && !nodeIds.has(question.nodeId))
           ? { active: false, nodeIds: [], edgeIds: [] }
-          : { active: true, nodeIds: survivingNodeIds, edgeIds: survivingEdgeIds };
+          : { active: true, nodeIds: survivingNodeIds, edgeIds: survivingEdgeIds, ...(question ? { question } : {}) };
     }
   }
 
@@ -3001,11 +3020,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     get().enterFocus(nodeIds, edgeIds);
   },
 
-  showImpact(nodeId) {
+  askAbout(nodeId, ask) {
     const state = get();
-    const { nodeIds, edgeIds, elsewhere } = impactScope(fileOf(state), state.path, nodeId);
-    if (nodeIds.length > 0) state.enterFocus(nodeIds, edgeIds);
-    return elsewhere;
+    const { nodeIds, edgeIds, total } = reachScope(fileOf(state), state.path, nodeId, ask);
+    // With nothing reached there is no answer to show: the shape alone, lit, would say nothing.
+    if (total === 0 || nodeIds.length === 0) return false;
+    state.enterFocus(nodeIds, edgeIds, { ask, nodeId });
+    return true;
   },
 
   setEdgeCondition(id, condition) {
@@ -4447,9 +4468,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     });
   },
 
-  enterFocus(nodeIds, edgeIds) {
+  enterFocus(nodeIds, edgeIds, question) {
     set((s) => ({
-      focus: { active: true, nodeIds, edgeIds },
+      focus: { active: true, nodeIds, edgeIds, ...(question ? { question } : {}) },
       flowPlayback: s.flowPlayback.active ? { active: false, flowId: null, step: 0 } : s.flowPlayback,
       outage: s.outage.active ? OUTAGE_OFF : s.outage,
     }));

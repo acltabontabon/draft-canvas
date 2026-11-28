@@ -198,6 +198,8 @@ describe('contextMenuCommandsFor — a regular node', () => {
       'sep',
       'spotlight',
       'show-lineage',
+      // The widest of the questions a part can be asked; the rest are in its popover and ⌘K.
+      'show-impact',
       'take-down',
       'sep',
       'delete',

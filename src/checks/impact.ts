@@ -173,6 +173,20 @@ export interface ImpactScope {
 }
 
 /**
+ * Which way a question follows the arrows from a part: where they lead (`reaches`), what leads to
+ * it (`reachedBy`), or both (`around`). A line with no arrow is followed either way, as every walk
+ * of the model follows it.
+ */
+export type ReachWay = 'reaches' | 'reachedBy' | 'around';
+
+export interface ReachScope extends ImpactScope {
+  /** Everything the walk found, each thing once however often it is drawn: lit here, or in `away`. */
+  total: number;
+  /** What it found that no drawing in this view shows, by what each is known by (`Entity.id`), nearest first. */
+  away: string[];
+}
+
+/**
  * What to light in the view at `path` to show what a change to `id` touches there: everything the
  * arrows lead to from it and everything that leads to it, by any relation, through Junctions. What
  * a linked Junction carries into another view is counted, since one view can't show it.
@@ -181,13 +195,24 @@ export interface ImpactScope {
  * that is in this view is lit, and it is counted as elsewhere only when none is.
  */
 export function impactScope(file: DraftDocument, path: DepthPath, id: string, model: ArchModel = modelOf(file)): ImpactScope {
+  const { nodeIds, edgeIds, elsewhere } = reachScope(file, path, id, 'around', model);
+  return { nodeIds, edgeIds, elsewhere };
+}
+
+/**
+ * `impactScope` asked one way: what the arrows lead to from `id`, what leads to it, or both, with
+ * how many things that is in all and which of them this view does not draw. The same walk and the
+ * same lighting; only the direction is chosen.
+ */
+export function reachScope(file: DraftDocument, path: DepthPath, id: string, way: ReachWay, model: ArchModel = modelOf(file)): ReachScope {
   const view = viewOf(file, path);
   const key = partOf(model, id)?.id ?? (model.boundaries.has(id) ? id : undefined);
-  if (!view || key === undefined) return { nodeIds: [], edgeIds: [], elsewhere: 0 };
+  if (!view || key === undefined) return { nodeIds: [], edgeIds: [], elsewhere: 0, total: 0, away: [] };
   const here = new Set(view.nodes.map((node) => node.id));
   const lines = new Set(view.edges.map((edge) => edge.id));
-  const down = downstreamOf(model, key);
-  const up = upstreamOf(model, key);
+  const nowhere = { ids: [], relations: [] };
+  const down = way === 'reachedBy' ? nowhere : downstreamOf(model, key);
+  const up = way === 'reaches' ? nowhere : upstreamOf(model, key);
   const walked = new Set([...down.relations, ...up.relations]);
   const nodeIds = new Set<string>();
   /** Lights the drawings of a part that are in this view, and says whether there was one. */
@@ -203,12 +228,13 @@ export function impactScope(file: DraftDocument, path: DepthPath, id: string, mo
   };
   light(key);
   const edgeIds = new Set<string>();
-  let elsewhere = 0;
-  for (const reached of new Set([...down.ids, ...up.ids])) if (!light(reached)) elsewhere += 1;
+  const found = new Set<string>([...down.ids, ...up.ids]);
+  const away: string[] = [];
+  for (const reached of found) if (!light(reached)) away.push(reached);
   for (const relation of model.relations) {
     if (!walked.has(relation.id)) continue;
     for (const edge of relation.edges) if (lines.has(edge)) edgeIds.add(edge);
     for (const junction of relation.via) if (here.has(junction)) nodeIds.add(junction);
   }
-  return { nodeIds: [...nodeIds], edgeIds: [...edgeIds], elsewhere };
+  return { nodeIds: [...nodeIds], edgeIds: [...edgeIds], elsewhere: away.length, total: found.size, away };
 }

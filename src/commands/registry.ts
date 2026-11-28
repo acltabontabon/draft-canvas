@@ -73,6 +73,8 @@ import { copyText } from '../ui/collab/clipboard';
 import { focusBounds, focusNodes } from './search';
 import { junctionCommands, junctionSelectionCommands, trailCommands } from './junctions';
 import { detailElsewhere, drawingCommands, lookInsideFrom, WHERE_ELSE } from './appearances';
+import { AROUND, exploreCommands, FLOWS, REACHED_BY, REACHES } from './explore';
+import { lensOption } from './flowLens';
 import { whereOf } from '../appearances/places';
 import type { GalleryCategory } from '../gallery';
 import { useGalleryStore } from '../store/galleryStore';
@@ -503,15 +505,7 @@ function flowCommands(ctx: CommandContext): Command[] {
             hint: inner.editor.selectedFlowId === null ? 'Current' : 'No flow lens',
             run: (deep) => deep.editor.setSelectedFlowId(null),
           },
-          ...inner.editor.document.flows.map((flow) => ({
-            id: `switch-flow:${flow.id}`,
-            title: flow.title,
-            hint:
-              inner.editor.selectedFlowId === flow.id
-                ? 'Current'
-                : count(flow.steps.length, 'step'),
-            run: (deep: CommandContext) => deep.editor.setSelectedFlowId(flow.id),
-          })),
+          ...inner.editor.document.flows.map((flow) => lensOption(inner, flow, (deep, flowId) => deep.editor.setSelectedFlowId(flowId))),
         ],
       }),
     });
@@ -1754,21 +1748,11 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
             keywords: ['upstream', 'downstream', 'where does this come from', 'impact', 'data flow', 'trace'],
             run: (inner: CommandContext) => inner.editor.showLineage(node.id),
           },
-          // Everything the arrows lead to from it and everything that leads to it, by any relation:
-          // lineage follows data alone.
-          {
-            id: 'show-impact',
-            title: 'Show what it touches',
-            group: 'selection' as const,
-            hint: 'What it reaches and what reaches it',
-            keywords: ['impact', 'blast radius', 'depends', 'dependencies', 'upstream', 'downstream', 'reach', 'consumers', 'what breaks'],
-            run: (inner: CommandContext) => {
-              const elsewhere = inner.editor.showImpact(node.id);
-              if (elsewhere > 0) inner.ui.notify(`It also touches ${count(elsewhere, 'part')} drawn in other views.`);
-            },
-          },
         ]
       : []),
+    // What is around a part, by any relation where lineage follows data alone; one way at a time;
+    // and the flows that pass over it. Only for a part, and only where the drawing has an answer.
+    ...exploreCommands(ctx, node),
     {
       id: 'duplicate',
       title: 'Duplicate',
@@ -2502,6 +2486,13 @@ const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   // So does going to where else a part is drawn. Drawing it again, or making it its own thing, does not.
   WHERE_ELSE,
   'spotlight',
+  // Lineage lights where a shape's data comes from and goes: a focus, like the spotlight.
+  'show-lineage',
+  // Questions asked of one part light their answer and change nothing: a focus, or a flow's lens.
+  AROUND,
+  REACHES,
+  REACHED_BY,
+  FLOWS,
   'focus-exit',
   'select-all',
   'select-contents',

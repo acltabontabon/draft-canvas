@@ -41,7 +41,8 @@
 
 /* One quiet line under a shared shape's actions, in the popover's secondary text. Rendered only for
    a drawing that has others, so every other shape's popover is laid out exactly as it was. */
-.dc-element-same {
+.dc-element-same,
+.dc-element-explore {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -52,7 +53,8 @@
   line-height: 1.4;
 }
 
-.dc-element-same p {
+.dc-element-same p,
+.dc-element-explore p {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -94,6 +96,43 @@
 .dc-element-same-actions {
   display: inline-flex;
   gap: 10px;
+}
+
+/* ------------------------------------------- what there is to explore -- */
+
+/* What is inside a part, what it reaches, what reaches it, its flows and its references: the same
+   quiet line as "Also drawn …" (it shares that block's rules above), in the same place. Like that
+   line it may make the popover a little wider before it wraps: wrapped, the popover grew a row
+   taller, and above a shape near the top of a small window that was the row that no longer fitted. */
+
+/* An item is a number and its word: it wraps as one. Several of them underlined read as a row of
+   hyperlinks, so at rest they are plain words in the line's own colour, and the underline comes
+   with the pointer or the keyboard (whose ring is the app's own `:focus-visible`). */
+.dc-element-explore-item {
+  white-space: nowrap;
+  text-decoration-line: none;
+}
+
+.dc-element-explore-item:hover,
+.dc-element-explore-item:focus-visible {
+  text-decoration-line: underline;
+}
+
+/* The question the canvas is answering now: the stronger colour and nothing else, so it does not
+   read as hovered. */
+.dc-element-explore-item[aria-pressed='true'] {
+  color: var(--dc-text);
+}
+
+/* With "Also drawn …" under it the two are consecutive lines of one block, not two blocks with a
+   rule between them. */
+.dc-element-explore:has(+ .dc-element-same) {
+  padding-bottom: 3px;
+}
+
+.dc-element-explore + .dc-element-same {
+  padding-top: 0;
+  border-top: 0;
 }
 
 /* ---------------------------------------------------- a part in hand -- */
