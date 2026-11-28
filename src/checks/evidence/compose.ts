@@ -15,6 +15,7 @@
 
 import { parse } from 'yaml';
 import { labelOf, type ArchModel, type Entity } from '../../model/model';
+import { about } from '../about';
 import { finding, type Finding } from '../finding';
 import { normalizeRepoPath, type RepoListing, type RepoReader } from './reader';
 
@@ -72,6 +73,7 @@ export async function checkCompose(model: ArchModel, reader: RepoReader, listing
     }
 
     // Which part each service is drawn as: one that cites the service by name, else one named for it.
+    // A part drawn in several views is one part here, so being drawn again never makes a name ambiguous.
     const drawnAs = new Map<string, Entity>();
     for (const service of services) {
       const cited = entities.find((entity) => entity.evidence.some((item) => normalizeRepoPath(item.path) === path && item.symbol?.trim() === service.name));
@@ -115,7 +117,7 @@ export async function checkCompose(model: ArchModel, reader: RepoReader, listing
             rule: 'compose/undrawn-dependency',
             class: 'potential-drift',
             severity: 'info',
-            subjects: [from.id, to.id],
+            ...about(model, [from.id, to.id]),
             selector: `${path}#${service.name}>${dependency}`,
             message: `${path} says "${clip(service.name)}" depends on "${clip(dependency)}", and nothing is drawn between ${quote(from)} and ${quote(to)}.`,
             evidence: [{ path, symbol: service.name }],

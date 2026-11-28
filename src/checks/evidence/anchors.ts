@@ -11,6 +11,7 @@
 
 import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../../document/types';
 import { roomsOf } from '../../depth/tree';
+import { evidenceKey, labelOf, modelOf } from '../../model/model';
 import { finding, type Finding, type Severity } from '../finding';
 import { normalizeRepoPath, REPO_LIMITS, type ReadResult, type RepoListing, type RepoReader } from './reader';
 
@@ -25,6 +26,12 @@ interface Cited {
   room: readonly string[];
   evidence: SourceEvidence;
   index: number;
+  /**
+   * For evidence on a drawing of a part drawn in more than one view: what the part is known by,
+   * and what tells this entry from the part's others. The entry is the part's, whichever drawing
+   * carries it, so the finding about it is known by these and not by the drawing.
+   */
+  part?: { id: string; selector: string };
 }
 
 export interface AnchorReport {
@@ -57,7 +64,9 @@ export async function checkAnchors(file: DraftDocument, reader: RepoReader, list
   for (const entry of cited) {
     const where = entry.room.length ? { room: [...entry.room] } : {};
     const path = normalizeRepoPath(entry.evidence.path);
-    const base = { subjects: [entry.id], selector: `${entry.index}:${entry.evidence.path}`, ...where };
+    const base = entry.part
+      ? { subjects: [entry.id], identity: [entry.part.id], selector: entry.part.selector, ...where }
+      : { subjects: [entry.id], selector: `${entry.index}:${entry.evidence.path}`, ...where };
     const ref = (at?: number) => [{ path: path ?? entry.evidence.path, ...(entry.evidence.symbol ? { symbol: entry.evidence.symbol } : {}), ...(at ? { line: at } : entry.evidence.line ? { line: entry.evidence.line } : {}) }];
     // An inference a person never confirmed is not grounds for failing a build.
     const strong: Severity = entry.evidence.basis === 'observed' ? 'error' : 'warning';
@@ -132,13 +141,48 @@ export async function checkAnchors(file: DraftDocument, reader: RepoReader, list
   return { findings, checked: cited.length, intact };
 }
 
-/** Every evidence entry in the file, room by room, shapes before connectors. */
+/**
+ * Every evidence entry in the file, room by room, shapes before connectors.
+ *
+ * A part drawn in more than one view cites what any of its drawings cites, each entry once: one
+ * that is exactly another on the same part is checked where the lowest shape id carries it, and not
+ * again for each view it was copied to.
+ */
 function citedIn(file: DraftDocument): Cited[] {
   const out: Cited[] = [];
+  const model = modelOf(file);
+  // For each part drawn more than once, the drawing and position that speaks for each of its entries.
+  const speakers = new Map<string, Map<string, { shape: string; index: number; selector: string }>>();
+  if (model.aliases.size > 0) {
+    const cited = new Map<string, readonly SourceEvidence[]>();
+    for (const room of roomsOf(file)) for (const node of room.graph.nodes) if (node.evidence?.length && model.aliases.has(node.id)) cited.set(node.id, node.evidence);
+    const places = new Map<string, number>();
+    for (const [shape, entries] of [...cited].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      const part = model.aliases.get(shape)!;
+      const known = speakers.get(part) ?? new Map<string, { shape: string; index: number; selector: string }>();
+      speakers.set(part, known);
+      entries.forEach((evidence, index) => {
+        const key = evidenceKey(evidence);
+        if (known.has(key)) return;
+        // Two entries that cite the same place and differ in something else are told apart by their order.
+        const place = `${evidence.path}#${evidence.symbol ?? ''}:${evidence.line ?? ''}`;
+        const nth = (places.get(`${part}\u0000${place}`) ?? 0) + 1;
+        places.set(`${part}\u0000${place}`, nth);
+        known.set(key, { shape, index, selector: nth > 1 ? `${place}~${nth}` : place });
+      });
+    }
+  }
   for (const room of roomsOf(file)) {
     const byId = new Map(room.graph.nodes.map((node) => [node.id, node]));
     for (const node of room.graph.nodes) {
-      node.evidence?.forEach((evidence, index) => out.push({ id: node.id, label: nodeLabel(node), room: room.path, evidence, index }));
+      const part = model.aliases.get(node.id);
+      const entity = part === undefined ? undefined : model.entities.get(part);
+      node.evidence?.forEach((evidence, index) => {
+        if (!entity) return void out.push({ id: node.id, label: nodeLabel(node), room: room.path, evidence, index });
+        const speaker = speakers.get(entity.id)?.get(evidenceKey(evidence));
+        if (!speaker || speaker.shape !== node.id || speaker.index !== index) return;
+        out.push({ id: node.id, label: entity.name ? `"${clip(entity.name)}"` : labelOf(entity), room: room.path, evidence, index, part: { id: entity.id, selector: speaker.selector } });
+      });
     }
     for (const edge of room.graph.edges) {
       edge.evidence?.forEach((evidence, index) => out.push({ id: edge.id, label: edgeLabel(edge, byId), room: room.path, evidence, index }));

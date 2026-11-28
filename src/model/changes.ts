@@ -12,9 +12,16 @@
  * where it sits, when that is unambiguous on both sides: a diagram an agent drew again from
  * scratch has new ids throughout, and reading that as "everything removed, everything added"
  * would bury the one real change in it.
+ *
+ * A part drawn in more than one view is one part, known by an id that is the same before and after
+ * it is first drawn again (`Entity.id`). So drawing it again is said as that, never as a part
+ * added; deleting one of its drawings as that, never as a part removed; and a connector drawn
+ * between two parts that were already connected, in a view where they were not, as the relation
+ * drawn again, never as a new dependency. None of this says two connectors are one interaction:
+ * only that the two parts were, or still are, connected.
  */
 
-import { labelOf, type ArchModel, type Boundary, type Entity, type Relation } from './model';
+import { drawingsOf, labelOf, partOf, shapeOf, shapesOf, type ArchModel, type Boundary, type Drawing, type Entity, type Relation } from './model';
 
 export type ArchChangeKind =
   | 'part-added'
@@ -23,18 +30,32 @@ export type ArchChangeKind =
   | 'part-retyped'
   | 'technology-changed'
   | 'part-moved'
+  /** A part is drawn in a view it was not drawn in before. The part is not new. */
+  | 'part-drawn-again'
+  /** One drawing of a part is gone and the part is still drawn elsewhere. */
+  | 'drawing-removed'
+  /** Drawings that were one part with others are now a part of their own. Nothing was added. */
+  | 'part-separated'
   | 'boundary-added'
   | 'boundary-removed'
   | 'boundary-retyped'
   | 'relation-added'
   | 'relation-removed'
   | 'relation-changed'
+  /** A connector between two parts that were already connected that way, in a view where they were not. */
+  | 'relation-drawn-again'
+  /** A connector is gone from one view and the two parts are still connected that way in another. */
+  | 'relation-drawing-removed'
   | 'crossing-added'
   | 'crossing-removed';
 
 export interface ArchChange {
   kind: ArchChangeKind;
-  /** Ids in the later version (the earlier one for a removal), the one it is about first. */
+  /**
+   * Shape and connector ids in the later version (the earlier one for a removal), the one it is
+   * about first. A part drawn in more than one view is named by the drawing the change is about,
+   * or by the one that stands for it.
+   */
   subjects: string[];
   /** One sentence, in the diagram's own names. */
   text: string;
@@ -54,17 +75,65 @@ function kindWord(entity: Entity): string {
 
 /** What a part is, what it is called and where it sits: how two parts with different ids are told to be one. */
 function signature(model: ArchModel, entity: Entity): string {
-  const owners = entity.room.map((id) => model.entities.get(id)?.name.toLowerCase() ?? '?').join('/');
+  const owners = entity.room.map((id) => partOf(model, id)?.name.toLowerCase() ?? '?').join('/');
   return [entity.type, entity.name.trim().toLowerCase(), owners].join('\u0000');
 }
 
-/** Earlier id → later id for every part and boundary present in both. */
-function matchParts(before: ArchModel, after: ArchModel): Map<string, string> {
+/** The part the shape `shape` draws in `model`, when the file has that shape. */
+function drawnAs(model: ArchModel, shape: string): Entity | undefined {
+  const part = partOf(model, shape);
+  return part && shapesOf(part).includes(shape) ? part : undefined;
+}
+
+/** The one part of `model` that draws every one of `shapes`, when there is exactly one. */
+function allDrawnAs(model: ArchModel, shapes: readonly string[]): Entity | undefined {
+  let one: Entity | undefined;
+  for (const shape of shapes) {
+    const part = drawnAs(model, shape);
+    if (!part || (one && part !== one)) return undefined;
+    one = part;
+  }
+  return one;
+}
+
+interface Matched {
+  /** Earlier id → later id for every part and boundary present in both. */
+  forward: Map<string, string>;
+  /** Later part → the earlier part its drawings were drawings of, for one split off from it. */
+  separated: Map<string, string>;
+  /** Earlier part → the later part its drawings became drawings of. */
+  joined: Map<string, string>;
+}
+
+function matchParts(before: ArchModel, after: ArchModel): Matched {
   const map = new Map<string, string>();
+  const separated = new Map<string, string>();
+  const joined = new Map<string, string>();
   for (const id of before.entities.keys()) if (after.entities.has(id)) map.set(id, id);
   for (const id of before.boundaries.keys()) if (after.boundaries.has(id)) map.set(id, id);
 
   const taken = new Set(map.values());
+  // Shapes keep their ids when drawings are grouped, separated or regrouped, so where a part's id
+  // is new its shapes say what it was. Only a file that draws something again can need this.
+  if (before.aliases.size > 0 || after.aliases.size > 0) {
+    for (const entity of after.entities.values()) {
+      if (taken.has(entity.id)) continue;
+      const was = allDrawnAs(before, shapesOf(entity));
+      if (!was) continue;
+      if (map.has(was.id)) separated.set(entity.id, was.id);
+      else {
+        // Every drawing it has was that part's, and that part's id is gone: the same part, renamed.
+        map.set(was.id, entity.id);
+        taken.add(entity.id);
+      }
+    }
+    for (const entity of before.entities.values()) {
+      if (map.has(entity.id)) continue;
+      const now = allDrawnAs(after, shapesOf(entity));
+      if (now) joined.set(entity.id, now.id);
+    }
+  }
+
   const bucket = (model: ArchModel, skip: (id: string) => boolean) => {
     const groups = new Map<string, string[]>();
     for (const entity of model.entities.values()) {
@@ -76,8 +145,8 @@ function matchParts(before: ArchModel, after: ArchModel): Map<string, string> {
     }
     return groups;
   };
-  const left = bucket(before, (id) => map.has(id));
-  const right = bucket(after, (id) => taken.has(id));
+  const left = bucket(before, (id) => map.has(id) || joined.has(id));
+  const right = bucket(after, (id) => taken.has(id) || separated.has(id));
   for (const [key, ids] of left) {
     const others = right.get(key);
     if (ids.length === 1 && others?.length === 1) map.set(ids[0]!, others[0]!);
@@ -92,7 +161,7 @@ function matchParts(before: ArchModel, after: ArchModel): Map<string, string> {
     const others = rightBoundaries.get(key);
     if (ids.length === 1 && others?.length === 1) map.set(ids[0]!, others[0]!);
   }
-  return map;
+  return { forward: map, separated, joined };
 }
 
 function push(groups: Map<string, string[]>, key: string, id: string): void {
@@ -110,39 +179,118 @@ function isAsync(relation: Relation): boolean {
   return relation.async || relation.kind === 'async' || relation.kind === 'event';
 }
 
+/**
+ * Which earlier relation each later one is, for the relations between one pair of parts: first
+ * the ones drawn in the same view, in order, then whatever is left, in order. With every relation
+ * of the pair in one view, as they all are unless a part is drawn in several, that is pairing them
+ * in order. `was[i]` is the earlier relation of `list[i]`, and `gone` the earlier ones left over.
+ */
+function pairUp(list: readonly Relation[], earlier: readonly Relation[], roomNow: (relation: Relation) => string, roomWas: (relation: Relation) => string): { was: (Relation | undefined)[]; gone: Relation[] } {
+  const was: (Relation | undefined)[] = list.map(() => undefined);
+  const used = earlier.map(() => false);
+  list.forEach((relation, index) => {
+    const at = earlier.findIndex((candidate, position) => !used[position] && roomWas(candidate) === roomNow(relation));
+    if (at < 0) return;
+    used[at] = true;
+    was[index] = earlier[at];
+  });
+  list.forEach((_relation, index) => {
+    if (was[index]) return;
+    const at = used.indexOf(false);
+    if (at < 0) return;
+    used[at] = true;
+    was[index] = earlier[at];
+  });
+  return { was, gone: earlier.filter((_relation, position) => !used[position]) };
+}
+
 /** The architecture's changes from `before` to `after`: parts first, then boundaries, then relations. */
 export function architectureChanges(before: ArchModel, after: ArchModel): ArchChange[] {
   const out: ArchChange[] = [];
-  const forward = matchParts(before, after);
+  const { forward, separated, joined } = matchParts(before, after);
   const backward = new Map([...forward].map(([was, now]) => [now, was]));
-  const nameAfter = (id: string) => quoted(after.entities.get(id) ?? after.boundaries.get(id), id);
-  const nameBefore = (id: string) => quoted(before.entities.get(id) ?? before.boundaries.get(id), id);
+  // Asked for a part by what it is known by, a boundary, or the shape that owns a view.
+  const nameAfter = (id: string) => quoted(partOf(after, id) ?? after.boundaries.get(id), id);
+  const nameBefore = (id: string) => quoted(partOf(before, id) ?? before.boundaries.get(id), id);
+  const whereAfter = (room: readonly string[]) => (room.length ? `inside ${nameAfter(room[room.length - 1]!)}` : 'in the top view');
+  const whereBefore = (room: readonly string[]) => (room.length ? `inside ${nameBefore(room[room.length - 1]!)}` : 'in the top view');
+  const views = (n: number) => `${n} ${n === 1 ? 'view' : 'views'}`;
+  /** The shape to go to for a part or boundary of the later version. */
+  const pointAt = (id: string) => {
+    const part = after.entities.get(id);
+    return part ? shapeOf(part) : id;
+  };
+
+  /** One drawing against the same drawing earlier: a move to another view, or into or out of a boundary. */
+  const moved = (entity: Entity, earlier: Pick<Drawing, 'room' | 'boundaries'>, drawing: Pick<Drawing, 'room' | 'boundaries'>, shape: string, several: boolean) => {
+    const boundariesWere = earlier.boundaries.map((id) => forward.get(id) ?? id);
+    const left = boundariesWere.filter((id) => !drawing.boundaries.includes(id));
+    const entered = drawing.boundaries.filter((id) => !boundariesWere.includes(id));
+    const roomWas = earlier.room.map((id) => forward.get(id) ?? id).join('/');
+    const what = `${several ? 'A drawing of ' : ''}${nameAfter(entity.id)}`;
+    if (roomWas !== drawing.room.join('/')) {
+      out.push({ kind: 'part-moved', subjects: [shape], text: `${what} moved ${drawing.room.length ? `inside ${nameAfter(drawing.room[drawing.room.length - 1]!)}` : 'to the top view'}.` });
+    } else if (left.length || entered.length) {
+      const parts = [entered.length ? `into ${entered.map(nameAfter).join(', ')}` : '', left.length ? `out of ${left.map((id) => (after.boundaries.has(id) ? nameAfter(id) : nameBefore(backward.get(id) ?? id))).join(', ')}` : ''].filter(Boolean);
+      out.push({ kind: 'part-moved', subjects: [shape, ...entered, ...left], text: `${what} moved ${parts.join(' and ')}${several ? `, ${whereAfter(drawing.room)}` : ''}.` });
+    }
+  };
 
   for (const entity of after.entities.values()) {
     const wasId = backward.get(entity.id);
     const was = wasId ? before.entities.get(wasId) : undefined;
     if (!was) {
-      out.push({ kind: 'part-added', subjects: [entity.id], text: `Added ${kindWord(entity)} ${nameAfter(entity.id)}${entity.technology ? ` (${entity.technology})` : ''}.` });
+      const from = separated.get(entity.id);
+      if (from !== undefined) {
+        const count = shapesOf(entity).length;
+        out.push({
+          kind: 'part-separated',
+          subjects: [shapeOf(entity)],
+          text: count === 1 ? `The drawing of ${nameBefore(from)} ${whereAfter(entity.room)} is now a separate part.` : `${count} drawings of ${nameBefore(from)} are now a separate part.`,
+        });
+        continue;
+      }
+      out.push({ kind: 'part-added', subjects: [shapeOf(entity)], text: `Added ${kindWord(entity)} ${nameAfter(entity.id)}${entity.technology ? ` (${entity.technology})` : ''}.` });
       continue;
     }
-    if (was.name !== entity.name) out.push({ kind: 'part-renamed', subjects: [entity.id], text: `${nameBefore(was.id)} is now called ${nameAfter(entity.id)}.` });
-    if (was.type !== entity.type || kindWord(was) !== kindWord(entity)) out.push({ kind: 'part-retyped', subjects: [entity.id], text: `${nameAfter(entity.id)} changed from ${kindWord(was)} to ${kindWord(entity)}.` });
+    if (was.name !== entity.name) out.push({ kind: 'part-renamed', subjects: [shapeOf(entity)], text: `${nameBefore(was.id)} is now called ${nameAfter(entity.id)}.` });
+    if (was.type !== entity.type || kindWord(was) !== kindWord(entity)) out.push({ kind: 'part-retyped', subjects: [shapeOf(entity)], text: `${nameAfter(entity.id)} changed from ${kindWord(was)} to ${kindWord(entity)}.` });
     if ((was.technology ?? '') !== (entity.technology ?? '')) {
-      out.push({ kind: 'technology-changed', subjects: [entity.id], text: `${nameAfter(entity.id)}: technology ${was.technology ? `changed from ${was.technology} to ${entity.technology ?? 'none'}` : `set to ${entity.technology}`}.` });
+      out.push({ kind: 'technology-changed', subjects: [shapeOf(entity)], text: `${nameAfter(entity.id)}: technology ${was.technology ? `changed from ${was.technology} to ${entity.technology ?? 'none'}` : `set to ${entity.technology}`}.` });
     }
-    const boundariesWere = was.boundaries.map((id) => forward.get(id) ?? id);
-    const left = boundariesWere.filter((id) => !entity.boundaries.includes(id));
-    const entered = entity.boundaries.filter((id) => !boundariesWere.includes(id));
-    const roomWas = was.room.map((id) => forward.get(id) ?? id).join('/');
-    if (roomWas !== entity.room.join('/')) {
-      out.push({ kind: 'part-moved', subjects: [entity.id], text: `${nameAfter(entity.id)} moved ${entity.room.length ? `inside ${nameAfter(entity.room[entity.room.length - 1]!)}` : 'to the top view'}.` });
-    } else if (left.length || entered.length) {
-      const parts = [entered.length ? `into ${entered.map(nameAfter).join(', ')}` : '', left.length ? `out of ${left.map((id) => (after.boundaries.has(id) ? nameAfter(id) : nameBefore(backward.get(id) ?? id))).join(', ')}` : ''].filter(Boolean);
-      out.push({ kind: 'part-moved', subjects: [entity.id, ...entered, ...left], text: `${nameAfter(entity.id)} moved ${parts.join(' and ')}.` });
+    if (was.id !== entity.id) {
+      // Matched by what it is and where it sits: its shapes are not the earlier ones, so there are
+      // no drawings to tell apart, only where the part is.
+      moved(entity, was, entity, shapeOf(entity), false);
+      continue;
+    }
+    // The same part, drawing by drawing: shapes keep their ids, so each is held against itself.
+    const drawings = drawingsOf(entity);
+    const earlier = new Map(drawingsOf(was).map((drawing) => [drawing.id, drawing]));
+    for (const drawing of drawings) {
+      const same = earlier.get(drawing.id);
+      if (same) {
+        moved(entity, same, drawing, drawing.id, drawings.length > 1);
+        continue;
+      }
+      // A shape that was a part of its own and now draws this one was not added either.
+      const absorbed = drawnAs(before, drawing.id);
+      out.push({
+        kind: 'part-drawn-again',
+        subjects: [...new Set([shapeOf(entity), drawing.id])],
+        text: absorbed ? `${nameBefore(absorbed.id)} ${whereAfter(drawing.room)} is now a drawing of ${nameAfter(entity.id)}.` : `${nameAfter(entity.id)} is now also drawn ${whereAfter(drawing.room)}.`,
+      });
+    }
+    for (const drawing of earlier.values()) {
+      // Still in the file as a drawing of another part: that part's separation says so.
+      if (drawings.some((kept) => kept.id === drawing.id) || drawnAs(after, drawing.id)) continue;
+      out.push({ kind: 'drawing-removed', subjects: [shapeOf(entity)], text: `${nameAfter(entity.id)} is no longer drawn ${whereBefore(drawing.room)}; it is still drawn in ${views(new Set(drawings.map((kept) => kept.room.join('/'))).size)}.` });
     }
   }
   for (const entity of before.entities.values()) {
-    if (!forward.has(entity.id)) out.push({ kind: 'part-removed', subjects: [entity.id], text: `Removed ${kindWord(entity)} ${nameBefore(entity.id)}.` });
+    // One whose drawings all became drawings of another part is said there, as drawn again.
+    if (forward.has(entity.id) || joined.has(entity.id)) continue;
+    out.push({ kind: 'part-removed', subjects: [shapeOf(entity)], text: `Removed ${kindWord(entity)} ${nameBefore(entity.id)}.` });
   }
 
   for (const boundary of after.boundaries.values()) {
@@ -156,12 +304,23 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
   }
 
   // Relations are told apart by their two ends, in the later version's ids. Several between the
-  // same two parts are paired in order.
-  const group = (relations: readonly Relation[], id: (end: string) => string | undefined) => {
+  // same two parts are paired view by view, in order.
+  const drawnAgain = before.aliases.size > 0 || after.aliases.size > 0;
+  /** What an end of an earlier relation is in the later version. The shape it was drawn at says
+   *  so where that shape is still there: it may draw another part now. */
+  const later = (relation: Relation, end: 'from' | 'to'): string | undefined => {
+    const id = relation[end];
+    if (drawnAgain) {
+      const now = drawnAs(after, (end === 'from' ? relation.fromShape : relation.toShape) ?? id);
+      if (now) return now.id;
+    }
+    return forward.get(id) ?? joined.get(id);
+  };
+  const group = (relations: readonly Relation[], id: (relation: Relation, end: 'from' | 'to') => string | undefined) => {
     const groups = new Map<string, Relation[]>();
     for (const relation of relations) {
-      const from = id(relation.from);
-      const to = id(relation.to);
+      const from = id(relation, 'from');
+      const to = id(relation, 'to');
       if (!from || !to) continue;
       const list = groups.get(`${from}\u0000${to}`);
       if (list) list.push(relation);
@@ -169,26 +328,40 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
     }
     return groups;
   };
-  const were = group(before.relations, (end) => forward.get(end));
-  const now = group(after.relations, (end) => end);
+  const were = group(before.relations, later);
+  const now = group(after.relations, (relation, end) => relation[end]);
   const usersBefore = new Map<string, Set<string>>();
   for (const relation of before.relations) {
-    const to = forward.get(relation.to);
-    const from = forward.get(relation.from);
+    const to = later(relation, 'to');
+    const from = later(relation, 'from');
     if (to && from) usersBefore.set(to, (usersBefore.get(to) ?? new Set()).add(from));
   }
+  const roomNow = (relation: Relation) => relation.room.join('/');
+  const roomWas = (relation: Relation) => relation.room.map((id) => forward.get(id) ?? id).join('/');
+  const several = (model: ArchModel, id: string) => model.entities.get(id)?.same !== undefined;
+  const ends = (relation: Relation) => [relation.fromShape ?? pointAt(relation.from), relation.toShape ?? pointAt(relation.to)];
+  const paired = new Map<string, ReturnType<typeof pairUp>>();
+  for (const [key, list] of now) paired.set(key, pairUp(list, were.get(key) ?? [], roomNow, roomWas));
 
   for (const [key, list] of now) {
     const earlier = were.get(key) ?? [];
+    const pairs = paired.get(key)!;
     list.forEach((relation, index) => {
-      const was = earlier[index];
+      const was = pairs.was[index];
       const [from, to] = [relation.from, relation.to];
       if (!was) {
+        // The two were already connected this way, and not in this view: the same dependency drawn
+        // where one of them is drawn again. Whether it is the same interaction the drawing can't say.
+        if (earlier.length > 0 && (several(after, from) || several(after, to)) && !earlier.some((other) => roomWas(other) === roomNow(relation))) {
+          out.push({ kind: 'relation-drawn-again', subjects: [...ends(relation), ...relation.edges], text: `${nameAfter(from)} and ${nameAfter(to)} were already connected; the relation is now also drawn ${whereAfter(relation.room)}${relation.semantic ? ` (${relation.semantic}${isAsync(relation) ? ', asynchronous' : ''})` : ''}.` });
+          if (relation.crosses.length) out.push({ kind: 'crossing-added', subjects: [...ends(relation), ...relation.crosses], text: `The relation from ${nameAfter(from)} to ${nameAfter(to)}, as drawn ${whereAfter(relation.room)}, crosses ${relation.crosses.map(nameAfter).join(', ')}.` });
+          return;
+        }
         const target = after.entities.get(to);
         const others = usersBefore.get(to);
         const shared = target && STORES.has(target.category) && backward.has(to) && others && others.size > 0 && !others.has(from) ? ` ${nameAfter(to)} now has ${others.size + 1} users.` : '';
-        out.push({ kind: 'relation-added', subjects: [from, to, ...relation.edges], text: `${nameAfter(from)} now ${relation.directed ? 'has a relation to' : 'is related to'} ${nameAfter(to)}${relation.semantic ? ` (${relation.semantic}${isAsync(relation) ? ', asynchronous' : ''})` : ''}.${shared}` });
-        if (relation.crosses.length) out.push({ kind: 'crossing-added', subjects: [from, to, ...relation.crosses], text: `The new relation from ${nameAfter(from)} to ${nameAfter(to)} crosses ${relation.crosses.map(nameAfter).join(', ')}.` });
+        out.push({ kind: 'relation-added', subjects: [...ends(relation), ...relation.edges], text: `${nameAfter(from)} now ${relation.directed ? 'has a relation to' : 'is related to'} ${nameAfter(to)}${relation.semantic ? ` (${relation.semantic}${isAsync(relation) ? ', asynchronous' : ''})` : ''}.${shared}` });
+        if (relation.crosses.length) out.push({ kind: 'crossing-added', subjects: [...ends(relation), ...relation.crosses], text: `The new relation from ${nameAfter(from)} to ${nameAfter(to)} crosses ${relation.crosses.map(nameAfter).join(', ')}.` });
         return;
       }
       if (meaning(was) !== meaning(relation)) {
@@ -197,21 +370,28 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
         if (isAsync(was) !== isAsync(relation)) said.push(isAsync(relation) ? 'became asynchronous' : 'became synchronous');
         if (was.directed !== relation.directed) said.push(relation.directed ? 'gained a direction' : 'lost its direction');
         if (said.length === 0) said.push(`is now ${relation.kind ?? 'a plain connector'}`);
-        out.push({ kind: 'relation-changed', subjects: [from, to, ...relation.edges], text: `The relation from ${nameAfter(from)} to ${nameAfter(to)} ${said.join(' and ')}.` });
+        out.push({ kind: 'relation-changed', subjects: [...ends(relation), ...relation.edges], text: `The relation from ${nameAfter(from)} to ${nameAfter(to)} ${said.join(' and ')}.` });
       }
       const crossedWere = was.crosses.map((id) => forward.get(id) ?? id);
       const gained = relation.crosses.filter((id) => !crossedWere.includes(id));
       const lost = crossedWere.filter((id) => !relation.crosses.includes(id));
-      if (gained.length) out.push({ kind: 'crossing-added', subjects: [from, to, ...gained], text: `The relation from ${nameAfter(from)} to ${nameAfter(to)} now crosses ${gained.map(nameAfter).join(', ')}.` });
-      if (lost.length) out.push({ kind: 'crossing-removed', subjects: [from, to], text: `The relation from ${nameAfter(from)} to ${nameAfter(to)} no longer crosses ${lost.length === 1 ? 'a boundary it did' : `${lost.length} boundaries it did`}.` });
+      if (gained.length) out.push({ kind: 'crossing-added', subjects: [...ends(relation), ...gained], text: `The relation from ${nameAfter(from)} to ${nameAfter(to)} now crosses ${gained.map(nameAfter).join(', ')}.` });
+      if (lost.length) out.push({ kind: 'crossing-removed', subjects: ends(relation), text: `The relation from ${nameAfter(from)} to ${nameAfter(to)} no longer crosses ${lost.length === 1 ? 'a boundary it did' : `${lost.length} boundaries it did`}.` });
     });
   }
   for (const [key, list] of were) {
-    const later = now.get(key) ?? [];
-    list.slice(later.length).forEach((relation) => {
-      const from = forward.get(relation.from)!;
-      const to = forward.get(relation.to)!;
-      out.push({ kind: 'relation-removed', subjects: [from, to], text: `${nameAfter(from)} no longer has a relation to ${nameAfter(to)}${relation.semantic ? ` (${relation.semantic})` : ''}.` });
+    const kept = now.get(key) ?? [];
+    const gone = paired.get(key)?.gone ?? list;
+    gone.forEach((relation) => {
+      const from = later(relation, 'from')!;
+      const to = later(relation, 'to')!;
+      // Still connected this way in another view, and no longer in this one: a drawing of the
+      // dependency went, usually with a drawing of one of its ends. The dependency did not.
+      if (kept.length > 0 && (several(before, relation.from) || several(before, relation.to)) && !kept.some((other) => roomNow(other) === roomWas(relation))) {
+        out.push({ kind: 'relation-drawing-removed', subjects: [pointAt(from), pointAt(to)], text: `The relation from ${nameAfter(from)} to ${nameAfter(to)} is no longer drawn ${whereBefore(relation.room)}; the two are still connected in ${views(new Set(kept.map(roomNow)).size)}.` });
+        return;
+      }
+      out.push({ kind: 'relation-removed', subjects: [pointAt(from), pointAt(to)], text: `${nameAfter(from)} no longer has a relation to ${nameAfter(to)}${relation.semantic ? ` (${relation.semantic})` : ''}.` });
     });
   }
   // A relation that went with a removed part is said by the part's removal; one between two

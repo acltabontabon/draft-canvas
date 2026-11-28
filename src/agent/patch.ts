@@ -94,6 +94,7 @@ import { moveInside, moveOutside } from './restructure';
 import { newFindings, REVIEW_LIMIT, reviewView } from './review';
 import { technologyAdvice } from './advice';
 import { OP_FIELDS, SET_FIELDS, suggestedField } from './fields';
+import { settleSame } from '../appearances/groups';
 import { settleJunctionLabels } from '../junctions/groups';
 import { isRecord } from '../lib/isRecord';
 
@@ -673,10 +674,53 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
       advisories.push(`Junction "${id}" joined group "${link}" and reads "${label}", the group's label, not "${was}". To rename the group, update any of its junctions with set.label.`);
     }
   }
+  // A part drawn in more than one view is one part (`appearances/groups.ts`): what an op changed
+  // about what one drawing is (its name, kind, technology) is written on the others, in every view,
+  // as it is when a person edits one. Settled once, after every op, like the junction labels above.
+  const same = settleSame(file, nextFile);
+  if (same.file !== nextFile) {
+    nextFile = same.file;
+    // A drawing given a longer name grows to show it, as the one that was renamed did: never smaller,
+    // and nothing else in its view moves.
+    for (const { id, path: at } of same.changed) {
+      const room = viewOf(nextFile, at);
+      const node = room?.nodes.find((candidate) => candidate.id === id);
+      if (!room || !node) continue;
+      const sized = sizeToFit(node, ctx);
+      if (sized.width > node.width || sized.height > node.height) {
+        nextFile = embed(nextFile, at, updateNode(room, id, grownInPlace(room, node, Math.max(sized.width, node.width), Math.max(sized.height, node.height))));
+      }
+      touched.add(id);
+    }
+    view = viewOf(nextFile, path) ?? view;
+    // Said by part, each drawing with its view, so the agent and the person reviewing it see what
+    // changed where they were not looking. A group the settling renamed is said as that.
+    const was = new Map<string, DraftNode>();
+    walkGraphs(file, (graph) => {
+      for (const node of graph.nodes) if (node.same) was.set(node.id, node);
+    });
+    const parts = new Map<string, { places: string[]; renamed: boolean }>();
+    for (const { id, path: at } of same.changed) {
+      const node = viewOf(nextFile, at)?.nodes.find((candidate) => candidate.id === id);
+      if (!node?.same) continue;
+      const part = parts.get(node.same) ?? { places: [], renamed: false };
+      parts.set(node.same, part);
+      if (was.get(id)?.same !== node.same) part.renamed = true;
+      part.places.push(`"${id}" (${samePath(at, path) ? 'in this view' : at.length ? `inside ${at.join(' ▸ ')}` : 'in the top view'})`);
+    }
+    for (const [part, { places, renamed }] of parts) {
+      advisories.push(
+        renamed
+          ? `The drawings ${places.join(', ')} were left naming a part by the id of a shape that is no longer one of them; they are known as "${part}" from here on.`
+          : `Part "${part}" is drawn in more than one view and says the same in each: ${places.length} other drawing${places.length === 1 ? '' : 's'} changed with it: ${places.join(', ')}.`,
+      );
+    }
+  }
   // Checked once every cascade has run, in every room: each op was checked on the ids it names, but
   // what it carries along (a connector re-inferred for a retyped shape, a linked junction renamed with
-  // its group, a sequence participant with its shape, connectors and flow steps of a removed shape)
-  // reached past the scope unchecked when it was settled after the op's own check.
+  // its group, a drawing of a part with the one that was edited, a sequence participant with its
+  // shape, connectors and flow steps of a removed shape) reached past the scope unchecked when it
+  // was settled after the op's own check.
   if (scope) {
     const reached = reachedOutside(file, nextFile, scope);
     if (reached.shapes.length) {

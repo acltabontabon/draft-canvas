@@ -19,6 +19,12 @@
  *   link. Routing, flows, layout, connector semantics and the outage walk still do not
  *   (`junctions/`).
  *
+ * - **One part, however often it is drawn.** Shapes that share `same` are drawings of one thing
+ *   (`appearances/groups.ts`). Here they are one part, known by the id they share, that says where
+ *   it is drawn. A connector is still one relation, each one drawn: two alike in two views are two
+ *   relations between the same two parts, because the drawing cannot say whether they are one
+ *   interaction or two. What counts each pair of parts once is `connectionsOf` (`graph.ts`).
+ *
  * What it never does: guess. A connector whose end can't be resolved to a part is listed in
  * `unread` with the reason, not dropped and not invented.
  *
@@ -26,7 +32,9 @@
  * were read from, so a drag or a restyle elsewhere costs nothing.
  */
 
+import { appearanceIndex, readingOf, SAME_PREFIX, SHARED_FIELDS, standIn, type Appearance, type AppearanceIndex, type SharedField } from '../appearances/groups';
 import { categoryOf, type NodeCategory } from '../document/connectorSemantics';
+import { LIMITS } from '../document/limits';
 import { productOf } from '../document/technologyKind';
 import type { BoundaryPreset, ConnectorKind, DraftDocument, DraftEdge, DraftNode, DraftNodeType, EdgeSemantic, SourceEvidence, ViewLevel } from '../document/types';
 import { classify, systemBoundaryOf, type C4Classification } from '../depth/c4';
@@ -39,14 +47,47 @@ const PART_TYPES: ReadonlySet<DraftNodeType> = new Set(['service', 'database', '
 /** A relation fans out to at most this many parts through Junctions before the rest are left unread. */
 export const MAX_FAN_OUT = 64;
 
-export interface Entity {
-  /** The shape's id: unique across the file, stable across edits, history and collaboration. */
+/** One drawing of a part: the shape, and where it is drawn. */
+export interface Drawing {
+  /** The shape's id. */
   id: string;
+  /** The view it is drawn in: owner ids from the document inward; `[]` at the top. */
+  room: DepthPath;
+  /** The shape whose inside it is drawn in, if any. */
+  owner?: string;
+  /** Boundaries around it in that view, innermost first. */
+  boundaries: string[];
+}
+
+export interface Entity {
+  /**
+   * What the part is known by: unique across the file, stable across edits, history and
+   * collaboration. The shape's id for a part drawn once. For one that carries `same`, the id its
+   * drawings share, which is the id of the shape the group was founded from: a part keeps its id
+   * the first time it is drawn again, and keeps it when that first drawing is later deleted. It is
+   * then not necessarily the id of any shape; `shape` is.
+   */
+  id: string;
+  /**
+   * Only on a part whose drawings carry `same`, a single one left of several included: the value
+   * they carry. `id` is the same value, except for a group that `id` could not be given to
+   * (`keyFor`).
+   */
+  same?: string;
+  /**
+   * Beside `same`: the id of the drawing that stands for the part where one shape is needed
+   * (`standIn`): the one with a view inside it, else the lowest shape id. `room`, `owner`,
+   * `boundaries`, `description` and `c4` are that drawing's.
+   */
+  shape?: string;
   /** Owner ids from the document inward; `[]` at the top. */
   room: DepthPath;
   /** The shape whose inside this part is drawn in, if any. */
   owner?: string;
-  /** First line of the shape's label, trimmed; empty when it has none. */
+  /**
+   * First line of the shape's label, trimmed; empty when it has none. For a part drawn more than
+   * once, the name its drawings share: one that keeps its own words (`ownName`) does not decide it.
+   */
   name: string;
   type: DraftNodeType;
   /** The kind picked for the shape (`api`, `gateway`, `cache`, `topic`), when it has one. */
@@ -63,9 +104,20 @@ export interface Entity {
   replicas?: number;
   /** Boundaries around it in this room, innermost first. */
   boundaries: string[];
-  /** It has a room of its own with parts in it. */
+  /** It has a room of its own with parts in it. For a part drawn more than once, any drawing has. */
   hasInside: boolean;
+  /**
+   * For a part drawn more than once, what every drawing cites, lowest shape id first, an entry
+   * that is exactly another left out. Two entries that differ in anything stay two.
+   */
   evidence: readonly SourceEvidence[];
+  /** Beside `same`: every drawing of the part, by shape id. */
+  appearances?: Drawing[];
+  /**
+   * Beside `same`, when the drawings disagree about what the part is (a file edited by hand, two
+   * people editing at once): the fields they disagree on. What is said above is the stand-in's.
+   */
+  differs?: SharedField[];
 }
 
 export interface Boundary {
@@ -81,9 +133,13 @@ export interface Relation {
   /** The connector's id, or `<connector>><target>` when a Junction fans it out to several parts. */
   id: string;
   room: DepthPath;
-  /** Part or boundary ids. */
+  /** Part or boundary ids: what each end is known by (`Entity.id`), not necessarily a shape's id. */
   from: string;
   to: string;
+  /** The drawing it starts at, when `from` is a part drawn more than once and this is not the shape `from` names. */
+  fromShape?: string;
+  /** The drawing it ends at, likewise. */
+  toShape?: string;
   /** Every connector on the way, the one it starts with first. */
   edges: string[];
   /** Junctions passed through. */
@@ -117,7 +173,7 @@ export type UnreadReason =
   | 'fan-out'
   /** One end is a note, text, code or sequence: annotation, not a relationship. */
   | 'annotation'
-  /** It joins a shape to itself. */
+  /** It joins a shape to itself, or two drawings of the same part. */
   | 'self';
 
 export interface Unread {
@@ -130,19 +186,29 @@ export interface RoomInfo {
   path: DepthPath;
   /** The level the view has: its own, or the one it inherits. */
   level?: ViewLevel;
+  /** The parts drawn in this view, by what each is known by (`Entity.id`). */
   entities: string[];
   boundaries: string[];
   relations: string[];
 }
 
 export interface ArchModel {
+  /** Every part once, however often it is drawn, by what it is known by (`Entity.id`). */
   entities: ReadonlyMap<string, Entity>;
   boundaries: ReadonlyMap<string, Boundary>;
-  /** In room order, then connector order: the same file always gives the same list. */
+  /**
+   * One for each connector drawn, in room order, then connector order: the same file always gives
+   * the same list. Never merged: see `connectionsOf` for each pair of parts once.
+   */
   relations: readonly Relation[];
   rooms: readonly RoomInfo[];
   /** Connectors not read as a relation, and why. */
   unread: readonly Unread[];
+  /**
+   * Shape id to the part it is a drawing of, for every shape that carries `same`. A shape that is
+   * not here is its own part, known by its own id. Empty for a file where nothing is drawn again.
+   */
+  aliases: ReadonlyMap<string, string>;
 }
 
 interface RoomPart {
@@ -232,15 +298,21 @@ export function modelOf(file: DraftDocument): ArchModel {
   const known = fileCache.get(file);
   if (known) return known;
 
-  const entities = new Map<string, Entity>();
   const boundaries = new Map<string, Boundary>();
   const parts: RoomPart[] = [];
   for (const room of roomsOf(file)) {
     const part = readRoom(room.graph.nodes, room.graph.edges, room.path, effectiveLevel(file, room.path), room.owners[room.owners.length - 1]);
-    for (const entity of part.entities) entities.set(entity.id, entity);
     for (const boundary of part.boundaries) boundaries.set(boundary.id, boundary);
     parts.push(part);
   }
+
+  // Nearly every file draws each part once. Then a part is its shape, as each room read it, and
+  // nothing below this line does anything it did not do before a part could be drawn again.
+  const index = appearanceIndex(file);
+  const folded = index.groups.size > 0 ? fold(parts, index) : undefined;
+  const aliases = folded?.aliases ?? NO_ALIASES;
+  const entities = folded?.entities ?? new Map<string, Entity>();
+  if (!folded) for (const part of parts) for (const entity of part.entities) entities.set(entity.id, entity);
 
   // Every linked Junction in the file, by its group: where a connector that reaches one carries on.
   const groups = new Map<string, { part: RoomPart; node: DraftNode }[]>();
@@ -317,26 +389,170 @@ export function modelOf(file: DraftDocument): ArchModel {
   const unread: Unread[] = [...tooWide];
   const rooms: RoomInfo[] = [];
   for (const part of parts) {
-    const own = [
+    const drawn = [
       // A connector a link carried further fans out after all: its relations are named for their ends.
       ...part.relations.map((relation) => (fanned.has(relation.edges[0]!) && !relation.split ? { ...relation, id: `${relation.edges[0]}>${relation.to}`, split: true } : relation)),
       ...(carried.get(part) ?? []),
     ];
-    relations.push(...own);
     // Half a relation that found its other half is read; one still waiting stays listed.
     for (const entry of part.unread) if (entry.reason !== 'continued' || !walked.has(entry.edge)) unread.push(entry);
+    const own = folded ? betweenParts(drawn, aliases, unread) : drawn;
+    relations.push(...own);
     rooms.push({
       path: part.path,
       ...(part.level ? { level: part.level } : {}),
-      entities: part.entities.map((entity) => entity.id),
+      entities: folded ? [...new Set(part.entities.map((entity) => aliases.get(entity.id) ?? entity.id))] : part.entities.map((entity) => entity.id),
       boundaries: part.boundaries.map((boundary) => boundary.id),
       relations: own.map((relation) => relation.id),
     });
   }
 
-  const model: ArchModel = { entities, boundaries, relations, rooms, unread };
+  const model: ArchModel = { entities, boundaries, relations, rooms, unread, aliases };
   fileCache.set(file, model);
   return model;
+}
+
+const NO_ALIASES: ReadonlyMap<string, string> = new Map();
+
+/**
+ * What a group of drawings is known by here: the id they share, which is what `logicalId` gives
+ * each of them, with one exception.
+ *
+ * A group named by the id of a shape that is in the file and is not one of its drawings (its
+ * founder was made a part of its own and the others still point at it: `appearanceIndex`'s
+ * `strays`) cannot go by that id, or two different parts would share it. Until the editor's repair
+ * renames it (`settleSame`), it goes by `s_` and the lowest shape id among its drawings, with
+ * `_2`, `_3`, … while a shape, a group or another such id in the file already has that. This is
+ * the id the repair gives it whenever that one is free, so what is said about the part before the
+ * repair is still about it afterwards.
+ */
+function keyFor(same: string, members: readonly Appearance[], index: AppearanceIndex, taken: Set<string>): string {
+  if (!index.strays.has(same)) return same;
+  let lowest = members[0]!.node.id;
+  for (const member of members) if (member.node.id < lowest) lowest = member.node.id;
+  const base = `${SAME_PREFIX}_${lowest}`.slice(0, LIMITS.maxIdLength - 8).trimEnd();
+  for (let n = 1; ; n += 1) {
+    const id = n === 1 ? base : `${base}_${n}`;
+    if (index.groups.has(id) || taken.has(id)) continue;
+    taken.add(id);
+    return id;
+  }
+}
+
+/** An evidence entry as text, for telling an entry that is exactly another from one that is not. */
+export function evidenceKey(entry: SourceEvidence): string {
+  return JSON.stringify([entry.path, entry.basis, entry.symbol ?? null, entry.commit ?? null, entry.line ?? null, entry.explanation ?? null]);
+}
+
+/**
+ * Every part once: the drawings that share `same` folded into one part, and every other part as
+ * its room read it. Parts keep the order their first drawing has in the file.
+ *
+ * What the part is (its name, type, kind, technology and how many run) is what the group says
+ * (`readingOf`). Where it is, what is around it and how it is described are its stand-in's
+ * (`standIn`), which never depends on the order of the file.
+ */
+function fold(parts: readonly RoomPart[], index: AppearanceIndex): { entities: Map<string, Entity>; aliases: Map<string, string> } {
+  const drawn = new Map<string, { entity: Entity; part: RoomPart }>();
+  // Every id a shape has, of any type: what a group given a new id must not be mistaken for.
+  const taken = new Set<string>();
+  for (const part of parts) {
+    for (const node of part.nodes) taken.add(node.id);
+    for (const entity of part.entities) drawn.set(entity.id, { entity, part });
+  }
+
+  const aliases = new Map<string, string>();
+  const groups = new Map<string, { same: string; members: Appearance[] }>();
+  for (const [same, all] of index.groups) {
+    // `same` on anything but a part is a file edited by hand: a load drops it, and it is no part here.
+    const members = all.filter((member) => drawn.has(member.node.id));
+    if (members.length === 0) continue;
+    const key = keyFor(same, all, index, taken);
+    groups.set(key, { same, members: members.sort((a, b) => compareIds(a.node.id, b.node.id)) });
+    for (const member of members) aliases.set(member.node.id, key);
+  }
+
+  const entities = new Map<string, Entity>();
+  for (const part of parts) {
+    for (const entity of part.entities) {
+      const key = aliases.get(entity.id);
+      if (key === undefined) entities.set(entity.id, entity);
+      else if (!entities.has(key)) entities.set(key, sharedEntity(key, groups.get(key)!, drawn));
+    }
+  }
+  return { entities, aliases };
+}
+
+function sharedEntity(key: string, group: { same: string; members: readonly Appearance[] }, drawn: ReadonlyMap<string, { entity: Entity; part: RoomPart }>): Entity {
+  const { members } = group;
+  const lead = standIn(members)!;
+  const reading = readingOf(members)!;
+  // The stand-in, saying what the group says: its own shared fields give way to the reading's.
+  const said: DraftNode = { ...lead.node };
+  for (const field of SHARED_FIELDS) {
+    const value = reading.values[field];
+    if (value === undefined) delete said[field];
+    else (said as unknown as Record<string, unknown>)[field] = value;
+  }
+  const { id: shape, ...rest } = entityOf(said, drawn.get(lead.node.id)!.part);
+
+  const evidence: SourceEvidence[] = [];
+  const cited = new Set<string>();
+  for (const member of members) {
+    for (const entry of member.node.evidence ?? []) {
+      const text = evidenceKey(entry);
+      if (cited.has(text)) continue;
+      cited.add(text);
+      evidence.push(entry);
+    }
+  }
+  return {
+    id: key,
+    same: group.same,
+    shape,
+    ...rest,
+    hasInside: members.some((member) => drawn.get(member.node.id)!.entity.hasInside),
+    evidence,
+    appearances: members.map((member) => {
+      const { entity } = drawn.get(member.node.id)!;
+      return { id: entity.id, room: entity.room, ...(entity.owner ? { owner: entity.owner } : {}), boundaries: entity.boundaries };
+    }),
+    ...(reading.differs.length > 0 ? { differs: reading.differs } : {}),
+  };
+}
+
+/**
+ * A room's relations with each end named as the part it is a drawing of. Still one for each
+ * connector drawn, in the same order under the same ids. One whose two ends are drawings of the
+ * same part joins nothing to anything: it is left out and listed in `unread` as `self`, unless a
+ * Junction divided it, where the branch that comes back is passed over as it is for a single shape.
+ */
+function betweenParts(relations: readonly Relation[], aliases: ReadonlyMap<string, string>, unread: Unread[]): Relation[] {
+  const out: Relation[] = [];
+  for (const relation of relations) {
+    const from = aliases.get(relation.from);
+    const to = aliases.get(relation.to);
+    if (from === undefined && to === undefined) {
+      out.push(relation);
+      continue;
+    }
+    if ((from ?? relation.from) === (to ?? relation.to)) {
+      if (!relation.split) unread.push({ edge: relation.edges[0]!, room: relation.room, reason: 'self' });
+      continue;
+    }
+    out.push({
+      ...relation,
+      from: from ?? relation.from,
+      to: to ?? relation.to,
+      ...(from !== undefined && from !== relation.from ? { fromShape: relation.from } : {}),
+      ...(to !== undefined && to !== relation.to ? { toShape: relation.to } : {}),
+    });
+  }
+  return out;
+}
+
+function compareIds(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function samePath(a: DepthPath, b: DepthPath): boolean {
@@ -365,38 +581,21 @@ function readRoom(nodes: readonly DraftNode[], edges: readonly DraftEdge[], path
 
   const entities: Entity[] = [];
   const boundaries: Boundary[] = [];
+  const relations: Relation[] = [];
+  const unread: Unread[] = [];
+  const tails: Tail[] = [];
+  const leaving = new Map<string, DraftEdge[]>();
+  const part: RoomPart = { nodes, edges, level, owner, path, entities, boundaries, relations, unread, byId, leaving, chainOf, tails };
   for (const node of nodes) {
     if (node.type === 'group') {
       const parent = chainOf(node)[0];
       boundaries.push({ id: node.id, room: path, name: nameOf(node), preset: node.boundaryPreset ?? 'boundary', ...(parent ? { parent } : {}) });
       continue;
     }
-    if (!PART_TYPES.has(node.type)) continue;
-    const systemBoundary = systemBoundaryOf(node, byId);
-    const c4 = classify(node, { level, ...(owner ? { insideOwner: owner } : {}), ...(systemBoundary ? { systemBoundary } : {}) });
-    const product = node.technology ? productOf(node.technology) : null;
-    const kind = node.serviceKind ?? node.databaseKind ?? node.queueKind ?? node.actorKind ?? node.componentKind ?? node.artifactKind;
-    entities.push({
-      id: node.id,
-      room: path,
-      ...(owner ? { owner: owner.id } : {}),
-      name: nameOf(node),
-      type: node.type,
-      ...(kind ? { kind } : {}),
-      category: categoryOf(node),
-      ...(c4 ? { c4 } : {}),
-      ...(node.technology ? { technology: node.technology } : {}),
-      ...(product ? { product } : {}),
-      ...(node.description ? { description: node.description } : {}),
-      ...(node.replicas && node.replicas > 1 ? { replicas: node.replicas } : {}),
-      boundaries: chainOf(node),
-      hasInside: (node.inside?.nodes.length ?? 0) > 0,
-      evidence: node.evidence ?? [],
-    });
+    if (PART_TYPES.has(node.type)) entities.push(entityOf(node, part));
   }
 
   // What leaves each Junction, built once: a relation that reaches one carries on along these.
-  const leaving = new Map<string, DraftEdge[]>();
   const entering = new Set<string>();
   for (const edge of edges) {
     if (byId.get(edge.source)?.type === 'ellipse') {
@@ -406,11 +605,6 @@ function readRoom(nodes: readonly DraftNode[], edges: readonly DraftEdge[], path
     }
     if (byId.get(edge.target)?.type === 'ellipse') entering.add(edge.target);
   }
-
-  const relations: Relation[] = [];
-  const unread: Unread[] = [];
-  const tails: Tail[] = [];
-  const part: RoomPart = { nodes, edges, level, owner, path, entities, boundaries, relations, unread, byId, leaving, chainOf, tails };
 
   for (const edge of edges) {
     const source = byId.get(edge.source);
@@ -480,6 +674,32 @@ function readRoom(nodes: readonly DraftNode[], edges: readonly DraftEdge[], path
   return part;
 }
 
+/** A part as the shape `node` draws it in `part`'s room. */
+function entityOf(node: DraftNode, part: Pick<RoomPart, 'path' | 'owner' | 'level' | 'byId' | 'chainOf'>): Entity {
+  const { owner, level } = part;
+  const systemBoundary = systemBoundaryOf(node, part.byId);
+  const c4 = classify(node, { level, ...(owner ? { insideOwner: owner } : {}), ...(systemBoundary ? { systemBoundary } : {}) });
+  const product = node.technology ? productOf(node.technology) : null;
+  const kind = node.serviceKind ?? node.databaseKind ?? node.queueKind ?? node.actorKind ?? node.componentKind ?? node.artifactKind;
+  return {
+    id: node.id,
+    room: part.path,
+    ...(owner ? { owner: owner.id } : {}),
+    name: nameOf(node),
+    type: node.type,
+    ...(kind ? { kind } : {}),
+    category: categoryOf(node),
+    ...(c4 ? { c4 } : {}),
+    ...(node.technology ? { technology: node.technology } : {}),
+    ...(product ? { product } : {}),
+    ...(node.description ? { description: node.description } : {}),
+    ...(node.replicas && node.replicas > 1 ? { replicas: node.replicas } : {}),
+    boundaries: part.chainOf(node),
+    hasInside: (node.inside?.nodes.length ?? 0) > 0,
+    evidence: node.evidence ?? [],
+  };
+}
+
 function nameOf(node: DraftNode): string {
   return node.text?.split('\n')[0]?.trim() ?? '';
 }
@@ -490,8 +710,35 @@ export function labelOf(entity: Entity | Boundary): string {
   return 'preset' in entity ? `an unnamed ${entity.preset === 'boundary' ? 'boundary' : `${entity.preset} boundary`}` : `an unnamed ${entity.type}`;
 }
 
-/** The owners above a part, nearest first: the shapes whose insides it is drawn in. */
+/**
+ * The owners above a part, nearest first: the shapes whose insides it is drawn in. For a part drawn
+ * more than once, those above its stand-in; `id` may be any of its drawings.
+ */
 export function ownersOf(model: ArchModel, id: string): string[] {
-  const room = model.entities.get(id)?.room ?? model.boundaries.get(id)?.room ?? [];
+  const room = partOf(model, id)?.room ?? model.boundaries.get(id)?.room ?? [];
   return [...room].reverse();
+}
+
+/**
+ * The part `id` names: the id of any shape that draws it, or what the part is known by
+ * (`Entity.id`). A shape's id is tried first. The two only differ for a part drawn more than once,
+ * and after the drawing it was founded from is deleted what the part is known by is no shape's id.
+ */
+export function partOf(model: ArchModel, id: string): Entity | undefined {
+  return model.entities.get(model.aliases.get(id) ?? id);
+}
+
+/** Every drawing of a part: one for a part drawn once, which is its own shape. */
+export function drawingsOf(entity: Entity): readonly Drawing[] {
+  return entity.appearances ?? [{ id: entity.id, room: entity.room, ...(entity.owner ? { owner: entity.owner } : {}), boundaries: entity.boundaries }];
+}
+
+/** The ids of the shapes that draw a part, lowest first. */
+export function shapesOf(entity: Entity): string[] {
+  return entity.appearances ? entity.appearances.map((drawing) => drawing.id) : [entity.id];
+}
+
+/** The one shape to point at for a part: its own, or its stand-in when it is drawn more than once. */
+export function shapeOf(entity: Entity): string {
+  return entity.shape ?? entity.id;
 }

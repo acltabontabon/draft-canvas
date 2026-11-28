@@ -58,6 +58,28 @@ Junction divides says so. A connector that ends at a linked Junction ("continues
 from the Junction's counterpart, in the same view or another, so the two halves are one relation.
 One whose counterpart is not drawn yet is left out, and is not an error.
 
+### A part drawn in more than one view
+
+The same part can be drawn in several views. Every command reads it as one part:
+
+- `inspect` describes it once, in the view of the drawing that stands for it (the one with a view
+  inside it, if there is one), with the other views it is drawn in. In `--json` the part has `same` (the id its drawings share, which is the part's `id`),
+  `shape` (the drawing that stands for it) and `appearances` (every drawing, with its view).
+- A connector is still one relation for each time it is drawn. Orders drawn beside Ledger in three
+  views, with a line in each, is three relations and one connection. `connections` in a report is
+  that second number: how many pairs of parts are connected, each way counted once, so a line with
+  no arrow counts once each way. It is given only for a diagram that draws a part more than once.
+  Two alike connectors are never merged: the drawing does not say whether they are one interaction
+  or two.
+- A relation's `from` and `to` name parts. `fromShape` and `toShape` name the drawing an end is
+  at, when that is not the shape the part's id names.
+- A finding's `subjects` are shapes to go to: a part drawn more than once is pointed at by the
+  drawing that stands for it. The finding's `id` is worked out from the part, so it stays the same
+  when a drawing is added or deleted, including the one the part was first drawn as.
+
+A diagram that draws every part once reads exactly as before: the same text, the same JSON and
+the same finding ids.
+
 ## Checking it
 
 ```bash
@@ -153,6 +175,11 @@ A selector picks parts by `kind` (a shape type such as `service`, or a kind such
 `api` or `cache`), `name` and `boundary` (`*` stands for anything), `technology`, and `scope`
 (`internal` or `external`). Every field given must match.
 
+A part drawn in more than one view is held against a rule once. It is in a `boundary` when any of
+its drawings is, it has `evidence` when any drawing cites some, and a dependency drawn again in
+each view breaks a rule once, with every connector that draws it among the finding's `subjects`.
+Its `description` is the one on the drawing that stands for it.
+
 - A broken rule is a `violation`, at the rule's `severity` (`error` unless it says otherwise).
 - A rule that matches nothing says so, so a misspelt name does not pass for ever.
 - Rules are data. There is no expression language and nothing in a rule file is run; a file with
@@ -178,6 +205,10 @@ what the [outage walk](outage.md) says fails if it stops.
 All of it is read from the drawing: what is drawn as connected, not what was measured. Where the
 drawing says nothing, so does `impact`.
 
+For a part drawn in more than one view, name it by its label or by the id of any of its drawings:
+the answer is about the part, and lists everything once. The outage walk reads one view, so that
+section says which view it was read in: the one the drawing you named is in.
+
 ## What changed
 
 ```bash
@@ -193,6 +224,21 @@ draftcanvas diff before.draftcanvas after.draftcanvas
   diagram that was only rearranged says so. A diagram drawn again with new ids is still read as
   the same parts when their names and places make that unambiguous.
 - **Findings** the change introduced or resolved.
+
+A part drawn in another view is not a part added. In `--json` each statement has a `kind`, and
+these say what happened to a part drawn more than once:
+
+| Kind | Says |
+| --- | --- |
+| `part-drawn-again` | A part is now also drawn in another view |
+| `drawing-removed` | One drawing of a part is gone and the part is still drawn elsewhere |
+| `part-separated` | Drawings that were one part with others are now a part of their own |
+| `relation-drawn-again` | A connector between two parts that were already connected that way, in a view where they were not |
+| `relation-drawing-removed` | A connector is gone from one view and the two parts are still connected in another |
+
+The last two never claim that two connectors are the same interaction, only that the two parts
+were already, or are still, connected. A connector to something a part was not connected to is a
+`relation-added` wherever it is drawn.
 
 ## Reviewing a pull request
 

@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { main, parseArgs } from '../../cli/main';
 import { fileSystemReader } from '../../cli/repo';
-import { REPO_LIMITS } from '../../src/checks';
+import { fingerprint, REPO_LIMITS } from '../../src/checks';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
 import type { DraftDocument, DraftNode, SourceEvidence } from '../../src/document/types';
 import { serializeDocument } from '../../src/export/project';
+import { line, plainStore, reshaped, shape, storeDrawnThrice } from '../fixtures/drawnAgain';
 
 const dir = mkdtempSync(join(tmpdir(), 'draftcanvas-cli-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -336,3 +337,252 @@ describe('reviewing a branch', () => {
     expect(await main(['review', '--repo', join(dir, 'reviewed'), '--base', 'main', '-o', join(dir, 'x.draftcanvas')])).toMatchObject({ code: 2 });
   });
 });
+
+describe('draftcanvas on a diagram where every part is drawn once', () => {
+  // Every line and every report here was recorded before a part could be drawn again. Text that
+  // people read in CI logs and JSON that scripts parse must not change for a diagram like this.
+  const pinned = join(dir, 'pinned');
+  mkdirSync(pinned, { recursive: true });
+  const store = join(pinned, 'store.draftcanvas');
+  writeFileSync(store, serializeDocument(plainStore()));
+  const rulesFile = join(pinned, 'rules.json');
+  writeFileSync(
+    rulesFile,
+    JSON.stringify({
+      version: 1,
+      rules: [
+        { id: 'no-web-to-db', type: 'must-not-depend', from: { name: 'Web' }, to: { kind: ['database'] }, transitive: true },
+        { id: 'no-direct', type: 'must-not-depend', from: { name: 'Billing' }, to: { kind: ['database'] } },
+        { id: 'through-web', type: 'must-go-through', from: { kind: ['actor'] }, to: { kind: ['service'] }, via: { name: 'Audit' } },
+        { id: 'no-loops', type: 'no-cycle', among: { boundary: 'Store' } },
+        { id: 'one-writer', type: 'no-shared-store', store: {} },
+        { id: 'edge', type: 'crossing-only-via', boundary: 'Store', via: { name: 'Web' } },
+        { id: 'tech', type: 'must-have', of: { kind: ['service'] }, require: 'technology' },
+        { id: 'cited', type: 'must-have', of: { kind: ['service'] }, require: 'evidence', severity: 'info' },
+      ],
+      waivers: [],
+    }),
+  );
+  const text = async (...args: string[]) => (await main(args)).stdout.split(pinned).join('<dir>');
+  /** A JSON report as one value: the folder and the tool's version, which are not the diagram's, taken out. */
+  const report = async (...args: string[]) => {
+    const parsed = JSON.parse((await main([...args, '--json'])).stdout);
+    parsed.tool.version = 'x';
+    return fingerprint(JSON.stringify(parsed).split(pinned).join('<dir>'));
+  };
+
+  it('prints inspect as it always has', async () => {
+    expect(await text('inspect', store)).toBe(
+      [
+        "Store — <dir>/store.draftcanvas",
+        "2 views · 10 parts · 1 boundary · 11 relations",
+        "",
+        "Top view",
+        "  Shopper  [actor, person]",
+        "  Web  [service]",
+        "  Orders  [service]  Spring Boot 3",
+        "  Orders DB  [database]  PostgreSQL 16",
+        "  Billing  [service]",
+        "  Stock  [service]",
+        "  Order events  [queue]",
+        "  Audit  [service]",
+        "  Shopper → Web  http",
+        "  Web → Orders  http",
+        "  Orders → Orders DB  readsWrites",
+        "  Billing → Orders DB  writes",
+        "  Orders → Billing  calls",
+        "  Billing → Stock  calls",
+        "  Stock → Orders  calls",
+        "  Orders → Order events  publishes",
+        "  Orders → Audit  publishes",
+        "  Web — Audit  uses",
+        "",
+        "Inside Orders",
+        "  Handler  [component]",
+        "  Repository  [component]",
+        "  Handler → Repository  calls",
+      ].join('\n') + '\n',
+    );
+    expect(await report('inspect', store)).toBe('7143afa9e95b79e4');
+  });
+
+  it('prints check as it always has', async () => {
+    expect(await text('check', store, '--config', rulesFile, '--today', '2026-01-01')).toBe(
+      [
+        "Store — <dir>/store.draftcanvas",
+        "2 views · 10 parts · 11 relations · 8 rules",
+        "Evidence was not checked: name the repository with --repo.",
+        "",
+        "error   rule/edge",
+        "        \"Orders\" and \"Order events\" are connected across \"Store\" without going through what rule \"edge\" allows.",
+        "error   rule/edge",
+        "        \"Orders\" and \"Audit\" are connected across \"Store\" without going through what rule \"edge\" allows.",
+        "error   rule/no-direct",
+        "        \"Billing\" depends on \"Orders DB\", which rule \"no-direct\" forbids.",
+        "error   rule/no-loops",
+        "        \"Billing\", \"Orders\", \"Stock\" form a loop, which rule \"no-loops\" forbids.",
+        "error   rule/no-web-to-db",
+        "        \"Web\" reaches \"Orders DB\", which rule \"no-web-to-db\" forbids.",
+        "error   rule/one-writer",
+        "        \"Orders DB\" is written by \"Orders\", \"Billing\"; rule \"one-writer\" allows one writer.",
+        "error   rule/tech",
+        "        \"Web\" has no technology, which rule \"tech\" requires.",
+        "error   rule/tech",
+        "        \"Audit\" has no technology, which rule \"tech\" requires.",
+        "error   rule/tech",
+        "        \"Stock\" has no technology, which rule \"tech\" requires.",
+        "error   rule/tech",
+        "        \"Billing\" has no technology, which rule \"tech\" requires.",
+        "error   rule/through-web",
+        "        \"Shopper\" reaches \"Web\" directly; rule \"through-web\" says it goes through something else.",
+        "warning model/dependency-cycle",
+        "        \"Billing\", \"Orders\", \"Stock\" call each other in a loop, as drawn.",
+        "warning review/shared-database",
+        "        \"Orders\" and \"Billing\" both write to database \"Orders DB\".",
+        "info    rule/cited",
+        "        \"Audit\" has no evidence, which rule \"cited\" requires.",
+        "info    rule/cited",
+        "        \"Billing\" has no evidence, which rule \"cited\" requires.",
+        "info    rule/cited",
+        "        \"Stock\" has no evidence, which rule \"cited\" requires.",
+        "info    rule/cited",
+        "        \"Web\" has no evidence, which rule \"cited\" requires.",
+        "",
+        "11 errors, 2 warnings, 4 notes.",
+      ].join('\n') + '\n',
+    );
+    expect(await report('check', store, '--config', rulesFile, '--today', '2026-01-01')).toBe('bf9699c09101de94');
+    expect(JSON.parse((await main(['check', store, '--json'])).stdout).checked).toEqual({ views: 2, parts: 10, relations: 11 });
+  });
+
+  it('prints impact as it always has', async () => {
+    expect(await text('impact', store, 'Orders')).toBe(
+      [
+        "Orders — part in Store",
+        "Read from the drawing: what is drawn as connected, not what was measured.",
+        "",
+        "Contains:    Handler, Repository",
+        "Reaches:     Orders DB, Billing, Order events, Audit, Stock, Web",
+        "Reached by:  Web, Stock, Shopper, Audit, Billing",
+        "Crosses:     Store to Order events",
+        "Crosses:     Store to Audit",
+        "Shares:      Orders DB with Billing",
+        "Shares:      Audit with Web",
+        "",
+        "If it stops",
+        "  Orders is down. Nothing drawn carries on without it.",
+        "  ? Stock and Web wait on Orders, and nothing drawn says what happens instead.",
+        "  - Billing waits on something that is failing, so the failure travels back up the chain.",
+        "  - Shopper is at the start of a chain that waits on Orders.",
+        "  ? Billing also writes to Orders DB. If that comes before the step that waits on Stock, it has already happened when that step fails; the drawing doesn't say which comes first, or what undoes it.",
+        "  - Everything that reaches Orders DB comes through Orders.",
+        "  ? Orders is drawn as a single instance, so nothing takes over when it goes.",
+      ].join('\n') + '\n',
+    );
+    expect(await report('impact', store, 'orders')).toBe('1d43b7ac0a2a747b');
+  });
+
+  it('prints diff as it always has', async () => {
+    const pruned = reshaped(plainStore(), (node) => (node.id === 'audit' ? null : node.id === 'stock' ? { ...node, text: 'Inventory' } : node));
+    const later = join(pinned, 'later.draftcanvas');
+    writeFileSync(later, serializeDocument({ ...pruned, nodes: [...pruned.nodes, shape('mail', 'service', 'Mailer')], edges: [...pruned.edges, line('o-m', 'orders', 'mail')] }));
+    expect(await text('diff', store, later)).toBe(
+      [
+        "Add Mailer and 1 connection, remove Audit and 2 connections and update 1 shape",
+        "  + Added Service “Mailer”",
+        "  + Added connection Orders → Mailer",
+        "  - Removed Service “Audit”",
+        "  - Removed connection Ellipse → Audit",
+        "  - Removed connection Web → Audit",
+        "  ~ Changed Service “Inventory”: text",
+        "",
+        "Architecture",
+        "  \"Stock\" is now called \"Inventory\".",
+        "  Added service \"Mailer\".",
+        "  Removed service \"Audit\".",
+        "  \"Orders\" now has a relation to \"Mailer\" (calls).",
+        "  The new relation from \"Orders\" to \"Mailer\" crosses \"Store\".",
+      ].join('\n') + '\n',
+    );
+  });
+});
+
+describe('draftcanvas on a diagram that draws a part in more than one view', () => {
+  const thrice = diagram('thrice.draftcanvas', storeDrawnThrice());
+
+  it('lists the part once, with where it is drawn, and counts the connections its relations draw', async () => {
+    const result = await main(['inspect', thrice]);
+    expect(result.stdout.split('\n').slice(1).join('\n')).toBe(
+      [
+        '3 views · 5 parts · 0 boundaries · 5 relations · 3 connections',
+        '',
+        'Top view',
+        '  Orders  [service]  Spring Boot 3  (also drawn inside Billing, inside Shop)',
+        '  Ledger  [database]  (also drawn inside Billing, inside Shop)',
+        '  Shop  [service]',
+        '  Billing  [service]',
+        '  Orders → Ledger  writes',
+        '  Shop → Orders  calls',
+        '',
+        'Inside Shop',
+        '  Cart  [component]',
+        '  Orders  (the same part as the one in the top view)',
+        '  Ledger  (the same part as the one in the top view)',
+        '  Orders → Ledger  writes',
+        '  Cart → Orders  calls',
+        '',
+        'Inside Billing',
+        '  Orders  (the same part as the one in the top view)',
+        '  Ledger  (the same part as the one in the top view)',
+        '  Orders → Ledger  writes',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('adds what a shared part needs to the JSON, under the same schema', async () => {
+    const json = JSON.parse((await main(['inspect', thrice, '--json'])).stdout);
+    expect(json.schema).toBe('draftcanvas.inspect/1');
+    expect(json.parts.map((part: { id: string }) => part.id)).toEqual(['orders', 'ledger', 'shop', 'billing', 'cart']);
+    expect(json.parts[0]).toMatchObject({
+      id: 'orders',
+      same: 'orders',
+      shape: 'orders',
+      appearances: [
+        { id: 'orders', room: [], boundaries: [] },
+        { id: 'orders-billing', room: ['billing'], owner: 'billing', boundaries: [] },
+        { id: 'orders-shop', room: ['shop'], owner: 'shop', boundaries: [] },
+      ],
+    });
+    expect(json.parts[2]).not.toHaveProperty('same');
+    expect(json.relations).toHaveLength(5);
+    expect(json.connections).toBe(3);
+    expect(json.relations[2]).toMatchObject({ id: 'shop-o-l', from: 'orders', to: 'ledger', fromShape: 'orders-shop', toShape: 'ledger-shop' });
+    expect(json.views.map((view: { parts: number }) => view.parts)).toEqual([4, 3, 2]);
+
+    const check = JSON.parse((await main(['check', thrice, '--json'])).stdout);
+    expect(check.schema).toBe('draftcanvas.check/1');
+    expect(check.checked).toEqual({ views: 3, parts: 5, relations: 5, connections: 3 });
+    expect((await main(['check', thrice])).stdout).toContain('3 views · 5 parts · 5 relations · 3 connections');
+  });
+
+  it('answers impact for the part, by its label or by any of its drawings', async () => {
+    const byLabel = await main(['impact', thrice, 'Orders']);
+    expect(byLabel.code).toBe(0);
+    expect(byLabel.stdout).toContain('Drawn:       in the top view, inside Billing, inside Shop\nReaches:     Ledger\nReached by:  Shop, Cart\n');
+    expect(byLabel.stdout).toContain('If it stops (as drawn in the top view)');
+    const byDrawing = JSON.parse((await main(['impact', thrice, 'orders-shop', '--json'])).stdout);
+    expect(byDrawing).toMatchObject({ schema: 'draftcanvas.impact/1', id: 'orders', same: 'orders', shape: 'orders', downstream: { ids: ['ledger'], total: 1 }, upstream: { ids: ['shop', 'cart'], total: 2 }, outage: { room: ['shop'] } });
+    expect(byDrawing.appearances).toHaveLength(3);
+    expect((await main(['impact', thrice, 'orders-billing'])).stdout).toContain('If it stops (as drawn inside Billing)');
+  });
+
+  it('says a part was drawn again or a drawing removed, not a part added or removed', async () => {
+    const fewer = diagram('fewer.draftcanvas', reshaped(storeDrawnThrice(), (node) => (node.id === 'orders-billing' || node.id === 'ledger-billing' ? null : node)));
+    const drawn = await main(['diff', fewer, thrice]);
+    expect(drawn.stdout).toContain('Architecture\n  "Orders" is now also drawn inside "Billing".\n  "Ledger" is now also drawn inside "Billing".\n  "Orders" and "Ledger" were already connected; the relation is now also drawn inside "Billing" (writes).\n');
+    const json = JSON.parse((await main(['diff', thrice, fewer, '--json'])).stdout);
+    expect(json.architecture.map((change: { kind: string }) => change.kind)).toEqual(['drawing-removed', 'drawing-removed', 'relation-drawing-removed']);
+  });
+});
+

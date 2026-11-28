@@ -318,6 +318,26 @@ and people travel between them.
 - A link adds no relationship for flows, semantics and outage reads, which follow drawn relationships only. An `impact` read and the `checks` do follow it: two halves that meet at linked junctions are one relationship there.
 - `link` on any other element type is `UNSUPPORTED`.
 
+### Parts drawn in more than one view
+
+A person can draw the same part in several views. Its drawings share `same`, an id the app
+chooses; an agent reads it and cannot set it.
+
+- `read_diagram` returns `same` on each element that is such a drawing, and `appearances: [{same,
+  label, places: [{id, view}]}]` for every such part with a drawing on the page. `label` is the
+  name the drawings share. A drawing that keeps its own words has `ownLabel: true`: its label is
+  not the part's. `query` finds every drawing of a part by its `same`.
+- `set.label`, `set.technology`, `set.type` and `set.replicas` on one drawing change every drawing,
+  in every view. The receipt names each one that changed with its view, a review or proposal lists
+  each as its own row, and a `scope` that does not hold them refuses the change. A drawing with
+  `ownLabel` neither sends its label nor takes one.
+- Everything else stays the one drawing's: where it is, its description, colour, notes, evidence
+  and inside view.
+- An `impact` read and the `checks` count the part once. `impact` takes any of its drawings, and
+  answers with `same` and `appearances: [{id, view}]`; every id in it is an element's, a part drawn
+  more than once named by the drawing that stands for it.
+- Flows, semantics and outage reads follow one view's drawing, as they always have.
+
 ## Selection-aware editing
 
 An agent captures the selection once, then edits only those ids, even if the person selects

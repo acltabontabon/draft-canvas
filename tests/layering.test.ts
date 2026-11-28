@@ -179,8 +179,9 @@ describe('the dependency rules are kept', () => {
     ['gallery', within('document')],
     // The loop finder is shared with the architecture model (`model/scc.ts`), the one implementation.
     ['traffic', within('document', 'model')],
-    // The architecture read out of the file: derived from the model and the room tree, nothing else.
-    ['model', within('document', 'depth')],
+    // The architecture read out of the file: derived from the model and the room tree, and from
+    // `appearances/` for which shapes are one part drawn again, which it must not work out a second way.
+    ['model', within('document', 'depth', 'appearances')],
     // Checks read the file, the model and how work travels, and reach a repository only through
     // the reader they are handed (`checks/evidence/reader.ts`).
     ['checks', within('document', 'depth', 'model', 'traffic')],

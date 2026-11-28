@@ -3,7 +3,8 @@
  * tangled. They read the drawing alone, need no repository, and never change it.
  *
  * - The semantic review (`review.ts`), every view of the file, as findings.
- * - Longer call loops than the review's two-part one, from the architecture model.
+ * - Longer call loops than the review's two-part one, from the architecture model, which sees a
+ *   part drawn in several views as one part: such a loop may lie across views.
  * - A view whose parts don't match its level (`depth/c4.ts`).
  * - Connectors the model could not read as a relationship.
  */
@@ -14,6 +15,7 @@ import { effectiveLevel } from '../depth/level';
 import { roomsOf } from '../depth/tree';
 import { cyclesOf } from '../model/graph';
 import { labelOf, modelOf, type ArchModel, type Relation } from '../model/model';
+import { about, viewCount } from './about';
 import { finding, type Finding, type Severity } from './finding';
 import { reviewView, type ReviewCode } from './review';
 
@@ -73,13 +75,18 @@ export function builtinFindings(file: DraftDocument, model: ArchModel = modelOf(
       const part = model.entities.get(id) ?? model.boundaries.get(id);
       return part ? quoted(labelOf(part), !!part.name) : id;
     });
+    const named = about(model, loop);
+    // A part drawn in several views may call one neighbour in one view and be called by another in
+    // the next: no single view shows the loop, so the sentence says how many it takes.
+    const members = new Set(loop);
+    const views = named.identity ? viewCount(model.relations.filter((relation) => isSyncCall(relation) && members.has(relation.from) && members.has(relation.to)).flatMap((relation) => (relation.toRoom ? [relation.room, relation.toRoom] : [relation.room]))) : 1;
     out.push(
       finding({
         rule: 'model/dependency-cycle',
         class: 'advisory',
         severity: 'warning',
-        subjects: loop,
-        message: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''} call each other in a loop, as drawn.`,
+        ...named,
+        message: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''} call each other in a loop${views > 1 ? ` across ${views} views` : ''}, as drawn.`,
         ...(first && first.room.length ? { room: [...first.room] } : {}),
       }),
     );

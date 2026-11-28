@@ -22,7 +22,7 @@ import { realRepairs } from '../src/document/validate';
 import { describe } from '../src/evolution/summary';
 import { isEmptyDiff, semanticDiff } from '../src/evolution/diff';
 import { deserializeDocument } from '../src/export/project';
-import { architectureChanges, labelOf, modelOf, type ArchModel } from '../src/model';
+import { architectureChanges, connectionsOf, drawingsOf, labelOf, modelOf, partOf, type ArchModel, type Entity } from '../src/model';
 import { renderDocumentSvg } from '../src/render/svg/document';
 import { fileSystemReader, RepoError } from './repo';
 import { review as reviewRepo, reviewMarkdown, ReviewError } from './review';
@@ -132,14 +132,42 @@ function repairFindings(repairs: readonly string[]): Finding[] {
 
 // --- inspect ---------------------------------------------------------------------------------
 
+/**
+ * How many pairs of parts are connected, each way counted once, when that is not plain from the
+ * relations: a part drawn in more than one view has a relation for each connector drawn, so the
+ * same dependency is listed once for each view it is drawn in. Absent when every part is drawn once.
+ */
+function connectionCount(model: ArchModel): { connections: number } | Record<string, never> {
+  return model.aliases.size > 0 ? { connections: connectionsOf(model).length } : {};
+}
+
 function modelJson(model: ArchModel) {
   return {
     views: model.rooms.map((room) => ({ path: room.path, level: room.level ?? null, parts: room.entities.length, boundaries: room.boundaries.length, relations: room.relations.length })),
     parts: [...model.entities.values()],
     boundaries: [...model.boundaries.values()],
     relations: model.relations,
+    ...connectionCount(model),
     unread: model.unread,
   };
+}
+
+/** Where a view is, as a sentence says it: "in the top view", or "inside" the shape that owns it. */
+function whereOf(model: ArchModel, path: readonly string[]): string {
+  if (path.length === 0) return 'in the top view';
+  const owner = partOf(model, path[path.length - 1]!);
+  return `inside ${owner ? labelOf(owner) : path.join('/')}`;
+}
+
+function samePath(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+/** The other views a part is drawn in, for a part drawn in more than one. */
+function alsoDrawn(model: ArchModel, part: Entity, path: readonly string[]): string[] {
+  return drawingsOf(part)
+    .filter((drawing) => !samePath(drawing.room, path))
+    .map((drawing) => whereOf(model, drawing.room));
 }
 
 function inspect(args: Args, version: string): Outcome {
@@ -149,14 +177,25 @@ function inspect(args: Args, version: string): Outcome {
   if (args.flags.json) {
     return out(JSON.stringify({ schema: 'draftcanvas.inspect/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...modelJson(model) }, null, 2));
   }
-  const lines = [`${document.metadata.title} — ${path}`, `${plural(model.rooms.length, 'view')} · ${plural(model.entities.size, 'part')} · ${plural(model.boundaries.size, 'boundary', 'boundaries')} · ${plural(model.relations.length, 'relation')}`, ''];
+  const connections = connectionCount(model).connections;
+  const lines = [
+    `${document.metadata.title} — ${path}`,
+    `${plural(model.rooms.length, 'view')} · ${plural(model.entities.size, 'part')} · ${plural(model.boundaries.size, 'boundary', 'boundaries')} · ${plural(model.relations.length, 'relation')}${connections === undefined ? '' : ` · ${plural(connections, 'connection')}`}`,
+    '',
+  ];
   for (const room of model.rooms) {
-    const owner = room.path.length ? model.entities.get(room.path[room.path.length - 1]!) : undefined;
+    const owner = room.path.length ? partOf(model, room.path[room.path.length - 1]!) : undefined;
     lines.push(`${room.path.length ? `Inside ${owner ? labelOf(owner) : room.path.join('/')}` : 'Top view'}${room.level ? ` (${room.level})` : ''}`);
     for (const id of room.entities) {
       const part = model.entities.get(id)!;
+      // A part drawn in several views is described once, where its stand-in is, and named in the others.
+      if (part.appearances && !samePath(part.room, room.path)) {
+        lines.push(`  ${labelOf(part)}  (the same part as the one ${whereOf(model, part.room)})`);
+        continue;
+      }
       const role = part.c4 && part.c4.role !== 'unspecified' ? `, ${part.c4.role}` : '';
-      lines.push(`  ${labelOf(part)}  [${part.category}${role}]${part.technology ? `  ${part.technology}` : ''}`);
+      const elsewhere = part.appearances ? alsoDrawn(model, part, room.path) : [];
+      lines.push(`  ${labelOf(part)}  [${part.category}${role}]${part.technology ? `  ${part.technology}` : ''}${elsewhere.length ? `  (also drawn ${elsewhere.join(', ')})` : ''}`);
     }
     for (const relation of model.relations) {
       if (!room.relations.includes(relation.id)) continue;
@@ -241,6 +280,7 @@ function checkText(document: DraftDocument, path: string, report: CheckReport, w
   const lines = [`${document.metadata.title} — ${path}`];
   lines.push(
     `${plural(checked.views, 'view')} · ${plural(checked.parts, 'part')} · ${plural(checked.relations, 'relation')}` +
+      (checked.connections !== undefined ? ` · ${plural(checked.connections, 'connection')}` : '') +
       (checked.evidence ? ` · ${plural(checked.evidence.cited, 'evidence entry', 'evidence entries')}, ${checked.evidence.intact} intact` : '') +
       (checked.rules !== undefined ? ` · ${plural(checked.rules, 'rule')}` : ''),
   );
@@ -306,10 +346,14 @@ function diff(args: Args, version: string): Outcome {
 
 // --- impact ----------------------------------------------------------------------------------
 
-/** The part `wanted` names: by id, or by its label when exactly one part carries it. */
+/**
+ * The part `wanted` names: by id, or by its label when exactly one part carries it. An id is a
+ * shape's, any drawing of the part, or what the part is known by; a part drawn in several views
+ * is one part, so its label names it however often it is drawn.
+ */
 function partFor(model: ArchModel, wanted: string | undefined): string {
   if (!wanted) throw new UsageError('Name the part: its id, or its label in quotes.');
-  if (model.entities.has(wanted) || model.boundaries.has(wanted)) return wanted;
+  if (partOf(model, wanted) || model.boundaries.has(wanted)) return wanted;
   const all = [...model.entities.values(), ...model.boundaries.values()];
   const plain = (name: string) => name.trim().toLowerCase();
   const named = all.filter((part) => part.name && plain(part.name) === plain(wanted));
@@ -326,12 +370,14 @@ function impact(args: Args, version: string): Outcome {
   if (args.flags.json) {
     return out(JSON.stringify({ schema: 'draftcanvas.impact/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...report }, null, 2));
   }
+  // An id here is what a part is known by, a boundary, or the shape that owns a view.
   const name = (id: string) => {
-    const part = model.entities.get(id) ?? model.boundaries.get(id);
+    const part = partOf(model, id) ?? model.boundaries.get(id);
     return part ? labelOf(part) : id;
   };
   const listed = (ids: readonly string[], total = ids.length) => (ids.length ? `${ids.slice(0, 12).map(name).join(', ')}${total > 12 ? ` and ${total - 12} more` : ''}` : 'nothing');
   const lines = [`${report.name} — ${report.kind === 'boundary' ? 'boundary' : 'part'} in ${document.metadata.title}`, report.basis, ''];
+  if (report.appearances) lines.push(`Drawn:       ${report.appearances.map((drawing) => whereOf(model, drawing.room)).join(', ')}`);
   if (report.inside.length) lines.push(`Inside:      ${listed(report.inside)}`);
   if (report.contains.length) lines.push(`Contains:    ${listed(report.contains)}`);
   lines.push(`Reaches:     ${listed(report.downstream.ids, report.downstream.total)}${report.downstream.truncated ? ' (and possibly more)' : ''}`);
@@ -341,7 +387,7 @@ function impact(args: Args, version: string): Outcome {
   if (report.flows.length) lines.push(`Flows:       ${report.flows.map((flow) => flow.title || 'Untitled flow').join(', ')}`);
   if (report.openPoints.length) lines.push(`Open points: ${report.openPoints.length}`);
   if (report.outage) {
-    lines.push('', 'If it stops', `  ${report.outage.headline}`);
+    lines.push('', report.outage.room ? `If it stops (as drawn ${whereOf(model, report.outage.room)})` : 'If it stops', `  ${report.outage.headline}`);
     for (const note of report.outage.notes.slice(0, 12)) lines.push(`  ${note.tone === 'question' ? '?' : note.tone === 'shield' ? '+' : '-'} ${note.text}`);
     for (const flow of report.outage.flows) if (flow.state !== 'unaffected') lines.push(`  ${flow.title || 'Untitled flow'}: ${flow.note}`);
   } else {

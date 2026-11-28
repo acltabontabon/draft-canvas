@@ -15,7 +15,9 @@ import { continuationsFor } from '../continuation';
 import { classify, systemBoundaryOf, type C4Classification } from '../depth/c4';
 import { effectiveLevel } from '../depth/level';
 import { canCreateInside, hasInside, ownerAt, resolvePath, roomsOf, viewOf, type DepthPath } from '../depth/tree';
+import { appearancesOf, readingOf } from '../appearances/groups';
 import { groupLabel, membersOf } from '../junctions/groups';
+import { modelOf, shapeOf } from '../model/model';
 import { relationshipCaptionLabel } from '../document/edgeSemantics';
 import { categoryOf } from '../document/connectorSemantics';
 import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftNode } from '../document/types';
@@ -116,15 +118,16 @@ export function readLookup(file: DraftDocument, args: Record<string, unknown>, r
   const query = args.query.trim().toLowerCase();
   const matches: Record<string, unknown>[] = [];
   let total = 0;
-  const add = (id: string, label: string, type: string, path: DepthPath, link?: string) => {
-    if (!id.toLowerCase().includes(query) && !label.toLowerCase().includes(query) && !link?.toLowerCase().includes(query)) return;
+  // `same` is found like a junction's `link`: asked for by what a part is known by, every drawing of it comes back.
+  const add = (id: string, label: string, type: string, path: DepthPath, link?: string, same?: string) => {
+    if (!id.toLowerCase().includes(query) && !label.toLowerCase().includes(query) && !link?.toLowerCase().includes(query) && !same?.toLowerCase().includes(query)) return;
     total += 1;
     if (matches.length === 20) return;
     const shown = truncated(label, 200);
-    matches.push({ id, label: shown.text, type, view: { inside: [...path] }, ...(link ? { link } : {}), ...(shown.truncated ? { labelTruncated: true } : {}) });
+    matches.push({ id, label: shown.text, type, view: { inside: [...path] }, ...(link ? { link } : {}), ...(same ? { same } : {}), ...(shown.truncated ? { labelTruncated: true } : {}) });
   };
   for (const room of roomsOf(file)) {
-    for (const node of room.graph.nodes) add(node.id, node.text ?? '', typeWordOf(node), room.path, node.link);
+    for (const node of room.graph.nodes) add(node.id, node.text ?? '', typeWordOf(node), room.path, node.link, node.same);
     for (const edge of room.graph.edges) add(edge.id, edge.label ?? '', 'relationship', room.path);
     for (const flow of room.graph.flows) add(flow.id, flow.title, 'flow', room.path);
   }
@@ -162,7 +165,7 @@ export function readEdit(file: DraftDocument, args: Record<string, unknown>, rev
     const view = { inside: [...room.path] };
     const nodes = new Map(room.graph.nodes.map(node => [node.id, node]));
     for (const node of room.graph.nodes) {
-      if (contains(node.id, node.text ?? '', node.link ?? '')) add(() => ({ id: node.id, type: typeWordOf(node), ...text(node.text ?? ''), view, ...(node.link ? { link: node.link } : {}), ...(hasInside(node) ? { inside: true } : {}) }));
+      if (contains(node.id, node.text ?? '', node.link ?? '', node.same ?? '')) add(() => ({ id: node.id, type: typeWordOf(node), ...text(node.text ?? ''), view, ...(node.link ? { link: node.link } : {}), ...(node.same ? { same: node.same } : {}), ...(hasInside(node) ? { inside: true } : {}) }));
     }
     for (const edge of room.graph.edges) {
       const fromLabel = nodes.get(edge.source)?.text ?? '';
@@ -353,22 +356,35 @@ function checksRead(file: DraftDocument): Record<string, unknown> {
   };
 }
 
-/** What a change to one element or group touches, anywhere in the file (`checks/impact.ts`). */
+/**
+ * What a change to one element or group touches, anywhere in the file (`checks/impact.ts`).
+ *
+ * An element drawn in more than one view is one part: asked about any of its drawings, the answer
+ * is about the part and names everything once. Every id is an element's, so it can be read or
+ * edited next: a part drawn in several views is named by the drawing that stands for it, and
+ * `appearances` says where each of its drawings is.
+ */
 function impactRead(file: DraftDocument, input: ReadArgs['impact']): Record<string, unknown> | undefined {
   if (input === undefined || input === null) return undefined;
   if (typeof input !== 'object' || Array.isArray(input) || typeof input.element !== 'string') throw new AgentError('INVALID_INPUT', 'impact is {element: "<element or group id>"}.');
-  const read = impactOf(file, input.element);
+  const model = modelOf(file);
+  const read = impactOf(file, input.element, model);
   if (!read) throw new AgentError('INVALID_INPUT', 'impact.element is not an element or group of this diagram.', { hint: 'Read the view first and pass one of its element or group ids.' });
-  const reach = (side: typeof read.downstream) => ({ ids: side.ids.slice(0, IMPACT_LISTED), total: side.total, ...(side.truncated ? { truncated: true } : {}) });
+  const element = (id: string) => {
+    const part = model.entities.get(id);
+    return part ? shapeOf(part) : id;
+  };
+  const reach = (side: typeof read.downstream) => ({ ids: side.ids.slice(0, IMPACT_LISTED).map(element), total: side.total, ...(side.truncated ? { truncated: true } : {}) });
   return {
-    element: read.id,
+    element: input.element,
     basis: read.basis,
+    ...(read.same !== undefined ? { same: read.same, appearances: read.appearances!.map((drawing) => ({ id: drawing.id, view: [...drawing.room] })) } : {}),
     ...(read.room.length ? { view: read.room } : {}),
-    ...(read.contains.length ? { contains: read.contains.slice(0, IMPACT_LISTED) } : {}),
+    ...(read.contains.length ? { contains: read.contains.slice(0, IMPACT_LISTED).map(element) } : {}),
     reaches: reach(read.downstream),
     reachedBy: reach(read.upstream),
-    ...(read.crossings.length ? { crossings: read.crossings.slice(0, IMPACT_LISTED) } : {}),
-    ...(read.shares.length ? { shares: read.shares.slice(0, IMPACT_LISTED) } : {}),
+    ...(read.crossings.length ? { crossings: read.crossings.slice(0, IMPACT_LISTED).map((crossing) => ({ ...crossing, other: element(crossing.other) })) } : {}),
+    ...(read.shares.length ? { shares: read.shares.slice(0, IMPACT_LISTED).map((share) => ({ id: element(share.id), with: share.with.map(element) })) } : {}),
     ...(read.flows.length ? { flows: read.flows.map((flow) => flow.id) } : {}),
     ...(read.openPoints.length ? { openPoints: read.openPoints } : {}),
   };
@@ -463,6 +479,34 @@ function linkedJunctionsOf(file: DraftDocument, page: readonly DraftNode[]): Lin
   return groups;
 }
 
+interface DrawnAgain {
+  same: string;
+  label: string;
+  places: Array<{ id: string; view: string[]; ownLabel?: true }>;
+}
+
+/**
+ * The parts drawn in more than one view with a drawing among `page`: each with the name its
+ * drawings share and every place it is drawn, the view path of each. Facts about the file as
+ * drawn; a group of one is a part whose other drawings were deleted. A drawing that keeps its own
+ * words says so (`ownLabel`): its label is not the part's, and a rename of the part passes it by.
+ */
+function appearancesOn(file: DraftDocument, page: readonly DraftNode[]): DrawnAgain[] {
+  const seen = new Set<string>();
+  const groups: DrawnAgain[] = [];
+  for (const node of page) {
+    if (!node.same || seen.has(node.same)) continue;
+    seen.add(node.same);
+    const members = appearancesOf(file, node.same);
+    groups.push({
+      same: node.same,
+      label: readingOf(members)?.values.text ?? '',
+      places: members.map((member) => ({ id: member.node.id, view: [...member.path], ...(member.node.ownName ? { ownLabel: true as const } : {}) })),
+    });
+  }
+  return groups;
+}
+
 function project(
   file: DraftDocument,
   view: DraftDocument,
@@ -543,6 +587,9 @@ function project(
       ...(node.replicas ? { replicas: node.replicas } : {}),
       // A junction's group: the same value on another junction is where this one continues.
       ...(node.link ? { link: node.link } : {}),
+      // The part this is a drawing of: the same value on an element of another view is the same part.
+      ...(node.same ? { same: node.same } : {}),
+      ...(node.same && node.ownName ? { ownLabel: true } : {}),
       // Set by create, add and set.color; read back so an edit can keep or change it knowingly.
       ...(node.accent ? { color: node.accent } : {}),
       ...held,
@@ -657,6 +704,12 @@ function project(
       // no connector shows, so it is said here rather than left to be worked out from equal names.
       const linked = linkedJunctionsOf(file, page);
       return linked.length ? { linkedJunctions: linked } : {};
+    })(),
+    ...(() => {
+      // Where else the parts on this page are drawn: said here, as a link is, rather than left to
+      // be worked out from equal names, which two different parts may share.
+      const again = appearancesOn(file, page);
+      return again.length ? { appearances: again } : {};
     })(),
   };
   if (partial) {
