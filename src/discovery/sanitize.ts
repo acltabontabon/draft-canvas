@@ -182,14 +182,26 @@ function encoded(text: string): boolean {
 /**
  * `text` with what joins a name's words taken out, and the numbers that stand on their own between
  * them (a date, a version) with it: what is left is what an encoded value cut into pieces would be.
+ *
+ * One join is left standing: the dot between a type and a constant of it, as source code writes one
+ * (`CatalogPaths.FEATURED`, `KafkaTopics.ORDER_CREATED`). Each side is a name in its own case and
+ * is judged as one; run together they would read as neither.
  */
 function joined(text: string): string {
   if (!/[-_.:/@]/.test(text)) return text;
   return text
+    .replace(CONSTANT_OF_TYPE, '$1 $2')
     .split(/[-_.:/@]/)
     .filter((piece) => !/^[0-9]{1,8}$/.test(piece))
     .join('');
 }
+
+/**
+ * A camel-case name, a dot, and a name in capitals that ends there: no letter or digit before it,
+ * and after it nothing that would join more on. Each hump begins at a capital and nowhere else, so
+ * there is one way to read it and no going back over it.
+ */
+const CONSTANT_OF_TYPE = /(?<![A-Za-z0-9])([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*)\.([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)(?![A-Za-z0-9_.:/@-])/g;
 
 /**
  * Whether `text` has the shape of a secret. The words `token`, `password`, `secret` and `key` are
@@ -279,9 +291,23 @@ export function sanitizePathTemplate(raw: unknown): Kept | null {
   return `/${out.join('/')}${trailing ? '/' : ''}` as Kept;
 }
 
+/** The methods an HTTP endpoint is said to answer. `ANY` is every method: a mapping that names none. */
+export const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'ANY'] as const;
+
+/**
+ * An HTTP endpoint as a fact is named for one: `GET /orders/{id}`. The method is one of
+ * `HTTP_METHODS`, exactly; the path is held to `sanitizePathTemplate`. Anything else is refused whole.
+ */
+export function sanitizeEndpoint(method: unknown, path: unknown): Kept | null {
+  if (typeof method !== 'string' || method.length > 8 || !(HTTP_METHODS as readonly string[]).includes(method)) return null;
+  const template = sanitizePathTemplate(path);
+  return template === null ? null : (`${method} ${template}` as Kept);
+}
+
 /** The parameter a path part names, `undefined` when it is a literal, `null` when it is neither. */
 function parameterOf(part: string): string | null | undefined {
-  if (part === '*' || part === '**') return '*';
+  // `{*}` is how a wildcard is written once it has been through here: kept, it reads the same again.
+  if (part === '*' || part === '**' || part === '{*}') return '*';
   let name: string | undefined;
   if (part.startsWith(':')) name = part.slice(1);
   else if (part.startsWith('{') && part.endsWith('}')) name = part.slice(1, -1).replace(/^\*/, '').split(':')[0];
@@ -434,6 +460,7 @@ export const SANITIZE = {
   name: sanitizeName,
   channel: sanitizeChannel,
   pathTemplate: sanitizePathTemplate,
+  endpoint: sanitizeEndpoint,
   host: sanitizeHost,
   urlHost: sanitizeUrlHost,
   symbol: sanitizeSymbol,

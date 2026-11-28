@@ -167,8 +167,55 @@ export const MANIFEST_READER = declareReader('manifest', 1, {
   folderName: 'The name of its folder was not kept.',
 });
 
+/** The Spring Boot reader (`providers/spring.ts`). A bean is declared, never created or running; an injection is a declared dependency, never a call. */
+export const SPRING_READER = declareReader('spring', 1, {
+  tooLong: 'It is longer than a file this reader reads.',
+  otherLanguage: 'Kotlin, Groovy and Scala sources are not read.',
+  notBuildFile: 'Not read as the build file its name says.',
+  stoppedAt: 'Not read past line {count}; it stops being Java this reader follows there.',
+  partSkipped: 'Something at line {count} was not understood and was stepped over.',
+  oneUnkept: '1 name was not kept.',
+  someUnkept: '{count} names were not kept.',
+  cutShort: 'Not every Java file was read, so what its parts depend on is not settled.',
+  includesComputed: 'A script works out which modules are included at line {count}; they were not read.',
+  modulesComputed: 'A module at line {count} is named by a property; it was not read.',
+  dependenciesComputed: 'A module it depends on is named at line {count} in a way this reader does not follow; it is not within reach.',
+  namedByConfig: 'Named by spring.application.name in its default configuration.',
+  namedByModule: 'Named for its build module; its default configuration sets no spring.application.name.',
+  namedByClass: 'Named for its application class; no spring.application.name or build module names it.',
+  packageModule: "A package directly under the application's base package; a naming convention, not a declared boundary.",
+  withinReach: "Declared in a class within this application's reach.",
+  declaredClient: "Declared as a client within this application's reach; a declaration, not an observed call.",
+  declaredStore: "Declared in this application's configuration or build; nothing read says what it reads or writes.",
+  storeFromUrl: 'Declared by {key} in the default configuration; the product is read from the scheme of the address.',
+  storeFromSetting: 'Declared by {key} in the default configuration.',
+  storeFromProfile: 'Declared by {key} in the configuration of the profile {name}.',
+  storeFromStarter: 'Declared by the dependency {name} of its build; its default configuration sets no address.',
+  addressFromConfig: 'Its address is set by {key} in the default configuration.',
+  addressNotSet: 'Its address is set by {key}, which the default configuration does not set.',
+  addressConstant: 'Its address is the constant {key}, which is not a string in the files read.',
+  addressComputed: 'Its address is worked out when it runs; it is not in the source as a string.',
+  addressFromFactory: 'Its address is set where the bean method {symbol} creates it.',
+  destinationFromConfig: 'Named by {key} in the default configuration.',
+  destinationNotSet: 'Named by {key}, which the default configuration does not set.',
+  destinationConstant: 'Named by the constant {key}, which is not a string in the files read.',
+  destinationComputed: 'Its destination is worked out when it runs; it is not in the source as a name.',
+  pathNotSet: 'Its path is set by {key}, which the default configuration does not set.',
+  pathConstant: 'Its path is the constant {key}, which is not a string in the files read.',
+  pathAliased: 'Its path is passed through a composed annotation; attribute aliases are not followed.',
+  onlyCandidate: 'The only declared candidate in the files read for the type that is injected.',
+  byQualifier: 'Chosen by the qualifier {name} among {count} declared candidates.',
+  byPrimary: 'Chosen by Primary among {count} declared candidates.',
+  byName: 'Chosen by the name {name} of what is injected, among {count} declared candidates.',
+  ambiguous: 'One of {count} declared candidates for the type that is injected; nothing read decides between them.',
+  conditionalCandidate: 'One of {count} declared candidates; which holds depends on a profile or condition the source states.',
+  typeNotRead: 'Declared as injected; its type is not in the files read.',
+  noDeclaration: 'Declared as injected; nothing read declares a bean of its type.',
+  sameEvent: 'Listens for the event type {name}, which this publishes, in the same application.',
+});
+
 /**
  * Every reader, and every version of one, this build can hold a snapshot to. A reader whose version
  * is raised keeps the declaration of the version before it here, or snapshots it wrote stop opening.
  */
-export const KNOWN_READERS: readonly ReaderDeclaration[] = [COMPOSE_READER, MANIFEST_READER];
+export const KNOWN_READERS: readonly ReaderDeclaration[] = [COMPOSE_READER, MANIFEST_READER, SPRING_READER];

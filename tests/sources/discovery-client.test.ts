@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { composeProvider, discover, manifestProvider, memoryReader, type RepoReader, type Snapshot } from '../../src/discovery';
+import { discover, manifestProvider, memoryReader, PROVIDERS, type RepoReader, type Snapshot } from '../../src/discovery';
 import type { RunProgress } from '../../src/discovery/protocol';
 import { runDiscovery, type DiscoveryWorker } from '../../src/sources/discoveryClient';
 import { COMPOSE, inlineWorker } from './support';
@@ -12,7 +12,6 @@ import { COMPOSE, inlineWorker } from './support';
 
 const SOURCE = { id: 'src_shop', name: 'shop' };
 const FILES: Record<string, string> = { 'docker-compose.yml': COMPOSE, 'orders/pom.xml': '<project/>', 'billing/pom.xml': '<project/>', 'README.md': '# Shop' };
-const PROVIDERS = [composeProvider, manifestProvider];
 
 /** A reader that records every question, and can be held at a file until it is let go. */
 function recording(files = FILES, holdAt?: string) {
@@ -58,10 +57,11 @@ describe('a discovery run on its worker', () => {
     expect(asked).not.toContain('README.md');
     expect(asked).toEqual(expect.arrayContaining(['docker-compose.yml', 'orders/pom.xml', 'billing/pom.xml']));
     expect(progress[0]).toEqual({ phase: 'listing', read: 0, of: 0 });
-    expect(progress[1]).toEqual({ phase: 'reading', read: 0, of: 3 });
-    expect(progress[progress.length - 1]).toEqual({ phase: 'reading', read: 3, of: 3 });
+    // Three files, five reads: a POM is read by the reader of build files and by the Spring Boot reader, each for its own account.
+    expect(progress[1]).toEqual({ phase: 'reading', read: 0, of: 5 });
+    expect(progress[progress.length - 1]).toEqual({ phase: 'reading', read: 5, of: 5 });
     // The worker is given no reader and no handle: only the request, and answers.
-    expect(worker.sent.map((message) => message.type)).toEqual(['run', 'listed', 'file', 'file', 'file']);
+    expect(worker.sent.map((message) => message.type)).toEqual(['run', 'listed', 'file', 'file', 'file', 'file', 'file']);
     expect(worker.terminated).toBe(true);
   });
 

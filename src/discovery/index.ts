@@ -15,5 +15,5 @@ export * from './reader';
 export * from './run';
 export * from './sanitize';
 export * from './sentences';
-export { PROVIDERS, composeProvider, manifestProvider } from './providers';
+export { PROVIDERS, composeProvider, manifestProvider, springProvider } from './providers';
 export { composeFiles, knownImage, readCompose, type ComposeService } from './providers/compose';

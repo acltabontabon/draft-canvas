@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { composeProvider, knownImage, manifestProvider, memoryReader, parseSnapshot, PROVIDERS, readCompose, snapshotText, type Fact, type Snapshot } from '../../src/discovery';
 import { composeServices } from '../../src/checks';
@@ -211,11 +211,15 @@ describe('the manifest provider', () => {
   });
 
   it('runs beside the Compose provider, in id order, each accounting for its own files', async () => {
-    expect(PROVIDERS.map((provider) => provider.id)).toEqual(['compose', 'manifest']);
+    expect(PROVIDERS.map((provider) => provider.id)).toEqual(['compose', 'manifest', 'spring']);
     const snapshot = await run(memoryReader({ ...FILES, 'docker-compose.yml': COMPOSE }), PROVIDERS);
-    expect(snapshot.providers).toEqual([{ id: 'compose', version: 1 }, { id: 'manifest', version: 1 }]);
-    expect(new Set(snapshot.units.map((unit) => unit.provider))).toEqual(new Set(['compose', 'manifest']));
-    expect(new Set(snapshot.facts.map((entry) => entry.by))).toEqual(new Set(['compose', 'manifest']));
+    expect(snapshot.providers).toEqual([{ id: 'compose', version: 1 }, { id: 'manifest', version: 1 }, { id: 'spring', version: 1 }]);
+    // The Spring Boot reader reads the Maven and Gradle build files too, for the modules they declare.
+    expect(new Set(snapshot.units.map((unit) => unit.provider))).toEqual(new Set(['compose', 'manifest', 'spring']));
+    expect(snapshot.units.filter((unit) => unit.provider === 'spring').map((unit) => unit.path)).toEqual(['orders/pom.xml', 'pom.xml', 'tools/build.gradle.kts', 'tools/settings.gradle.kts']);
+    expect(new Set(snapshot.facts.map((entry) => entry.by))).toEqual(new Set(['compose', 'manifest', 'spring']));
+    // The modules the root POM lists, said by the reader that read the list: beside the folders the manifest reader found.
+    expect(snapshot.facts.filter((entry) => entry.by === 'spring').map((entry) => [entry.kind, entry.name, entry.attrs?.project]).sort()).toEqual([['module', 'Shop', 'maven'], ['module', 'orders', 'maven']]);
     expect(snapshotText(snapshot)).not.toMatch(NEVER_KEPT);
     expect(parseSnapshot(JSON.parse(snapshotText(snapshot))).ok).toBe(true);
   });
@@ -227,10 +231,13 @@ describe('the manifest provider', () => {
  */
 describe('the providers that ship', () => {
   const dir = join(import.meta.dirname, '..', '..', 'src', 'discovery', 'providers');
-  const sources = readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), 'utf8')] as const);
+  // Each reader's file, and the files of the readers it is made of (`spring/`).
+  const sources = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => [relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'), readFileSync(join(entry.parentPath, entry.name), 'utf8')] as const);
 
   it('are read', () => {
-    expect(sources.map(([name]) => name).sort()).toEqual(['compose.ts', 'index.ts', 'manifest.ts']);
+    expect(sources.map(([name]) => name).sort()).toEqual(['compose.ts', 'index.ts', 'manifest.ts', 'spring.ts', 'spring/build.ts', 'spring/config.ts', 'spring/javaDeclarations.ts', 'spring/javaTokens.ts', 'spring/model.ts']);
   });
 
   it.each(sources)('%s casts nothing to a kept name or a sentence, and makes no sentence of its own', (_name, text) => {

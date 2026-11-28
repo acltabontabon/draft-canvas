@@ -524,6 +524,28 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   only when `hasSourceReferences`, off on every open for a session, a link, a picture and a docs
   archive, and on for an exported `.draftcanvas` or encrypted file, which is the person's own copy.
 
+- The Spring Boot reader (`discovery/providers/spring.ts`, `providers/spring/`) reads build files,
+  `application*.{properties,yml,yaml}` and `src/main/java` as text and runs nothing. Java is read by
+  this project's own shallow reader (`javaTokens.ts`, `javaDeclarations.ts`): every loop moves
+  forward over the tokens, brackets are paired once, depth is capped where text nests, and work is
+  held to a multiple of the text's length (`tests/discovery/spring-readers.test.ts`). It steps over
+  what it does not understand, stops where brackets stop pairing, and never throws. A
+  grammar-driven parser was measured and refused (a syntax error gave nothing, nesting exhausted
+  memory, and one shipped `eval`): do not add one.
+- It says what the source declares, never what runs: a bean is declared, an injection is a declared
+  dependency, a client is a declaration and not an observed call. `resolved` needs a string in the
+  source, a `static final String` in the files read, or a placeholder the application's own default
+  configuration sets; otherwise `unresolved` under the key, `ambiguous`, or `conditional` with the
+  profile's name or the property's key. A framework type or annotation counts only by its import.
+- Configuration values live in memory for one run (`spring/config.ts`): a setting whose key says
+  credential or sign-in is dropped as its line is read, and a value is stored only through a
+  sanitizer. Migrations are known from the listing's names and never read.
+- When not every Java file was read, every Java unit is `unresolved` and no injection is resolved,
+  so a comparison says "not read this time", never "no longer found". Two readers may read one file
+  and each gives it a unit: whatever counts files counts paths.
+- An endpoint is a detail of its controller and is never drawn; `overviewOf` (`agent/discovered.ts`)
+  is what a person is shown first, and nothing is chosen for them.
+
 ### Linked junctions
 
 - A Junction's group is `DraftNode.link`, an opaque id on the Junction, and nothing else. Do not add

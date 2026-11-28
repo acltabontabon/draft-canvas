@@ -1,0 +1,5 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://orders-db.prod.internal:5432/orders
+payments:
+  base-url: https://payments.prod.internal/api

@@ -164,6 +164,7 @@ merges them.
 | --- | --- | --- |
 | `compose` | Docker Compose files (`compose.yml`, `docker-compose.*.yaml`), the 12 nearest the top | Each service as an application; a service whose image is a well-known database or cache as a store, and one whose image is a well-known message broker as a broker, both marked as inferred; each `depends_on` as a link |
 | `manifest` | `pom.xml`, `build.gradle(.kts)`, `settings.gradle(.kts)`, `package.json`, `go.mod`, `Cargo.toml`, `openapi.{yaml,yml,json}`, up to 400 | A module for each folder that holds one, and which kind of project it is |
+| `spring` | Maven and Gradle build files, `src/main/resources/application*.{properties,yml,yaml}` and `src/main/java/**/*.java`, up to 4,000 | What a Spring Boot project declares: see [Spring Boot](#spring-boot) |
 
 A broker (Kafka, RabbitMQ, NATS) is the service that carries topics and queues, not one of them.
 A Compose file names no topic or queue, so none is found there. Redis is listed as a store: an
@@ -172,8 +173,103 @@ image does not say how it is used.
 A module is named for its folder. The one at the top of the source has no folder to be named for,
 and is called what you call the source.
 
-A build file is read as text, to see that it is the kind of file its name says. No name,
-dependency or setting is taken from it, and nothing in it is run or resolved.
+The `manifest` reader reads a build file as text, to see that it is the kind of file its name
+says. It takes no name, dependency or setting from it, and nothing in it is run or resolved.
+
+### Spring Boot
+
+The `spring` reader reads a Spring Boot project from its source, as text. It never runs a build:
+no Gradle, no Maven, no annotation processing, no class is loaded and nothing is downloaded. So
+everything it lists is what the source declares, never what happens when the application runs.
+
+What is read:
+
+- **Build modules.** The projects a `settings.gradle(.kts)` includes and the modules a `pom.xml`
+  lists, each inside the build that names it. They are listed beside the folders the `manifest`
+  reader found, since two readers read them.
+- **Applications.** A class with `@SpringBootApplication`, or with `@SpringBootConfiguration` and
+  `@EnableAutoConfiguration`. It is named by `spring.application.name` in its default
+  configuration, else for its build module, else for the class, and says which. Its reach is the
+  packages it scans (`scanBasePackages`, `@ComponentScan`, or its own package), in its own build
+  module and the modules that one depends on: `project(":name")` in Gradle, a sibling
+  `artifactId` in Maven. A class a reached `@Configuration` imports or scans for is within reach.
+- **How it is organised.** A package whose `package-info.java` carries Spring Modulith's
+  `@ApplicationModule` is a module, found in source. Otherwise each package directly under the
+  base package that holds a declared part is listed as a module and marked as inferred: a naming
+  convention, not a declared boundary. One level, never deeper.
+- **Where requests come in.** `@RestController` and `@Controller` classes, each with its
+  endpoints: a method and a path template for every `@RequestMapping`, `@GetMapping` and the
+  like, with the class's path and the method's joined. Mappings declared on an interface the
+  controller implements are read, and so is an annotation of the project's own that stands for
+  others (`@ApiController` for `@RestController` and `@RequestMapping("/api")`). Methods with
+  `@KafkaListener`, `@RabbitListener`, `@JmsListener`, `@SqsListener`, `@EventListener` or
+  `@Scheduled` are listed as consumers and schedules.
+- **What it talks to.** `@FeignClient` and `@HttpExchange` interfaces, and classes that build a
+  `RestClient`, a `WebClient` or a `RestTemplate` with a base address. Of an address only the
+  host and the port are kept. Sends through `KafkaTemplate`, `StreamBridge`, `RabbitTemplate`,
+  `JmsTemplate` and `ApplicationEventPublisher` are listed as producers, with the topic or queue
+  each names. A topic named by a producer and by a consumer anywhere in the source is one
+  channel; nothing is matched between two sources.
+- **What it stores.** One store for an application whose default configuration sets an address
+  (`spring.datasource.url`, `spring.data.mongodb.uri` and the like) or whose build names a
+  `spring-boot-starter-data-*` dependency, marked as inferred. The product is read from the
+  scheme of the address (`jdbc:postgresql:`). Flyway or Liquibase is noted when files sit under
+  `db/migration` or `db/changelog`; those files are never opened. Spring Data repository
+  interfaces are listed with the name of what each holds.
+- **Declared parts.** `@Service`, `@Component`, `@Repository` and `@Configuration` classes and
+  `@Bean` methods, under their module. These are detail: the list starts from applications,
+  modules, entry points, clients, channels and stores. What a part is injected with (its
+  constructor, an `@Autowired` field or method, Lombok's `@RequiredArgsConstructor`, a `@Bean`
+  method's parameters) is listed as a declared dependency. `@Transactional` is noted on the part
+  that carries it.
+
+A name is read where it is a string in the source, or a constant that is one: a `static final
+String`, joined with `+` from strings and other such constants. A `${placeholder}` is resolved
+from the default configuration of the application's own module, and only there.
+
+How far each thing is known is said with it:
+
+- **not resolved**: the source names a setting the default configuration does not set, a constant
+  that is not a string in the files read, a type that is not in the files read, or a destination
+  or address worked out by code. It is listed under the key or name it would come from, never a
+  value.
+- **more than one fits**: an injected type has several declarations and neither `@Primary`, a
+  `@Qualifier` nor the name of what is injected decides.
+- **only under a condition**: a part with `@Profile` or a `@ConditionalOn…` annotation, a module
+  only a Maven profile lists, a store set only in a profile's configuration. The profile's name
+  or the property's key is kept, never the value asked for.
+
+What is not read, and cannot be from source alone:
+
+- Run-time wiring: which beans are created and in what order, what a proxy, an aspect or a
+  `BeanPostProcessor` does, what is registered by code. A bean is a declaration; an injection is
+  a declared dependency, not a call.
+- Which profile is active and which condition holds. A profile's `application-<name>` file is
+  read for what it declares and never used to resolve a value.
+- Auto-configuration, and anything a starter or a library adds without a line of your source.
+- Reflection, SpEL (`#{…}`), and names put together when the application runs: a destination or
+  an address built in a method, read from a local variable, or returned by a call.
+- Generated code: what an annotation processor writes at build time (a MapStruct mapper, most of
+  Lombok), folders called `generated`, `build` or `target`, and classes marked `@Generated`.
+- A Gradle script's logic: includes a loop works out, `projects.name` accessors, version
+  catalogs, convention plugins, and anything in `buildSrc`. A POM is not resolved: no parent is
+  followed and no property expanded.
+- Method bodies, apart from the sends and client calls above, which are found by their shape.
+  Entities, data classes, mappers, exceptions and utilities are not listed. Security annotations
+  are not read.
+- Kotlin, Groovy and Scala. Where such files sit beside an `application.*` file they are listed
+  as not supported, up to 500 of them, so the gap is visible.
+- Tests: nothing under `src/test` is read.
+- Configuration values. A setting whose key says it holds a credential or a sign-in (`password`,
+  `username`, `secret`, `token`, `key` and the like) is dropped as its line is read, before
+  anything looks at the value. Other values are used in memory to resolve a placeholder or to
+  read a host out of an address, and are stored only when they are a name, a topic, a host or a
+  path. An address that carries a sign-in is not kept at all, host included.
+
+A Java file is read by a small reader of declarations, not by a compiler. Where it meets
+something it does not understand it steps over that one member, and where a file stops making
+sense it stops, keeps what it read before, and marks the file as not read to the end with the
+line.
 
 ## What is never read or stored
 
@@ -326,7 +422,12 @@ whatever it found: a difference is something to read, not a failure.
 ## Limits
 
 - Files over 2 MB and files that are not text are skipped, and listed as skipped.
-- A Compose file longer than 512,000 characters is not parsed, and is listed as skipped.
+- A Compose file longer than 512,000 characters is not parsed, and is listed as skipped. The same
+  holds for a Java, build or configuration file the `spring` reader reads.
+- The `spring` reader reads up to 4,000 files in one run: build files and configuration first,
+  then Java. Files past that are listed as skipped, and every Java file it did read is marked as
+  not read to the end, because which declaration an injected type is cannot be settled from part
+  of a project. The same holds when a run stops at its budget or is cancelled.
 - A Compose file is read as far as its first 200 services. One with more is marked as not fully
   read, so nothing is concluded from a service not being among them.
 - A snapshot holds at most 20,000 units. Files a reader chose past that are not read; they are

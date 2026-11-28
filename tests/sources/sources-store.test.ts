@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compose } from '../../src/agent/compile';
-import { composeProvider, manifestProvider, memoryReader, type Snapshot } from '../../src/discovery';
+import { memoryReader, PROVIDERS, type Snapshot } from '../../src/discovery';
 import { roomsOf } from '../../src/depth/tree';
 import { cloneDocumentAsNew } from '../../src/document/factory';
 import type { DraftDocument } from '../../src/document/types';
@@ -84,7 +84,7 @@ beforeEach(() => {
   __resetSourcesDbForTests();
   __resetSourcesStore();
   useUiStore.setState({ readOnly: null });
-  __setDiscoveryWorker(() => inlineWorker([composeProvider, manifestProvider]));
+  __setDiscoveryWorker(() => inlineWorker(PROVIDERS));
   open(build());
 });
 
@@ -393,7 +393,7 @@ describe('reading a source', () => {
   it('keys every run with the source\'s own key, which is in nothing that is saved, shown or exported', async () => {
     const workers: ReturnType<typeof inlineWorker>[] = [];
     __setDiscoveryWorker(() => {
-      const worker = inlineWorker([composeProvider, manifestProvider]);
+      const worker = inlineWorker(PROVIDERS);
       workers.push(worker);
       return worker;
     });

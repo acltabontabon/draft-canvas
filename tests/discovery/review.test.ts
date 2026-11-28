@@ -87,14 +87,14 @@ describe('a snapshot from a file holds only what a run could have written', () =
 
   it('refuses a snapshot read by a reader, or a version of one, this build does not have', async () => {
     const value = await good();
-    for (const providers of [[...value.providers, { id: 'spring', version: 1 }], value.providers.map((provider: Loose) => (provider.id === 'compose' ? { ...provider, version: 2 } : provider))]) {
+    for (const providers of [[...value.providers, { id: 'rails', version: 1 }], value.providers.map((provider: Loose) => (provider.id === 'compose' ? { ...provider, version: 2 } : provider))]) {
       expect(parseSnapshot({ ...value, providers, facts: [], links: [], units: [] })).toEqual({ ok: false, error: 'The snapshot was read by a reader this version does not have.' });
     }
     // Named, a reader is known: what a caller with its own readers says.
     const own = await run(memoryReader(SHOP), [lineProvider()]);
     expect(parseSnapshot(written(own)).ok).toBe(false);
     expect(parseSnapshot(written(own), { readers: [LINES] }).ok).toBe(true);
-    expect(KNOWN_READERS.map((reader) => `${reader.id}/${reader.version}`)).toEqual(['compose/1', 'manifest/1']);
+    expect(KNOWN_READERS.map((reader) => `${reader.id}/${reader.version}`)).toEqual(['compose/1', 'manifest/1', 'spring/1']);
   });
 
   it.each([

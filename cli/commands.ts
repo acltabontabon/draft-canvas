@@ -518,8 +518,11 @@ async function discoverCommand(args: Args, version: string): Promise<Outcome> {
     throw error;
   }
   const written = write(args, '', snapshotText(snapshot));
-  const states = new Map<string, number>();
-  for (const unit of snapshot.units) states.set(unit.state, (states.get(unit.state) ?? 0) + 1);
+  // Counted in files. A file two readers chose (a `pom.xml`, read for what kind of project it is
+  // and for the modules it lists) has a unit from each, and is one file under each state it is in.
+  const files = new Map<string, Set<string>>();
+  for (const unit of snapshot.units) files.set(unit.state, (files.get(unit.state) ?? new Set()).add(unit.path));
+  const states = new Map([...files].map(([state, paths]) => [state, paths.size]));
   const unread = [...states].filter(([state]) => state !== 'scanned' && state !== 'absent').map(([state, count]) => `${count} ${state}`);
   const lines = [
     `${snapshot.source.name}${snapshot.scope ? ` (${snapshot.scope})` : ''}: ${plural(snapshot.facts.length, 'fact')}, ${plural(snapshot.links.length, 'link')} from ${plural(states.get('scanned') ?? 0, 'file')} read, of ${snapshot.listing.files} listed.`,

@@ -4,7 +4,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { roomsOf } from '../../src/depth/tree';
-import { composeProvider, manifestProvider, snapshotText } from '../../src/discovery';
+import { PROVIDERS, snapshotText } from '../../src/discovery';
 import { __setDiscoveryWorker } from '../../src/sources/discoveryClient';
 import { setSourceAccess } from '../../src/sources/reach';
 import { __resetSourcesDbForTests } from '../../src/sources/storage';
@@ -68,7 +68,7 @@ beforeEach(() => {
   __resetSourcesStore();
   useUiStore.setState(useUiStore.getInitialState(), true);
   useCollabStore.setState(COLLAB_AT_REST);
-  __setDiscoveryWorker(() => inlineWorker([composeProvider, manifestProvider]));
+  __setDiscoveryWorker(() => inlineWorker(PROVIDERS));
   openDocument(shopDocument());
 });
 
@@ -225,12 +225,14 @@ describe('reading a source', () => {
   });
 
   it('says what was not read, once, with the files behind it', async () => {
-    const { id } = await connected({ ...SHOP_FILES, 'big/pom.xml': '\u0000\u0001\u0002 not text' });
+    // A file one reader chose. One that two readers choose (a `pom.xml`, which the Spring Boot reader
+    // reads as well) has a unit from each, and this line counts units: see what the panel needs.
+    const { id } = await connected({ ...SHOP_FILES, 'big/package.json': '\u0000\u0001\u0002 not text' });
     await read(id);
     const summary = within(panel()).getByText(/1 file was not read: 1 /);
     expect(summary.tagName).toBe('SUMMARY');
     expect(summary.closest('details')).not.toHaveAttribute('open');
-    expect(within(summary.closest('details')!).getByText('big/pom.xml')).toBeInTheDocument();
+    expect(within(summary.closest('details')!).getByText('big/package.json')).toBeInTheDocument();
   });
 });
 

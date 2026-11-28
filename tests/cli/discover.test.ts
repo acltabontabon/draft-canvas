@@ -82,7 +82,7 @@ describe('draftcanvas discover', () => {
 
     const snapshot = read(output);
     expect(snapshot.source).toEqual({ id: cliSourceId('shop'), name: 'shop' });
-    expect(snapshot.providers).toEqual([{ id: 'compose', version: 1 }, { id: 'manifest', version: 1 }]);
+    expect(snapshot.providers).toEqual([{ id: 'compose', version: 1 }, { id: 'manifest', version: 1 }, { id: 'spring', version: 1 }]);
     expect(snapshot.listing).toEqual({ complete: true, files: 5 });
     expect(snapshot.revision).toEqual({ content: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(snapshot.units.map((unit) => [unit.path, unit.provider, unit.state])).toEqual([
@@ -90,6 +90,8 @@ describe('draftcanvas discover', () => {
       ['docker-compose.yml', 'compose', 'scanned'],
       ['package.json', 'manifest', 'scanned'],
       ['services/billing/pom.xml', 'manifest', 'scanned'],
+      // Read by the Spring Boot reader too, for the modules it lists: it lists none. Four units, three files read.
+      ['services/billing/pom.xml', 'spring', 'scanned'],
     ]);
     expect(snapshot.facts.map((fact) => `${fact.kind} ${fact.name}`).sort()).toEqual(['application mailer', 'application orders-api', 'module billing', 'module shop', 'store cache', 'store db']);
     // Never a value, a port, an absolute path, or anything from a folder that is not read.
@@ -130,7 +132,7 @@ describe('draftcanvas discover', () => {
     expect(result.stdout).toBe('shop (services): 1 fact, 0 links from 1 file read, of 1 listed.\n');
     const snapshot = read(output);
     expect(snapshot.scope).toBe('services');
-    expect(snapshot.units.map((unit) => unit.path)).toEqual(['services/billing/pom.xml']);
+    expect(snapshot.units.map((unit) => [unit.path, unit.provider])).toEqual([['services/billing/pom.xml', 'manifest'], ['services/billing/pom.xml', 'spring']]);
     for (const scope of ['..', '../elsewhere', '/etc', 'services/../../x']) {
       expect(await main(['discover', '--repo', repo, '--scope', scope, '--output', output]), scope).toEqual({ code: 2, stdout: '', stderr: '--scope takes a folder inside the repository, as a relative path.\n' });
     }

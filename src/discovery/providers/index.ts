@@ -6,8 +6,10 @@
 import type { Provider } from '../run';
 import { composeProvider } from './compose';
 import { manifestProvider } from './manifest';
+import { springProvider } from './spring';
 
 export { composeProvider } from './compose';
 export { manifestProvider } from './manifest';
+export { springProvider } from './spring';
 
-export const PROVIDERS: readonly Provider[] = [composeProvider, manifestProvider];
+export const PROVIDERS: readonly Provider[] = [composeProvider, manifestProvider, springProvider];

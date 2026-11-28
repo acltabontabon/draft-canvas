@@ -69,12 +69,49 @@ const SHAPE_OF: Readonly<Record<FactKind, { top: string; inside: string } | unde
   channel: { top: 'queue', inside: 'queue' },
   broker: { top: 'service', inside: 'service' },
   external: { top: 'external-system', inside: 'external-system' },
-  'entry-point': undefined,
-  client: undefined,
+  // What serves requests (a controller) is a part of its application. One of its endpoints is a
+  // detail of it and never a shape: `endpointOf` decides.
+  'entry-point': { top: 'component', inside: 'component' },
+  // A declared client: beside the application it is what the application talks to, inside it the
+  // part that does the talking.
+  client: { top: 'external-system', inside: 'component' },
   producer: undefined,
   consumer: undefined,
   schedule: undefined,
 };
+
+/**
+ * Whether a fact is one endpoint of what serves it (`GET /orders/{id}`): named by a path, or part of
+ * another entry point. A detail of that one, listed under it and never drawn as a shape.
+ */
+function endpointOf(fact: Fact, facts: ReadonlyMap<string, Fact>): boolean {
+  return fact.kind === 'entry-point' && (fact.name.includes('/') || (fact.within !== undefined && facts.get(fact.within)?.kind === 'entry-point'));
+}
+
+/**
+ * Whether choosing `fact` draws a shape: its kind is one, and it is not a single endpoint. For
+ * whoever lists facts to choose from, so nothing is offered that would only be skipped.
+ */
+export function drawnAsShape(fact: Fact, snapshot: Snapshot): boolean {
+  return SHAPE_OF[fact.kind] !== undefined && !endpointOf(fact, new Map(snapshot.facts.filter((entry) => entry.id === fact.within).map((entry) => [entry.id, entry])));
+}
+
+/** The kinds a person is shown first: what there is and what it talks to, never the parts inside the parts. */
+const OVERVIEW: readonly FactKind[] = ['application', 'module', 'entry-point', 'client', 'channel', 'broker', 'store', 'external'];
+
+/**
+ * The overview of a snapshot: its applications, how each is organised, where requests come in, what
+ * it talks to, its channels and its stores, in id order. Components, producers, consumers,
+ * schedules and single endpoints are detail: offered under what they are part of, and never part
+ * of this. Whoever shows a snapshot starts from here; it chooses nothing by itself.
+ */
+export function overviewOf(snapshot: Snapshot): string[] {
+  const facts = new Map(snapshot.facts.map((fact) => [fact.id, fact]));
+  return snapshot.facts
+    .filter((fact) => OVERVIEW.includes(fact.kind) && !endpointOf(fact, facts))
+    .map((fact) => fact.id)
+    .sort();
+}
 
 /** What a link is drawn as. `contains` is where a shape is, never a connector. */
 const SEMANTIC_OF: Readonly<Record<LinkKind, string | undefined>> = {
@@ -262,7 +299,7 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
       skip(id, 'A shape with the id it would be given is already there, and does not cite it. Say which shape it is, or draw it elsewhere.');
       continue;
     }
-    const shape = SHAPE_OF[fact.kind];
+    const shape = endpointOf(fact, facts) ? undefined : SHAPE_OF[fact.kind];
     if (!shape) {
       skip(id, 'A fact of this kind is not drawn as a shape.');
       continue;

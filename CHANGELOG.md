@@ -38,6 +38,11 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   it is added, as one undo step. Shapes you already drew do not move, and **This is…** attaches a
   reference to one of them.
 - **Read again** — A second read says what is new, changed, no longer found or not read this time.
+- **Read a Spring Boot project** — A connected source that holds Spring Boot applications is read
+  as an outline: its applications and how each is organised, where requests come in, what it
+  talks to, what it stores and what it publishes and consumes, each with the file and line it
+  was read from. It is read as text and no build is run; what the source does not say is listed
+  as not resolved, never guessed. See [Spring Boot](docs/guides/connected-sources.md#spring-boot).
 - **References you can check** — A shape's Details shows where each reference was read, from which
   source and at what commit. With the folder connected, **Check now** says whether each is still
   there.

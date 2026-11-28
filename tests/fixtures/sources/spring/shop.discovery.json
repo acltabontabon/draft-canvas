@@ -1,0 +1,2634 @@
+{
+  "schema": "draftcanvas.discovery/1",
+  "source": {
+    "id": "src_shop",
+    "name": "Shop"
+  },
+  "scope": "",
+  "providers": [
+    {
+      "id": "spring",
+      "version": 1
+    }
+  ],
+  "revision": {
+    "content": "5e5cee2db78e7eeca71a89394580534a29a4ca3a2f56386c171121f0a62871b3"
+  },
+  "listing": {
+    "complete": true,
+    "files": 49
+  },
+  "units": [
+    {
+      "path": "build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "common/build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "common/src/main/java/com/shop/common/Money.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "notifications/build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "notifications/src/main/java/com/shop/notifications/NotificationsApplication.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "notifications/src/main/resources/application.properties",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/config/AuditTrail.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/config/ClockConfig.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/messaging/Topics.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/payment/PaymentFormat.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/payments/FraudClient.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/payments/OfflinePaymentGateway.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/payments/PaymentGateway.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/payments/PaymentsClient.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/payments/RemotePaymentGateway.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/service/OrderPlaced.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/service/OrderService.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/web/ApiController.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/web/CatalogApi.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/web/CatalogController.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/java/com/shop/orders/web/PlaceOrderRequest.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/resources/application-prod.yml",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-api/src/main/resources/application.yml",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-domain/build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-domain/src/main/java/com/shop/orders/domain/Order.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-domain/src/main/java/com/shop/orders/domain/OrderPricing.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders-domain/src/main/java/com/shop/orders/domain/OrderRepository.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/java/com/shop/payments/api/ChargesController.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/java/com/shop/payments/bank/BankClient.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/java/com/shop/payments/bank/BankConfig.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/java/com/shop/payments/bank/RatesApi.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/java/com/shop/payments/charge/Charge.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeRepository.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/java/com/shop/payments/reconcile/Reconciliation.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments-service/src/main/resources/application.properties",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "settings.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    }
+  ],
+  "facts": [
+    {
+      "id": "f_0140e9c08f468345",
+      "kind": "consumer",
+      "name": "PaymentListener.refunded",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_ea26cce3d88c729d",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 20,
+          "symbol": "PaymentListener#refunded"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_09abae0b9528f311",
+      "kind": "component",
+      "name": "OrderEvents",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_ea26cce3d88c729d",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 9,
+          "symbol": "OrderEvents"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_0b4cf4b29446e065",
+      "kind": "module",
+      "name": "email",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_f74e66795fe3f168",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 1,
+          "symbol": "com.shop.notifications.email"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_0f1d7b58c9fd35c3",
+      "kind": "client",
+      "name": "BankClient",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_a6157332ec6f7610",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/bank/BankClient.java",
+          "line": 13,
+          "symbol": "BankClient#BankClient"
+        },
+        {
+          "path": "payments-service/src/main/resources/application.properties",
+          "line": 7,
+          "symbol": "bank.api.base-url"
+        }
+      ],
+      "attrs": {
+        "host": "api.bank.example",
+        "via": "rest-client"
+      },
+      "why": "Its address is set by bank.api.base-url in the default configuration."
+    },
+    {
+      "id": "f_0f46f4f80db1859a",
+      "kind": "component",
+      "name": "ClockConfig",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_9a1a9b28bd2545f3",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/config/ClockConfig.java",
+          "line": 9,
+          "symbol": "ClockConfig"
+        }
+      ],
+      "attrs": {
+        "stereotype": "configuration"
+      }
+    },
+    {
+      "id": "f_12a6d79694b0a082",
+      "kind": "module",
+      "name": "web",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2475729487ac1be0",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/CatalogController.java",
+          "line": 1,
+          "symbol": "com.shop.orders.web"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_13498ce9ff8ac9e9",
+      "kind": "channel",
+      "name": "orders.created.v1",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        },
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 20,
+          "symbol": "OrderEvents#created"
+        },
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_13f63c234b11b0fa",
+      "kind": "channel",
+      "name": "payments.settled",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 15,
+          "symbol": "OrderEmails#receipt"
+        },
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 15,
+          "symbol": "PaymentListener#settled"
+        },
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 25,
+          "symbol": "ChargeService#charge"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_14e527d5cb4cc4b4",
+      "kind": "component",
+      "name": "OrderEmails",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_0b4cf4b29446e065",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 7,
+          "symbol": "OrderEmails"
+        }
+      ],
+      "attrs": {
+        "stereotype": "service"
+      }
+    },
+    {
+      "id": "f_1f4c238a52742206",
+      "kind": "channel",
+      "name": "orders.cancelled.v1",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 24,
+          "symbol": "OrderEvents#cancelled"
+        },
+        {
+          "path": "orders-api/src/main/resources/application.yml",
+          "line": 19,
+          "symbol": "shop.topics.order-cancelled"
+        },
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      },
+      "why": "Named by shop.topics.order-cancelled in the default configuration."
+    },
+    {
+      "id": "f_1fc6e768b0695e26",
+      "kind": "component",
+      "name": "BankClient",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_a6157332ec6f7610",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/bank/BankClient.java",
+          "line": 8,
+          "symbol": "BankClient"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_2475729487ac1be0",
+      "kind": "application",
+      "name": "orders-api",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "line": 11,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "orders-api/src/main/resources/application.yml",
+          "line": 3,
+          "symbol": "spring.application.name"
+        }
+      ],
+      "attrs": {
+        "basePackage": "com.shop.orders",
+        "buildModules": 3
+      },
+      "why": "Named by spring.application.name in its default configuration."
+    },
+    {
+      "id": "f_247c8ac53781e6e7",
+      "kind": "producer",
+      "name": "ChargeService.charge",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_9ff1441be753b01e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 26,
+          "symbol": "ChargeService#charge"
+        }
+      ],
+      "attrs": {
+        "via": "rabbit"
+      }
+    },
+    {
+      "id": "f_2a39d2f408cef211",
+      "kind": "client",
+      "name": "payments-service",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_f8bbbb8199576a31",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/payments/PaymentsClient.java",
+          "line": 8,
+          "symbol": "PaymentsClient"
+        },
+        {
+          "path": "orders-api/src/main/resources/application.yml",
+          "line": 14,
+          "symbol": "payments.base-url"
+        }
+      ],
+      "attrs": {
+        "host": "payments.internal",
+        "port": 8443,
+        "via": "feign"
+      },
+      "why": "Its address is set by payments.base-url in the default configuration."
+    },
+    {
+      "id": "f_2c52a92b912bb209",
+      "kind": "entry-point",
+      "name": "POST /charges/{orderId}",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_c10f7551068b277f",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/api/ChargesController.java",
+          "line": 19,
+          "symbol": "ChargesController#charge"
+        }
+      ]
+    },
+    {
+      "id": "f_2db043dde3d032ab",
+      "kind": "entry-point",
+      "name": "OrdersController",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_12a6d79694b0a082",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+          "line": 19,
+          "symbol": "OrdersController"
+        }
+      ],
+      "attrs": {
+        "stereotype": "rest-controller"
+      }
+    },
+    {
+      "id": "f_33dc97f6f17a9ab5",
+      "kind": "component",
+      "name": "clock",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_9a1a9b28bd2545f3",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/config/ClockConfig.java",
+          "line": 12,
+          "symbol": "ClockConfig#clock"
+        }
+      ],
+      "attrs": {
+        "stereotype": "bean",
+        "type": "Clock"
+      }
+    },
+    {
+      "id": "f_3bb0ed77c94c3952",
+      "kind": "store",
+      "name": "spring.datasource.url",
+      "origin": "inferred",
+      "resolution": "unresolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/build.gradle.kts",
+          "line": 10,
+          "symbol": "spring-boot-starter-data-jpa"
+        },
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "line": 11,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "orders-api/src/main/resources/application.yml",
+          "line": 5,
+          "symbol": "spring.datasource.url"
+        }
+      ],
+      "attrs": {
+        "migrations": "flyway",
+        "technology": "PostgreSQL"
+      },
+      "why": "Declared by spring.datasource.url in the default configuration; the product is read from the scheme of the address."
+    },
+    {
+      "id": "f_3e8473b76dc17fc4",
+      "kind": "entry-point",
+      "name": "GET /charges/{orderId}",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_c10f7551068b277f",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/api/ChargesController.java",
+          "line": 24,
+          "symbol": "ChargesController#status"
+        }
+      ]
+    },
+    {
+      "id": "f_414b5a8c62993a63",
+      "kind": "entry-point",
+      "name": "GET /api/catalog/items",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_499e2672b84cb8bb",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/CatalogApi.java",
+          "line": 15,
+          "symbol": "CatalogController#items"
+        }
+      ]
+    },
+    {
+      "id": "f_420ff8a93a2c218a",
+      "kind": "component",
+      "name": "ChargeService",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_9ff1441be753b01e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 9,
+          "symbol": "ChargeService"
+        }
+      ],
+      "attrs": {
+        "stereotype": "service"
+      }
+    },
+    {
+      "id": "f_44d2cca8878fabcd",
+      "kind": "module",
+      "name": "service",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2475729487ac1be0",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java",
+          "line": 1,
+          "symbol": "com.shop.orders.service"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_48e56f4a913aeb8e",
+      "kind": "consumer",
+      "name": "LoyaltyPoints.on",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_44d2cca8878fabcd",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java",
+          "line": 11,
+          "symbol": "LoyaltyPoints#on"
+        }
+      ],
+      "attrs": {
+        "event": "OrderPlaced",
+        "via": "application-event"
+      }
+    },
+    {
+      "id": "f_491bca419265c21d",
+      "kind": "consumer",
+      "name": "OrderEmails.receipt",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_0b4cf4b29446e065",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 15,
+          "symbol": "OrderEmails#receipt"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_499e2672b84cb8bb",
+      "kind": "entry-point",
+      "name": "CatalogController",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_12a6d79694b0a082",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/CatalogController.java",
+          "line": 6,
+          "symbol": "CatalogController"
+        }
+      ],
+      "attrs": {
+        "stereotype": "rest-controller"
+      }
+    },
+    {
+      "id": "f_5050928dd34d8b7b",
+      "kind": "entry-point",
+      "name": "GET /api/v1/orders/{id}",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2db043dde3d032ab",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+          "line": 33,
+          "symbol": "OrdersController#get"
+        }
+      ]
+    },
+    {
+      "id": "f_5242ba9fa6e47d32",
+      "kind": "entry-point",
+      "name": "DELETE /api/v1/orders/{id}",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2db043dde3d032ab",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+          "line": 44,
+          "symbol": "OrdersController#cancel"
+        }
+      ]
+    },
+    {
+      "id": "f_5c3c0fe99bd66d70",
+      "kind": "component",
+      "name": "OrderService",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_44d2cca8878fabcd",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/OrderService.java",
+          "line": 18,
+          "symbol": "OrderService"
+        }
+      ],
+      "attrs": {
+        "stereotype": "service",
+        "transactional": true
+      }
+    },
+    {
+      "id": "f_5ebab08187f709d9",
+      "kind": "component",
+      "name": "ChargeRepository",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_9ff1441be753b01e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeRepository.java",
+          "line": 5,
+          "symbol": "ChargeRepository"
+        }
+      ],
+      "attrs": {
+        "entity": "Charge",
+        "stereotype": "repository"
+      }
+    },
+    {
+      "id": "f_60125a738d606a36",
+      "kind": "module",
+      "name": "api",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6273c3fc2c67a90e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/api/ChargesController.java",
+          "line": 1,
+          "symbol": "com.shop.payments.api"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_6273c3fc2c67a90e",
+      "kind": "application",
+      "name": "payments-service",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments-service/src/main/resources/application.properties",
+          "line": 2,
+          "symbol": "spring.application.name"
+        }
+      ],
+      "attrs": {
+        "basePackage": "com.shop.payments",
+        "buildModules": 2,
+        "packages": 2
+      },
+      "why": "Named by spring.application.name in its default configuration."
+    },
+    {
+      "id": "f_688ede45123b12a6",
+      "kind": "schedule",
+      "name": "LoyaltyPoints.expire",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_44d2cca8878fabcd",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java",
+          "line": 16,
+          "symbol": "LoyaltyPoints#expire"
+        }
+      ],
+      "attrs": {
+        "trigger": "cron"
+      }
+    },
+    {
+      "id": "f_6b2db5ae4f4bf692",
+      "kind": "store",
+      "name": "payments-mongo.internal",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/build.gradle.kts",
+          "line": 9,
+          "symbol": "spring-boot-starter-data-mongodb"
+        },
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments-service/src/main/resources/application.properties",
+          "line": 3,
+          "symbol": "spring.data.mongodb.uri"
+        }
+      ],
+      "attrs": {
+        "port": 27017,
+        "technology": "MongoDB"
+      },
+      "why": "Declared by spring.data.mongodb.uri in the default configuration."
+    },
+    {
+      "id": "f_6f35eaebafa5cb67",
+      "kind": "component",
+      "name": "OrderRepository",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_cd48d51330c800b4",
+      "refs": [
+        {
+          "path": "orders-domain/src/main/java/com/shop/orders/domain/OrderRepository.java",
+          "line": 6,
+          "symbol": "OrderRepository"
+        }
+      ],
+      "attrs": {
+        "entity": "Order",
+        "stereotype": "repository"
+      }
+    },
+    {
+      "id": "f_6f4cd05ba651733e",
+      "kind": "entry-point",
+      "name": "PUT /api/v1/orders/{id}/status",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2db043dde3d032ab",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+          "line": 49,
+          "symbol": "OrdersController#status"
+        }
+      ]
+    },
+    {
+      "id": "f_71af9582e577dc49",
+      "kind": "producer",
+      "name": "ChargeService.charge",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_9ff1441be753b01e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 25,
+          "symbol": "ChargeService#charge"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_71ff8335fc1b7942",
+      "kind": "component",
+      "name": "RemotePaymentGateway",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_f8bbbb8199576a31",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/payments/RemotePaymentGateway.java",
+          "line": 8,
+          "symbol": "RemotePaymentGateway"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_73a38ff4ca48920c",
+      "kind": "component",
+      "name": "auditTrail",
+      "origin": "found",
+      "resolution": "conditional",
+      "by": "spring",
+      "within": "f_9a1a9b28bd2545f3",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/config/ClockConfig.java",
+          "line": 18,
+          "symbol": "ClockConfig#auditTrail"
+        }
+      ],
+      "attrs": {
+        "condition": "ConditionalOnProperty",
+        "property": "shop.audit.enabled",
+        "stereotype": "bean",
+        "type": "AuditTrail"
+      }
+    },
+    {
+      "id": "f_78571ba2c545fd72",
+      "kind": "entry-point",
+      "name": "GET /api/v1/orders",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2db043dde3d032ab",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+          "line": 28,
+          "symbol": "OrdersController#list"
+        }
+      ]
+    },
+    {
+      "id": "f_806ef20b2e1dc7d8",
+      "kind": "entry-point",
+      "name": "DELETE /api/v1/orders/{id}/cancel",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2db043dde3d032ab",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+          "line": 44,
+          "symbol": "OrdersController#cancel"
+        }
+      ]
+    },
+    {
+      "id": "f_8db54e7a4a19bb9d",
+      "kind": "component",
+      "name": "OrderCreatedListener",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_9ff1441be753b01e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 7,
+          "symbol": "OrderCreatedListener"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_8db56becb86c77e4",
+      "kind": "component",
+      "name": "LoyaltyPoints",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_44d2cca8878fabcd",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java",
+          "line": 8,
+          "symbol": "LoyaltyPoints"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_8dde2f1fad3253fb",
+      "kind": "consumer",
+      "name": "OrderCreatedListener.on",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_9ff1441be753b01e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_8e07f6b4e99f193e",
+      "kind": "producer",
+      "name": "OrderEvents.created",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_ea26cce3d88c729d",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 20,
+          "symbol": "OrderEvents#created"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_94269edd690b1e8f",
+      "kind": "producer",
+      "name": "OrderService.place",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_44d2cca8878fabcd",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/OrderService.java",
+          "line": 44,
+          "symbol": "OrderService#place"
+        }
+      ],
+      "attrs": {
+        "event": "OrderPlaced",
+        "via": "application-event"
+      }
+    },
+    {
+      "id": "f_986221573a222b2a",
+      "kind": "module",
+      "name": "orders-api",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_e186996b8b6b8eb8",
+      "refs": [
+        {
+          "path": "orders-api/build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts",
+          "line": 3
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_98a360415daa6ed3",
+      "kind": "entry-point",
+      "name": "CatalogPaths.FEATURED",
+      "origin": "found",
+      "resolution": "unresolved",
+      "by": "spring",
+      "within": "f_499e2672b84cb8bb",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/CatalogApi.java",
+          "line": 21,
+          "symbol": "CatalogController#featured"
+        }
+      ],
+      "why": "Its path is the constant CatalogPaths.FEATURED, which is not a string in the files read."
+    },
+    {
+      "id": "f_9a1a9b28bd2545f3",
+      "kind": "module",
+      "name": "config",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2475729487ac1be0",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/config/ClockConfig.java",
+          "line": 1,
+          "symbol": "com.shop.orders.config"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_9ff1441be753b01e",
+      "kind": "module",
+      "name": "charge",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6273c3fc2c67a90e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeRepository.java",
+          "line": 1,
+          "symbol": "com.shop.payments.charge"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_a6157332ec6f7610",
+      "kind": "module",
+      "name": "bank",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6273c3fc2c67a90e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/bank/BankClient.java",
+          "line": 1,
+          "symbol": "com.shop.payments.bank"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_a77108a704171e02",
+      "kind": "module",
+      "name": "orders-domain",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_e186996b8b6b8eb8",
+      "refs": [
+        {
+          "path": "orders-domain/build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts",
+          "line": 3
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_a7bf4a31eb9a39fc",
+      "kind": "client",
+      "name": "fraud-check",
+      "origin": "found",
+      "resolution": "unresolved",
+      "by": "spring",
+      "within": "f_f8bbbb8199576a31",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/payments/FraudClient.java",
+          "line": 8,
+          "symbol": "FraudClient"
+        }
+      ],
+      "attrs": {
+        "via": "feign"
+      },
+      "why": "Its address is set by fraud.base-url, which the default configuration does not set."
+    },
+    {
+      "id": "f_a8676e504f7d3022",
+      "kind": "producer",
+      "name": "OrderEvents.audited",
+      "origin": "found",
+      "resolution": "unresolved",
+      "by": "spring",
+      "within": "f_ea26cce3d88c729d",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 29,
+          "symbol": "OrderEvents#audited"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      },
+      "why": "Its destination is worked out when it runs; it is not in the source as a name."
+    },
+    {
+      "id": "f_ac852a75e71a86bf",
+      "kind": "component",
+      "name": "ratesApi",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_a6157332ec6f7610",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/bank/BankConfig.java",
+          "line": 13,
+          "symbol": "BankConfig#ratesApi"
+        }
+      ],
+      "attrs": {
+        "stereotype": "bean",
+        "type": "RatesApi"
+      }
+    },
+    {
+      "id": "f_b559cf5c1cae89a0",
+      "kind": "client",
+      "name": "RatesApi",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_a6157332ec6f7610",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/bank/BankConfig.java",
+          "line": 14,
+          "symbol": "BankConfig#ratesApi"
+        },
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/bank/RatesApi.java",
+          "line": 7,
+          "symbol": "RatesApi"
+        }
+      ],
+      "attrs": {
+        "host": "rates.bank.example",
+        "via": "http-exchange"
+      },
+      "why": "Its address is set where the bean method BankConfig#ratesApi creates it."
+    },
+    {
+      "id": "f_b84cf81fd016739c",
+      "kind": "entry-point",
+      "name": "PATCH /api/v1/orders/{id}/status",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2db043dde3d032ab",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+          "line": 49,
+          "symbol": "OrdersController#status"
+        }
+      ]
+    },
+    {
+      "id": "f_c05386c862cf1426",
+      "kind": "module",
+      "name": "reconcile",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6273c3fc2c67a90e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/reconcile/Reconciliation.java",
+          "line": 1,
+          "symbol": "com.shop.payments.reconcile"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_c10f7551068b277f",
+      "kind": "entry-point",
+      "name": "ChargesController",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_60125a738d606a36",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/api/ChargesController.java",
+          "line": 13,
+          "symbol": "ChargesController"
+        }
+      ],
+      "attrs": {
+        "stereotype": "rest-controller"
+      }
+    },
+    {
+      "id": "f_c189d9ceeeca56f1",
+      "kind": "producer",
+      "name": "OrderEvents.cancelled",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_ea26cce3d88c729d",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 24,
+          "symbol": "OrderEvents#cancelled"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_c272139818e8039a",
+      "kind": "component",
+      "name": "OfflinePaymentGateway",
+      "origin": "found",
+      "resolution": "conditional",
+      "by": "spring",
+      "within": "f_f8bbbb8199576a31",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/payments/OfflinePaymentGateway.java",
+          "line": 8,
+          "symbol": "OfflinePaymentGateway"
+        }
+      ],
+      "attrs": {
+        "profile": "offline",
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_c2c5278b70448d2c",
+      "kind": "component",
+      "name": "PaymentListener",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_ea26cce3d88c729d",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 10,
+          "symbol": "PaymentListener"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_c5e44b3eee80086c",
+      "kind": "entry-point",
+      "name": "GET /api/catalog/items/{sku}",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_499e2672b84cb8bb",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/CatalogApi.java",
+          "line": 18,
+          "symbol": "CatalogController#item"
+        }
+      ]
+    },
+    {
+      "id": "f_c7a80a64225a7c6a",
+      "kind": "component",
+      "name": "OrderPricing",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_cd48d51330c800b4",
+      "refs": [
+        {
+          "path": "orders-domain/src/main/java/com/shop/orders/domain/OrderPricing.java",
+          "line": 8,
+          "symbol": "OrderPricing"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_c8b5400f225d1cb4",
+      "kind": "module",
+      "name": "payments-service",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_e186996b8b6b8eb8",
+      "refs": [
+        {
+          "path": "payments-service/build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts",
+          "line": 4
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_ca5592d021888460",
+      "kind": "schedule",
+      "name": "Reconciliation.run",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_c05386c862cf1426",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/reconcile/Reconciliation.java",
+          "line": 19,
+          "symbol": "Reconciliation#run"
+        }
+      ],
+      "attrs": {
+        "trigger": "fixed-delay"
+      }
+    },
+    {
+      "id": "f_cd48d51330c800b4",
+      "kind": "module",
+      "name": "domain",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2475729487ac1be0",
+      "refs": [
+        {
+          "path": "orders-domain/src/main/java/com/shop/orders/domain/OrderPricing.java",
+          "line": 1,
+          "symbol": "com.shop.orders.domain"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_ce07bcb64539e780",
+      "kind": "channel",
+      "name": "payments.ledger",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 26,
+          "symbol": "ChargeService#charge"
+        }
+      ],
+      "attrs": {
+        "via": "rabbit"
+      }
+    },
+    {
+      "id": "f_e186996b8b6b8eb8",
+      "kind": "module",
+      "name": "shop",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts",
+          "line": 1
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_e2ebe64dd92632e8",
+      "kind": "client",
+      "name": "Reconciliation",
+      "origin": "found",
+      "resolution": "unresolved",
+      "by": "spring",
+      "within": "f_c05386c862cf1426",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/reconcile/Reconciliation.java",
+          "line": 21,
+          "symbol": "Reconciliation#run"
+        }
+      ],
+      "attrs": {
+        "via": "rest-template"
+      },
+      "why": "Its address is worked out when it runs; it is not in the source as a string."
+    },
+    {
+      "id": "f_e7918707ec41b8eb",
+      "kind": "component",
+      "name": "BankConfig",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_a6157332ec6f7610",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/bank/BankConfig.java",
+          "line": 10,
+          "symbol": "BankConfig"
+        }
+      ],
+      "attrs": {
+        "stereotype": "configuration"
+      }
+    },
+    {
+      "id": "f_ea26cce3d88c729d",
+      "kind": "module",
+      "name": "messaging",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2475729487ac1be0",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 1,
+          "symbol": "com.shop.orders.messaging"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_ebd36166d6cc5962",
+      "kind": "module",
+      "name": "notifications",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_e186996b8b6b8eb8",
+      "refs": [
+        {
+          "path": "notifications/build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts",
+          "line": 5
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_edb9cf70118a6a8b",
+      "kind": "channel",
+      "name": "shop.topics.refunds",
+      "origin": "found",
+      "resolution": "unresolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 20,
+          "symbol": "PaymentListener#refunded"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      },
+      "why": "Named by shop.topics.refunds, which the default configuration does not set."
+    },
+    {
+      "id": "f_f017cf10d3cc3007",
+      "kind": "component",
+      "name": "Reconciliation",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_c05386c862cf1426",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/reconcile/Reconciliation.java",
+          "line": 9,
+          "symbol": "Reconciliation"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_f1adfcc6785db1c1",
+      "kind": "consumer",
+      "name": "PaymentListener.settled",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_ea26cce3d88c729d",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 15,
+          "symbol": "PaymentListener#settled"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_f304666be8823d8e",
+      "kind": "consumer",
+      "name": "OrderEmails.confirm",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_0b4cf4b29446e065",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_f6c1a61574248811",
+      "kind": "entry-point",
+      "name": "POST /api/v1/orders",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2db043dde3d032ab",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+          "line": 39,
+          "symbol": "OrdersController#place"
+        }
+      ]
+    },
+    {
+      "id": "f_f74e66795fe3f168",
+      "kind": "application",
+      "name": "notifications",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/NotificationsApplication.java",
+          "line": 7,
+          "symbol": "NotificationsApplication"
+        }
+      ],
+      "attrs": {
+        "basePackage": "com.shop.notifications"
+      },
+      "why": "Named for its build module; its default configuration sets no spring.application.name."
+    },
+    {
+      "id": "f_f8bbbb8199576a31",
+      "kind": "module",
+      "name": "payments",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_2475729487ac1be0",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/payments/FraudClient.java",
+          "line": 1,
+          "symbol": "com.shop.orders.payments"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_fe00d0c564c21271",
+      "kind": "module",
+      "name": "common",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_e186996b8b6b8eb8",
+      "refs": [
+        {
+          "path": "common/build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts",
+          "line": 6
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_08976a317bf8ad88",
+      "kind": "depends",
+      "from": "f_f017cf10d3cc3007",
+      "to": "f_5ebab08187f709d9",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/reconcile/Reconciliation.java",
+          "line": 14,
+          "symbol": "Reconciliation"
+        }
+      ]
+    },
+    {
+      "id": "l_08f6158365efe434",
+      "kind": "consumes",
+      "from": "f_8dde2f1fad3253fb",
+      "to": "f_1f4c238a52742206",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
+        }
+      ]
+    },
+    {
+      "id": "l_1073c570d6456aae",
+      "kind": "consumes",
+      "from": "f_48e56f4a913aeb8e",
+      "to": "f_94269edd690b1e8f",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java",
+          "line": 11,
+          "symbol": "LoyaltyPoints#on"
+        }
+      ],
+      "why": "Listens for the event type OrderPlaced, which this publishes, in the same application."
+    },
+    {
+      "id": "l_1136469d121f875b",
+      "kind": "publishes",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_ce07bcb64539e780",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 26,
+          "symbol": "ChargeService#charge"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_140fc82b07a68062",
+      "kind": "consumes",
+      "from": "f_f304666be8823d8e",
+      "to": "f_13498ce9ff8ac9e9",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        }
+      ]
+    },
+    {
+      "id": "l_18c540db7072d8de",
+      "kind": "calls",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_e2ebe64dd92632e8",
+      "origin": "inferred",
+      "resolution": "unresolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/reconcile/Reconciliation.java",
+          "line": 21,
+          "symbol": "Reconciliation#run"
+        }
+      ],
+      "why": "Declared as a client within this application's reach; a declaration, not an observed call."
+    },
+    {
+      "id": "l_1daaff02bd9c982c",
+      "kind": "depends",
+      "from": "f_5c3c0fe99bd66d70",
+      "to": {
+        "unresolved": "OrderMapper"
+      },
+      "origin": "found",
+      "resolution": "unresolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/OrderService.java",
+          "line": 28,
+          "symbol": "OrderService"
+        }
+      ],
+      "why": "Declared as injected; its type is not in the files read."
+    },
+    {
+      "id": "l_22cb08f2997d9561",
+      "kind": "consumes",
+      "from": "f_f74e66795fe3f168",
+      "to": "f_13498ce9ff8ac9e9",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_297fa49ad2fe5ede",
+      "kind": "calls",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_0f1d7b58c9fd35c3",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/bank/BankClient.java",
+          "line": 13,
+          "symbol": "BankClient#BankClient"
+        }
+      ],
+      "why": "Declared as a client within this application's reach; a declaration, not an observed call."
+    },
+    {
+      "id": "l_2a3240dae036e8fb",
+      "kind": "consumes",
+      "from": "f_8dde2f1fad3253fb",
+      "to": "f_13498ce9ff8ac9e9",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
+        }
+      ]
+    },
+    {
+      "id": "l_2ce0eba8d15574e4",
+      "kind": "depends",
+      "from": "f_2475729487ac1be0",
+      "to": "f_3bb0ed77c94c3952",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/build.gradle.kts",
+          "line": 10,
+          "symbol": "spring-boot-starter-data-jpa"
+        },
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "line": 11,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "orders-api/src/main/resources/application.yml",
+          "line": 5,
+          "symbol": "spring.datasource.url"
+        }
+      ],
+      "why": "Declared in this application's configuration or build; nothing read says what it reads or writes."
+    },
+    {
+      "id": "l_2f9ddb1e9c3ad977",
+      "kind": "depends",
+      "from": "f_c10f7551068b277f",
+      "to": "f_420ff8a93a2c218a",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/api/ChargesController.java",
+          "line": 16,
+          "symbol": "ChargesController"
+        }
+      ]
+    },
+    {
+      "id": "l_316ceefe5f7dd2c2",
+      "kind": "consumes",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_1f4c238a52742206",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_42d9685883fc64a9",
+      "kind": "calls",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_b559cf5c1cae89a0",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/bank/RatesApi.java",
+          "line": 7,
+          "symbol": "RatesApi"
+        }
+      ],
+      "why": "Declared as a client within this application's reach; a declaration, not an observed call."
+    },
+    {
+      "id": "l_4807f5b608d6f213",
+      "kind": "publishes",
+      "from": "f_2475729487ac1be0",
+      "to": "f_13498ce9ff8ac9e9",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 20,
+          "symbol": "OrderEvents#created"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_488078d074d4d089",
+      "kind": "consumes",
+      "from": "f_491bca419265c21d",
+      "to": "f_13f63c234b11b0fa",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 15,
+          "symbol": "OrderEmails#receipt"
+        }
+      ]
+    },
+    {
+      "id": "l_4c01ef6ac231a728",
+      "kind": "depends",
+      "from": "f_73a38ff4ca48920c",
+      "to": "f_33dc97f6f17a9ab5",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/config/ClockConfig.java",
+          "line": 18,
+          "symbol": "ClockConfig"
+        }
+      ],
+      "why": "The only declared candidate in the files read for the type that is injected."
+    },
+    {
+      "id": "l_4d0959490b5f3c24",
+      "kind": "depends",
+      "from": "f_71ff8335fc1b7942",
+      "to": "f_a7bf4a31eb9a39fc",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/payments/RemotePaymentGateway.java",
+          "line": 13,
+          "symbol": "RemotePaymentGateway"
+        }
+      ]
+    },
+    {
+      "id": "l_54d568b8550ec1d9",
+      "kind": "depends",
+      "from": "f_5c3c0fe99bd66d70",
+      "to": "f_c7a80a64225a7c6a",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/OrderService.java",
+          "line": 23,
+          "symbol": "OrderService"
+        }
+      ]
+    },
+    {
+      "id": "l_553da371ff4b7840",
+      "kind": "publishes",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_13f63c234b11b0fa",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 25,
+          "symbol": "ChargeService#charge"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_5bf14ec0e3d5c292",
+      "kind": "consumes",
+      "from": "f_f74e66795fe3f168",
+      "to": "f_13f63c234b11b0fa",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 15,
+          "symbol": "OrderEmails#receipt"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_6460bb4cb9751972",
+      "kind": "depends",
+      "from": "f_8db54e7a4a19bb9d",
+      "to": "f_420ff8a93a2c218a",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 11,
+          "symbol": "OrderCreatedListener"
+        }
+      ]
+    },
+    {
+      "id": "l_83115f2ca0f19616",
+      "kind": "depends",
+      "from": "f_5c3c0fe99bd66d70",
+      "to": "f_09abae0b9528f311",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/OrderService.java",
+          "line": 25,
+          "symbol": "OrderService"
+        }
+      ]
+    },
+    {
+      "id": "l_888c135f5f78c3b7",
+      "kind": "calls",
+      "from": "f_2475729487ac1be0",
+      "to": "f_2a39d2f408cef211",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/payments/PaymentsClient.java",
+          "line": 8,
+          "symbol": "PaymentsClient"
+        }
+      ],
+      "why": "Declared as a client within this application's reach; a declaration, not an observed call."
+    },
+    {
+      "id": "l_9c06fd941395d303",
+      "kind": "depends",
+      "from": "f_5c3c0fe99bd66d70",
+      "to": "f_6f35eaebafa5cb67",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/OrderService.java",
+          "line": 22,
+          "symbol": "OrderService"
+        }
+      ]
+    },
+    {
+      "id": "l_9f6d7da5e9404c0c",
+      "kind": "publishes",
+      "from": "f_8e07f6b4e99f193e",
+      "to": "f_13498ce9ff8ac9e9",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 20,
+          "symbol": "OrderEvents#created"
+        }
+      ]
+    },
+    {
+      "id": "l_a7ec1cf8adeb9e55",
+      "kind": "depends",
+      "from": "f_5c3c0fe99bd66d70",
+      "to": "f_33dc97f6f17a9ab5",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/OrderService.java",
+          "line": 27,
+          "symbol": "OrderService"
+        }
+      ],
+      "why": "The only declared candidate in the files read for the type that is injected."
+    },
+    {
+      "id": "l_a86a871acd0b2d6f",
+      "kind": "publishes",
+      "from": "f_247c8ac53781e6e7",
+      "to": "f_ce07bcb64539e780",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 26,
+          "symbol": "ChargeService#charge"
+        }
+      ]
+    },
+    {
+      "id": "l_a8cad33b708a93b3",
+      "kind": "consumes",
+      "from": "f_f1adfcc6785db1c1",
+      "to": "f_13f63c234b11b0fa",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 15,
+          "symbol": "PaymentListener#settled"
+        }
+      ]
+    },
+    {
+      "id": "l_ab120f2f794e0b52",
+      "kind": "depends",
+      "from": "f_420ff8a93a2c218a",
+      "to": "f_5ebab08187f709d9",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 16,
+          "symbol": "ChargeService"
+        }
+      ]
+    },
+    {
+      "id": "l_ac935c19af9f411e",
+      "kind": "publishes",
+      "from": "f_71af9582e577dc49",
+      "to": "f_13f63c234b11b0fa",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 25,
+          "symbol": "ChargeService#charge"
+        }
+      ]
+    },
+    {
+      "id": "l_b42fd41da10f02d9",
+      "kind": "depends",
+      "from": "f_5c3c0fe99bd66d70",
+      "to": "f_71ff8335fc1b7942",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/service/OrderService.java",
+          "line": 24,
+          "symbol": "OrderService"
+        }
+      ],
+      "why": "Chosen by Primary among 2 declared candidates."
+    },
+    {
+      "id": "l_b6e755cf75c4f4d2",
+      "kind": "consumes",
+      "from": "f_2475729487ac1be0",
+      "to": "f_edb9cf70118a6a8b",
+      "origin": "inferred",
+      "resolution": "unresolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 20,
+          "symbol": "PaymentListener#refunded"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_ba43ce3551421647",
+      "kind": "depends",
+      "from": "f_2db043dde3d032ab",
+      "to": "f_5c3c0fe99bd66d70",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+          "line": 23,
+          "symbol": "OrdersController"
+        }
+      ]
+    },
+    {
+      "id": "l_c222cd9e8cee4fcc",
+      "kind": "contains",
+      "from": "f_ebd36166d6cc5962",
+      "to": "f_f74e66795fe3f168",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/NotificationsApplication.java",
+          "line": 7,
+          "symbol": "NotificationsApplication"
+        }
+      ]
+    },
+    {
+      "id": "l_c7aaabc158ac9903",
+      "kind": "contains",
+      "from": "f_c8b5400f225d1cb4",
+      "to": "f_6273c3fc2c67a90e",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        }
+      ]
+    },
+    {
+      "id": "l_cd712cc77a268a50",
+      "kind": "consumes",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_13498ce9ff8ac9e9",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_d622f3334db1dfd7",
+      "kind": "consumes",
+      "from": "f_2475729487ac1be0",
+      "to": "f_13f63c234b11b0fa",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 15,
+          "symbol": "PaymentListener#settled"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_d77b4eb90f9bb118",
+      "kind": "contains",
+      "from": "f_986221573a222b2a",
+      "to": "f_2475729487ac1be0",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "line": 11,
+          "symbol": "OrdersApplication"
+        }
+      ]
+    },
+    {
+      "id": "l_e4bc08dc9e499317",
+      "kind": "depends",
+      "from": "f_71ff8335fc1b7942",
+      "to": "f_2a39d2f408cef211",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/payments/RemotePaymentGateway.java",
+          "line": 13,
+          "symbol": "RemotePaymentGateway"
+        }
+      ]
+    },
+    {
+      "id": "l_e64c8126d6a462a3",
+      "kind": "publishes",
+      "from": "f_2475729487ac1be0",
+      "to": "f_1f4c238a52742206",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 24,
+          "symbol": "OrderEvents#cancelled"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_e7661623b4f290e0",
+      "kind": "depends",
+      "from": "f_420ff8a93a2c218a",
+      "to": "f_1fc6e768b0695e26",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 16,
+          "symbol": "ChargeService"
+        }
+      ]
+    },
+    {
+      "id": "l_e9462195256dfbd0",
+      "kind": "consumes",
+      "from": "f_0140e9c08f468345",
+      "to": "f_edb9cf70118a6a8b",
+      "origin": "found",
+      "resolution": "unresolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 20,
+          "symbol": "PaymentListener#refunded"
+        }
+      ]
+    },
+    {
+      "id": "l_ee476fff10b9bece",
+      "kind": "depends",
+      "from": "f_c2c5278b70448d2c",
+      "to": "f_5c3c0fe99bd66d70",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 12,
+          "symbol": "PaymentListener"
+        }
+      ]
+    },
+    {
+      "id": "l_f9d9c546280cc5ca",
+      "kind": "depends",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_6b2db5ae4f4bf692",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/build.gradle.kts",
+          "line": 9,
+          "symbol": "spring-boot-starter-data-mongodb"
+        },
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments-service/src/main/resources/application.properties",
+          "line": 3,
+          "symbol": "spring.data.mongodb.uri"
+        }
+      ],
+      "why": "Declared in this application's configuration or build; nothing read says what it reads or writes."
+    },
+    {
+      "id": "l_fd0730dae9b8bc0d",
+      "kind": "publishes",
+      "from": "f_c189d9ceeeca56f1",
+      "to": "f_1f4c238a52742206",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 24,
+          "symbol": "OrderEvents#cancelled"
+        }
+      ]
+    },
+    {
+      "id": "l_fff23a475bea1cc8",
+      "kind": "calls",
+      "from": "f_2475729487ac1be0",
+      "to": "f_a7bf4a31eb9a39fc",
+      "origin": "inferred",
+      "resolution": "unresolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/payments/FraudClient.java",
+          "line": 8,
+          "symbol": "FraudClient"
+        }
+      ],
+      "why": "Declared as a client within this application's reach; a declaration, not an observed call."
+    }
+  ],
+  "taken": {
+    "at": "2026-01-01T00:00:00.007Z",
+    "ms": 7
+  }
+}

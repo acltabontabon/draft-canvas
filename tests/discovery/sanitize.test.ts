@@ -1,6 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { isKept, keyOnly, looksSecret, own, sanitizeChannel, sanitizeHost, sanitizeName, sanitizePathTemplate, sanitizeSymbol, sanitizeUrlHost, unresolvedKey } from '../../src/discovery/sanitize';
+import { nameAllowed } from '../../src/discovery/contract';
+import { HTTP_METHODS, isKept, keyOnly, looksSecret, own, sanitizeChannel, sanitizeEndpoint, sanitizeHost, sanitizeName, sanitizePathTemplate, sanitizeSymbol, sanitizeUrlHost, unresolvedKey } from '../../src/discovery/sanitize';
+import { SPRING_READER } from '../../src/discovery/sentences';
 
 /**
  * The only way a string from source is kept. Each table is what is let through as it is, what is
@@ -585,5 +587,158 @@ describe('no sanitizer can be made to stall', () => {
     // Linear, with room for a busy machine; the square would be four times, and minutes.
     expect(twice).toBeLessThan(Math.max(400, once * 4));
     expect(twice).toBeLessThan(3000);
+  });
+});
+
+/**
+ * What a Java project is made of, held to the same rules: its names are long, and a constant is
+ * written beside the type that holds it. Each table has both sides: what is kept, and what has the
+ * same outline and is not.
+ */
+describe('the names a Java project is made of', () => {
+  it.each([
+    ['OrderFulfilmentReconciliationScheduler'],
+    ['AbstractPaymentAuthorizationCallbackHandler'],
+    ['com.shop.orders'],
+    ['com.shop.orders.internal.messaging'],
+    ['payments-service'],
+    ['spring-boot-starter-data-mongodb-reactive'],
+    ['OrdersController.placeOrder'],
+    ['paymentsRestClient'],
+  ])('keeps the name %j', (raw) => {
+    expect(sanitizeName(raw)).toBe(raw);
+  });
+
+  it.each([['orders.created.v1'], ['order-events'], ['shop.orders.order-created.v2.dlq'], ['payments.settled'], ['returns.requested'], ['erp/invoices'], ['priceChanged-out-0']])('keeps the topic or queue %j', (raw) => {
+    expect(sanitizeChannel(raw)).toBe(raw);
+  });
+
+  it.each([['OrdersController#placeOrder'], ['OrderFulfilmentReconciliationScheduler#reconcileOutstandingOrders'], ['com.shop.orders.web'], ['spring.cloud.stream.bindings.priceChanged-out-0.destination'], ['BankConfig#ratesApi']])('keeps what a location points at: %j', (raw) => {
+    expect(sanitizeSymbol(raw)).toBe(raw);
+  });
+
+  // A constant beside its type: each side is a name in its own case, and is judged as one.
+  const CONSTANTS = ['Paths.ORDER', 'CatalogPaths.FEATURED', 'KafkaTopics.ORDER_CREATED', 'OrderEventsConfiguration.PAYMENT_AUTHORIZATION_COMPLETED_TOPIC', 'Topics.ORDERS_V2', 'com.shop.orders.messaging.KafkaTopics.ORDER_CREATED'];
+  it.each(CONSTANTS.map((raw) => [raw]))('keeps the constant %j as the key of what was not found', (raw) => {
+    expect(keyOnly(raw)).toBe(raw);
+    expect(sanitizeSymbol(raw)).toBe(raw);
+    expect(looksSecret(raw)).toBe(false);
+    // And in the sentence that names it.
+    expect(SPRING_READER.say('destinationConstant', [raw])).toBe(`Named by the constant ${raw}, which is not a string in the files read.`);
+    expect(SPRING_READER.reads(`Its path is the constant ${raw}, which is not a string in the files read.`)).toBe(true);
+  });
+
+  // The same outline with a value in it: a word, a dot, and what is not a word.
+  it.each([
+    // A key by its own form, wherever it stands.
+    ['Key.AKIAIOSFODNN7EXAMPLE'],
+    ['Stripe.sk_' + 'live_4eC39HqLyjWDarjtT1zdp7dc'],
+    // Capitals and digits, as an encoder writes them.
+    ['Session.XK7Q2M9PL4ZT8VB3NW6R5YC'],
+    ['Session.XK7Q_2M9P_L4ZT_8VB3_NW6R_5YCA'],
+    // Capitals with nothing of a word in them.
+    ['Token.QWRTPLMNBVCXZSDFGHJKLMNB'],
+    ['Token.QWRT_PLMN_BVCX_ZSDF_GHJK_LMNB'],
+    // Not a constant after the dot: mixed case is judged run together, as it always was.
+    ['Credentials.dGhpc2lzYXNlY3JldHZhbHVl'],
+    ['Aa.BbCcDdEeFfGgHhIiJjKkLlMm'],
+    // A constant that does not end there is one piece of something longer.
+    ['Token.QWRT-PLMN-BVCX-ZSDF-GHJK-LMNB'],
+    ['Token.XKCD.QWRT.PLMN.BVCX.ZSDF.GHJK'],
+    ['Token.XKCD:QWRT:PLMN:BVCX:ZSDF:GHJK'],
+    // Hex is hex in any dress.
+    ['Digest.DEADBEEF0123456789ABCDEF0123'],
+    ['Digest.DEAD_BEEF_A1B2_C3D4_E5F6_A7B8_C9D0'],
+  ])('refuses %j, which only looks like one', (raw) => {
+    expect(keyOnly(raw)).toBeNull();
+    expect(sanitizeName(raw)).toBeNull();
+    expect(sanitizeSymbol(raw)).toBeNull();
+    expect(looksSecret(raw)).toBe(true);
+    expect(SPRING_READER.say('destinationConstant', [raw])).toBeNull();
+    expect(SPRING_READER.reads(`Named by the constant ${raw}, which is not a string in the files read.`)).toBe(false);
+  });
+
+  it('holds an encoded value given a type in front to what it is held to with nothing in front', () => {
+    // Deterministic: the same values every run.
+    let state = 20261129;
+    const next = (bound: number): number => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) % bound;
+    };
+    const make = (alphabet: string, length: number): string => Array.from({ length }, () => alphabet[next(alphabet.length)]).join('');
+    const cut = (text: string, every: number, by: string): string => (text.match(new RegExp(`.{1,${every}}`, 'g')) ?? []).join(by);
+    const every = [sanitizeName, sanitizeChannel, sanitizeSymbol, keyOnly];
+    let kept = 0;
+    let dressedOnly = 0;
+    const tried = 4000;
+    for (let round = 0; round < tried; round += 1) {
+      // Base64's alphabet without its signs, and base32's: what a token or a key is written in.
+      const value = make(round % 2 === 0 ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', 24 + next(25));
+      const pieces = cut(value, 4 + next(5), ['-', '_', '.', ':'][next(4)]!);
+      const bare = every.some((clean) => clean(pieces) !== null);
+      const dressed = every.some((clean) => clean(`${['Token', 'Config', 'ApiKeys', 'Session'][next(4)]}.${pieces}`) !== null);
+      if (dressed) kept += 1;
+      if (dressed && !bare) dressedOnly += 1;
+    }
+    // Next to never kept, and a type in front buys next to nothing over the value on its own.
+    expect(kept).toBeLessThan(tried * 0.01);
+    expect(dressedOnly).toBeLessThan(tried * 0.005);
+  });
+
+  it.each([
+    ['GET', '/api/v1/orders/{id}', 'GET /api/v1/orders/{id}'],
+    ['POST', '/api/v1/orders', 'POST /api/v1/orders'],
+    ['DELETE', '/orders/:id/cancel', 'DELETE /orders/{id}/cancel'],
+    ['PATCH', '/orders/{id:[0-9]+}', 'PATCH /orders/{id}'],
+    ['ANY', '/', 'ANY /'],
+    ['GET', '/files/**', 'GET /files/{*}'],
+  ])('names an endpoint %s %s', (method, path, kept) => {
+    expect(sanitizeEndpoint(method, path)).toBe(kept);
+    // And a fact may be called it: the two rules agree on what an endpoint's name is.
+    expect(nameAllowed('entry-point', kept, 'resolved')).toBe(true);
+  });
+
+  it.each([
+    ['get', '/orders'],
+    ['TRACE', '/orders'],
+    ['CONNECT', '/orders'],
+    ['GET ', '/orders'],
+    ['GET\n', '/orders'],
+    ['', '/orders'],
+    ['GET /a HTTP/1.1\r\nHost:', '/orders'],
+    ['GET', 'orders'],
+    ['GET', '/orders?page=2'],
+    ['GET', '/orders#top'],
+    ['GET', '/orders/../admin'],
+    ['GET', '/orders/ghp_16C7e42F292c6912E7710c838347Ae178B4a'],
+    ['GET', '/hooks/3f2504e04f8911d39a0c0305e82c3301'],
+    ['GET', '/orders password=hunter2'],
+    ['GET', '${api.prefix}/orders'],
+    ['GET', 42],
+    [undefined, '/orders'],
+    ['GET', `/${'a'.repeat(400)}`],
+  ])('refuses the endpoint %j %j whole', (method, path) => {
+    expect(sanitizeEndpoint(method, path)).toBeNull();
+  });
+
+  it('keeps a wildcard the way it wrote it: a path with one reads the same a second time', () => {
+    for (const raw of ['/files/**', '/files/*', '/files/{*}', '/files/{*rest}', '/a/*/b/**']) {
+      const once = sanitizePathTemplate(raw)!;
+      expect(once, raw).not.toBeNull();
+      expect(sanitizePathTemplate(once), raw).toBe(once);
+      expect(isKept(once, ['pathTemplate']), raw).toBe(true);
+    }
+    expect(sanitizePathTemplate('/files/**')).toBe('/files/{*}');
+    expect(sanitizePathTemplate('/files/{*rest}')).toBe('/files/{rest}');
+    // Still only whole: a star inside a part is not a wildcard.
+    for (const raw of ['/files/a*', '/files/{**}', '/files/{*}x', '/files/{* }']) expect(sanitizePathTemplate(raw), raw).toBeNull();
+  });
+
+  it('knows the same methods a fact’s name is held to', () => {
+    for (const method of HTTP_METHODS) expect(nameAllowed('entry-point', `${method} /orders`, 'resolved'), method).toBe(true);
+    for (const method of ['TRACE', 'get', 'FETCH']) expect(nameAllowed('entry-point', `${method} /orders`, 'resolved'), method).toBe(false);
   });
 });
