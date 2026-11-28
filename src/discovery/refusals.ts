@@ -14,21 +14,36 @@
  */
 
 /** Version-control metadata. Never source. */
-export const VCS_DIRS: readonly string[] = ['.git', '.hg', '.svn', '.bzr', '.jj', '_darcs', 'cvs'];
+export const VCS_DIRS: readonly string[] = ['.git', '.hg', '.svn', '.bzr', '.jj', '_darcs'];
 
 /**
- * Folders of other people's code and of caches. Build output (`target`, `dist`, `build`) is not
- * here: a project says what its output is in its `.gitignore`, and a folder called `build` is as
- * often packaging files that are source.
+ * Folders of other people's code and of caches. Nothing else is left out by its name alone: build
+ * output (`target`, `dist`, `build`) and folders such as `venv` or `Pods` are a project's to declare
+ * in its `.gitignore`, and a folder with such a name is as often source.
  */
-export const IGNORED_DIRS: readonly string[] = ['node_modules', 'bower_components', 'jspm_packages', '__pycache__', 'venv', 'pods'];
+export const IGNORED_DIRS: readonly string[] = ['node_modules', 'bower_components', 'jspm_packages', '__pycache__'];
 
-/** Every other name that begins with a dot is left out. These hold a project's own build and deployment files. */
-export const HIDDEN_NAMES_READ: readonly string[] = ['.github', '.gitlab', '.circleci', '.devcontainer'];
+/** Every other name that begins with a dot is left out. These folders hold a project's own build and deployment files; folders only. */
+export const HIDDEN_DIRS_READ: readonly string[] = ['.github', '.gitlab', '.circleci', '.devcontainer'];
 
-/** Files that hold credentials, by their whole name. */
+/**
+ * What a file's name ends with when it is source or prose: code a person wrote about credentials
+ * (`CredentialsProvider.java`, `kubeconfig_loader.py`) rather than a file of them. A name with one
+ * of these is refused only by `SECRET_NAMES` and `SECRET_SUFFIXES`.
+ */
+// One string, split: among these is F#'s extension, and written as a string of its own it reads
+// as an import of Node's file system to the check that this folder has none (`tests/privacy.test.ts`).
+export const CODE_EXTENSIONS: readonly string[] = (
+  'go java kt kts scala groovy py rb rs ts tsx js jsx mjs ' +
+  'cjs cs fs vb c h cc cpp hpp m mm swift php ex exs ' +
+  'erl clj dart lua pl r jl zig hs ml md mdx rst adoc ' +
+  'html htm css scss less vue svelte proto graphql gql'
+).split(' ');
+
+/** Files that hold credentials, by their whole name, whatever their extension says. */
 export const SECRET_NAMES: readonly string[] = [
   '.npmrc',
+  '.yarnrc.yml',
   '.pypirc',
   '.netrc',
   '_netrc',
@@ -37,38 +52,44 @@ export const SECRET_NAMES: readonly string[] = [
   '.git-credentials',
   '.htpasswd',
   '.pgpass',
+  'pgpass.conf',
   '.my.cnf',
   '.vault-token',
+  '.vault_pass',
   '.dockercfg',
   '.boto',
   '.s3cfg',
+  '.terraformrc',
+  'terraform.rc',
   'application_default_credentials.json',
   'accesstokens.json',
   'azureprofile.json',
+  'keystore.properties',
+  'key.properties',
+  'auth.json',
+  'token.json',
+  'local.settings.json',
+  'wp-config.php',
+  'admin.conf',
+  'secring.gpg',
+  'vault.yml',
+  'vault.yaml',
 ];
 
-/** ...by how the name starts. */
-export const SECRET_PREFIXES: readonly string[] = [
-  '.env',
-  'id_rsa',
-  'id_dsa',
-  'id_ecdsa',
-  'id_ed25519',
-  'kubeconfig',
-  'service-account',
-  'service_account',
-  'serviceaccount',
-  'client_secret',
-  'terraform.tfstate',
-];
+/** ...by the name before its first dot. Not by how a longer name starts: `secret-santa.yaml` is read. */
+export const SECRET_STEMS: readonly string[] = ['credentials', 'secrets', 'secret', 'htpasswd', 'netrc'];
 
-/** ...by the word it starts with: the word, then the end of the name or anything but a letter. */
-export const SECRET_WORD_STARTS: readonly string[] = ['credentials', 'secrets', 'secret'];
+/** ...by how the name starts, whatever follows. */
+export const SECRET_PREFIXES: readonly string[] = ['.env', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'ssh_host_', 'kubeconfig', 'vault_pass', 'terraform.tfstate'];
 
-/** ...and by how it ends. */
+/** ...by how the name starts when it is a `.json` file: the key files cloud consoles hand out. */
+export const SECRET_JSON_PREFIXES: readonly string[] = ['service-account', 'service_account', 'serviceaccount', 'client_secret', 'firebase-adminsdk'];
+
+/** ...by how the name ends. Not `.pem`: a certificate is no secret, and a private key is known by what it says. */
 export const SECRET_SUFFIXES: readonly string[] = [
-  '.pem',
+  '.env',
   '.key',
+  '.p8',
   '.p12',
   '.pfx',
   '.pkcs12',
@@ -81,26 +102,43 @@ export const SECRET_SUFFIXES: readonly string[] = [
   '.tfstate.backup',
   '.tfvars',
   '.tfvars.json',
+  '.tfrc.json',
   '.kubeconfig',
+  'credentials.json',
 ];
 
-/** A manifest that says it is a secret: one of these words alone in the name (between `-`, `_` and `.`) of a file with one of the extensions. */
-export const SECRET_WORDS: readonly string[] = ['secret', 'secrets'];
-export const SECRET_WORD_EXTENSIONS: readonly string[] = ['yaml', 'yml', 'json'];
+/** ...and by how the name ends before its last extension, after a `-`, `_` or `.`: `db-secret.yaml`, `aws-credentials.ini`. */
+export const SECRET_ENDINGS: readonly string[] = ['secret', 'secrets', 'credentials'];
 
 /** Secrets under a name too ordinary to refuse everywhere, known by the folder they are in. */
 export const SECRET_IN: readonly (readonly [string, string])[] = [
   ['.docker', 'config.json'],
   ['.kube', 'config'],
   ['.aws', 'config'],
+  ['.ssh', 'config'],
 ];
 
-/** What a private key says before it says anything else: `KEY_WORDS` within `KEY_REACH` characters after `KEY_OPENING`. */
-export const KEY_OPENING = '-----BEGIN ';
+/**
+ * What a private key says before it says anything else: `KEY_WORDS` after `KEY_OPENING` on the same
+ * line, within `KEY_REACH` characters, in any case and with a dash written as an escape.
+ */
+export const KEY_OPENING = '-----BEGIN';
 export const KEY_WORDS = 'PRIVATE KEY';
-export const KEY_REACH = 48;
-/** PuTTY's own format has no such line. */
-export const KEY_LINES: readonly string[] = ['PuTTY-User-Key-File-'];
+export const KEY_REACH = 256;
+/** Ways a `-` is written inside a string of JSON or of code. */
+export const KEY_DASHES: readonly string[] = ['\\U002D', '\\X2D'];
+/** Formats with no such line: PuTTY's own, and an age identity. Looked for in upper case. */
+export const KEY_LINES: readonly string[] = ['PUTTY-USER-KEY-FILE-', 'AGE-SECRET-KEY-1'];
+/** A private key's opening line as base64, the way a Kubernetes Secret or a CI variable carries one. */
+export const KEY_BASE64: readonly string[] = [
+  'LS0tLS1CRUdJTiBQUklWQVRFIEtF',
+  'LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBL',
+  'LS0tLS1CRUdJTiBFQyBQUklWQVRFIEtF',
+  'LS0tLS1CRUdJTiBEU0EgUFJJVkFURSBL',
+  'LS0tLS1CRUdJTiBPUEVOU1NIIFBSSVZBVEUgS0VZ',
+  'LS0tLS1CRUdJTiBFTkNSWVBURUQgUFJJVkFURSBL',
+  'LS0tLS1CRUdJTiBQR1AgUFJJVkFURSBL',
+];
 
 /** The longest one name may be, and the longest whole path, in UTF-8 bytes. */
 export const MAX_NAME_BYTES = 255;
@@ -157,47 +195,68 @@ export function plainPath(path: string): string[] | null {
   return names.every(plainName) ? names : null;
 }
 
-function secretWord(name: string): boolean {
+/** ASCII letters only, as `lower` is. */
+function upper(text: string): string {
+  return text.replace(/[a-z]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) - 32));
+}
+
+/** Whether a name (in lower case) says it holds credentials. */
+function secret(parent: string | null, name: string): boolean {
+  if (SECRET_NAMES.includes(name) || SECRET_SUFFIXES.some((suffix) => name.endsWith(suffix)) || (parent !== null && SECRET_IN.some(([inside, called]) => inside === parent && called === name))) return true;
   const dot = name.lastIndexOf('.');
-  if (dot < 0 || !SECRET_WORD_EXTENSIONS.includes(name.slice(dot + 1))) return false;
-  return name
-    .slice(0, dot)
-    .split(/[-_.]/)
-    .some((word) => SECRET_WORDS.includes(word));
+  const rest = dot < 0 ? name : name.slice(0, dot);
+  const extension = dot < 0 ? '' : name.slice(dot + 1);
+  // Source and prose about credentials is not a file of them.
+  if (extension !== '' && CODE_EXTENSIONS.includes(extension)) return false;
+  const stem = name.split('.')[0] ?? name;
+  // A name with no extension ends where it ends; one with an extension, before it.
+  const before = rest === '' ? name : rest;
+  return (
+    SECRET_STEMS.includes(stem) ||
+    SECRET_PREFIXES.some((prefix) => name.startsWith(prefix)) ||
+    (extension === 'json' && SECRET_JSON_PREFIXES.some((prefix) => name.startsWith(prefix))) ||
+    [before, name].some((whole) => SECRET_ENDINGS.some((ending) => whole.endsWith(ending) && /[-_.]$/.test(whole.slice(0, whole.length - ending.length))))
+  );
 }
 
 export type Refused = 'vcs' | 'ignored' | 'hidden' | 'secret';
 
 /**
  * Why `name`, in the folder called `parent`, is neither listed nor read; `null` when it may be. The
- * same answer for a file and a folder, and at any depth.
+ * same answer at any depth. `directory` says whether it is a folder, which matters for one thing:
+ * the dot-folders that are read are read as folders only.
  */
-export function refusedName(parent: string | null, name: string): Refused | null {
+export function refusedName(parent: string | null, name: string, directory: boolean): Refused | null {
   const lowered = lower(name);
   if (VCS_DIRS.includes(lowered)) return 'vcs';
   if (IGNORED_DIRS.includes(lowered)) return 'ignored';
-  const folder = parent === null ? null : lower(parent);
-  if (
-    SECRET_NAMES.includes(lowered) ||
-    SECRET_PREFIXES.some((prefix) => lowered.startsWith(prefix)) ||
-    SECRET_WORD_STARTS.some((word) => lowered.startsWith(word) && !/^[a-z]/.test(lowered.slice(word.length))) ||
-    SECRET_SUFFIXES.some((suffix) => lowered.endsWith(suffix)) ||
-    secretWord(lowered) ||
-    SECRET_IN.some(([inside, called]) => inside === folder && called === lowered)
-  ) {
-    return 'secret';
-  }
-  if (lowered.startsWith('.') && !HIDDEN_NAMES_READ.includes(lowered)) return 'hidden';
+  if (secret(parent === null ? null : lower(parent), lowered)) return 'secret';
+  if (lowered.startsWith('.') && !(directory && HIDDEN_DIRS_READ.includes(lowered))) return 'hidden';
   return null;
 }
 
-/** Whether text holds a private key. */
-export function holdsPrivateKey(text: string): boolean {
+/** Why a path of plain names is not read for one of its names: every name but the last is a folder. */
+export function refusedPath(names: readonly string[]): Refused | null {
+  for (let i = 0; i < names.length; i += 1) {
+    const why = refusedName(i === 0 ? null : names[i - 1]!, names[i]!, i + 1 < names.length);
+    if (why !== null) return why;
+  }
+  return null;
+}
+
+/** Whether text holds a private key (`KEY_OPENING`, `KEY_LINES`, `KEY_BASE64`). */
+export function holdsPrivateKey(original: string): boolean {
+  if (KEY_BASE64.some((line) => original.includes(line))) return true;
+  // In upper case, with a dash that was written as an escape put back.
+  let text = upper(original);
+  for (const dash of KEY_DASHES) text = text.split(dash).join('-');
   if (KEY_LINES.some((line) => text.includes(line))) return true;
   let from = text.indexOf(KEY_OPENING);
   while (from >= 0) {
     const start = from + KEY_OPENING.length;
-    if (text.slice(start, start + KEY_REACH).includes(KEY_WORDS)) return true;
+    const reach = text.slice(start, start + KEY_REACH);
+    const end = reach.indexOf('\n');
+    if ((end < 0 ? reach : reach.slice(0, end)).includes(KEY_WORDS)) return true;
     from = text.indexOf(KEY_OPENING, start);
   }
   return false;

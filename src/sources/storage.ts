@@ -18,18 +18,20 @@
  * first, a source's earlier one before anyone's latest), and `MAX_DECISIONS` decisions a source.
  *
  * Every read tolerates a missing or blocked database, and whatever is read is held to its contract
- * again: a snapshot through `parseSnapshot`, a scope through `normalizeScope`. A record another
- * build or another tab wrote never reaches the editor unchecked.
+ * again: a snapshot through `parseSnapshot`, a scope through `folderOf` (one that is not a folder
+ * of the source is said to be lost, never widened to all of it). A record another build or
+ * another tab wrote never reaches the editor unchecked.
  */
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import { checkedSourceId, COMMIT, DISCOVERY_LIMITS, parseSnapshot, snapshotText, type ParseResult, type Snapshot } from '../discovery/contract';
+import { checkedPath, checkedSourceId, COMMIT, DISCOVERY_LIMITS, parseSnapshot, snapshotText, type ParseResult, type Snapshot } from '../discovery/contract';
 import { normalizeScope } from '../discovery/reader';
+import { utf8Length } from '../discovery/refusals';
 import { LIMITS } from '../document/limits';
 import { isRecord } from '../lib/isRecord';
 
 const SOURCES_DB_NAME = 'draft-canvas-sources';
-const SOURCES_DB_VERSION = 1;
+const SOURCES_DB_VERSION = 2;
 
 /** The latest snapshot of a source, and the one before it. */
 export const SNAPSHOTS_KEPT = 2;
@@ -51,6 +53,12 @@ export interface SourceRecord {
   sourceId: string;
   /** The folder of the source to keep to; `''` for all of it. */
   scope: string;
+  /**
+   * The folder that was stored is not one (a record written by something else, or damaged): which
+   * folder the source is kept to is not known. Never read as "all of it", which would be wider
+   * than what the person chose: whoever runs the source asks again.
+   */
+  scopeLost?: true;
   /** The revision the last run saw. */
   revision?: { commit?: string };
   decisions: Record<string, Decision>;
@@ -81,6 +89,8 @@ interface SourcesDb extends DBSchema {
   snapshots: { key: [string, string, number]; value: SnapshotRow };
   /** The browser's handle to a picked folder (`browserAccess.ts`). Never present on the desktop. */
   folders: { key: [string, string]; value: { diagramId: string; sourceId: string; handle: unknown; name: string } };
+  /** Which diagram each key was last used for (`claimDocument`): the id inside the document. */
+  owners: { key: string; value: { key: string; diagramId: string } };
 }
 
 let opening: Promise<IDBPDatabase<SourcesDb> | null> | null = null;
@@ -91,6 +101,7 @@ function database(): Promise<IDBPDatabase<SourcesDb> | null> {
       if (!db.objectStoreNames.contains('sources')) db.createObjectStore('sources', { keyPath: ['diagramId', 'sourceId'] });
       if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', { keyPath: ['diagramId', 'sourceId', 'slot'] });
       if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: ['diagramId', 'sourceId'] });
+      if (!db.objectStoreNames.contains('owners')) db.createObjectStore('owners', { keyPath: 'key' });
     },
   }).catch(() => {
     opening = null;
@@ -103,6 +114,59 @@ function database(): Promise<IDBPDatabase<SourcesDb> | null> {
 export function __resetSourcesDbForTests(): void {
   opening = null;
   sessionKeys.clear();
+  claims.clear();
+  wanted.clear();
+}
+
+/** Whose each key was last said to be (`claimDocument`), until something under the key is used. */
+const wanted = new Map<string, string>();
+/** Claims being settled, by key: whatever reads or writes under a key waits for its claim first. */
+const claims = new Map<string, Promise<void>>();
+
+/**
+ * Says which diagram a key is being used for now. On the desktop a key is a working copy (a
+ * file's place), and a file can be deleted outside the app and another diagram saved in its place:
+ * that diagram must find nothing of the first one's here. So the first use of a key by a diagram
+ * other than the one that used it last lets go of everything under it. In a browser the key is the
+ * diagram's own id and nobody calls this.
+ *
+ * Only noted here, at once and without touching storage: opening a diagram costs nothing. It is
+ * settled by the first thing that reads or writes under the key, which waits for it (`claimed`),
+ * so nothing is read from under a key before it is known whose it is.
+ */
+export function claimDocument(key: string, diagramId: string): void {
+  const [checkedKey, owner] = [checkedDiagramId(key), checkedDiagramId(diagramId)];
+  if (checkedKey !== null && owner !== null) wanted.set(checkedKey, owner);
+}
+
+/** Settles whatever was said of a key, and waits for it. Awaited before anything under the key is read or written. */
+function claimed(key: string): Promise<void> {
+  const owner = wanted.get(key);
+  const before = claims.get(key) ?? Promise.resolve();
+  if (owner === undefined) return before;
+  wanted.delete(key);
+  const claim = before.then(async () => {
+    try {
+      const db = await database();
+      if (!db) return;
+      const held = await db.get('owners', key);
+      if (held?.diagramId === owner) return;
+      if (held) await clearDiagram(db, key);
+      await db.put('owners', { key, diagramId: owner });
+    } catch {
+      // No storage: nothing is kept, so nothing can be another diagram's.
+    }
+  });
+  claims.set(key, claim);
+  return claim;
+}
+
+async function clearDiagram(db: IDBPDatabase<SourcesDb>, diagram: string): Promise<void> {
+  const tx = db.transaction(['sources', 'snapshots', 'folders', 'owners'], 'readwrite');
+  for (const name of ['sources', 'snapshots', 'folders'] as const) await tx.objectStore(name).delete(ofDiagram(diagram));
+  await tx.objectStore('owners').delete(diagram);
+  await tx.done;
+  for (const held of [...sessionKeys.keys()]) if ((JSON.parse(held) as [string, string])[0] === diagram) sessionKeys.delete(held);
 }
 
 /** A diagram's id as a key: bounded, with nothing hidden in it. The same rule a source's id is held to. */
@@ -143,12 +207,23 @@ function storedOf(raw: unknown): StoredRecord | null {
   return typeof key === 'string' && KEY.test(key) ? { ...record, key } : record;
 }
 
+/**
+ * A scope as one is kept: a folder inside the source, written the one way a path is, and one a
+ * snapshot could hold (`checkedPath`: bounded, nothing hidden in it). `null` for anything else.
+ */
+function folderOf(scope: string): string | null {
+  const normal = normalizeScope(scope);
+  return normal === null || (normal !== '' && checkedPath(normal) === null) ? null : normal;
+}
+
 /** A stored record as it is handed out: checked, and without the source's key. */
 function recordOf(raw: unknown): SourceRecord | null {
   if (!isRecord(raw)) return null;
   const key = pair(raw.diagramId as string, raw.sourceId as string);
   if (!key) return null;
-  const scope = typeof raw.scope === 'string' ? (normalizeScope(raw.scope) ?? '') : '';
+  // A stored scope that is not a folder inside the source is not known, which is not the same as
+  // "all of the source".
+  const scope = raw.scope === undefined ? '' : typeof raw.scope === 'string' ? folderOf(raw.scope) : null;
   const decisions: Record<string, Decision> = {};
   if (isRecord(raw.decisions)) {
     for (const [name, value] of Object.entries(raw.decisions).slice(0, MAX_DECISIONS)) {
@@ -160,7 +235,8 @@ function recordOf(raw: unknown): SourceRecord | null {
   return {
     diagramId: key[0],
     sourceId: key[1],
-    scope,
+    scope: scope ?? '',
+    ...(scope === null || raw.scopeLost === true ? { scopeLost: true as const } : {}),
     ...(commit === undefined ? {} : { revision: { commit } }),
     decisions,
     updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0,
@@ -173,6 +249,7 @@ const blank = (diagramId: string, sourceId: string): StoredRecord => ({ diagramI
 export async function readSource(diagramId: string, sourceId: string): Promise<SourceRecord | null> {
   const key = pair(diagramId, sourceId);
   if (!key) return null;
+  await claimed(key[0]);
   try {
     return recordOf(await (await database())?.get('sources', key));
   } catch {
@@ -184,6 +261,7 @@ export async function readSource(diagramId: string, sourceId: string): Promise<S
 async function change(diagramId: string, sourceId: string, edit: (record: StoredRecord) => void, now: number): Promise<boolean> {
   const key = pair(diagramId, sourceId);
   if (!key) return false;
+  await claimed(key[0]);
   try {
     const db = await database();
     if (!db) return false;
@@ -220,6 +298,7 @@ export async function sourceKey(diagramId: string, sourceId: string): Promise<st
   const pairKey = pair(diagramId, sourceId);
   if (!pairKey) return null;
   const session = JSON.stringify(pairKey);
+  await claimed(pairKey[0]);
   let made: string | undefined;
   try {
     const db = await database();
@@ -244,9 +323,18 @@ export async function sourceKey(diagramId: string, sourceId: string): Promise<st
 }
 
 export function writeScope(diagramId: string, sourceId: string, scope: string, now = Date.now()): Promise<boolean> {
-  const normal = normalizeScope(scope);
+  const normal = folderOf(scope);
   if (normal === null) return Promise.resolve(false);
-  return change(diagramId, sourceId, (record) => void (record.scope = normal), now);
+  return change(
+    diagramId,
+    sourceId,
+    (record) => {
+      record.scope = normal;
+      // Chosen again: it is known once more.
+      delete record.scopeLost;
+    },
+    now,
+  );
 }
 
 export function writeRevision(diagramId: string, sourceId: string, revision: { commit?: string }, now = Date.now()): Promise<boolean> {
@@ -292,20 +380,34 @@ export async function saveSnapshot(diagramId: string, sourceId: string, snapshot
   const text = snapshotText(snapshot);
   const bytes = byteLength(text);
   if (bytes > MAX_SNAPSHOT_BYTES) return false;
+  await claimed(key[0]);
   try {
     const db = await database();
     if (!db) return false;
     const tx = db.transaction('snapshots', 'readwrite');
-    const latest = await tx.store.get([key[0], key[1], 0]);
+    const latest = rowOf(await tx.store.get([key[0], key[1], 0]));
     for (const slot of await tx.store.getAllKeys(ofSource(key[0], key[1]))) await tx.store.delete(slot);
     if (latest && SNAPSHOTS_KEPT > 1) await tx.store.put({ ...latest, slot: 1 });
     await tx.store.put({ diagramId: key[0], sourceId: key[1], slot: 0, text, bytes, savedAt: now });
-    // Over the device's cap: earlier snapshots go first, oldest first, then others' latest. Never
-    // the one just kept.
-    const rows = (await tx.store.getAll()).filter((row) => !(row.diagramId === key[0] && row.sourceId === key[1] && row.slot === 0));
-    let total = bytes + rows.reduce((sum, row) => sum + (Number.isFinite(row.bytes) ? row.bytes : 0), 0);
-    rows.sort((a, b) => b.slot - a.slot || a.savedAt - b.savedAt);
-    for (const row of rows) {
+
+    // What else is kept, sized from what it is: a row's own word for its size is not taken (one
+    // claiming to be enormous made room by evicting everything else). A row that is not a
+    // snapshot row at all goes first, whatever the total.
+    // Read one at a time, and only its size and place kept: the texts are never all held at once.
+    const others: Pick<SnapshotRow, 'diagramId' | 'sourceId' | 'slot' | 'bytes' | 'savedAt'>[] = [];
+    for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) {
+      const row = rowOf(cursor.value);
+      if (!row) await cursor.delete();
+      else if (!(row.diagramId === key[0] && row.sourceId === key[1] && row.slot === 0)) others.push({ diagramId: row.diagramId, sourceId: row.sourceId, slot: row.slot, bytes: row.bytes, savedAt: row.savedAt });
+    }
+    let total = bytes + others.reduce((sum, row) => sum + row.bytes, 0);
+    // Over the device's cap: earlier snapshots go first (other sources' oldest, then this
+    // source's own), and only then another source's latest, oldest first. So nobody's latest is
+    // ever let go to make room for somebody's earlier one, and never the one just kept.
+    const mine = (row: (typeof others)[number]): boolean => row.diagramId === key[0] && row.sourceId === key[1];
+    const order = (row: (typeof others)[number]): number => (row.slot === 1 ? (mine(row) ? 1 : 0) : 2);
+    others.sort((a, b) => order(a) - order(b) || a.savedAt - b.savedAt);
+    for (const row of others) {
       if (total <= MAX_TOTAL_BYTES) break;
       await tx.store.delete([row.diagramId, row.sourceId, row.slot]);
       total -= row.bytes;
@@ -315,6 +417,20 @@ export async function saveSnapshot(diagramId: string, sourceId: string, snapshot
   } catch {
     return false;
   }
+}
+
+/**
+ * A stored snapshot row as far as it can be trusted without parsing it: its ids are ids, its slot
+ * is one there is, its text is text no longer than a snapshot may be, and its size is worked out
+ * from that text. `null` for anything else.
+ */
+function rowOf(raw: unknown): SnapshotRow | null {
+  if (!isRecord(raw)) return null;
+  const key = pair(raw.diagramId as string, raw.sourceId as string);
+  if (!key || (raw.slot !== 0 && raw.slot !== 1) || typeof raw.text !== 'string' || raw.text.length > MAX_SNAPSHOT_BYTES) return null;
+  const bytes = utf8Length(raw.text);
+  if (bytes > MAX_SNAPSHOT_BYTES) return null;
+  return { diagramId: key[0], sourceId: key[1], slot: raw.slot, text: raw.text, bytes, savedAt: typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : 0 };
 }
 
 /** A stored snapshot, parsed again. One that no longer passes, or is of another source, is not returned. */
@@ -327,6 +443,7 @@ function snapshotOf(row: SnapshotRow | undefined, sourceId: string): Snapshot | 
 export async function readSnapshots(diagramId: string, sourceId: string): Promise<{ latest?: Snapshot; previous?: Snapshot }> {
   const key = pair(diagramId, sourceId);
   if (!key) return {};
+  await claimed(key[0]);
   try {
     const db = await database();
     if (!db) return {};
@@ -359,6 +476,7 @@ export function exportSnapshot(snapshot: Snapshot): Uint8Array {
 export async function readFolder(diagramId: string, sourceId: string): Promise<{ handle: unknown; name: string } | null> {
   const key = pair(diagramId, sourceId);
   if (!key) return null;
+  await claimed(key[0]);
   try {
     const row = await (await database())?.get('folders', key);
     return row && typeof row.name === 'string' ? { handle: row.handle, name: row.name } : null;
@@ -398,17 +516,18 @@ export async function removeSource(diagramId: string, sourceId: string): Promise
   }
 }
 
-/** Lets go of everything kept for every source of a diagram: what removing the diagram calls. */
+/**
+ * Lets go of everything kept for every source of a diagram: what removing the diagram calls, in a
+ * browser, and on the desktop what discarding a draft calls.
+ */
 export async function removeDiagramSources(diagramId: string): Promise<void> {
   const diagram = checkedDiagramId(diagramId);
   if (diagram === null) return;
+  await claimed(diagram);
   for (const held of [...sessionKeys.keys()]) if ((JSON.parse(held) as [string, string])[0] === diagram) sessionKeys.delete(held);
   try {
     const db = await database();
-    if (!db) return;
-    const tx = db.transaction(['sources', 'snapshots', 'folders'], 'readwrite');
-    for (const name of ['sources', 'snapshots', 'folders'] as const) await tx.objectStore(name).delete(ofDiagram(diagram));
-    await tx.done;
+    if (db) await clearDiagram(db, diagram);
   } catch {
     // Nothing to remove it from.
   }
@@ -427,18 +546,33 @@ export async function moveDiagramSources(from: string, to: string): Promise<void
     sessionKeys.set(JSON.stringify([after, source]), sessionKeys.get(held)!);
     sessionKeys.delete(held);
   }
+  await Promise.all([claimed(before), claimed(after)]);
   try {
     const db = await database();
     if (!db) return;
-    const tx = db.transaction(['sources', 'snapshots', 'folders'], 'readwrite');
-    for (const name of ['sources', 'snapshots', 'folders'] as const) {
+    const tx = db.transaction(['sources', 'snapshots', 'folders', 'owners'], 'readwrite');
+    const owners = tx.objectStore('owners');
+    const owner = await owners.get(before);
+    const names = ['sources', 'snapshots', 'folders'] as const;
+    const held = [];
+    for (const name of names) held.push(await tx.objectStore(name).getAll(ofDiagram(before)));
+    // Nothing was ever kept or claimed under the old key: no document is known to have been
+    // there, so there is nothing to say of the new one (a move told twice changes nothing more).
+    if (!owner && held.every((rows) => rows.length === 0)) {
+      await tx.done;
+      return;
+    }
+    for (const [index, name] of names.entries()) {
       const store = tx.objectStore(name);
-      const rows = await store.getAll(ofDiagram(before));
-      if (rows.length === 0) continue;
+      // The new key is this document's now, whether or not it brings anything: what a file that
+      // was at that place before had kept is not its.
       await store.delete(ofDiagram(after));
       await store.delete(ofDiagram(before));
-      for (const row of rows) await store.put({ ...row, diagramId: after } as never);
+      for (const row of held[index]!) await store.put({ ...row, diagramId: after } as never);
     }
+    await owners.delete(after);
+    await owners.delete(before);
+    if (owner) await owners.put({ key: after, diagramId: owner.diagramId });
     await tx.done;
   } catch {
     // Not moved: the document reads as one with nothing kept, and can be connected again.
@@ -449,6 +583,7 @@ export async function moveDiagramSources(from: string, to: string): Promise<void
 export async function listSources(diagramId: string): Promise<SourceRecord[]> {
   const diagram = checkedDiagramId(diagramId);
   if (diagram === null) return [];
+  await claimed(diagram);
   try {
     const rows = (await (await database())?.getAll('sources', ofDiagram(diagram))) ?? [];
     return rows.map(recordOf).filter((record): record is SourceRecord => record !== null);

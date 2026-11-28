@@ -323,7 +323,8 @@ describe('many projects', () => {
 
     await h.controller.moveIntoProject(search);
 
-    expect(h.api.projectSaveNew).toHaveBeenCalledWith(search, expect.any(String), expect.anything());
+    // The save names the draft that became the file, so the shell carries what it was connected to.
+    expect(h.api.projectSaveNew).toHaveBeenCalledWith(search, expect.any(String), expect.anything(), expect.stringMatching(/^q_/));
     expect(h.store.getSnapshot().doc.kind).toBe('file');
     expect(projects().find((project) => project.info.handle === search)!.files).toHaveLength(1);
   });

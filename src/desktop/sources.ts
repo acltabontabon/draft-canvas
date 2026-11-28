@@ -12,7 +12,8 @@
  * wording, a field this version does not know) travels on into a run.
  */
 
-import { normalizeRepoPath, normalizeScope, scopedReader, type ReadResult, type RepoListing, type RepoReader } from '../discovery/reader';
+import { normalizeScope, scopedReader, type ReadResult, type RepoListing, type RepoReader } from '../discovery/reader';
+import { plainPath } from '../discovery/refusals';
 import type { CommitHint, SourceAccess } from '../sources/access';
 import { setSourceAccess, setSourceDocumentKey } from '../sources/reach';
 import { removeSource, writeScope } from '../sources/storage';
@@ -56,16 +57,17 @@ export function desktopRepoReader(api: Pick<DesktopApi, 'sourceList' | 'sourceRe
       }
     },
     read: async (path) => {
-      const normal = normalizeRepoPath(path);
-      if (!normal) return { status: 'outside' };
       try {
-        return readOf(await api.sourceRead(doc, handle, normal));
+        return readOf(await api.sourceRead(doc, handle, path));
       } catch {
         return { status: 'unreadable' };
       }
     },
   };
-  return scopedReader(whole, scope);
+  // A path is taken as it is written, as the shell takes it: one that would need tidying
+  // (`a//b`, `./a`, a backslash) is not one a listing gave, and is not sent at all.
+  const scoped = scopedReader(whole, scope);
+  return { list: scoped.list, read: async (path) => (plainPath(path) ? scoped.read(path) : { status: 'outside' }) };
 }
 
 const HINTS: readonly string[] = ['contains', 'absent', 'unknown'];
@@ -89,17 +91,27 @@ export interface OpenSourceDocument {
 }
 
 /**
- * Sources as the shell reaches them. `open` says which document is open now. Every call is for
+ * Sources as the shell reaches them. `open` says which document is open now; `prepare` is run
+ * before a folder is picked, for a draft the shell has to have a copy of first. Every call is for
  * the document its key names, and one for a document that is no longer the open one reaches
  * nothing: the shell is only ever told about a document the page holds something for.
  */
-export function desktopSourceAccess(api: SourceApi, open: () => OpenSourceDocument | null): SourceAccess {
+export function desktopSourceAccess(api: SourceApi, open: () => OpenSourceDocument | null, prepare?: () => Promise<void>): SourceAccess {
   const docOf = (key: string): SourceDocument | null => {
     const now = open();
     return now && now.key === key ? now.doc : null;
   };
+  /** Before a folder is picked: the shell takes no draft it has no copy of (`prepare` sees to there being one). */
+  const ready = async (): Promise<void> => {
+    try {
+      await prepare?.();
+    } catch {
+      // The shell refuses a draft it has no copy of, and says so: nothing to do about it here.
+    }
+  };
   return {
     connect: async (key, sourceId) => {
+      await ready();
       const doc = docOf(key);
       const connected = doc ? await api.sourceConnect(doc, sourceId) : null;
       if (!connected) return null;
@@ -107,11 +119,20 @@ export function desktopSourceAccess(api: SourceApi, open: () => OpenSourceDocume
       return { name: connected.name };
     },
     reconnect: async (key, sourceId, commit) => {
+      await ready();
       const doc = docOf(key);
       const connected = doc ? await api.sourceReconnect(doc, sourceId, commit) : null;
       if (!connected) return null;
       await writeScope(key, sourceId, '');
       return { name: connected.name, commit: HINTS.includes(connected.commit) ? (connected.commit as CommitHint) : 'unknown' };
+    },
+    // One question to the shell, which looks the connection up and asks whether the folder is
+    // still a folder: nothing is listed and no revision is read.
+    standing: async (key, sourceId) => {
+      const doc = docOf(key);
+      const resolved = doc ? await api.sourceResolve(doc, sourceId).catch(() => null) : null;
+      if (!doc || !resolved) return 'not-connected';
+      return resolved.reachable ? 'connected' : 'unreachable';
     },
     open: async (key, sourceId, scope) => {
       const normal = normalizeScope(scope);
@@ -150,7 +171,7 @@ export function desktopSourceAccess(api: SourceApi, open: () => OpenSourceDocume
  * copy that is open (`sourceKeyOf`) in place of the diagram's own id. Called once, as the desktop
  * app starts.
  */
-export function installDesktopSources(api: SourceApi, open: () => OpenSourceDocument | null): void {
-  setSourceAccess(desktopSourceAccess(api, open));
+export function installDesktopSources(api: SourceApi, open: () => OpenSourceDocument | null, prepare?: () => Promise<void>): void {
+  setSourceAccess(desktopSourceAccess(api, open, prepare));
   setSourceDocumentKey(() => open()?.key ?? null);
 }

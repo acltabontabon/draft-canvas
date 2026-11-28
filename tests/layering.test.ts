@@ -108,7 +108,7 @@ function strays(layer: string, allowed: (to: string) => boolean): string[] {
 const within = (...layers: string[]) => (to: string) => layers.includes(layerOf(to));
 
 /** What the device side of sources takes from `discovery/`: types and pure rules, never anything that reads or parses. */
-const SOURCES_FROM_DISCOVERY = ['src/discovery/contract.ts', 'src/discovery/reader.ts', 'src/discovery/refusals.ts', 'src/discovery/ignore.ts', 'src/discovery/protocol.ts', 'src/discovery/diff.ts'];
+const SOURCES_FROM_DISCOVERY = ['src/discovery/contract.ts', 'src/discovery/reader.ts', 'src/discovery/refusals.ts', 'src/discovery/ignore.ts', 'src/discovery/protocol.ts', 'src/discovery/diff.ts', 'src/discovery/sentences.ts'];
 
 /** The files outside `document/` and `depth/` that `evolution/` may read, each pure and worker-safe. */
 const EVOLUTION_FROM_ELSEWHERE = [

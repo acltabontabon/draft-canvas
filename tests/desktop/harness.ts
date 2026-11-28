@@ -192,7 +192,7 @@ export function createHarness() {
       file.version += 1;
       return { outcome: 'saved' as const, stamp: stampOf(file) };
     }),
-    saveAs: vi.fn(async (_suggested: string, bytes: Uint8Array, startIn?: StartLocation): Promise<SavedAs | null> => {
+    saveAs: vi.fn(async (_suggested: string, bytes: Uint8Array, startIn?: StartLocation, _draft?: string): Promise<SavedAs | null> => {
       lastSaveAsStartIn = startIn ?? null;
       if (!saveAsPath) return null;
       const handle = addFile(saveAsPath.name, decoder.decode(bytes));
@@ -433,7 +433,6 @@ export function createHarness() {
     sourceConnect: vi.fn(async (_doc: SourceDocument, _sourceId: string) => null),
     sourceReconnect: vi.fn(async (_doc: SourceDocument, _sourceId: string, _commit?: string) => null),
     sourceResolve: vi.fn(async (_doc: SourceDocument, _sourceId: string) => null),
-    sourceFollow: vi.fn(async (_draft: string, _handle: string) => {}),
     sourceSetScope: vi.fn(async (_doc: SourceDocument, _handle: string, _scope: string) => {}),
     sourceList: vi.fn(async (_doc: SourceDocument, _handle: string, _scope: string) => ({ paths: [], truncated: true })),
     sourceRead: vi.fn(async (_doc: SourceDocument, _handle: string, _path: string) => ({ status: 'unreadable' as const })),

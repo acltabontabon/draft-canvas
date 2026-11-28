@@ -55,9 +55,17 @@ async function pick(): Promise<PickedFolder | null> {
   }
 }
 
-async function allowed(folder: PickedFolder): Promise<Permission> {
+/**
+ * Whether the browser says the folder may be read now. A browser that cannot say (no
+ * `queryPermission`) is not taken to have said yes: a folder picked in this session was allowed by
+ * the pick itself, and one kept from an earlier session has to be allowed again.
+ */
+async function allowed(folder: PickedFolder, pickedNow: boolean): Promise<Permission> {
   try {
-    return (await folder.queryPermission?.({ mode: 'read' })) ?? 'granted';
+    // Kept from an earlier session by a browser that can neither say nor be asked: picked again.
+    if (!folder.queryPermission) return pickedNow ? 'granted' : folder.requestPermission ? 'prompt' : 'denied';
+    const state = await folder.queryPermission({ mode: 'read' });
+    return state === 'granted' || state === 'denied' ? state : 'prompt';
   } catch {
     return 'denied';
   }
@@ -89,10 +97,19 @@ export function browserSourceAccess(): SourceAccess | null {
       const picked = await connect(diagramId, sourceId);
       return picked ? { name: picked.name, commit: 'unknown' } : null;
     },
+    // The browser is asked whether it still allows the folder: the folder itself is not touched.
+    standing: async (diagramId, sourceId) => {
+      const picked = held.get(keyOf(diagramId, sourceId));
+      const folder = picked ?? (await stored(diagramId, sourceId));
+      if (!folder) return 'not-connected';
+      const state = await allowed(folder, picked !== undefined);
+      return state === 'granted' ? 'connected' : state === 'prompt' ? 'permission' : 'unreachable';
+    },
     open: async (diagramId, sourceId, scope) => {
-      const folder = held.get(keyOf(diagramId, sourceId)) ?? (await stored(diagramId, sourceId));
+      const picked = held.get(keyOf(diagramId, sourceId));
+      const folder = picked ?? (await stored(diagramId, sourceId));
       if (!folder) return { unavailable: 'not-connected' };
-      const state = await allowed(folder);
+      const state = await allowed(folder, picked !== undefined);
       if (state !== 'granted') return { unavailable: state === 'prompt' ? 'permission' : 'unreachable' };
       const normal = normalizeScope(scope);
       if (normal === null) return { unavailable: 'unreachable' };

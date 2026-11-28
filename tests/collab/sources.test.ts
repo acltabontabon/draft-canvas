@@ -704,6 +704,29 @@ describe('a whole session, as it goes over the wire', () => {
   });
 });
 
+describe('what the owner\'s session says of the choice', () => {
+  it('says whether references are being shared, as it was started and as it was last set', () => {
+    const off = session();
+    expect(off.host.sharesSources).toBe(false);
+    off.connect();
+    off.host.setShareSources(true);
+    expect(off.host.sharesSources).toBe(true);
+    // Saying the same again changes nothing.
+    off.host.setShareSources(true);
+    expect(off.host.sharesSources).toBe(true);
+    off.host.setShareSources(false);
+    expect(off.host.sharesSources).toBe(false);
+
+    const on = session(true);
+    expect(on.host.sharesSources).toBe(true);
+    // A session that has ended takes no change, and goes on saying how it stood.
+    on.host.end();
+    on.host.setShareSources(false);
+    expect(on.host.sharesSources).toBe(true);
+    off.host.end();
+  });
+});
+
 describe('what a collaborator knows of the choice', () => {
   it('is told at the door whether references are shared, and again whenever that changes', () => {
     const off = session();

@@ -21,7 +21,8 @@ describe('a folder picked in the browser', () => {
     const reader = directoryHandleReader(folder(SHOP));
     expect(await reader.list()).toEqual({ paths: ['README.md', 'docker-compose.yml', 'orders/pom.xml', 'orders/src/App.java'], truncated: false });
     expect(await reader.read('orders/pom.xml')).toEqual({ status: 'ok', text: '<project/>' });
-    expect(await reader.read('./orders//pom.xml')).toEqual({ status: 'ok', text: '<project/>' });
+    // One spelling names a file: the one it was listed by. Nothing is tidied into it.
+    for (const path of ['./orders//pom.xml', 'orders//pom.xml', ' orders/pom.xml ', 'orders\\pom.xml', './orders/./pom.xml', 'orders/pom.xml/']) expect(await reader.read(path), path).toEqual({ status: 'outside' });
   });
 
   it('neither lists nor reads what is never read', async () => {
@@ -44,10 +45,11 @@ describe('a folder picked in the browser', () => {
     const kept: Tree = { '.devcontainer': { 'docker-compose.yml': 'x' }, '.github': { workflows: { 'ci.yml': 'x' } }, app: { 'config.json': '{}' }, build: { 'Dockerfile': 'x' }, src: { 'CredentialsProvider.java': 'x' } };
     const reader = directoryHandleReader(folder({ ...refused, ...kept, k8s: { ...(refused.k8s as Tree), 'deployment.yaml': 'x' } }, { opened }));
     expect(await reader.list()).toEqual({
-      paths: ['.devcontainer/docker-compose.yml', '.github/workflows/ci.yml', 'app/config.json', 'build/Dockerfile', 'k8s/deployment.yaml', 'src/CredentialsProvider.java'],
+      // A `.pem` is as often a certificate as a key: it is listed, and what it says decides whether it is read.
+      paths: ['.devcontainer/docker-compose.yml', '.github/workflows/ci.yml', 'app/config.json', 'build/Dockerfile', 'deploy/server.pem', 'k8s/deployment.yaml', 'src/CredentialsProvider.java'],
       truncated: false,
     });
-    for (const path of ['.git/HEAD', '.env', '.env.production', '.npmrc', '.vscode/settings.json', '.aws/credentials', '.docker/config.json', 'node_modules/pkg/package.json', 'deploy/id_rsa', 'deploy/server.pem', 'deploy/tls.key', 'infra/terraform.tfstate', 'infra/prod.tfvars', 'k8s/db-secret.yaml', 'secrets/db.txt', 'credentials.json']) {
+    for (const path of ['.git/HEAD', '.env', '.env.production', '.npmrc', '.vscode/settings.json', '.aws/credentials', '.docker/config.json', 'node_modules/pkg/package.json', 'deploy/id_rsa', 'deploy/tls.key', 'deploy/release.jks', 'infra/terraform.tfstate', 'infra/prod.tfvars', 'k8s/db-secret.yaml', 'secrets/db.txt', 'credentials.json']) {
       expect(await reader.read(path), path).toEqual({ status: 'unreadable', detail: 'refused' });
     }
     // Not one of them was so much as opened.

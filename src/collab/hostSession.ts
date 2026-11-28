@@ -622,6 +622,15 @@ export class HostSession {
   }
 
   /**
+   * Whether collaborators are being sent the diagram's source references, as the session itself
+   * holds it: what it was started with, or what `setShareSources` last made it. Whoever shows the
+   * choice reads it here and keeps no copy of its own to fall out of step.
+   */
+  get sharesSources(): boolean {
+    return this.core.sharesSources;
+  }
+
+  /**
    * Whether collaborators are sent the diagram's source references, changed while the session runs
    * (`HostCore.setShareSources`). The owner's file is not changed, and turning it off recalls
    * nothing that was already sent.

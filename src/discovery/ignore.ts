@@ -10,9 +10,36 @@
  * same on every machine.
  */
 
-/** The most of one `.gitignore` that is read, and the most patterns taken from it. */
+/**
+ * The most of one `.gitignore` that is read, the most patterns taken from it, and the longest a
+ * pattern may be. A file past the first is read up to there; a pattern past the last is skipped.
+ */
 export const MAX_IGNORE_BYTES = 256 * 1024;
-export const MAX_IGNORE_RULES = 2_000;
+export const MAX_IGNORE_RULES = 1_000;
+export const MAX_PATTERN_CHARS = 256;
+
+/**
+ * The most work spent deciding whether one path is ignored, counted in steps of the matcher and
+ * never in time. Far past what a real project's patterns cost; a `.gitignore` written to make
+ * matching slow runs out, and a path whose answer ran out is treated as ignored.
+ */
+export const MATCH_WORK = 200_000;
+
+/** The work one listing may spend on `.gitignore` matching in all. Past it the listing stops, and says it is not complete. */
+export const LIST_MATCH_WORK = 500_000_000;
+
+/** What is left of the work one path may take. */
+export interface Work {
+  left: number;
+}
+
+/** Raised when `Work` runs out: the path is then ignored. */
+const SPENT = Symbol('spent');
+
+function step(work: Work): void {
+  if (work.left <= 0) throw SPENT;
+  work.left -= 1;
+}
 
 type Member = { first: number; last: number } | { test: (char: string) => boolean };
 type Token = { kind: 'char'; char: string } | { kind: 'one' } | { kind: 'any' } | { kind: 'class'; negated: boolean; members: Member[] };
@@ -115,10 +142,14 @@ function tokensOf(name: string): Token[] | null {
   return tokens;
 }
 
-/** A line's pattern: Git drops the spaces at the end unless the last is escaped (`name\ `). */
+/**
+ * A line's pattern: Git drops the spaces at the end unless the last is escaped (`name\ `). What
+ * counts as a space is spelled out, the same as in the Rust: `\s` would also take a byte-order
+ * mark, and Rust's own idea of white space takes other characters.
+ */
 function patternText(raw: string): string {
-  const line = raw.replace(/^\s+/, '');
-  const kept = line.replace(/\s+$/, '');
+  const line = raw.replace(/^[ \t\r\v\f]+/, '');
+  const kept = line.replace(/[ \t\r\v\f]+$/, '');
   const escapes = kept.length - kept.replace(/\\+$/, '').length;
   return escapes % 2 === 1 && line.slice(kept.length).startsWith(' ') ? line.slice(0, kept.length + 1) : kept;
 }
@@ -164,13 +195,28 @@ function takes(token: Token, char: string): boolean {
   return (has(char) || has(lowerOf(char)) || has(upper(char))) !== token.negated;
 }
 
-/** Whether a name matches one name of a pattern: each piece takes one character, a `*` any run. */
-function nameMatches(tokens: readonly Token[], name: readonly string[]): boolean {
+/** Whether a name matches one name of a pattern: each piece takes one character, a `*` any run. Every step is taken from `work`. */
+function nameMatches(tokens: readonly Token[], name: readonly string[], work: Work): boolean {
+  // `*` and then letters only (`*.log`): the name ends with them, read from the end, one step a
+  // letter. The same answer the general way below gives, without trying every place a `*` ends.
+  if (tokens[0]?.kind === 'any' && tokens.slice(1).every((token) => token.kind === 'char')) {
+    const rest = tokens.length - 1;
+    if (rest > name.length) {
+      step(work);
+      return false;
+    }
+    for (let i = 1; i <= rest; i += 1) {
+      step(work);
+      if (!takes(tokens[tokens.length - i]!, name[name.length - i]!)) return false;
+    }
+    return true;
+  }
   let p = 0;
   let t = 0;
   let star = -1;
   let retry = 0;
   while (t < name.length) {
+    step(work);
     const token = tokens[p];
     if (token?.kind === 'any') {
       star = p;
@@ -191,25 +237,47 @@ function nameMatches(tokens: readonly Token[], name: readonly string[]): boolean
 }
 
 /** Whether the path made of `names` (each already split into characters), from the pattern's folder down, is ignored. */
-export function ignoreMatches(rule: Ignore, names: readonly (readonly string[])[], directory: boolean): boolean {
+function ruleMatches(rule: Ignore, names: readonly (readonly string[])[], directory: boolean, work: Work): boolean {
   if (rule.directories && !directory) return false;
+  // A lone name (`*.log`, `target/`), by far the most common pattern: it has to be the last name
+  // of the path, wherever that is. The same answer the general way below gives.
+  if (rule.parts.length === 2 && rule.parts[0] === null && rule.parts[1] !== null && names.length > 0) {
+    step(work);
+    return nameMatches(rule.parts[1]!, names[names.length - 1]!, work);
+  }
   let matched = new Array<boolean>(names.length + 1).fill(false);
   matched[0] = true;
   for (const part of rule.parts) {
     const next = new Array<boolean>(names.length + 1).fill(false);
     for (let i = 0; i <= names.length; i += 1) {
-      next[i] = part === null ? matched[i]! || (i > 0 && next[i - 1]!) : i > 0 && matched[i - 1]! && nameMatches(part, names[i - 1]!);
+      step(work);
+      next[i] = part === null ? matched[i]! || (i > 0 && next[i - 1]!) : i > 0 && matched[i - 1]! && nameMatches(part, names[i - 1]!, work);
     }
     matched = next;
   }
   return matched[names.length]!;
 }
 
-/** The patterns of one `.gitignore`, from its text. */
+/** `ruleMatches`, with work to spare: for one pattern on its own. */
+export function ignoreMatches(rule: Ignore, names: readonly (readonly string[])[], directory: boolean): boolean {
+  try {
+    return ruleMatches(rule, names, directory, { left: MATCH_WORK });
+  } catch (error) {
+    if (error === SPENT) return true;
+    throw error;
+  }
+}
+
+/**
+ * The patterns of one `.gitignore`, from its text. A byte-order mark at the very start is not part
+ * of the first pattern (an editor on Windows puts one there, and Git reads past it).
+ */
 export function rulesOf(text: string): Ignore[] {
   const rules: Ignore[] = [];
-  for (const line of text.split('\n')) {
-    const rule = parseIgnore(line.endsWith('\r') ? line.slice(0, -1) : line);
+  for (const line of (text.startsWith('\ufeff') ? text.slice(1) : text).split('\n')) {
+    const pattern = line.endsWith('\r') ? line.slice(0, -1) : line;
+    if ([...pattern].length > MAX_PATTERN_CHARS) continue;
+    const rule = parseIgnore(pattern);
     if (rule) rules.push(rule);
     if (rules.length === MAX_IGNORE_RULES) break;
   }
@@ -228,7 +296,25 @@ export function withIgnores(ignores: Ignores, depth: number, rules: readonly Ign
   return rules.length === 0 ? ignores : { files: [...ignores.files, { depth, rules }] };
 }
 
-/** Whether the path made of `names`, from the picked folder down, is ignored by any of them. */
-export function ignored(ignores: Ignores, names: readonly (readonly string[])[], directory: boolean): boolean {
-  return ignores.files.some(({ depth, rules }) => names.length > depth && rules.some((rule) => ignoreMatches(rule, names.slice(depth), directory)));
+/** The work a listing has spent on matching so far: `ignored` adds what each path took. */
+export interface Spent {
+  work: number;
+}
+
+/**
+ * Whether the path made of `names`, from the picked folder down, is ignored by any of them. A path
+ * that could not be decided within `MATCH_WORK` is ignored: where this differs from Git it hides
+ * more, never less.
+ */
+export function ignored(ignores: Ignores, names: readonly (readonly string[])[], directory: boolean, spent?: Spent): boolean {
+  const work: Work = { left: MATCH_WORK };
+  let answer = false;
+  try {
+    answer = ignores.files.some(({ depth, rules }) => names.length > depth && rules.some((rule) => ruleMatches(rule, names.slice(depth), directory, work)));
+  } catch (error) {
+    if (error !== SPENT) throw error;
+    answer = true;
+  }
+  if (spent) spent.work += MATCH_WORK - work.left;
+  return answer;
 }

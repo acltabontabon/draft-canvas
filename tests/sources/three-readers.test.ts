@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fileSystemReader } from '../../cli/repo';
+import { REPO_LIMITS } from '../../src/checks/evidence/reader';
 import { composeProvider, discover, manifestProvider, type ReadResult, type RepoReader } from '../../src/discovery';
 import { directoryHandleReader } from '../../src/sources/directoryReader';
 import { folder, type Tree } from './support';
@@ -85,6 +86,66 @@ describe('the same folder is the same snapshot from each reader', () => {
   });
 });
 
+/**
+ * One order of names, everywhere: UTF-16 code units, which is how the snapshot contract sorts and
+ * what a plain comparison of two strings is here. It matters where a limit cuts a listing short:
+ * the readers must keep the same files. `order.json` holds names past the Basic Multilingual
+ * Plane, which sort the other way by code points; Rust is held to it in `reader.rs`
+ * (`names_are_in_one_order_so_a_limit_keeps_the_same_files_everywhere`).
+ */
+describe('names in one order, at a limit', () => {
+  const order = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'fixtures', 'source-reader', 'order.json'), 'utf8')) as { files: string[]; listed: string[]; maxFiles: number; kept: string[] };
+  let at: string;
+
+  const handles = (): Tree => {
+    const tree: Tree = {};
+    for (const path of order.files) {
+      const names = path.split('/');
+      let into = tree;
+      for (const name of names.slice(0, -1)) into = (into[name] ??= {}) as Tree;
+      into[names[names.length - 1]!] = 'x';
+    }
+    return tree;
+  };
+
+  beforeAll(() => {
+    at = mkdtempSync(join(tmpdir(), 'draftcanvas-order-'));
+    for (const path of order.files) {
+      mkdirSync(dirname(join(at, path)), { recursive: true });
+      writeFileSync(join(at, path), 'x');
+    }
+  });
+  afterAll(() => rmSync(at, { recursive: true, force: true }));
+
+  it.each([
+    ['the command line', (limits = REPO_LIMITS) => fileSystemReader(at, limits, 'source')],
+    ['a folder picked in a browser', (limits = REPO_LIMITS) => directoryHandleReader(folder(handles()), limits)],
+  ] as const)('%s lists them in that order, and keeps the same ones when the listing is cut short', async (_name, reader) => {
+    expect(await reader().list()).toEqual({ paths: order.listed, truncated: false });
+    expect(await reader({ ...REPO_LIMITS, maxFiles: order.maxFiles }).list()).toEqual({ paths: order.kept, truncated: true });
+  });
+});
+
+describe('a file with a second name', () => {
+  it('is neither listed nor read by the command line: the other name may be anywhere', async () => {
+    const [inside, outside] = [mkdtempSync(join(tmpdir(), 'draftcanvas-links-')), mkdtempSync(join(tmpdir(), 'draftcanvas-links-out-'))];
+    try {
+      writeFileSync(join(outside, 'aws-creds.txt'), 'aws_secret_access_key = x\n');
+      writeFileSync(join(inside, 'own.txt'), 'x\n');
+      linkSync(join(outside, 'aws-creds.txt'), join(inside, 'notes.txt'));
+      const reader = fileSystemReader(inside, undefined, 'source');
+      expect(await reader.list()).toEqual({ paths: ['own.txt'], truncated: false });
+      // The same answer the desktop gives (`reader.rs`). A browser is told nothing of links, and
+      // is handed only what the person picked.
+      expect(await reader.read('notes.txt')).toEqual({ status: 'outside' });
+      expect(await reader.read('own.txt')).toEqual({ status: 'ok', text: 'x\n' });
+    } finally {
+      rmSync(inside, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the command line, reading what a diagram cites', () => {
   it('lists as it always has, and opens no file whose name says it holds credentials', async () => {
     const cited = fileSystemReader(dir);
@@ -92,9 +153,11 @@ describe('the command line, reading what a diagram cites', () => {
     // Everything a diagram may point at is still listed: a reference to a file that is there must
     // not read as one to a file that is gone.
     for (const path of ['.env', 'deploy/server.pem', 'local.yml', 'target/classes/META-INF/pom.xml', '.vscode/settings.json']) expect(listing.paths, path).toContain(path);
-    for (const path of ['.env', '.env.production', '.npmrc', 'deploy/id_rsa', 'deploy/server.pem', 'infra/terraform.tfstate', 'infra/prod.tfvars', 'k8s/db-secret.yaml', 'secrets/docker-compose.yml', 'credentials.json']) {
+    for (const path of ['.env', '.env.production', '.npmrc', 'deploy/id_rsa', 'deploy/private.pem', 'infra/terraform.tfstate', 'infra/prod.tfvars', 'k8s/db-secret.yaml', 'secrets/docker-compose.yml', 'credentials.json']) {
       expect(await cited.read(path), path).toEqual({ status: 'unreadable', detail: 'refused' });
     }
+    // A certificate is not a credential: a `.pem` is refused for what it holds, not for its name.
+    expect((await cited.read('deploy/server.pem')).status).toBe('ok');
     // What is only hidden, ignored or build output is read as before.
     expect(await cited.read('local.yml')).toEqual({ status: 'ok', text: 'ignored at the top\n' });
     expect(await cited.read('.vscode/settings.json')).toEqual({ status: 'ok', text: '{}\n' });

@@ -213,6 +213,11 @@ export interface DesktopSettings {
   closeBehavior: CloseBehavior;
   /** Look for a newer version shortly after launch and once a day. Only ever looks. */
   autoCheckUpdates: boolean;
+  /**
+   * Read-only as far as the page goes: `settingsSet({ sourceEditor })` is a request. The shell asks
+   * the person, in a dialog of its own, before a program is named, and what comes back says what
+   * the setting is now: the editor asked for, or the one it was.
+   */
   sourceEditor: SourceEditor;
 }
 
@@ -409,7 +414,12 @@ export interface DesktopApi {
    * gone); `undefined` writes whatever is there.
    */
   saveDocument(handle: Handle, bytes: Uint8Array, expectedStamp: string | null | undefined): Promise<SaveResult>;
-  saveAs(suggestedName: string, bytes: Uint8Array, startIn?: StartLocation): Promise<SavedAs | null>;
+  /**
+   * `draft`: the id of the draft this save is of, when it is one. The shell then gives the new
+   * file what the draft was connected to (`sources::draft_saved`): the one way a draft's connected
+   * sources reach a file, and only ever the file this very save makes.
+   */
+  saveAs(suggestedName: string, bytes: Uint8Array, startIn?: StartLocation, draft?: string): Promise<SavedAs | null>;
   /** "Rename file…": changes the file's name in place. Never touches the document's own title. */
   renameFile(handle: Handle, newStem: string): Promise<RenamedFile>;
   checkStamp(handle: Handle, stamp: string): Promise<StampCheck>;
@@ -458,7 +468,8 @@ export interface DesktopApi {
   /** A handle for a file in a project's scan, without opening it — what renaming a file Find a Diagram
    * has only ever listed (never opened) needs. */
   projectGrantFile(projectHandle: Handle, relPath: string): Promise<Handle>;
-  projectSaveNew(projectHandle: Handle, name: string, bytes: Uint8Array): Promise<SavedAs>;
+  /** `draft`: as for `saveAs`. */
+  projectSaveNew(projectHandle: Handle, name: string, bytes: Uint8Array, draft?: string): Promise<SavedAs>;
   /** "Move to Project…": moves a file into a project's top folder under its own name. A name already
    * taken there is `AlreadyExists`; `keepBoth` takes the next free one ("Checkout 2") instead. */
   projectMoveFile(handle: Handle, projectHandle: Handle, keepBoth: boolean): Promise<MovedFile>;
@@ -466,7 +477,8 @@ export interface DesktopApi {
   // Temporary explorer sessions. Browsing never adds a project or recent file.
   explorerOpen(startIn?: StartLocation): Promise<ExplorerStart>;
   explorerList(session: string, handle: Handle, showHidden: boolean, query: string, offset: number): Promise<ExplorerDirectory>;
-  explorerSaveFile(session: string, handle: Handle, name: string, bytes: Uint8Array, expectedStamp?: string): Promise<ExplorerSaveResult>;
+  /** `draft`: as for `saveAs`. */
+  explorerSaveFile(session: string, handle: Handle, name: string, bytes: Uint8Array, expectedStamp?: string, draft?: string): Promise<ExplorerSaveResult>;
   explorerCreateFolder(session: string, handle: Handle, name: string): Promise<ExplorerLocation>;
   explorerPeek(session: string, handle: Handle): Promise<string | null>;
   explorerAddProject(session: string, handle: Handle): Promise<ProjectInfo>;
@@ -621,8 +633,6 @@ export interface DesktopApi {
   sourceReconnect(doc: SourceDocument, sourceId: string, commit?: string): Promise<SourceReconnected | null>;
   /** A handle for a connection this device already has. No dialog; `null` when there is none. */
   sourceResolve(doc: SourceDocument, sourceId: string): Promise<SourceResolved | null>;
-  /** A draft was saved to the file `handle` names: its connections are the file's now. A rename or a move by the app needs no call. */
-  sourceFollow(draft: string, handle: Handle): Promise<void>;
   /** Keeps the source to one folder of what was picked, `''` for all of it. */
   sourceSetScope(doc: SourceDocument, handle: Handle, scope: string): Promise<void>;
   /** `RepoListing`. A listing begins a run: reads are counted from it. */

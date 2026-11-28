@@ -17,8 +17,9 @@
  * same rules (`src/discovery/refusals.ts`, `src/discovery/ignore.ts`), so one folder gives one
  * snapshot whichever of the three read it. Version-control metadata, other people's code, anything
  * that begins with a dot and the files that hold credentials are neither listed nor read; nor is
- * what a `.gitignore` hides, at any level; a link is never followed, in or out; and a file whose
- * text holds a private key is refused whatever it is called.
+ * what a `.gitignore` hides, at any level; a link is never followed, in or out; a file with more
+ * than one name (a hard link) is not read; and a file whose text holds a private key is refused
+ * whatever it is called.
  *
  * **As what a diagram cites** (`draftcanvas check --repo`, the review): everything a diagram may
  * point at is listed, as it always was, since a reference to a file that is there must not read as
@@ -29,8 +30,8 @@
 import { lstatSync, openSync, closeSync, readSync, fstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { normalizeRepoPath, REPO_LIMITS, type ReadResult, type RepoLimits, type RepoListing, type RepoReader } from '../src/checks/evidence/reader';
-import { ignored, MAX_IGNORE_BYTES, NO_IGNORES, rulesOf, withIgnores, type Ignores } from '../src/discovery/ignore';
-import { holdsPrivateKey, MAX_ENTRIES, MAX_LISTING_BYTES, MAX_PATH_BYTES, plainName, plainPath, refusedName, utf8Length } from '../src/discovery/refusals';
+import { ignored, LIST_MATCH_WORK, MAX_IGNORE_BYTES, NO_IGNORES, rulesOf, withIgnores, type Ignore, type Ignores, type Spent } from '../src/discovery/ignore';
+import { holdsPrivateKey, MAX_ENTRIES, MAX_LISTING_BYTES, MAX_PATH_BYTES, plainName, plainPath, refusedName, refusedPath, utf8Length } from '../src/discovery/refusals';
 
 /** Folders that hold nothing a diagram cites and can be very large. */
 const SKIPPED = new Set(['.git', '.hg', '.svn', 'node_modules']);
@@ -43,27 +44,50 @@ export type ReadAs = 'source' | 'cited';
 const REFUSED: ReadResult = { status: 'unreadable', detail: 'refused' };
 
 /** Whether any name of a path says it holds credentials (`refusals.ts`'s secret names, and no other kind of refusal). */
-const secretNamed = (names: readonly string[]): boolean => names.some((name, index) => refusedName(index === 0 ? null : names[index - 1]!, name) === 'secret');
+const secretNamed = (names: readonly string[]): boolean => names.some((name, index) => refusedName(index === 0 ? null : names[index - 1]!, name, index + 1 < names.length) === 'secret');
 
-/** The patterns of the `.gitignore` in `dir`, if it has one that is a regular file. A linked one is never read. */
-function ignoreRules(dir: string): ReturnType<typeof rulesOf> {
-  const path = join(dir, '.gitignore');
-  let handle: number | undefined;
+/**
+ * The patterns of every `.gitignore` in `dir`: a regular file of that name in any case (Git reads
+ * `.GITIGNORE` on a volume that ignores case; here it is read on all of them, as the other readers
+ * of a source do). A linked one is never read.
+ */
+function ignoreRules(dir: string): Ignore[] {
+  const rules: Ignore[] = [];
+  let names: string[];
   try {
-    if (!lstatSync(path).isFile()) return [];
-    handle = openSync(path, 'r');
-    const bytes = Buffer.alloc(Math.min(fstatSync(handle).size, MAX_IGNORE_BYTES));
-    let got = 0;
-    while (got < bytes.length) {
-      const n = readSync(handle, bytes, got, bytes.length - got, got);
-      if (n === 0) break;
-      got += n;
-    }
-    return rulesOf(bytes.subarray(0, got).toString('utf8'));
+    names = readdirSync(dir).filter((name) => name.toLowerCase() === '.gitignore').sort();
   } catch {
-    return [];
-  } finally {
-    if (handle !== undefined) closeSync(handle);
+    return rules;
+  }
+  for (const name of names) {
+    let handle: number | undefined;
+    try {
+      const path = join(dir, name);
+      if (!lstatSync(path).isFile()) continue;
+      handle = openSync(path, 'r');
+      const bytes = Buffer.alloc(Math.min(fstatSync(handle).size, MAX_IGNORE_BYTES));
+      let got = 0;
+      while (got < bytes.length) {
+        const n = readSync(handle, bytes, got, bytes.length - got, got);
+        if (n === 0) break;
+        got += n;
+      }
+      rules.push(...rulesOf(bytes.subarray(0, got).toString('utf8')));
+    } catch {
+      // Not read: it hides nothing.
+    } finally {
+      if (handle !== undefined) closeSync(handle);
+    }
+  }
+  return rules;
+}
+
+/** Whether the file at `path` has one name only. */
+function singleName(path: string): boolean {
+  try {
+    return lstatSync(path).nlink === 1;
+  } catch {
+    return false;
   }
 }
 
@@ -80,12 +104,24 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
 
   let listing: RepoListing | undefined;
 
+  /** Each folder's `.gitignore` patterns, read once for this reader: a run reads thousands of files under the same few folders. */
+  const rules = new Map<string, Ignore[]>();
+  const rulesIn = (dir: string): Ignore[] => {
+    let known = rules.get(dir);
+    if (!known) {
+      known = ignoreRules(dir);
+      rules.set(dir, known);
+    }
+    return known;
+  };
+
   /** The listing of a source: by the rules every reader of a source keeps to. */
   const listSource = (): RepoListing => {
     const paths: string[] = [];
     let truncated = false;
     let looked = 0;
     let bytes = 0;
+    const spent: Spent = { work: 0 };
     const pending: { dir: string; relative: string; names: string[][]; ignores: Ignores }[] = [{ dir: root, relative: '', names: [], ignores: NO_IGNORES }];
     walking: while (pending.length > 0) {
       const level = pending.pop()!;
@@ -99,27 +135,29 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
       }
       // The order a file system lists in must not decide which files a limit keeps.
       entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-      const ignores = withIgnores(level.ignores, level.names.length, ignoreRules(level.dir));
+      const ignores = withIgnores(level.ignores, level.names.length, rulesIn(level.dir));
       const parent = level.names.length > 0 ? level.names[level.names.length - 1]!.join('') : null;
       const folders: typeof pending = [];
       for (const entry of entries) {
         looked += 1;
-        if (looked > MAX_ENTRIES) {
+        if (looked > MAX_ENTRIES || spent.work > LIST_MATCH_WORK) {
           truncated = true;
           break walking;
         }
         const directory = entry.isDirectory();
         // A link is neither listed nor entered, wherever it leads; nor is anything that is not a file or a folder.
         if (entry.isSymbolicLink() || (!directory && !entry.isFile()) || !plainName(entry.name)) continue;
-        if (refusedName(parent, entry.name) !== null) continue;
+        if (refusedName(parent, entry.name, directory) !== null) continue;
         const names = [...level.names, [...entry.name]];
-        if (ignored(ignores, names, directory)) continue;
+        if (ignored(ignores, names, directory, spent)) continue;
         const path = level.relative ? `${level.relative}/${entry.name}` : entry.name;
         if (directory) {
           if (names.length > limits.maxDepth) truncated = true;
           else folders.push({ dir: join(level.dir, entry.name), relative: path, names, ignores });
           continue;
         }
+        // A file with a second name (a hard link) is not one: the other name may be anywhere.
+        if (!singleName(join(level.dir, entry.name))) continue;
         const size = utf8Length(path);
         if (size > MAX_PATH_BYTES) {
           truncated = true;
@@ -141,13 +179,12 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
 
   /** Why a file of a source is not read for its name or its place, before anything is opened; `null` when it may be. */
   const refusedAsSource = (names: readonly string[]): ReadResult | null => {
-    if (names.length > limits.maxDepth + 1) return REFUSED;
+    if (names.length > limits.maxDepth + 1 || refusedPath(names) !== null) return REFUSED;
     const chars = names.map((name) => [...name]);
     let ignores = NO_IGNORES;
     let dir = root;
     for (let i = 0; i < names.length; i += 1) {
-      if (refusedName(i === 0 ? null : names[i - 1]!, names[i]!) !== null) return REFUSED;
-      ignores = withIgnores(ignores, i, ignoreRules(dir));
+      ignores = withIgnores(ignores, i, rulesIn(dir));
       if (ignored(ignores, chars.slice(0, i + 1), i + 1 < names.length)) return REFUSED;
       dir = join(dir, names[i]!);
     }
@@ -196,14 +233,20 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
   };
 
   const read = (path: string): ReadResult => {
-    const normal = normalizeRepoPath(path);
-    if (!normal) return { status: 'outside' };
-    const parts = normal.split('/');
+    let parts: string[];
     if (as === 'source') {
-      const names = plainPath(normal);
+      // As it was asked for, with nothing tidied: `a//b`, `./a`, a backslash or a space after it
+      // is not a path any reader's listing gave, and every reader of a source answers it the same.
+      // A space before it is a name like any other, and names the file called that or none.
+      const names = plainPath(path);
       if (!names) return { status: 'outside' };
       const refused = refusedAsSource(names);
       if (refused) return refused;
+      parts = names;
+    } else {
+      const normal = normalizeRepoPath(path);
+      if (!normal) return { status: 'outside' };
+      parts = normal.split('/');
     }
     const wanted = join(root, ...parts);
     let real: string;
@@ -227,6 +270,8 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
       handle = openSync(real, 'r');
       const info = fstatSync(handle);
       if (!info.isFile()) return as === 'source' ? { status: 'unreadable' } : { status: 'unreadable', detail: 'not a file' };
+      // A second name for the file may be anywhere, outside the folder included.
+      if (as === 'source' && info.nlink > 1) return { status: 'outside' };
       if (info.size > limits.maxFileBytes) return { status: 'too-large' };
       const bytes = Buffer.alloc(info.size);
       let got = 0;
@@ -238,8 +283,9 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
       const content = bytes.subarray(0, got);
       if (content.subarray(0, 8192).includes(0)) return { status: 'binary' };
       const text = content.toString('utf8');
-      // A key pasted into a file of any name: refused by what it says.
-      if (as === 'source' && holdsPrivateKey(text)) return REFUSED;
+      // A key in a file of any name: refused by what it says, whoever asks. (A `.pem` is as often
+      // a certificate as a key, so its name alone no longer decides.)
+      if (holdsPrivateKey(text)) return REFUSED;
       return { status: 'ok', text };
     } catch (error) {
       return as === 'source' ? { status: 'unreadable' } : { status: 'unreadable', detail: (error as NodeJS.ErrnoException).code };

@@ -5,6 +5,7 @@ import { cloneDocumentAsNew, createDocument } from '../../src/document/factory';
 import { withSources } from '../../src/document/sources';
 import {
   __resetSourcesDbForTests,
+  claimDocument,
   exportSnapshot,
   importSnapshot,
   listSources,
@@ -127,7 +128,7 @@ describe('what a device keeps of a source', () => {
     const { openDB } = await import('idb');
     const snapshot = await read();
     await saveSnapshot('d_one', 'src_shop', snapshot);
-    const db = await openDB('draft-canvas-sources', 1);
+    const db = await openDB('draft-canvas-sources', 2);
     await db.put('snapshots', { diagramId: 'd_one', sourceId: 'src_shop', slot: 0, text: snapshotText(snapshot).replace('"shop"', '"/Users/me/work/shop\\u202e"'), bytes: 1, savedAt: 1 });
     await db.put('snapshots', { diagramId: 'd_one', sourceId: 'src_shop', slot: 1, text: '{"schema":"draftcanvas.discovery/1","facts":[{"name":"password=hunter2"}]}', bytes: 1, savedAt: 1 });
     await db.put('sources', { diagramId: 'd_one', sourceId: 'src_shop', scope: '../../etc', revision: { commit: 'not a commit' }, decisions: { ok: 'kept', big: 'x'.repeat(10_000), ['k'.repeat(500)]: 1 }, updatedAt: 'yesterday', path: '/Users/me/work/shop' });
@@ -136,8 +137,27 @@ describe('what a device keeps of a source', () => {
     expect(held.previous).toBeUndefined();
     expect(JSON.stringify(held)).not.toContain('hunter2');
     const record = await readSource('d_one', 'src_shop');
-    expect(record).toEqual({ diagramId: 'd_one', sourceId: 'src_shop', scope: '', decisions: { ok: 'kept' }, updatedAt: 0 });
+    // A scope that is not a folder of the source is not known: said so, never read as "all of it".
+    expect(record).toEqual({ diagramId: 'd_one', sourceId: 'src_shop', scope: '', scopeLost: true, decisions: { ok: 'kept' }, updatedAt: 0 });
     expect(JSON.stringify(record)).not.toContain('/Users/');
+    // Chosen again, it is known again.
+    expect(await writeScope('d_one', 'src_shop', 'orders')).toBe(true);
+    expect(await readSource('d_one', 'src_shop')).toMatchObject({ scope: 'orders' });
+    expect(await readSource('d_one', 'src_shop')).not.toHaveProperty('scopeLost');
+  });
+
+  it('says a stored scope is lost for anything that is not a folder inside the source', async () => {
+    const { openDB } = await import('idb');
+    for (const [index, scope] of ['/etc', '..', 'a/../../b', 7, null, { folder: 'orders' }, 'a\u0000b'].entries()) {
+      await writeScope('d_one', `src_${index}`, '');
+      const db = await openDB('draft-canvas-sources', 2);
+      await db.put('sources', { diagramId: 'd_one', sourceId: `src_${index}`, scope, decisions: {}, updatedAt: 1 } as never);
+      db.close();
+      expect(await readSource('d_one', `src_${index}`), String(scope)).toMatchObject({ scope: '', scopeLost: true });
+    }
+    // None stored at all is the whole source, which is what a source starts as.
+    await writeDecision('d_one', 'src_none', 'k', 1);
+    expect(await readSource('d_one', 'src_none')).not.toHaveProperty('scopeLost');
   });
 
   it('refuses a snapshot past the size one may be', async () => {
@@ -147,21 +167,77 @@ describe('what a device keeps of a source', () => {
     expect(importSnapshot('x'.repeat(MAX_SNAPSHOT_BYTES + 1))).toEqual({ ok: false, error: 'The snapshot is too large.' });
   });
 
-  it('lets the oldest snapshots go when the device holds too much, earlier ones first', async () => {
-    const { openDB } = await import('idb');
-    const snapshot = await read();
-    await saveSnapshot('d_old', 'src_shop', snapshot, 1);
-    await saveSnapshot('d_old', 'src_shop', snapshot, 2);
-    await saveSnapshot('d_mid', 'src_shop', snapshot, 3);
-    // As if those were as large as snapshots get: the device is now well past its cap.
-    const db = await openDB('draft-canvas-sources', 1);
-    for (const row of await db.getAll('snapshots')) await db.put('snapshots', { ...row, bytes: MAX_TOTAL_BYTES / 2 });
-    db.close();
-    expect(await saveSnapshot('d_new', 'src_shop', snapshot, 4)).toBe(true);
-    // The earlier snapshot of the oldest source went first, then the oldest latest; the newest stays.
-    expect(await readSnapshots('d_old', 'src_shop')).toEqual({});
-    expect((await readSnapshots('d_mid', 'src_shop')).latest).toBeDefined();
-    expect((await readSnapshots('d_new', 'src_shop')).latest).toEqual(snapshot);
+  describe('when the device holds too much', () => {
+    it('sizes what is kept from what it is, never from what a row says of itself', async () => {
+      const { openDB } = await import('idb');
+      const snapshot = await read();
+      await saveSnapshot('d_old', 'src_shop', snapshot, 1);
+      await saveSnapshot('d_mid', 'src_shop', snapshot, 2);
+      // A row that says it is as large as the whole device: nothing is let go on its word.
+      const db = await openDB('draft-canvas-sources', 2);
+      for (const row of await db.getAll('snapshots')) await db.put('snapshots', { ...row, bytes: MAX_TOTAL_BYTES * 4 });
+      db.close();
+      expect(await saveSnapshot('d_new', 'src_shop', snapshot, 3)).toBe(true);
+      expect((await readSnapshots('d_old', 'src_shop')).latest).toEqual(snapshot);
+      expect((await readSnapshots('d_mid', 'src_shop')).latest).toEqual(snapshot);
+      expect((await readSnapshots('d_new', 'src_shop')).latest).toEqual(snapshot);
+    });
+
+    it('lets a row that is not a snapshot row go first, whatever the total', async () => {
+      const { openDB } = await import('idb');
+      const snapshot = await read();
+      await saveSnapshot('d_old', 'src_shop', snapshot, 1);
+      const db = await openDB('draft-canvas-sources', 2);
+      await db.put('snapshots', { diagramId: 'd_bad', sourceId: 'src_shop', slot: 0, text: 7, bytes: -5, savedAt: 1 } as never);
+      await db.put('snapshots', { diagramId: 'd_bad', sourceId: 'src_shop', slot: 5, text: '{}', bytes: 2, savedAt: 1 } as never);
+      await db.put('snapshots', { diagramId: 'd_big', sourceId: 'src_shop', slot: 0, text: 'x'.repeat(MAX_SNAPSHOT_BYTES + 1), bytes: 1, savedAt: 1 } as never);
+      db.close();
+      expect(await saveSnapshot('d_new', 'src_shop', snapshot, 2)).toBe(true);
+      const after = await openDB('draft-canvas-sources', 2);
+      const kept = (await after.getAllKeys('snapshots')).map((key) => (key as unknown as [string, string, number])[0]).sort();
+      after.close();
+      expect(kept).toEqual(['d_new', 'd_old']);
+    });
+
+    it('lets earlier snapshots go before anybody\'s latest, and never another\'s latest for this one\'s earlier one', async () => {
+      const { openDB } = await import('idb');
+      const snapshot = await read();
+      const text = snapshotText(snapshot);
+      const size = new TextEncoder().encode(text).length;
+      const keys = async (): Promise<string[]> => {
+        const db = await openDB('draft-canvas-sources', 2);
+        const kept = (await db.getAllKeys('snapshots')).map((key) => (key as unknown as [string, string, number]).join(' ')).sort();
+        db.close();
+        return kept;
+      };
+      expect(await saveSnapshot('d_mine', 'src_shop', snapshot, 100)).toBe(true);
+      // Other diagrams fill the device to exactly what is left beside one snapshot of this size.
+      // The padding is in the text itself, so the size is real; these rows are only ever weighed.
+      const rows = MAX_TOTAL_BYTES / MAX_SNAPSHOT_BYTES;
+      const db = await openDB('draft-canvas-sources', 2);
+      for (let n = 0; n < rows; n += 1) {
+        const bytes = MAX_SNAPSHOT_BYTES - (n === rows - 1 ? size : 0);
+        await db.put('snapshots', { diagramId: `d_${n}`, sourceId: 'src_shop', slot: 0, text: text + ' '.repeat(bytes - size), bytes: 0, savedAt: 10 + n });
+      }
+      // And one of them has an earlier snapshot too.
+      await db.put('snapshots', { diagramId: 'd_0', sourceId: 'src_shop', slot: 1, text, bytes: 0, savedAt: 1 });
+      db.close();
+      const others = Array.from({ length: rows }, (_, n) => `d_${n} src_shop 0`);
+
+      // This diagram reads its source again: its first snapshot becomes its earlier one, and the
+      // device is over by two snapshots. Both earlier ones go, the other diagram's first, and
+      // nobody's latest does.
+      expect(await saveSnapshot('d_mine', 'src_shop', snapshot, 101)).toBe(true);
+      expect(await keys()).toEqual([...others, 'd_mine src_shop 0'].sort());
+      // Again: its own earlier snapshot is what makes room, never another diagram's latest.
+      expect(await saveSnapshot('d_mine', 'src_shop', snapshot, 102)).toBe(true);
+      expect(await keys()).toEqual([...others, 'd_mine src_shop 0'].sort());
+
+      // With no earlier snapshot left anywhere, a new one takes the place of the oldest latest,
+      // and is itself never the one let go.
+      expect(await saveSnapshot('d_new', 'src_shop', snapshot, 103)).toBe(true);
+      expect(await keys()).toEqual([...others.slice(1), 'd_mine src_shop 0', 'd_new src_shop 0'].sort());
+    });
   });
 
   it('keeps a scope, a revision and decisions, each checked', async () => {
@@ -184,11 +260,12 @@ describe('what a device keeps of a source', () => {
 
   it('stops at the most decisions one source may have', async () => {
     const { openDB } = await import('idb');
-    const db = await openDB('draft-canvas-sources', 1, {
+    const db = await openDB('draft-canvas-sources', 2, {
       upgrade(made) {
         made.createObjectStore('sources', { keyPath: ['diagramId', 'sourceId'] });
         made.createObjectStore('snapshots', { keyPath: ['diagramId', 'sourceId', 'slot'] });
         made.createObjectStore('folders', { keyPath: ['diagramId', 'sourceId'] });
+        made.createObjectStore('owners', { keyPath: 'key' });
       },
     });
     await db.put('sources', { diagramId: 'd_one', sourceId: 'src_shop', scope: '', decisions: Object.fromEntries(Array.from({ length: MAX_DECISIONS }, (_, n) => [`k${n}`, n])), updatedAt: 1 });
@@ -242,7 +319,7 @@ describe('what a device keeps of a source', () => {
   it('takes nothing for a key that is not one it made', async () => {
     const { openDB } = await import('idb');
     await writeScope('d_one', 'src_shop', '');
-    const db = await openDB('draft-canvas-sources', 1);
+    const db = await openDB('draft-canvas-sources', 2);
     await db.put('sources', { diagramId: 'd_one', sourceId: 'src_shop', scope: '', decisions: {}, updatedAt: 1, key: 'guessable' } as never);
     db.close();
     expect(await sourceKey('d_one', 'src_shop')).toMatch(/^[0-9a-f]{64}$/);
@@ -269,8 +346,63 @@ describe('what a device keeps of a source', () => {
     // What the new key held before is replaced, and other documents are left alone.
     expect(await readSource('copy_after', 'src_stale')).toBeNull();
     expect((await readSnapshots('copy_other', 'src_shop')).latest).toBeDefined();
+    // Told again, or from a key nothing was ever kept or claimed under: nothing more changes.
+    await moveDiagramSources('copy_before', 'copy_after');
     await moveDiagramSources('copy_missing', 'copy_after');
     expect((await readSource('copy_after', 'src_shop'))?.scope).toBe('orders');
+  });
+
+  it('gives a document that brings nothing a clean place: what a file there kept is not its', async () => {
+    await writeScope('copy_file', 'src_stale', 'old');
+    claimDocument('copy_file', 'd_gone');
+    // A draft that was opened, and connected to nothing, is saved where that file was.
+    claimDocument('copy_draft', 'd_new');
+    expect(await readSource('copy_draft', 'src_any')).toBeNull();
+    await moveDiagramSources('copy_draft', 'copy_file');
+    expect(await readSource('copy_file', 'src_stale')).toBeNull();
+    // And the place is that document's from then on.
+    await writeScope('copy_file', 'src_new', 'orders');
+    claimDocument('copy_file', 'd_new');
+    expect((await readSource('copy_file', 'src_new'))?.scope).toBe('orders');
+  });
+
+  it('lets go of everything under a key when another diagram is found there', async () => {
+    const snapshot = await read();
+    claimDocument('copy_plan', 'd_first');
+    await saveSnapshot('copy_plan', 'src_shop', snapshot);
+    await writeScope('copy_plan', 'src_shop', 'orders');
+    await writeDecision('copy_plan', 'src_shop', 'f_1', true);
+    await writeFolder('copy_plan', 'src_shop', { kind: 'directory' }, 'shop');
+    const key = await sourceKey('copy_plan', 'src_shop');
+    await saveSnapshot('copy_other', 'src_shop', snapshot);
+
+    // The same diagram again, in this session or a later one: everything is as it was.
+    claimDocument('copy_plan', 'd_first');
+    expect((await readSource('copy_plan', 'src_shop'))?.scope).toBe('orders');
+    __resetSourcesDbForTests();
+    claimDocument('copy_plan', 'd_first');
+    expect((await readSnapshots('copy_plan', 'src_shop')).latest).toEqual(snapshot);
+
+    // Another diagram at that place: nothing of the first one's is read, by any reader, however
+    // soon after the claim it asks.
+    claimDocument('copy_plan', 'd_second');
+    const [record, held, folder, listed] = await Promise.all([
+      readSource('copy_plan', 'src_shop'),
+      readSnapshots('copy_plan', 'src_shop'),
+      readFolder('copy_plan', 'src_shop'),
+      listSources('copy_plan'),
+    ]);
+    expect(record).toBeNull();
+    expect(held).toEqual({});
+    expect(folder).toBeNull();
+    expect(listed).toEqual([]);
+    expect(await sourceKey('copy_plan', 'src_shop')).not.toBe(key);
+    // Other places are left alone.
+    expect((await readSnapshots('copy_other', 'src_shop')).latest).toEqual(snapshot);
+    // A claim that is not one changes nothing.
+    claimDocument('copy_other', '');
+    claimDocument('', 'd_x');
+    expect((await readSnapshots('copy_other', 'src_shop')).latest).toEqual(snapshot);
   });
 
   it('works for the session, and keeps nothing, where the browser gives no storage', async () => {

@@ -143,6 +143,11 @@ struct SaveAsMeta {
     /// the dialog opens there when the folder still exists, and falls back to the last-used folder
     /// otherwise — a missing destination is never a reason to refuse the dialog itself.
     start_in: Option<StartLocation>,
+    /// The draft this save is of, when it is one: its connected sources become the new file's
+    /// (`sources::draft_saved`). Named in the same call that makes the file, so a draft's
+    /// connections can only ever go to the file the person has just saved it as.
+    #[serde(default)]
+    draft: Option<String>,
 }
 
 /// Saves to the path the person chose and grants it.
@@ -206,6 +211,9 @@ pub async fn save_as(app: AppHandle, request: Request<'_>) -> Result<Option<Save
             return Ok(None);
         };
         let saved = finish_save_as(state, &chosen, &bytes)?;
+        if let Some(draft) = meta.draft.as_deref() {
+            crate::sources::draft_saved(state, draft, &state.file(&saved.handle)?.path);
+        }
         recents_changed(app);
         Ok(Some(saved))
     })

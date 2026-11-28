@@ -17,15 +17,40 @@
  * rather than an invented one.
  *
  * What the worker sends back is held to the snapshot contract again (`parseSnapshot`) before
- * anything else sees it: it was made from a source's own text.
+ * anything else sees it: it was made from a source's own text. It is also held to the request
+ * (`answers`): the worker parses what a source holds, so what it says it read is checked against
+ * what it was asked to read. A well-formed snapshot of another source, another folder or another
+ * commit is a failed run, never this source's latest.
+ *
+ * A run nobody stops still ends. The worker may ask only so many questions for the files it was
+ * told there are (`asksFor`), which is a count and so the same on any machine; and a worker that
+ * goes silent while nothing is being read for it is ended by a clock (`HANG_MS`), which is only
+ * there for the parse that never returns.
  */
 
 import { parseSnapshot, type Snapshot } from '../discovery/contract';
 import type { FromWorker, RunProgress, RunRequest, ToWorker } from '../discovery/protocol';
-import type { RepoReader } from '../discovery/reader';
+import { normalizeScope, type RepoReader } from '../discovery/reader';
+import { KNOWN_READERS } from '../discovery/sentences';
+import { cleanSourceName } from '../document/sources';
 
 /** How long a cancelled run has to say what it had before its worker is ended. */
 export const CANCEL_GRACE_MS = 10_000;
+
+/**
+ * How long a worker may say nothing while nothing is being read for it. Far longer than any file a
+ * reader accepts takes to parse: a hang guard, never how a run is paced.
+ */
+export const HANG_MS = 120_000;
+
+/** How many times a run may ask for the listing. */
+const MAX_LISTS = 8;
+
+/**
+ * How many files a run may ask for, for a listing of `files`: each reader may read each file, with
+ * room for the few a run looks at twice. Past it the worker is not doing what a run does.
+ */
+const asksFor = (files: number): number => files * (KNOWN_READERS.length + 2) + 256;
 
 export type RunOutcome =
   | { status: 'done'; snapshot: Snapshot }
@@ -50,6 +75,8 @@ export interface RunOptions {
   spawn?: () => DiscoveryWorker | null;
   /** Test seam: `CANCEL_GRACE_MS`. */
   graceMs?: number;
+  /** Test seam: `HANG_MS`. */
+  hangMs?: number;
 }
 
 function spawnWorker(): DiscoveryWorker | null {
@@ -70,6 +97,26 @@ export function __setDiscoveryWorker(spawn: (() => DiscoveryWorker | null) | nul
 
 const NO_WORKER = 'This browser cannot read a source in the background.';
 const BROKEN = 'The source could not be read.';
+const HUNG = 'Reading the source did not finish and was stopped.';
+
+/**
+ * Whether a snapshot is the answer to this request: the same source, called the same, the same
+ * folder of it, read by the readers there are, at the commit and with the key it was asked with.
+ */
+function answers(snapshot: Snapshot, request: RunRequest): boolean {
+  const readers = KNOWN_READERS.map(({ id, version }) => `${id}@${version}`).sort();
+  const said = snapshot.providers.map(({ id, version }) => `${id}@${version}`).sort();
+  return (
+    snapshot.source.id === request.source.id &&
+    snapshot.source.name === cleanSourceName(request.source.name) &&
+    snapshot.scope === normalizeScope(request.scope ?? '') &&
+    said.length === readers.length &&
+    said.every((reader, index) => reader === readers[index]) &&
+    snapshot.revision.commit === request.revision?.commit &&
+    snapshot.revision.dirty === request.revision?.dirty &&
+    (snapshot.revision.keyed === true) === (request.key !== undefined)
+  );
+}
 
 let nextRun = 1;
 
@@ -89,11 +136,18 @@ export function runDiscovery(options: RunOptions): Promise<RunOutcome> {
     let cancelled = false;
     let ended = false;
     let grace: ReturnType<typeof setTimeout> | undefined;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    /** Questions being answered on this side: the worker is waiting for the page, not hung. */
+    let serving = 0;
+    let lists = 0;
+    let reads = 0;
+    let allowed = asksFor(0);
 
     const end = (outcome: RunOutcome) => {
       if (ended) return;
       ended = true;
       if (grace !== undefined) clearTimeout(grace);
+      if (quiet !== undefined) clearTimeout(quiet);
       signal?.removeEventListener('abort', cancel);
       worker.onmessage = null;
       worker.onerror = null;
@@ -104,6 +158,8 @@ export function runDiscovery(options: RunOptions): Promise<RunOutcome> {
     function cancel() {
       if (cancelled || ended) return;
       cancelled = true;
+      // From here the grace is the only clock.
+      if (quiet !== undefined) clearTimeout(quiet);
       try {
         worker!.postMessage({ type: 'cancel', run });
       } catch {
@@ -116,26 +172,65 @@ export function runDiscovery(options: RunOptions): Promise<RunOutcome> {
     /** Whether a question may still be served, or its answer sent. */
     const live = () => !cancelled && !ended;
 
+    /** Starts the silence clock again, unless the page is the one being waited for. */
+    const heard = () => {
+      if (quiet !== undefined) clearTimeout(quiet);
+      quiet = undefined;
+      if (ended || cancelled || serving > 0) return;
+      quiet = setTimeout(() => end({ status: 'failed', reason: HUNG }), options.hangMs ?? HANG_MS);
+    };
+    const served = () => {
+      serving -= 1;
+      heard();
+    };
+    const send = (message: ToWorker) => {
+      if (!live()) return;
+      try {
+        worker.postMessage(message);
+      } catch {
+        end({ status: 'failed', reason: BROKEN });
+      }
+    };
+
     worker.onmessage = (event) => {
       const message = event.data;
       if (!message || typeof message !== 'object' || message.run !== run) return;
       if (message.type === 'list') {
         if (!live()) return;
-        void reader.list().then(
-          (listing) => live() && worker.postMessage({ type: 'listed', run, ask: message.ask, listing }),
-          () => live() && worker.postMessage({ type: 'listed', run, ask: message.ask, listing: { paths: [], truncated: true } }),
-        );
+        if (++lists > MAX_LISTS) return end({ status: 'failed', reason: BROKEN });
+        serving += 1;
+        heard();
+        void reader
+          .list()
+          .then(
+            (listing) => {
+              if (Array.isArray(listing.paths)) allowed = Math.max(allowed, asksFor(listing.paths.length));
+              send({ type: 'listed', run, ask: message.ask, listing });
+            },
+            () => send({ type: 'listed', run, ask: message.ask, listing: { paths: [], truncated: true } }),
+          )
+          .then(served);
       } else if (message.type === 'read') {
         if (!live() || typeof message.path !== 'string') return;
-        void reader.read(message.path).then(
-          (result) => live() && worker.postMessage({ type: 'file', run, ask: message.ask, result }),
-          () => live() && worker.postMessage({ type: 'file', run, ask: message.ask, result: { status: 'unreadable' } }),
-        );
+        // More questions than a run over this listing asks: whatever is asking is not one.
+        if (++reads > allowed) return end({ status: 'failed', reason: BROKEN });
+        serving += 1;
+        heard();
+        void reader
+          .read(message.path)
+          .then(
+            (result) => send({ type: 'file', run, ask: message.ask, result }),
+            () => send({ type: 'file', run, ask: message.ask, result: { status: 'unreadable' } }),
+          )
+          .then(served);
       } else if (message.type === 'progress') {
+        heard();
         if (live()) progress?.(message.progress);
       } else if (message.type === 'done') {
         const parsed = parseSnapshot(message.snapshot);
-        if (!parsed.ok) end(cancelled ? { status: 'cancelled' } : { status: 'failed', reason: BROKEN });
+        // Held to what was asked as well as to what a snapshot is. A stopped run's snapshot that
+        // is not this request's is not kept either: stopped, with nothing.
+        if (!parsed.ok || !answers(parsed.snapshot, request)) end(cancelled ? { status: 'cancelled' } : { status: 'failed', reason: BROKEN });
         else end({ status: cancelled ? 'cancelled' : 'done', snapshot: parsed.snapshot });
       } else if (message.type === 'failed') {
         end(cancelled ? { status: 'cancelled' } : { status: 'failed', reason: typeof message.reason === 'string' ? message.reason : BROKEN });
@@ -147,6 +242,7 @@ export function runDiscovery(options: RunOptions): Promise<RunOutcome> {
     signal?.addEventListener('abort', cancel, { once: true });
     try {
       worker.postMessage({ type: 'run', run, request });
+      heard();
     } catch {
       end({ status: 'failed', reason: BROKEN });
     }

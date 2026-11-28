@@ -34,6 +34,50 @@ impl SourceEditor {
     pub fn is_none(&self) -> bool {
         *self == Self::None
     }
+
+    /// What the program is called, for the one sentence that asks the person about it.
+    pub fn program(&self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::VsCode => Some("Visual Studio Code"),
+            Self::Cursor => Some("Cursor"),
+            Self::IntelliJIdea => Some("IntelliJ IDEA"),
+            Self::Zed => Some("Zed"),
+        }
+    }
+}
+
+/// Files an editor loads as a project or a workspace instead of showing as text: opening one
+/// applies the settings, tasks and run configurations written in it, which is more than looking
+/// at a file. By how the name ends, in any case, for a file or a folder on the way to one:
+///
+/// - `.code-workspace`: a VS Code or Cursor workspace, with its folders, settings and tasks;
+/// - `.sublime-project`, `.sublime-workspace`: the same for Sublime Text, which several editors import;
+/// - `.ipr`, `.iws`, `.iml`: an IntelliJ project, workspace and module;
+/// - `.sln`, `.xcworkspace`, `.xcodeproj`, `.pbxproj`: a Visual Studio solution and an Xcode
+///   workspace or project (the last two are folders: nothing inside one is opened either).
+///
+/// Build files (`pom.xml`, `build.gradle`, `package.json`) are not here: an editor shows them as
+/// the text they are, and they are what a reference most often points at.
+const PROJECT_FILES: &[&str] = &[
+    ".code-workspace",
+    ".sublime-project",
+    ".sublime-workspace",
+    ".ipr",
+    ".iws",
+    ".iml",
+    ".sln",
+    ".xcworkspace",
+    ".xcodeproj",
+    ".pbxproj",
+];
+
+/// Whether any name of `path` is one an editor would treat as a project or a workspace.
+pub fn defines_a_project(path: &str) -> bool {
+    path.split('/').any(|name| {
+        let name = name.to_ascii_lowercase();
+        PROJECT_FILES.iter().any(|ending| name.ends_with(ending))
+    })
 }
 
 /// The last line that can be asked for. Past any file that is read, and short of a number an
@@ -262,6 +306,39 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    #[test]
+    fn a_file_an_editor_would_load_as_a_project_is_not_one_to_open() {
+        for path in [
+            "shop.code-workspace",
+            "tools/Shop.CODE-WORKSPACE",
+            "shop.sublime-project",
+            "shop.sublime-workspace",
+            "shop.ipr",
+            "shop.iws",
+            "orders/orders.iml",
+            "Shop.sln",
+            "ios/Shop.xcworkspace/contents.xcworkspacedata",
+            "ios/Shop.xcodeproj/project.pbxproj",
+        ] {
+            assert!(defines_a_project(path), "{path}");
+        }
+        for path in [
+            "pom.xml",
+            "build.gradle.kts",
+            "package.json",
+            "docker-compose.yml",
+            "src/Workspace.java",
+            "docs/code-workspace.md",
+            "solution.md",
+        ] {
+            assert!(!defines_a_project(path), "{path}");
+        }
+        for (editor, _) in EDITORS {
+            assert!(editor.program().is_some());
+        }
+        assert_eq!(SourceEditor::None.program(), None);
     }
 
     #[test]

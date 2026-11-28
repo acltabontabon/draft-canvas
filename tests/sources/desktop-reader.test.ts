@@ -63,12 +63,15 @@ describe('a source the desktop shell reads', () => {
     expect(await reader.list()).toEqual({ paths: [], truncated: true });
   });
 
-  it('never sends a path that leads out, and sends the others normalized', async () => {
+  it('never sends a path that leads out, or one that is not written the one way a path is', async () => {
     const api = shell();
     const reader = desktopRepoReader(api, DOC, 's_1');
     for (const path of ['/etc/passwd', '../x', 'a/../../x', 'C:/x', '', 'file:///etc/passwd', 'vscode://file/x']) expect(await reader.read(path), path).toEqual({ status: 'outside' });
+    // Nothing is tidied into a path on the way: what the shell would refuse is not sent to be
+    // refused, and no two spellings name one file.
+    for (const path of ['./orders//pom.xml', 'orders//pom.xml', ' orders/pom.xml ', 'orders\\pom.xml', './orders/./pom.xml', 'orders/pom.xml/']) expect(await reader.read(path), path).toEqual({ status: 'outside' });
     expect(api.sourceRead).not.toHaveBeenCalled();
-    await reader.read('./orders//pom.xml');
+    await reader.read('orders/pom.xml');
     expect(api.sourceRead).toHaveBeenCalledWith(DOC, 's_1', 'orders/pom.xml');
   });
 
@@ -150,6 +153,25 @@ describe('reaching a source through the shell', () => {
     expect(shellApi.sourceSetScope).not.toHaveBeenCalled();
     expect(await access.setScope(KEY, 'src_a', './orders/')).toBe(true);
     expect(shellApi.sourceSetScope).toHaveBeenCalledWith(DOC, 's_1', 'orders');
+  });
+
+  it('says how a source stands with one question to the shell, listing nothing and reading no revision', async () => {
+    const shellApi = api();
+    const access = desktopSourceAccess(shellApi, () => OPEN);
+    expect(await access.standing!(KEY, 'src_a')).toBe('connected');
+    shellApi.sourceResolve.mockResolvedValueOnce(null);
+    expect(await access.standing!(KEY, 'src_a')).toBe('not-connected');
+    shellApi.sourceResolve.mockResolvedValueOnce({ handle: 's_1', scope: '', reachable: false });
+    expect(await access.standing!(KEY, 'src_a')).toBe('unreachable');
+    shellApi.sourceResolve.mockRejectedValueOnce(new Error('/Users/me'));
+    expect(await access.standing!(KEY, 'src_a')).toBe('not-connected');
+    // For a document that is not the one open, nothing is asked at all.
+    const asked = shellApi.sourceResolve.mock.calls.length;
+    expect(await access.standing!('copy_other', 'src_a')).toBe('not-connected');
+    expect(shellApi.sourceResolve).toHaveBeenCalledTimes(asked);
+    expect(shellApi.sourceList).not.toHaveBeenCalled();
+    expect(shellApi.sourceRead).not.toHaveBeenCalled();
+    expect(shellApi.sourceRevision).not.toHaveBeenCalled();
   });
 
   it('forgets through the handle the shell gives for exactly that document and source', async () => {

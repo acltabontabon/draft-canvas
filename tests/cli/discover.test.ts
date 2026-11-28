@@ -192,7 +192,7 @@ describe('draftcanvas discover', () => {
     expect(result.code).toBe(0);
     // What is inside both scopes is compared; the rest is left open.
     expect(result.stdout).toContain('Facts: 0 new, 0 no longer found, 0 changed, 1 the same, 5 not read this time.');
-    expect(result.stdout).toContain('The two runs read different parts of the source. Only what is inside both is compared.');
+    expect(result.stdout).toContain('The two reads covered different parts of the source. Only what is inside both is compared.');
     // Two names are two sources: nothing in one is held against the other.
     const other = join(dir, 'open-other.json');
     await main(['discover', '--repo', repo, '--name', 'another', '--output', other]);

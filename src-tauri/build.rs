@@ -114,7 +114,6 @@ const COMMANDS: &[&str] = &[
     "source_connect",
     "source_reconnect",
     "source_resolve",
-    "source_follow",
     "source_set_scope",
     "source_list",
     "source_read",

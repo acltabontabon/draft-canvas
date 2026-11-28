@@ -34,6 +34,12 @@ export interface SourceAccess {
   connect(documentKey: string, sourceId: string): Promise<{ name: string } | null>;
   /** The person picks a folder again for a source the diagram already lists. `commit` is the one its last snapshot was read at. */
   reconnect(documentKey: string, sourceId: string, commit?: string): Promise<{ name: string; commit: CommitHint } | null>;
+  /**
+   * Whether a folder is connected for the source on this device and can be read now, asked
+   * cheaply: no folder is listed, no file is opened and no revision is read. For a line that says
+   * how a source stands; a run still opens the source and finds out for itself.
+   */
+  standing?(documentKey: string, sourceId: string): Promise<'connected' | Unavailable>;
   /** A reader over the source, kept to `scope`. */
   open(documentKey: string, sourceId: string, scope: string): Promise<OpenedSource | { unavailable: Unavailable }>;
   /** Keeps a source to one folder of what was picked, `''` for all of it. `false` when that is not a folder in it. */

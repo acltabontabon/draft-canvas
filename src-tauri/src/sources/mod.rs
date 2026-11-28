@@ -44,11 +44,16 @@ use crate::util::lock;
 use reader::{ListError, Listing, ReadResult, LIMITS};
 use revision::Presence;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// The longest a source's id may be: `LIMITS.maxIdLength` in `src/document/limits.ts`.
 const MAX_ID_BYTES: usize = 128;
+/// How often a file is opened in the person's editor at most: one, then nothing for this long.
+/// A second request inside it is dropped, never kept for later.
+const EDITOR_EVERY: Duration = Duration::from_secs(1);
 /// Reads under way at once, over every source. A run asks for one file at a time; this is room
 /// for that and little else, so a page that asks for thousands at once is told to wait.
 const MAX_READS_AT_ONCE: usize = 8;
@@ -74,7 +79,9 @@ fn doc_key(state: &AppState, doc: &DocRef) -> Result<DocKey, AppError> {
                 .map(|path| DocKey::File(path.to_string()))
                 .ok_or_else(AppError::invalid_handle)
         }
-        DocRef::Draft(id) if id.starts_with("q_") && crate::recovery::is_valid_id(id) => {
+        // A draft Rust has a copy of, not an id somebody made up: its recovery entry is what
+        // makes it a document here.
+        DocRef::Draft(id) if id.starts_with("q_") && state.recovery.has(id) => {
             Ok(DocKey::Draft(id.clone()))
         }
         DocRef::Draft(_) => Err(AppError::bad_request("a draft's id")),
@@ -93,11 +100,20 @@ fn diagram_on_disk(doc: &DocKey) -> Option<String> {
 struct Bound {
     doc: DocKey,
     source: String,
-    /// Reads left before the next listing: a run lists once, then reads.
-    reads_left: usize,
+    /// What the last listing that finished allows to be read. None before one has: a run lists
+    /// once, then reads.
+    run: Option<Run>,
     /// Which listing is the current one. An earlier one still walking stops when it sees another
     /// has begun.
     listing: u64,
+}
+
+/// What one listing allows: the files it listed, and no more reads than it listed files (or than
+/// a run may ever make). A listing of one small folder is an allowance for that folder, not a
+/// fresh allowance for the whole source.
+struct Run {
+    listed: Arc<HashSet<String>>,
+    reads_left: usize,
 }
 
 /// The handles given out since the app started. Bookkeeping only: what a handle may read is asked
@@ -106,6 +122,8 @@ struct Bound {
 pub struct Handles {
     live: HashMap<Handle, Bound>,
     reading: usize,
+    /// When a file was last opened in the person's editor.
+    opened: Option<Instant>,
 }
 
 impl Handles {
@@ -124,7 +142,7 @@ impl Handles {
             Bound {
                 doc: doc.clone(),
                 source: source.to_string(),
-                reads_left: 0,
+                run: None,
                 listing: 0,
             },
         );
@@ -178,12 +196,19 @@ fn home() -> Option<PathBuf> {
         .and_then(|home| dunce::canonicalize(home).ok())
 }
 
+/// Whether a folder is more than any one project: a whole disk, the home folder, or a folder the
+/// home folder is in. Asked when a folder is picked and again every time one is used, so a
+/// connection written into the settings by hand is held to what the dialog allows.
+fn too_wide(canonical: &Path, home: Option<&Path>) -> bool {
+    canonical.parent().is_none() || home.is_some_and(|home| home.starts_with(canonical))
+}
+
 /// The folder a person picked, as the place it really is, if it can be a source: a folder that
 /// opens, that is not a whole disk, and not the home folder or a folder the home folder is in
 /// (each is everything a person has, which is never one project's source).
 fn checked_folder(folder: &Path, home: Option<&Path>) -> Result<PathBuf, AppError> {
     let canonical = dunce::canonicalize(folder).map_err(|_| not_a_source())?;
-    if canonical.parent().is_none() || home.is_some_and(|home| home.starts_with(&canonical)) {
+    if too_wide(&canonical, home) {
         return Err(AppError::new(
             ErrorKind::InvalidPath,
             "Choose a project's folder, not a whole disk or your home folder.",
@@ -285,7 +310,7 @@ pub fn reconnect(
 /// happens to be saved where that one was, and has none.
 pub fn resolve(state: &AppState, doc: &DocRef, source: &str) -> Result<Option<Resolved>, AppError> {
     let (key, source) = (doc_key(state, doc)?, checked_id(source)?);
-    let Some(grant) = state.settings.get().source_grant(&key, source).cloned() else {
+    let Some(grant) = stored(state, &key, source) else {
         return Ok(None);
     };
     if grant.diagram.is_some() && diagram_on_disk(&key) != grant.diagram {
@@ -295,16 +320,28 @@ pub fn resolve(state: &AppState, doc: &DocRef, source: &str) -> Result<Option<Re
     Ok(Some(Resolved {
         handle,
         scope: grant.scope.clone(),
-        reachable: root_of(&grant).is_some(),
+        reachable: checked_root(&grant, home().as_deref()).is_some(),
     }))
 }
 
-/// The folder a stored connection names, if it is still exactly there: a folder, under the same
-/// canonical path. One that moved, or that is a link to somewhere else now, is not.
-fn root_of(grant: &SourceGrant) -> Option<PathBuf> {
+/// One connection, read from the settings without copying the rest of them.
+fn stored(state: &AppState, doc: &DocKey, source: &str) -> Option<SourceGrant> {
+    state
+        .settings
+        .read(|settings| settings.source_grant(doc, source).cloned())
+}
+
+/// The folder a stored connection names, if it is still exactly there and still one that could
+/// be picked: absolute, a folder, under the same canonical path, and no wider than the dialog
+/// allows. One that moved, or that is a link to somewhere else now, is not; nor is `/` or the home
+/// folder, whoever wrote it into the settings.
+fn checked_root(grant: &SourceGrant, home: Option<&Path>) -> Option<PathBuf> {
     let stored = PathBuf::from(&grant.path);
+    if !stored.is_absolute() || !reader::scope_allowed(&grant.scope) {
+        return None;
+    }
     let real = dunce::canonicalize(&stored).ok()?;
-    (real == stored && real.is_dir()).then_some(real)
+    (real == stored && real.is_dir() && !too_wide(&real, home)).then_some(real)
 }
 
 /// What a handle stands for right now.
@@ -334,11 +371,11 @@ fn bound(state: &AppState, doc: &DocRef, handle: &str) -> Result<(DocKey, String
 /// another document, a connection since forgotten, a folder that is not where it was.
 pub fn granted(state: &AppState, doc: &DocRef, handle: &str) -> Result<Granted, AppError> {
     let (key, source) = bound(state, doc, handle)?;
-    let Some(grant) = state.settings.get().source_grant(&key, &source).cloned() else {
+    let Some(grant) = stored(state, &key, &source) else {
         lock(&state.sources).live.remove(handle);
         return Err(gone());
     };
-    let root = root_of(&grant).ok_or_else(unreachable_folder)?;
+    let root = checked_root(&grant, home().as_deref()).ok_or_else(unreachable_folder)?;
     Ok(Granted {
         root,
         scope: grant.scope,
@@ -354,10 +391,7 @@ fn still(state: &AppState, handle: &str, granted: &Granted) -> bool {
         .live
         .get(handle)
         .is_some_and(|bound| bound.doc == granted.doc && bound.source == granted.source)
-        && state
-            .settings
-            .get()
-            .source_grant(&granted.doc, &granted.source)
+        && stored(state, &granted.doc, &granted.source)
             .is_some_and(|grant| Path::new(&grant.path) == granted.root)
 }
 
@@ -420,7 +454,8 @@ pub fn list(
         let mut handles = lock(&state.sources);
         let bound = handles.live.get_mut(handle).ok_or_else(gone)?;
         bound.listing += 1;
-        bound.reads_left = LIMITS.max_reads;
+        // Nothing is read on the strength of the listing before this one while this one walks.
+        bound.run = None;
         bound.listing
     };
     let alive = || {
@@ -430,7 +465,19 @@ pub fn list(
             .is_some_and(|bound| bound.listing == turn)
     };
     match reader::list(&grant.root, scope, &LIMITS, &alive) {
-        Ok(listing) if still(state, handle, &grant) => Ok(listing),
+        Ok(listing) if still(state, handle, &grant) => {
+            let mut handles = lock(&state.sources);
+            let bound = handles.live.get_mut(handle).ok_or_else(gone)?;
+            if bound.listing != turn {
+                return Err(gone());
+            }
+            // The reads this listing allows: its own files, and as many reads as it has files.
+            bound.run = Some(Run {
+                reads_left: LIMITS.max_reads.min(listing.paths.len()),
+                listed: Arc::new(listing.paths.iter().cloned().collect()),
+            });
+            Ok(listing)
+        }
         Ok(_) | Err(ListError::Revoked) => Err(gone()),
         Err(ListError::Gone) => Err(unreachable_folder()),
         Err(ListError::Scope) => Err(AppError::invalid_path(
@@ -449,34 +496,50 @@ impl Drop for Reading<'_> {
     }
 }
 
+/// Counts one more read under way, unless there are as many as there may be at once.
+fn reading(state: &AppState) -> Option<Reading<'_>> {
+    let mut handles = lock(&state.sources);
+    if handles.reading >= MAX_READS_AT_ONCE {
+        return None;
+    }
+    handles.reading += 1;
+    Some(Reading(state))
+}
+
 /// Reads one file of a source. Always answers with a status; the page is never told more than
-/// which.
+/// which. Only a file the source's last listing held is read: anything else is answered from its
+/// name alone, without touching the file system.
 pub fn read(state: &AppState, doc: &DocRef, handle: &str, path: &str) -> ReadResult {
     if bound(state, doc, handle).is_err() {
         return ReadResult::REVOKED;
     }
-    let _reading = {
-        let mut handles = lock(&state.sources);
-        if handles.reading >= MAX_READS_AT_ONCE {
-            return ReadResult::LIMIT;
-        }
-        let Some(bound) = handles.live.get_mut(handle) else {
-            return ReadResult::REVOKED;
-        };
-        if bound.reads_left == 0 {
-            return ReadResult::LIMIT;
-        }
-        bound.reads_left -= 1;
-        handles.reading += 1;
-        Reading(state)
+    let Some(_reading) = reading(state) else {
+        return ReadResult::LIMIT;
     };
+    // The connection first: one that is gone, or whose folder is, says so whatever was listed.
     let Ok(grant) = granted(state, doc, handle) else {
         return ReadResult::REVOKED;
     };
     if !inside(path, &grant.scope) {
         return ReadResult::Outside;
     }
-    let result = reader::read(&grant.root, path, &LIMITS);
+    {
+        let mut handles = lock(&state.sources);
+        let Some(bound) = handles.live.get_mut(handle) else {
+            return ReadResult::REVOKED;
+        };
+        let Some(run) = bound.run.as_mut() else {
+            return ReadResult::LIMIT;
+        };
+        if !run.listed.contains(path) {
+            return reader::refused_by_name(path, &LIMITS).unwrap_or(ReadResult::Missing);
+        }
+        if run.reads_left == 0 {
+            return ReadResult::LIMIT;
+        }
+        run.reads_left -= 1;
+    }
+    let result = reader::read_listed(&grant.root, path, &LIMITS);
     // Forgotten while the file was being read: what was read is dropped.
     if still(state, handle, &grant) {
         result
@@ -487,6 +550,10 @@ pub fn read(state: &AppState, doc: &DocRef, handle: &str, path: &str) -> ReadRes
 
 pub fn revision(state: &AppState, doc: &DocRef, handle: &str) -> Result<Revision, AppError> {
     let grant = granted(state, doc, handle)?;
+    // Counted with the reads: asking which commit is checked out opens files too.
+    let Some(_reading) = reading(state) else {
+        return Ok(Revision::default());
+    };
     let commit = revision::head_commit(&grant.root);
     if !still(state, handle, &grant) {
         return Err(gone());
@@ -516,14 +583,28 @@ pub fn file_moved(state: &AppState, from: &Path, to: &Path) {
     rekey(state, &from, &to);
 }
 
-/// A draft the app saved to a file: the same document, so what the draft was connected to is what
-/// the file is connected to, and the draft is connected to nothing. Only ever from a draft to a
-/// file whose handle the page holds; one file's connections are never moved to another's by asking.
-pub fn follow(state: &AppState, draft: &str, file: &str) -> Result<(), AppError> {
-    let from = doc_key(state, &DocRef::Draft(draft.to_string()))?;
-    let to = doc_key(state, &DocRef::Handle(file.to_string()))?;
+/// A draft the app has just saved to the file at `file`: the same document, so what the draft
+/// was connected to is what the file is connected to, and the draft is connected to nothing.
+/// Called by the commands that do the saving, which know both: there is no command that binds a
+/// draft's connections to a file the page merely holds a handle for.
+pub fn draft_saved(state: &AppState, draft: &str, file: &Path) {
+    let Ok(from) = doc_key(state, &DocRef::Draft(draft.to_string())) else {
+        return;
+    };
+    let Some(file) = file.to_str() else {
+        return;
+    };
+    let to = DocKey::File(file.to_string());
+    // The file is this document now: whatever was connected to a file that was there before is
+    // not its, whether or not the draft brings anything.
+    if state
+        .settings
+        .read(|settings| settings.sources.iter().any(|grant| grant.doc == to))
+    {
+        let _ = state.settings.update(|s| s.forget_document_sources(&to));
+    }
+    lock(&state.sources).live.retain(|_, bound| bound.doc != to);
     rekey(state, &from, &to);
-    Ok(())
 }
 
 fn rekey(state: &AppState, from: &DocKey, to: &DocKey) {
@@ -533,10 +614,7 @@ fn rekey(state: &AppState, from: &DocKey, to: &DocKey) {
     // Nothing connected: nothing to carry, and nothing written.
     if state
         .settings
-        .get()
-        .sources
-        .iter()
-        .any(|grant| grant.doc == *from)
+        .read(|settings| settings.sources.iter().any(|grant| grant.doc == *from))
     {
         let diagram = diagram_on_disk(to);
         // Remembering is best effort, as for a renamed file's place in Recent: the move itself is done.
@@ -561,25 +639,81 @@ fn rekey(state: &AppState, from: &DocKey, to: &DocKey) {
 
 /// A draft that was discarded: what it was connected to is let go with it.
 pub fn draft_gone(state: &AppState, draft: &str) {
-    let Ok(key) = doc_key(state, &DocRef::Draft(draft.to_string())) else {
+    if !crate::recovery::is_valid_id(draft) {
         return;
-    };
+    }
+    forget_document(state, &DocKey::Draft(draft.to_string()));
+}
+
+fn forget_document(state: &AppState, key: &DocKey) {
     if state
         .settings
-        .get()
-        .sources
-        .iter()
-        .any(|grant| grant.doc == key)
+        .read(|settings| settings.sources.iter().any(|grant| grant.doc == *key))
     {
-        let _ = state.settings.update(|s| s.forget_document_sources(&key));
+        let _ = state.settings.update(|s| s.forget_document_sources(key));
     }
     lock(&state.sources)
         .live
-        .retain(|_, bound| bound.doc != key);
+        .retain(|_, bound| bound.doc != *key);
+}
+
+/// Connections whose document is gone, let go as the app starts: a draft with no recovery entry
+/// behind it (entries are removed in places that never say so here), and a file that is not in
+/// its folder any more. A file whose whole folder is missing is left alone: a disk that is not
+/// plugged in is not a file that was deleted.
+pub fn drop_orphans(state: &AppState) {
+    let orphans: Vec<DocKey> = state.settings.read(|settings| {
+        settings
+            .sources
+            .iter()
+            .map(|grant| &grant.doc)
+            .filter(|doc| match doc {
+                DocKey::Draft(id) => !state.recovery.has(id),
+                DocKey::File(path) => {
+                    let path = Path::new(path);
+                    !path.is_file() && path.parent().is_some_and(Path::is_dir)
+                }
+            })
+            .cloned()
+            .collect()
+    });
+    for key in orphans {
+        forget_document(state, &key);
+    }
+}
+
+/// What the person is asked before a program is named as the editor: `None` when nothing needs
+/// asking (turning it off, or no change). One sentence, naming the program.
+pub fn editor_question(
+    current: editor::SourceEditor,
+    wanted: editor::SourceEditor,
+) -> Option<String> {
+    let program = wanted.program()?;
+    (wanted != current).then(|| {
+        format!("Open files from connected sources in {program}? Draft Canvas will ask {program} to open a file when you choose to see where something was read.")
+    })
+}
+
+/// Sets which editor a source's file opens in, the page having asked. Turning it off is done at
+/// once. Naming a program, or another one, is done only when `confirmed` says the person agreed,
+/// in a dialog of the app's own; otherwise the setting stays as it was. Returns what it is now.
+pub fn set_editor(
+    state: &AppState,
+    wanted: editor::SourceEditor,
+    confirmed: impl FnOnce(&str) -> bool,
+) -> Result<editor::SourceEditor, AppError> {
+    let current = state.settings.read(|settings| settings.source_editor);
+    match editor_question(current, wanted) {
+        Some(question) if !confirmed(&question) => Ok(current),
+        _ if wanted == current => Ok(current),
+        _ => Ok(state.settings.set_source_editor(wanted)?.source_editor),
+    }
 }
 
 /// The address that opens a source's file in the editor the person chose, after the file was
-/// opened the way a read opens it: a path that could not be read cannot be opened either.
+/// opened the way a read opens it: a path that could not be read cannot be opened either. No more
+/// than one in `EDITOR_EVERY`: a second request inside it is refused and forgotten, so a page
+/// cannot walk a source through the editor.
 pub fn editor_address(
     state: &AppState,
     doc: &DocRef,
@@ -587,8 +721,19 @@ pub fn editor_address(
     path: &str,
     line: Option<u32>,
 ) -> Result<String, AppError> {
+    editor_address_at(state, doc, handle, path, line, Instant::now())
+}
+
+fn editor_address_at(
+    state: &AppState,
+    doc: &DocRef,
+    handle: &str,
+    path: &str,
+    line: Option<u32>,
+    now: Instant,
+) -> Result<String, AppError> {
     let grant = granted(state, doc, handle)?;
-    let chosen = state.settings.get().source_editor;
+    let chosen = state.settings.read(|settings| settings.source_editor);
     if chosen.is_none() {
         return Err(AppError::new(
             ErrorKind::Unsupported,
@@ -596,7 +741,27 @@ pub fn editor_address(
         ));
     }
     let refused = || AppError::invalid_path("That file can't be opened from this source.");
-    if !inside(path, &grant.scope) || reader::open(&grant.root, path, &LIMITS).is_err() {
+    // A file an editor would load as a project or a workspace is not a document to show.
+    if !inside(path, &grant.scope)
+        || editor::defines_a_project(path)
+        || reader::refused_by_name(path, &LIMITS).is_some()
+    {
+        return Err(refused());
+    }
+    {
+        let mut handles = lock(&state.sources);
+        if handles
+            .opened
+            .is_some_and(|last| now.saturating_duration_since(last) < EDITOR_EVERY)
+        {
+            return Err(AppError::new(
+                ErrorKind::Unsupported,
+                "A file was opened in your editor a moment ago. Try again in a second.",
+            ));
+        }
+        handles.opened = Some(now);
+    }
+    if reader::open(&grant.root, path, &LIMITS, false).is_err() {
         return Err(refused());
     }
     // Built from the folder's own path and the names `open` just checked, never from the page's
@@ -612,7 +777,7 @@ pub fn editor_address(
 mod tests {
     use super::*;
     use crate::commands::testing::test_state;
-    use crate::settings::{LastProject, SettingsPatch};
+    use crate::settings::LastProject;
     use editor::SourceEditor;
     use std::fs;
     use tempfile::{tempdir, TempDir};
@@ -643,8 +808,18 @@ mod tests {
         format!("q_00000000-0000-4000-8000-{n:012}")
     }
 
-    /// A diagram with no file yet.
-    fn draft(n: u8) -> DocRef {
+    /// A diagram with no file yet: a draft Rust has a recovery copy of.
+    fn draft(state: &AppState, n: u8) -> DocRef {
+        state
+            .recovery
+            .write(
+                &draft_id(n),
+                crate::recovery::StoredOrigin::Quick,
+                "Quick Draft",
+                b"{}",
+                1,
+            )
+            .unwrap();
         DocRef::Draft(draft_id(n))
     }
 
@@ -660,14 +835,34 @@ mod tests {
         DocRef::Handle(state.grant_file(&folder.join(name)).unwrap())
     }
 
+    /// `editor_address`, as if nothing had been opened for a while: for tests that are not about
+    /// how often.
+    fn editor(
+        state: &AppState,
+        doc: &DocRef,
+        handle: &str,
+        path: &str,
+        line: Option<u32>,
+    ) -> Result<String, AppError> {
+        lock(&state.sources).opened = None;
+        editor_address(state, doc, handle, path, line)
+    }
+
     fn key_of(state: &AppState, doc: &DocRef) -> DocKey {
         doc_key(state, doc).unwrap()
+    }
+
+    fn key_path(state: &AppState, doc: &DocRef) -> PathBuf {
+        match key_of(state, doc) {
+            DocKey::File(path) => PathBuf::from(path),
+            DocKey::Draft(id) => panic!("{id} is a draft"),
+        }
     }
 
     #[test]
     fn connecting_gives_a_handle_and_a_name_and_never_a_path() {
         let (_dir, state) = test_state();
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         let connected = connect(&state, &one, "src_a", shop.path()).unwrap();
         assert!(connected.handle.starts_with("s_"));
         assert_eq!(connected.name, file_name(shop.path()));
@@ -712,13 +907,13 @@ mod tests {
         let (_dir, state) = test_state();
         let (shop, other) = (shop(), tempdir().unwrap());
         write(other.path(), "other.txt", "other");
-        let (one, two) = (draft(1), draft(2));
+        let (one, two) = (draft(&state, 1), draft(&state, 2));
         let a = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
         let b = connect(&state, &two, "src_a", other.path()).unwrap().handle;
         assert_ne!(a, b);
         assert_eq!(list(&state, &two, &b, "").unwrap().paths, vec!["other.txt"]);
         // Another document with the same source id has no connection.
-        assert_eq!(resolve(&state, &draft(3), "src_a").unwrap(), None);
+        assert_eq!(resolve(&state, &draft(&state, 3), "src_a").unwrap(), None);
         assert_eq!(resolve(&state, &one, "src_b").unwrap(), None);
         let again = resolve(&state, &one, "src_a").unwrap().unwrap();
         assert_eq!((again.handle.as_str(), again.reachable), (a.as_str(), true));
@@ -757,13 +952,7 @@ mod tests {
                 .grant_file(&dir.path().join("shop copy.draftcanvas"))
                 .unwrap(),
         );
-        state
-            .settings
-            .apply(SettingsPatch {
-                source_editor: Some(SourceEditor::Zed),
-                ..Default::default()
-            })
-            .unwrap();
+        state.settings.set_source_editor(SourceEditor::Zed).unwrap();
         let handle = connect(&state, &original, "src_a", shop.path())
             .unwrap()
             .handle;
@@ -785,7 +974,7 @@ mod tests {
             ErrorKind::InvalidHandle
         );
         assert_eq!(
-            editor_address(&state, &copy, &handle, "orders/pom.xml", None)
+            editor(&state, &copy, &handle, "orders/pom.xml", None)
                 .err()
                 .unwrap()
                 .kind,
@@ -804,7 +993,7 @@ mod tests {
             read(&state, &original, &handle, "orders/pom.xml"),
             ok("<project/>")
         );
-        assert!(editor_address(&state, &original, &handle, "orders/pom.xml", None).is_ok());
+        assert!(editor(&state, &original, &handle, "orders/pom.xml", None).is_ok());
         assert_eq!(state.settings.get().sources.len(), 1);
         // The copy can be connected itself, to a folder of its own: two documents, two connections.
         let other = tempdir().unwrap();
@@ -920,22 +1109,23 @@ mod tests {
     fn a_draft_saved_to_a_file_takes_its_connections_and_a_discarded_one_loses_them() {
         let (dir, state) = test_state();
         let shop = shop();
-        let one = draft(1);
+        let one = draft(&state, 1);
         let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
         list(&state, &one, &handle, "").unwrap();
+        // A file that was there before, connected to something of its own.
         let file = saved(&state, dir.path(), "shop.draftcanvas", "d_shop");
-        let DocRef::Handle(file_handle) = &file else {
-            unreachable!()
-        };
-        // Only from a draft, only to a file the page holds a handle for.
-        assert!(follow(&state, "d_shop", file_handle).is_err());
-        assert!(follow(&state, &draft_id(1), "h_nope").is_err());
-        assert!(follow(&state, &draft_id(1), &draft_id(2)).is_err());
+        let stale = tempdir().unwrap();
+        connect(&state, &file, "src_stale", stale.path()).unwrap();
+        let path = key_path(&state, &file);
+        // Not a draft, or not one there is a copy of: nothing moves.
+        draft_saved(&state, "d_shop", &path);
+        draft_saved(&state, &draft_id(9), &path);
         assert_eq!(
             read(&state, &one, &handle, "orders/pom.xml"),
             ok("<project/>")
         );
-        follow(&state, &draft_id(1), file_handle).unwrap();
+        // What the save commands say, once the draft is that file.
+        draft_saved(&state, &draft_id(1), &path);
         assert_eq!(
             read(&state, &file, &handle, "orders/pom.xml"),
             ok("<project/>")
@@ -945,21 +1135,77 @@ mod tests {
             ReadResult::REVOKED
         );
         assert_eq!(resolve(&state, &one, "src_a").unwrap(), None);
-        let grant = state.settings.get().sources[0].clone();
-        assert_eq!(grant.doc, key_of(&state, &file));
-        assert_eq!(grant.diagram.as_deref(), Some("d_shop"));
+        // The file is the draft's document now: what the file before it was connected to is gone.
+        assert_eq!(resolve(&state, &file, "src_stale").unwrap(), None);
+        let grants = state.settings.get().sources;
+        assert_eq!(grants.len(), 1);
+        assert_eq!(grants[0].doc, key_of(&state, &file));
+        assert_eq!(grants[0].diagram.as_deref(), Some("d_shop"));
 
         // A draft that is discarded takes its connections with it.
-        let two = draft(2);
+        let two = draft(&state, 2);
         let other = connect(&state, &two, "src_a", shop.path()).unwrap().handle;
         draft_gone(&state, &draft_id(2));
-        assert_eq!(resolve(&state, &two, "src_a").unwrap(), None);
         assert_eq!(
             list(&state, &two, &other, "").err().unwrap().kind,
             ErrorKind::InvalidHandle
         );
         draft_gone(&state, "not a draft");
         assert_eq!(state.settings.get().sources.len(), 1);
+        // The page has no command that moves a draft's connections: only saving does.
+        let wired = include_str!("../lib.rs");
+        assert!(!wired.contains("source_follow"));
+    }
+
+    /// A draft is a document only while Rust holds a copy of it. An id nobody has a copy behind
+    /// is refused, and a connection whose draft or file is gone is dropped as the app starts.
+    #[test]
+    fn a_draft_nobody_has_a_copy_of_is_no_document_and_orphans_go_at_startup() {
+        let (dir, state) = test_state();
+        let shop = shop();
+        // A well-formed id with nothing behind it.
+        let made_up = DocRef::Draft(draft_id(7));
+        assert!(connect(&state, &made_up, "src_a", shop.path()).is_err());
+        assert!(resolve(&state, &made_up, "src_a").is_err());
+        assert!(state.settings.get().sources.is_empty());
+
+        let kept = draft(&state, 1);
+        let gone = draft(&state, 2);
+        let file = saved(&state, dir.path(), "shop.draftcanvas", "d_shop");
+        let deleted = saved(&state, dir.path(), "old.draftcanvas", "d_old");
+        let away = SourceGrant {
+            doc: DocKey::File("/Volumes/not-plugged-in/x/plan.draftcanvas".into()),
+            diagram: None,
+            source: "src_a".into(),
+            path: dunce::canonicalize(shop.path())
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            scope: String::new(),
+        };
+        for doc in [&kept, &gone, &file, &deleted] {
+            connect(&state, doc, "src_a", shop.path()).unwrap();
+        }
+        state
+            .settings
+            .update(|s| s.grant_source(away.clone()))
+            .unwrap();
+        // The recovery entry is removed in a place that never says so here; the file in Finder.
+        state.recovery.discard(&draft_id(2)).unwrap();
+        fs::remove_file(dir.path().join("old.draftcanvas")).unwrap();
+        assert_eq!(state.settings.get().sources.len(), 5);
+        // Refused at use even before startup tidies up.
+        assert!(resolve(&state, &gone, "src_a").is_err());
+
+        drop_orphans(&state);
+        let left = state.settings.get().sources;
+        assert_eq!(left.len(), 3);
+        assert!(left.iter().any(|grant| grant.doc == key_of(&state, &kept)));
+        assert!(left.iter().any(|grant| grant.doc == key_of(&state, &file)));
+        // A file whose whole folder is missing may be on a disk that is not plugged in.
+        assert!(left.iter().any(|grant| grant.doc == away.doc));
+        drop_orphans(&state);
+        assert_eq!(state.settings.get().sources.len(), 3);
     }
 
     #[test]
@@ -987,7 +1233,7 @@ mod tests {
     #[test]
     fn a_handle_nobody_gave_out_stands_for_nothing() {
         let (_dir, state) = test_state();
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         connect(&state, &one, "src_a", shop.path()).unwrap();
         let path = shop.path().to_str().unwrap().to_string();
         for handle in ["", "s_nope", "h_nope", "../../x", path.as_str(), "src_a"] {
@@ -1003,7 +1249,7 @@ mod tests {
                 revision(&state, &one, handle).err().unwrap().kind,
                 ErrorKind::InvalidHandle
             );
-            assert!(editor_address(&state, &one, handle, "orders/pom.xml", None).is_err());
+            assert!(editor(&state, &one, handle, "orders/pom.xml", None).is_err());
             assert!(set_scope(&state, &one, handle, "orders").is_err());
             forget(&state, &one, handle).unwrap();
         }
@@ -1028,17 +1274,11 @@ mod tests {
     #[test]
     fn forgetting_fails_closed_for_everything_at_once() {
         let (_dir, state) = test_state();
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
         list(&state, &one, &handle, "").unwrap();
-        state
-            .settings
-            .apply(SettingsPatch {
-                source_editor: Some(SourceEditor::Zed),
-                ..Default::default()
-            })
-            .unwrap();
-        assert!(editor_address(&state, &one, &handle, "orders/pom.xml", None).is_ok());
+        state.settings.set_source_editor(SourceEditor::Zed).unwrap();
+        assert!(editor(&state, &one, &handle, "orders/pom.xml", None).is_ok());
         forget(&state, &one, &handle).unwrap();
         assert!(state.settings.get().sources.is_empty());
         assert_eq!(
@@ -1054,7 +1294,7 @@ mod tests {
             ErrorKind::InvalidHandle
         );
         assert!(set_scope(&state, &one, &handle, "").is_err());
-        assert!(editor_address(&state, &one, &handle, "orders/pom.xml", None).is_err());
+        assert!(editor(&state, &one, &handle, "orders/pom.xml", None).is_err());
         // Connecting again is a new handle; the old one stays dead.
         let fresh = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
         assert_ne!(fresh, handle);
@@ -1070,7 +1310,7 @@ mod tests {
     #[test]
     fn a_read_already_waiting_when_a_connection_is_forgotten_gets_nothing() {
         let (_dir, state) = test_state();
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
         list(&state, &one, &handle, "").unwrap();
         let key = key_of(&state, &one);
@@ -1096,7 +1336,7 @@ mod tests {
         use std::sync::Arc;
         let (_dir, state) = test_state();
         let state = Arc::new(state);
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
         list(&state, &one, &handle, "").unwrap();
         let forgotten = Arc::new(AtomicBool::new(false));
@@ -1131,13 +1371,15 @@ mod tests {
     #[test]
     fn a_handle_does_not_outlive_the_app_but_the_connection_does() {
         let dir = tempdir().unwrap();
-        let (shop, one) = (shop(), draft(1));
+        let shop = shop();
         let (config, data) = (dir.path().join("config"), dir.path().join("data"));
         let first = AppState::new(&config, &data);
+        let one = draft(&first, 1);
         let old = connect(&first, &one, "src_a", shop.path()).unwrap().handle;
         drop(first);
         // The app, started again: the same settings on disk, no handles.
         let second = AppState::new(&config, &data);
+        drop_orphans(&second);
         assert_eq!(
             read(&second, &one, &old, "orders/pom.xml"),
             ReadResult::REVOKED
@@ -1159,38 +1401,54 @@ mod tests {
     }
 
     #[test]
-    fn reads_are_counted_from_each_listing_and_none_come_before_one() {
+    fn a_listing_allows_its_own_files_to_be_read_and_no_more_reads_than_it_has_files() {
         let (_dir, state) = test_state();
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
+        // Nothing before a listing.
         assert_eq!(
             read(&state, &one, &handle, "orders/pom.xml"),
             ReadResult::LIMIT
         );
-        list(&state, &one, &handle, "").unwrap();
-        lock(&state.sources)
-            .live
-            .get_mut(&handle)
-            .unwrap()
-            .reads_left = 2;
+        // A listing of one folder allows that folder's two files, twice between them, and
+        // nothing of the rest of the source: it is no fresh allowance for all of it.
+        let listing = list(&state, &one, &handle, "orders").unwrap();
+        assert_eq!(listing.paths.len(), 2);
         assert_eq!(
-            read(&state, &one, &handle, "orders/pom.xml"),
-            ok("<project/>")
-        );
-        // A read that finds nothing is still a read.
-        assert_eq!(
-            read(&state, &one, &handle, "absent.txt"),
+            read(&state, &one, &handle, "docker-compose.yml"),
             ReadResult::Missing
         );
         assert_eq!(
             read(&state, &one, &handle, "orders/pom.xml"),
+            ok("<project/>")
+        );
+        assert_eq!(
+            read(&state, &one, &handle, "orders/pom.xml"),
+            ok("<project/>")
+        );
+        assert_eq!(
+            read(&state, &one, &handle, "orders/src/App.java"),
             ReadResult::LIMIT
         );
+        // Asking for what was never listed costs nothing and touches nothing: it is answered
+        // from its name.
         list(&state, &one, &handle, "").unwrap();
-        assert_eq!(
-            lock(&state.sources).live[&handle].reads_left,
-            LIMITS.max_reads
-        );
+        for (path, answer) in [
+            ("absent.txt", ReadResult::Missing),
+            (".env", ReadResult::REFUSED),
+            ("../outside", ReadResult::Outside),
+            ("orders//pom.xml", ReadResult::Outside),
+        ] {
+            assert_eq!(read(&state, &one, &handle, path), answer, "{path}");
+        }
+        let left = |state: &AppState| {
+            lock(&state.sources).live[&handle]
+                .run
+                .as_ref()
+                .map(|run| run.reads_left)
+        };
+        assert_eq!(left(&state), Some(3));
+        // A whole source allows a run's reads at most, however many files it has.
         assert_eq!(LIMITS.max_reads, 5_000);
         // Too many at once are told to wait, and take nothing from the count.
         lock(&state.sources).reading = MAX_READS_AT_ONCE;
@@ -1198,17 +1456,25 @@ mod tests {
             read(&state, &one, &handle, "orders/pom.xml"),
             ReadResult::LIMIT
         );
-        lock(&state.sources).reading = 0;
         assert_eq!(
-            lock(&state.sources).live[&handle].reads_left,
-            LIMITS.max_reads
+            revision(&state, &one, &handle).unwrap(),
+            Revision::default()
+        );
+        lock(&state.sources).reading = 0;
+        assert_eq!(left(&state), Some(3));
+        // While the next listing walks, the one before it allows nothing.
+        lock(&state.sources).live.get_mut(&handle).unwrap().listing += 1;
+        lock(&state.sources).live.get_mut(&handle).unwrap().run = None;
+        assert_eq!(
+            read(&state, &one, &handle, "orders/pom.xml"),
+            ReadResult::LIMIT
         );
     }
 
     #[test]
     fn a_new_listing_stops_the_one_before_it() {
         let (_dir, state) = test_state();
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
         let grant = granted(&state, &one, &handle).unwrap();
         let turn = {
@@ -1234,7 +1500,7 @@ mod tests {
     #[test]
     fn a_scope_narrows_what_is_listed_and_read_and_never_leaves_the_folder() {
         let (_dir, state) = test_state();
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
         set_scope(&state, &one, &handle, "orders").unwrap();
         assert_eq!(
@@ -1249,6 +1515,7 @@ mod tests {
             list(&state, &one, &handle, "orders/src").unwrap().paths,
             vec!["orders/src/App.java"]
         );
+        list(&state, &one, &handle, "").unwrap();
         assert_eq!(
             read(&state, &one, &handle, "orders/pom.xml"),
             ok("<project/>")
@@ -1292,6 +1559,7 @@ mod tests {
         );
         // Back to all of what was picked, and no further.
         set_scope(&state, &one, &handle, "").unwrap();
+        list(&state, &one, &handle, "").unwrap();
         assert_eq!(
             read(&state, &one, &handle, "docker-compose.yml"),
             ok("services: {}\n")
@@ -1306,7 +1574,7 @@ mod tests {
         let holder = tempdir().unwrap();
         let repo = holder.path().join("repo");
         write(&repo, "a.txt", "first");
-        let one = draft(1);
+        let one = draft(&state, 1);
         let handle = connect(&state, &one, "src_a", &repo).unwrap().handle;
         list(&state, &one, &handle, "").unwrap();
         fs::rename(&repo, holder.path().join("moved")).unwrap();
@@ -1343,7 +1611,7 @@ mod tests {
     #[test]
     fn only_a_folder_that_is_one_project_can_be_connected() {
         let (_dir, state) = test_state();
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         let canonical = dunce::canonicalize(shop.path()).unwrap();
         assert!(checked_folder(shop.path(), None).is_ok());
         assert!(
@@ -1381,7 +1649,7 @@ mod tests {
     #[test]
     fn a_picked_link_is_connected_as_the_folder_it_leads_to() {
         let (_dir, state) = test_state();
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         let holder = tempdir().unwrap();
         let link = holder.path().join("link");
         std::os::unix::fs::symlink(shop.path(), &link).unwrap();
@@ -1402,7 +1670,7 @@ mod tests {
     #[test]
     fn reconnecting_replaces_the_folder_and_only_hints_at_the_commit() {
         let (_dir, state) = test_state();
-        let (shop, other, one) = (shop(), tempdir().unwrap(), draft(1));
+        let (shop, other, one) = (shop(), tempdir().unwrap(), draft(&state, 1));
         let commit = "1111111111111111111111111111111111111111";
         write(other.path(), ".git/HEAD", commit);
         write(
@@ -1452,10 +1720,10 @@ mod tests {
     #[test]
     fn the_editor_opens_only_a_readable_file_of_the_source_and_only_once_chosen() {
         let (_dir, state) = test_state();
-        let (shop, one) = (shop(), draft(1));
+        let (shop, one) = (shop(), draft(&state, 1));
         let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
         assert_eq!(
-            editor_address(&state, &one, &handle, "orders/pom.xml", Some(3))
+            editor(&state, &one, &handle, "orders/pom.xml", Some(3))
                 .err()
                 .unwrap()
                 .kind,
@@ -1463,13 +1731,10 @@ mod tests {
         );
         state
             .settings
-            .apply(SettingsPatch {
-                source_editor: Some(SourceEditor::VsCode),
-                ..Default::default()
-            })
+            .set_source_editor(SourceEditor::VsCode)
             .unwrap();
         let root = dunce::canonicalize(shop.path()).unwrap();
-        let made = editor_address(&state, &one, &handle, "orders/pom.xml", Some(3)).unwrap();
+        let made = editor(&state, &one, &handle, "orders/pom.xml", Some(3)).unwrap();
         if cfg!(unix) {
             assert_eq!(
                 made,
@@ -1501,15 +1766,13 @@ mod tests {
             "link.txt",
             "",
         ] {
-            let error = editor_address(&state, &one, &handle, path, Some(1))
-                .err()
-                .unwrap();
+            let error = editor(&state, &one, &handle, path, Some(1)).err().unwrap();
             assert_eq!(error.kind, ErrorKind::InvalidPath, "{path:?}");
             assert!(error.path.is_none() && !error.message.contains(root.to_str().unwrap()));
         }
         set_scope(&state, &one, &handle, "orders").unwrap();
-        assert!(editor_address(&state, &one, &handle, "docker-compose.yml", None).is_err());
-        assert!(editor_address(&state, &one, &handle, "orders/pom.xml", None).is_ok());
+        assert!(editor(&state, &one, &handle, "docker-compose.yml", None).is_err());
+        assert!(editor(&state, &one, &handle, "orders/pom.xml", None).is_ok());
     }
 
     /// Connecting a source gives agents nothing: their scope is still the project folders with
@@ -1533,7 +1796,7 @@ mod tests {
             })
             .unwrap();
         let before = enabled_projects(&state);
-        connect(&state, &draft(1), "src_a", shop.path()).unwrap();
+        connect(&state, &draft(&state, 1), "src_a", shop.path()).unwrap();
         let after = enabled_projects(&state);
         assert_eq!(before, after);
         assert_eq!(after.len(), 1);
@@ -1559,5 +1822,201 @@ mod tests {
         // And the module that decides an agent's scope never reads a connection.
         let scope = include_str!("../agent/scope.rs");
         assert!(!scope.contains("sources") && !scope.contains("SourceGrant"));
+    }
+
+    /// The page asking for an editor changes nothing by itself. A program is named only when the
+    /// person, asked by the app in one sentence that names it, says yes; no leaves it as it was.
+    #[test]
+    fn the_editor_is_named_by_the_person_and_never_by_the_page_alone() {
+        let (_dir, state) = test_state();
+        let asked = std::cell::RefCell::new(Vec::new());
+        let answer = |yes: bool| {
+            let asked = &asked;
+            move |question: &str| {
+                asked.borrow_mut().push(question.to_string());
+                yes
+            }
+        };
+        // Declined: nothing changes.
+        assert_eq!(
+            set_editor(&state, SourceEditor::VsCode, answer(false)).unwrap(),
+            SourceEditor::None
+        );
+        assert_eq!(state.settings.get().source_editor, SourceEditor::None);
+        // Confirmed.
+        assert_eq!(
+            set_editor(&state, SourceEditor::VsCode, answer(true)).unwrap(),
+            SourceEditor::VsCode
+        );
+        // From one program to another is asked again, and no keeps the first.
+        assert_eq!(
+            set_editor(&state, SourceEditor::Zed, answer(false)).unwrap(),
+            SourceEditor::VsCode
+        );
+        assert_eq!(
+            set_editor(&state, SourceEditor::Zed, answer(true)).unwrap(),
+            SourceEditor::Zed
+        );
+        assert_eq!(asked.borrow().len(), 4);
+        assert!(asked.borrow()[0].contains("Visual Studio Code"));
+        assert!(asked.borrow()[2].contains("Zed") && !asked.borrow()[2].contains('\n'));
+        // The same again, and turning it off, ask nothing.
+        assert_eq!(
+            set_editor(&state, SourceEditor::Zed, |_| panic!("asked")).unwrap(),
+            SourceEditor::Zed
+        );
+        assert_eq!(
+            set_editor(&state, SourceEditor::None, |_| panic!("asked")).unwrap(),
+            SourceEditor::None
+        );
+        assert_eq!(state.settings.get().source_editor, SourceEditor::None);
+        // And what `settings_set` does with the page's own patch: nothing, for this field.
+        let patch: crate::settings::SettingsPatch =
+            serde_json::from_value(serde_json::json!({"sourceEditor": "cursor"})).unwrap();
+        assert_eq!(
+            state.settings.apply(patch).unwrap().source_editor,
+            SourceEditor::None
+        );
+    }
+
+    #[test]
+    fn one_file_a_second_is_opened_in_the_editor_and_the_rest_are_dropped() {
+        let (_dir, state) = test_state();
+        let (shop, one) = (shop(), draft(&state, 1));
+        let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
+        state.settings.set_source_editor(SourceEditor::Zed).unwrap();
+        let start = Instant::now();
+        let at = |ms: u64| {
+            editor_address_at(
+                &state,
+                &one,
+                &handle,
+                "orders/pom.xml",
+                None,
+                start + Duration::from_millis(ms),
+            )
+        };
+        assert!(at(0).is_ok());
+        // A page walking the listing: every one of these is refused, and none is kept for later.
+        for ms in [1, 10, 500, 999] {
+            assert_eq!(at(ms).err().unwrap().kind, ErrorKind::Unsupported, "{ms}");
+        }
+        assert!(at(1000).is_ok());
+        assert_eq!(at(1500).err().unwrap().kind, ErrorKind::Unsupported);
+        assert!(at(2000).is_ok());
+        // A request that could never have been opened does not use up the second either.
+        lock(&state.sources).opened = None;
+        let bad = editor_address_at(&state, &one, &handle, "../x", None, start);
+        assert_eq!(bad.err().unwrap().kind, ErrorKind::InvalidPath);
+        assert!(at(0).is_ok());
+    }
+
+    #[test]
+    fn a_workspace_or_project_file_is_not_opened_in_an_editor() {
+        let (_dir, state) = test_state();
+        let (shop, one) = (shop(), draft(&state, 1));
+        for path in [
+            "shop.code-workspace",
+            "orders/orders.iml",
+            "Shop.sln",
+            "ios/Shop.xcodeproj/project.pbxproj",
+        ] {
+            write(shop.path(), path, "{}");
+        }
+        let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
+        state
+            .settings
+            .set_source_editor(SourceEditor::VsCode)
+            .unwrap();
+        for path in [
+            "shop.code-workspace",
+            "orders/orders.iml",
+            "Shop.sln",
+            "ios/Shop.xcodeproj/project.pbxproj",
+        ] {
+            assert_eq!(
+                editor(&state, &one, &handle, path, None)
+                    .err()
+                    .unwrap()
+                    .kind,
+                ErrorKind::InvalidPath,
+                "{path}"
+            );
+        }
+        // They are still files of the source, to be listed and read as text.
+        assert!(list(&state, &one, &handle, "")
+            .unwrap()
+            .paths
+            .contains(&"shop.code-workspace".to_string()));
+        assert!(editor(&state, &one, &handle, "orders/pom.xml", None).is_ok());
+    }
+
+    /// A `settings.json` written by hand. Whatever it says, nothing is read that the dialog would
+    /// not have allowed to be picked: the rule a folder is held to when it is connected is the
+    /// rule it is held to every time it is used.
+    #[test]
+    fn a_connection_written_by_hand_reads_nothing_wider_than_the_dialog_allows() {
+        let (_dir, state) = test_state();
+        let (shop, one) = (shop(), draft(&state, 1));
+        let key = key_of(&state, &one);
+        let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
+        list(&state, &one, &handle, "").unwrap();
+        let real = dunce::canonicalize(shop.path()).unwrap();
+        let holder = tempdir().unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real, holder.path().join("link")).unwrap();
+        let home = home();
+        let top = real.ancestors().last().unwrap().to_path_buf();
+        let rewrite = |path: &Path, scope: &str| {
+            state
+                .settings
+                .update(|s| {
+                    let grant = s.sources.iter_mut().find(|grant| grant.doc == key).unwrap();
+                    grant.path = path.to_string_lossy().into_owned();
+                    grant.scope = scope.to_string();
+                })
+                .unwrap();
+        };
+        let mut cases: Vec<(PathBuf, &str, &str)> = vec![
+            (top, "", "a whole disk"),
+            (PathBuf::from("relative/shop"), "", "a relative path"),
+            (real.join("docker-compose.yml"), "", "a file"),
+            (real.join("absent"), "", "a folder that is not there"),
+            (real.clone(), "..", "a scope that leads out"),
+            (real.clone(), "../..", "a scope that leads further out"),
+            (real.clone(), "/etc", "an absolute scope"),
+            (real.clone(), ".git", "a scope that is never read"),
+        ];
+        if let Some(home) = &home {
+            cases.push((home.clone(), "", "the home folder"));
+            if let Some(above) = home.parent() {
+                cases.push((above.to_path_buf(), "", "the folder the home folder is in"));
+            }
+        }
+        if cfg!(unix) {
+            cases.push((holder.path().join("link"), "", "a link to the folder"));
+        }
+        for (path, scope, what) in cases {
+            rewrite(&path, scope);
+            assert!(granted(&state, &one, &handle).is_err(), "{what}");
+            assert!(list(&state, &one, &handle, "").is_err(), "{what}");
+            assert_eq!(
+                read(&state, &one, &handle, "orders/pom.xml"),
+                ReadResult::REVOKED,
+                "{what}"
+            );
+            assert!(revision(&state, &one, &handle).is_err(), "{what}");
+            assert!(
+                !resolve(&state, &one, "src_a").unwrap().unwrap().reachable,
+                "{what}"
+            );
+        }
+        // As it was picked, it reads again.
+        rewrite(&real, "");
+        list(&state, &one, &handle, "").unwrap();
+        assert_eq!(
+            read(&state, &one, &handle, "orders/pom.xml"),
+            ok("<project/>")
+        );
     }
 }

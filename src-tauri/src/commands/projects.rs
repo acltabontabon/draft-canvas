@@ -235,6 +235,9 @@ pub async fn project_move_file(
 struct NewInProjectMeta {
     project_handle: Handle,
     name: String,
+    /// The draft this save is of, when it is one (`SaveAsMeta::draft`).
+    #[serde(default)]
+    draft: Option<String>,
 }
 
 /// Creates a new document in the project folder under the first free name ("Untitled canvas",
@@ -267,6 +270,9 @@ pub async fn project_save_new(app: AppHandle, request: Request<'_>) -> Result<Sa
     let bytes = bytes.to_vec();
     run_blocking(&app, move |app, state| {
         let saved = create_in_project(state, &meta.project_handle, &meta.name, &bytes)?;
+        if let Some(draft) = meta.draft.as_deref() {
+            crate::sources::draft_saved(state, draft, &state.file(&saved.handle)?.path);
+        }
         recents_changed(app);
         Ok(saved)
     })

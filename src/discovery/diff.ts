@@ -93,11 +93,11 @@ function meaning(item: Fact | Link, lines: boolean, part = true): string {
 
 const WHY = {
   sources: 'The snapshots are of different sources.',
-  reader: 'Its reader did not run in one of the runs.',
-  scope: 'It was read from outside what one of the runs read.',
-  unread: 'A file it was read from was not read to its end in one of the runs.',
-  unlisted: 'The earlier run did not list every file, and has no record of a file it was read from.',
-  unknown: 'The later run has no record of a file it was read from. Hand it the earlier snapshot, and it can say whether the file is still there.',
+  reader: 'Its reader was not used in one of the reads.',
+  scope: 'It was read from outside what one of the reads covered.',
+  unread: 'A file it was read from was not read to its end in one of the reads.',
+  unlisted: 'The earlier read did not list every file, and has no record of a file it was read from.',
+  unknown: 'The later read has no record of a file it was read from. Hand it the earlier snapshot, and it can say whether the file is still there.',
 } as const;
 
 export function compareSnapshots(earlier: Snapshot, later: Snapshot): Comparison {
@@ -113,11 +113,11 @@ export function compareSnapshots(earlier: Snapshot, later: Snapshot): Comparison
 
   const notes: string[] = [];
   if (!sameSource) notes.push('These are snapshots of two different sources. Nothing in one says anything about the other.');
-  if (sameSource && !sameScope) notes.push('The two runs read different parts of the source. Only what is inside both is compared.');
-  if (sameSource && !sameProviders) notes.push('The two runs did not use the same readers. Only what a reader that ran both times found is compared.');
-  if (!before.listing.complete) notes.push('The earlier run did not list every file.');
-  if (!after.listing.complete) notes.push('The later run did not list every file.');
-  if (readers.length > 0) notes.push(`The reader changed between the two runs (${readers.join(', ')}). A difference in what it found may come from the reader, not from the source.`);
+  if (sameSource && !sameScope) notes.push('The two reads covered different parts of the source. Only what is inside both is compared.');
+  if (sameSource && !sameProviders) notes.push('The two reads did not use the same readers. Only what a reader used both times found is compared.');
+  if (!before.listing.complete) notes.push('The earlier read did not list every file.');
+  if (!after.listing.complete) notes.push('The later read did not list every file.');
+  if (readers.length > 0) notes.push(`The reader changed between the two reads (${readers.join(', ')}). A difference in what it found may come from the reader, not from the source.`);
 
   const statesBefore = unitStates(before);
   const statesAfter = unitStates(after);

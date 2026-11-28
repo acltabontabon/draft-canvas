@@ -15,14 +15,21 @@
 //! worse than none. `dirty` is therefore never said.
 
 use super::fsys::{self, Dir, Opened, Refusal};
-use super::names::plain_path;
+use super::names::{plain_name, plain_path};
 use serde::Serialize;
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 const HEAD_BYTES: u64 = 1024;
-const PACKED_REFS_BYTES: u64 = 64 * 1024 * 1024;
+/// The most of `packed-refs` and of HEAD's log that is read. A repository with more is one whose
+/// commit is not known, never one that is read without end.
+const PACKED_REFS_BYTES: u64 = 16 * 1024 * 1024;
 const REFLOG_BYTES: u64 = 16 * 1024 * 1024;
+/// The most of one line of either that is held: an object name, a space and a ref's name; or the
+/// two object names a log line starts with. A line may be as long as the file, and is never held
+/// whole.
+const LINE_BYTES: usize = 512;
 /// A ref that names a ref that names a ref. Git stops too.
 const REF_HOPS: usize = 4;
 const MAX_PACKS: usize = 512;
@@ -49,7 +56,7 @@ pub fn is_oid(text: &str) -> bool {
 
 /// The repository's own folder, when it is a plain one inside the source.
 fn git_dir(root: &Path) -> Option<Dir> {
-    let git = fsys::open_root(root).ok()?.open_dir(".git").ok()?;
+    let git = fsys::open_root(root).ok()?.open_dir_meta(".git").ok()?;
     // A folder whose refs and objects live in another one.
     if !matches!(git.open_file("commondir").err(), Some(Refusal::Missing)) {
         return None;
@@ -100,15 +107,54 @@ fn resolve(git: &Dir, name: &str, hops: usize) -> Option<String> {
     if packed.len > PACKED_REFS_BYTES {
         return None;
     }
-    for line in BufReader::new(packed.file.take(PACKED_REFS_BYTES)).lines() {
-        let line = line.ok()?;
-        if let Some((oid, packed_name)) = line.split_once(' ') {
-            if packed_name == name {
-                return is_oid(oid).then(|| oid.to_string());
+    let mut found = None;
+    short_lines(packed.file, PACKED_REFS_BYTES, |line, whole| {
+        let Some((oid, packed_name)) = std::str::from_utf8(line)
+            .ok()
+            .and_then(|line| line.trim_end_matches('\r').split_once(' '))
+        else {
+            return false;
+        };
+        if !whole || packed_name != name {
+            return false;
+        }
+        found = is_oid(oid).then(|| oid.to_string());
+        true
+    });
+    found
+}
+
+/// Gives `each` the start of every line of `file`, up to `LINE_BYTES` of it, and whether that was
+/// the whole line; stops when `each` says so, at the end, or after `most` bytes. Never holds more
+/// than a line's start, however long the line is.
+fn short_lines(file: File, most: u64, mut each: impl FnMut(&[u8], bool) -> bool) {
+    let mut reader = BufReader::new(file.take(most));
+    let mut line: Vec<u8> = Vec::with_capacity(LINE_BYTES);
+    let mut whole = true;
+    loop {
+        let Ok(buffer) = reader.fill_buf() else {
+            return;
+        };
+        if buffer.is_empty() {
+            if !line.is_empty() {
+                each(&line, whole);
             }
+            return;
+        }
+        let newline = buffer.iter().position(|b| *b == b'\n');
+        let content = newline.unwrap_or(buffer.len());
+        let keep = content.min(LINE_BYTES - line.len());
+        line.extend_from_slice(&buffer[..keep]);
+        whole &= keep == content;
+        reader.consume(content + usize::from(newline.is_some()));
+        if newline.is_some() {
+            if each(&line, whole) {
+                return;
+            }
+            line.clear();
+            whole = true;
         }
     }
-    None
 }
 
 /// What `HEAD` or a ref says: a commit, or the ref to ask.
@@ -179,10 +225,15 @@ fn once_here(git: &Dir, commit: &str) -> bool {
     if log.len > REFLOG_BYTES {
         return true;
     }
-    BufReader::new(log.file.take(REFLOG_BYTES))
-        .lines()
-        .map_while(Result::ok)
-        .any(|line| line.contains(commit))
+    // Each line begins with the commit it left and the commit it reached: all that is looked at.
+    let mut named = false;
+    short_lines(log.file, REFLOG_BYTES, |line, _| {
+        named = line
+            .windows(commit.len())
+            .any(|part| part == commit.as_bytes());
+        named
+    });
+    named
 }
 
 /// Whether the repository at `root` holds `commit`. Looks an object up by name, in the loose
@@ -214,10 +265,16 @@ pub fn commit_presence(root: &Path, commit: &str) -> Presence {
         Err(_) => whole = false,
         Ok(pack) => match pack.entries(MAX_PACKS * 8) {
             Err(_) => whole = false,
-            Ok((entries, complete)) => {
-                whole &= complete;
+            Ok(found) => {
+                whole &= found.complete && found.seen == found.named.len();
                 let mut indexes = 0;
-                for (name, _) in entries {
+                for (name, kind) in found.named {
+                    // Only a plain name is ever joined onto the folder, and only a regular file
+                    // is an index: anything else in there is not Git's, and the answer is not sure.
+                    if plain_name(&name).is_none() || kind != fsys::Kind::File {
+                        whole &= !name.ends_with(".idx");
+                        continue;
+                    }
                     // A partial clone: objects it does not have are fetched when asked for.
                     if name.ends_with(".promisor") {
                         whole = false;

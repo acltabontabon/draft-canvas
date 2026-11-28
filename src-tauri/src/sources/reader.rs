@@ -8,7 +8,7 @@
 //! is therefore one a read refuses, by the same code.
 
 use super::fsys::{self, Dir, Kind, Refusal};
-use super::ignore::{rules_of, Ignore, Ignores, MAX_IGNORE_BYTES};
+use super::ignore::{rules_of, Ignore, Ignores, LIST_MATCH_WORK, MAX_IGNORE_BYTES};
 use super::names::{holds_private_key, plain_name, plain_path, refused, MAX_PATH_BYTES};
 use serde::Serialize;
 use std::io::Read;
@@ -44,6 +44,8 @@ pub const LIMITS: Limits = Limits {
 
 /// Where a file is looked at to tell text from anything else.
 const BINARY_SAMPLE: usize = 8 * 1024;
+/// How many entries a walk goes through between asking whether it is still wanted.
+const ASK_EVERY: usize = 256;
 
 /// `RepoListing`.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -99,30 +101,45 @@ fn chars(name: &str) -> Vec<char> {
     name.chars().collect()
 }
 
-/// The patterns of the `.gitignore` in `dir`, if it has one that is a regular file. A linked one is
-/// never a way to read a second folder, even though its text is not returned.
-fn ignore_rules(dir: &Dir) -> Vec<Ignore> {
-    let Ok(opened) = dir.open_file(".gitignore") else {
-        return Vec::new();
-    };
-    let mut bytes = Vec::new();
-    if opened
-        .file
-        .take(MAX_IGNORE_BYTES)
-        .read_to_end(&mut bytes)
-        .is_err()
-    {
-        return Vec::new();
-    }
-    rules_of(&String::from_utf8_lossy(&bytes))
+/// The one order of names: by UTF-16 code units, which is how the snapshot contract sorts
+/// (`src/discovery/run.ts`) and how the browser's and the command line's readers compare. Where a
+/// limit cuts a listing short, every reader keeps the same files.
+fn by_units(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
 }
 
-/// A folder of the walk: opened when it is reached, with the patterns that apply inside it.
+/// The patterns of every `.gitignore` among `entries` of `dir`: a regular file of that name in
+/// any case (Git reads `.GITIGNORE` on a volume that ignores case; here it is read on all of
+/// them, which can only hide more). A linked one is never a way to read a second folder.
+fn ignore_rules(dir: &Dir, entries: &[(String, Kind)]) -> Vec<Ignore> {
+    let mut rules = Vec::new();
+    for (name, kind) in entries {
+        if *kind != Kind::File || !name.eq_ignore_ascii_case(".gitignore") {
+            continue;
+        }
+        let Ok(opened) = dir.open_file(name) else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if opened
+            .file
+            .take(MAX_IGNORE_BYTES)
+            .read_to_end(&mut bytes)
+            .is_ok()
+        {
+            rules.extend(rules_of(&String::from_utf8_lossy(&bytes)));
+        }
+    }
+    rules
+}
+
+/// A folder of the walk, with the patterns that apply to its own entries.
 struct Level {
     dir: Dir,
     /// From the connected folder down, `/`-separated; empty for the folder itself.
     rel: String,
     names: Vec<Vec<char>>,
+    /// Of the folders above it. Its own `.gitignore` is read with its entries.
     ignores: Ignores,
 }
 
@@ -142,39 +159,42 @@ pub fn scope_allowed(scope: &str) -> bool {
             && names
                 .iter()
                 .enumerate()
-                .all(|(i, name)| refused(i.checked_sub(1).map(|p| names[p]), name).is_none())
+                .all(|(i, name)| refused(i.checked_sub(1).map(|p| names[p]), name, true).is_none())
     })
 }
 
-/// Opens the folders from `root` down to `scope`, reading each one's `.gitignore` on the way and
-/// refusing a name those or the name rules leave out.
-fn descend(root: &Path, scope: &[&str]) -> Result<Level, ListError> {
-    let dir = fsys::open_root(root).map_err(|_| ListError::Gone)?;
-    let mut level = Level {
-        ignores: Ignores::default().with(0, ignore_rules(&dir)),
-        dir,
-        rel: String::new(),
-        names: Vec::new(),
-    };
-    for (i, name) in scope.iter().enumerate() {
-        if refused(i.checked_sub(1).map(|p| scope[p]), name).is_some() {
-            return Err(ListError::Scope);
-        }
-        level = enter(&level, name).ok_or(ListError::Scope)?;
-    }
-    Ok(level)
-}
-
-/// The folder `name` inside `level`, unless it is ignored or cannot be opened as a folder.
-fn enter(level: &Level, name: &str) -> Option<Level> {
-    let mut names = level.names.clone();
-    names.push(chars(name));
-    if level.ignores.ignored(&names, true) {
+/// The entries of a folder that is only passed through, for its `.gitignore`: a folder too large
+/// to look through has rules nobody read, and is not passed.
+fn passing_rules(level: &Level) -> Option<Ignores> {
+    let found = level.dir.entries(LIMITS.max_files).ok()?;
+    if !found.complete {
         return None;
     }
-    let dir = level.dir.open_dir(name).ok()?;
-    Some(Level {
-        ignores: level.ignores.with(names.len(), ignore_rules(&dir)),
+    Some(
+        level
+            .ignores
+            .with(level.names.len(), ignore_rules(&level.dir, &found.named)),
+    )
+}
+
+/// The folder `name` inside `level`, unless a rule leaves it out or it cannot be opened.
+/// `Err(true)`: left out by a name or a `.gitignore`; `Err(false)`: not there to open.
+fn enter(level: &Level, here: &Ignores, name: &str, spent: &mut u64) -> Result<Level, bool> {
+    let parent = level
+        .names
+        .last()
+        .map(|name| name.iter().collect::<String>());
+    if refused(parent.as_deref(), name, true).is_some() {
+        return Err(true);
+    }
+    let mut names = level.names.clone();
+    names.push(chars(name));
+    if here.ignored(&names, true, spent) {
+        return Err(true);
+    }
+    let dir = level.dir.open_dir(name).map_err(|_| false)?;
+    Ok(Level {
+        ignores: here.clone(),
         dir,
         rel: if level.rel.is_empty() {
             name.to_string()
@@ -185,13 +205,33 @@ fn enter(level: &Level, name: &str) -> Option<Level> {
     })
 }
 
+/// Opens the folders from `root` down to `scope`, reading each one's `.gitignore` on the way and
+/// refusing a name those or the name rules leave out.
+fn descend(root: &Path, scope: &[&str]) -> Result<Level, ListError> {
+    let dir = fsys::open_root(root).map_err(|_| ListError::Gone)?;
+    let mut level = Level {
+        ignores: Ignores::default(),
+        dir,
+        rel: String::new(),
+        names: Vec::new(),
+    };
+    let mut spent = 0;
+    for name in scope {
+        let here = passing_rules(&level).ok_or(ListError::Scope)?;
+        level = enter(&level, &here, name, &mut spent).map_err(|_| ListError::Scope)?;
+    }
+    Ok(level)
+}
+
 /// Every regular file under `scope` in the folder at `root`: relative to the folder, forward
-/// slashes, sorted. Links are neither listed nor entered, so a loop cannot make it wander, and what
-/// a `.gitignore` hides, what begins with a dot and what holds secrets are left out.
+/// slashes, in the one order of names (`by_units`). Links are neither listed nor entered, so a
+/// loop cannot make it wander, and what a `.gitignore` hides, what begins with a dot, what holds
+/// secrets and a file with more than one name are left out.
 ///
 /// `truncated` is set when a limit stopped it, a folder was too deep to enter or could not be
-/// read: a file not in the listing may still exist. `alive` is asked now and then, and a listing
-/// whose grant was taken back meanwhile returns nothing at all.
+/// read, or matching against `.gitignore` used up the work one listing has: a file not in the
+/// listing may still exist. `alive` is asked at every folder and every `ASK_EVERY` entries, and a
+/// listing whose grant was taken back meanwhile returns nothing at all.
 pub fn list(
     root: &Path,
     scope: &str,
@@ -204,20 +244,20 @@ pub fn list(
     }
     let start = descend(root, &scope)?;
     let mut listing = Listing::default();
-    let (mut looked, mut bytes) = (0usize, 0usize);
+    let (mut looked, mut bytes, mut spent) = (0usize, 0usize, 0u64);
     // Depth first, each folder opened when its turn comes: the folders held open at once are the
     // ones on the way down to where the walk is.
-    let mut pending: Vec<(Rc<Level>, String)> = Vec::new();
+    let mut pending: Vec<(Rc<Level>, Rc<Ignores>, String)> = Vec::new();
     let mut next = Some(Rc::new(start));
     'walk: loop {
         let level = match next.take() {
             Some(level) => level,
             None => match pending.pop() {
                 None => break,
-                Some((parent, name)) => match enter(&parent, &name) {
-                    Some(level) => Rc::new(level),
-                    None => {
-                        // Listed as a folder a moment ago, and not one that can be entered now.
+                Some((parent, here, name)) => match enter(&parent, &here, &name, &mut spent) {
+                    Ok(level) => Rc::new(level),
+                    // Listed as a folder a moment ago, and not one that can be entered now.
+                    Err(_) => {
                         listing.truncated = true;
                         continue;
                     }
@@ -227,31 +267,42 @@ pub fn list(
         if !alive() {
             return Err(ListError::Revoked);
         }
-        let Ok((mut entries, complete)) = level.dir.entries(limits.max_entries - looked + 1) else {
+        let Ok(found) = level.dir.entries(limits.max_entries - looked + 1) else {
             // A folder that can't be read makes the listing incomplete, which a run must know.
             listing.truncated = true;
             continue;
         };
-        listing.truncated |= !complete;
+        listing.truncated |= !found.complete;
+        // Names that are not text were looked at too: a folder of them is not walked for nothing.
+        looked += found.seen - found.named.len();
+        let mut entries = found.named;
         // The order a file system lists in must not decide which files a limit keeps.
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        entries.sort_by(|a, b| by_units(&a.0, &b.0));
+        let here = Rc::new(
+            level
+                .ignores
+                .with(level.names.len(), ignore_rules(&level.dir, &entries)),
+        );
         let mut folders = Vec::new();
         let parent: Option<String> = level.names.last().map(|name| name.iter().collect());
         for (name, kind) in entries {
             looked += 1;
-            if looked > limits.max_entries {
+            if looked > limits.max_entries || spent > LIST_MATCH_WORK {
                 listing.truncated = true;
                 break 'walk;
+            }
+            if looked.is_multiple_of(ASK_EVERY) && !alive() {
+                return Err(ListError::Revoked);
             }
             if kind == Kind::Other || plain_name(&name).is_none() {
                 continue;
             }
-            if refused(parent.as_deref(), &name).is_some() {
+            if refused(parent.as_deref(), &name, kind == Kind::Dir).is_some() {
                 continue;
             }
             let mut names = level.names.clone();
             names.push(chars(&name));
-            if level.ignores.ignored(&names, kind == Kind::Dir) {
+            if here.ignored(&names, kind == Kind::Dir, &mut spent) {
                 continue;
             }
             if kind == Kind::Dir {
@@ -282,32 +333,71 @@ pub fn list(
             listing.paths.push(path);
         }
         // Popped last-in first-out, so reversed to walk them in name order.
-        pending.extend(folders.into_iter().rev().map(|name| (level.clone(), name)));
+        pending.extend(
+            folders
+                .into_iter()
+                .rev()
+                .map(|name| (level.clone(), here.clone(), name)),
+        );
     }
     if !alive() {
         return Err(ListError::Revoked);
     }
-    listing.paths.sort();
+    listing.paths.sort_by(|a, b| by_units(a, b));
     Ok(listing)
 }
 
-/// Opens the file at `path` under `root`, by the rules above. The error is what a read answers.
-pub fn open(root: &Path, path: &str, limits: &Limits) -> Result<fsys::Opened, ReadResult> {
-    let names = plain_path(path).ok_or(ReadResult::Outside)?;
-    // A file a listing could never have held.
+/// What a path that is not opened answers for its names alone, without touching the file system:
+/// `Outside` for one that is not plain names, `REFUSED` for one a name rule leaves out or too deep
+/// to have been listed. `None` when the names are ones that may be read.
+pub fn refused_by_name(path: &str, limits: &Limits) -> Option<ReadResult> {
+    let Some(names) = plain_path(path) else {
+        return Some(ReadResult::Outside);
+    };
     if names.len() > limits.max_depth + 1 {
-        return Err(ReadResult::REFUSED);
+        return Some(ReadResult::REFUSED);
     }
+    names
+        .iter()
+        .enumerate()
+        .any(|(i, name)| {
+            refused(
+                i.checked_sub(1).map(|p| names[p]),
+                name,
+                i + 1 < names.len(),
+            )
+            .is_some()
+        })
+        .then_some(ReadResult::REFUSED)
+}
+
+/// Opens the file at `path` under `root`, by the rules above. The error is what a read answers.
+///
+/// `listed`: the path is one a listing of this run already held, so every `.gitignore` above it
+/// was read and matched then and is not read again for each file. Its names are still judged, and
+/// it is still opened a name at a time; without `listed` the `.gitignore` rules are read too.
+pub fn open(
+    root: &Path,
+    path: &str,
+    limits: &Limits,
+    listed: bool,
+) -> Result<fsys::Opened, ReadResult> {
+    if let Some(why) = refused_by_name(path, limits) {
+        return Err(why);
+    }
+    let names = plain_path(path).ok_or(ReadResult::Outside)?;
     let (file, folders) = names.split_last().expect("a plain path has a name");
     let mut level = descend(root, &[]).map_err(|_| ReadResult::REVOKED)?;
-    let mut parent: Option<&str> = None;
+    let mut spent = 0;
     for name in folders {
-        if refused(parent, name).is_some() {
-            return Err(ReadResult::REFUSED);
-        }
+        let here = if listed {
+            Ignores::default()
+        } else {
+            passing_rules(&level).ok_or(ReadResult::REFUSED)?
+        };
         let mut names = level.names.clone();
         names.push(chars(name));
-        if level.ignores.ignored(&names, true) {
+        if here.ignored(&names, true, &mut spent) {
             return Err(ReadResult::REFUSED);
         }
         let dir = level.dir.open_dir(name).map_err(|why| match why {
@@ -318,20 +408,19 @@ pub fn open(root: &Path, path: &str, limits: &Limits) -> Result<fsys::Opened, Re
             Refusal::Io => ReadResult::Unreadable { detail: None },
         })?;
         level = Level {
-            ignores: level.ignores.with(names.len(), ignore_rules(&dir)),
+            ignores: here,
             dir,
             rel: String::new(),
             names,
         };
-        parent = Some(name);
     }
-    if refused(parent, file).is_some() {
-        return Err(ReadResult::REFUSED);
-    }
-    let mut names = level.names.clone();
-    names.push(chars(file));
-    if level.ignores.ignored(&names, false) {
-        return Err(ReadResult::REFUSED);
+    if !listed {
+        let here = passing_rules(&level).ok_or(ReadResult::REFUSED)?;
+        let mut names = level.names.clone();
+        names.push(chars(file));
+        if here.ignored(&names, false, &mut spent) {
+            return Err(ReadResult::REFUSED);
+        }
     }
     level.dir.open_file(file).map_err(|why| match why {
         Refusal::Missing => ReadResult::Missing,
@@ -341,12 +430,8 @@ pub fn open(root: &Path, path: &str, limits: &Limits) -> Result<fsys::Opened, Re
     })
 }
 
-/// The text of the file at `path` under `root`, or why it is not read.
-pub fn read(root: &Path, path: &str, limits: &Limits) -> ReadResult {
-    let opened = match open(root, path, limits) {
-        Ok(opened) => opened,
-        Err(why) => return why,
-    };
+/// The text of a file that was opened, or why it is not read.
+fn text_of(opened: fsys::Opened, limits: &Limits) -> ReadResult {
     if opened.len > limits.max_file_bytes {
         return ReadResult::TooLarge;
     }
@@ -374,6 +459,25 @@ pub fn read(root: &Path, path: &str, limits: &Limits) -> ReadResult {
     // byte-order mark stays where it is, so the same file is the same text to either.
     ReadResult::Ok {
         text: String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+/// The text of the file at `path` under `root`, or why it is not read. Every rule is applied
+/// here, `.gitignore` included: for a path no listing vouches for. What the tests hold to the
+/// folder every reader shares; the app itself reads only what a listing held (`read_listed`).
+#[cfg(test)]
+pub fn read(root: &Path, path: &str, limits: &Limits) -> ReadResult {
+    match open(root, path, limits, false) {
+        Ok(opened) => text_of(opened, limits),
+        Err(why) => why,
+    }
+}
+
+/// `read`, for a path a listing of this run held (`open`'s `listed`).
+pub fn read_listed(root: &Path, path: &str, limits: &Limits) -> ReadResult {
+    match open(root, path, limits, true) {
+        Ok(opened) => text_of(opened, limits),
+        Err(why) => why,
     }
 }
 
@@ -451,6 +555,173 @@ mod tests {
         }
     }
 
+    /// Names outside the Basic Multilingual Plane sort differently by bytes and by UTF-16 units.
+    /// Every reader uses the units, so a listing cut short at a limit keeps the same files in
+    /// each (`tests/fixtures/source-reader/order.json`, also run by the other two).
+    #[test]
+    fn names_are_in_one_order_so_a_limit_keeps_the_same_files_everywhere() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/source-reader/order.json"
+        ))
+        .unwrap();
+        let strings = |key: &str| -> Vec<String> {
+            fixture[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect()
+        };
+        let (_dir, root) = source();
+        for path in strings("files") {
+            write(&root, &path, "x");
+        }
+        assert_eq!(listed(&root).paths, strings("listed"));
+        let few = Limits {
+            max_files: fixture["maxFiles"].as_u64().unwrap() as usize,
+            ..LIMITS
+        };
+        let cut = list(&root, "", &few, &|| true).unwrap();
+        assert!(cut.truncated);
+        assert_eq!(cut.paths, strings("kept"));
+        // By bytes the two would have been the other way round.
+        let mut by_bytes = strings("listed");
+        by_bytes.sort();
+        assert_ne!(by_bytes, strings("listed"));
+    }
+
+    /// A `.gitignore` written to make matching slow, in a folder of long names. The walk is
+    /// bounded by work, not by patience: it ends, says it is not complete, and can be stopped
+    /// between entries of one folder.
+    #[test]
+    fn a_hostile_gitignore_cannot_make_a_walk_long_or_deaf() {
+        let (_dir, root) = source();
+        let slow: String = (0..2_000)
+            .map(|n| format!("{}z{n}\n", "*a".repeat(58)))
+            .collect();
+        write(&root, ".gitignore", slow);
+        for n in 0..600 {
+            write(&root, &format!("{}{n:04}.txt", "a".repeat(230)), "x");
+        }
+        let began = std::time::Instant::now();
+        let listing = listed(&root);
+        // Every name ran out of the work one path may take, and is hidden; none took for ever.
+        assert!(listing.paths.is_empty());
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(20),
+            "{:?}",
+            began.elapsed()
+        );
+        // Asked whether it is still wanted between entries of the one folder, not only between folders.
+        let asked = std::cell::Cell::new(0);
+        let alive = || {
+            asked.set(asked.get() + 1);
+            asked.get() < 3
+        };
+        assert_eq!(
+            list(&root, "", &LIMITS, &alive).err(),
+            Some(ListError::Revoked)
+        );
+    }
+
+    #[test]
+    fn a_gitignore_named_in_another_case_is_read_and_a_file_named_like_a_read_dot_folder_is_not() {
+        let (_dir, root) = source();
+        write(&root, "tools/.GITIGNORE", "generated/\n");
+        write(&root, "tools/generated/api.go", "x");
+        write(&root, "tools/run.go", "x");
+        write(&root, "docs/.github", "a file, not the folder");
+        write(&root, ".github/workflows/ci.yml", "x");
+        assert_eq!(
+            listed(&root).paths,
+            vec![".github/workflows/ci.yml", "tools/run.go"]
+        );
+        assert_eq!(text(&root, "tools/generated/api.go"), ReadResult::REFUSED);
+        assert_eq!(text(&root, "docs/.github"), ReadResult::REFUSED);
+        assert_eq!(
+            list(&root, "docs/.github", &LIMITS, &|| true).err(),
+            Some(ListError::Scope)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_with_a_second_name_is_neither_listed_nor_read() {
+        let (_dir, root) = source();
+        let outside = tempdir().unwrap();
+        write(
+            outside.path(),
+            "aws-creds.txt",
+            "aws_secret_access_key = OUTSIDE",
+        );
+        write(&root, "own.txt", "x");
+        fs::hard_link(outside.path().join("aws-creds.txt"), root.join("notes.txt")).unwrap();
+        assert_eq!(listed(&root).paths, vec!["own.txt"]);
+        assert_eq!(text(&root, "notes.txt"), ReadResult::Outside);
+    }
+
+    /// The reviewer's case: so deep that macOS will not say where a file is. Nothing down there
+    /// is listed or read, under its own name or a look-alike.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn nothing_too_deep_for_the_system_to_place_is_listed_or_read() {
+        let (_dir, root) = source();
+        use rustix::fs::{mkdirat, open, openat, Mode, OFlags};
+        use std::io::Write;
+        let segment = "d".repeat(110);
+        let mut rel = String::new();
+        // Made a step at a time from the folder above, by descriptor: the whole path is too long
+        // to name, which is the point.
+        let mut at = open(&root, OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty()).unwrap();
+        for _ in 0..9 {
+            mkdirat(&at, &segment, Mode::RWXU).unwrap();
+            at = openat(
+                &at,
+                &segment,
+                OFlags::RDONLY | OFlags::DIRECTORY,
+                Mode::empty(),
+            )
+            .unwrap();
+            if !rel.is_empty() {
+                rel.push('/');
+            }
+            rel.push_str(&segment);
+        }
+        assert!(root.as_os_str().len() + rel.len() > 1024);
+        for (name, text) in [
+            ("prod.tfstate", "{\"state\":1}"),
+            ("notes.txt", "notes"),
+            (".gitignore", "ignored-skip.txt\n"),
+            ("ignored-skip.txt", "ignored"),
+        ] {
+            let fd = openat(
+                &at,
+                name,
+                OFlags::WRONLY | OFlags::CREATE,
+                Mode::RUSR | Mode::WUSR,
+            )
+            .unwrap();
+            fs::File::from(fd).write_all(text.as_bytes()).unwrap();
+        }
+        for name in [
+            "notes.txt",
+            "NOTES.TXT",
+            "prod.tfstate",
+            "prod.tf\u{17f}tate",
+            "ignored-skip.txt",
+            "ignored-\u{17f}kip.txt",
+        ] {
+            let answer = text(&root, &format!("{rel}/{name}"));
+            assert!(
+                !matches!(answer, ReadResult::Ok { .. }),
+                "{name:?} was read: {answer:?}"
+            );
+        }
+        let listing = listed(&root);
+        assert!(listing.paths.is_empty());
+        assert!(listing.truncated);
+    }
+
     #[test]
     fn lists_regular_files_sorted_with_forward_slashes() {
         let (_dir, root) = source();
@@ -494,7 +765,6 @@ mod tests {
             ".env.production",
             "config/.env.local",
             "deploy/id_rsa",
-            "deploy/server.pem",
             "deploy/tls.key",
             "deploy/release.jks",
             "deploy/store.p12",
@@ -520,6 +790,8 @@ mod tests {
             ".github/workflows/ci.yml",
             "app/config.json",
             "build/package/Dockerfile",
+            // A certificate is no secret; a private key under this name is known by what it says.
+            "deploy/server.pem",
             "src/CredentialsProvider.java",
         ];
         for path in kept {
@@ -653,10 +925,10 @@ mod tests {
         use std::os::unix::fs::symlink;
         let (_dir, root) = source();
         let outside = tempdir().unwrap();
-        write(outside.path(), "secret.txt", "outside");
+        write(outside.path(), "leak.txt", "outside");
         write(&root, "real/a.txt", "inside");
         symlink(outside.path(), root.join("out")).unwrap();
-        symlink(outside.path().join("secret.txt"), root.join("out.txt")).unwrap();
+        symlink(outside.path().join("leak.txt"), root.join("out.txt")).unwrap();
         symlink(root.join("real"), root.join("alias")).unwrap();
         symlink(root.join("real/a.txt"), root.join("alias.txt")).unwrap();
         symlink(&root, root.join("real/loop")).unwrap();
@@ -666,7 +938,7 @@ mod tests {
         assert_eq!(listing.paths, vec!["real/a.txt"]);
         assert!(!listing.truncated);
         for path in [
-            "out/secret.txt",
+            "out/leak.txt",
             "out.txt",
             "alias/a.txt",
             "alias.txt",
@@ -693,7 +965,7 @@ mod tests {
         assert_eq!(read(&root, "at.txt", &limits), ok(&"x".repeat(64)));
         assert_eq!(read(&root, "over.txt", &limits), ReadResult::TooLarge);
         // Measured under the cap, longer by the time it is read: what `take` is for.
-        let opened = open(&root, "at.txt", &limits).unwrap();
+        let opened = open(&root, "at.txt", &limits, false).unwrap();
         write(&root, "at.txt", "x".repeat(4096));
         let mut bytes = Vec::new();
         opened

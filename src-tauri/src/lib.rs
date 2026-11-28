@@ -164,7 +164,6 @@ pub fn run() {
             commands::sources::source_connect,
             commands::sources::source_reconnect,
             commands::sources::source_resolve,
-            commands::sources::source_follow,
             commands::sources::source_set_scope,
             commands::sources::source_list,
             commands::sources::source_read,
@@ -184,7 +183,11 @@ pub fn run() {
         eprintln!("Draft Canvas couldn't find its settings folder");
         std::process::exit(1);
     };
-    app.manage(AppState::new(&config_dir, &data_dir));
+    let state = AppState::new(&config_dir, &data_dir);
+    // Connections of documents that are gone do not wait to be found by a document that takes
+    // their place.
+    sources::drop_orphans(&state);
+    app.manage(state);
     app.manage(std::sync::Arc::new(agent::Agent::new(&data_dir)));
     app.manage(collab::Relay::for_app(app.handle()));
 

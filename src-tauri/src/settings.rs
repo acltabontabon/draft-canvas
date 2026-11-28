@@ -57,7 +57,14 @@ pub struct Settings {
     /// The folders a person connected to a diagram as a source (`sources/`), most recently connected
     /// first. Written by Rust after the person picks a folder, never by the page, which is only
     /// ever handed a handle. Nothing else reads the list: not the projects above, and not agents.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ///
+    /// Read leniently: an entry that is not one (a hand-edited file, a kind of document a later
+    /// version knows) is left out and the rest are kept, so one bad connection never costs the
+    /// project list and each folder's agent permission, as failing the whole file would.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient_sources"
+    )]
     pub sources: Vec<SourceGrant>,
     /// The editor a source's file is opened in, when the person chose one. Off until they do.
     #[serde(skip_serializing_if = "SourceEditor::is_none")]
@@ -92,6 +99,46 @@ pub struct SourceGrant {
     /// A folder inside it to keep to, `/`-separated; empty for all of it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scope: String,
+}
+
+/// `sources` as stored, with every entry that is not a connection left out, and no more of them
+/// than are ever kept. What an entry says is not trusted for being here: where its folder is and
+/// what it is kept to are checked again each time it is used (`sources::checked_root`).
+fn lenient_sources<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<SourceGrant>, D::Error> {
+    // Anything that is not a list at all is no connections.
+    let serde_json::Value::Array(entries) = serde_json::Value::deserialize(deserializer)? else {
+        return Ok(Vec::new());
+    };
+    Ok(entries
+        .into_iter()
+        .filter_map(|entry| serde_json::from_value::<SourceGrant>(entry).ok())
+        .filter(SourceGrant::plausible)
+        .take(SOURCE_GRANTS_CAP)
+        .collect())
+}
+
+impl SourceGrant {
+    /// Whether a stored entry has the shape of one `sources::connect` wrote: an absolute folder,
+    /// a scope that is a folder inside it, ids that are ids. Not whether the folder may be read:
+    /// that is asked where it is used.
+    fn plausible(&self) -> bool {
+        let id = |id: &str| {
+            !id.is_empty()
+                && id.len() <= 4096
+                && id.trim() == id
+                && !id.chars().any(char::is_control)
+        };
+        let doc = match &self.doc {
+            DocKey::File(path) => Path::new(path).is_absolute(),
+            DocKey::Draft(draft) => crate::recovery::is_valid_id(draft),
+        };
+        doc && id(&self.source)
+            && self.source.len() <= 128
+            && Path::new(&self.path).is_absolute()
+            && crate::sources::reader::scope_allowed(&self.scope)
+    }
 }
 
 /// How many connections are remembered. Past this the one connected longest ago is let go; its
@@ -222,7 +269,8 @@ impl Settings {
 
 /// What `settings_set` accepts. Anything but a whitelisted key is refused rather than ignored, so the
 /// page can't write `lastProject` (a path) by naming it. `sourceEditor` is one of a fixed list
-/// (`sources/editor.rs`): the page chooses which, never what is run or opened.
+/// (`sources/editor.rs`), and is a request, not a change: the person is asked, by the app, before
+/// a program is named (`commands::host::settings_set`).
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SettingsPatch {
@@ -282,10 +330,30 @@ impl SettingsStore {
             if let Some(auto) = patch.auto_check_updates {
                 s.auto_check_updates = auto;
             }
-            if let Some(editor) = patch.source_editor {
-                s.source_editor = editor;
-            }
+            // `source_editor` is not the page's to set by asking: see `set_source_editor`.
         })
+    }
+
+    /// Which editor a source's file opens in. Only for whoever asked the person, in a dialog of
+    /// the app's own, and was told yes (`commands::host::settings_set`); or to turn it off.
+    pub fn set_source_editor(&self, editor: SourceEditor) -> Result<Settings, AppError> {
+        self.update(|s| s.source_editor = editor)
+    }
+
+    /// One thing read from the settings, without copying all of them: a connection is looked up
+    /// for every file that is read.
+    pub fn read<T>(&self, read: impl FnOnce(&Settings) -> T) -> T {
+        let mut cache = lock(&self.cache);
+        if cache.is_none() {
+            match self.load() {
+                Ok(settings) => *cache = Some(settings),
+                Err(_) => return read(&Settings::default()),
+            }
+        }
+        match cache.as_ref() {
+            Some(settings) => read(settings),
+            None => read(&Settings::default()),
+        }
     }
 
     /// Same recovery rule as Recent: unrecognised settings are kept as `settings.json.bad` and the
@@ -665,13 +733,110 @@ mod tests {
         assert!(!stored.contains("codeFolder") && !stored.contains("/work/shop"));
     }
 
+    /// A `settings.json` somebody edited by hand, or another program wrote. Nothing in it may
+    /// make a connection wider than the dialog allows, and nothing wrong with its connections may
+    /// cost the projects and the agent permissions kept beside them.
+    #[test]
+    fn a_hand_edited_file_keeps_its_projects_and_only_plausible_connections() {
+        let dir = tempdir().unwrap();
+        let good = json!({"doc": {"file": "/d/shop.draftcanvas"}, "source": "src_a", "path": "/work/shop", "scope": "orders"});
+        let mut sources = vec![
+            good.clone(),
+            json!({"doc": {"file": "/d/a.draftcanvas"}, "source": "src_a", "path": "work/relative"}),
+            json!({"doc": {"file": "relative.draftcanvas"}, "source": "src_a", "path": "/work/shop"}),
+            json!({"doc": {"file": "/d/b.draftcanvas"}, "source": "src_a", "path": "/work/shop", "scope": "../.."}),
+            json!({"doc": {"file": "/d/c.draftcanvas"}, "source": "src_a", "path": "/work/shop", "scope": "/etc"}),
+            json!({"doc": {"file": "/d/d.draftcanvas"}, "source": "src_a", "path": "/work/shop", "scope": ".git"}),
+            json!({"doc": {"url": "https://example.invalid/x"}, "source": "src_a", "path": "/work/shop"}),
+            json!({"doc": {"draft": "../../etc/passwd"}, "source": "src_a", "path": "/work/shop"}),
+            json!({"doc": {"file": "/d/e.draftcanvas"}, "source": "", "path": "/work/shop"}),
+            json!({"doc": {"file": "/d/f.draftcanvas"}, "source": "src\na", "path": "/work/shop"}),
+            json!({"diagram": "d_one", "source": "src_a", "path": "/work/shop"}),
+            json!("not an entry"),
+            json!(null),
+            json!(7),
+            json!([]),
+        ];
+        // And far more of them than are ever kept.
+        for n in 0..100_000 {
+            sources.push(json!({"doc": {"file": format!("/d/many-{n}.draftcanvas")}, "source": "src_a", "path": "/work/shop"}));
+        }
+        let file = json!({
+            "v": 1,
+            "closeBehavior": "tray",
+            "agentAccess": true,
+            "projects": [{"path": "/work/payments", "name": "payments", "agent": true}],
+            "sources": sources,
+        });
+        fs::write(
+            dir.path().join("settings.json"),
+            serde_json::to_vec(&file).unwrap(),
+        )
+        .unwrap();
+        let settings = SettingsStore::new(dir.path()).get();
+        // What sat beside the connections is all there.
+        assert_eq!(settings.close_behavior, CloseBehavior::Tray);
+        assert!(settings.agent_access);
+        assert_eq!(settings.projects.len(), 1);
+        assert!(settings.projects[0].agent);
+        assert!(!dir.path().join("settings.json.bad").exists());
+        // The one good entry, the plain ones up to the cap, and none of the others.
+        assert_eq!(settings.sources.len(), SOURCE_GRANTS_CAP);
+        assert_eq!(serde_json::to_value(&settings.sources[0]).unwrap(), good);
+        for grant in &settings.sources {
+            assert!(Path::new(&grant.path).is_absolute());
+            assert!(
+                grant.scope.is_empty() || grant.scope == "orders",
+                "{}",
+                grant.scope
+            );
+            assert!(matches!(&grant.doc, DocKey::File(path) if path.starts_with("/d/")));
+        }
+        // `sources` that is not a list at all is no connections, and still not a broken file.
+        for odd in [json!("x"), json!({"a": 1}), json!(null), json!(3)] {
+            fs::write(
+                dir.path().join("settings.json"),
+                serde_json::to_vec(&json!({"v": 1, "agentAccess": true, "sources": odd})).unwrap(),
+            )
+            .unwrap();
+            let settings = SettingsStore::new(dir.path()).get();
+            assert!(settings.agent_access && settings.sources.is_empty());
+        }
+    }
+
+    #[test]
+    fn one_thing_is_read_without_copying_the_rest() {
+        let dir = tempdir().unwrap();
+        let store = SettingsStore::new(dir.path());
+        store
+            .update(|s| s.last_dir = Some("/somewhere".into()))
+            .unwrap();
+        assert_eq!(
+            store.read(|s| s.last_dir.clone()).as_deref(),
+            Some("/somewhere")
+        );
+        assert_eq!(store.read(|s| s.sources.len()), 0);
+    }
+
     #[test]
     fn the_editor_is_one_of_a_fixed_list_and_off_until_chosen() {
         let dir = tempdir().unwrap();
         let store = SettingsStore::new(dir.path());
         assert_eq!(store.get().source_editor, SourceEditor::None);
         let patch: SettingsPatch = serde_json::from_value(json!({"sourceEditor": "zed"})).unwrap();
-        assert_eq!(store.apply(patch).unwrap().source_editor, SourceEditor::Zed);
+        assert_eq!(patch.source_editor, Some(SourceEditor::Zed));
+        // The page naming an editor changes nothing by itself.
+        assert_eq!(
+            store.apply(patch).unwrap().source_editor,
+            SourceEditor::None
+        );
+        assert_eq!(
+            store
+                .set_source_editor(SourceEditor::Zed)
+                .unwrap()
+                .source_editor,
+            SourceEditor::Zed
+        );
         assert_eq!(
             SettingsStore::new(dir.path()).get().source_editor,
             SourceEditor::Zed

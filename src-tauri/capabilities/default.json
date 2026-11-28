@@ -116,7 +116,6 @@
     "allow-source-connect",
     "allow-source-reconnect",
     "allow-source-resolve",
-    "allow-source-follow",
     "allow-source-set-scope",
     "allow-source-list",
     "allow-source-read",

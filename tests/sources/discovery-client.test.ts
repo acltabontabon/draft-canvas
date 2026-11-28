@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { composeProvider, manifestProvider, memoryReader, type RepoReader, type Snapshot } from '../../src/discovery';
+import { composeProvider, discover, manifestProvider, memoryReader, type RepoReader, type Snapshot } from '../../src/discovery';
 import type { RunProgress } from '../../src/discovery/protocol';
 import { runDiscovery, type DiscoveryWorker } from '../../src/sources/discoveryClient';
 import { COMPOSE, inlineWorker } from './support';
@@ -118,7 +118,7 @@ describe('a discovery run on its worker', () => {
         return inner.read(path);
       },
     };
-    const worker = inlineWorker([manifestProvider]);
+    const worker = inlineWorker(PROVIDERS);
     const outcome = await runDiscovery({ reader, request: { source: SOURCE }, signal: control.signal, spawn: () => worker });
     expect(outcome.status).toBe('cancelled');
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -181,6 +181,122 @@ describe('a discovery run on its worker', () => {
     for (const snapshot of [null, {}, { schema: 'draftcanvas.discovery/1' }, 'text', { schema: 'draftcanvas.discovery/1', source: SOURCE, facts: [{ name: '/Users/me/secret' }] }]) {
       expect(await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE }, spawn: () => lying(snapshot) })).toEqual({ status: 'failed', reason: 'The source could not be read.' });
     }
+  });
+
+  /** A worker that answers a run with whatever it likes, having asked for nothing. */
+  const answering = (snapshot: unknown): DiscoveryWorker => {
+    const worker: DiscoveryWorker = {
+      onmessage: null,
+      onerror: null,
+      terminate: vi.fn(),
+      postMessage: (message) => {
+        if (message.type === 'run') queueMicrotask(() => worker.onmessage?.({ data: { type: 'done', run: message.run, snapshot: snapshot as Snapshot } }));
+      },
+    };
+    return worker;
+  };
+
+  it('holds what the worker sends back to what it was asked, as well as to what a snapshot is', async () => {
+    // The worker parses what a source holds. Each of these is a snapshot the contract accepts,
+    // made by the real run: of another source, another folder, another commit, by other readers.
+    const KEY = 'k'.repeat(64);
+    const COMMIT = 'a'.repeat(40);
+    const asked = { source: SOURCE, scope: 'orders', revision: { commit: COMMIT, dirty: true }, key: KEY };
+    const made = (over: Partial<Parameters<typeof discover>[1]> = {}) => discover(memoryReader(FILES), { source: SOURCE, scope: 'orders', revision: { commit: COMMIT, dirty: true }, key: KEY, providers: PROVIDERS, ...over });
+    const run = (snapshot: Snapshot) => runDiscovery({ reader: memoryReader(FILES), request: asked, spawn: () => answering(snapshot) });
+    const failed = { status: 'failed', reason: 'The source could not be read.' };
+
+    // What was asked for is taken.
+    expect((await run(await made())).status).toBe('done');
+
+    expect(await run(await made({ source: { id: 'src_other', name: 'shop' } })), 'another source').toEqual(failed);
+    expect(await run(await made({ source: { id: 'src_shop', name: 'somebody else\'s' } })), 'another name').toEqual(failed);
+    expect(await run(await made({ scope: 'billing' })), 'another folder').toEqual(failed);
+    expect(await run(await made({ scope: '' })), 'the whole source, when a folder was asked for').toEqual(failed);
+    expect(await run(await made({ providers: [manifestProvider] })), 'fewer readers').toEqual(failed);
+    expect(await run(await made({ revision: { commit: 'b'.repeat(40), dirty: true } })), 'another commit').toEqual(failed);
+    expect(await run(await made({ revision: { dirty: true } })), 'no commit').toEqual(failed);
+    expect(await run(await made({ revision: { commit: COMMIT } })), 'said to be clean').toEqual(failed);
+    expect(await run(await made({ key: undefined })), 'not keyed').toEqual(failed);
+    // And the other way: a commit or a key nobody gave.
+    const plain = { source: SOURCE };
+    for (const over of [{ revision: { commit: COMMIT } }, { key: KEY }, { scope: 'orders' }]) {
+      const snapshot = await discover(memoryReader(FILES), { source: SOURCE, providers: PROVIDERS, ...over });
+      expect(await runDiscovery({ reader: memoryReader(FILES), request: plain, spawn: () => answering(snapshot) }), JSON.stringify(Object.keys(over))).toEqual(failed);
+    }
+  });
+
+  it('gives a stopped run no snapshot when the one it sent is not this request\'s', async () => {
+    const other = await discover(memoryReader(FILES), { source: { id: 'src_other', name: 'shop' }, providers: PROVIDERS });
+    const control = new AbortController();
+    const worker: DiscoveryWorker = {
+      onmessage: null,
+      onerror: null,
+      terminate: vi.fn(),
+      postMessage: (message) => {
+        if (message.type === 'cancel') queueMicrotask(() => worker.onmessage?.({ data: { type: 'done', run: message.run, snapshot: other } }));
+      },
+    };
+    const running = runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE }, signal: control.signal, spawn: () => worker });
+    control.abort();
+    expect(await running).toEqual({ status: 'cancelled' });
+  });
+
+  it('ends a worker that goes silent, though nobody stopped it', async () => {
+    const silent = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: null, onerror: null };
+    const outcome = await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE }, spawn: () => silent, hangMs: 5 });
+    expect(outcome).toEqual({ status: 'failed', reason: 'Reading the source did not finish and was stopped.' });
+    expect(silent.terminate).toHaveBeenCalled();
+  });
+
+  it('does not take the page being slow to read for the worker being hung', async () => {
+    // A folder that takes far longer to list and to read than the worker may be silent for.
+    const inner = memoryReader(FILES);
+    const slow = <T>(value: () => Promise<T>) => new Promise<T>((resolve) => setTimeout(() => resolve(value()), 40));
+    const reader: RepoReader = { list: () => slow(() => inner.list()), read: (path) => slow(() => inner.read(path)) };
+    const outcome = await runDiscovery({ reader, request: { source: SOURCE }, spawn: () => inlineWorker(PROVIDERS), hangMs: 10 });
+    expect(outcome.status).toBe('done');
+  });
+
+  it('ends a worker that asks for more than a run over the listing ever would', async () => {
+    const asked: string[] = [];
+    const reader: RepoReader = {
+      list: async () => ({ paths: ['a.txt'], truncated: false }),
+      read: async (path) => {
+        asked.push(path);
+        return { status: 'ok', text: 'x' };
+      },
+    };
+    // It asks for the listing, then for the same file again each time it is answered, for ever.
+    let ask = 0;
+    const greedy: DiscoveryWorker = {
+      onmessage: null,
+      onerror: null,
+      terminate: vi.fn(),
+      postMessage: (message) => {
+        if (message.type === 'run') queueMicrotask(() => greedy.onmessage?.({ data: { type: 'list', run: message.run, ask: ask++ } }));
+        else if (message.type === 'listed' || message.type === 'file') queueMicrotask(() => greedy.onmessage?.({ data: { type: 'read', run: message.run, ask: ask++, path: 'a.txt' } }));
+      },
+    };
+    const outcome = await runDiscovery({ reader, request: { source: SOURCE }, spawn: () => greedy });
+    expect(outcome).toEqual({ status: 'failed', reason: 'The source could not be read.' });
+    expect(greedy.terminate).toHaveBeenCalled();
+    // A count, so the same on any machine: a few reads for each file listed, and some to spare.
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.length).toBeLessThan(1000);
+    // The same for the listing, asked for over and over.
+    let lists = 0;
+    const relisting: DiscoveryWorker = {
+      onmessage: null,
+      onerror: null,
+      terminate: vi.fn(),
+      postMessage: (message) => {
+        if (message.type === 'run' || message.type === 'listed') queueMicrotask(() => relisting.onmessage?.({ data: { type: 'list', run: message.run, ask: ask++ } }));
+      },
+    };
+    const again = await runDiscovery({ reader: { list: async () => ({ paths: [], truncated: (lists += 1) < 0 }), read: reader.read }, request: { source: SOURCE }, spawn: () => relisting });
+    expect(again.status).toBe('failed');
+    expect(lists).toBeLessThan(20);
   });
 
   it('drops a message for another run', async () => {

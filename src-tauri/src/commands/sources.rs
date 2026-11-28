@@ -61,17 +61,6 @@ pub async fn source_resolve(
     .await
 }
 
-/// A draft was saved to a file: what the draft was connected to, the file is connected to now.
-/// A file the app renames or moves needs no such call: those commands carry its connections
-/// themselves.
-#[tauri::command]
-pub async fn source_follow(app: AppHandle, draft: String, handle: String) -> Result<(), AppError> {
-    run_blocking(&app, move |_, state| {
-        sources::follow(state, &draft, &handle)
-    })
-    .await
-}
-
 #[tauri::command]
 pub async fn source_set_scope(
     app: AppHandle,

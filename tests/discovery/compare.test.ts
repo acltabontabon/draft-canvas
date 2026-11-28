@@ -38,7 +38,7 @@ describe('two snapshots held against each other', () => {
     const open = compareSnapshots(before, untold);
     expect(open.facts.find((item) => item.before?.name === 'billing')).toMatchObject({
       standing: 'inconclusive',
-      why: 'The later run has no record of a file it was read from. Hand it the earlier snapshot, and it can say whether the file is still there.',
+      why: 'The later read has no record of a file it was read from. Hand it the earlier snapshot, and it can say whether the file is still there.',
     });
     expect(open.counts.facts).toEqual({ new: 0, gone: 0, changed: 0, same: 2, inconclusive: 1 });
   });
@@ -68,12 +68,12 @@ describe('two snapshots held against each other', () => {
     // What both runs read to its end is compared; the file the listing may have missed is not.
     expect(standings(comparison)).toEqual({ billing: 'inconclusive', orders: 'same', stock: 'same' });
     expect(comparison.counts.facts.gone).toBe(0);
-    expect(comparison.notes).toContain('The later run did not list every file.');
+    expect(comparison.notes).toContain('The later read did not list every file.');
     // And the other way round: nothing is "new" against an earlier run that did not list everything.
     const partialFirst = await run(memoryReader(WITHOUT_BILLING, { truncated: true }), [lineProvider()]);
     const reverse = compareSnapshots(partialFirst, await run(memoryReader(SHOP), [lineProvider()]));
     expect(reverse.counts.facts.new).toBe(0);
-    expect(reverse.facts.find((item) => item.after?.name === 'billing')).toMatchObject({ standing: 'inconclusive', why: 'The earlier run did not list every file, and has no record of a file it was read from.' });
+    expect(reverse.facts.find((item) => item.after?.name === 'billing')).toMatchObject({ standing: 'inconclusive', why: 'The earlier read did not list every file, and has no record of a file it was read from.' });
     // Against an earlier run that did list everything, the same fact in a file that was not there is new.
     expect(standing(compareSnapshots(await run(memoryReader(WITHOUT_BILLING), [lineProvider()]), await run(memoryReader(SHOP), [lineProvider()])), 'billing')).toBe('new');
   });
@@ -90,7 +90,7 @@ describe('two snapshots held against each other', () => {
     const short = await run(memoryReader(SHOP), [lineProvider()], { budget: 2 });
     const afterBudget = compareSnapshots(before, short);
     expect(standings(afterBudget)).toEqual({ billing: 'same', orders: 'inconclusive', stock: 'inconclusive' });
-    expect(afterBudget.facts.find((item) => item.standing === 'inconclusive')!.why).toBe('A file it was read from was not read to its end in one of the runs.');
+    expect(afterBudget.facts.find((item) => item.standing === 'inconclusive')!.why).toBe('A file it was read from was not read to its end in one of the reads.');
   });
 
   it('never compares two partial runs as if they were complete', async () => {
@@ -114,8 +114,8 @@ describe('two snapshots held against each other', () => {
       // Identical facts under the narrower scope are the same inside the overlap; outside it, nothing is said.
       expect(standings(comparison)).toEqual({ billing: 'same', orders: 'same', tool: 'inconclusive' });
       expect(comparison.counts.links).toEqual({ new: 0, gone: 0, changed: 0, same: 1, inconclusive: 0 });
-      expect(comparison.facts.find((item) => (item.after ?? item.before)!.name === 'tool')!.why).toBe('It was read from outside what one of the runs read.');
-      expect(comparison.notes).toContain('The two runs read different parts of the source. Only what is inside both is compared.');
+      expect(comparison.facts.find((item) => (item.after ?? item.before)!.name === 'tool')!.why).toBe('It was read from outside what one of the reads covered.');
+      expect(comparison.notes).toContain('The two reads covered different parts of the source. Only what is inside both is compared.');
     }
     // A difference inside the overlap is still a difference.
     const edited = await run(memoryReader({ ...files, 'services/orders.svc': 'orders\n' }), [lineProvider()], { scope: 'services' });
@@ -138,10 +138,10 @@ describe('two snapshots held against each other', () => {
       expect(comparison.providers).toBe('changed');
       // The reader added in one run says nothing about the others' findings: they compare as they would.
       expect(standings(comparison)).toMatchObject({ billing: 'same', orders: 'same', stock: 'same', readme: 'inconclusive' });
-      expect(comparison.facts.find((item) => (item.after ?? item.before)!.name === 'readme')!.why).toBe('Its reader did not run in one of the runs.');
+      expect(comparison.facts.find((item) => (item.after ?? item.before)!.name === 'readme')!.why).toBe('Its reader was not used in one of the reads.');
       // `refunds` is new going forward. Going back, the later run (here the earlier one) has no unit for its file.
       expect(standing(comparison, 'refunds')).toBe(added === 'new' ? 'new' : 'inconclusive');
-      expect(comparison.notes).toContain('The two runs did not use the same readers. Only what a reader that ran both times found is compared.');
+      expect(comparison.notes).toContain('The two reads did not use the same readers. Only what a reader used both times found is compared.');
     }
   });
 
@@ -163,7 +163,7 @@ describe('two snapshots held against each other', () => {
     expect(billing).toMatchObject({ standing: 'gone', reader: true });
     expect(comparison.facts.find((item) => item.before?.name === 'orders')).not.toHaveProperty('reader');
     const text = comparisonText(comparison).join('\n');
-    expect(text).toContain('The reader changed between the two runs (lines). A difference in what it found may come from the reader, not from the source.');
+    expect(text).toContain('The reader changed between the two reads (lines). A difference in what it found may come from the reader, not from the source.');
     expect(text).toMatch(/no longer found\s+application "billing".*\(the reader changed: this may not be a change in the source\)/);
   });
 
@@ -196,7 +196,7 @@ describe('two snapshots held against each other', () => {
     expect(text).toMatch(/^no longer found\s+application "billing" {2}billing\.svc:1$/m);
     expect(text).toMatch(/^not read this time\s+application "orders"/m);
     // And why, once for all that share the reason.
-    expect(text).toContain('5 not read this time: A file it was read from was not read to its end in one of the runs.');
+    expect(text).toContain('5 not read this time: A file it was read from was not read to its end in one of the reads.');
     expect(text).toMatch(/"stock" calls "warehouse" \(not resolved\)/);
     expect(text).not.toMatch(/\b(removed|deleted|violation|regression|broken|missing|error|drift|fail)/i);
     expect(Object.values(STANDING_WORDS)).toEqual(['new', 'no longer found', 'changed', 'same', 'not read this time']);

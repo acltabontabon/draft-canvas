@@ -11,7 +11,10 @@
  *   same tables the desktop holds), and neither is what a `.gitignore` hides (`ignore.ts`).
  * - **Limits.** `REPO_LIMITS`: files listed, folders deep, bytes of one file, files read.
  * - **Exact names.** A file is read only if this reader listed it, under the spelling its folder
- *   gave. A path that only resembles one (another case, another Unicode form) names nothing.
+ *   gave. A path that only resembles one (another case, another Unicode form) names nothing, and a
+ *   path is taken as it is written: `a//b` or `./a` is not tidied into one that was listed.
+ * - **One thing it cannot see.** A browser does not say how many names a file has, so a hard link
+ *   is read here, where the desktop app and the command line refuse it.
  * - **Content.** A file past the cap is not read, measured before and again by what arrives; a
  *   file that is not text is said to be binary; one that holds a private key is refused whatever
  *   it is called.
@@ -19,9 +22,9 @@
  * One reader serves one run: it lists once and reads what it listed.
  */
 
-import { normalizeRepoPath, REPO_LIMITS, type ReadResult, type RepoLimits, type RepoListing, type RepoReader } from '../discovery/reader';
-import { BINARY_SAMPLE, holdsPrivateKey, MAX_ENTRIES, MAX_LISTING_BYTES, MAX_PATH_BYTES, plainName, plainPath, refusedName, utf8Length } from '../discovery/refusals';
-import { ignored, MAX_IGNORE_BYTES, NO_IGNORES, rulesOf, withIgnores, type Ignores } from '../discovery/ignore';
+import { REPO_LIMITS, type ReadResult, type RepoLimits, type RepoListing, type RepoReader } from '../discovery/reader';
+import { ignored, LIST_MATCH_WORK, MAX_IGNORE_BYTES, NO_IGNORES, rulesOf, withIgnores, type Ignores, type Spent } from '../discovery/ignore';
+import { BINARY_SAMPLE, holdsPrivateKey, MAX_ENTRIES, MAX_LISTING_BYTES, MAX_PATH_BYTES, plainName, plainPath, refusedName, refusedPath, utf8Length } from '../discovery/refusals';
 
 /** As much of a `File` as is read. */
 export interface FileLike {
@@ -101,6 +104,8 @@ export function directoryHandleReader(root: DirectoryHandleLike, limits: RepoLim
     let truncated = false;
     let looked = 0;
     let bytes = 0;
+    /** The work spent on `.gitignore` matching: a file written to make it slow ends the listing, not the patience of whoever waits. */
+    const spent: Spent = { work: 0 };
     const pending: Level[] = [{ dir: root, rel: '', names: [], ignores: NO_IGNORES }];
     walking: while (pending.length > 0) {
       const level = pending.pop()!;
@@ -122,11 +127,12 @@ export function directoryHandleReader(root: DirectoryHandleLike, limits: RepoLim
       // The order a browser lists in must not decide which files a limit keeps.
       entries.sort((a, b) => compare(a[0], b[0]));
 
-      // This folder's own `.gitignore` speaks for everything under it.
+      // This folder's own `.gitignore` speaks for everything under it. In any case of the name:
+      // Git reads `.GITIGNORE` on a volume that ignores case, and here it is read on all of them.
       let ignores = level.ignores;
-      const own = entries.find(([name, handle]) => name === '.gitignore' && handle.kind === 'file');
-      if (own) {
-        const head = await headOf(own[1] as FileHandleLike, MAX_IGNORE_BYTES);
+      for (const [name, handle] of entries) {
+        if (handle.kind !== 'file' || name.toLowerCase() !== '.gitignore') continue;
+        const head = await headOf(handle as FileHandleLike, MAX_IGNORE_BYTES);
         if (head) ignores = withIgnores(ignores, level.names.length, rulesOf(decode(head)));
       }
 
@@ -134,11 +140,15 @@ export function directoryHandleReader(root: DirectoryHandleLike, limits: RepoLim
       const parent = level.names.length > 0 ? level.names[level.names.length - 1]!.join('') : null;
       const folders: Level[] = [];
       for (const [name, handle] of entries) {
+        if (spent.work > LIST_MATCH_WORK) {
+          truncated = true;
+          break walking;
+        }
         if ((handle.kind !== 'file' && handle.kind !== 'directory') || !plainName(name)) continue;
-        if (refusedName(parent, name) !== null) continue;
-        const names = [...level.names, [...name]];
         const directory = handle.kind === 'directory';
-        if (ignored(ignores, names, directory)) continue;
+        if (refusedName(parent, name, directory) !== null) continue;
+        const names = [...level.names, [...name]];
+        if (ignored(ignores, names, directory, spent)) continue;
         const path = level.rel === '' ? name : `${level.rel}/${name}`;
         if (directory) {
           // As the command line's reader counts it: the folder itself is depth 0.
@@ -169,8 +179,7 @@ export function directoryHandleReader(root: DirectoryHandleLike, limits: RepoLim
 
   /** Why a path the listing does not hold is not read: a name that is never read, one a `.gitignore` hides, or nothing there. */
   const unlisted = (names: readonly string[]): ReadResult => {
-    for (let i = 0; i < names.length; i += 1) if (refusedName(i === 0 ? null : names[i - 1]!, names[i]!) !== null) return REFUSED;
-    if (names.length > limits.maxDepth + 1) return REFUSED;
+    if (refusedPath(names) !== null || names.length > limits.maxDepth + 1) return REFUSED;
     const chars = names.map((name) => [...name]);
     for (let i = 0; i < names.length; i += 1) {
       // The folder this name is in, if the listing walked it: one it did not walk has nothing to say.
@@ -187,11 +196,13 @@ export function directoryHandleReader(root: DirectoryHandleLike, limits: RepoLim
       return { paths: [...made.paths], truncated: made.truncated };
     },
     read: async (path) => {
-      const normal = normalizeRepoPath(path);
-      const names = normal === null ? null : plainPath(normal);
-      if (normal === null || !names) return { status: 'outside' };
+      // As it was asked for, with nothing tidied: a path that would need it (`a//b`, `./a`, a
+      // backslash, a space after it) is not one any reader's listing gave, and every reader of a
+      // source answers it the same.
+      const names = plainPath(path);
+      if (!names) return { status: 'outside' };
       await list();
-      const handle = files.get(normal);
+      const handle = files.get(path);
       // Ignored by a `.gitignore`, or simply not there: either way nothing this reader listed.
       if (!handle) return unlisted(names);
       if (reads >= limits.maxReads) return LIMIT;

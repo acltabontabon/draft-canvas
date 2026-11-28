@@ -13,10 +13,24 @@
 
 use std::rc::Rc;
 
-/// The most of one `.gitignore` that is read, and the most patterns taken from it. A file past
-/// either is read up to there.
+/// The most of one `.gitignore` that is read, the most patterns taken from it, and the longest a
+/// pattern may be. A file past the first is read up to there; a pattern past the last is skipped.
 pub const MAX_IGNORE_BYTES: u64 = 256 * 1024;
-pub const MAX_IGNORE_RULES: usize = 2_000;
+pub const MAX_IGNORE_RULES: usize = 1_000;
+pub const MAX_PATTERN_CHARS: usize = 256;
+
+/// The most work spent deciding whether one path is ignored, counted in steps of the matcher and
+/// never in time. Far past what a real project's patterns cost; a `.gitignore` written to make
+/// matching slow runs out, and a path whose answer ran out is treated as ignored.
+pub const MATCH_WORK: u64 = 200_000;
+
+/// The work one listing may spend on `.gitignore` matching in all. Past it the listing stops, and
+/// says it is not complete.
+pub const LIST_MATCH_WORK: u64 = 500_000_000;
+
+/// What a line may have before and after its pattern. Spelled out, and the same in
+/// `src/discovery/ignore.ts`: what counts as a space differs between the two languages otherwise.
+const SPACES: [char; 5] = [' ', '\t', '\r', '\u{b}', '\u{c}'];
 
 /// One `.gitignore` pattern, matched against a path relative to the folder its file is in.
 pub struct Ignore {
@@ -83,10 +97,17 @@ impl Ignore {
         Some(Self { parts, directories })
     }
 
-    /// Whether the path made of `names`, from the folder down, is ignored.
-    pub fn matches(&self, names: &[Vec<char>], directory: bool) -> bool {
+    /// Whether the path made of `names`, from the folder down, is ignored. `None` when `work` ran
+    /// out before there was an answer.
+    pub fn matches(&self, names: &[Vec<char>], directory: bool, work: &mut u64) -> Option<bool> {
         if self.directories && !directory {
-            return false;
+            return Some(false);
+        }
+        // A lone name (`*.log`, `target/`), by far the most common pattern: it has to be the last
+        // name of the path, wherever that is. The same answer the general way below gives.
+        if let ([None, Some(tokens)], Some(last)) = (self.parts.as_slice(), names.last()) {
+            *work = work.checked_sub(1)?;
+            return name_matches(tokens, last, work);
         }
         // Which leading names the parts so far account for: a `**` any number of them.
         let mut matched = vec![false; names.len() + 1];
@@ -94,22 +115,25 @@ impl Ignore {
         for part in &self.parts {
             let mut next = vec![false; names.len() + 1];
             for i in 0..=names.len() {
+                *work = work.checked_sub(1)?;
                 next[i] = match part {
                     None => matched[i] || i > 0 && next[i - 1],
-                    Some(tokens) => i > 0 && matched[i - 1] && name_matches(tokens, &names[i - 1]),
+                    Some(tokens) => {
+                        i > 0 && matched[i - 1] && name_matches(tokens, &names[i - 1], work)?
+                    }
                 };
             }
             matched = next;
         }
-        matched[names.len()]
+        Some(matched[names.len()])
     }
 }
 
 /// A line's pattern, from its first character to its last: Git drops the spaces at the end unless the
 /// last is escaped (`name\ `).
 fn pattern_text(line: &str) -> &str {
-    let line = line.trim_start();
-    let kept = line.trim_end();
+    let line = line.trim_start_matches(SPACES);
+    let kept = line.trim_end_matches(SPACES);
     let escapes = kept.len() - kept.trim_end_matches('\\').len();
     if escapes % 2 == 1 && line[kept.len()..].starts_with(' ') {
         &line[..=kept.len()]
@@ -235,9 +259,28 @@ impl Token {
 }
 
 /// Whether a name matches one name of a pattern: each piece takes one character, a `*` any run.
-fn name_matches(tokens: &[Token], name: &[char]) -> bool {
+/// Every step is taken from `work`; `None` when there is none left.
+fn name_matches(tokens: &[Token], name: &[char], work: &mut u64) -> Option<bool> {
+    // `*` and then letters only (`*.log`): the name ends with them, read from the end, one step a
+    // letter. The same answer the general way below gives, without trying every place a `*` ends.
+    if let Some((Token::Any, rest)) = tokens.split_first() {
+        if rest.iter().all(|token| matches!(token, Token::Char(_))) {
+            if rest.len() > name.len() {
+                *work = work.checked_sub(1)?;
+                return Some(false);
+            }
+            for (token, c) in rest.iter().rev().zip(name.iter().rev()) {
+                *work = work.checked_sub(1)?;
+                if !token.takes(*c) {
+                    return Some(false);
+                }
+            }
+            return Some(true);
+        }
+    }
     let (mut p, mut t, mut star, mut retry) = (0, 0, None, 0);
     while t < name.len() {
+        *work = work.checked_sub(1)?;
         match tokens.get(p) {
             Some(Token::Any) => {
                 star = Some(p);
@@ -254,16 +297,20 @@ fn name_matches(tokens: &[Token], name: &[char]) -> bool {
                     t = retry;
                     p = at + 1;
                 }
-                None => return false,
+                None => return Some(false),
             },
         }
     }
-    tokens[p..].iter().all(|token| matches!(token, Token::Any))
+    Some(tokens[p..].iter().all(|token| matches!(token, Token::Any)))
 }
 
-/// The patterns of one `.gitignore`, from its text.
+/// The patterns of one `.gitignore`, from its text. A byte-order mark at the very start is not part
+/// of the first pattern (an editor on Windows puts one there, and Git reads past it).
 pub fn rules_of(text: &str) -> Vec<Ignore> {
-    text.lines()
+    text.strip_prefix('\u{feff}')
+        .unwrap_or(text)
+        .lines()
+        .filter(|line| line.chars().count() <= MAX_PATTERN_CHARS)
         .filter_map(Ignore::parse)
         .take(MAX_IGNORE_RULES)
         .collect()
@@ -286,14 +333,28 @@ impl Ignores {
         Self { files }
     }
 
-    /// Whether the path made of `names`, from the connected folder down, is ignored by any of them.
-    pub fn ignored(&self, names: &[Vec<char>], directory: bool) -> bool {
-        self.files.iter().any(|(depth, rules)| {
-            names.len() > *depth
-                && rules
-                    .iter()
-                    .any(|rule| rule.matches(&names[*depth..], directory))
-        })
+    /// Whether the path made of `names`, from the connected folder down, is ignored by any of
+    /// them. The work it took is added to `spent`. A path that could not be decided within
+    /// `MATCH_WORK` is ignored: where this differs from Git it hides more, never less.
+    pub fn ignored(&self, names: &[Vec<char>], directory: bool, spent: &mut u64) -> bool {
+        let mut work = MATCH_WORK;
+        let mut answer = false;
+        'files: for (depth, rules) in &self.files {
+            if names.len() <= *depth {
+                continue;
+            }
+            for rule in rules.iter() {
+                match rule.matches(&names[*depth..], directory, &mut work) {
+                    Some(false) => {}
+                    Some(true) | None => {
+                        answer = true;
+                        break 'files;
+                    }
+                }
+            }
+        }
+        *spent += MATCH_WORK - work.min(MATCH_WORK);
+        answer
     }
 }
 
@@ -311,7 +372,7 @@ mod tests {
     /// how a walk meets it.
     fn ignored(ignores: &Ignores, path: &str) -> bool {
         let names = names(path);
-        (1..=names.len()).any(|end| ignores.ignored(&names[..end], end < names.len()))
+        (1..=names.len()).any(|end| ignores.ignored(&names[..end], end < names.len(), &mut 0))
     }
 
     /// The same cases `tests/sources/ignore.test.ts` holds the browser's matcher to.
@@ -371,6 +432,58 @@ mod tests {
             .map(|n| format!("f{n}.txt\n"))
             .collect::<String>();
         assert_eq!(rules_of(&text).len(), MAX_IGNORE_RULES);
+    }
+
+    /// An editor on Windows saves a `.gitignore` with a byte-order mark and CRLF line ends. The
+    /// first pattern was lost to the mark, so the desktop read what the project told Git to ignore.
+    #[test]
+    fn a_byte_order_mark_and_windows_line_ends_cost_no_pattern() {
+        let ignores = Ignores::default().with(0, rules_of("\u{feff}private/\r\nlocal.yml\r\n"));
+        assert!(ignored(&ignores, "private/plan.txt"));
+        assert!(ignored(&ignores, "local.yml"));
+        assert!(!ignored(&ignores, "keep.txt"));
+        // Only one, and only at the very start.
+        assert_eq!(rules_of("\u{feff}\u{feff}a\n").len(), 1);
+        assert!(!ignored(
+            &Ignores::default().with(0, rules_of("\u{feff}\u{feff}a\n")),
+            "a"
+        ));
+    }
+
+    /// A `.gitignore` written to make matching slow: every pattern is stars and letters, every
+    /// name is the letter. The work is bounded, and what could not be decided is hidden.
+    #[test]
+    fn a_pattern_built_to_be_slow_runs_out_of_work_and_hides() {
+        let slow: String = (0..MAX_IGNORE_RULES + 500)
+            .map(|n| format!("{}z{n}\n", "*a".repeat(58)))
+            .collect();
+        let rules = rules_of(&slow);
+        assert_eq!(rules.len(), MAX_IGNORE_RULES);
+        let ignores = Ignores::default().with(0, rules);
+        let name = format!("{}.txt", "a".repeat(240));
+        let mut spent = 0;
+        assert!(ignores.ignored(&names(&name), false, &mut spent));
+        assert_eq!(spent, MATCH_WORK);
+        // An ordinary name against the same patterns costs little and is kept.
+        let mut spent = 0;
+        assert!(!ignores.ignored(&names("README.md"), false, &mut spent));
+        assert!(spent < MATCH_WORK / 2, "{spent}");
+        // A pattern past the length one may be is skipped, not matched.
+        let long = format!("{}\nkeep.log\n", "x".repeat(MAX_PATTERN_CHARS + 1));
+        assert_eq!(rules_of(&long).len(), 1);
+    }
+
+    /// What a real project's patterns cost, to hold the bound far from it.
+    #[test]
+    fn ordinary_patterns_cost_a_small_part_of_the_work_there_is() {
+        let text: String = (0..300)
+            .map(|n| format!("*.ext{n}\nbuild{n}/\n/top{n}\n"))
+            .collect();
+        let ignores = Ignores::default().with(0, rules_of(&text));
+        let mut spent = 0;
+        let path = "services/orders/src/main/java/com/example/orders/OrderController.java";
+        assert!(!ignores.ignored(&names(path), false, &mut spent));
+        assert!(spent < MATCH_WORK / 2, "{spent}");
     }
 
     #[test]
