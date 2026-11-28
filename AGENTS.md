@@ -17,6 +17,18 @@ the native file is the interchange format. Do not add an exporter to another dia
 format, a converter to one, or a plugin mechanism for them; output is the native file, PNG and
 SVG, and machine-readable access is the file's own schema, the CLI's versioned reports and MCP.
 
+The mission is **Explain software better**: quick to draw two boxes and an arrow, with depth
+underneath for whoever goes looking. Two rules follow for anything a person sees:
+
+- **Surface budget.** A new capability appears in a place that already exists (the shape popover,
+  right-click, `⌘K`, the Flows panel, Details) and only when it applies. A plain shape stays plain:
+  no mark, warning or "incomplete" hint, and nothing asks for a methodology, a C4 level or metadata
+  before someone can draw. New permanent chrome needs its reason written in the change.
+- **Facts, not judgment.** Draft Canvas says what a drawing or a source shows and never rates an
+  architecture. A finding is worded as a fact about what is drawn ("call each other, as drawn"),
+  never as what runs or what ought to change; what is unknown is said to be unknown. Only a broken
+  reference, or a rule the person declared themselves, counts as failing.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, commands and the repository map;
 [docs/index.md](docs/index.md) for guides and reference material.
 

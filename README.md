@@ -1,7 +1,8 @@
 <h1 align="center"><img src="www/public/favicon.svg" width="40" height="40" alt="" align="absmiddle">&nbsp;Draft Canvas</h1>
 
 <p align="center">
-A diagramming tool for developers to explain how a system works.<br>
+<strong>Explain software better.</strong><br>
+A canvas for developers to sketch a system, explore how it fits together and walk others through it.<br>
 Free, open source and local-first: your diagrams stay on your device.
 </p>
 

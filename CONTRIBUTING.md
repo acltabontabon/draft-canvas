@@ -4,7 +4,11 @@ Thanks for helping. Keep each change focused, and read the principles below befo
 
 ## Principles
 
-Draft Canvas is built on **your architecture, your agents, your decisions**:
+Draft Canvas exists to **explain software better**: quick to sketch an idea in, with depth for
+exploring a system and walking others through it, and no methodology to adopt first. It says what
+a drawing or a source shows, and never rates an architecture.
+
+It is built on **your architecture, your agents, your decisions**:
 
 - No feature may need a Draft Canvas account, an API key held by Draft Canvas, or a server that sees
   diagrams.

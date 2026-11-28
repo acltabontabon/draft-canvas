@@ -12,7 +12,7 @@ export const PRODUCT = {
   name: 'Draft Canvas',
   /** The first-run home screen's one big line. */
   motto: 'Draw it so everyone gets it.',
-  tagline: 'For meetings that suddenly need a diagram.',
+  tagline: 'Explain software better.',
   /** The About panel's one supporting sentence — what it enables, not what it contains. */
   pitch: 'Sketch architecture, trace flows, explain systems, and get back to the conversation.',
   author: author.name,
