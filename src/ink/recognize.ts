@@ -32,7 +32,6 @@ import {
   ramp,
   resample,
   simplify,
-  unionBox,
   type Box,
   type Pt,
 } from './geometry';
@@ -596,9 +595,4 @@ function personScore(prepared: Prepared): number {
     best = Math.max(best, score);
   }
   return best;
-}
-
-/** The extent of a set of strokes, in their own coordinates. */
-export function strokesBox(strokes: readonly (readonly Pt[])[]): Box {
-  return unionBox(strokes.map((stroke) => boxOf(stroke)));
 }

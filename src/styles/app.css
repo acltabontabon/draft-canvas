@@ -4866,33 +4866,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   line-height: 1.45;
 }
 
-/* A row of controls that cluster together when there's room (Format + Palette, Flow + Speed) and
-   wrap onto their own lines rather than overflow when there isn't. Left-anchored on purpose: any
-   leftover width becomes trailing space after the cluster, never a gap pushed into the middle of
-   it — a control and its label stay visually adjacent, never stretched to opposite edges. */
-.dc-export-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 22px;
-}
-
-/* A label tight against its own control, spread across a row rather than stacked — unlike
-   `.dc-field`, which every other label+control pairing in the app uses. */
-.dc-export-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--dc-text-muted);
-  font-size: 12.5px;
-}
-
-.dc-export-field .dc-select {
-  max-width: 200px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 .dc-export-checks {
   display: flex;
   flex-wrap: wrap;

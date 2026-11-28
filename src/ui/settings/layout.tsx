@@ -202,24 +202,6 @@ export function SettingRow({ label, description, control }: { label: ReactNode; 
   );
 }
 
-/** An amount from 0 to 100 percent: the label and its current value above a slider across the row. */
-export function RangeRow({ label, value, disabled, onChange }: { label: string; value: number; disabled?: boolean; onChange: (value: number) => void }) {
-  const id = useId();
-  return (
-    <div className="dc-prefs-row dc-prefs-range">
-      <div className="dc-prefs-range-head">
-        <label htmlFor={id} className="dc-prefs-label">
-          {label}
-        </label>
-        <output htmlFor={id} className="dc-prefs-range-value">
-          {value}%
-        </output>
-      </div>
-      <input id={id} type="range" min={0} max={100} value={value} disabled={disabled} onChange={(event) => onChange(Number(event.target.value))} />
-    </div>
-  );
-}
-
 type CopyState = 'idle' | 'copied' | 'failed';
 
 /**

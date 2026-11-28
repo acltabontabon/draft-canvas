@@ -2448,7 +2448,7 @@ function collabCommands(): Command[] {
  * An allowlist rather than a per-command flag, so a command added later is hidden from a shared
  * diagram until someone decides it is safe there: `editorStore.apply` refuses every change while
  * `uiStore.readOnly` is set, so an edit command offered anyway only does nothing, or says why not.
- * Stage options are not listed: a read-safe command's picker (Present flow…, Copy source as…) is
+ * Stage options are not listed: a read-safe command's picker (Present flow…, Switch flow…) is
  * read-safe by construction.
  */
 const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([

@@ -4560,23 +4560,6 @@
   line-height: 20px;
 }
 
-.dc-starter-picker-section + .dc-starter-picker-section {
-  margin-top: 24px;
-}
-
-.dc-starter-picker-section h3 {
-  margin: 0 0 12px;
-  color: var(--dc-text-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.dc-starter-picker-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
-  gap: 12px;
-}
-
 .dc-starter-picker .dc-starter {
   width: 100%;
   min-width: 0;

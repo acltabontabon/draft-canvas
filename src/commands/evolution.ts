@@ -9,12 +9,6 @@ import { useEvolutionStore } from '../store/evolution/evolutionStore';
 import { closeLens, loadTimeline } from '../store/evolution/historyView';
 import { clearCompare } from '../store/evolution/compare';
 
-/** Whether history is recording or readable for the open diagram. */
-export function historyAvailable(): boolean {
-  const { capture, repoId } = useEvolutionStore.getState();
-  return repoId !== null || capture.kind === 'pending' || capture.kind === 'capturing' || capture.kind === 'up-to-date';
-}
-
 /** Opens the timeline (reading the newest revisions) or closes it, and with it any revision on screen. */
 export function setTimelineOpen(open: boolean): void {
   useEvolutionStore.setState({ timelineOpen: open, detailsOpen: false });
