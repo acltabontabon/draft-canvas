@@ -270,7 +270,7 @@ describe('the same thing drawn again, in a shared session', () => {
     }
   });
 
-  it('one person separates the first shape while another draws the thing again: valid, then renamed on the next edit', () => {
+  it('one person separates the first shape while another draws the thing again: valid, then renamed by the next edit that touches it', () => {
     for (const [first, second] of ORDERS) {
       const s = session(store());
       let drawnId = '';
@@ -292,8 +292,11 @@ describe('the same thing drawn again, in a shared session', () => {
       expect(find(s.host.file, drawnId)!.same).toBe('orders');
       expect([...appearanceIndex(s.host.file).strays]).toEqual(['orders']);
 
-      // The next local edit, anybody's and about anything, renames the stray group.
-      s.own(inRoom([], (view) => updateNode(view, 'shipping', { x: 1300 })));
+      // An edit about something else leaves it; the next that touches the drawing renames its group.
+      s.own(inRoom([], (view) => updateNode(view, 'billing', { x: 900 })));
+      s.expectAgreed();
+      expect(find(s.host.file, drawnId)!.same).toBe('orders');
+      s.own(inRoom(['shipping'], (view) => updateNode(view, drawnId, { x: 40 })));
       s.expectAgreed();
       // From its members, so whoever makes this repair, and however many do at once, it is this id.
       expect(find(s.host.file, drawnId)!.same).toBe(`s_${drawnId}`);

@@ -41,19 +41,24 @@ export const SAME_PREFIX = 's';
 
 /**
  * The id a group is given when it can no longer go by the one it has: `s_` and the lowest shape id
- * among its members, with `_2`, `_3`, … when another group already goes by that. Worked out from
- * the members and nothing else, so two people's copies that rename the same group at the same
- * moment give it the same id; a random one would leave them disagreeing until one overwrote the
- * other. `taken` is what this same pass has already handed out.
+ * among its members, with `_2`, `_3`, … when that is already the id of another group or of a shape
+ * anywhere in the file (a group going by the id of a shape outside it is what this is called on to
+ * put right). Worked out from the file and nothing else, so two people's copies that rename the
+ * same group at the same moment give it the same id; a random one would leave them disagreeing
+ * until one overwrote the other. `taken` is what this same pass has already handed out.
  */
-function regroupedId(groups: ReadonlyMap<string, unknown>, members: readonly DraftNode[], taken?: ReadonlySet<string>): string {
+function regroupedId(file: DraftDocument, members: readonly DraftNode[], taken?: ReadonlySet<string>): string {
   let lowest = members[0]!.id;
   for (const member of members) if (member.id < lowest) lowest = member.id;
   // Within what a load keeps as an id, with room for the suffix; never ending in a space it would trim.
   const base = `${SAME_PREFIX}_${lowest}`.slice(0, LIMITS.maxIdLength - 8).trimEnd();
+  const groups = appearanceIndex(file).groups;
+  // Every shape id in the file: read once, here, on the rare edit that renames a group.
+  const shapes = new Set<string>();
+  for (const room of roomsOf(file)) for (const node of room.graph.nodes) shapes.add(node.id);
   for (let n = 1; ; n += 1) {
     const id = n === 1 ? base : `${base}_${n}`;
-    if (!groups.has(id) && !taken?.has(id)) return id;
+    if (!groups.has(id) && !shapes.has(id) && !taken?.has(id)) return id;
   }
 }
 
@@ -408,19 +413,23 @@ export function drawAgain(file: DraftDocument, sourceId: string, path: DepthPath
   const stray = source.node.same ? NO_MEMBERS : (index.groups.get(source.node.id) ?? NO_MEMBERS);
   const apart = new Map<string, DraftNode>();
   if (stray.length > 0) {
-    const renamed = regroupedId(index.groups, stray.map((member) => member.node));
+    const renamed = regroupedId(file, stray.map((member) => member.node));
     for (const member of stray) apart.set(member.node.id, { ...member.node, same: renamed });
   }
 
   const says: SharedValues = readingOf(drawings)?.values ?? source.node;
-  const created = createNode({ type: says.type, x: clampCoord(at.x), y: clampCoord(at.y), width: source.node.width, height: source.node.height });
+  // Its box and its look start as the source's. Where the group's drawings are not even one type
+  // and the source is not of the type the new one takes, as the drawing that is: a Data Store's
+  // box is no starting point for a Service.
+  const like = source.node.type === says.type ? source.node : (standIn(drawings)?.node ?? source.node);
+  const created = createNode({ type: says.type, x: clampCoord(at.x), y: clampCoord(at.y), width: like.width, height: like.height });
   const drawing: DraftNode = { ...created, same };
-  // The factory's own defaults give way to what the thing says and how the source looks, a field
-  // the source does without included: an Actor drawn framed must not come out borderless.
-  for (const key of new Set([...Object.keys(created), ...Object.keys(source.node), ...SHARED_FIELDS]) as Set<keyof DraftNode>) {
+  // The factory's own defaults give way to what the thing says and how that drawing looks, a field
+  // it does without included: an Actor drawn framed must not come out borderless.
+  for (const key of new Set([...Object.keys(created), ...Object.keys(like), ...SHARED_FIELDS]) as Set<keyof DraftNode>) {
     const shared = (SHARED_FIELDS as readonly string[]).includes(key);
     if (!shared && classOfField(key) !== 'style') continue;
-    const value = shared ? says[key as SharedField] : source.node[key];
+    const value = shared ? says[key as SharedField] : like[key];
     if (value === undefined) delete drawing[key];
     else (drawing as unknown as Record<string, unknown>)[key] = value;
   }
@@ -454,7 +463,7 @@ export function separate(file: DraftDocument, shapeId: string): DraftDocument {
   const paths: DepthPath[] = [self.path];
   if (same === shapeId) {
     const rest = appearancesOf(file, same).filter((member) => member.node.id !== shapeId);
-    const renamed = rest.length > 0 ? regroupedId(appearanceIndex(file).groups, rest.map((member) => member.node)) : '';
+    const renamed = rest.length > 0 ? regroupedId(file, rest.map((member) => member.node)) : '';
     for (const member of rest) {
       next.set(member.node.id, { ...member.node, same: renamed });
       paths.push(member.path);
@@ -480,9 +489,15 @@ export interface SettledSame {
  *   does not send its name and is not sent one.
  * - **A drawing that joins a group takes what the group says**, when the group has drawings that
  *   were in it before the edit. A group this edit made whole keeps what it was given.
+ * - **A shape that joins where the thing is already drawn is a copy.** One drawing of a thing to a
+ *   room, and none inside one of its own drawings or around one: a shape that would break that by
+ *   joining loses `same` and `ownName` and is its own thing. Only by joining: two drawings that two
+ *   people's edits left in one room are tolerated, and read like any others.
  * - **Two drawings edited differently in one edit**: the lowest shape id wins, field by field.
- * - **A group named after a shape that has left it is renamed.** Every member gets one id, worked
- *   out from the members (`regroupedId`), so every copy that makes this repair makes the same one.
+ * - **A group named after a shape that has left it is renamed**, when the edit touched the group
+ *   (a drawing changed, joined or left). Every member gets one id, worked out from the file
+ *   (`regroupedId`), so every copy that makes this repair makes the same one. An edit about
+ *   something else never rewrites a group it did not touch.
  *
  * Only what the edit changed is carried. Drawings that already disagreed and were not touched are
  * left as they are: that is for a person to settle (`applyEverywhere`), never a side effect of moving
@@ -496,14 +511,19 @@ export function settleSame(before: DraftDocument, after: DraftDocument): Settled
   if (after === before || after.nodes === before.nodes) return none;
   const now = appearanceIndex(after);
   if (now.groups.size === 0) return none;
-  const was = appearanceIndex(before).byId;
+  const was = appearanceIndex(before);
 
   const next = new Map<string, DraftNode>();
   const changed: SettledSame['changed'] = [];
   const renamed = new Set<string>();
   for (const [same, members] of now.groups) {
-    let regroup: string | undefined;
-    if (now.strays.has(same)) renamed.add((regroup = regroupedId(now.groups, members.map((member) => member.node), renamed)));
+    const regroup = now.strays.has(same)
+      ? (kept: readonly DraftNode[]) => {
+          const id = regroupedId(after, kept, renamed);
+          renamed.add(id);
+          return id;
+        }
+      : undefined;
     const settled = settledGroup(same, members, was, regroup);
     if (!settled) continue;
     members.forEach((member, index) => {
@@ -517,21 +537,47 @@ export function settleSame(before: DraftDocument, after: DraftDocument): Settled
   return { file: written(after, next, changed.map((entry) => entry.path)), changed };
 }
 
-/** One group as `settleSame` leaves it, member for member, or `null` when it is left as it is. */
-function settledGroup(same: string, members: readonly Appearance[], was: ReadonlyMap<string, Appearance>, regroup: string | undefined): DraftNode[] | null {
-  const stray = regroup !== undefined;
+/** Whether `one` is drawn where `other` is: in its room, inside it, or around it. */
+function crowds(one: Appearance, other: Appearance): boolean {
+  return pathKey(one.path) === pathKey(other.path) || one.path.includes(other.node.id) || other.path.includes(one.node.id);
+}
+
+/**
+ * One group as `settleSame` leaves it, member for member, or `null` when it is left as it is.
+ * `regroup`, for a group named after a shape that is not in it, gives the id its members take.
+ */
+function settledGroup(
+  same: string,
+  members: readonly Appearance[],
+  was: AppearanceIndex,
+  regroup: ((kept: readonly DraftNode[]) => string) | undefined,
+): DraftNode[] | null {
   // Whoever was already in this group, and of those who changed since, lowest shape id first.
   const stayed = new Set<string>();
   const edited: { node: DraftNode; old: DraftNode }[] = [];
+  const joiners: Appearance[] = [];
   for (const member of members) {
-    const old = was.get(member.node.id)?.node;
-    if (old?.same !== same) continue;
+    const old = was.byId.get(member.node.id)?.node;
+    if (old?.same !== same) {
+      joiners.push(member);
+      continue;
+    }
     stayed.add(member.node.id);
     if (old !== member.node) edited.push({ node: member.node, old });
   }
-  // Nothing to carry: nobody was here before to carry from, or nobody changed and nobody joined.
-  if (!stray && (stayed.size === 0 || (edited.length === 0 && stayed.size === members.length))) return null;
+  // Nothing the edit did here: nobody changed, nobody joined, nobody left.
+  const left = (was.groups.get(same)?.length ?? 0) > stayed.size;
+  if (edited.length === 0 && joiners.length === 0 && !left) return null;
   edited.sort((a, b) => (a.node.id < b.node.id ? -1 : 1));
+
+  // Who joins and who is a copy. Outermost first, then by shape id, so of a shape that arrives
+  // holding a drawing of the thing it is itself a drawing of, it is the outer that joins.
+  const copies = new Set<string>();
+  const kept = members.filter((member) => stayed.has(member.node.id));
+  for (const joiner of [...joiners].sort((a, b) => a.path.length - b.path.length || (a.node.id < b.node.id ? -1 : 1))) {
+    if (kept.some((member) => crowds(joiner, member))) copies.add(joiner.node.id);
+    else kept.push(joiner);
+  }
 
   // Each field's one source: the first drawing, by id, that changed it. A name is one field here.
   const sources = new Map<SharedField, DraftNode>();
@@ -551,6 +597,7 @@ function settledGroup(same: string, members: readonly Appearance[], was: Readonl
   }
 
   const nodes = members.map((member) => {
+    if (copies.has(member.node.id)) return alone(member.node);
     if (!stayed.has(member.node.id)) return member.node;
     let node = member.node;
     if (typed && typed !== member.node) node = carried(node, typed, ['type']);
@@ -562,16 +609,24 @@ function settledGroup(same: string, members: readonly Appearance[], was: Readonl
   });
 
   // A newcomer reads as the group does, once the group has settled what that is.
-  if (stayed.size > 0 && stayed.size < members.length) {
+  if (stayed.size > 0 && joiners.length > copies.size) {
     const reading = readingOfNodes(nodes.filter((node) => stayed.has(node.id)));
     if (reading) {
       nodes.forEach((node, index) => {
-        if (!stayed.has(node.id)) nodes[index] = carried(node, reading.values, SHARED_FIELDS);
+        if (!stayed.has(node.id) && !copies.has(node.id)) nodes[index] = carried(node, reading.values, SHARED_FIELDS);
       });
     }
   }
 
-  if (regroup !== undefined) nodes.forEach((node, index) => (nodes[index] = { ...node, same: regroup }));
+  if (regroup) {
+    const staying = nodes.filter((node) => !copies.has(node.id));
+    if (staying.length > 0) {
+      const id = regroup(staying);
+      nodes.forEach((node, index) => {
+        if (!copies.has(node.id)) nodes[index] = { ...node, same: id };
+      });
+    }
+  }
   return nodes;
 }
 
@@ -632,7 +687,8 @@ export function shareNameHere(file: DraftDocument, shapeId: string): DraftDocume
 
 /** Whether what the two versions of one shape say differs in anything a group of drawings shares or is made by. */
 function sharesDiffer(was: DraftNode | undefined, now: DraftNode): boolean {
-  if (!was) return now.same !== undefined;
+  // New here: itself, or anything it brings in its rooms, however deep.
+  if (!was) return now.same !== undefined || (now.inside?.nodes.some((inner) => sharesDiffer(undefined, inner)) ?? false);
   if (now.same === undefined && was.same === undefined) return false;
   if (now.same !== was.same || now.ownName !== was.ownName) return true;
   for (const field of SHARED_FIELDS) if (now[field] !== was[field]) return true;

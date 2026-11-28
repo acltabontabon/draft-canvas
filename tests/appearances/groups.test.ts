@@ -191,6 +191,12 @@ describe('a group of drawings', () => {
     expect(find(apart, 'orders-shop').same).toBe('s_orders-billing_3');
     expect(find(apart, 'orders-billing').same).toBe('s_orders-billing_3');
     expect(appearancesOf(apart, 's_orders-billing').map((member) => member.node.id)).toEqual(['elsewhere']);
+    // Nor may it be the id of some shape, in any room: that would be a group named after a shape
+    // outside it, the very thing being put right.
+    const named = store([], { shop: [shape('orders-shop', 'service', 'Orders', { same: 'orders' }), shape('s_orders-billing', 'component', 'Oddly named')], billing: [shape('orders-billing', 'service', 'Orders', { same: 'orders' })] });
+    const founded = { ...named, nodes: named.nodes.map((node) => (node.id === 'orders' ? { ...node, same: 'orders' } : node)) };
+    expect(find(separate(founded, 'orders'), 'orders-shop').same).toBe('s_orders-billing_2');
+    expect(appearanceIndex(separate(founded, 'orders')).strays.size).toBe(0);
     // Alone in its group, it only stops being in one.
     const lone = { ...store(), nodes: store().nodes.map((node) => (node.id === 'orders' ? { ...node, same: 'orders', ownName: true as const } : node)) };
     expect(find(separate(lone, 'orders'), 'orders')).toEqual(find(store(), 'orders'));
@@ -346,8 +352,10 @@ describe('settleSame', () => {
 
   it('leaves a group this edit made whole as it was given', () => {
     const file = store();
-    const after = embed(file, ['shop'], addNodes(viewOf(file, ['shop'])!, [shape('a', 'service', 'Alpha', { same: 's_new' }), shape('b', 'service', 'Beta', { same: 's_new' })]));
+    const one = embed(file, ['shop'], addNodes(viewOf(file, ['shop'])!, [shape('a', 'service', 'Alpha', { same: 's_new' })]));
+    const after = embed(one, ['billing'], addNodes(viewOf(one, ['billing'])!, [shape('b', 'database', 'Beta', { same: 's_new' })]));
     expect(settleSame(file, after)).toEqual({ file: after, changed: [] });
+    expect(settleSame(file, after).file).toBe(after);
   });
 
   it('lets the lowest shape id win, field by field, when two drawings were edited at once', () => {
@@ -369,11 +377,20 @@ describe('settleSame', () => {
     // What two people leave between them: one took the first shape out, the other drew it again.
     const strayed: DraftDocument = { ...file, nodes: file.nodes.map((node) => (node.id === 'orders' ? (({ same: _same, ...rest }) => rest)(node) : node)) };
     expect([...appearanceIndex(strayed).strays]).toEqual(['orders']);
-    const { file: settled, changed } = edit(strayed, [], (view) => updateNode(view, 'shipping', { x: 1300 }));
+    // An edit that has nothing to do with the group leaves it exactly as it is.
+    const unrelated = edit(strayed, [], (view) => updateNode(view, 'shipping', { x: 1300, text: 'Dispatch' }));
+    expect(unrelated.file).toBe(unrelated.after);
+    expect(edit(strayed, ['shop'], (view) => updateNode(view, 'cart', { text: 'Basket' })).changed).toEqual([]);
+    // One that touches a drawing in it puts it right: here, a drag of one of them.
+    const { file: settled, changed } = edit(strayed, ['shop'], (view) => updateNode(view, 'orders-shop', { x: 640 }));
     // The id anybody's copy would give it: from its members, never at random.
-    expect(find(settled, 'orders-shop').same).toBe('s_orders-billing');
+    expect(find(settled, 'orders-shop')).toMatchObject({ same: 's_orders-billing', x: 640 });
     expect(find(settled, 'orders-billing').same).toBe('s_orders-billing');
-    expect(edit(strayed, [], (view) => updateNode(view, 'shipping', { x: 1400 })).file.nodes.find((node) => node.id === 'shop')).toEqual(find(settled, 'shop'));
+    expect(edit(strayed, ['billing'], (view) => updateNode(view, 'orders-billing', { x: 9 })).file.nodes.find((node) => node.id === 'shop')!.inside!.nodes[1]!.same).toBe('s_orders-billing');
+    // So does one leaving it, and one joining it.
+    expect(find(edit(strayed, ['shop'], (view) => removeElements(view, ['orders-shop'])).file, 'orders-billing').same).toBe('s_orders-billing');
+    const joined = edit(strayed, ['shipping'], (view) => addNodes(view, [shape('late', 'service', 'Orders', { same: 'orders' })])).file;
+    expect(new Set(['late', 'orders-shop', 'orders-billing'].map((id) => find(joined, id).same))).toEqual(new Set(['s_late']));
     expect('same' in find(settled, 'orders')).toBe(false);
     expect(logicalId(find(settled, 'orders'))).toBe('orders');
     expect(changed.map((entry) => entry.id)).toEqual(['orders-shop', 'orders-billing']);
@@ -430,6 +447,62 @@ describe('drawing again a shape that drawings still name without it', () => {
     expect(appearancesOf(drawn.file, 's_orders-billing').map((member) => member.node.id)).toEqual(['orders-shop', 'orders-billing']);
     expect(appearanceIndex(drawn.file).strays.size).toBe(0);
     expect(settleSame(strayed, drawn.file).file).toBe(drawn.file);
+  });
+});
+
+describe('one drawing of a thing to a room, and never inside itself', () => {
+  it('makes a shape that joins a group where the thing is already drawn a copy instead', () => {
+    const file = drawnThrice({ top: { technology: 'Kotlin' }, shop: { technology: 'Kotlin' }, billing: { technology: 'Kotlin' } });
+    // Into Shop, which already has a drawing of Orders: pasted there, say, as a move.
+    const second = edit(file, ['shop'], (view) => addNodes(view, [shape('again', 'service', 'Whatever', { same: 'orders', ownName: true, x: 900 })]));
+    expect(find(second.file, 'again')).toEqual(shape('again', 'service', 'Whatever', { x: 900 }));
+    expect(second.changed).toEqual([{ id: 'again', path: ['shop'] }]);
+    expect(ids(appearancesOf(second.file, 'orders'))).toEqual(['orders', 'orders-shop', 'orders-billing']);
+    // Inside one of the thing's own drawings.
+    const inside = edit(file, ['shop', 'orders-shop'], (view) => addNodes(view, [shape('within', 'service', 'Orders', { same: 'orders' })]));
+    expect('same' in find(inside.file, 'within')).toBe(false);
+    // Around one: a shape that arrives holding a drawing of the thing it claims to be.
+    const around = edit(file, ['shipping'], (view) => addNodes(view, [shape('outer', 'service', 'Orders', { same: 'orders', inside: room([shape('inner', 'service', 'Orders', { same: 'orders' })]) })]));
+    expect('same' in find(around.file, 'outer')).toBe(true);
+    expect('same' in find(around.file, 'inner')).toBe(false);
+    // Elsewhere it joins as before.
+    const fine = edit(file, ['shipping'], (view) => addNodes(view, [shape('late', 'service', 'Whatever', { same: 'orders' })]));
+    expect(find(fine.file, 'late')).toMatchObject({ same: 'orders', text: 'Orders', technology: 'Kotlin' });
+  });
+
+  it('keeps one of two that arrive together in one room', () => {
+    const file = store();
+    const { file: settled } = edit(file, ['shop'], (view) => addNodes(view, [shape('b', 'service', 'Beta', { same: 's_new' }), shape('a', 'service', 'Alpha', { same: 's_new' })]));
+    // The lower shape id, whichever came first in the list; the other is a shape of its own.
+    expect(find(settled, 'a').same).toBe('s_new');
+    expect(find(settled, 'b')).toEqual(shape('b', 'service', 'Beta'));
+    expect(settleSame(file, settled).file).toBe(settled);
+  });
+
+  it('still reads a group that two people left with two drawings in one room', () => {
+    // Each drew it into Shop on their own copy; both landed. Tolerated, and never a reason to throw.
+    const file = drawnThrice();
+    const both = embed(file, ['shop'], addNodes(viewOf(file, ['shop'])!, [shape('orders-shop-2', 'service', 'Orders', { same: 'orders', x: 900, technology: 'Go' })]));
+    const members = appearancesOf(both, 'orders');
+    expect(ids(members)).toEqual(['orders', 'orders-shop', 'orders-shop-2', 'orders-billing']);
+    expect(standIn(members)!.node.id).toBe('orders');
+    expect(readingOf(members)).toMatchObject({ values: { text: 'Orders' }, differs: ['technology'] });
+    expect(ids(counterpartsOf(both, 'orders-shop'))).toEqual(['orders', 'orders-shop-2', 'orders-billing']);
+    // An edit to one is carried to all four, and neither of the two is thrown out for the other.
+    const { file: settled } = edit(both, [], (view) => updateNode(view, 'orders', { text: 'Ordering' }));
+    expect(appearancesOf(settled, 'orders').map((member) => member.node.text)).toEqual(['Ordering', 'Ordering', 'Ordering', 'Ordering']);
+    expect(drawAgain(both, 'orders-shop-2', ['shipping'], { x: 0, y: 0 })).not.toBeNull();
+  });
+
+  it('gives a new drawing the box of the drawing whose type it takes', () => {
+    // Left disagreeing by two people: the top drawing is a Service, the one in Shop a Data Store.
+    const store2 = shape('orders-shop', 'database', 'Orders', { same: 'orders', accent: 'amber' });
+    const file = drawnThrice({ top: { width: 260, height: 96, accent: 'violet' }, shop: { ...store2 } });
+    const drawn = drawAgain(file, 'orders-shop', ['shipping'], { x: 0, y: 0 })!;
+    const again = find(drawn.file, drawn.id);
+    // A Service, as the group reads; so a Service's box and look, not the Data Store's.
+    expect(again).toMatchObject({ type: 'service', width: 260, height: 96, accent: 'violet' });
+    expect(reload(drawn.file).repairs).toEqual([]);
   });
 });
 
@@ -508,11 +581,11 @@ describe('going by the thing’s name again', () => {
 });
 
 describe('touchesSame', () => {
-  const room = () => viewOf(drawnThrice(), ['shop'])!.nodes;
+  const shopNodes = () => viewOf(drawnThrice(), ['shop'])!.nodes;
   const withNode = (nodes: readonly DraftNode[], id: string, patch: Partial<DraftNode>) => nodes.map((node) => (node.id === id ? { ...node, ...patch } : node));
 
   it('is false for a drag, a resize or a restyle of a drawing, and for anything done to another shape', () => {
-    const nodes = room();
+    const nodes = shopNodes();
     expect(touchesSame(nodes, nodes)).toBe(false);
     expect(touchesSame(nodes, [...nodes])).toBe(false);
     for (const patch of [{ x: 640, y: 80 }, { width: 240, height: 120 }, { accent: 'rose' as const }, { description: 'Seen from the shop.' }, { held: true }, { parentId: 'cart' }, { z: 4 }]) {
@@ -526,13 +599,17 @@ describe('touchesSame', () => {
   });
 
   it('is true when a drawing says something different in what its group shares, joins, leaves, or is new', () => {
-    const nodes = room();
+    const nodes = shopNodes();
     for (const patch of [{ text: 'Ordering' }, { technology: 'Kotlin' }, { replicas: 2 }, { serviceKind: 'api' as const }, { type: 'queue' as const }, { textOrigin: 'auto' as const }, { ownName: true as const }, { same: 'other' }, { same: undefined }]) {
       expect(touchesSame(nodes, withNode(nodes, 'orders-shop', patch))).toBe(true);
     }
     expect(touchesSame(nodes, withNode(nodes, 'cart', { same: 'orders' }))).toBe(true);
     expect(touchesSame(nodes, [...nodes, shape('late', 'service', 'Orders', { same: 'orders' })])).toBe(true);
     expect(touchesSame(nodes, [shape('late', 'service', 'Orders', { same: 'orders' }), ...nodes])).toBe(true);
+    // A drawing that arrives inside another shape, however deep: pasted, or moved in from elsewhere.
+    const holding = shape('box', 'service', 'Box', { inside: room([shape('deep', 'service', 'Deep', { inside: room([shape('d', 'service', 'Orders', { same: 'orders' })]) })]) });
+    expect(touchesSame(nodes, [...nodes, holding])).toBe(true);
+    expect(touchesSame(nodes, [...nodes, shape('box', 'service', 'Box', { inside: room([shape('plain', 'service', 'Plain')]) })])).toBe(false);
     expect(touchesSame([], nodes)).toBe(true);
     // Found whatever else moved or was reordered in the same edit.
     expect(touchesSame(nodes, [...withNode(nodes, 'orders-shop', { text: 'Ordering' })].reverse())).toBe(true);
