@@ -11,6 +11,7 @@ import { useStyleStore } from '../../store/styleStore';
 import { useUiStore } from '../../store/uiStore';
 import { usePersonality } from '../../theme/usePersonality';
 import { Button } from '../common/Button';
+import { CAMERA_MS } from '../../camera/moves';
 import { AppearanceSettings } from '../settings/AppearanceSettings';
 // The panel's own look, and that of every row inside it. Imported here, not only by the Settings
 // dialog: on the web this panel is the only thing that shows these.
@@ -78,7 +79,7 @@ export function StylePanel() {
     const restore = back ? window.setTimeout(() => {
       const state = useEditorStore.getState();
       if (camera.current.moved || state.document.metadata.id !== back.documentId || pathKey(state.path) !== back.room) return;
-      void setViewport(back.viewport, { duration: motionMs(320) });
+      void setViewport(back.viewport, { duration: motionMs(CAMERA_MS.nudge) });
     }, wait) : undefined;
     const timer = window.setTimeout(() => setLeaving(false), wait);
     return () => {

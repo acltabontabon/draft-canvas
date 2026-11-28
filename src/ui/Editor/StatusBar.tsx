@@ -20,6 +20,7 @@ import { checksOf } from '../../store/checks';
 import { roomMayHaveOutage } from '../../store/outage';
 import { toggleOutage } from '../../commands/outage';
 import type { SaveFailure } from '../../storage/saveFailure';
+import { CAMERA_MS } from '../../camera/moves';
 import { HistoryStatus } from './history/HistoryStatus';
 
 /**
@@ -446,7 +447,7 @@ function ZoomControls() {
   useEffect(() => {
     if (fitRequestId === 0) return;
     const state = useEditorStore.getState();
-    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(320), nodes: flowFitViewNodes(state) });
+    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
     useUiStore.getState().clearFitRequest(fitRequestId);
   }, [fitRequestId, fitView]);
   const fitNow = () => {

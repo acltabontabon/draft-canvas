@@ -247,7 +247,7 @@
 
 .dc-junction-picture-art {
   display: block;
-  animation: dc-junction-picture-in 160ms ease;
+  animation: dc-junction-picture-in var(--dc-dur) ease;
 }
 
 .dc-junction-picture-art svg {

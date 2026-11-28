@@ -12,6 +12,7 @@ import { deviceStyle } from '../store/styleStore';
 import { usePersonality } from '../theme/usePersonality';
 import { useTheme } from '../theme/useTheme';
 import { ViewportLayer } from './ViewportLayer';
+import { CAMERA_MS } from '../camera/moves';
 
 /**
  * The history lens: a past revision drawn where the live diagram is, privately and read-only.
@@ -140,7 +141,7 @@ export function HistoryLens() {
     const rect = container?.getBoundingClientRect();
     if (!rect) return;
     const frame = frameRevision(previousView, view, flow.getViewport(), { width: rect.width, height: rect.height }, PRESENTATION_INSETS);
-    if (frame.kind !== 'stay') void flow.setViewport(frame.camera, { duration: motionMs(frame.kind === 'fit' ? 520 : 320) });
+    if (frame.kind !== 'stay') void flow.setViewport(frame.camera, { duration: motionMs(frame.kind === 'fit' ? CAMERA_MS.overview : CAMERA_MS.nudge) });
   }, [lens, view, previousView, focus, flow]);
 
   useEffect(() => () => running.current.forEach((animation) => animation.cancel()), []);

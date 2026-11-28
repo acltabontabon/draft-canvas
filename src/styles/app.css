@@ -897,7 +897,7 @@ kbd {
   -webkit-mask-image: radial-gradient(ellipse 60% 60% at var(--cx, 50%) 50%, #000 20%, transparent 100%);
   mask-image: radial-gradient(ellipse 60% 60% at var(--cx, 50%) 50%, #000 20%, transparent 100%);
   opacity: 0.7;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 /* The frame hugs the drawing, not the tile — selecting a starter looks like selecting the
@@ -920,7 +920,7 @@ kbd {
   height: 76px;
   overflow: visible;
   color: var(--dc-text-muted);
-  transition: color 120ms ease;
+  transition: color var(--dc-dur-fast) ease;
 }
 
 .dc-starter:hover .dc-starter-glyph,
@@ -952,7 +952,7 @@ kbd {
   font-size: 13px;
   font-weight: 550;
   line-height: 20px;
-  transition: color 120ms ease;
+  transition: color var(--dc-dur-fast) ease;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -971,8 +971,8 @@ kbd {
   opacity: 0;
   transform: translateY(2px);
   transition:
-  opacity 120ms ease,
-  transform 120ms var(--dc-ease-out);
+  opacity var(--dc-dur-fast) ease,
+  transform var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 .dc-starter:hover .dc-starter-description,
@@ -1279,7 +1279,7 @@ kbd {
 
 @media (prefers-reduced-motion: no-preference) {
   .dc-editor {
-  animation: dc-screen-in 160ms var(--dc-ease-out) both;
+  animation: dc-screen-in var(--dc-dur) var(--dc-ease-out) both;
   }
 }
 
@@ -1478,8 +1478,8 @@ kbd {
   font-weight: 600;
   line-height: 20px;
   transition:
-  background-color 120ms var(--dc-ease-out),
-  border-color 120ms var(--dc-ease-out);
+  background-color var(--dc-dur-fast) var(--dc-ease-out),
+  border-color var(--dc-dur-fast) var(--dc-ease-out);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1580,16 +1580,16 @@ kbd {
   color: var(--dc-text-muted);
   font-size: 12.5px;
   transition:
-  background-color 120ms var(--dc-ease-out),
-  border-color 120ms var(--dc-ease-out),
-  color 120ms var(--dc-ease-out),
-  box-shadow 120ms var(--dc-ease-out),
+  background-color var(--dc-dur-fast) var(--dc-ease-out),
+  border-color var(--dc-dur-fast) var(--dc-ease-out),
+  color var(--dc-dur-fast) var(--dc-ease-out),
+  box-shadow var(--dc-dur-fast) var(--dc-ease-out),
   transform 140ms var(--dc-ease-out);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .dc-create-rail .dc-button:active:not(:disabled) {
-  transition-duration: 120ms, 120ms, 120ms, 120ms, 60ms;
+  transition-duration: var(--dc-dur-fast), var(--dc-dur-fast), var(--dc-dur-fast), var(--dc-dur-fast), 60ms;
   }
 }
 
@@ -1658,7 +1658,7 @@ kbd {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
-  transition: max-width 220ms var(--dc-ease-out), opacity 160ms ease, margin 220ms var(--dc-ease-out);
+  transition: max-width var(--dc-dur-slow) var(--dc-ease-out), opacity var(--dc-dur) ease, margin var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 .dc-create-rail .dc-tool[data-active='true'] {
@@ -1702,7 +1702,7 @@ kbd {
   line-height: 1;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 .dc-create-rail:hover .dc-tool-key,
@@ -1731,7 +1731,7 @@ kbd {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
-  transition: color 120ms var(--dc-ease-out);
+  transition: color var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 .dc-create-rail .dc-tool-shapes:is(:hover, [data-open]) .dc-tool-shapes-word {
@@ -1747,7 +1747,7 @@ kbd {
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0.7;
-  transition: transform 160ms var(--dc-ease-out);
+  transition: transform var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-create-rail .dc-tool-shapes[data-open]:not([data-active='true']) {
@@ -2114,7 +2114,7 @@ kbd {
   background: var(--dc-surface-raised);
   box-shadow: var(--dc-shadow-panel);
   font-size: 12.5px;
-  animation: dc-tidy-bar-in 160ms ease-out;
+  animation: dc-tidy-bar-in var(--dc-dur) ease-out;
 }
 
 .dc-tidy-bar-text {
@@ -2377,9 +2377,9 @@ button.dc-status-level:focus-visible {
   backdrop-filter: blur(6px);
   font-size: 12.5px;
   transition:
-  background-color 160ms var(--dc-ease-out),
-  border-color 160ms var(--dc-ease-out),
-  box-shadow 160ms var(--dc-ease-out);
+  background-color var(--dc-dur) var(--dc-ease-out),
+  border-color var(--dc-dur) var(--dc-ease-out),
+  box-shadow var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-depth[data-open='true'] {
@@ -2552,7 +2552,7 @@ button.dc-depth-plate-step {
 .dc-depth-layer {
   position: relative;
   z-index: 1;
-  animation: dc-depth-deal 220ms var(--dc-ease-out) both;
+  animation: dc-depth-deal var(--dc-dur-slow) var(--dc-ease-out) both;
   animation-delay: calc(var(--i) * 35ms);
 }
 
@@ -2638,7 +2638,7 @@ button.dc-depth-plate-step {
 /* ---- rows: where you are, and below ---- */
 .dc-depth-tier {
   position: relative;
-  animation: dc-depth-deal 220ms var(--dc-ease-out) both;
+  animation: dc-depth-deal var(--dc-dur-slow) var(--dc-ease-out) both;
   animation-delay: 70ms;
   --i: 1;
 }
@@ -3066,7 +3066,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   height: 4px;
   border-radius: 2px;
   background: var(--dc-border-strong);
-  transition: background-color 160ms ease, transform 160ms var(--dc-ease-out);
+  transition: background-color var(--dc-dur) ease, transform var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-present-tick[data-covered='true']::before {
@@ -3360,7 +3360,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   color: inherit;
   font: inherit;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dc-dur-fast) ease, border-color var(--dc-dur-fast) ease;
 }
 
 .dc-explain-flow-pick:hover,
@@ -4317,7 +4317,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   height: 24px;
   padding: 0 4px;
   opacity: 0;
-  transition: opacity 120ms ease, background 90ms ease, color 90ms ease;
+  transition: opacity var(--dc-dur-fast) ease, background 90ms ease, color 90ms ease;
 }
 
 .dc-flow-item-head:hover .dc-flow-item-actions .dc-button,
@@ -4394,7 +4394,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   height: 24px;
   padding: 0 3px;
   opacity: 0;
-  transition: opacity 120ms ease, background 90ms ease, color 90ms ease;
+  transition: opacity var(--dc-dur-fast) ease, background 90ms ease, color 90ms ease;
 }
 
 .dc-flow-step-row-group:hover .dc-flow-step-actions .dc-button,
@@ -4488,8 +4488,8 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 @media (prefers-reduced-motion: no-preference) {
   .dc-modal {
   transition:
-  width 160ms ease,
-  max-height 160ms ease;
+  width var(--dc-dur) ease,
+  max-height var(--dc-dur) ease;
   }
 }
 
@@ -4690,15 +4690,15 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   -webkit-user-select: none;
   user-select: none;
   transition:
-  background-color 120ms ease,
-  color 120ms ease;
+  background-color var(--dc-dur-fast) ease,
+  color var(--dc-dur-fast) ease;
 }
 
 .dc-export-mode svg {
   flex-shrink: 0;
   margin-top: 2px;
   color: var(--dc-text-faint);
-  transition: color 120ms ease;
+  transition: color var(--dc-dur-fast) ease;
 }
 
 .dc-export-mode-text {
@@ -4941,7 +4941,7 @@ button.dc-export-stage:focus-visible {
   font-size: 11px;
   font-weight: 500;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 button.dc-export-stage:hover .dc-export-stage-hint,
@@ -5538,9 +5538,9 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   -webkit-user-select: none;
   user-select: none;
   transition:
-  background-color 120ms ease,
-  color 120ms ease,
-  box-shadow 120ms ease;
+  background-color var(--dc-dur-fast) ease,
+  color var(--dc-dur-fast) ease,
+  box-shadow var(--dc-dur-fast) ease;
 }
 
 .dc-segmented-option:hover {
@@ -5618,7 +5618,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   background: transparent;
   color: var(--dc-text-faint);
   cursor: help;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dc-dur-fast) ease, color var(--dc-dur-fast) ease, border-color var(--dc-dur-fast) ease;
 }
 
 .dc-export-privacy:hover {
@@ -6455,7 +6455,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   border-radius: var(--dc-radius-lg);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
-  animation: dc-palette-in 120ms var(--dc-ease-out);
+  animation: dc-palette-in var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 @keyframes dc-palette-in {
@@ -6707,7 +6707,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
 .dc-points-remove {
   flex: none;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 .dc-points-row:hover .dc-points-remove,
@@ -7381,7 +7381,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   border-radius: 50%;
   background: var(--dc-ink-swatch);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dc-text) 18%, transparent);
-  transition: transform 120ms var(--dc-ease-out);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 /* The ink in hand: a ring of the rail's own paper, then the selection colour, round the dot. */
@@ -7433,7 +7433,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   font: inherit;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms var(--dc-ease-out), color 120ms var(--dc-ease-out);
+  transition: background-color var(--dc-dur-fast) var(--dc-ease-out), color var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 .dc-ink-choice:hover {
