@@ -706,8 +706,19 @@ export interface UiStore {
    * The part of the room a flow's step shows (`DraftFlowStep.frame`), outlined on the canvas while
    * its row in Flows is looked at, or for a moment after `Add this view` took it (`flash`). Canvas
    * chrome: transient, never saved, undone, shared or exported.
+   *
+   * It is of one step (`flowId`, `stepId`), and that is how the Flows panel lets go of it: when
+   * that step's view changes or goes, when the step or its row goes, and with the panel
+   * (`setFlowPanelOpen`). Told apart by the frame object instead, an outline whose step had just
+   * lost its view matched nothing and stayed on the canvas.
    */
-  framePreview: { frame: { x: number; y: number; width: number; height: number }; accent?: Accent; flash?: boolean } | null;
+  framePreview: {
+    flowId: string;
+    stepId: string;
+    frame: { x: number; y: number; width: number; height: number };
+    accent?: Accent;
+    flash?: boolean;
+  } | null;
   /** The Junction whose linked places are showing. Transient: never saved, undone or exported. */
   junctionPeek: JunctionPeekState | null;
   /**
@@ -1305,7 +1316,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setOpenPointsPanelOpen: (openPointsPanelOpen) => set(openPointsPanelOpen ? { openPointsPanelOpen, checksPanelOpen: false } : { openPointsPanelOpen }),
   setChecksPanelOpen: (checksPanelOpen) => set(checksPanelOpen ? { checksPanelOpen, openPointsPanelOpen: false } : { checksPanelOpen }),
   setOpenPointsResolvedOpen: (openPointsResolvedOpen) => set({ openPointsResolvedOpen }),
-  setFlowPanelOpen: (flowPanelOpen) => set({ flowPanelOpen }),
+  // Closing takes the outline of a step's view with it, in the same update: the rows that would
+  // let go of it are gone, and for a frame the canvas would show an outline belonging to nothing.
+  setFlowPanelOpen: (flowPanelOpen) => set(flowPanelOpen ? { flowPanelOpen } : { flowPanelOpen, framePreview: null }),
   // One panel is docked beside the canvas at a time: two would leave little canvas to look at.
   setOutlinePanelOpen: (outlinePanelOpen) => set(outlinePanelOpen ? { outlinePanelOpen, stylePanelOpen: false } : { outlinePanelOpen }),
   setStylePanelOpen: (stylePanelOpen, stylePanelTab = 'styles') => set(stylePanelOpen ? { stylePanelOpen, stylePanelTab, outlinePanelOpen: false } : { stylePanelOpen }),

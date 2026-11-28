@@ -453,13 +453,23 @@ export interface EditorStore {
    * half; this carries it only so the two can't disagree about whether there is anything to go
    * back to.
    *
+   * `from` is the room presenting started in, which is the room `viewport` is a view of and no
+   * other: a presenter may look inside a shape by hand and tell a flow there.
+   *
    * `room` is set while a walkthrough is inside a shape one of its steps went into
-   * (`commands/presentation.ts`): the room it began in. The presenter did not choose to be in
-   * there, so leaving Present from inside goes back to that room first, and its selection and
-   * camera are restored as they are for any presentation that ends where it started. Looking
-   * inside a shape by hand leaves this unset, and leaving Present from there stays there.
+   * (`commands/presentation.ts`): the room its outermost flow is told in, and that flow. The
+   * presenter did not choose to be in there, so leaving Present from inside goes back to that room
+   * first, with the flow that was being told there selected, as it is on leaving without having
+   * gone in. Its camera is restored only when it is the room presenting started in; any other
+   * lands as a room does. Looking inside a shape by hand leaves this unset, and leaving Present
+   * from there stays there.
+   *
+   * Nobody sets `room`: every write of a telling under way keeps it in step with the frames that
+   * telling has waiting (`returnFor`). Set by one caller and cleared by another, it outlived a
+   * step back out by hand, and an Escape much later threw the presenter out of a shape they had
+   * chosen to look inside.
    */
-  editReturn: { selection: Selection; viewport: DraftViewport | null; room?: DepthPath } | null;
+  editReturn: { selection: Selection; viewport: DraftViewport | null; from: DepthPath; room?: { path: DepthPath; flowId: string } } | null;
   focus: FocusState;
   outage: OutageView;
   /** The active flow: which flow's step badges show on the canvas, which the Flows panel
@@ -944,8 +954,6 @@ export interface EditorStore {
   /** Switches between editing and presenting. `viewport` is the camera to come back to when the
    *  presentation ends — passed only by the one entry point that starts a presentation. */
   setMode: (mode: EditorMode, viewport?: DraftViewport) => void;
-  /** The room leaving Present goes back to, or `null` to stay wherever it ends — see `editReturn.room`. */
-  setEditReturnRoom: (room: DepthPath | null) => void;
   setFlowPlayback: (playback: Partial<FlowPlaybackState>) => void;
 
   /* Focus mode */
@@ -1627,6 +1635,26 @@ function resetViewSession(): Pick<EditorStore, 'selection' | 'flowPlayback' | 'e
     outage: OUTAGE_OFF,
     selectedFlowId: null,
   };
+}
+
+/**
+ * What leaving Present goes back to, in step with the telling just written (`editReturn.room`):
+ * the room of the outermost frame it has waiting, or none with nothing waiting.
+ *
+ * Only a telling under way says anything. Playback that is off is on its way out (Escape stops it
+ * before it leaves Present) or was put down by a room change, with the walkthrough kept for the
+ * way back (`commands/telling.ts`): the room to go back to is still the one it began in.
+ */
+function returnFor(editReturn: EditorStore['editReturn'], playback: FlowPlaybackState): EditorStore['editReturn'] {
+  if (!editReturn || !playback.active) return editReturn;
+  const began = playback.outer?.[0];
+  if (!began) {
+    if (!editReturn.room) return editReturn;
+    const { room: _inside, ...rest } = editReturn;
+    return rest;
+  }
+  if (editReturn.room && editReturn.room.flowId === began.flowId && samePath(editReturn.room.path, began.path)) return editReturn;
+  return { ...editReturn, room: { path: began.path, flowId: began.flowId } };
 }
 
 /**
@@ -4512,16 +4540,25 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // ending, and none of it may greet the next one.
     if (mode === 'edit') useUiStore.getState().resetPresentation();
     // Out of a walkthrough that went inside a shape: back to the room it began in, so what is
-    // restored below (and the camera, by `EditorScreen`) belongs to the room being shown. One move:
-    // the room lands on the view presenting started from. Not mid-gesture, where no room changes.
+    // restored below (and the camera, by `EditorScreen`) belongs to the room being shown. One move,
+    // room and landing together. Not mid-gesture, where no room changes.
     const leavingFrom = get();
-    const began = leavingFrom.mode === 'present' && mode === 'edit' ? leavingFrom.editReturn?.room : undefined;
-    if (began && !samePath(began, leavingFrom.path) && !interaction) {
-      const viewport = leavingFrom.editReturn?.viewport;
-      useUiStore.getState().setArrival(viewport ? { path: began, camera: viewport } : null);
-      navigateTo(set, get, began);
+    const back = leavingFrom.mode === 'present' && mode === 'edit' ? leavingFrom.editReturn : null;
+    const began = back?.room;
+    let toldThere: string | null = null;
+    if (back && began && !samePath(began.path, leavingFrom.path) && !interaction) {
+      // The camera kept on the way in is a view of the room presenting started in, and lands that
+      // room only. Presenting started at the top, a shape looked inside by hand, its flow told and
+      // a step of it followed further in: leaving used to land that shape on the top level's camera.
+      // Any other room lands as a room does, with nothing asked of it.
+      const camera = samePath(began.path, back.from) ? back.viewport : null;
+      useUiStore.getState().setArrival(camera ? { path: began.path, camera } : null);
+      navigateTo(set, get, began.path);
       // That room is gone too: wherever was nearest is landed as a room always is.
-      if (!samePath(get().path, began)) useUiStore.getState().setArrival(null);
+      if (!samePath(get().path, began.path)) useUiStore.getState().setArrival(null);
+      // The room change let go of the lens with everything else about the room left. The flow that
+      // was being told here is the one a presentation left without going inside leaves selected.
+      else if (get().document.flows.some((flow) => flow.id === began.flowId)) toldThere = began.flowId;
     }
     set((s) => {
       const entering = mode === 'present' && s.mode !== 'present';
@@ -4538,18 +4575,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         // not a thing that should cost you your place in it.
         // What it was, less anything gone since — a collaborator may have deleted it meanwhile.
         selection: entering ? EMPTY_SELECTION : leaving && s.editReturn ? selectionThatExists(s.document, s.editReturn.selection) : s.selection,
+        ...(leaving && toldThere ? { selectedFlowId: toldThere } : {}),
         // Captured on the way in and spent on the way out, in the one place every entry and every
         // one of the six exits already passes through.
-        editReturn: entering ? { selection: s.selection, viewport: viewport ?? null } : leaving ? null : s.editReturn,
+        editReturn: entering ? { selection: s.selection, viewport: viewport ?? null, from: s.path } : leaving ? null : s.editReturn,
       };
-    });
-  },
-
-  setEditReturnRoom(room) {
-    set((s) => {
-      if (!s.editReturn) return s;
-      const { room: _before, ...rest } = s.editReturn;
-      return { editReturn: room ? { ...rest, room } : rest };
     });
   },
 
@@ -4576,6 +4606,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         flowPlayback: unchanged ? s.flowPlayback : merged,
         focus: exitsFocus ? { active: false, nodeIds: [], edgeIds: [] } : s.focus,
         outage: exitsOutage ? OUTAGE_OFF : s.outage,
+        editReturn: returnFor(s.editReturn, merged),
       };
     });
   },

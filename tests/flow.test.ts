@@ -16,6 +16,7 @@ import {
   flowMemberNodeIds,
   lensEdgeTier,
   lensNodeTier,
+  mergeEdgesInFlows,
   moveStepInFlow,
   nextFlowTitle,
   pruneFlowSteps,
@@ -35,7 +36,7 @@ import {
   updateFlowStepNote,
 } from '../src/document/flow';
 import { pasteDocument, removeElements } from '../src/document/operations';
-import type { DraftFlow } from '../src/document/types';
+import type { DraftDocument, DraftFlow, DraftFlowStep } from '../src/document/types';
 import { resolveFlowStep } from '../src/presentation/useFlowPlayback';
 import { parseDocument } from '../src/document/validate';
 import { CURRENT_VERSION, DRAFT_FORMAT } from '../src/document/types';
@@ -1186,5 +1187,47 @@ describe('parseDocument: a walkthrough’s fields are kept, repaired, and migrat
     expect(CURRENT_VERSION).toBe(36);
     const newer = parseDocument(JSON.stringify(file([], 37)));
     expect(newer.ok).toBe(false);
+  });
+});
+
+describe('two steps folded into one (a shape between two connectors taken away)', () => {
+  // A → G → B, told as two steps; G goes and the two connectors become A → B.
+  const through = (first: Partial<DraftFlowStep>, second: Partial<DraftFlowStep>): DraftDocument => ({
+    ...createDocument('Folded'),
+    nodes: [createNode({ id: 'n_a', type: 'service', x: 0, y: 0 }), createNode({ id: 'n_g', type: 'service', x: 300, y: 0 }), createNode({ id: 'n_b', type: 'service', x: 600, y: 0 })],
+    edges: [createEdge({ id: 'e_in', source: 'n_a', target: 'n_g' }), createEdge({ id: 'e_out', source: 'n_g', target: 'n_b' }), createEdge({ id: 'e_ab', source: 'n_a', target: 'n_b' })],
+    flows: [{ id: 'f_1', title: 'Through', steps: [{ id: 's1', edgeId: 'e_in', ...first }, { id: 's2', edgeId: 'e_out', ...second }] }],
+  });
+  const folded = (first: Partial<DraftFlowStep>, second: Partial<DraftFlowStep>) => mergeEdgesInFlows(through(first, second), 'e_in', 'e_out', 'e_ab').flows[0]!.steps;
+  const frame = { x: -40, y: -20, width: 900, height: 500 };
+  const other = { x: 10, y: 10, width: 300, height: 200 };
+
+  it('keeps the second step’s note, the shape it goes inside and the view it pinned', () => {
+    expect(folded({ caption: 'In' }, { caption: 'Out', note: 'Say where it lands.', enter: { nodeId: 'n_b', flowId: 'f_inner' }, frame })).toEqual([
+      { id: 's1', edgeId: 'e_ab', caption: 'In Out', note: 'Say where it lands.', enter: { nodeId: 'n_b', flowId: 'f_inner' }, frame },
+    ]);
+    // An older pinned camera is a view of its own too.
+    expect(folded({}, { viewport: { x: 5, y: 6, zoom: 1.5 } })).toEqual([{ id: 's1', edgeId: 'e_ab', viewport: { x: 5, y: 6, zoom: 1.5 } }]);
+  });
+
+  it('joins both notes, as it joins both captions, within what a note may hold', () => {
+    expect(folded({ note: 'First this.' }, { note: 'Then that.' })[0]!.note).toBe('First this.\nThen that.');
+    const long = folded({ note: 'a'.repeat(LIMITS.maxStepNoteLength - 3) }, { note: 'Then that.' })[0]!.note!;
+    expect(long).toHaveLength(LIMITS.maxStepNoteLength);
+    expect(long.endsWith('a\nTh')).toBe(true);
+  });
+
+  it('keeps the first step’s way inside and view where both have one, and never two views', () => {
+    const [step] = folded({ enter: { nodeId: 'n_a' }, frame }, { enter: { nodeId: 'n_b' }, frame: other });
+    expect(step).toEqual({ id: 's1', edgeId: 'e_ab', enter: { nodeId: 'n_a' }, frame });
+    expect(folded({ viewport: { x: 1, y: 2, zoom: 1 } }, { frame: other })).toEqual([{ id: 's1', edgeId: 'e_ab', viewport: { x: 1, y: 2, zoom: 1 } }]);
+  });
+
+  it('what it leaves is a flow a file keeps as written', () => {
+    const before = through({ note: 'First this.' }, { note: 'Then that.', enter: { nodeId: 'n_b' }, frame });
+    const after = removeElements(mergeEdgesInFlows(before, 'e_in', 'e_out', 'e_ab'), ['n_g'], ['e_in', 'e_out']);
+    const parsed = parseDocument(JSON.parse(JSON.stringify(after)));
+    expect(parsed.ok && parsed.repairs).toEqual([]);
+    expect(parsed.ok && parsed.document.flows).toEqual(JSON.parse(JSON.stringify(after.flows)));
   });
 });

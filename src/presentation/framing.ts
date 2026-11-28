@@ -192,9 +192,18 @@ export function shownRect(camera: DraftViewport, view: View, insets: Insets): Bo
 }
 
 /**
+ * The narrowest strip beside a panel that still counts as the view, in screen pixels: about one
+ * shape and the air round it. In a window too narrow to leave that much (a phone held upright, a
+ * split screen), what is beside the panel is a sliver nobody composed, and a step that kept it
+ * would present a tall slice of the diagram on every other screen.
+ */
+export const NARROWEST_VIEW_BESIDE = 200;
+
+/**
  * What a panel lying over the view takes from it: the strip between the panel and the nearest side
  * it reaches, so the part of the canvas a person can actually see is what is measured. A panel
- * that does not touch the view, or sits in the middle of it, takes nothing.
+ * that does not touch the view, or sits in the middle of it, takes nothing; so does one that
+ * leaves less than `NARROWEST_VIEW_BESIDE` beside it, where the whole view is the better answer.
  */
 export function coveredBy(view: Bounds, cover: Bounds | null): Insets {
   const none = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -207,8 +216,10 @@ export function coveredBy(view: Bounds, cover: Bounds | null): Insets {
   // The side it reaches from is the side it takes, out to its far edge.
   const fromLeft = right - view.x;
   const fromRight = view.x + view.width - left;
-  // Over all of it: nothing is left to measure, so the whole view is what is on screen.
-  if (Math.min(fromLeft, fromRight) >= view.width) return none;
+  // Over all of it, or all but a sliver: nothing worth measuring is left, so the whole view is
+  // what is on screen. It used to stop only at nothing, and a window 400px wide kept a step 88px
+  // wide and as tall as the canvas.
+  if (view.width - Math.min(fromLeft, fromRight) < NARROWEST_VIEW_BESIDE) return none;
   return fromRight <= fromLeft ? { ...none, right: fromRight } : { ...none, left: fromLeft };
 }
 

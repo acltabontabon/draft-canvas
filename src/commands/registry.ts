@@ -36,6 +36,7 @@ import { ALT_SYMBOL, MOD_SYMBOL } from '../lib/platform';
 import { canCreateInside, hasInside, ownerAt, totals } from '../depth/tree';
 import { backOut } from './depthNavigation';
 import { inheritedLevel, LEVEL_HINTS, LEVEL_LABELS } from '../depth/level';
+import { buildUpOf, pickable } from '../presentation/buildUp';
 import { WALK_OF_DIAGRAM, walkOfSelection } from '../presentation/walk';
 import { historyCommands } from './evolution';
 import { fileOf, fileWithLiveViewport, outermostSelected, ownsData, useEditorStore, viewLevel } from '../store/editorStore';
@@ -931,11 +932,15 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       title: 'Select all',
       group: 'canvas',
       shortcut: `${MOD_SYMBOL} A`,
+      // "All" is all that is there: following a telling that builds its picture up, what it has
+      // not reached yet is not on screen to be picked (`pickable`).
       run: (inner) =>
-        inner.editor.setSelection({
-          nodes: inner.editor.document.nodes.map((node) => node.id),
-          edges: [],
-        }),
+        inner.editor.setSelection(
+          pickable(buildUpOf(inner.editor), {
+            nodes: inner.editor.document.nodes.map((node) => node.id),
+            edges: [],
+          }),
+        ),
     });
   }
   // Always offered — see `pasteAtCommand`'s doc comment: `editor.clipboard` alone can't tell

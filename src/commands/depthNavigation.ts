@@ -101,11 +101,18 @@ interface Step {
     arrive: () => void;
     /** Coming back out onto the step that went inside: the view it was left with, when the history has it. */
     resume?: boolean;
+    /**
+     * Whether the presentation that asked is still under way, asked once the wait for a field being
+     * typed in is over. Present left in that tick used to be followed by the room change all the
+     * same: Escape, and then the editor inside a shape nobody had opened.
+     */
+    still: () => boolean;
   };
 }
 
 async function stepIn(nodeId: string, how: Step): Promise<boolean> {
   await commitEditing();
+  if (how.authored && !how.authored.still()) return false;
   const entrance = rectOfEntrance(nodeId);
   const state = useEditorStore.getState();
   const ui = useUiStore.getState();
@@ -153,6 +160,7 @@ async function stepIn(nodeId: string, how: Step): Promise<boolean> {
 
 async function stepOut(depth: number | undefined, how: Step): Promise<boolean> {
   await commitEditing();
+  if (how.authored && !how.authored.still()) return false;
   const state = useEditorStore.getState();
   if (state.path.length === 0) return false;
   const target = depth ?? state.path.length - 1;
@@ -244,9 +252,10 @@ export async function lookInside(nodeId: string): Promise<void> {
 /**
  * A step of a walkthrough goes inside a shape: one room change, landing where the walkthrough says
  * (`null` is Fit to view), with `arrive` writing what is told there before anything is drawn.
+ * `still` says whether the presentation that asked is still under way; with it over, nothing moves.
  */
-export async function stepInside(nodeId: string, landing: AskedLanding | null, arrive: () => void): Promise<boolean> {
-  return stepIn(nodeId, { own: true, landing, authored: { arrive } });
+export async function stepInside(nodeId: string, landing: AskedLanding | null, arrive: () => void, still: () => boolean): Promise<boolean> {
+  return stepIn(nodeId, { own: true, landing, authored: { arrive, still } });
 }
 
 /**
@@ -254,8 +263,8 @@ export async function stepInside(nodeId: string, landing: AskedLanding | null, a
  * the view the room was left with, when the history still has it (back onto the step that went
  * inside); otherwise it lands on `landing`, the frame of the step being carried on with.
  */
-export async function stepBackOut(landing: AskedLanding | null, arrive: () => void, resume = false): Promise<boolean> {
-  return stepOut(undefined, { own: true, landing, authored: { arrive, resume } });
+export async function stepBackOut(landing: AskedLanding | null, arrive: () => void, still: () => boolean, resume = false): Promise<boolean> {
+  return stepOut(undefined, { own: true, landing, authored: { arrive, resume, still } });
 }
 
 /** Climb back out — one room by default, or all the way out to `depth`. */

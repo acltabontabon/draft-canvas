@@ -101,6 +101,27 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
     (target ?? rootRef.current)?.focus();
   }, [open, renameRequestId, renamingId]);
 
+  // The outline of a step's view on the canvas (`uiStore.framePreview`) is that step's, not the
+  // pointer's. It goes when there is no longer a row showing that view: the view unpinned, the step
+  // or its flow removed (an undo and someone else's edit included), the flow folded away, the panel
+  // closed. And it follows the view when that changes under it. A row let go of it only on
+  // mouse-leave, by asking whether the frame outlined was still its step's; a row that had just
+  // lost its view, or was gone, never answered yes, and the outline stayed on the canvas. One just
+  // taken (`flash`) is left to its moment while its view is there.
+  //
+  // Here and not in each row's own effect clean-up: in development a row that has just mounted is
+  // taken down and put back once, which would let go of the outline `Add this view` had just drawn
+  // for it.
+  useEffect(() => {
+    const shown = useUiStore.getState().framePreview;
+    if (!shown) return;
+    const step = expandedId === shown.flowId ? document?.flows.find((flow) => flow.id === shown.flowId)?.steps.find((candidate) => candidate.id === shown.stepId) : undefined;
+    if (!step?.frame) useUiStore.getState().setFramePreview(null);
+    else if (!shown.flash && shown.frame !== step.frame) useUiStore.getState().setFramePreview({ ...shown, frame: step.frame });
+  }, [document, expandedId]);
+  // With the panel itself: presenting and tracing take it off the screen without closing it.
+  useEffect(() => () => useUiStore.getState().setFramePreview(null), []);
+
   if (!open || !document || !selection) return null;
 
   const nodes = nodeIndex(document.nodes);
@@ -418,8 +439,11 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
                           const frame = viewNow();
                           if (!frame) return;
                           useEditorStore.getState().addFlowSceneStep(flow.id, { frame });
+                          // The step it became: the last one, when there is a new one.
+                          const added = useEditorStore.getState().document.flows.find((f) => f.id === flow.id)?.steps.at(-1);
+                          if (!added || flow.steps.some((step) => step.id === added.id)) return;
                           // Shown what it took: the part of the canvas the panel leaves, outlined for a moment.
-                          flashFrame(frame, flow);
+                          flashFrame(frame, flow, added.id);
                         }}
                       >
                         Add this view
@@ -534,9 +558,12 @@ function FlowTitleInput({ flow, onDone }: { flow: DraftFlow; onDone: (title: str
 /** How long a frame just taken shows itself on the canvas (`.dc-frame-preview[data-flash]`). */
 const FRAME_FLASH_MS = 900;
 
-/** Outlines `frame` on the canvas for a moment, then lets go of it unless something else took its place. */
-function flashFrame(frame: DraftStepFrame, flow: DraftFlow): void {
-  const preview = { frame, flash: true, ...(flow.accent ? { accent: flow.accent } : {}) };
+/**
+ * Outlines `frame`, the view of the step `stepId`, on the canvas for a moment, then lets go of it
+ * unless something else took its place.
+ */
+function flashFrame(frame: DraftStepFrame, flow: DraftFlow, stepId: string): void {
+  const preview = { flowId: flow.id, stepId, frame, flash: true, ...(flow.accent ? { accent: flow.accent } : {}) };
   useUiStore.getState().setFramePreview(preview);
   window.setTimeout(() => {
     if (useUiStore.getState().framePreview === preview) useUiStore.getState().setFramePreview(null);
@@ -568,6 +595,10 @@ function useViewNow(panel: RefObject<HTMLElement | null>): () => DraftStepFrame 
  * commits a caption and ⌘Enter a note, leaving the field commits either, Escape keeps what was
  * there. The cancel is a ref for the reason `FlowTitleInput`'s is: `blur()` fires synchronously
  * from the Escape handler, before a render could carry a flag across.
+ *
+ * Only what was changed is written. A field left holding what it opened with (looked at, or typed
+ * in and put back) used to commit that on blur, over whatever someone else in a shared session
+ * had written in the step meanwhile.
  */
 function StepField({
   kind,
@@ -583,12 +614,15 @@ function StepField({
   onDone: (value: string | null) => void;
 }) {
   const cancelled = useRef(false);
+  // What the field opened with: `value` goes on following the step while the field is open.
+  const [opened] = useState(value);
   const shared = {
     autoFocus: true,
     'aria-label': label,
-    defaultValue: value,
+    defaultValue: opened,
     placeholder,
-    onBlur: (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => onDone(cancelled.current ? null : event.currentTarget.value),
+    onBlur: (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      onDone(cancelled.current || event.currentTarget.value === opened ? null : event.currentTarget.value),
     onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       event.stopPropagation();
       if (isImeKeyEvent(event)) return;
@@ -636,7 +670,10 @@ function StepRow({
   readOnly: boolean;
 }) {
   const [editing, setEditing] = useState<'caption' | 'note' | null>(null);
+  const [noteShown, setNoteShown] = useState(false);
   const captionRef = useRef<HTMLButtonElement>(null);
+  const flowId = flow.id;
+  const stepId = step.id;
   const edge = step.edgeId ? edges.get(step.edgeId) : undefined;
   if (step.edgeId && !edge) return null; // dangling — pruned on next edit, not shown meanwhile
   const source = edge ? nodes.get(edge.source) : undefined;
@@ -651,7 +688,12 @@ function StepRow({
   const entered = step.enter ? nodes.get(step.enter.nodeId) : undefined;
   const innerFlows = entered?.inside?.flows ?? [];
   // The flow the step names is not in that room: when presented, the room is shown instead.
-  const flowGone = entered !== undefined && step.enter?.flowId !== undefined && !innerFlows.some((inner) => inner.id === step.enter?.flowId);
+  const goneFlowId = entered !== undefined && step.enter?.flowId !== undefined && !innerFlows.some((inner) => inner.id === step.enter?.flowId) ? step.enter.flowId : undefined;
+  const flowGone = goneFlowId !== undefined;
+  // Nothing is drawn inside it yet: when presented, the step is told as any other, with nowhere to
+  // go (`commands/presentation.ts`). A walkthrough may be written before the inside is drawn, so
+  // the step keeps what it was asked for and says what will happen as things stand.
+  const emptyInside = entered !== undefined && !hasInside(entered);
   // "Go inside here" is about one shape: the only one the step lights, when it can hold an inside.
   const lit = [...new Set([...(edge ? [edge.source, edge.target] : []), ...extraNodes.map((node) => node.id)])];
   const only = !edge && lit.length === 1 ? nodes.get(lit[0]!) : undefined;
@@ -684,11 +726,12 @@ function StepRow({
   const store = () => useEditorStore.getState();
   // The part of the canvas this step shows, outlined there while its row is being looked at.
   const showFrame = () => {
-    if (step.frame) useUiStore.getState().setFramePreview({ frame: step.frame, ...(flow.accent ? { accent: flow.accent } : {}) });
+    if (step.frame) useUiStore.getState().setFramePreview({ flowId, stepId, frame: step.frame, ...(flow.accent ? { accent: flow.accent } : {}) });
   };
   const hideFrame = () => {
+    // Its own, and not one just taken, which has its moment whether or not the pointer stays.
     const shown = useUiStore.getState().framePreview;
-    if (shown && shown.frame === step.frame && !shown.flash) useUiStore.getState().setFramePreview(null);
+    if (shown && shown.flowId === flowId && shown.stepId === stepId && !shown.flash) useUiStore.getState().setFramePreview(null);
   };
   // One chip, not two: a step that goes inside the only shape it lights says so once.
   const chipNodes = entered && !edge && extraNodes.length === 1 && extraNodes[0]!.id === entered.id ? [] : extraNodes;
@@ -783,8 +826,21 @@ function StepRow({
           )}
         </span>
         {step.note && (
-          // A quiet mark, not the words: a note is for the presenter, and the row is read by everyone.
-          <span className="dc-flow-step-note-mark" role="img" aria-label="Has a note" title={`Note: ${step.note}`}>
+          // A quiet mark, not the words, so the row stays one line. The words are not kept from
+          // anyone: a note is in the diagram, and whoever has the file or a link to it can read it.
+          // Its tooltip for a pointer, which is also what a screen reader is told about the mark;
+          // and in a Tab's reach, showing the words under the row while it has focus, for a keyboard
+          // or a finger, which never open a tooltip. Read-only included, where More (the way to the
+          // note's field) is off.
+          <span
+            className="dc-flow-step-note-mark"
+            role="img"
+            tabIndex={0}
+            aria-label="Has a note"
+            title={`Note: ${step.note}`}
+            onFocus={() => setNoteShown(true)}
+            onBlur={() => setNoteShown(false)}
+          >
             <Icon name="quote" size={11} />
           </span>
         )}
@@ -827,6 +883,9 @@ function StepRow({
           />
         </span>
       </div>
+
+      {/* The note's words, while its mark has focus. */}
+      {step.note && noteShown && <p className="dc-flow-step-note-words">{step.note}</p>}
 
       {hasExtras && (
         <div className="dc-flow-step-extras">
@@ -876,11 +935,13 @@ function StepRow({
             </span>
           )}
           {entered && (
-            <span className="dc-flow-step-chip" data-warn={flowGone ? 'true' : undefined}>
+            <span className="dc-flow-step-chip" data-warn={emptyInside || flowGone ? 'true' : undefined}>
               <span className="dc-flow-step-chip-label">
-                {flowGone
-                  ? `Goes inside ${displayNameFor(entered)}. The flow it plays is no longer there: it shows the whole view`
-                  : `Goes inside ${displayNameFor(entered)}`}
+                {emptyInside
+                  ? `Would go inside ${displayNameFor(entered)}: nothing is drawn there yet`
+                  : flowGone
+                    ? `Goes inside ${displayNameFor(entered)}. The flow it plays is no longer there: it shows the whole view`
+                    : `Goes inside ${displayNameFor(entered)}`}
               </span>
               <Button
                 icon="close"
@@ -901,7 +962,7 @@ function StepRow({
             kind="note"
             label={`Note for step ${index + 1}`}
             value={step.note ?? ''}
-            placeholder="What you want to remember to say here. Saved with the diagram; shown while presenting when you press N."
+            placeholder="What you want to remember to say here. It is saved with the diagram, so anyone who opens it can read it."
             onDone={(value) => {
               if (value !== null) store().updateFlowStepNote(flow.id, step.id, value);
               setEditing(null);
@@ -931,7 +992,7 @@ function StepRow({
               const frame = viewNow();
               if (!frame) return;
               store().setFlowStepFrame(flow.id, step.id, frame);
-              flashFrame(frame, flow);
+              flashFrame(frame, flow, step.id);
             }}
           >
             {pinned ? 'Update pinned view' : 'Pin this view'}
@@ -939,7 +1000,11 @@ function StepRow({
           {canGoInside && only && (
             <Button
               variant="quiet"
-              title={`Stepping on from here goes inside ${displayNameFor(only)}, and comes back out to the next step`}
+              title={
+                hasInside(only)
+                  ? `Stepping on from here goes inside ${displayNameFor(only)}, and comes back out to the next step`
+                  : `Once something is drawn inside ${displayNameFor(only)}, stepping on from here goes inside it and comes back out to the next step`
+              }
               onClick={() => store().setFlowStepEnter(flow.id, step.id, { nodeId: only.id })}
             >
               Go inside here
@@ -955,9 +1020,18 @@ function StepRow({
                 <select
                   className="dc-flow-step-select"
                   aria-label={`What to show inside ${displayNameFor(entered)}`}
-                  value={flowGone ? '' : (step.enter?.flowId ?? '')}
+                  value={step.enter?.flowId ?? ''}
                   onChange={(event) => store().setFlowStepEnter(flow.id, step.id, { nodeId: entered.id, ...(event.target.value ? { flowId: event.target.value } : {}) })}
                 >
+                  {/* A flow that has gone is still what the step names, so it is what the menu
+                      shows: its own entry, the current one, never one to pick. Shown as "Show the
+                      whole view" instead, choosing that changed nothing and the step kept the
+                      flow that is not there. */}
+                  {goneFlowId !== undefined && (
+                    <option value={goneFlowId} disabled>
+                      A flow that is no longer there
+                    </option>
+                  )}
                   <option value="">Show the whole view</option>
                   {innerFlows.map((inner) => (
                     <option key={inner.id} value={inner.id}>

@@ -64,7 +64,9 @@ import { FONTS, cssFont } from '../render/text/fonts';
 import { Lru } from '../lib/lru';
 import { CAMERA_MS, REVEAL_SOURCE_MS, drawInMs } from '../camera/moves';
 import { motionMs, prefersReducedMotion } from '../lib/motion';
-import { edgeBuildUp, edgeRevealLate } from '../presentation/buildUp';
+import { buildUpOf, edgeBuildUp, edgeRevealLate } from '../presentation/buildUp';
+import { seenCrossings } from '../presentation/visibleEdges';
+import { useHeldForLanding } from './buildUpArrival';
 import { pointInBox } from '../lib/math';
 import { isImeKeyEvent } from '../lib/isEditableTarget';
 import { EdgeBendHandles, type BendPreview } from './EdgeBendHandles';
@@ -262,7 +264,11 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const playbackActive = useEditorStore(explaining);
   // A flow that is built up as it is told: this connector is not in the picture yet, or has just
   // come into it (`presentation/buildUp.ts`). Derived from the flow and the step, never stored.
-  const buildUp = useEditorStore((state) => edgeBuildUp(state, id));
+  const toldBuildUp = useEditorStore((state) => edgeBuildUp(state, id));
+  // The step a walkthrough lands on in a new room mounts this connector already arriving. It is
+  // kept out of the picture until the room has landed, and then comes in like any other
+  // (`buildUpArrival.ts`): to everything below, one more connector that was unseen a moment ago.
+  const buildUp = useHeldForLanding('edge', id, toldBuildUp === 'arriving') ? 'unseen' : toldBuildUp;
   // Coming into the picture going forward, the connector draws itself once, from where it leaves
   // to where it arrives. Only on the way in (unseen, then arriving): stepping back onto the step
   // that brought it finds it already drawn, and it does not perform again. The previous value is
@@ -372,7 +378,12 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // as an array for the same reason `spine` is safe as an object: the plan is memoized on the
   // (nodes, edges) pair and hands back a frozen, identity-stable list — the very same empty one
   // for every connector that crosses nothing, which is most of them.
-  const planned = useEditorStore((state) => crossingPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).crossingsFor(id));
+  // A connector a built-up telling has not reached is not there to step over: its arcs are left
+  // out of what is drawn, never out of the plan, so no route, lane or label moves as the picture
+  // fills in (`seenCrossings`, which keeps the list's identity: the plan's own, or one per step).
+  const planned = useEditorStore((state) =>
+    seenCrossings(crossingPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).crossingsFor(id), buildUpOf(state)),
+  );
   // A gesture makes three kinds of crossing unreliable, and all three are dropped for its duration
   // rather than recomputed per frame: this connector's own endpoint moving, the crossed
   // connector's endpoint moving, and — the quiet one — this connector merely detouring around a
@@ -1231,6 +1242,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           data-traced={traced ? 'true' : undefined}
           // Its words and chips come into a built-up picture with the line, not ahead of it.
           data-buildup={drawingIn ? 'unseen' : (buildUp ?? undefined)}
+          // Not in the picture, so not in the tree: the fade that hides them takes a moment to run.
+          aria-hidden={buildUp === 'unseen' ? true : undefined}
         >
           {hovering && edge.compensationFor && (
             <RecoveryHoverTooltip parentId={edge.compensationFor} x={labelX} y={labelY} side={route.labelSide} />

@@ -140,6 +140,36 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   `useFlowPlayback` judges against the requested camera. A presenter's pan sets `framing: 'manual'`;
   guided framing stays off until requested again.
 
+### Walkthroughs
+
+- A walkthrough is a flow: there is no second presentation engine, timeline or animation setting.
+  A step may carry `note`, `frame` and `enter`; a flow may `buildUp`. A step's own view is `frame`,
+  a world rectangle fitted to whatever window it is presented in (`fitFrame`); `viewport` is read
+  only where there is no `frame`, and nothing writes it. A scene (a view with nothing lit) is
+  presented undimmed: ask `explaining(state)`, not `flowPlayback.active`, for "is the canvas dimmed".
+- A walkthrough across views is a stack: `flowPlayback.outer` holds the tellings a step that went
+  inside left waiting, under what is told in the room on screen. Only `commands/presentation.ts`
+  writes it; `crossingFor` is the one place that decides when Next or Previous changes rooms, and
+  `useFlowPlayback` asks it first. With frames waiting, `flowId: null` is the room shown as a whole,
+  never the picker. Nothing that moves the camera or changes the flow is taken between rooms.
+- `enter.flowId` names a flow in another room: never validated, repaired or substituted. It is
+  resolved when played, and one that cannot be told shows the room and says so (`unplayed`).
+  `enter.nodeId` is a reference like any other: every path that rewrites ids accounts for it
+  (`tests/step-references.test.ts`), and a shape that cannot hold an inside never keeps one.
+- Build-up is derived by `presentation/buildUp.ts` from the flow and the step. It is never stored,
+  routed round, exported or shown outside a presentation. Unseen is `visibility` and `opacity`,
+  never `display`, and never hit-testable, focusable or announced. A connector draws in once, on
+  the way in only, at `drawInMs`, then its target appears; it never suggests traffic or timing. The
+  picture a room change flies shows the room as the audience was seeing it (`presentation/shown.ts`).
+- Words wait for the picture: while a room change is in flight no caption or card is shown, and
+  the new one arrives with the room.
+- A presenter's note is part of the diagram: anyone who has the file can read it in the Flows
+  panel. While presenting it shows only in the bar's own strip, only when
+  `uiStore.presentation.notes` is on, and never to a follower. No wording may call it private.
+- Everything an agent can set on a step or a flow is named in the proposal review
+  (`tests/agent/review-walkthrough.test.ts` is driven from the schema, so a new field fails until
+  it is listed).
+
 ### Styles
 
 - How a diagram is drawn is `DraftDocument.style` (`document/style.ts`), root-only and optional. Absent

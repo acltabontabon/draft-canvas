@@ -47,7 +47,7 @@ it('keeps Sketch crossing spans continuous so pencil subdivisions cannot erase l
   const d = 'M0 0 L480 0';
   const drawn = connectorStrokePath(d, 'across:0', PERSONALITY_PROFILES.sketch, true, true);
   for (const x of [120, 240, 360]) {
-    const crossed = bridgePath(drawn, [{ x, y: 0, nx: 0, ny: -1, otherSource: 'up', otherTarget: 'down' }]);
+    const crossed = bridgePath(drawn, [{ x, y: 0, nx: 0, ny: -1, otherSource: 'up', otherTarget: 'down', over: ['other'] }]);
     expect(crossed).not.toBe(drawn);
     expect(crossed.match(/C/g)).toHaveLength(2);
   }

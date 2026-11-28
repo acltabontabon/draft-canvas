@@ -59,6 +59,7 @@ import { SessionEnded } from '../collab/SessionEnded';
 import type { DocumentSession } from '../../store/useDocumentSession';
 import { isWalkId, WALK_OF_DIAGRAM, WALK_OF_SELECTION, walkOfDiagram, walkOfSelection, walkToPresent } from '../../presentation/walk';
 import { useFlowPlayback } from '../../presentation/useFlowPlayback';
+import { buildUpOf, pickable } from '../../presentation/buildUp';
 import { presentationScope, revealIn } from '../../presentation/presentationAttachments';
 import { useThemeValue } from '../../theme/useTheme';
 import { backOut, lookInside, shapeLeft } from '../../commands/depthNavigation';
@@ -1308,10 +1309,13 @@ export function useKeyboard({
             return;
           case 'a': {
             event.preventDefault();
-            state.setSelection({
-              nodes: state.document.nodes.map((node) => node.id),
-              edges: [],
-            });
+            // Less what a built-up telling being followed has not reached, as the command does.
+            state.setSelection(
+              pickable(buildUpOf(state), {
+                nodes: state.document.nodes.map((node) => node.id),
+                edges: [],
+              }),
+            );
             return;
           }
           case 'g':

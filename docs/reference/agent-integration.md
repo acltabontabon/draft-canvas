@@ -596,18 +596,23 @@ the person or code gives.
 - Updating `set.steps` keeps each surviving step's id, caption, note, highlights, the element it
   goes inside and its pinned view. Reads return steps in the form an update takes, so a step sent
   back unchanged keeps all of them.
-- `note` is what the presenter wants to remember to say at the step; `null` clears it. The
-  audience never sees it.
+- `note` is what the presenter wants to remember to say at the step; `null` clears it. It is part
+  of the diagram: anyone who has the file or a link to it and opens the Flows panel can read it.
+  While presenting it shows only when the presenter turns notes on, on the presenter's screen.
 - `inside: {shape, flow?}` sends the step inside an element of the view: presenting steps on from
   it into that element's inside view, plays the named flow of that view (or shows the view as a
   whole), and comes back out to the next step. `shape` must be a service or a component of the
   view, and `flow` a flow of its inside view, or the update is `INVALID_REFERENCE`. A step read
   with a flow that has since been deleted is kept as read. `null` clears it. On a new flow, a shape
-  that cannot hold an inside keeps the step and drops `inside`, with an advisory.
+  that cannot hold an inside keeps the step and drops `inside`, with an advisory; a `flow` that is
+  not there yet is kept as named (at most 128 characters, as long as an id may be) and said too.
 - `buildUp: true` on a flow (`set.buildUp` on an update) keeps what each step names unseen while
   presenting until the telling reaches it; `false` clears it.
 - `pinnedView: true` reads for a step a person pinned a view on, whichever way the file holds it;
   `pinnedView: false` drops it. Agents cannot pin one.
+- A review or proposal lists a flow, new or changed, with each step on a line (what it tells and
+  lights, the shape it goes inside and the flow played there, a pinned view) and every note in
+  full, so nothing an agent writes into a walkthrough lands unread.
 - These came without a contract change: every one is an optional addition, and requests written
   before them mean what they did.
 - Duplicate titles are `DUPLICATE_FLOW`. A relationship appears once per flow.
@@ -662,7 +667,8 @@ attachments and flow steps stay.
   with `inside: {…}`, or the first `add` with `view.inside`.
 - **`moveInside` / `moveOutside`** keep ids, attachments, evidence and internal connectors.
   Connectors across levels meet the owner. A flow moves only whole; a split flow, self-loop or
-  merging connectors is refused.
+  merging connectors is refused. A step that goes inside a shape is told with that shape: its
+  flow moves with it or the move is refused. A view pinned on a moved step shifts with the shapes.
 - **Text.** Services, data stores, queues, actors and components take `description` and
   `technology`.
 - **Boundaries** are groups of kind `system`, `domain`, `network`, `deployment`, `group` or

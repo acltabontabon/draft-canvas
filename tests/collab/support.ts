@@ -5,7 +5,7 @@
  */
 import { HAND_PRESETS } from '../../src/document/style';
 import { embed, roomsOf, viewOf, type DepthPath } from '../../src/depth/tree';
-import { addFlow, addStepToFlow, createFlow, pruneFlowSteps } from '../../src/document/flow';
+import { addFlow, addSceneStep, addStepToFlow, createFlow, pruneFlowSteps, setFlowBuildUp, setStepEnter, setStepFrame, updateFlowStepNote } from '../../src/document/flow';
 import { addOpenPoint, createOpenPoint, removeOpenPoint } from '../../src/document/openPoints';
 import { addEdges, addNodes, insideHeight, removeElements, setParent, setSettings, setStyle, setTitle, updateEdge, updateNode } from '../../src/document/operations';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
@@ -128,7 +128,25 @@ export function randomEdit(file: DraftDocument, rng: Rng, options: RandomEditOpt
   counter += 1;
 
   const stroke = pick(rng, inkOf(room));
-  switch (Math.floor(rng() * 23)) {
+  switch (Math.floor(rng() * 24)) {
+    // A walkthrough's own fields: a flow built up as it is told, a scene that shows a part of the
+    // room, a presenter's note, a pinned picture, and a step that goes inside a shape (one that can
+    // hold an inside, as the editor offers) to play a flow of the view in there when it has one.
+    case 23: {
+      if (!flow) return file;
+      const step = pick(rng, flow.steps);
+      const dice = rng();
+      const frame = { x: Math.round(rng() * 800) - 400, y: Math.round(rng() * 600) - 300, width: 200 + Math.round(rng() * 1000), height: 150 + Math.round(rng() * 700) };
+      if (dice < 0.2) return inRoom(file, path, (view) => setFlowBuildUp(view, flow.id, flow.buildUp !== true));
+      if (dice < 0.4) return inRoom(file, path, (view) => addSceneStep(view, flow.id, { frame, extraNodeIds: node ? [node.id] : [] }));
+      if (!step) return file;
+      if (dice < 0.6) return inRoom(file, path, (view) => updateFlowStepNote(view, flow.id, step.id, step.note && rng() < 0.3 ? '' : `Say ${counter}.\nThen go on.`));
+      if (dice < 0.8) return inRoom(file, path, (view) => setStepFrame(view, flow.id, step.id, step.frame && rng() < 0.3 ? undefined : frame));
+      const holder = pick(rng, room.nodes.filter(canHoldInside));
+      if (step.enter || !holder) return inRoom(file, path, (view) => setStepEnter(view, flow.id, step.id, undefined));
+      const told = pick(rng, holder.inside?.flows ?? []);
+      return inRoom(file, path, (view) => setStepEnter(view, flow.id, step.id, told ? { nodeId: holder.id, flowId: told.id } : { nodeId: holder.id }));
+    }
     // Linked Junctions: drawn into one of a few groups, in whichever room the edit lands in, then
     // renamed as a group, taken out of it or joined to another — the edits that touch several
     // Junctions, in several rooms, in one step.

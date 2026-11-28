@@ -59,7 +59,8 @@ When you present, the step shows the shape with its caption, and the **Next** co
 wears the mark a shape with an inside wears. `→` then goes inside and plays that flow from its
 first step; `→` past its end comes back out to your next step. `←` from the start of the inside
 comes back to the step itself. The caption and the bar change when the new view has arrived, not
-before.
+before, and a key pressed while it is on its way is ignored. In a view shown whole, `R` fits it
+again after you pan. Leaving Present from inside puts you back in the view the flow began in.
 
 If the flow a step plays is later deleted, the step shows the whole view and the bar says so. **⋯ →
 Stay outside** takes the step back to being about the shape alone. A shape with nothing inside yet
@@ -76,13 +77,15 @@ always show everything.
 
 ### Notes
 
-A note is for you: what you want to remember to say at a step. It is saved in the diagram like the
-rest of the flow, so anyone you share the file or a live session with can read it in **Flows**.
+A note is what you want to remember to say at a step. It is part of the diagram, saved like the rest
+of the flow: anyone who has the file, a link to it or a live session with you can open **Flows** and
+read it. Write nothing in a note that you would not put in the diagram itself.
 
-While presenting, press `N` to show your notes in the bar at the bottom. They are on the screen you
-present from, so anyone who can see that screen can read them: leave them off when you share your
-whole screen. People following you in a [live session](collaborating.md) never see your notes in
-their bar, and a shared read-only link does not show them.
+While presenting, a note shows only when you turn notes on (press `N`), in the bar at the bottom of
+your own screen. Anyone who can see that screen can read it: leave notes off when you share your
+whole screen. Turning notes on changes your screen only, never anyone else's; people following you
+in a [live session](collaborating.md) hold the same diagram, so its notes are theirs to read in
+**Flows** as well.
 
 Click a flow in **Flows** to choose it: its connectors light up with step numbers and the rest dims.
 To see everything again, choose **Whole diagram** (on the canvas or at the top of **Flows**), or

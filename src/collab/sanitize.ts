@@ -386,8 +386,9 @@ function sanitizeFlow(raw: unknown, id: string): DraftFlow | null {
     for (const ref of strings(step.extraEdgeIds).slice(0, LIMITS.maxExtraMembersPerStep)) if (safeId(ref)) edgeIds.add(ref);
     for (const ref of strings(step.extraNodeIds).slice(0, LIMITS.maxExtraMembersPerStep)) if (safeId(ref, true)) nodeIds.add(ref);
     // The shape a step goes inside needs a stand-in too, or validation drops `enter` as dangling.
-    // Whether the real shape is there is `repairReferences`'s question; the flow it names is in
-    // another room and is nobody's to check here.
+    // Whether the real shape is there, and is one that can hold an inside (a stand-in always is),
+    // is `repairReferences`'s question; the flow it names is in another room and is nobody's to
+    // check here.
     const entered = isRecord(step.enter) ? step.enter.nodeId : undefined;
     if (typeof entered === 'string' && safeId(entered, true)) nodeIds.add(entered);
   }

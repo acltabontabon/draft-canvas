@@ -4997,6 +4997,22 @@
   transition: opacity var(--dc-dur-slow) ease, visibility 0s linear var(--dc-dur-slow);
 }
 
+/* React Flow's own wrapper is what a screen reader meets: it carries the connector's sentence
+   (`aria-label`, from `projection.ts`), so hiding the drawing inside it left every connector still
+   to come read out. Hidden with it, after the same fade. */
+.dc-canvas .react-flow .react-flow__edge:has(.dc-edge[data-buildup='unseen']) {
+  visibility: hidden;
+  transition: visibility 0s linear var(--dc-dur-slow);
+}
+
+/* A handle is shown by setting its own `visibility` (a selected shape, a connection being drawn),
+   which a hidden parent does not stop. Not on a shape that is not there. Still rendered, still
+   measured: only never shown. */
+.dc-canvas .react-flow .dc-node[data-buildup='unseen'] .dc-handle {
+  visibility: hidden;
+  opacity: 0;
+}
+
 /* A connector's words and chips are portalled out of its group (and their wrapper has no box of
    its own), so each is told separately. */
 .dc-canvas .dc-edge-overlay[data-buildup='unseen'] > * {

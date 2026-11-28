@@ -34,7 +34,8 @@
       "serviceKind": "generic",
       "evidence": [
         {
-          "basis": "observed",
+          "basis": "inferred",
+          "explanation": "Illustrative: this example has no repository behind it.",
           "path": "apps/storefront/src/pages/checkout.tsx"
         }
       ]
@@ -52,12 +53,14 @@
       "serviceKind": "generic",
       "evidence": [
         {
-          "basis": "observed",
+          "basis": "inferred",
+          "explanation": "Illustrative: this example has no repository behind it.",
           "path": "services/orders/src/checkout.ts",
           "symbol": "placeOrder"
         },
         {
-          "basis": "observed",
+          "basis": "inferred",
+          "explanation": "Illustrative: this example has no repository behind it.",
           "path": "services/orders/src/events.ts"
         }
       ],

@@ -1,10 +1,11 @@
 import { canCreateInside, embed, viewOf, walkGraphs, type DepthPath } from '../depth/tree';
 import { repairCompensationLinks } from '../document/compensation';
+import { cleanStepFrame } from '../document/flow';
 import { freeOriginFor } from '../document/geometry';
 import { descendantsOf } from '../document/operations';
 import { LIMITS } from '../document/limits';
 import { reinferIfEligible } from '../document/reinfer';
-import type { DraftDocument, DraftEdge } from '../document/types';
+import type { DraftDocument, DraftEdge, DraftFlow } from '../document/types';
 import { assignAnchors } from '../layout/anchors';
 import type { DescribeContext } from '../nodes/describe';
 import { AgentError } from './errors';
@@ -28,13 +29,17 @@ export function moveInside(file: DraftDocument, path: DepthPath, ownerId: unknow
   });
   const innerEdges = view.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
   const edgeIds = new Set(innerEdges.map((e) => e.id));
+  // A flow goes with the shapes when every step is told with them alone: its connector, what else it
+  // lights and the shape it goes inside. That shape's own inside view travels within it, so a step
+  // that goes inside one of them still does, one view down.
   const innerFlows = view.flows
-    .filter((f) => f.steps.length && f.steps.every((s) => !!s.edgeId && edgeIds.has(s.edgeId) && (s.extraNodeIds ?? []).every((id) => ids.has(id)) && (s.extraEdgeIds ?? []).every((id) => edgeIds.has(id))))
+    .filter((f) => f.steps.length && f.steps.every((s) => !!s.edgeId && edgeIds.has(s.edgeId) && (s.extraNodeIds ?? []).every((id) => ids.has(id)) && (s.extraEdgeIds ?? []).every((id) => edgeIds.has(id)) && (!s.enter || ids.has(s.enter.nodeId))))
     // A camera pinned in the outer view frames nothing in the inside one: the presentation fits the step instead.
     .map((f) => (f.steps.some((s) => s.viewport) ? { ...f, steps: f.steps.map(({ viewport: _pinned, ...step }) => step) } : f));
   const flowIds = new Set(innerFlows.map((f) => f.id));
   for (const flow of view.flows) {
-    const touches = flow.steps.some((s) => (s.edgeId && edgeIds.has(s.edgeId)) || s.extraNodeIds?.some((id) => ids.has(id)) || s.extraEdgeIds?.some((id) => edgeIds.has(id)));
+    // Going inside a shape that moves is being told with it: left behind, the step would go inside nothing.
+    const touches = flow.steps.some((s) => (s.edgeId && edgeIds.has(s.edgeId)) || s.extraNodeIds?.some((id) => ids.has(id)) || s.extraEdgeIds?.some((id) => edgeIds.has(id)) || (s.enter && ids.has(s.enter.nodeId)));
     if (touches && !flowIds.has(flow.id)) throw new AgentError('UNSUPPORTED', `Flow "${flow.title}" spans the overview and the detail. Explicitly split that story before moving its shapes.`, { details: { flow: flow.id } });
     if (flow.variantOf && flowIds.has(flow.id) !== flowIds.has(flow.variantOf)) throw new AgentError('UNSUPPORTED', 'A flow and its variants must stay in the same view.');
   }
@@ -74,9 +79,10 @@ export function moveInside(file: DraftDocument, path: DepthPath, ownerId: unknow
   // its new end, as `moveOutside`'s does.
   for (const edge of outerEdges) if (edge !== view.edges.find((e) => e.id === edge.id)) outer = reinferIfEligible(outer, edge.id, view);
   const without = path.length ? embed(file, path, outer) : outer;
-  // Bends travel with their shapes, by the same amount.
+  // Bends travel with their shapes, by the same amount, and so does the picture a step pinned of them.
   const movedEdges = innerEdges.map((edge) => carriedBends(edge, origin.x - minX, origin.y - minY));
-  return embed(without, childPath, { ...inside, nodes: [...inside.nodes, ...movedNodes], edges: repairCompensationLinks([...inside.edges, ...movedEdges]), flows: [...inside.flows, ...innerFlows] });
+  const movedFlows = innerFlows.map((flow) => carriedFrames(flow, origin.x - minX, origin.y - minY));
+  return embed(without, childPath, { ...inside, nodes: [...inside.nodes, ...movedNodes], edges: repairCompensationLinks([...inside.edges, ...movedEdges]), flows: [...inside.flows, ...movedFlows] });
 }
 
 /**
@@ -107,13 +113,14 @@ export function moveOutside(
   const innerEdges = view.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
   const crossing = view.edges.filter((e) => ids.has(e.source) !== ids.has(e.target));
   const movedEdgeIds = new Set([...innerEdges, ...crossing].map((e) => e.id));
+  // As `moveInside` judges it: the shape a step goes inside is one of the things the step is told with.
   const movedFlows = view.flows
-    .filter((f) => f.steps.length && f.steps.every((s) => (!s.edgeId || movedEdgeIds.has(s.edgeId)) && (s.extraNodeIds ?? []).every((id) => ids.has(id)) && (s.extraEdgeIds ?? []).every((id) => movedEdgeIds.has(id))) && f.steps.some((s) => s.edgeId || s.extraNodeIds?.length))
+    .filter((f) => f.steps.length && f.steps.every((s) => (!s.edgeId || movedEdgeIds.has(s.edgeId)) && (s.extraNodeIds ?? []).every((id) => ids.has(id)) && (s.extraEdgeIds ?? []).every((id) => movedEdgeIds.has(id)) && (!s.enter || ids.has(s.enter.nodeId))) && f.steps.some((s) => s.edgeId || s.extraNodeIds?.length || s.enter))
     // A camera pinned in the inside view frames nothing in the outer one: the presentation fits the step instead.
     .map((f) => ({ ...f, steps: f.steps.map(({ viewport: _pinned, ...step }) => step) }));
   const flowIds = new Set(movedFlows.map((f) => f.id));
   for (const flow of view.flows) {
-    const touches = flow.steps.some((s) => (s.edgeId && movedEdgeIds.has(s.edgeId)) || s.extraNodeIds?.some((id) => ids.has(id)) || s.extraEdgeIds?.some((id) => movedEdgeIds.has(id)));
+    const touches = flow.steps.some((s) => (s.edgeId && movedEdgeIds.has(s.edgeId)) || s.extraNodeIds?.some((id) => ids.has(id)) || s.extraEdgeIds?.some((id) => movedEdgeIds.has(id)) || (s.enter && ids.has(s.enter.nodeId)));
     if (touches && !flowIds.has(flow.id)) throw new AgentError('UNSUPPORTED', `Flow "${flow.title}" is told with shapes that stay inside as well as ones that move out. Split that story explicitly before moving its shapes.`, { details: { flow: flow.id } });
     if (flow.variantOf && flowIds.has(flow.id) !== flowIds.has(flow.variantOf)) throw new AgentError('UNSUPPORTED', 'A flow and its variants must stay in the same view.');
   }
@@ -164,7 +171,8 @@ export function moveOutside(
       return placed;
     });
     const movedEdges = innerEdges.map((edge) => carriedBends(edge, origin.x - minX, origin.y - minY));
-    let next: DraftDocument = { ...around, nodes: [...around.nodes, ...movedNodes], edges: repairCompensationLinks([...around.edges, ...movedEdges, ...redirected]), flows: [...around.flows, ...movedFlows] };
+    const carriedFlows = movedFlows.map((flow) => carriedFrames(flow, origin.x - minX, origin.y - minY));
+    let next: DraftDocument = { ...around, nodes: [...around.nodes, ...movedNodes], edges: repairCompensationLinks([...around.edges, ...movedEdges, ...redirected]), flows: [...around.flows, ...carriedFlows] };
     if (into) for (const node of movedNodes.filter((n) => n.parentId === into)) next = fitGroups(next, node.id);
     // A connector whose end changed is a re-pointed connector: its inferred meaning follows its new
     // end, and it is anchored from where both shapes are now.
@@ -200,6 +208,26 @@ export function moveOutside(
     ? [`The shapes moved out of "${owner.id}" were placed outside boundary "${group}", which had no room for them; arrange the outer view, then set their group to "${group}" to bring them in.`]
     : [];
   return { file: parentPath.length ? embed(emptied, parentPath, next) : next, touched, advisories };
+}
+
+/**
+ * A flow moved between views with the shapes it is told with: the picture a step pinned (`frame`) is
+ * a rectangle of the view it was pinned in, so it shifts as the shapes did and goes on showing them.
+ * Left where it was, it framed whatever sits at those coordinates in the other view. (An older
+ * pinned `viewport` is one window's camera and is dropped instead, above.) Held to the coordinate
+ * limit as a load holds it.
+ */
+function carriedFrames(flow: DraftFlow, dx: number, dy: number): DraftFlow {
+  if ((dx === 0 && dy === 0) || !flow.steps.some((step) => step.frame)) return flow;
+  return {
+    ...flow,
+    steps: flow.steps.map((step) => {
+      if (!step.frame) return step;
+      const { frame: pinned, ...rest } = step;
+      const frame = cleanStepFrame({ ...pinned, x: pinned.x + dx, y: pinned.y + dy });
+      return frame ? { ...rest, frame } : rest;
+    }),
+  };
 }
 
 /** A connector moved between views with both its shapes: its bends shift as the shapes did. */

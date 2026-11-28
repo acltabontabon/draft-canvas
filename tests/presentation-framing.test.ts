@@ -7,6 +7,7 @@ import {
   frameManualStep,
   frameOverview,
   frameStep,
+  NARROWEST_VIEW_BESIDE,
   OVERVIEW_MAX_ZOOM,
   screenRectOf,
   shownRect,
@@ -280,5 +281,28 @@ describe('shownRect and coveredBy: what "Add this view" keeps', () => {
     expect(coveredBy(pane, { x: 1200, y: 0, width: 300, height: 600 })).toEqual(none);
     expect(coveredBy(pane, { x: 0, y: 700, width: 300, height: 100 })).toEqual(none);
     expect(coveredBy(pane, { x: -10, y: -10, width: 1100, height: 700 })).toEqual(none);
+  });
+
+  it('keeps the whole pane where the panel leaves only a sliver beside it', () => {
+    // The Flows panel as its CSS docks it: 300px wide (less in a pane too narrow for that), 12px in from the right.
+    const docked = (paneWidth: number) => {
+      const width = Math.min(300, paneWidth - 24);
+      return { x: paneWidth - 12 - width, y: 12, width, height: 560 };
+    };
+    const kept = (paneWidth: number) => {
+      const pane = { x: 0, y: 0, width: paneWidth, height: 700 };
+      return shownRect({ x: 0, y: 0, zoom: 1 }, pane, coveredBy(pane, docked(paneWidth))).width;
+    };
+    expect(NARROWEST_VIEW_BESIDE).toBe(200);
+    // At the least that still reads as a view, and wider: what is beside the panel.
+    expect(kept(312 + NARROWEST_VIEW_BESIDE)).toBe(NARROWEST_VIEW_BESIDE);
+    expect(kept(1280)).toBe(968);
+    // One pixel narrower, and all the way down: a strip 199px, 88px, 1px or 12px wide is nobody's
+    // view, so the pane is taken whole.
+    for (const paneWidth of [312 + NARROWEST_VIEW_BESIDE - 1, 500, 400, 313, 312, 200]) expect(kept(paneWidth)).toBe(paneWidth);
+    // From the left as from the right.
+    const pane = { x: 0, y: 0, width: 500, height: 700 };
+    expect(coveredBy(pane, { x: 12, y: 12, width: 300, height: 560 })).toEqual(none);
+    expect(coveredBy({ ...pane, width: 512 }, { x: 12, y: 12, width: 300, height: 560 })).toEqual({ ...none, left: 312 });
   });
 });

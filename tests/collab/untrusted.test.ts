@@ -4,10 +4,11 @@ import { createDocument, createEdge, createNode } from '../../src/document/facto
 import { createFlow } from '../../src/document/flow';
 import { LIMITS } from '../../src/document/limits';
 import { removeElements } from '../../src/document/operations';
-import type { DraftNode } from '../../src/document/types';
-import { parseDocument } from '../../src/document/validate';
+import { NODE_TYPES, type DraftDocument, type DraftNode } from '../../src/document/types';
+import { CAN_HOLD_INSIDE, parseDocument } from '../../src/document/validate';
 import { diffFile } from '../../src/collab/diff';
 import { HostCore, idsUnique } from '../../src/collab/hostCore';
+import { HostSession } from '../../src/collab/hostSession';
 import { applyChanges } from '../../src/collab/apply';
 import { encode, MAX_MESSAGE_BYTES, parseWire, readGuestMessage, readHostMessage } from '../../src/collab/protocol';
 import { Replica } from '../../src/collab/replica';
@@ -148,6 +149,122 @@ describe('sanitizeChanges', () => {
       expect(host.file.flows[0]!.steps).toEqual([{ id: 's1', frame: { x: -40, y: -20, width: 900, height: 500 }, caption: 'The store', note: 'Start slowly.' }]);
       const parsed = parseDocument(JSON.parse(JSON.stringify(host.file)));
       expect(parsed.ok && parsed.repairs).toEqual([]);
+    });
+
+    // A flow is checked against stand-in shapes, so only the owner's real room can say whether the
+    // shape a step goes inside is one that can hold an inside. Kept on one that cannot, the owner's
+    // file held a step that the next open dropped, and every later joiner was sent it.
+    describe('a way inside a shape that cannot hold one never stays in the owner’s file', () => {
+      const asAFileKeeps = (file: DraftDocument) => {
+        const parsed = parseDocument(JSON.parse(JSON.stringify(file)));
+        expect(parsed.ok && parsed.repairs).toEqual([]);
+        return parsed.ok ? parsed.document.flows : undefined;
+      };
+      const entering = (target: string) => ({
+        id: 'f_in',
+        title: 'In',
+        steps: [
+          // Nothing but the way in: with that gone, the step shows nothing and goes too.
+          { id: 's1', enter: { nodeId: target, flowId: 'f_inner' }, caption: 'In here', note: 'Mine.' },
+          { id: 's2', edgeId: 'e_pay', enter: { nodeId: target } },
+        ],
+      });
+
+      for (const type of NODE_TYPES) {
+        const holds = CAN_HOLD_INSIDE.includes(type);
+        const withTarget = () => {
+          const file = shared();
+          return { ...file, nodes: [...file.nodes, createNode({ id: 'n_target', type, text: 'Target', x: 0, y: 400 })] };
+        };
+
+        it(`${type}: sent by a guest`, () => {
+          const host = new HostCore(withTarget());
+          const outcome = host.receivePatch('p', { role: 'editor', lastClientSeq: 0 }, 1, [{ kind: 'flow', id: 'f_in', room: '', value: entering('n_target') }]);
+          expect(outcome.commit).toBeDefined();
+          expect(JSON.parse(JSON.stringify(host.file.flows))).toEqual(asAFileKeeps(host.file));
+          expect(host.file.flows[0]!.steps).toEqual(holds ? entering('n_target').steps : [{ id: 's2', edgeId: 'e_pay' }]);
+          // What every copy is sent is what the owner holds.
+          const copy = new Replica(withTarget(), 0);
+          const wire = sanitizeChanges(JSON.parse(JSON.stringify(outcome.commit!.changes)), copy.confirmed);
+          expect(wire.ok && copy.receiveCommit(outcome.commit!.seq, wire.changes)).toBe('applied');
+          expect(JSON.parse(JSON.stringify(copy.confirmed.flows))).toEqual(JSON.parse(JSON.stringify(host.file.flows)));
+        });
+
+        it(`${type}: written by the owner`, () => {
+          const state = { file: withTarget() as DraftDocument };
+          const host = new HostSession(
+            { readFile: () => state.file, applyRemote: (next) => ((state.file = next), true), isBusy: () => false, appVersion: '0.0.0' },
+            { peers: () => {}, presence: () => {} },
+            { name: 'Owner' },
+            { now: () => 0, setTimeout: () => 0, clearTimeout: () => {} },
+          );
+          state.file = { ...state.file, flows: [entering('n_target')] };
+          host.commitLocal();
+          expect(JSON.parse(JSON.stringify(state.file.flows))).toEqual(asAFileKeeps(state.file));
+          expect(state.file.flows[0]!.steps).toEqual(holds ? entering('n_target').steps : [{ id: 's2', edgeId: 'e_pay' }]);
+          host.end();
+        });
+      }
+
+      it('whatever a flow says of a walkthrough’s fields, about whichever shapes are there, the owner’s file stays one a load keeps', () => {
+        const number = fc.oneof(fc.integer({ min: -3000, max: 3000 }), fc.double(), fc.constantFrom<unknown>('wide', null, 1e12));
+        const step = fc.record({
+          target: fc.nat(),
+          lit: fc.nat(),
+          leads: fc.boolean(),
+          lights: fc.boolean(),
+          goesInside: fc.boolean(),
+          flow: fc.oneof(fc.constant(undefined), fc.string({ maxLength: 140 }), fc.integer()),
+          frame: fc.option(fc.record({ x: number, y: number, width: number, height: number })),
+          note: fc.option(fc.oneof(fc.string({ maxLength: 60 }), fc.integer())),
+        });
+        let kept = 0;
+        let cleared = 0;
+        fc.assert(
+          fc.property(fc.integer(), fc.array(step, { minLength: 1, maxLength: 6 }), fc.constantFrom<unknown>(true, false, 'always', undefined), (seed, specs, buildUp) => {
+            const file = seededFile(rngFrom(seed), 14);
+            const host = new HostCore(file);
+            const at = <T,>(list: readonly T[], n: number): T | undefined => (list.length ? list[n % list.length] : undefined);
+            const steps = specs.map((spec, index) => {
+              const node = at(file.nodes, spec.target);
+              const edge = at(file.edges, spec.lit);
+              return {
+                id: `s${index}`,
+                ...(spec.leads && edge ? { edgeId: edge.id } : {}),
+                ...(spec.lights && node ? { extraNodeIds: [node.id] } : {}),
+                ...(spec.goesInside && node ? { enter: { nodeId: node.id, flowId: spec.flow } } : {}),
+                ...(spec.frame ? { frame: spec.frame } : {}),
+                ...(spec.note === null ? {} : { note: spec.note }),
+              };
+            });
+            const sent = [{ kind: 'flow', id: 'f_fuzz', room: '', value: { id: 'f_fuzz', title: 'Fuzz', buildUp, steps } }];
+            const outcome = host.receivePatch('p', { role: 'editor', lastClientSeq: 0 }, 1, JSON.parse(JSON.stringify(sent)));
+            expect(outcome.commit !== undefined || outcome.ack !== undefined).toBe(true);
+            const parsed = parseDocument(JSON.parse(JSON.stringify(host.file)));
+            expect(parsed.ok && parsed.repairs).toEqual([]);
+            expect(parsed.ok && JSON.parse(JSON.stringify(parsed.document.flows))).toEqual(JSON.parse(JSON.stringify(host.file.flows)));
+            const types = new Map(host.file.nodes.map((node) => [node.id, node.type]));
+            const stored = host.file.flows.find((flow) => flow.id === 'f_fuzz')?.steps ?? [];
+            for (const entry of stored) if (entry.enter) expect(CAN_HOLD_INSIDE).toContain(types.get(entry.enter.nodeId));
+            kept += stored.filter((entry) => entry.enter).length;
+            cleared += steps.filter((entry) => 'enter' in entry).length - stored.filter((entry) => entry.enter).length;
+          }),
+          { seed: 20261129, numRuns: 300 },
+        );
+        // Both happened: ways inside that held, and ones the owner's room turned down.
+        expect(kept).toBeGreaterThan(20);
+        expect(cleared).toBeGreaterThan(20);
+      });
+
+      it('a shape that stops being one that can hold an inside takes the way in with it', () => {
+        const file = { ...shared(), flows: [entering('n_pay')] };
+        const host = new HostCore(file);
+        const outcome = host.receivePatch('p', { role: 'editor', lastClientSeq: 0 }, 1, [{ kind: 'fields', target: 'node', id: 'n_pay', set: { type: 'note' } }]);
+        expect(outcome.commit).toBeDefined();
+        expect(host.file.nodes.find((node) => node.id === 'n_pay')!.type).toBe('note');
+        expect(JSON.parse(JSON.stringify(host.file.flows))).toEqual(asAFileKeeps(host.file));
+        expect(host.file.flows[0]!.steps.some((step) => step.enter)).toBe(false);
+      });
     });
   });
 

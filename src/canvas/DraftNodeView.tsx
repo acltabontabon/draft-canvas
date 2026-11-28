@@ -7,6 +7,7 @@ import { REVEAL_MOST_MS } from '../camera/moves';
 import { motionMs, prefersReducedMotion } from '../lib/motion';
 import { nodeBuildUp, nodeRevealWait, type RevealWait } from '../presentation/buildUp';
 import { stepContextOf } from '../presentation/stepContext';
+import { useHeldForLanding } from './buildUpArrival';
 import { normalizeNoteText } from '../document/noteText';
 import { anchorBandOf, bandSpan, bandWords } from '../document/queueGeometry';
 import type { DraftNode } from '../document/types';
@@ -85,11 +86,15 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // change, and only the nodes whose tier actually flips re-render.
   const explainTier = useEditorStore((state) => explainTierFor(state, id));
   // A flow built up as it is told: not in the picture yet, or just come into it (`presentation/buildUp.ts`).
-  const buildUp = useEditorStore((state) => nodeBuildUp(state, id));
+  const toldBuildUp = useEditorStore((state) => nodeBuildUp(state, id));
   // A shape an arriving connector points at appears as the line reaches it, not ahead of it. Only
   // on the way in (unseen, then arriving), and let go of once the reveal is over, so nothing the
   // step does afterwards is held back by it.
   const revealWait = useEditorStore((state) => nodeRevealWait(state, id));
+  // The step a walkthrough lands on in a new room mounts this shape already arriving. One that
+  // waits for a line is kept out of the picture until the room has landed and then comes in as
+  // below (`buildUpArrival.ts`); one that waits for nothing is simply there with the room.
+  const buildUp = useHeldForLanding('node', id, toldBuildUp === 'arriving' && revealWait !== null) ? 'unseen' : toldBuildUp;
   const [buildUpBefore, setBuildUpBefore] = useState(buildUp);
   const [waitingFor, setWaitingFor] = useState<RevealWait | null>(null);
   if (buildUpBefore !== buildUp) {
@@ -552,6 +557,9 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       // chip and the text field inside stay reachable.
       role="group"
       aria-label={nodeReading(node)}
+      // Not in a built-up picture yet, so not in the tree either: the stylesheet hides it once its
+      // fade has run (`canvas.css`, "build-up"), and this says so from the first moment.
+      aria-hidden={buildUp === 'unseen' ? true : undefined}
       data-type={node.type}
       data-selected={selected ? 'true' : undefined}
       data-explain-active={explainTier === 'active' ? 'true' : undefined}
@@ -712,7 +720,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           aria-label={count(attachmentCount, 'attachment')}
           aria-expanded={popoverOpen}
           // Presenting clears the selection, so the badge is reachable there the way edge chips are.
-          tabIndex={selected || mode === 'present' ? 0 : -1}
+          // Never on a shape a built-up telling has not reached: nothing unseen is a Tab stop.
+          tabIndex={(selected || mode === 'present') && buildUp !== 'unseen' ? 0 : -1}
           onPointerDown={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -743,7 +752,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
             variant="node"
             // Reachable while presenting for the same reason the attachment badge is: nothing is
             // selected then, and the presenter still has to be able to ask what is open here.
-            tabbable={Boolean(selected) || mode === 'present'}
+            tabbable={(Boolean(selected) || mode === 'present') && buildUp !== 'unseen'}
             x={origin.x}
             y={origin.y}
           />

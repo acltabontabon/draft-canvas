@@ -256,6 +256,12 @@ describe('impact', () => {
     expect(impact.basis).toContain('not what was measured');
   });
 
+  it('counts a flow that only goes inside the part', () => {
+    const toured: DraftDocument = { ...shop, flows: [...shop.flows, { id: 'f3', title: 'A closer look', steps: [{ id: 's1', extraNodeIds: ['web'], enter: { nodeId: 'billing' } }] }] };
+    expect(impactOf(toured, 'billing')!.flows).toEqual([{ id: 'f2', title: 'Bill' }, { id: 'f3', title: 'A closer look' }]);
+    expect(impactOf(toured, 'api')!.flows).toEqual([{ id: 'f1', title: 'Place an order' }]);
+  });
+
   it('carries the outage walk\'s reading, by the same rules', () => {
     const impact = impactOf(shop, 'api')!;
     expect(impact.outage!.headline).toContain('Orders API');

@@ -932,8 +932,10 @@ export interface DraftFlowStep {
   enter?: DraftStepEnter;
   caption?: string;
   /**
-   * What the presenter wants to remember to say at this step. Document content, saved and shared
-   * like the rest of the flow, and shown only to whoever is presenting and asks for it (`N`).
+   * What the presenter wants to remember to say at this step. Part of the diagram, saved and shared
+   * like the rest of the flow: anyone who has the file or a link to it and opens the Flows panel can
+   * read it. While presenting it shows only when the presenter turns notes on (`N`), on the
+   * presenter's screen. It is not private, and nothing should treat it as if it were.
    */
   note?: string;
 }

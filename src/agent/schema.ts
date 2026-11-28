@@ -8,6 +8,7 @@
  */
 
 import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, OPEN_POINT_KINDS, SIDES, TEXT_ALIGNS, TEXT_BACKGROUNDS, TEXT_FONTS, TEXT_ROLES } from '../document/types';
+import { LIMITS } from '../document/limits';
 import { AGENT_LIMITS, NEW_ID } from './input';
 import { OP_FIELDS, SET_FIELDS } from './fields';
 import { INTENT_SCHEMA } from './intent';
@@ -167,14 +168,14 @@ const group: Schema = {
 const caption = { anyOf: [text(AGENT_LIMITS.captionLength), { type: 'null' }], description: 'What happens at this step, shown while presenting. null clears it.' };
 const lit = (description: string): Schema => ({ anyOf: [{ type: 'array', minItems: 1, maxItems: AGENT_LIMITS.highlightsPerStep * 2, items: { type: 'string' } }, { type: 'null' }], description });
 const pinnedView = { type: 'boolean', description: 'false drops a view a person pinned on the step, so the presentation frames what it lights again.' };
-const stepNote = { anyOf: [text(AGENT_LIMITS.stepNoteLength), { type: 'null' }], description: 'What the presenter wants to remember to say at this step. Not shown to the audience: only to the person presenting, when they ask for their notes. null clears it.' };
+const stepNote = { anyOf: [text(AGENT_LIMITS.stepNoteLength), { type: 'null' }], description: 'What the presenter wants to remember to say at this step. Part of the diagram: anyone who has the file or a link to it and opens the Flows panel can read it. While presenting it shows only when the presenter turns notes on, on the presenter\'s screen. null clears it.' };
 const inside = {
   anyOf: [
     {
       type: 'object',
       properties: {
         shape: { type: 'string', description: 'Id of an element of this view that has an inside view (a service or a component).' },
-        flow: { type: 'string', description: 'Id of a flow of that inside view to play there. Without it the inside view is shown as a whole.' },
+        flow: { type: 'string', maxLength: LIMITS.maxIdLength, description: 'Id of a flow of that inside view to play there. Without it the inside view is shown as a whole.' },
       },
       required: ['shape'],
       additionalProperties: false,

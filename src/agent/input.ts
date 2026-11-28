@@ -30,6 +30,7 @@ import {
 } from '../document/types';
 import { LIMITS } from '../document/limits';
 import { DEFAULT_TITLE } from '../document/sanitize';
+import { safeId } from '../document/validationValues';
 import { Problems } from './errors';
 import { starterFor, starterIds, starterTaken, type AgentStarter } from './starter';
 import { isEvidence, EVIDENCE_LIMIT } from '../document/evidence';
@@ -189,8 +190,15 @@ export function readStepExtras(r: Reader, step: Json, at: string, known: Lightab
     if (inside) {
       const shape = typeof inside.shape === 'string' && known.nodeIds.has(inside.shape) ? inside.shape : undefined;
       if (!shape) r.problems.add('INVALID_REFERENCE', `${at}/inside/shape`, typeof inside.shape === 'string' ? `no element "${inside.shape}" in this view` : 'must be an element id');
-      if (inside.flow !== undefined && typeof inside.flow !== 'string') r.problems.add('INVALID_INPUT', `${at}/inside/flow`, 'must be the id of a flow of that element\'s inside view');
-      if (shape) out.inside = { shape, ...(typeof inside.flow === 'string' ? { flow: inside.flow } : {}) };
+      // A flow that is not there yet is kept as named (`settleInside` says so), so the name is held
+      // to what the app keeps as an id, as a load holds it: trimmed, and no longer than one. Kept
+      // as sent, a name of any length went into the file and was gone, with the rest of the way
+      // in said to play it, at the next open. An empty name is no flow named, as it always was.
+      const flow = typeof inside.flow === 'string' ? safeId(inside.flow) : undefined;
+      if (inside.flow !== undefined && (typeof inside.flow !== 'string' || (!flow && inside.flow.trim() !== ''))) {
+        r.problems.add('INVALID_INPUT', `${at}/inside/flow`, `must be the id of a flow of that element's inside view (at most ${LIMITS.maxIdLength} characters)`);
+      }
+      if (shape) out.inside = { shape, ...(flow ? { flow } : {}) };
     }
   }
   return out;

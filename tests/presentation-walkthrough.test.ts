@@ -69,7 +69,7 @@ function open(flow: DraftFlow = told(), shopFlows: DraftFlow[] = [inShop]): void
     clipboard: null,
     revision: 0,
     mode: 'present',
-    editReturn: { selection: { nodes: ['web'], edges: [] }, viewport: { x: 11, y: 22, zoom: 0.9 } },
+    editReturn: { selection: { nodes: ['web'], edges: [] }, viewport: { x: 11, y: 22, zoom: 0.9 }, from: [] },
     flowPlayback: { active: true, flowId: flow.id, step: 2 },
     focus: { active: false, nodeIds: [], edgeIds: [] },
     selectedFlowId: flow.id,
@@ -148,6 +148,23 @@ describe('where a walkthrough changes rooms', () => {
     expect(crossingFor('previous', here({ flowId: null, step: 0 }))).toEqual({ kind: 'leave', to: 'onto' });
     // With nothing waiting, no flow chosen is the picker, and nothing here.
     expect(crossingFor('next', here({ flowId: null, step: 0, outer: undefined }))).toBeNull();
+  });
+
+  it('a walk or a sequence told inside is the hook’s from end to end, whatever is waiting', () => {
+    // Neither is a flow the file holds, so neither has steps here to be at the end of: read as a
+    // flow with none, the first Next of one left the room it had only just begun to tell.
+    const waiting = { outer: [{ path: [], flowId: 'told', step: 2 }] };
+    const shopRoom = { ...store.getState(), document: store.getState().document.nodes[1]!.inside as never, path: ['shop'] };
+    const here = (overrides: Partial<ReturnType<typeof playback>>) => ({ ...shopRoom, flowPlayback: { ...playback(), ...waiting, ...overrides } });
+    const walk: DraftFlow = { id: 'walk:diagram', title: 'Following the arrows', steps: [{ id: 'w1', edgeId: 'orders>cart' }, { id: 'w2', extraNodeIds: ['cart'] }] };
+    for (const telling of [{ flowId: walk.id, walk }, { flowId: 'sequence:orders', sequenceNodeId: 'orders' }]) {
+      expect(crossingFor('next', here({ ...telling, step: 0, stage: 'opening' }))).toBeNull();
+      expect(crossingFor('next', here({ ...telling, step: 1 }))).toBeNull();
+      expect(crossingFor('next', here({ ...telling, step: 2 }))).toBeNull();
+      expect(crossingFor('next', here({ ...telling, step: 2, stage: 'closing' }))).toBeNull();
+      expect(crossingFor('previous', here({ ...telling, step: 1 }))).toBeNull();
+      expect(crossingFor('previous', here({ ...telling, step: 0, stage: 'opening' }))).toBeNull();
+    }
   });
 });
 
@@ -362,16 +379,132 @@ describe('what a walkthrough survives', () => {
     goTo(2);
     await press('next');
     expect(where()).toBe('shop/orders');
-    expect(store.getState().editReturn?.room).toEqual([]);
+    expect(store.getState().editReturn?.room).toEqual({ path: [], flowId: 'told' });
     landings.length = 0;
     store.getState().setMode('edit');
     expect(store.getState().mode).toBe('edit');
     expect(where()).toBe('');
     expect(playback()).toEqual({ active: false, flowId: null, step: 0 });
     expect(store.getState().selection).toEqual({ nodes: ['web'], edges: [] });
+    // The flow that was being told there is the one selected, as it is on leaving without going in.
+    expect(store.getState().selectedFlowId).toBe('told');
     expect(store.getState().editReturn).toBeNull();
     // One landing, on the view presenting started from.
     expect(landings).toEqual([{ path: [], camera: { x: 11, y: 22, zoom: 0.9 } }]);
+  });
+
+  it('leaving Present from inside, when the flow’s room is not the one presenting began in, lands that room as a room lands', async () => {
+    // Present was started at the top level, so the camera kept for the way out is a view of the top
+    // level. The Shop was looked inside by hand and its flow told from there, and that flow's last
+    // step went inside Orders.
+    await lookInside('shop');
+    store.getState().setFlowPlayback({ active: true, flowId: 'in-shop', step: 2 });
+    store.getState().setSelectedFlowId('in-shop');
+    await press('next');
+    expect(where()).toBe('shop/orders');
+    expect(store.getState().editReturn?.room).toEqual({ path: ['shop'], flowId: 'in-shop' });
+    landings.length = 0;
+    store.getState().setMode('edit');
+    // Back in the room the flow is told in, which the presenter chose to be in.
+    expect(where()).toBe('shop');
+    expect(store.getState().mode).toBe('edit');
+    // The top level's camera is not asked of the Shop: it lands as any room does, by its own fit.
+    expect(landings).toEqual([]);
+    expect(useUiStore.getState().arrival).toBeNull();
+    expect(store.getState().selectedFlowId).toBe('in-shop');
+    expect(store.getState().editReturn).toBeNull();
+  });
+
+  it('a flow that is gone from the room gone back to is not selected there', async () => {
+    await press('next');
+    const file = fileOf(store.getState());
+    store.setState({ outer: { ...file, flows: [] } });
+    store.getState().setMode('edit');
+    expect(where()).toBe('');
+    expect(store.getState().selectedFlowId).toBeNull();
+  });
+
+  it('with nothing left waiting, leaving Present stays where it is left', async () => {
+    await press('next');
+    expect(store.getState().editReturn?.room).toEqual({ path: [], flowId: 'told' });
+    // Back out by hand: the telling is picked up on the step that went inside, with no frame
+    // waiting, and the walkthrough is inside nothing. The room to go back to used to outlive that,
+    // and an Escape from a shape looked inside by hand afterwards threw the presenter out of it.
+    await backOut();
+    expect(playback()).toMatchObject({ active: true, flowId: 'told', step: 2 });
+    expect(store.getState().editReturn?.room).toBeUndefined();
+    // Back in by hand, the walkthrough is picked up inside again, and so is the way home.
+    await lookInside('shop');
+    expect(playback()).toMatchObject({ active: true, flowId: 'in-shop', outer: [{ path: [], flowId: 'told', step: 2 }] });
+    expect(store.getState().editReturn?.room).toEqual({ path: [], flowId: 'told' });
+  });
+
+  it('a flow picked with nothing waiting lets go of the way home too', async () => {
+    await press('next');
+    store.getState().setFlowPlayback({ active: true, flowId: 'in-shop', step: 0, stage: 'opening', outer: undefined });
+    expect(store.getState().editReturn?.room).toBeUndefined();
+    store.getState().setMode('edit');
+    expect(where()).toBe('shop');
+  });
+
+  it('playback stopped on the way out (Escape, the bar’s Exit) still goes back to the room it began in', async () => {
+    await press('next');
+    store.getState().setFlowPlayback({ active: false, flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined });
+    store.getState().setMode('edit');
+    expect(where()).toBe('');
+    expect(store.getState().selectedFlowId).toBe('told');
+  });
+
+  describe('Present left while a room is being changed', () => {
+    /** Something being typed is let go of before a room changes, which takes a tick: the wait a press of Escape falls in. */
+    const typing = () => {
+      const field = globalThis.document.body.appendChild(globalThis.document.createElement('input'));
+      field.focus();
+      return () => field.remove();
+    };
+
+    it('on the way inside: nothing is entered and nothing is told afterwards', async () => {
+      const done = typing();
+      cross('next');
+      store.getState().setMode('edit');
+      await crossed();
+      done();
+      expect(store.getState().mode).toBe('edit');
+      expect(where()).toBe('');
+      expect(playback()).toEqual({ active: false, flowId: null, step: 0 });
+      expect(useUiStore.getState().presentation.crossing).toBe(false);
+    });
+
+    it('and Present started again meanwhile is another presentation, left as it is', async () => {
+      const done = typing();
+      cross('next');
+      store.getState().setMode('edit');
+      store.getState().setMode('present');
+      store.getState().setFlowPlayback({ active: true, flowId: 'told', step: 1 });
+      await crossed();
+      done();
+      expect(where()).toBe('');
+      expect(playback()).toMatchObject({ active: true, flowId: 'told', step: 1 });
+      expect(playback().outer).toBeUndefined();
+    });
+
+    it('on the way back out: the telling come back to is not written over the editor', async () => {
+      await press('next');
+      goTo(2);
+      await press('next');
+      expect(where()).toBe('shop/orders');
+      // The room between is no longer one the stack goes back through, so the way back is a journey
+      // (`navigateToRoom`), and nowhere is asked for on leaving Present: it is left where it stands.
+      store.setState({ flowPlayback: { ...playback(), outer: [playback().outer![0]!] }, editReturn: { selection: { nodes: [], edges: [] }, viewport: null, from: [] } });
+      const done = typing();
+      cross('previous');
+      store.getState().setMode('edit');
+      await crossed();
+      done();
+      expect(store.getState().mode).toBe('edit');
+      expect(playback()).toEqual({ active: false, flowId: null, step: 0 });
+      expect(useUiStore.getState().presentation.crossing).toBe(false);
+    });
   });
 
   it('stopping playback lets go of the stack: the next presentation starts clean', async () => {

@@ -34,6 +34,7 @@ import { resolveFlowSteps, type FlowPlaybackStep } from '../presentation/steps';
 import { fileOf, useEditorStore, type EditorStore, type FlowPlaybackState, type PlaybackFrame } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import { navigateToRoom, stepBackOut, stepInside } from './depthNavigation';
+import { presentationNow } from './telling';
 
 /** What stepping on, or back, does when it is not a step within the flow being told. */
 export type Crossing =
@@ -44,13 +45,23 @@ export type Crossing =
 
 type Told = Pick<EditorStore, 'document' | 'flowPlayback' | 'path'>;
 
-/** The steps of what is being told in the room on screen, as playback numbers them. */
+/** The steps of the flow being told in the room on screen, as playback numbers them. */
 function stepsNow(editor: Told): FlowPlaybackStep[] {
-  const { flowId, sequenceNodeId, walk } = editor.flowPlayback;
-  // Only a flow the file holds has steps that go inside, and only one is told inside a shape.
-  if (!flowId || sequenceNodeId !== undefined || walk) return [];
-  const flow = editor.document.flows.find((candidate) => candidate.id === flowId);
+  const { flowId } = editor.flowPlayback;
+  const flow = flowId ? editor.document.flows.find((candidate) => candidate.id === flowId) : undefined;
   return flow ? resolveFlowSteps(flow, editor.document.edges, editor.document.nodes) : [];
+}
+
+/**
+ * Whether stepping on from `step`, told in a room `depth` shapes down, goes inside the shape it
+ * names. A shape with nothing inside yet is not somewhere to go: the step is told as any other, and
+ * starts going inside the day something is drawn there. Nor is one past the deepest a file goes.
+ *
+ * The one rule, for `crossingFor` and for the bar's Next control: asked in two places it was two
+ * rules, and at the deepest level the control wore the mark of a move that never came.
+ */
+export function stepGoesInside(step: FlowPlaybackStep | null | undefined, depth: number): step is FlowPlaybackStep & Required<Pick<FlowPlaybackStep, 'enter'>> {
+  return !!step?.enter && hasInside(step.enter.node) && depth < LIMITS.maxInsideDepth;
 }
 
 /**
@@ -65,12 +76,14 @@ export function crossingFor(direction: 'next' | 'previous', editor: Told): Cross
   const waiting = playback.outer?.length ?? 0;
   // The room shown as a whole: one moment, with the way back out on either side of it.
   if (playback.flowId === null) return waiting > 0 ? { kind: 'leave', to: direction === 'next' ? 'after' : 'onto' } : null;
+  // A walk, or a sequence telling itself, is not a flow the file holds: no step of it goes inside,
+  // and it has no steps here to be at the end of. Read as a flow with none, its first Next was
+  // "past the end", and left the room it had only just begun to tell. All of it is the hook's.
+  if (playback.sequenceNodeId !== undefined || playback.walk) return null;
   const steps = stepsNow(editor);
   if (direction === 'next') {
     const current = playback.stage === undefined ? steps.find((entry) => entry.step === playback.step) : undefined;
-    // A shape with nothing inside yet is not somewhere to go: the step is told as any other, and
-    // starts going inside the day something is drawn there. Nor is one past the deepest a file goes.
-    if (current?.enter && hasInside(current.enter.node) && editor.path.length < LIMITS.maxInsideDepth) {
+    if (stepGoesInside(current, editor.path.length)) {
       return { kind: 'enter', step: current, nodeId: current.enter.node.id, ...(current.enter.flowId ? { flowId: current.enter.flowId } : {}) };
     }
     if (waiting === 0) return null;
@@ -132,11 +145,37 @@ function landed(): void {
 
 /** One crossing at a time: a second press while a room is changing would be decided against the room being left. */
 let crossing = false;
+/** Whether the presentation that pressed for it is still the one under way (`sameTelling`). */
+let pressedIn: () => boolean = () => false;
 let pending: Promise<unknown> = Promise.resolve();
 
 /** Resolves once the room change under way (if any) has landed: for a caller that must wait for it. */
 export function crossed(): Promise<void> {
   return pending.then(() => undefined);
+}
+
+/**
+ * Whether a walkthrough is between rooms: from the press that changes rooms until the room gone to
+ * has landed. Nothing else moves the camera or changes what is told meanwhile (`useFlowPlayback`
+ * drops it): another flow picked, an overview or a re-centre in that time flew the camera against
+ * the landing, in a room that was on its way out.
+ */
+export function betweenRooms(): boolean {
+  // Not a room change still finishing for a presentation that has been left: Present started again
+  // in that wait is nobody's crossing, and must not find its first flow dropped.
+  return (crossing && pressedIn()) || useUiStore.getState().presentation.crossing;
+}
+
+/**
+ * Asks, after a wait, whether the presentation that pressed is still the one under way. A room
+ * change waits (for a field being typed in to be let go of, for a room on the way to be drawn), and
+ * Escape can fall in the wait: what was to be told on arrival was then written over the editor, as
+ * playback under way with Present already left. Present left and started again in the same wait is
+ * another presentation, and not this press's to write to either.
+ */
+function sameTelling(): () => boolean {
+  const asked = presentationNow();
+  return () => useEditorStore.getState().mode === 'present' && presentationNow() === asked;
 }
 
 /**
@@ -152,14 +191,16 @@ export function cross(direction: 'next' | 'previous'): boolean {
   crossing = true;
   watch();
   setOff();
-  pending = (decided.kind === 'enter' ? goInside(decided) : comeOut(decided.to)).finally(() => {
+  const still = sameTelling();
+  pressedIn = still;
+  pending = (decided.kind === 'enter' ? goInside(decided, still) : comeOut(decided.to, still)).finally(() => {
     crossing = false;
     landed();
   });
   return true;
 }
 
-async function goInside(decided: Extract<Crossing, { kind: 'enter' }>): Promise<boolean> {
+async function goInside(decided: Extract<Crossing, { kind: 'enter' }>, still: () => boolean): Promise<boolean> {
   const editor = useEditorStore.getState();
   const playback = editor.flowPlayback;
   const inside = decided.step.enter?.node.inside;
@@ -174,10 +215,11 @@ async function goInside(decided: Extract<Crossing, { kind: 'enter' }>): Promise<
   const unplayed = decided.flowId && !told ? { flowId: decided.flowId, ...(named ? { title: named.title } : {}) } : undefined;
   const landing = told ? stepLanding(steps[0]!, inside, told, viewNow(), PRESENTATION_INSETS) : null;
   const notes = useUiStore.getState().presentation.notes;
-  // Where the presentation ends up if it is left from in here: back in the room it began in.
-  if (editor.editReturn && !editor.editReturn.room) editor.setEditReturnRoom(outer[0]!.path);
-  return stepInside(decided.nodeId, landing ? { camera: landing.camera } : null, () => {
+  const arrive = () => {
+    if (!still()) return;
     const arrived = useEditorStore.getState();
+    // With a frame waiting, this is also what says where leaving Present from in here goes back to
+    // (`editReturn.room`).
     arrived.setFlowPlayback({
       active: true,
       flowId: told?.id ?? null,
@@ -191,7 +233,8 @@ async function goInside(decided: Extract<Crossing, { kind: 'enter' }>): Promise<
     // Step badges follow whichever flow is being presented.
     if (told) arrived.setSelectedFlowId(told.id);
     show(landing, notes);
-  });
+  };
+  return stepInside(decided.nodeId, landing ? { camera: landing.camera } : null, arrive, still);
 }
 
 /** What a waiting frame comes back to: its flow as the file has it now, and the step to stand on. */
@@ -208,7 +251,11 @@ function resumed(file: DraftDocument, frame: PlaybackFrame, to: 'after' | 'onto'
   return { room, flow, steps, playback: { step: Math.max(1, at), stage: undefined } };
 }
 
-/** Writes the telling a frame comes back to, with the frames still waiting under it. */
+/**
+ * Writes the telling a frame comes back to, with the frames still waiting under it. With none left
+ * the walkthrough is out of every shape it went inside, and that write is what makes leaving
+ * Present from here leave it where it is (`editReturn.room`).
+ */
 function carryOn(back: NonNullable<ReturnType<typeof resumed>>, rest: PlaybackFrame[], landing: Landing | null, notes: boolean): void {
   const editor = useEditorStore.getState();
   editor.setFlowPlayback({
@@ -221,8 +268,6 @@ function carryOn(back: NonNullable<ReturnType<typeof resumed>>, rest: PlaybackFr
     unplayed: undefined,
   });
   editor.setSelectedFlowId(back.flow.id);
-  // Out of every shape the walkthrough went inside: leaving Present from here is leaving it where it is.
-  if (rest.length === 0) editor.setEditReturnRoom(null);
   show(landing, notes);
 }
 
@@ -239,7 +284,7 @@ function fallBack(): void {
   } else editor.setMode('edit');
 }
 
-async function comeOut(to: 'after' | 'onto'): Promise<boolean> {
+async function comeOut(to: 'after' | 'onto', still: () => boolean): Promise<boolean> {
   const editor = useEditorStore.getState();
   const outer = editor.flowPlayback.outer ?? [];
   const frame = outer.at(-1);
@@ -254,13 +299,14 @@ async function comeOut(to: 'after' | 'onto'): Promise<boolean> {
     : null;
   const notes = useUiStore.getState().presentation.notes;
   const arrive = () => {
+    if (!still()) return;
     if (back) carryOn(back, rest, landing, notes);
     else fallBack();
   };
   const asked = landing ? { camera: landing.camera } : null;
   // The room above is where the frame was left, as a rule. After a room change the stack did not
   // make (a room between removed by someone else), it is wherever the frame says, in one journey.
-  if (samePath(frame.path, editor.path.slice(0, -1))) return stepBackOut(asked, arrive, to === 'onto');
+  if (samePath(frame.path, editor.path.slice(0, -1))) return stepBackOut(asked, arrive, still, to === 'onto');
   const there = await navigateToRoom(frame.path, landing ? { landing: landing.camera } : {});
   if (there) arrive();
   return there;

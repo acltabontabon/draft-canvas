@@ -97,6 +97,14 @@ describe('what the popover says there is to explore', () => {
     expect(line('db')!.flows).toEqual([]);
   });
 
+  it('counts a flow that only goes inside the shape', () => {
+    const file = plainStore();
+    open({ ...file, flows: [{ id: 'f1', title: 'A closer look', steps: [{ id: 's1', extraNodeIds: ['db'], enter: { nodeId: 'web' } }] }] });
+    expect(line('web')!.flows).toEqual([{ id: 'f1', title: 'A closer look' }]);
+    expect(line('db')!.flows).toEqual([{ id: 'f1', title: 'A closer look' }]);
+    expect(line('shopper')!.flows).toEqual([]);
+  });
+
   it('gathers what every drawing of the part cites', () => {
     open(storeDrawnThrice({ orders: { evidence: [seen('src/orders.ts')] }, inShop: { evidence: [seen('src/orders.ts'), seen('docs/orders.md')] } }));
     expect(line('orders')!.sources.map((source) => source.path)).toEqual(['src/orders.ts', 'docs/orders.md']);

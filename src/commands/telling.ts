@@ -53,6 +53,15 @@ function watch(): void {
   });
 }
 
+/**
+ * Which presentation is under way, for whoever has to know after a wait that it is still the one
+ * that asked: a step of a walkthrough changing rooms (`commands/presentation.ts`).
+ */
+export function presentationNow(): number {
+  watch();
+  return presentation;
+}
+
 const toldAt = new WeakMap<Stop, { telling: Telling; presentation: number }>();
 
 /** What is kept with `stop` for the presentation under way; one from an earlier presentation is let go of. */

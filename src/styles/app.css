@@ -4575,13 +4575,30 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   min-height: 52px;
 }
 
-/* A step that has a note says so, quietly: the note itself is the presenter's. */
+/* A step that has a note says so, quietly, and the row stays one line. The words are for anyone
+   who has the diagram: in the mark's tooltip, and under the row while the mark has focus. */
 .dc-flow-step-note-mark {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
   padding: 0 2px;
+  border-radius: var(--dc-radius-xs);
   color: var(--dc-text-faint);
+}
+
+.dc-flow-step-note-mark:focus {
+  color: var(--dc-text-muted);
+}
+
+/* As the note was written, line breaks and all, set in from the step's number like its field. */
+.dc-flow-step-note-words {
+  margin: 0;
+  padding: 0 4px 5px 28px;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .dc-flow-step-chip[data-warn='true'] {

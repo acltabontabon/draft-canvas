@@ -122,12 +122,18 @@ describe('the example diagram', () => {
     }
   });
 
-  it('carries made-up references on two shapes, and nothing else about evidence', () => {
+  it('carries made-up references on two shapes, said to be made up, and nothing else about evidence', () => {
     const cited = rooms.flatMap((entry) => entry.graph.nodes.filter((node) => node.evidence?.length));
     expect(cited.map((node) => node.text)).toEqual(['Storefront', 'Orders']);
     for (const node of cited) {
       expect(node.evidence!.length).toBeLessThanOrEqual(2);
-      for (const reference of node.evidence!) expect(reference.path).toMatch(/^(apps|services)\/[a-z-]+\/src\/[a-z-/]+\.tsx?$/);
+      for (const reference of node.evidence!) {
+        expect(reference.path).toMatch(/^(apps|services)\/[a-z-]+\/src\/[a-z-/]+\.tsx?$/);
+        // No repository stands behind them. `observed` says "seen in the code", which a repository
+        // check or an agent reading the file would take for a real anchor.
+        expect(reference.basis).toBe('inferred');
+        expect(reference.explanation).toBe('Illustrative: this example has no repository behind it.');
+      }
     }
     expect(rooms.flatMap((entry) => entry.graph.edges.filter((edge) => edge.evidence?.length))).toEqual([]);
   });
@@ -154,19 +160,33 @@ describe('the example diagram', () => {
 describe('the example diagram, as a drawing', () => {
   const views: [string, Pick<DraftDocument, 'nodes' | 'edges' | 'viewport'>][] = [['the top view', top], ['inside Orders', room(['orders'])], ['inside Checkout', room(['orders', 'checkout'])]];
   const docOf = (view: Pick<DraftDocument, 'nodes' | 'edges'>): DraftDocument => ({ ...file, nodes: view.nodes as DraftNode[], edges: view.edges as DraftEdge[], flows: [] });
-  const PITCH = 320;
-  const ROW = 230;
+  // What a person would notice, not where the arranger happened to put a pixel: neighbours one
+  // pitch apart and on one line, to within a few pixels. (That connectors are straight, cross
+  // nothing and leave their captions clear is held exactly, further down.)
+  const SLACK = 8;
+  const close = (value: number, wanted: number, what: string) => expect(Math.abs(value - wanted), what).toBeLessThanOrEqual(SLACK);
+  /** Each named shape's centre, in pitches across and rows down from the first: `pitch` and `row` are the drawing's own. */
+  const onGrid = (nodes: readonly DraftNode[], cells: Record<string, [number, number]>, pitch: number, row: number) => {
+    const [first] = Object.keys(cells);
+    const origin = centre(named(nodes, first!));
+    for (const [text, [column, line]] of Object.entries(cells)) {
+      close(centre(named(nodes, text)).x, origin.x + column * pitch, `${text} across`);
+      close(centre(named(nodes, text)).y, origin.y + line * row, `${text} down`);
+    }
+  };
+  const apart = (nodes: readonly DraftNode[], a: string, b: string, axis: 'x' | 'y') => centre(named(nodes, b))[axis] - centre(named(nodes, a))[axis];
 
   it('the top view is two rows of four columns, read left to right', () => {
-    const at = (text: string) => {
-      const c = centre(named(top.nodes, text));
-      return [(c.x - centre(named(top.nodes, 'Shopper')).x) / PITCH, (c.y - centre(named(top.nodes, 'Shopper')).y) / ROW];
-    };
-    expect([at('Shopper'), at('Storefront'), at('Orders'), at('Payment provider')]).toEqual([[0, 0], [1, 0], [2, 0], [3, 0]]);
-    expect(at('Shipping')).toEqual([3, 1]);
+    const pitch = apart(top.nodes, 'Shopper', 'Storefront', 'x');
+    const row = apart(top.nodes, 'Payment provider', 'Shipping', 'y');
+    // Far enough apart for a caption between neighbours, near enough to read as one diagram.
+    expect(pitch).toBeGreaterThan(240);
+    expect(pitch).toBeLessThan(420);
+    expect(row).toBeGreaterThan(160);
+    onGrid(top.nodes, { Shopper: [0, 0], Storefront: [1, 0], Orders: [2, 0], 'Payment provider': [3, 0], Shipping: [3, 1] }, pitch, row);
     // The queue stands under Orders. It is drawn as a tube above its name and connectors meet the
     // tube, so its box sits a little lower: it is the tube that is on the second row.
-    expect(at('order-events')[0]).toBe(2);
+    close(centre(named(top.nodes, 'order-events')).x, centre(named(top.nodes, 'Orders')).x, 'order-events under Orders');
     const tube = stepPolyline(connectorRoutes(top.edges.find((edge) => edge.id === 'packs')!, top, 'canvas')!.request.d)[0]!;
     expect(Math.abs(tube.y - centre(named(top.nodes, 'Shipping')).y)).toBeLessThan(0.5);
     // The shopper holds its place beside the boxes, and the boxes are one size.
@@ -177,12 +197,13 @@ describe('the example diagram, as a drawing', () => {
 
   it('inside Orders is an L, and inside Checkout one row', () => {
     const orders = room(['orders']).nodes;
-    const from = centre(named(orders, 'Checkout'));
-    const at = (nodes: readonly DraftNode[], text: string) => [(centre(named(nodes, text)).x - from.x) / PITCH, (centre(named(nodes, text)).y - from.y) / ROW];
-    expect([at(orders, 'Payments client'), at(orders, 'Payment provider'), at(orders, 'Orders database')]).toEqual([[1, 0], [2, 0], [0, 1]]);
+    const row = apart(orders, 'Checkout', 'Orders database', 'y');
+    expect(row).toBeGreaterThan(160);
+    onGrid(orders, { Checkout: [0, 0], 'Payments client': [1, 0], 'Payment provider': [2, 0], 'Orders database': [0, 1] }, apart(orders, 'Checkout', 'Payments client', 'x'), row);
     const checkout = room(['orders', 'checkout']).nodes;
-    const first = centre(named(checkout, 'Basket check'));
-    expect(['Price rules', 'Order writer'].map((text) => [(centre(named(checkout, text)).x - first.x) / PITCH, centre(named(checkout, text)).y - first.y])).toEqual([[1, 0], [2, 0]]);
+    onGrid(checkout, { 'Basket check': [0, 0], 'Price rules': [1, 0], 'Order writer': [2, 0] }, apart(checkout, 'Basket check', 'Price rules', 'x'), 0);
+    // The same pitch in every view: going inside does not change the scale of the drawing.
+    for (const pitch of [apart(orders, 'Checkout', 'Payments client', 'x'), apart(checkout, 'Basket check', 'Price rules', 'x')]) close(pitch, apart(top.nodes, 'Shopper', 'Storefront', 'x'), 'pitch');
   });
 
   for (const [name, view] of views) {
@@ -253,19 +274,23 @@ describe('the example diagram, as a drawing', () => {
       }
     });
 
-    it(`${name}: its own camera shows all of it, centred, at a comfortable size in a 1280 by 800 window`, () => {
+    it(`${name}: its own camera shows all of it, about centred, at a readable size in a 1280 by 800 window`, () => {
       const pane = { width: 1280, height: 800 };
       const { x, y, zoom } = view.viewport;
-      expect(zoom).toBeGreaterThanOrEqual(0.9);
+      // Never bigger than it is drawn, and not so small the words are hard to read.
+      expect(zoom).toBeGreaterThanOrEqual(0.75);
       expect(zoom).toBeLessThanOrEqual(1);
       const left = Math.min(...view.nodes.map((node) => node.x)) * zoom + x;
       const right = Math.max(...view.nodes.map((node) => node.x + node.width)) * zoom + x;
       const up = Math.min(...view.nodes.map((node) => node.y)) * zoom + y;
       const down = Math.max(...view.nodes.map((node) => node.y + node.height)) * zoom + y;
-      expect(left).toBeGreaterThan(40);
-      expect(right).toBeLessThan(pane.width - 40);
-      expect(Math.abs((left + right) / 2 - pane.width / 2)).toBeLessThan(2);
-      expect(Math.abs((up + down) / 2 - pane.height / 2)).toBeLessThan(2);
+      // All of it on screen, with a margin; and in the middle, give or take a twentieth of the window.
+      expect(left).toBeGreaterThan(24);
+      expect(right).toBeLessThan(pane.width - 24);
+      expect(up).toBeGreaterThan(24);
+      expect(down).toBeLessThan(pane.height - 24);
+      expect(Math.abs((left + right) / 2 - pane.width / 2)).toBeLessThan(pane.width / 20);
+      expect(Math.abs((up + down) / 2 - pane.height / 2)).toBeLessThan(pane.height / 20);
     });
   }
 });

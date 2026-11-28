@@ -1787,10 +1787,12 @@ function settleInside(flow: DraftFlow, nodes: readonly DraftNode[], advisories: 
  * held as a `frame`, or as a `viewport` by an older build), so the presentation frames what it
  * lights again; `true` only keeps one — a view is pinned in the app.
  *
- * `note` is the presenter's own (`null` clears it). `inside: {shape, flow?}` sends the step inside
- * an element of this view (`null` keeps it outside): the element must be able to hold an inside,
- * and a flow named must be one of its inside view's — except sent back as it was read, which is
- * kept as it is: a flow deleted since is the app's to show for what it is, not an agent's to repair.
+ * `note` is what the presenter wants to remember to say (`null` clears it): part of the diagram,
+ * read by anyone who has it, and listed in full in the review. `inside: {shape, flow?}` sends the
+ * step inside an element of this view (`null` keeps it outside): the element must be able to hold
+ * an inside, and a flow named must be one of its inside view's — except sent back as it was read,
+ * which is kept as it is: a flow deleted since is the app's to show for what it is, not an agent's
+ * to repair.
  */
 function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, known: Lightable, nodes: readonly DraftNode[]): DraftFlowStep[] | undefined {
   const items = r.array(raw, at, AGENT_LIMITS.stepsPerFlow);

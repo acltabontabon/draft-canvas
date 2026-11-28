@@ -5,6 +5,8 @@ import { AgentError } from '../../src/agent/errors';
 import { applyUpdate } from '../../src/agent/patch';
 import { readDiagram } from '../../src/agent/read';
 import { deserializeDocument } from '../../src/export/project';
+import { LIMITS } from '../../src/document/limits';
+import { parseDocument } from '../../src/document/validate';
 import type { DraftDocument, DraftFlowStep } from '../../src/document/types';
 import { starterOf } from '../fixtures/gallery';
 
@@ -183,5 +185,31 @@ describe('a walkthrough’s fields, read and written by an agent', () => {
     expect(flow.steps[2]!.enter).toEqual({ nodeId: 'orders', flowId: 'not-yet' });
     expect((advisories ?? []).join('\n')).toContain('Step 2 of flow "second" does not go inside "ledger"');
     expect((advisories ?? []).join('\n')).toContain('names flow "not-yet", which is not inside "orders" yet');
+  });
+
+  it('holds the flow a new step names to what the app keeps as an id', () => {
+    const file = store();
+    const adding = (flow: unknown) => [{ op: 'add', flows: [{ id: 'second', title: 'Paying', steps: [{ relationship: 'place', inside: { shape: 'orders', flow } }] }] }];
+    const longest = 'f'.repeat(LIMITS.maxIdLength);
+    // A name that is not there yet is kept (and said): as long as an id may be, and no longer.
+    expect(update(file, adding(longest)).file.flows[1]!.steps[0]!.enter).toEqual({ nodeId: 'orders', flowId: longest });
+    for (const flow of [`${longest}f`, 'f'.repeat(5000), 7]) {
+      const refused = refusal(() => update(file, adding(flow)));
+      expect(refused.code).toBe('INVALID_INPUT');
+      expect(JSON.stringify(refused.details)).toContain('/inside/flow');
+    }
+    // No name at all is no flow named, as it always was.
+    for (const flow of ['', '   ']) expect(update(file, adding(flow)).file.flows[1]!.steps[0]!.enter).toEqual({ nodeId: 'orders' });
+    // Kept as a load keeps it, so what is written is what reopens.
+    const spaced = update(file, adding(' in-basket ')).file;
+    expect(spaced.flows[1]!.steps[0]!.enter).toEqual({ nodeId: 'orders', flowId: 'in-basket' });
+    const reopened = parseDocument(JSON.parse(JSON.stringify(spaced)));
+    expect(reopened.ok && reopened.repairs).toEqual([]);
+    expect(reopened.ok && reopened.document.flows).toEqual(JSON.parse(JSON.stringify(spaced.flows)));
+
+    // The schema says so too, for a client that checks before it sends.
+    const request = (flow: string) => ({ diagramId: 'd_walkthrough0', requestId: 'r', expectedRevision: 'r1', ops: adding(flow) });
+    expect(() => validateToolInput('update_diagram', request(longest))).not.toThrow();
+    expect(() => validateToolInput('update_diagram', request(`${longest}f`))).toThrow();
   });
 });

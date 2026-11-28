@@ -742,7 +742,8 @@ export function spliceEdgeInFlows(
  * The reverse of `spliceEdgeInFlows`: two connectors through a shape that is going away
  * (`A → G`, `G → B`) become one (`A → B`). Every step that named either now names `mergedEdgeId`.
  * A flow told the two as consecutive beats, so once the first of them names the merged connector
- * the second is folded into it — its caption appended, its extra members added — rather than
+ * the second is folded into it — its caption and its note appended, its extra members added, the
+ * shape it goes inside and the view it pinned kept where the first has none — rather than
  * telling the same connector twice. Extra-member lists get the merged connector in place.
  * No-op if neither connector is in any flow.
  */
@@ -785,11 +786,24 @@ export function mergeEdgesInFlows(
         const nodes = [...(kept.extraNodeIds ?? []), ...(rewritten.extraNodeIds ?? [])]
           .filter((id, index, all) => all.indexOf(id) === index)
           .slice(0, LIMITS.maxExtraMembersPerStep);
+        // What the presenter meant to say at each is said at the one step, in order, as the
+        // captions are. A note runs over lines, so the two are set on lines of their own.
+        const note = [kept.note, rewritten.note].filter(Boolean).join('\n').slice(0, LIMITS.maxStepNoteLength);
+        // A step goes inside one shape and shows one view, so of two the first is kept: it is the
+        // step that stays, and where the telling was already going. The second's is taken only
+        // when the first had none; dropped with the step, as it was, a way into a room or a
+        // picture someone framed went without a word.
+        const enter = kept.enter ?? rewritten.enter;
+        const view: Pick<DraftFlowStep, 'frame' | 'viewport'> =
+          kept.frame || kept.viewport ? {} : rewritten.frame ? { frame: rewritten.frame } : rewritten.viewport ? { viewport: rewritten.viewport } : {};
         steps[mergedIndex] = {
           ...kept,
           ...(caption ? { caption } : {}),
+          ...(note ? { note } : {}),
           ...(extras.length > 0 ? { extraEdgeIds: extras } : {}),
           ...(nodes.length > 0 ? { extraNodeIds: nodes } : {}),
+          ...(enter ? { enter } : {}),
+          ...view,
         };
         continue;
       }

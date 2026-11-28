@@ -36,6 +36,7 @@ import { pathKey } from '../depth/tree';
 import { explaining } from '../presentation/stepContext';
 import { FramePreview } from './FramePreview';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
+import { buildUpOf, pickable } from '../presentation/buildUp';
 import { accentOf } from '../render/theme/tokens';
 import { lensFlow, useEditorStore } from '../store/editorStore';
 import { PresentationPointer } from './presentation/PresentationPointer';
@@ -909,6 +910,14 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   const onNodesChange = useCallback(
     (changeset: NodeChangeset<DraftRfNode>) => {
       let changes = changeset.toArray();
+      // A marquee picks by where a shape is, whether or not it can be seen. One a built-up telling
+      // being followed has not reached is not there to pick: its selection is refused here, before
+      // React Flow's copy of the shape can say it is selected (`onSelectionChange` reads that copy).
+      const built = buildUpOf(useEditorStore.getState());
+      if (built && built.unseenNodes.size > 0 && changes.some((change) => change.type === 'select')) {
+        changes = changes.filter((change) => !(change.type === 'select' && change.selected && built.unseenNodes.has(change.id)));
+        if (changes.length === 0) return;
+      }
       // A cancelled drag (Escape) still receives frames until the pointer is released — React
       // Flow has no cancel of its own. Dropping their position changes is what pins the card
       // where `onDragCancel` put it back; everything else (a dimensions change, a selection
@@ -1275,9 +1284,14 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   const onEdgesChange = useCallback(
     (changeset: EdgeChangeset<DraftRfEdge>) => {
       const changes: EdgeChange<DraftRfEdge>[] = changeset.toArray();
+      // A connector a built-up telling being followed has not reached is not there to pick, as
+      // with a shape (`onNodesChange`).
+      const built = buildUpOf(useEditorStore.getState());
       const rest = userSelectionActive
         ? changes.filter((change) => change.type !== 'select')
-        : changes;
+        : built && built.unseenEdges.size > 0
+          ? changes.filter((change) => !(change.type === 'select' && change.selected && built.unseenEdges.has(change.id)))
+          : changes;
       if (rest.length === 0) return;
       setEdges((current) => new EdgeChangeset(rest).applyTo(current));
     },
@@ -1322,11 +1336,17 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
 
   const onSelectionChange = useCallback(
     ({ nodes: selectedNodeList, edges: selectedEdgeList }: OnSelectionChangeParams) => {
-      const nodeIds = selectedNodeList.map((node) => node.id);
+      // Less what a built-up telling being followed has not reached (`pickable`): it is refused
+      // where the gesture reports it (`onNodesChange`), and again here for whatever gets past.
+      const reported = pickable(buildUpOf(useEditorStore.getState()), {
+        nodes: selectedNodeList.map((node) => node.id),
+        edges: selectedEdgeList.map((edge) => edge.id),
+      });
+      const nodeIds = reported.nodes;
       // Compares against whatever the *next* commit will actually see — a still-pending report
       // from earlier this same burst, if there is one, not the (about to be stale) store value.
       const baseline = pendingSelectionRef.current ?? useEditorStore.getState().selection;
-      const reportedEdgeIds = selectedEdgeList.map((edge) => edge.id);
+      const reportedEdgeIds = reported.edges;
       // A report that already matches the store is the controlled view acknowledging our choice.
       // In particular, Shift-click may deliberately add an edge outside a multi-node selection;
       // deriving its edges again here would immediately erase that explicit choice.
@@ -1339,7 +1359,9 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         reportedEdgeIds,
         visibleEdges(useEditorStore.getState().document.edges),
       );
-      const next = { nodes: nodeIds, edges: edgeIds };
+      // The connectors between the shapes picked are worked out from the file, which knows
+      // nothing of the telling: one not in the picture yet is left out of those too.
+      const next = pickable(buildUpOf(useEditorStore.getState()), { nodes: nodeIds, edges: edgeIds });
       if (sameSelection(baseline, next)) return;
 
       const now = performance.now();

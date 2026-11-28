@@ -5,7 +5,8 @@ import { DepthGlyph } from '../../canvas/DepthGlyph';
 import { useDiagramStyle } from '../../canvas/useDiagramStyle';
 import { motionMs } from '../../lib/motion';
 import type { DraftEdge, DraftFlow, DraftNode } from '../../document/types';
-import { hasInside, ownerAt } from '../../depth/tree';
+import { betweenRooms, stepGoesInside } from '../../commands/presentation';
+import { ownerAt } from '../../depth/tree';
 import { displayNameFor } from '../../document/factory';
 import { isActivatableTarget, isEditableTarget, overlayAboveCanvasIsOpen } from '../../lib/isEditableTarget';
 import { count } from '../../lib/plural';
@@ -85,6 +86,13 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const pickerOpen = playback.active && pickerFor !== null && pickerFor === playback.flow?.id;
   const closePicker = useCallback(() => setPickerFor(null), []);
+  // Not between rooms: the strip is held as it was until the room has landed, so a picker asked for
+  // then opened late, over the room arrived in, when that room's flow happened to be the same one.
+  const openPicker = useCallback((flowId: string | null) => {
+    if (!betweenRooms()) setPickerFor(flowId);
+  }, []);
+  // How deep the room being told is: a step goes inside only above the deepest a file goes.
+  const depth = useEditorStore((state) => state.path.length);
   const pickToggleRef = useRef<HTMLButtonElement>(null);
 
   const leave = useCallback(() => {
@@ -155,7 +163,7 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
           event.preventDefault();
           // A walk of a diagram with no flows has nothing to pick: an empty menu would take the
           // keys and leave Escape ending the presentation.
-          if (playback.flows.length > 0) setPickerFor(playback.flow?.id ?? null);
+          if (playback.flows.length > 0) openPicker(playback.flow?.id ?? null);
         }
         return;
       }
@@ -217,7 +225,7 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [playback, follower, toggleOverview, togglePointer, toggleNotes, canKeep, keep]);
+  }, [playback, follower, toggleOverview, togglePointer, toggleNotes, canKeep, keep, openPicker]);
 
   // A presenter's reveal (a chip or badge clicked while presenting — see `presentationReveal`) is
   // scoped to the step it was made on (`revealIn` ignores it elsewhere, from the very first render),
@@ -372,11 +380,13 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
   const note = noteNow ?? closingNote;
   const noteState = noteNow !== null ? 'true' : closingNote !== null ? 'closing' : undefined;
   const hasNotes = playback.steps.some((entry) => entry.note);
-  // Stepping on from this step goes inside its shape (`commands/presentation.ts` decides the same way).
-  const goesInside = stage === 'step' && playback.current?.enter && hasInside(playback.current.enter.node) ? displayNameFor(playback.current.enter.node) : null;
+  // Stepping on from this step goes inside its shape: `crossingFor`'s own rule, asked of it, so the
+  // control never promises a move that will not happen.
+  const goesInside = stage === 'step' && stepGoesInside(playback.current, depth) ? displayNameFor(playback.current.enter.node) : null;
   // In the room presenting began in the opening is as far back as it goes; inside a shape a step
-  // went into, back from the start is the way out.
-  const atStart = stage === 'opening' && playback.depth === 0;
+  // went into, back from the start is the way out, for a flow of that room (a walk or a sequence
+  // told in there is left alone by the walkthrough, and its opening is as far back as it goes).
+  const atStart = stage === 'opening' && (playback.depth === 0 || flowIndex < 0);
   const position = manyFlows ? `${playback.flow.title}, flow ${flowIndex + 1} of ${flows.length}. ` : '';
   const announcement =
     stage === 'opening'
@@ -446,7 +456,7 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
               aria-haspopup="menu"
               aria-expanded={pickerOpen}
               title={playback.flow.title}
-              onClick={() => setPickerFor(pickerOpen ? null : playback.flow?.id ?? null)}
+              onClick={() => (pickerOpen ? closePicker() : openPicker(playback.flow?.id ?? null))}
             >
               <span className="dc-explain-flow-title">{playback.flow.title}</span>
               {manyFlows && (
