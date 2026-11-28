@@ -1,5 +1,6 @@
 import { getViewportForBounds } from '@xyflow/react';
 import { CAMERA_MS } from '../camera/moves';
+import { settled } from '../canvas/liveCamera';
 import { edgeRelationLabel } from '../document/connectorSemantics';
 import { displayNameFor } from '../document/factory';
 import { flowMemberNodeIds } from '../document/flow';
@@ -199,7 +200,7 @@ function thereThen(ctx: CommandContext, elsewhere: Elsewhere, row: Row, then: (f
     landing: landing ?? undefined,
     focusId: row.focusId,
     label: `${row.name} · ${elsewhere.where}`,
-    standing: { camera: start.camera.getViewport(), view },
+    standing: { camera: settled(start.camera.getViewport()), view },
   }).then((reached) => {
     if (reached) then(arrived(ctx));
   });

@@ -795,7 +795,9 @@
   cursor: pointer;
   transform: rotate(-8deg);
   transition: transform var(--dc-dur) ease, box-shadow var(--dc-dur) ease;
-  animation: dc-scene-pop 420ms cubic-bezier(0.3, 1.4, 0.5, 1) 900ms both;
+  /* A button: it arrives at its size and stops there. The faces around it, which nobody clicks,
+     keep their small settle past theirs. */
+  animation: dc-scene-pop 420ms var(--dc-ease-out) 900ms both;
 }
 
 .dc-scene-seal svg {
@@ -1488,7 +1490,9 @@
   box-shadow: var(--dc-shadow-panel);
   text-align: center;
   animation:
-    dc-end-drop 620ms cubic-bezier(0.2, 1.25, 0.4, 1) 120ms both,
+    /* The card holds the buttons that answer it, so it comes to rest where they will be pressed:
+       no dropping past its place and back. The thump that follows moves it two pixels. */
+    dc-end-drop 620ms var(--dc-ease-out) 120ms both,
     dc-end-thump 320ms ease-out 1520ms;
 }
 

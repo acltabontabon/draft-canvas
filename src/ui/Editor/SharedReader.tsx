@@ -2,7 +2,10 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { useReactFlow, useViewportStore } from '@xyflow/react';
 import { effectiveConnectorText } from '../../document/edgeSemantics';
 import { displayNameFor } from '../../document/factory';
-import { hasInside, pathKey } from '../../depth/tree';
+import { CAMERA_MS } from '../../camera/moves';
+import { fitCamera } from '../../canvas/depthCamera';
+import { hasInside, pathKey, viewOf } from '../../depth/tree';
+import type { DraftDocument } from '../../document/types';
 import { collectRooms } from '../../export/rooms';
 import { readerAttachments, type ReaderContextItem } from '../../share/context';
 import type { ElementTarget } from '../../openPoints/locate';
@@ -13,7 +16,7 @@ import { PRODUCT } from '../../product';
 import { describeFlowStep } from '../../presentation/flowChrome';
 import { nodeIndex } from '../../store/selectors';
 import { resolveFlowSteps, type FlowPlaybackController, type FlowPlaybackStep } from '../../presentation/useFlowPlayback';
-import { useEditorStore } from '../../store/editorStore';
+import { fileOf, useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
 import type { DocumentSession } from '../../store/useDocumentSession';
 import { ReadOnlyCode } from '../../canvas/AttachmentPresentation';
@@ -23,6 +26,9 @@ import { Icon } from '../common/Icon';
 import { navigateToRoom } from '../../commands/depthNavigation';
 import { SharedReaderAttachments, type ReaderAttachmentSelection } from './SharedReaderAttachments';
 import { SharedReaderWalkthrough } from './SharedReaderWalkthrough';
+
+/** Air around the shapes an attachment is on, when the camera goes to them. */
+const REVEAL_PADDING = fitPadding(0.65);
 
 /** Reader chrome around the editor's real Canvas, shapes, connectors and playback controller. */
 export function SharedReader({ session, playback, children }: {
@@ -69,7 +75,15 @@ export function SharedReader({ session, playback, children }: {
   };
   const closeAttachment = () => { setAttachment(null); attachmentTrigger.current?.focus(); };
 
+  // The room a level change is on its way to, which it will land already framed for the reader
+  // (`visit`). Until it has, the fit below stands aside: it must not frame that room a second time,
+  // nor refit the room being left because the walkthrough in it was stopped on the way out.
+  const landedRoom = useRef<string | null>(null);
   useEffect(() => {
+    if (landedRoom.current !== null) {
+      if (landedRoom.current === pathKey(path)) landedRoom.current = null;
+      return;
+    }
     if (playbackActive || viewWidth <= 0 || viewHeight <= 0) return;
     if (useUiStore.getState().presentation.framing === 'manual') return;
     void fitView({ padding: readerPadding, duration: 0 });
@@ -86,12 +100,12 @@ export function SharedReader({ session, playback, children }: {
     if (playback.active) playback.overview();
     else {
       useUiStore.getState().setPresentation({ framing: 'guided' });
-      void fitView({ padding: readerPadding, duration: motionMs(240) });
+      void fitView({ padding: readerPadding, duration: motionMs(CAMERA_MS.reader) });
     }
   };
   const changeZoom = (direction: 'in' | 'out') => {
     useUiStore.getState().setPresentation({ framing: 'manual' });
-    void (direction === 'in' ? zoomIn : zoomOut)({ duration: motionMs(160) });
+    void (direction === 'in' ? zoomIn : zoomOut)({ duration: motionMs(CAMERA_MS.zoom) });
   };
   const next = () => {
     if ((!playback.active || playback.stage === 'closing') && chosen) jump(1);
@@ -105,28 +119,50 @@ export function SharedReader({ session, playback, children }: {
       playback.pickFlow(chosen.id);
     } else playback.goTo(step);
   };
-  const visit = async (roomPath: readonly string[]) => {
+  /**
+   * Goes to another level. Where the camera stops is worked out before the room changes and handed
+   * to it as its landing (`uiStore.arrival`): the whole room fitted as the reader fits, or, with
+   * `show`, the shapes an attachment is on. It used to change rooms, land as the editor frames a
+   * room, and then be fitted again here: two moves for one.
+   */
+  const visit = async (roomPath: readonly string[], show?: (room: DraftDocument) => readonly string[]) => {
+    const room = viewOf(fileOf(useEditorStore.getState()), roomPath);
+    const pane = { width: viewWidth, height: viewHeight };
+    const ids = room && show ? show(room) : null;
+    // A fit either way, so it is worked out again for the pane the room lands in: the heading above
+    // the canvas gains a line inside a level, and the pane is that much shorter by then.
+    const refit = ids ? { padding: REVEAL_PADDING, closest: 1, ids } : { padding: readerPadding, closest: 4 };
+    const landing = !room ? null : fitCamera(ids ? room.nodes.filter((entry) => ids.includes(entry.id)) : room.nodes, pane, refit.padding, refit.closest);
+    landedRoom.current = landing && pathKey(roomPath) !== pathKey(useEditorStore.getState().path) ? pathKey(roomPath) : null;
     pendingStep.current = null;
     setAttachment(null);
     playback.stop();
     // Off the history: a reader has its own list of levels, and no Back or Forward to use one with.
-    await navigateToRoom(roomPath, { unrecorded: true });
+    const arrived = await navigateToRoom(roomPath, { unrecorded: true, ...(landing ? { landing, refit } : {}) });
+    if (!arrived) landedRoom.current = null;
     useEditorStore.getState().setMode('present');
     setContentsOpen(false);
+    return arrived && landing !== null;
   };
   const revealAttachment = async (item: ReaderContextItem, target: ElementTarget, reveal = false) => {
     const active = window.document.activeElement;
     if (active instanceof HTMLElement && !active.closest('.dc-reader-attachment-card')) attachmentTrigger.current = active;
     const changedRoom = pathKey(target.path) !== pathKey(useEditorStore.getState().path);
-    if (changedRoom) await visit(target.path);
+    // What the attachment is on: a shape, or the two shapes its connector runs between.
+    const on = (room: Pick<DraftDocument, 'edges'>): string[] => {
+      const edge = target.kind === 'edge' ? room.edges.find((entry) => entry.id === target.id) : undefined;
+      return edge ? [edge.source, edge.target] : target.kind === 'node' ? [target.id] : [];
+    };
+    // In another level, the room change lands on them itself.
+    const landed = changedRoom ? await visit(target.path, on) : false;
     const editor = useEditorStore.getState();
-    const edge = target.kind === 'edge' ? editor.document.edges.find((entry) => entry.id === target.id) : undefined;
     editor.setSelection({ nodes: [], edges: [] });
     setAttachment({ id: item.id, target });
     if (!reveal && !changedRoom) return;
-    const ids = edge ? [edge.source, edge.target] : target.kind === 'node' ? [target.id] : [];
     useUiStore.getState().setPresentation({ framing: 'manual' });
-    requestAnimationFrame(() => { void fitView({ nodes: ids.map((id) => ({ id })), padding: fitPadding(0.65), maxZoom: 1, duration: motionMs(240) }); });
+    if (landed) return;
+    const ids = on(editor.document);
+    requestAnimationFrame(() => { void fitView({ nodes: ids.map((id) => ({ id })), padding: REVEAL_PADDING, maxZoom: 1, duration: motionMs(CAMERA_MS.reader) }); });
   };
 
   useEffect(() => {

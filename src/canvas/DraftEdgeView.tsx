@@ -62,6 +62,7 @@ import { useDiagramStyle } from './useDiagramStyle';
 import { useThemeValue } from '../theme/useTheme';
 import { FONTS, cssFont } from '../render/text/fonts';
 import { Lru } from '../lib/lru';
+import { CAMERA_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
 import { pointInBox } from '../lib/math';
 import { isImeKeyEvent } from '../lib/isEditableTarget';
@@ -189,7 +190,7 @@ function PortalWords({ end, jumpTo, about, dimmed }: { end: PortalEnd; jumpTo: {
       style={{ transform: `${shift} translate(${anchor.left}px, ${anchor.top}px)` }}
       onClick={(event) => {
         event.stopPropagation();
-        void setCenter(jumpTo.x + jumpTo.width / 2, jumpTo.y + jumpTo.height / 2, { zoom: getZoom(), duration: motionMs(420) });
+        void setCenter(jumpTo.x + jumpTo.width / 2, jumpTo.y + jumpTo.height / 2, { zoom: getZoom(), duration: motionMs(CAMERA_MS.seek) });
       }}
     >
       {end.text}

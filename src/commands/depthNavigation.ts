@@ -1,9 +1,10 @@
-import { landingCamera, type AskedLanding } from '../canvas/depthCamera';
-import { cameraNow, type Standing } from '../canvas/liveCamera';
-import { currentStop, lastAt, peekStop, travel, type Stop } from '../depth/history';
-import { ownerAt, samePath, viewOf, type DepthPath } from '../depth/tree';
+import { landingCamera, type AskedLanding, type Refit } from '../canvas/depthCamera';
+import { cameraNow, settled, type Standing } from '../canvas/liveCamera';
+import { lastAt, peekStop, standingAt, travel, type Stop } from '../depth/history';
+import { canCreateInside, hasInside, ownerAt, samePath, viewOf, type DepthPath } from '../depth/tree';
 import { displayNameFor } from '../document/factory';
 import { boundsOf } from '../document/geometry';
+import { LIMITS } from '../document/limits';
 import type { DraftDocument, DraftViewport } from '../document/types';
 import { isEditableTarget } from '../lib/isEditableTarget';
 import { prefersReducedMotion } from '../lib/motion';
@@ -52,7 +53,7 @@ function standingIn(state: EditorStore, given?: Standing): Standing {
 }
 
 /** How a room is named on the history: the shape whose inside it is, or the top level. */
-function roomLabel(file: DraftDocument, path: DepthPath): string {
+export function roomLabel(file: DraftDocument, path: DepthPath): string {
   const owner = path.length > 0 ? ownerAt(file, path) : undefined;
   return owner ? `inside ${displayNameFor(owner)}` : 'the top level';
 }
@@ -100,8 +101,11 @@ async function stepIn(nodeId: string, how: Step): Promise<boolean> {
   const standing = how.own ? standingIn(state, how.standing) : null;
   const telling = how.own ? tellingOf(state) : undefined;
   // Something was being presented in there when it was last left: it is picked up again, in the
-  // view it was being told in. Any other step in lands on Fit to view, as it always has.
-  const left = how.own && state.mode === 'present' ? lastAt(ui.places, documentId, path) : undefined;
+  // view it was being told in. Any other step in lands on Fit to view, as it always has. Only while
+  // the history has where you are right (`standingAt`): what it remembers of that room is otherwise
+  // from before a room change it never saw.
+  const known = how.own && state.mode === 'present' && standingAt(ui.places, documentId, state.path) !== undefined;
+  const left = known ? lastAt(ui.places, documentId, path) : undefined;
   const told = left && hasTelling(left) ? left : undefined;
   const landing = how.own ? (told ? { camera: told.camera } : null) : (how.landing ?? null);
   if (!prefersReducedMotion()) pictureRoom({ grid: true, room: state.document, selectedFlowId: state.selectedFlowId });
@@ -143,7 +147,13 @@ async function stepOut(depth: number | undefined, how: Step): Promise<boolean> {
   // The view the room being returned to was left with, the last time it was: coming back out puts
   // you where you were, as long as that view still shows the shape you are coming out of
   // (`landingCamera`). A presentation left there is picked up in its own frame, whatever it showed.
-  const left = how.own && owner ? lastAt(ui.places, documentId, path) : undefined;
+  //
+  // Only while the history has where you are right. After a room change it did not make (someone
+  // found in another room, a presenter followed, an undo that reached into another room), the last
+  // view it holds of the room above is from an older visit: coming out of Billing landed on the
+  // view Shop had been entered from. Then it is Fit to view, as it was before there was a history.
+  const known = how.own && owner !== undefined && standingAt(ui.places, documentId, state.path) !== undefined;
+  const left = known ? lastAt(ui.places, documentId, path) : undefined;
   const told = left && state.mode === 'present' && hasTelling(left);
   const landing = how.own ? (left && owner ? { camera: left.camera, ...(told ? {} : { show: owner }) } : null) : (how.landing ?? null);
   if (!prefersReducedMotion()) pictureRoom({ grid: false, room: state.document, selectedFlowId: state.selectedFlowId });
@@ -177,15 +187,18 @@ async function stepOut(depth: number | undefined, how: Step): Promise<boolean> {
 /**
  * The shape whose inside was just come back out of, standing where that left you. While editing,
  * stepping out leaves that shape selected so ⌘↓ goes straight back in; while presenting nothing is
- * selected, so the history answers instead. Nothing once you have gone anywhere else since.
+ * selected, so the history answers instead. Nothing once you have gone anywhere else since, and
+ * nothing after a jump: only a step out (both places are `room` ones) is the other half of ⌘↓. It
+ * used to answer after a jump out of a room one level down as well, which made ⌘↓ go back to
+ * wherever a search result had been.
  */
 export function shapeLeft(): string | undefined {
   const editor = useEditorStore.getState();
   const places = useUiStore.getState().places;
   const documentId = editor.document.metadata.id;
-  const here = currentStop(places, documentId);
+  const here = standingAt(places, documentId, editor.path);
   const before = peekStop(places, documentId, -1);
-  if (!here || !before || !samePath(here.path, editor.path)) return undefined;
+  if (!here || !before || here.kind !== 'room' || before.kind !== 'room') return undefined;
   if (before.path.length !== editor.path.length + 1 || !samePath(before.path.slice(0, -1), editor.path)) return undefined;
   const id = before.path[before.path.length - 1];
   return editor.document.nodes.some((node) => node.id === id) ? id : undefined;
@@ -201,6 +214,38 @@ export async function backOut(depth?: number): Promise<void> {
   await stepOut(depth, { own: true });
 }
 
+/**
+ * A room beside the one you are in: the inside of another shape in the room above (a Depth plate
+ * on your own row). One journey, with one place on the history and one landing. It used to be a
+ * step out and then a step in: two moves, two places, and while presenting the room above told its
+ * flow again for the two frames between, to everyone following.
+ */
+export async function lookBeside(nodeId: string): Promise<void> {
+  const { path } = useEditorStore.getState();
+  if (path.length === 0) return;
+  await navigateToRoom([...path.slice(0, -1), nodeId]);
+}
+
+/** Whether every room along `path` can be stood in, as the file is now. */
+function enterable(file: DraftDocument, path: DepthPath): boolean {
+  if (path.length > LIMITS.maxInsideDepth) return false;
+  let nodes = file.nodes;
+  for (const id of path) {
+    const owner = nodes.find((node) => node.id === id);
+    if (!owner || !(hasInside(owner) || canCreateInside(owner))) return false;
+    nodes = owner.inside?.nodes ?? [];
+  }
+  return true;
+}
+
+/** Two frames: long enough for the canvas to have drawn the room just arrived in. */
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame !== 'function' || !document.querySelector('.react-flow__viewport')) resolve();
+    else requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 /** How a journey to another room is to be made. */
 export interface Going {
   /**
@@ -209,6 +254,8 @@ export interface Going {
    * second move after it (`uiStore.arrival`).
    */
   landing?: DraftViewport;
+  /** `landing` is a fit, to be worked out again for the pane the room lands in (`Refit`). */
+  refit?: Refit;
   /** Left off the history: the caller writes the whole journey there itself (`travel.ts`). */
   unrecorded?: boolean;
   /** The shape gone to, to point out again when the history returns here. */
@@ -232,15 +279,24 @@ export async function navigateToRoom(path: readonly string[], going: Going = {})
   const before = useEditorStore.getState();
   const from = before.path;
   if (samePath(from, path)) return true;
+  // The whole way is looked at before the first step of it. A journey that could not be finished
+  // (a room deleted meanwhile, a shape that has no inside) used to climb out first and find that
+  // out afterwards: `false`, but standing at the top with a history that still said the room left,
+  // and whatever was being presented there ended. A journey that is refused changes nothing.
+  if (!enterable(fileOf(before), path)) return false;
   const standing = going.unrecorded ? null : standingIn(before, going.standing);
   const telling = going.unrecorded ? undefined : tellingOf(before);
-  const landing = going.landing ? { camera: going.landing } : null;
+  const landing: AskedLanding | null = going.landing ? { camera: going.landing, ...(going.refit ? { refit: going.refit } : {}) } : null;
   let shared = 0;
   while (shared < from.length && shared < path.length && from[shared] === path[shared]) shared += 1;
   // Only the last leg lands on what was asked for: the rooms passed through on the way land as
   // rooms always do, and are gone again before anyone could be looking for something in them.
   const descends = path.length > shared;
-  if (from.length > shared && !(await stepOut(shared, { own: false, landing: descends ? null : landing }))) return false;
+  const climbs = from.length > shared;
+  if (climbs && !(await stepOut(shared, { own: false, landing: descends ? null : landing }))) return false;
+  // Out of one room and into another: the room between has to be drawn before the shape can be
+  // stepped into from it, or there is no shape on screen for the room to open out of.
+  if (climbs && descends) await nextPaint();
   for (let depth = shared; depth < path.length; depth += 1) {
     if (!(await stepIn(path[depth]!, { own: false, landing: depth === path.length - 1 ? landing : null }))) break;
   }
@@ -306,7 +362,7 @@ export async function navigateToElement(
     const room = viewOf(file, target.path);
     const frame = room ? frameOf(room, target) : null;
     const view = { width: start.camera.viewWidth, height: start.camera.viewHeight };
-    going.standing = { camera: start.camera.getViewport(), view };
+    going.standing = { camera: settled(start.camera.getViewport()), view };
     going.landing = jumpCamera(frame?.bounds ?? null, view) ?? undefined;
     // A shape is pointed out again on the way back; a connector is not one the history can find.
     if (frame && target.kind === 'node') going.focusId = target.id;

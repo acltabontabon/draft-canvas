@@ -11,7 +11,7 @@ import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 import { Tooltip, TooltipGroup } from '../common/Tooltip';
 import { toolbarLabel, toolbarTooltip } from './toolbar/toolbarTooltips';
-import { motionMs } from '../../lib/motion';
+import { motionMs, prefersReducedMotion } from '../../lib/motion';
 import { DesktopStatus } from '../../desktop/ui/DesktopStatus';
 import { hostKind } from '../../host/hostInfo';
 import { useUiStore } from '../../store/uiStore';
@@ -73,7 +73,7 @@ function SaveMark({ save, durable }: { save: { status: string; message?: string;
   const [recede, setRecede] = useState<'shown' | 'fading' | 'hidden'>('hidden');
   const quiet = durable && (save.status === 'saved' || save.status === 'idle' || save.status === 'dirty' || save.status === 'saving');
   useEffect(() => {
-    if (save.status !== 'saved' || motionMs(1) === 0) return;
+    if (save.status !== 'saved' || prefersReducedMotion()) return;
     const show = window.setTimeout(() => setRecede('shown'), 0);
     const fade = window.setTimeout(() => setRecede('fading'), SAVED_SHOWN_MS);
     const hide = window.setTimeout(() => setRecede('hidden'), SAVED_SHOWN_MS + SAVED_FADE_MS);
@@ -452,7 +452,7 @@ function ZoomControls() {
   }, [fitRequestId, fitView]);
   const fitNow = () => {
     const state = useEditorStore.getState();
-    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(300), nodes: flowFitViewNodes(state) });
+    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
   };
   return (
     <TooltipGroup>

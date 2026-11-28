@@ -1,4 +1,4 @@
-import { CAMERA_MS, easeOut, glideMs } from '../../../camera/moves';
+import { CAMERA_MS, easeOut } from '../../../camera/moves';
 import type { View } from '../../../camera/view';
 import type { FollowState } from '../../../collab/protocol';
 import type { DepthPath } from '../../../depth/tree';
@@ -42,6 +42,10 @@ export interface FollowMotion {
   easeOut: boolean;
 }
 
+/** Updates arrive ~10 a second; each glide outlasts the gap to the next a little, so they chain.
+ *  A length of its own (`camera/moves.ts`'s `follow`), and not the camera's glide, which shortens
+ *  with the distance: the smallest of those ended before a late update came. */
+const GLIDE_MS = CAMERA_MS.follow;
 /** A cut across the diagram — a new step framed, a different room — gets a flight it can be read in:
  *  as long as the presenter's own camera takes to pull back to a whole flow (`camera/moves.ts`). */
 const FLIGHT_MS = CAMERA_MS.overview;
@@ -58,13 +62,10 @@ export function followMotion(current: DraftViewport, target: DraftViewport, view
   const dy = target.y - current.y;
   const ratio = Math.max(target.zoom, current.zoom) / Math.max(1e-6, Math.min(target.zoom, current.zoom));
   if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && ratio < 1.001) return null;
-  const screens = Math.hypot(dx, dy) / Math.hypot(view.width, view.height);
-  const flight = screens > FLIGHT_DISTANCE || ratio > FLIGHT_ZOOM_RATIO;
-  // The camera's own glide, as long as its distance asks. Updates arrive ~10 a second, and the
-  // shortest glide still outlasts the gap to the next a little, so they chain.
+  const flight = Math.hypot(dx, dy) > Math.hypot(view.width, view.height) * FLIGHT_DISTANCE || ratio > FLIGHT_ZOOM_RATIO;
   return flight
     ? { duration: FLIGHT_MS, interpolate: 'smooth', easeOut: false }
-    : { duration: glideMs(screens), interpolate: 'linear', easeOut: true };
+    : { duration: GLIDE_MS, interpolate: 'linear', easeOut: true };
 }
 
 /** Cubic ease-out: fast away, soft landing. The camera's own (`camera/moves.ts`). */

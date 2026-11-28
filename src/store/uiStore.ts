@@ -714,9 +714,11 @@ export interface UiStore {
    * before it does, and taken exactly once by whatever lands the room (`canvas/arrival.ts`), so the
    * room change and its landing are one move and nothing flies a second one after it. `show` names
    * a shape the camera must still have on screen to be worth using (the shape come back out of);
-   * without one, any of the room's content will do. Transient: never saved, undone, shared or exported.
+   * without one, any of the room's content will do. `refit` says the camera is a fit, to be worked
+   * out again for the pane the room lands in (`canvas/depthCamera.ts`'s `Refit`). Transient: never
+   * saved, undone, shared or exported.
    */
-  arrival: { path: DepthPath; camera: DraftViewport; show?: string } | null;
+  arrival: { path: DepthPath; camera: DraftViewport; show?: string; refit?: { padding: `${number}%`; closest: number; ids?: readonly string[] } } | null;
   /**
    * The shapes and connectors lit while Shift rests the pointer on a shape: everything its data comes
    * from and everything it feeds (`canvas/useHoverTrace.ts`). Transient: never saved, undone or

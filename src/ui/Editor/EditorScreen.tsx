@@ -992,7 +992,7 @@ export function useKeyboard({
       const margin = 96; // clear of the toolbar and edges, not flush against them
       const { right, bottom } = canvasBounds();
       const onScreen = screen.x > margin && screen.x < right - margin && screen.y > margin && screen.y < bottom - margin;
-      if (!onScreen) void setCenter(center.x, center.y, { zoom: getZoom(), duration: motionMs(200) });
+      if (!onScreen) void setCenter(center.x, center.y, { zoom: getZoom(), duration: motionMs(CAMERA_MS.reveal) });
     },
     [flowToScreenPosition, getZoom, setCenter],
   );

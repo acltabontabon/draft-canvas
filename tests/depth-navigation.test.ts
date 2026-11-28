@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fitCamera } from '../src/canvas/depthCamera';
-import { provideCamera } from '../src/canvas/liveCamera';
-import { backOut, lookInside, navigateToElement, navigateToRoom, shapeLeft } from '../src/commands/depthNavigation';
+import { headingTo, provideCamera, settle } from '../src/canvas/liveCamera';
+import { backOut, lookBeside, lookInside, navigateToElement, navigateToRoom, shapeLeft } from '../src/commands/depthNavigation';
+import { hasTelling } from '../src/commands/telling';
+import { forgetTrail } from '../src/commands/travel';
 import { stepTrail, trailCommands, trailState } from '../src/commands/junctions';
 import { jumpCamera, jumpCommands } from '../src/commands/search';
 import type { CommandContext } from '../src/commands/types';
@@ -69,7 +71,11 @@ function open(): void {
 let at: DraftViewport = AT_TOP;
 let view = VIEW;
 let withdraw: () => void = () => {};
-const place = (camera: DraftViewport) => (at = camera);
+/** A person's own pan or zoom: the camera is where they put it, whatever the app had under way. */
+const place = (camera: DraftViewport) => {
+  settle();
+  at = camera;
+};
 
 /** A context whose camera is the same one, for the commands that are handed a context. */
 function camera() {
@@ -97,6 +103,7 @@ const land = () => {
 
 beforeEach(() => {
   open();
+  settle();
   at = AT_TOP;
   view = VIEW;
   withdraw = provideCamera(() => ({ camera: at, view }));
@@ -622,5 +629,308 @@ describe('what never touches the history', () => {
     expect(places().stops).toHaveLength(3);
     expect(await stepTrail(ctx(), -1)).toBe(true);
     expect(store.getState().path).toEqual(['shop']);
+  });
+});
+
+/**
+ * Room changes the history does not make: someone found in another room (`PresenceDock`), a
+ * presenter followed, an undo that reaches into another room, a collaborator's change. All of them
+ * are the store's own navigation, and each leaves the history saying you are somewhere you are not.
+ * What it remembers must then not be taken for where you have just been.
+ */
+describe('a room change the history did not make', () => {
+  /** In and out of Shop from C1, so the history holds a view of the top level; then zoomed in on Billing. */
+  const C2: DraftViewport = { x: -900, y: 100, zoom: 2 };
+  async function visited() {
+    await lookInside('shop');
+    land();
+    await backOut();
+    land();
+    place(C2);
+  }
+
+  it.each([
+    ['someone found in another room', () => store.getState().enterInside('billing')],
+    [
+      'a presenter followed there',
+      () => {
+        store.getState().enterInside('shop');
+        store.getState().exitTo(0);
+        store.getState().enterInside('billing');
+      },
+    ],
+  ])('⌘↑ after %s lands on Fit to view, not on a view from an older visit', async (_name, change) => {
+    await visited();
+    change();
+    land();
+    await backOut();
+    expect(store.getState().path).toEqual([]);
+    // The top level was last seen at C2, which the history never heard of: C1 would be a lie.
+    expect(arrival()).toBeNull();
+    expect(places().stops.at(-1)!.camera).toEqual(fitCamera(store.getState().document.nodes, VIEW));
+    // …and the room that was left is written down as its own place, after the one it knew.
+    expect(stops().slice(-2)).toEqual([
+      ['room', 'billing', 'inside Billing'],
+      ['room', '', 'the top level'],
+    ]);
+  });
+
+  it('⌘↑ after an undo that reached into another room lands on Fit to view', async () => {
+    await lookInside('shop');
+    land();
+    store.getState().addNode({ type: 'component', x: 900, y: 0, text: 'Returns' });
+    await backOut();
+    land();
+    place(C2);
+    store.getState().undo();
+    // Undo took the change back in the room it was made in, and the editor with it.
+    expect(store.getState().path).toEqual(['shop']);
+    const before = places();
+    land();
+    store.getState().exitTo(0);
+    store.getState().enterInside('billing');
+    await backOut();
+    expect(arrival()).toBeNull();
+    expect(before.stops.length).toBeLessThan(places().stops.length);
+  });
+
+  it('⌘↑ after being moved from one room to another by a remote change lands on Fit to view', async () => {
+    await visited();
+    await lookInside('billing');
+    land();
+    // Billing went with somebody else's change, and the store put you in Shop.
+    store.getState().exitTo(0);
+    store.getState().enterInside('shop');
+    await backOut();
+    expect(arrival()).toBeNull();
+  });
+
+  it('Back returns to the place the history last knew you at, and Forward to where you had been taken', async () => {
+    const { ctx } = camera();
+    await visited();
+    store.getState().enterInside('billing');
+    land();
+    const inBilling = at;
+    expect(trailState(ctx()).back).toMatchObject({ path: [], label: 'the top level' });
+    expect(await stepTrail(ctx(), -1)).toBe(true);
+    expect(store.getState().path).toEqual([]);
+    // Not past it to Shop, which is where one more press goes.
+    expect(trailState(ctx()).back).toMatchObject({ path: ['shop'] });
+    expect(trailState(ctx()).forward).toMatchObject({ path: ['billing'], camera: inBilling });
+    land();
+    expect(await stepTrail(ctx(), 1)).toBe(true);
+    expect(store.getState().path).toEqual(['billing']);
+  });
+
+  it('⌘↓ has no shape to go straight back into once the history is somewhere else', async () => {
+    store.getState().setMode('present');
+    await lookInside('shop');
+    land();
+    await backOut();
+    land();
+    expect(shapeLeft()).toBe('shop');
+    store.getState().enterInside('billing');
+    expect(shapeLeft()).toBeUndefined();
+    store.getState().exitTo(0);
+    // Back where the history says, by a road it did not see: still the place Shop was left from.
+    expect(shapeLeft()).toBe('shop');
+  });
+
+  it('a telling left in a room is still picked up once you are back where the history says', async () => {
+    await lookInside('shop');
+    land();
+    store.getState().setMode('present');
+    store.getState().setFlowPlayback({ active: true, flowId: toldInShop.id, step: 1 });
+    await backOut();
+    land();
+    // Taken to Billing and back by the store: still presenting, still the same presentation.
+    store.getState().enterInside('billing');
+    store.getState().exitTo(0);
+    await lookInside('shop');
+    expect(store.getState().flowPlayback).toMatchObject({ active: true, flowId: toldInShop.id, step: 1 });
+  });
+});
+
+describe('a telling belongs to one presentation', () => {
+  function presenting(step = 2) {
+    store.getState().setMode('present');
+    store.getState().setFlowPlayback({ active: true, flowId: told.id, step });
+  }
+
+  it('a second presentation does not inherit the first one’s flow and step by ⌘↑', async () => {
+    presenting(2);
+    await lookInside('shop');
+    land();
+    // Escape to the editor, inside Shop. Later, Present again from in here.
+    store.getState().setMode('edit');
+    store.getState().setMode('present');
+    await backOut();
+    expect(store.getState().path).toEqual([]);
+    expect(store.getState().mode).toBe('present');
+    expect(store.getState().flowPlayback.active).toBe(false);
+  });
+
+  it('nor by Back', async () => {
+    const { ctx } = camera();
+    presenting(2);
+    await lookInside('shop');
+    land();
+    store.getState().setMode('edit');
+    store.getState().setMode('present');
+    expect(await stepTrail(ctx(), -1)).toBe(true);
+    expect(store.getState().path).toEqual([]);
+    expect(store.getState().flowPlayback.active).toBe(false);
+  });
+
+  it('dies with the diagram it was told in', async () => {
+    presenting(2);
+    await lookInside('shop');
+    const kept = places().stops[0]!;
+    expect(hasTelling(kept)).toBe(true);
+    store.getState().setDocument(createDocument('Another'));
+    expect(hasTelling(kept)).toBe(false);
+  });
+
+  it('keeps the flow picker through a look inside and back, as it keeps a flow', async () => {
+    store.getState().setMode('present');
+    store.getState().setFlowPlayback({ active: true, flowId: null, step: 0 });
+    await lookInside('shop');
+    expect(store.getState().flowPlayback.active).toBe(false);
+    land();
+    await backOut();
+    expect(store.getState().mode).toBe('present');
+    expect(store.getState().flowPlayback).toMatchObject({ active: true, flowId: null });
+  });
+
+  it('forgetting where you have been keeps the way back to a story still waiting', async () => {
+    presenting(2);
+    expect(await navigateToRoom(['shop'])).toBe(true);
+    land();
+    expect(holdsJump(places(), places().documentId!)).toBe(true);
+    // The pill's close button.
+    forgetTrail();
+    expect(places().stops.map((stop) => stop.path)).toEqual([[], ['shop']]);
+    await backOut();
+    expect(store.getState().mode).toBe('present');
+    expect(store.getState().flowPlayback).toMatchObject({ active: true, flowId: told.id, step: 2 });
+  });
+
+  it('forgetting while editing forgets everything, as it always did', async () => {
+    await navigateToRoom(['shop']);
+    forgetTrail();
+    expect(places()).toBe(EMPTY_PLACES);
+  });
+});
+
+describe('what a place on the history keeps', () => {
+  it('a jump stays the jump it was when stepped in from: its shape, its name, and the way back', async () => {
+    const { ctx } = camera();
+    await navigateToElement({ kind: 'node', id: 'orders', path: ['shop'] }, ctx);
+    land();
+    expect(stops().at(-1)).toEqual(['jump', 'shop', 'Orders · inside Shop']);
+    await lookInside('orders');
+    land();
+    await backOut();
+    const shop = places().stops.find((stop) => stop.path.join('/') === 'shop')!;
+    expect(shop).toMatchObject({ kind: 'jump', focusId: 'orders', label: 'Orders · inside Shop' });
+    expect(holdsJump(places(), places().documentId!)).toBe(true);
+  });
+
+  it('Back within one room goes to a view that still shows something, or to Fit to view', async () => {
+    const { ctx, setViewport } = camera();
+    await lookInside('shop');
+    land();
+    // Two places in Shop with no shape of their own: where you were, and a room jumped to.
+    const aside: DraftViewport = { x: -4000, y: -3000, zoom: 1 };
+    const here = { path: ['shop'], camera: aside, kind: 'jump' as const, label: 'Where you were' };
+    useUiStore.getState().setPlaces(travel(places(), places().documentId!, here, { ...here, camera: IN_SHOP, label: 'inside Shop' }));
+    place(IN_SHOP);
+    // `aside` showed Orders and Cart when they sat far off at 4000, 3000; they have been arranged since.
+    expect(await stepTrail(ctx(), -1)).toBe(true);
+    expect(setViewport).toHaveBeenCalledTimes(1);
+    expect(setViewport.mock.calls[0]![0]).toEqual(fitCamera(store.getState().document.nodes, VIEW));
+  });
+
+  it('⌘↓ goes straight back in only after ⌘↑, never after a jump', async () => {
+    store.getState().setMode('present');
+    await navigateToRoom(['billing']);
+    land();
+    await navigateToRoom([]);
+    land();
+    expect(shapeLeft()).toBeUndefined();
+  });
+
+  it('records the view a move is going to, not where the camera is on its way there', async () => {
+    const target: DraftViewport = { x: -1200, y: 80, zoom: 1 };
+    // A glide is under way: the canvas still reports where the camera has got to.
+    headingTo(target, 300);
+    await lookInside('shop');
+    expect(places().stops[0]!.camera).toEqual(target);
+    // A hand on the camera ends that: where it is, is where it is.
+    open();
+    headingTo(target, 300);
+    settle();
+    await lookInside('shop');
+    expect(places().stops[0]!.camera).toEqual(AT_TOP);
+  });
+});
+
+describe('a journey that cannot be made', () => {
+  it('changes nothing: not the room, not the history, not what is being presented', async () => {
+    await lookInside('shop');
+    land();
+    store.getState().setMode('present');
+    store.getState().setFlowPlayback({ active: true, flowId: toldInShop.id, step: 1 });
+    // Billing is deleted by somebody else meanwhile.
+    const file = fileOf(store.getState());
+    store.setState({ outer: { ...file, nodes: file.nodes.filter((node) => node.id !== 'billing'), edges: [] } });
+    const before = places();
+    expect(await navigateToRoom(['billing'], { landing: { x: 1, y: 2, zoom: 1 } })).toBe(false);
+    expect(store.getState().path).toEqual(['shop']);
+    expect(places()).toBe(before);
+    expect(arrival()).toBeNull();
+    expect(store.getState().flowPlayback).toMatchObject({ active: true, flowId: toldInShop.id, step: 1 });
+  });
+
+  it('refuses a room inside a shape that has none and can have none', async () => {
+    const file = fileOf(store.getState());
+    store.setState({ document: { ...file, nodes: [...file.nodes, createNode({ id: 'memo', type: 'note', x: 0, y: 400, text: 'Remember' })] } });
+    await lookInside('shop');
+    land();
+    expect(await navigateToRoom(['memo'])).toBe(false);
+    expect(store.getState().path).toEqual(['shop']);
+  });
+});
+
+describe('a room beside this one', () => {
+  it('is one journey: one place on the history, and one landing', async () => {
+    await lookInside('shop');
+    land();
+    place(IN_SHOP);
+    const before = places().stops.length;
+    await lookBeside('billing');
+    expect(store.getState().path).toEqual(['billing']);
+    expect(places().stops).toHaveLength(before + 1);
+    expect(stops().slice(-2)).toEqual([
+      ['jump', 'shop', 'Where you were'],
+      ['jump', 'billing', 'inside Billing'],
+    ]);
+    expect(places().stops.at(-2)!.camera).toEqual(IN_SHOP);
+  });
+
+  it('does not tell the room above for a moment on the way through, while presenting', async () => {
+    store.getState().setMode('present');
+    store.getState().setFlowPlayback({ active: true, flowId: told.id, step: 2 });
+    await lookInside('shop');
+    land();
+    const seen: boolean[] = [];
+    const stop = store.subscribe((state) => seen.push(state.flowPlayback.active));
+    await lookBeside('billing');
+    stop();
+    expect(store.getState().path).toEqual(['billing']);
+    expect(seen.some(Boolean)).toBe(false);
+    // The story is still where it was left, for the way back.
+    await backOut();
+    expect(store.getState().flowPlayback).toMatchObject({ active: true, flowId: told.id, step: 2 });
   });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useReactFlow, type Viewport } from '@xyflow/react';
 import { takeArrival } from '../../canvas/arrival';
+import { settle as cameraSettled } from '../../canvas/liveCamera';
 import { cameraEntering, cameraLeaving, DEPTH_MOVE_MS, depthEase, landingCamera, type PaneRect } from '../../canvas/depthCamera';
 import { boundsOf, type Bounds } from '../../document/geometry';
 import { motionMs } from '../../lib/motion';
@@ -65,6 +66,9 @@ export function DepthTransition() {
     // Taken here, once, so nothing flies a second move to it after this one has landed.
     const landing = box ? landingCamera(room.nodes, box, takeArrival(state.path)) : null;
     const duration = motionMs(DEPTH_MOVE_MS);
+    // The camera is set at once below, whichever way this goes: no move of the app's is in flight
+    // after it, so where the camera is, is where it stands (`liveCamera.ts`).
+    cameraSettled();
     if (!root || !live || !box || box.width === 0 || duration === 0) {
       if (landing) void setViewport(landing);
       done();

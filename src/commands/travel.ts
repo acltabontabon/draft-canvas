@@ -17,8 +17,9 @@
  */
 import { SCOPE_MS } from '../camera/moves';
 import { inView, type Insets, type View } from '../camera/view';
-import { fitCamera } from '../canvas/depthCamera';
-import { canGoBack, canGoForward, EMPTY_PLACES, peekStop, step, travel, withoutStop, type Stop } from '../depth/history';
+import { fitCamera, landingCamera } from '../canvas/depthCamera';
+import { headingTo, settled } from '../canvas/liveCamera';
+import { canGoBack, canGoForward, currentStop, EMPTY_PLACES, keeping, peekStop, step, stepBackFrom, travel, withoutStop, type Step, type Stop } from '../depth/history';
 import { resolvePath, samePath, viewOf, type DepthPath } from '../depth/tree';
 import type { DraftDocument, DraftViewport } from '../document/types';
 import { junctionContext, type JunctionContext } from '../junctions/destination';
@@ -28,8 +29,8 @@ import { motionMs } from '../lib/motion';
 import { PRESENTATION_INSETS } from '../presentation/useFlowPlayback';
 import { fileOf, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
-import { navigateToRoom } from './depthNavigation';
-import { abandonTelling, keepTelling, resumeTelling, tellingOf } from './telling';
+import { navigateToRoom, roomLabel } from './depthNavigation';
+import { abandonTelling, hasTelling, keepTelling, resumeTelling, tellingOf } from './telling';
 import type { Command, CommandContext } from './types';
 
 /** Room the editor's own chrome needs: the toolbar above, the status bar and the trail below. */
@@ -89,7 +90,15 @@ export function fly(ctx: CommandContext, to: DraftViewport, journey: Journey): v
   if (journey.kind === 'none') return;
   if (useUiStore.getState().depthTransition) useUiStore.getState().setDepthTransition(null);
   if (ctx.editor.mode === 'present' && ctx.ui.presentation.framing !== 'manual') ctx.ui.setPresentation({ framing: 'manual' });
+  // Until it lands, this is where the camera is for anything that asks (`liveCamera.ts`): a place
+  // left mid-flight is remembered as where the flight was going.
+  headingTo(to, motionMs(journey.duration));
   void ctx.camera.setViewport(to, { duration: journey.duration, interpolate: journey.interpolate, ease: journey.ease });
+}
+
+/** Where the camera is, for a command that holds one: where a move in flight is going, else where it stands. */
+function cameraOfContext(ctx: CommandContext): DraftViewport {
+  return settled(ctx.camera.getViewport());
 }
 
 /**
@@ -141,7 +150,7 @@ export interface TravelOptions {
  */
 export async function travelTo(ctx: CommandContext, target: TravelTarget, options: TravelOptions = {}): Promise<boolean> {
   const start = fresh(ctx);
-  const from = start.camera.getViewport();
+  const from = cameraOfContext(start);
   const view = { width: start.camera.viewWidth, height: start.camera.viewHeight };
   const here: Stop = {
     path: start.editor.path,
@@ -205,13 +214,48 @@ export async function travelTo(ctx: CommandContext, target: TravelTarget, option
  */
 function cameraOf(stop: Stop, room: DraftDocument, view: View, insets: Insets): DraftViewport {
   const context = stop.focusId ? junctionContext(room, stop.focusId) : undefined;
-  if (!context || view.width <= 0 || view.height <= 0 || inView(context.node, stop.camera, view)) return stop.camera;
-  return arrivalFrame(context.bounds, context.node, stop.camera, view, insets).camera;
+  const asked = !context || view.width <= 0 || view.height <= 0 || inView(context.node, stop.camera, view) ? stop.camera : arrivalFrame(context.bounds, context.node, stop.camera, view, insets).camera;
+  // Whatever the place was about, the view has to show something of the room as it is now: its
+  // shapes may have been moved, arranged or deleted since. A room change guards its landing this
+  // way already; a move within the room on screen flew to the kept camera unlooked at, and could
+  // arrive on nothing. Then it is Fit to view (`landingCamera`).
+  return landingCamera(room.nodes, view, { camera: asked }) ?? asked;
 }
 
 /** The room a place on the history is in, as the file has it now; nothing when it no longer resolves. */
 function roomAt(file: DraftDocument, path: DepthPath): DraftDocument | undefined {
   return resolvePath(file, path).length === path.length ? viewOf(file, path) : undefined;
+}
+
+/** Whether a room change the history did not make has left it saying you are somewhere you are not. */
+function adrift(ctx: Pick<CommandContext, 'editor' | 'ui'>, documentId: string): boolean {
+  const known = currentStop(ctx.ui.places ?? EMPTY_PLACES, documentId);
+  return known !== undefined && !samePath(known.path, ctx.editor.path);
+}
+
+/**
+ * One place along the history from where you are. Taken somewhere by something else (someone found
+ * in another room, a presenter followed, an undo), Back is to the place the history last knew you
+ * at: that is where you were. It used to go one place further, past it.
+ */
+function movedFrom(start: CommandContext, direction: -1 | 1, camera: DraftViewport): Step | null {
+  const { places } = start.ui;
+  const documentId = start.editor.document.metadata.id;
+  const { path } = start.editor;
+  if (direction < 0 && adrift(start, documentId)) {
+    return stepBackFrom(places, documentId, { path, camera, kind: 'jump', label: roomLabel(fileOf(start.editor), path) });
+  }
+  return step(places, documentId, direction, { path, camera });
+}
+
+/**
+ * Forgets where you have been: the pill's close. While presenting, a place that holds a story
+ * waiting to be come back to is kept, with the place you are at: forgetting it left the presenter
+ * in Present with nothing presented and no way back to what was.
+ */
+export function forgetTrail(): void {
+  const ui = useUiStore.getState();
+  ui.setPlaces(useEditorStore.getState().mode === 'present' ? keeping(ui.places, hasTelling) : EMPTY_PLACES);
 }
 
 /**
@@ -222,9 +266,8 @@ function roomAt(file: DraftDocument, path: DepthPath): DraftDocument | undefined
  */
 export async function stepTrail(ctx: CommandContext, direction: -1 | 1): Promise<boolean> {
   const start = fresh(ctx);
-  const documentId = start.editor.document.metadata.id;
-  const from = start.camera.getViewport();
-  const moved = step(start.ui.places, documentId, direction, { path: start.editor.path, camera: from });
+  const from = cameraOfContext(start);
+  const moved = movedFrom(start, direction, from);
   if (!moved) return false;
   const stop = moved.stop;
   const leaving = !samePath(start.editor.path, stop.path);
@@ -253,8 +296,9 @@ export async function stepTrail(ctx: CommandContext, direction: -1 | 1): Promise
   }
   const there = fresh(start);
   there.ui.setPlaces(moved.places);
-  // Kept with the place being left as the history now holds it (`step` writes the camera on it).
-  const left = moved.places.stops[start.ui.places.index];
+  // Kept with the place being left as the history now holds it: where `step` wrote the camera, or,
+  // come back from somewhere the history had not seen, the place just written for it.
+  const left = moved.places.stops.find((candidate) => candidate !== stop && samePath(candidate.path, start.editor.path) && !start.ui.places.stops.includes(candidate));
   if (telling && left) keepTelling(left, telling);
   if (leaving) resumeTelling(stop);
 
@@ -270,6 +314,8 @@ export function trailState(ctx: Pick<CommandContext, 'editor' | 'ui'>): { back: 
   const documentId = ctx.editor.document?.metadata?.id;
   const places = ctx.ui.places ?? EMPTY_PLACES;
   if (!documentId) return { back: undefined, forward: undefined };
+  // Somewhere the history did not take you: Back is to where it last knew you (`movedFrom`).
+  if (ctx.editor.path && adrift(ctx, documentId)) return { back: currentStop(places, documentId), forward: canGoForward(places, documentId) ? peekStop(places, documentId, 1) : undefined };
   return {
     back: canGoBack(places, documentId) ? peekStop(places, documentId, -1) : undefined,
     forward: canGoForward(places, documentId) ? peekStop(places, documentId, 1) : undefined,

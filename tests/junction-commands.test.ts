@@ -15,6 +15,7 @@ import {
   trailState,
 } from '../src/commands/junctions';
 import { jumpCommands } from '../src/commands/search';
+import { settle } from '../src/canvas/liveCamera';
 import { isStage, type CommandContext } from '../src/commands/types';
 import { SCOPE_MS } from '../src/camera/moves';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
@@ -38,6 +39,7 @@ const edge = (source: string, target: string): DraftEdge => createEdge({ id: `${
  */
 function open() {
   __resetInteraction();
+  settle();
   const execution = { ...createNode({ id: 'execution', type: 'group', x: 5900, y: 2900, width: 900, height: 300, text: 'Payment Execution' }) };
   const orders: DraftNode = {
     ...service('Order Service', 200, 0),
@@ -87,7 +89,12 @@ function camera() {
     const base = stubContext();
     return { ...base, camera: { ...base.camera, setViewport, getViewport: () => at, viewWidth: 1440, viewHeight: 900 } };
   };
-  return { ctx, setViewport, place: (viewport: { x: number; y: number; zoom: number }) => (at = viewport), at: () => at };
+  // `place` is a person's own pan: it ends any move the app had under way (`liveCamera.ts`).
+  const place = (viewport: { x: number; y: number; zoom: number }) => {
+    settle();
+    at = viewport;
+  };
+  return { ctx, setViewport, place, at: () => at };
 }
 
 /** A camera from which B's second place (x 700–1076) is past the right edge of a 1440-wide view. */

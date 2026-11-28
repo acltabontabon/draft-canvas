@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useReactFlow, useReactFlowStoreApi, useViewportStore } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
 import { CAMERA_MS } from '../camera/moves';
+import { headingTo } from '../canvas/liveCamera';
 import { flowIsPlayable } from '../document/flow';
 import { boundsOf, type Bounds } from '../document/operations';
 import type { DraftEdge, DraftFlow, DraftNode, DraftViewport } from '../document/types';
@@ -179,6 +180,9 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
     (camera: DraftViewport, ms: number, framing: 'guided' | 'overview' = 'guided') => {
       const duration = motionMs(ms);
       intended.current = { camera, until: performance.now() + duration + 40 };
+      // The same for anything outside the presentation that asks where the camera is: a room left
+      // mid-move is remembered as the frame the move was going to (`canvas/liveCamera.ts`).
+      headingTo(camera, duration);
       useUiStore.getState().setPresentation({ framing });
       void setViewport(camera, { duration });
     },
@@ -474,9 +478,17 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
   // A walk reshaped under the presenter (`editorStore.tellWalkNext`: a connector clicked to be
   // told next) lands on a step nobody framed, since the store has no camera. Keyed on the walk
   // alone: starting one frames its own opening, where there is no step to frame here.
+  //
+  // Reshaped means a walk took a walk's place. A walk appearing where there was none is one being
+  // picked up again after the presenter looked inside a shape (`commands/telling.ts`), and the
+  // room they came back to has already landed on the view it was told in: framing it here moved
+  // the camera a second time, under that room's flight.
+  const walkBefore = useRef(flowPlayback.walk);
   useEffect(() => {
+    const reshaped = walkBefore.current !== undefined && flowPlayback.walk !== undefined;
+    walkBefore.current = flowPlayback.walk;
     const moment = momentRef.current;
-    if (!moment.active || !flowPlayback.walk || !moment.current) return;
+    if (!reshaped || !moment.active || !moment.current) return;
     moment.frameStepFor(moment.current);
   }, [flowPlayback.walk]);
 

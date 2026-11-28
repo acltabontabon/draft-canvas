@@ -14,6 +14,7 @@ import {
   WHERE_ELSE,
   whereElse,
 } from '../../src/commands/appearances';
+import { settle } from '../../src/canvas/liveCamera';
 import { contextMenuCommandsFor } from '../../src/commands/contextMenu';
 import { stepTrail } from '../../src/commands/junctions';
 import { commandsFor, isReadSafe, primaryCommandsFor } from '../../src/commands/registry';
@@ -34,6 +35,7 @@ const part = (id: string, text: string, x: number, extra: Partial<DraftNode> = {
 /** An online store: Orders at the top level and inside Shop; with `thrice`, inside Depot as well. */
 function open(thrice = false): void {
   __resetInteraction();
+  settle();
   const nodes = [
     part('web', 'Storefront', 0),
     part('orders', 'Orders', 300, { same: 'orders' }),

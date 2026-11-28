@@ -27,7 +27,31 @@ export const CAMERA_MS = {
   overview: 520,
   /** The same moment framed again because the view changed size. Quick: nothing new is being shown. */
   resize: 240,
+  /** One step of zoom about the middle of the view, from a key, a command or a button. As quick as a popover. */
+  zoom: 160,
+  /** Bringing into view something just chosen from a list, at the zoom the person is working at. */
+  reveal: 200,
+  /**
+   * A follower's camera keeping up with a presenter's. One length whatever the distance: updates
+   * arrive about ten a second, and each glide has to outlast the gap to the next so that they chain.
+   * Scaled by distance like a glide, a small move ran out at 180 and a late update left the camera
+   * standing between two of them.
+   */
+  follow: 220,
+  /** The shared reader's own fit, and its going to what an attachment is on: a small pane, short moves. */
+  reader: 240,
+  /** The diagram fitted again beside a panel that has just docked next to it. */
+  dock: 360,
+  /** Going to something pointed at elsewhere in this view: a collaborator, the far end of a connector, a change, what an outage reaches. */
+  seek: 420,
 } as const;
+
+/**
+ * The shortest move there is: the camera set at once, as a move. React Flow starts no transition
+ * for nought, and only a transition replaces one still in flight, so a camera that must stop where
+ * it is told is sent there in one millisecond.
+ */
+export const JUMP_MS = 1;
 
 /** Glide: a straight pan at one zoom to somewhere within about a screen. Grows with the distance. */
 export const GLIDE_MIN_MS = 180;

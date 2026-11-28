@@ -34,11 +34,16 @@ type Size = { width: number; height: number };
 /** A rectangle on the canvas pane, in screen pixels from its top left. */
 export type PaneRect = { x: number; y: number; width: number; height: number };
 
-/** The camera Fit to view would choose for these shapes on a pane this size, or none for nothing. */
-export function fitCamera(nodes: readonly Bounds[], pane: Size): DraftViewport | null {
+/**
+ * The camera Fit to view would choose for these shapes on a pane this size, or none for nothing.
+ * `padding` and `closest` are for a surface that fits to its own taste (the shared reader, tighter;
+ * one shape shown with air around it and no closer than full size): the same arithmetic, so what it
+ * asks a room change to land on is where its own fit would put the camera.
+ */
+export function fitCamera(nodes: readonly Bounds[], pane: Size, padding: ReturnType<typeof fitPadding> = FIT_PADDING, closest = DEPTH_MAX_ZOOM): DraftViewport | null {
   const bounds = boundsOf(nodes);
   if (!bounds || pane.width <= 0 || pane.height <= 0) return null;
-  return getViewportForBounds(bounds, pane.width, pane.height, DEPTH_MIN_ZOOM, DEPTH_MAX_ZOOM, FIT_PADDING);
+  return getViewportForBounds(bounds, pane.width, pane.height, DEPTH_MIN_ZOOM, closest, padding);
 }
 
 /** A camera asked for in place of Fit to view, and the shape it must still show to be worth using. */
@@ -46,6 +51,21 @@ export interface AskedLanding {
   camera: DraftViewport;
   /** The shape come back out of. Without one, any of the room's shapes will do. */
   show?: string;
+  /**
+   * The camera is a fit, of the whole room or of the shapes named: whoever lands the room works it
+   * out again for the pane as it is then. For a surface whose own chrome changes size with the room
+   * (the shared reader's heading gains a line inside a level), a camera worked out beforehand is
+   * for a pane that no longer exists, and its own fit would correct it a frame after landing.
+   */
+  refit?: Refit;
+}
+
+export interface Refit {
+  padding: ReturnType<typeof fitPadding>;
+  /** The closest zoom the fit may choose. */
+  closest: number;
+  /** The shapes to fit, by id; all of the room's without. */
+  ids?: readonly string[];
 }
 
 /** A shape shown by less than this many pixels either way is a sliver at the edge, not a view of it. */
@@ -75,7 +95,9 @@ function shows(camera: DraftViewport, box: Bounds, pane: Size): boolean {
 export function landingCamera(nodes: readonly (Bounds & { id: string })[], pane: Size, asked?: AskedLanding | null): DraftViewport | null {
   const fit = fitCamera(nodes, pane);
   if (!asked || !fit) return fit;
-  const { camera, show } = asked;
+  const { show, refit } = asked;
+  const again = refit ? fitCamera(refit.ids ? nodes.filter((node) => refit.ids!.includes(node.id)) : nodes, pane, refit.padding, refit.closest) : null;
+  const camera = again ?? asked.camera;
   if (![camera.x, camera.y, camera.zoom].every(Number.isFinite) || camera.zoom < DEPTH_MIN_ZOOM || camera.zoom > DEPTH_MAX_ZOOM) return fit;
   const wanted = show === undefined ? nodes : nodes.filter((node) => node.id === show);
   return wanted.some((node) => shows(camera, node, pane)) ? camera : fit;

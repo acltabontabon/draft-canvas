@@ -66,11 +66,23 @@ export function travel(places: Places, documentId: string, from: Stop, to: Stop)
   const current = forDocument(places, documentId);
   const kept = current.stops.slice(0, current.index + 1);
   const here = kept[kept.length - 1];
-  if (here && samePath(here.path, from.path)) kept[kept.length - 1] = from;
+  if (here && samePath(here.path, from.path)) kept[kept.length - 1] = leaving(here, from);
   else kept.push(from);
   kept.push(to);
   const stops = kept.length > PLACES_LIMIT ? kept.slice(kept.length - PLACES_LIMIT) : kept;
   return { documentId, stops, index: stops.length - 1 };
+}
+
+/**
+ * The place you were at, as it is written down on leaving it. The camera is the one you leave with.
+ * What the place was about stays: a jump to Orders that is then stepped in from was replaced
+ * wholesale by "a room that was left", and came back with no shape to point out, a room's name for
+ * a label, and no jump left to ask for the way-back controls. Only a leaving that names a shape of
+ * its own (a Junction followed from here) says something newer about the place.
+ */
+function leaving(here: Stop, from: Stop): Stop {
+  if (here.kind !== 'jump' || from.focusId !== undefined) return from;
+  return { ...from, kind: 'jump', ...(here.focusId === undefined ? {} : { focusId: here.focusId }), label: here.label };
 }
 
 export function canGoBack(places: Places, documentId: string): boolean {
@@ -90,6 +102,17 @@ export function peekStop(places: Places, documentId: string, direction: -1 | 1):
 /** The place you are at, as the history has it. */
 export function currentStop(places: Places, documentId: string): Stop | undefined {
   return places.documentId === documentId ? places.stops[places.index] : undefined;
+}
+
+/**
+ * The place you are at, when the history has it right: its current place is the room at `path`.
+ * It is wrong after any room change it did not make (someone found in another room, a presenter
+ * followed, an undo that reaches into another room, a collaborator's change), and what it remembers
+ * is then about an older visit: not where you have just been.
+ */
+export function standingAt(places: Places, documentId: string, path: DepthPath): Stop | undefined {
+  const here = currentStop(places, documentId);
+  return here && samePath(here.path, path) ? here : undefined;
 }
 
 /**
@@ -132,6 +155,29 @@ export function step(places: Places, documentId: string, direction: -1 | 1, here
   // Only when still in that place's room: a camera from another room would mean nothing there.
   if (samePath(leaving.path, here.path)) stops[places.index] = { ...leaving, camera: here.camera };
   return { places: { documentId, stops, index: places.index + direction }, stop: target };
+}
+
+/**
+ * Back, from somewhere the history did not take you: to the place it last knew you at, which is
+ * where you were. `here` (where you are now) is written after it, so Forward returns there, and
+ * anything that was ahead is dropped, as for any new place. `null` with no place to go back to.
+ */
+export function stepBackFrom(places: Places, documentId: string, here: Stop): Step | null {
+  const known = currentStop(places, documentId);
+  if (!known) return null;
+  return { places: { documentId, stops: [...places.stops.slice(0, places.index + 1), here], index: places.index }, stop: known };
+}
+
+/**
+ * The history with only the places `keep` asks for, and the one you are at, which is how the way
+ * to the others is still found. Empty when nothing is asked for: then there is nothing to keep
+ * a place for.
+ */
+export function keeping(places: Places, keep: (stop: Stop) => boolean): Places {
+  const here = places.stops[places.index];
+  if (!here || !places.stops.some(keep)) return EMPTY_PLACES;
+  const stops = places.stops.filter((stop) => stop === here || keep(stop));
+  return { documentId: places.documentId, stops, index: stops.indexOf(here) };
 }
 
 /**

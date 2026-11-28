@@ -12,12 +12,14 @@
  */
 import type { Stop } from '../depth/history';
 import { samePath, type DepthPath } from '../depth/tree';
+import { flowIsPlayable } from '../document/flow';
 import { playbackFlowOf } from '../document/sequenceFlow';
 import { useEditorStore, type EditorStore, type FlowPlaybackState } from '../store/editorStore';
 import { useUiStore, type PresentationState } from '../store/uiStore';
 
 export interface Telling {
   path: DepthPath;
+  /** The flow and the step it was on; with no flow, the picker was showing (`flowId: null`). */
   playback: Pick<FlowPlaybackState, 'flowId' | 'sequenceNodeId' | 'walk' | 'step' | 'stage'>;
   selectedFlowId: string | null;
   /**
@@ -27,12 +29,43 @@ export interface Telling {
   shown: Pick<PresentationState, 'framing' | 'captionCorner' | 'focus'>;
 }
 
-const toldAt = new WeakMap<Stop, Telling>();
+/**
+ * Which presentation this is: one more each time Present is left, or another diagram is opened. A
+ * telling belongs to the presentation it was kept in. Without this, one kept by looking inside a
+ * shape outlived an Escape to the editor, and the next presentation, started from inside that shape
+ * and stepped back out of, carried on with the first one's flow at the first one's step.
+ */
+let presentation = 0;
+let watching = false;
 
-/** The presentation under way, if one is being told, to carry on with on the way back. */
+/** Starts counting presentations, the first time there is a telling to tie to one. */
+function watch(): void {
+  if (watching) return;
+  watching = true;
+  useEditorStore.subscribe((state, previous) => {
+    if ((previous.mode === 'present' && state.mode !== 'present') || state.document.metadata.id !== previous.document.metadata.id) presentation += 1;
+  });
+}
+
+const toldAt = new WeakMap<Stop, { telling: Telling; presentation: number }>();
+
+/** What is kept with `stop` for the presentation under way; one from an earlier presentation is let go of. */
+function toldIn(stop: Stop): Telling | undefined {
+  const kept = toldAt.get(stop);
+  if (!kept) return undefined;
+  if (kept.presentation === presentation && useEditorStore.getState().mode === 'present') return kept.telling;
+  toldAt.delete(stop);
+  return undefined;
+}
+
+/**
+ * The presentation under way, if there is something of it to carry on with on the way back: a flow
+ * being told, or the picker asking which. The picker counts: left out, stepping into a shape and
+ * back from it ended in Present with nothing presented and nothing asking.
+ */
 export function tellingOf(editor: EditorStore): Telling | undefined {
   const { mode, flowPlayback, selectedFlowId, path } = editor;
-  if (mode !== 'present' || !flowPlayback.active || flowPlayback.flowId === null) return undefined;
+  if (mode !== 'present' || !flowPlayback.active) return undefined;
   const { flowId, sequenceNodeId, walk, step: at, stage } = flowPlayback;
   const { framing, captionCorner, focus } = useUiStore.getState().presentation;
   return { path, playback: { flowId, sequenceNodeId, walk, step: at, stage }, selectedFlowId, shown: { framing, captionCorner, focus } };
@@ -40,25 +73,35 @@ export function tellingOf(editor: EditorStore): Telling | undefined {
 
 /** Keeps what was being told with the place it was told in, for `resumeTelling` on the way back. */
 export function keepTelling(stop: Stop, telling: Telling): void {
-  toldAt.set(stop, telling);
+  watch();
+  toldAt.set(stop, { telling, presentation });
 }
 
-/** Whether something being told is kept with `stop`, waiting for the way back. */
+/** Whether something being told is kept with `stop`, waiting for the way back in this presentation. */
 export function hasTelling(stop: Stop): boolean {
-  return toldAt.has(stop);
+  return toldIn(stop) !== undefined;
 }
 
 /**
- * Carries on with what was being told at `stop`, once back in its room, while presenting and if it
- * is still there. `true` when it was picked up again.
+ * Carries on with what was being told at `stop`, once back in its room, while the same presentation
+ * is still under way and if it is still there. `true` when it was picked up again.
+ *
+ * It writes playback and nothing else: never the camera. Whoever brought you back has already asked
+ * for the view the telling was left in as the room's landing (`uiStore.arrival`).
  */
 export function resumeTelling(stop: Stop): boolean {
-  const told = toldAt.get(stop);
+  const told = toldIn(stop);
   if (!told) return false;
   toldAt.delete(stop);
   const editor = useEditorStore.getState();
-  if (editor.mode !== 'present' || editor.flowPlayback.active || !samePath(editor.path, told.path)) return false;
+  if (editor.flowPlayback.active || !samePath(editor.path, told.path)) return false;
   const { flowId, sequenceNodeId, walk } = told.playback;
+  if (flowId === null) {
+    // The picker, while there is still something to pick.
+    if (!editor.document.flows.some((flow) => flowIsPlayable(editor.document, flow))) return false;
+    editor.setFlowPlayback({ active: true, flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined });
+    return true;
+  }
   if (!playbackFlowOf(editor.document, flowId, sequenceNodeId, walk)) return false;
   editor.setFlowPlayback({ active: true, ...told.playback });
   if (told.selectedFlowId !== null && editor.document.flows.some((flow) => flow.id === told.selectedFlowId)) editor.setSelectedFlowId(told.selectedFlowId);
@@ -73,7 +116,9 @@ export function resumeTelling(stop: Stop): boolean {
  * one door every exit takes (`setMode`).
  */
 export function abandonTelling(stop: Stop): void {
-  if (!toldAt.delete(stop)) return;
+  const waiting = toldIn(stop) !== undefined;
+  toldAt.delete(stop);
+  if (!waiting) return;
   const editor = useEditorStore.getState();
-  if (editor.mode === 'present' && !editor.flowPlayback.active) editor.setMode('edit');
+  if (!editor.flowPlayback.active) editor.setMode('edit');
 }

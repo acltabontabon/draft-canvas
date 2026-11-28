@@ -593,14 +593,14 @@ export function viewCommands(ctx: CommandContext): Command[] {
       title: 'Zoom in',
       group: 'view',
       shortcut: `${MOD_SYMBOL} +`,
-      run: (inner) => void inner.camera.zoomIn({ duration: 160 }),
+      run: (inner) => void inner.camera.zoomIn({ duration: CAMERA_MS.zoom }),
     },
     {
       id: 'zoom-out',
       title: 'Zoom out',
       group: 'view',
       shortcut: `${MOD_SYMBOL} −`,
-      run: (inner) => void inner.camera.zoomOut({ duration: 160 }),
+      run: (inner) => void inner.camera.zoomOut({ duration: CAMERA_MS.zoom }),
     },
     {
       id: 'zoom-reset',
@@ -608,7 +608,7 @@ export function viewCommands(ctx: CommandContext): Command[] {
       group: 'view',
       keywords: ['actual size', 'reset zoom'],
       shortcut: `${MOD_SYMBOL} 0`,
-      run: (inner) => void inner.camera.zoomTo(1, { duration: 160 }),
+      run: (inner) => void inner.camera.zoomTo(1, { duration: CAMERA_MS.zoom }),
     },
   ];
   if (ctx.editor.selection.nodes.length > 0) {

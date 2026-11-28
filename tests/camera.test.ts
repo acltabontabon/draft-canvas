@@ -8,6 +8,7 @@ import {
   FLIGHT_MIN_MS,
   GLIDE_MAX_MS,
   GLIDE_MIN_MS,
+  JUMP_MS,
   SCOPE_MS,
   easeInOut,
   easeOut,
@@ -26,7 +27,8 @@ describe('the named moves', () => {
   it('are the durations each move has always taken', () => {
     expect(FEEDBACK_MS).toBe(120);
     expect([CONTEXTUAL_MIN_MS, CONTEXTUAL_MAX_MS]).toEqual([160, 220]);
-    expect(CAMERA_MS).toEqual({ nudge: 320, cut: 440, overview: 520, resize: 240 });
+    expect(CAMERA_MS).toEqual({ nudge: 320, cut: 440, overview: 520, resize: 240, zoom: 160, reveal: 200, follow: 220, reader: 240, dock: 360, seek: 420 });
+    expect(JUMP_MS).toBe(1);
     expect([GLIDE_MIN_MS, GLIDE_MAX_MS]).toEqual([180, 300]);
     expect([FLIGHT_MIN_MS, FLIGHT_MAX_MS]).toEqual([300, 850]);
     expect(SCOPE_MS).toBe(640);

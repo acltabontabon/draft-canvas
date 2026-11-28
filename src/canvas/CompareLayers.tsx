@@ -4,6 +4,7 @@ import { ROOT_ROOM } from '../collab/changes';
 import { viewOf } from '../depth/tree';
 import type { DraftDocument, DraftNode } from '../document/types';
 import type { ElementChange } from '../evolution/diff';
+import { CAMERA_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
 import { renderDocumentSvg } from '../render/svg/document';
 import { visibleChanges } from '../store/evolution/compare';
@@ -147,7 +148,7 @@ export function CompareOverlay() {
           height: Math.max(mark.box.y + mark.box.height, mark.was.y + mark.was.height) - Math.min(mark.box.y, mark.was.y),
         }
       : mark.box;
-    void flow.fitBounds(box, { padding: 0.6, duration: motionMs(420), maxZoom: 1.4 } as Parameters<typeof flow.fitBounds>[1]);
+    void flow.fitBounds(box, { padding: 0.6, duration: motionMs(CAMERA_MS.seek), maxZoom: 1.4 } as Parameters<typeof flow.fitBounds>[1]);
   }, [focused, scene, flow]);
 
   if (!scene) return null;

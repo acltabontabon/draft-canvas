@@ -85,7 +85,7 @@
   background-image: radial-gradient(circle, var(--dc-gallery-dot) 0.7px, transparent 1px);
   background-size: 16px 16px;
   color: var(--dc-text-muted);
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease;
 }
 
 .dc-gallery-preview :is(.dc-gallery-glyph, .dc-starter-glyph) {

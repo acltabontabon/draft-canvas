@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { newCanvas, create, reopenAfterReload, cameraAtRest } from './canvas';
+import { newCanvas, create, reopenAfterReload, cameraAtRest, cameraWritesDuring } from './canvas';
 
 /**
  * Looking inside a shape, drawing there, and coming back out — through the real UI.
@@ -385,6 +385,59 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await fitHasNothingToDo(page);
   });
 }
+
+test('⌘↓ and ⌘↑ within a moment, and Back during a flight, leave one settled canvas', async ({ page }) => {
+  await newCanvas(page, 'In a hurry');
+  await create(page, 'Service', { x: 520, y: 360 });
+  await create(page, 'Data Store', { x: 820, y: 520 });
+  await pan(page, -140, -90);
+  // Give the Service something inside, so each room has a picture to fly.
+  await select(page, 0);
+  await lookInside(page);
+  await expect(page.locator('.dc-node')).toHaveCount(0);
+  await cameraAtRest(page);
+  await create(page, 'Component', { x: 300, y: 260 });
+  await backOut(page);
+  await expect(page.locator('.dc-room')).toHaveCount(0);
+  await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+  await cameraAtRest(page);
+  const before = await cameraStyle(page);
+  const transformOf = (style: string) => style.replace(/^transform:\s*/, '').replace(/;$/, '');
+
+  // In and straight back out, long before the first flight could have landed.
+  const hurried = await cameraWritesDuring(
+    page,
+    async () => {
+      await lookInside(page);
+      await backOut(page);
+    },
+    1100,
+  );
+  await expect(page.locator('.dc-room')).toHaveCount(0);
+  await noDepthMotion(page);
+  expect(await cameraStyle(page)).toBe(before);
+  // One landing for each room change and nothing after: the camera ends on the view it left.
+  expect(hurried.length).toBeLessThanOrEqual(2);
+  expect(hurried.at(-1) ?? transformOf(before)).toBe(transformOf(before));
+  expect(await cameraWritesDuring(page, async () => {}, 500)).toEqual([]);
+
+  // Back, pressed while the room is still flying open: that flight ends and the way back is one move.
+  const turnedBack = await cameraWritesDuring(
+    page,
+    async () => {
+      await lookInside(page);
+      await page.waitForTimeout(150);
+      await page.keyboard.press('Shift+g');
+    },
+    1100,
+  );
+  await expect(page.locator('.dc-room')).toHaveCount(0);
+  await noDepthMotion(page);
+  expect(await cameraStyle(page)).toBe(before);
+  expect(turnedBack).toHaveLength(2);
+  expect(turnedBack[1]).toBe(transformOf(before));
+  expect(await cameraWritesDuring(page, async () => {}, 500)).toEqual([]);
+});
 
 test('three levels deep and back out: every room is found as it was left', async ({ page }) => {
   await newCanvas(page, 'Three deep');

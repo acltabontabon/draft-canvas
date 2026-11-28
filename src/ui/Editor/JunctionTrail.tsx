@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { placingNote } from '../../commands/appearances';
 import { stepTrail, trailState } from '../../commands/junctions';
+import { forgetTrail } from '../../commands/travel';
 import type { CommandContext } from '../../commands/types';
 import { nodeIndex } from '../../store/selectors';
 import { junctionOf } from '../../junctions/groups';
@@ -57,7 +58,7 @@ export function JunctionTrail({ buildCommandContext }: { buildCommandContext: ()
         </Tooltip>
         <Tooltip content={{ title: 'Forget where I have been' }}>
           {(tip) => (
-            <button type="button" className="dc-junction-trail-close" {...tip} aria-label="Forget where you have been" onClick={() => useUiStore.getState().setPlaces(EMPTY_PLACES)}>
+            <button type="button" className="dc-junction-trail-close" {...tip} aria-label="Forget where you have been" onClick={forgetTrail}>
               <Icon name="close" size={12} />
             </button>
           )}

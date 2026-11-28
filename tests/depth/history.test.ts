@@ -6,9 +6,12 @@ import {
   canGoForward,
   currentStop,
   holdsJump,
+  keeping,
   lastAt,
   peekStop,
+  standingAt,
   step,
+  stepBackFrom,
   travel,
   withoutStop,
   type Stop,
@@ -146,5 +149,86 @@ describe('rooms and jumps on one history', () => {
     expect(currentStop(places, 'doc')!.focusId).toBe('b');
     expect(currentStop(places, 'other')).toBeUndefined();
     expect(currentStop(EMPTY_PLACES, 'doc')).toBeUndefined();
+  });
+});
+
+describe('what a place keeps when it is left', () => {
+  it('stays the jump it was when it is stepped in from', () => {
+    const arrived = travel(EMPTY_PLACES, 'doc', stop('Where you were'), stop('Orders · inside Shop', ['shop'], undefined, 'orders'));
+    const steppedIn = travel(arrived, 'doc', room('inside Shop', ['shop'], { x: 9, y: 9, zoom: 1 }), room('inside Orders', ['shop', 'orders']));
+    // The camera is the one it was left with; what it was about has not changed.
+    expect(steppedIn.stops[1]).toEqual({ path: ['shop'], camera: { x: 9, y: 9, zoom: 1 }, kind: 'jump', focusId: 'orders', label: 'Orders · inside Shop' });
+    expect(holdsJump(steppedIn, 'doc')).toBe(true);
+  });
+
+  it('keeps a jump with no shape of its own a jump, under its own name', () => {
+    const arrived = travel(EMPTY_PLACES, 'doc', room('the top level'), stop('inside Billing', ['billing']));
+    const left = travel(arrived, 'doc', room('inside Billing', ['billing']), room('the top level'));
+    expect(left.stops.map((entry) => [entry.kind, entry.label])).toEqual([
+      ['room', 'the top level'],
+      ['jump', 'inside Billing'],
+      ['room', 'the top level'],
+    ]);
+  });
+
+  it('takes the shape a leaving names for itself: a Junction followed from where another was arrived at', () => {
+    const arrived = travel(EMPTY_PLACES, 'doc', stop('A', [], undefined, 'a1'), stop('A · Payment Execution', [], undefined, 'a2'));
+    const on = travel(arrived, 'doc', stop('B · Payment Execution', [], undefined, 'b1'), stop('B', [], undefined, 'b2'));
+    expect(on.stops.map((entry) => entry.focusId)).toEqual(['a1', 'b1', 'b2']);
+    expect(on.stops[1]!.label).toBe('B · Payment Execution');
+  });
+
+  it('leaves a room a room', () => {
+    const inAndOn = travel(travel(EMPTY_PLACES, 'doc', room('the top level'), room('inside Shop', ['shop'])), 'doc', stop('Where you were', ['shop']), stop('Ledger', ['billing'], undefined, 'ledger'));
+    expect(inAndOn.stops[1]).toMatchObject({ kind: 'jump', label: 'Where you were' });
+  });
+});
+
+describe('a history that has lost track of where you are', () => {
+  const top = room('the top level', [], { x: 1, y: 1, zoom: 1 });
+  const shop = room('inside Shop', ['shop']);
+  const places = travel(travel(EMPTY_PLACES, 'doc', top, shop), 'doc', shop, room('the top level', [], { x: 2, y: 2, zoom: 1 }));
+
+  it('says where you are standing only when that is where it thinks you are', () => {
+    expect(standingAt(places, 'doc', [])).toBe(places.stops[2]);
+    expect(standingAt(places, 'doc', ['billing'])).toBeUndefined();
+    expect(standingAt(places, 'other', [])).toBeUndefined();
+    expect(standingAt(EMPTY_PLACES, 'doc', [])).toBeUndefined();
+  });
+
+  it('goes back to the place it last knew, and writes where you were taken after it', () => {
+    const taken = room('inside Billing', ['billing'], { x: 7, y: 7, zoom: 2 });
+    const back = stepBackFrom(places, 'doc', taken)!;
+    expect(back.stop).toBe(places.stops[2]);
+    expect(back.places.index).toBe(2);
+    expect(back.places.stops.map((entry) => entry.label)).toEqual(['the top level', 'inside Shop', 'the top level', 'inside Billing']);
+    expect(peekStop(back.places, 'doc', 1)).toBe(taken);
+    expect(stepBackFrom(EMPTY_PLACES, 'doc', taken)).toBeNull();
+    expect(stepBackFrom(places, 'other', taken)).toBeNull();
+  });
+
+  it('drops what was ahead, as any new place does', () => {
+    const behind = step(places, 'doc', -1, { path: [], camera: { x: 2, y: 2, zoom: 1 } })!.places;
+    const back = stepBackFrom(behind, 'doc', room('inside Billing', ['billing']))!;
+    expect(back.places.stops.map((entry) => entry.label)).toEqual(['the top level', 'inside Shop', 'inside Billing']);
+  });
+});
+
+describe('forgetting where you have been', () => {
+  const a = stop('A');
+  const b = stop('B', ['shop']);
+  const c = stop('C', ['billing']);
+  const places = travel(travel(EMPTY_PLACES, 'doc', a, b), 'doc', b, c);
+
+  it('keeps the places asked for and the one you are at, and still knows where you are', () => {
+    const kept = keeping(places, (entry) => entry === a);
+    expect(kept.stops).toEqual([a, c]);
+    expect(kept.index).toBe(1);
+    expect(canGoBack(kept, 'doc')).toBe(true);
+  });
+
+  it('forgets everything when nothing is asked for', () => {
+    expect(keeping(places, () => false)).toBe(EMPTY_PLACES);
+    expect(keeping(EMPTY_PLACES, () => true)).toBe(EMPTY_PLACES);
   });
 });

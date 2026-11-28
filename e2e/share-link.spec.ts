@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { create, newCanvas } from './canvas';
+import { cameraWritesDuring, create, newCanvas } from './canvas';
 import { createReaderExample } from './reader-example';
 
 /**
@@ -190,6 +190,47 @@ test('a protected link opens Guided reader even when the clipboard silently drop
   await reader.getByRole('button', { name: 'Unlock diagram' }).click();
   await expect(reader.getByRole('heading', { name: 'Protected example', exact: true })).toBeVisible();
   await expect(reader.locator('.dc-shared-reader .dc-node')).toHaveCount(1);
+});
+
+test('the reader changes level in one camera move, and so does an attachment shown in another level', async ({ page }) => {
+  await page.goto('/');
+  const url = await page.evaluate(async (file) => {
+    const { encodeShareLink } = await import('/src/share/link.ts');
+    const result = await encodeShareLink(file, location.href);
+    if (!('url' in result)) throw new Error('Expected a link');
+    return result.url;
+  }, createReaderExample(false));
+  await page.goto(url);
+  await expect(page.locator('.dc-shared-reader')).toHaveAttribute('data-reading-mode', 'focus');
+  await expect(page.locator('.dc-shared-reader .dc-node').first()).toBeVisible();
+  const depth = () => page.evaluate(async () => (await import('/src/store/editorStore.ts')).useEditorStore.getState().path.length);
+
+  // A level picked from the contents: the room lands fitted to the reader, once. It used to land
+  // as the editor fits a room and then be fitted again for the reader.
+  await page.getByRole('button', { name: 'Contents', exact: true }).click();
+  const levels = page.getByRole('navigation', { name: 'Diagram levels' });
+  const into = await cameraWritesDuring(page, () => levels.getByRole('button').nth(1).click());
+  expect(await depth()).toBe(1);
+  expect(into).toHaveLength(1);
+  await expect(page.locator('.dc-depth-ghost')).toHaveCount(0);
+  // Already where Fit diagram puts it.
+  const fitted = await cameraWritesDuring(page, () => page.getByRole('button', { name: 'Fit diagram', exact: true }).click(), 500);
+  expect(fitted).toEqual([]);
+
+  // Back to the overview, and an attachment that is on a shape in the other level: one move there,
+  // onto the shape it is on.
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await expect.poll(depth).toBe(0);
+  await page.waitForTimeout(900);
+  await page.getByRole('button', { name: 'Attachments on Orders API', exact: true }).click();
+  const card = page.locator('.dc-reader-attachment-card');
+  await card.getByRole('button', { name: 'Next attachment', exact: true }).click();
+  await expect(card).toContainText('The queue holds accepted work');
+  await page.waitForTimeout(600);
+  const shown = await cameraWritesDuring(page, () => card.getByRole('button', { name: 'Next attachment', exact: true }).click());
+  expect(await depth()).toBe(1);
+  await expect(card).toContainText('Keep the order contract small:');
+  expect(shown).toHaveLength(1);
 });
 
 for (const withFlow of [false, true]) {

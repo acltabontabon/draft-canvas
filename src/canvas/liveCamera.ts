@@ -20,6 +20,38 @@ export interface Standing {
 
 let reader: (() => Standing) | null = null;
 
+/**
+ * The camera a move in flight is going to, and until when it is still on its way. React Flow
+ * reports the camera mid-flight, so a room left during a glide (or right after a room change that
+ * had no picture to fly, where the camera itself is animated) was remembered at some point along
+ * the way: a view nobody chose, and nothing to come back to. While a move the app started is under
+ * way, where the camera "is" is where that move ends. The same reasoning as `useFlowPlayback`'s
+ * `intended` camera, for the same reason.
+ */
+let heading: { camera: DraftViewport; until: number } | null = null;
+
+const now = (): number => (typeof performance === 'undefined' ? Date.now() : performance.now());
+
+/** The app has sent the camera to `camera`, over `ms` (as it will be taken: after reduced motion). */
+export function headingTo(camera: DraftViewport, ms: number): void {
+  heading = ms > 0 ? { camera, until: now() + ms } : null;
+}
+
+/**
+ * The camera is where it is: a person's own hand on it, or a move that set it at once, ends
+ * whatever the app had under way.
+ */
+export function settle(): void {
+  heading = null;
+}
+
+/** Where a camera reported as `camera` should be taken to be: where its move ends, while one is in flight. */
+export function settled(camera: DraftViewport): DraftViewport {
+  if (heading && now() < heading.until) return heading.camera;
+  heading = null;
+  return camera;
+}
+
 /** The canvas on screen says how to read its camera. Returns how to take that back. */
 export function provideCamera(read: () => Standing): () => void {
   reader = read;
@@ -28,7 +60,12 @@ export function provideCamera(read: () => Standing): () => void {
   };
 }
 
-/** Where the camera is right now and how large its pane is, or `null` with no canvas on screen. */
+/**
+ * Where the camera is and how large its pane is, or `null` with no canvas on screen. With a move of
+ * the app's own in flight, where that move ends (`headingTo`).
+ */
 export function cameraNow(): Standing | null {
-  return reader ? reader() : null;
+  if (!reader) return null;
+  const { camera, view } = reader();
+  return { camera: settled(camera), view };
 }

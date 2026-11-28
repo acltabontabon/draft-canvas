@@ -17,5 +17,5 @@ export function takeArrival(path: DepthPath): AskedLanding | null {
   const arrival = ui.arrival;
   if (!arrival || !samePath(arrival.path, path)) return null;
   ui.setArrival(null);
-  return { camera: arrival.camera, ...(arrival.show ? { show: arrival.show } : {}) };
+  return { camera: arrival.camera, ...(arrival.show ? { show: arrival.show } : {}), ...(arrival.refit ? { refit: arrival.refit } : {}) };
 }

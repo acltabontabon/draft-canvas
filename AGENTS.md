@@ -301,22 +301,30 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   contextual, camera (nudge, cut, overview, glide, flight), scope (entering or leaving a room) and
   choreography (presenting only). Never write a camera duration or easing as a literal: pick the
   move by name, or add one there with what it is for. `styles/tokens.css` names the same tiers, and
-  a CSS duration equal to a token is written as the token (`tests/motion-tokens.test.ts`). Nothing
-  a person is aiming at overshoots.
+  a CSS duration equal to a token is written as the token. Nothing a person is aiming at overshoots:
+  no overshooting curve may style a control or anything holding one. `tests/motion-tokens.test.ts`
+  holds all three.
 - Where moving about has led is `depth/history.ts` (`uiStore.places`): one list for rooms and
   jumps, transient, bounded, never saved, undone, shared or exported, cleared when another diagram
   opens. A stop is pushed only in `commands/depthNavigation.ts` and by `travelTo` for its own
   journey; the store's `enterInside`/`exitTo` never record. Back and Forward work for every stop;
-  the pill shows only once there has been a jump.
+  the pill shows only once there has been a jump. The list can be wrong after a room change it did
+  not make (Find, following a presenter, undo, a remote change): read what it remembers only
+  through `standingAt`, and a stop replaced on leaving keeps what it was about.
 - A room change and its landing are one move. Work the landing out first, from `viewOf(file, path)`
   and the pane size, and hand it over as `uiStore.arrival`; never move the camera after a room
   change. `arrival` is taken once by whatever lands the room (`canvas/arrival.ts`), and
-  `landingCamera` uses it only while it still shows what it is for, else Fit to view. Coming out of
-  a room restores the view its parent was left with. Zooming never changes rooms.
+  `landingCamera` uses it only while it still shows what it is for, else Fit to view; a landing that
+  is a fit carries `refit`, so it is worked out for the pane the room lands in. Coming out of a room
+  restores the view its parent was left with. Zooming never changes rooms.
 - Read where the camera is from `canvas/liveCamera.ts` or a `CommandContext`, never
-  `editorStore.liveViewport`, which only hears a person's own gestures.
+  `editorStore.liveViewport`, which only hears a person's own gestures. A move with a known target
+  calls `headingTo`, so a stop recorded mid-move remembers where it was going; a gesture or an
+  instant set calls `settle`.
 - A presentation that leaves a room is kept with the place left (`commands/telling.ts`) and carried
-  on from the same step on return. Do not end playback to change rooms.
+  on from the same step on return. Do not end playback to change rooms. A telling belongs to one
+  presentation: it is never resumed after Present has been left or another diagram opened, and
+  resuming writes playback only, never the camera.
 
 ### Asking about one part
 

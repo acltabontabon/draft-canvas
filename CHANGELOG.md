@@ -16,7 +16,7 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **What a shape reaches** — When there is more to a shape than the canvas already shows, its
   toolbar says so in one quiet line: the parts inside it, how far its arrows reach, what reaches
   it, the flows it is in and its references. Click one to see the answer lit on the canvas; `Esc`
-  puts everything back. See
+  leaves it, with the selection, the camera and the drawing untouched. See
   [Ask about one shape](docs/guides/checking-a-diagram.md#ask-about-one-shape).
 - **What's around this?** — Select a shape and choose it in `⌘K` or the right-click menu to light
   everything it reaches and everything that reaches it, by any relation.

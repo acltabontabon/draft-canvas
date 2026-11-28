@@ -69,7 +69,7 @@ import { useChangeFeedback } from './useChangeFeedback';
 import { FanInPreview } from './FanInPreview';
 import { takeArrival } from './arrival';
 import { DEPTH_MOVE_MS, depthEase, landingCamera } from './depthCamera';
-import { provideCamera } from './liveCamera';
+import { headingTo, provideCamera, settle } from './liveCamera';
 import { DraftNodeView } from './DraftNodeView';
 import { Markers } from './Markers';
 import {
@@ -515,10 +515,13 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     // nothing to measure and springs it on the first shape drawn in here (or, backing out first,
     // on the room left behind — overriding the camera it had just restored).
     if (!pane || !landing) {
+      headingTo(state.document.viewport, duration);
       void setViewport(state.document.viewport, { duration });
       return;
     }
-    // Direct store navigation has no picture to fly: move the camera itself instead.
+    // Direct store navigation has no picture to fly: move the camera itself instead. Until it gets
+    // there, the landing is where the camera is for anything that asks (`liveCamera.ts`).
+    headingTo(landing, duration);
     void setViewport(landing, { duration, ease: depthEase });
   }, [path, setViewport]);
 
@@ -2331,6 +2334,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   const onMove = useCallback((event: MouseEvent | TouchEvent | null) => {
     presenterMovedCamera(event);
     stopFollowingOnGesture(event);
+    // A hand on the camera ends whatever move the app had under way: it is where it is now.
+    if (event) settle();
   }, []);
 
   const onMoveEnd = useCallback(
