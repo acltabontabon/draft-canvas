@@ -40,7 +40,15 @@ function sourceId(value: unknown): string | null {
 /** One line, bounded, as typed otherwise. */
 export function cleanSourceName(value: unknown): string {
   if (typeof value !== 'string') return DEFAULT_SOURCE_NAME;
-  const line = value.replace(CONTROL_CHARS, '').replace(/\s+/g, ' ').trim();
+  // A name is shown wherever the source is: in a list, in a terminal, beside a reference. So it
+  // holds nothing a reader does not see: no control character of either range, no mark that turns
+  // the direction of the text, no zero-width or other ignorable code point.
+  const line = value
+    .slice(0, LIMITS.maxSourceNameLength * 8)
+    .replace(CONTROL_CHARS, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, '')
+    .trim();
   const cut = [...line].slice(0, LIMITS.maxSourceNameLength).join('').trimEnd();
   return cut || DEFAULT_SOURCE_NAME;
 }

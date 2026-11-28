@@ -10,15 +10,25 @@
  *
  * Every reference it writes says which source it was read from, at which commit, whether the tree
  * was clean and what read it. One reference per place a fact was read; entries are added beside the
- * ones an element has and never merged with them.
+ * ones an element has and never merged with them. Citing the same place of the same source again
+ * (the same file and the same name in it) is the same reference, read later: it takes the earlier
+ * one's place, so an element does not fill up with one reference per commit.
+ *
+ * It trusts nothing about the diagram that the person did not say. The snapshot's source must be
+ * one the diagram lists. A shape is taken to be a fact only when the person named it (`drawnAs`) or
+ * when it already cites that fact from that source: never because of its id, which whoever can put
+ * a shape in the file can choose. And only what a unit of the snapshot says was read is cited.
+ *
+ * The requests it returns are the only ones that may say where a reference was read from
+ * (`trustEvidence`): an agent's own `update_diagram` cannot, whatever it sends.
  */
 
 import { canCreateInside, roomsOf } from '../depth/tree';
 import { EVIDENCE_LIMIT, isEvidence } from '../document/evidence';
 import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../document/types';
-import { shortHash, type Fact, type FactKind, type Link, type LinkKind, type Snapshot } from '../discovery/contract';
+import { READ_STATES, shortHash, type Fact, type FactKind, type Link, type LinkKind, type Snapshot } from '../discovery/contract';
 import { evidenceKey } from '../model/model';
-import { AGENT_LIMITS } from './input';
+import { AGENT_LIMITS, trustEvidence } from './input';
 
 export interface DiscoverySelection {
   /** Facts to draw as new shapes. One already drawn (by an earlier selection, or named in `drawnAs`) is not drawn again. */
@@ -110,18 +120,42 @@ export function evidenceOf(snapshot: Snapshot, item: Fact | Link): SourceEvidenc
   return out;
 }
 
+/**
+ * A request `projectDiscovery` made, after it was copied (sent to another thread and back, kept and
+ * read again): a copy is not the list that was made, so it is said again that this code made it.
+ * For the code that applies a projection; never for anything that arrived as tool input.
+ */
+export function projected(request: ProjectedRequest): ProjectedRequest {
+  trustEvidence(request.ops);
+  return request;
+}
+
 interface Placed {
   path: readonly string[];
   node?: DraftNode;
 }
+
+/** Whether `element` already cites `item` from this source: a reference of the source to a place the item was read. */
+function cites(element: { evidence?: SourceEvidence[] } | undefined, source: string, item: Fact | Link): boolean {
+  return (element?.evidence ?? []).some((entry) => entry.source === source && item.refs.some((ref) => ref.path === entry.path && (ref.symbol ?? '') === (entry.symbol ?? '')));
+}
+
+/** The same place of the same source: the file, and the name in it. */
+const samePlace = (a: SourceEvidence, b: SourceEvidence): boolean => a.source !== undefined && a.source === b.source && a.path === b.path && (a.symbol ?? '') === (b.symbol ?? '');
 
 const samePath = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, index) => id === b[index]);
 
 export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, selection: DiscoverySelection): Projection {
   const skipped: Projection['skipped'] = [];
   const skip = (id: string, reason: string): void => void skipped.push({ id, reason });
+  // Two connections are two sources: a snapshot of one the diagram does not list is not this diagram's.
+  if (!(file.sources ?? []).some((source) => source.id === snapshot.source.id)) return { requests: [], skipped: [{ id: snapshot.source.id, reason: 'The diagram is not connected to this source.' }] };
   const facts = new Map(snapshot.facts.map((fact) => [fact.id, fact]));
   const links = new Map(snapshot.links.map((link) => [link.id, link]));
+  // Only what a unit says was read is cited, whatever else the snapshot holds.
+  const readUnits = new Set(snapshot.units.filter((unit) => READ_STATES.includes(unit.state)).map((unit) => `${unit.path}\u0000${unit.provider}`));
+  const wasRead = (item: Fact | Link): boolean => item.refs.length > 0 && item.refs.every((ref) => readUnits.has(`${ref.path}\u0000${item.by}`));
+  const UNREAD = 'The snapshot does not say the file it was read from was read.';
 
   const shapes = new Map<string, Placed>();
   const edges = new Map<string, { path: readonly string[]; edges: readonly DraftEdge[] }>();
@@ -179,6 +213,15 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
     let added = 0;
     for (const entry of entries) {
       if (has.has(evidenceKey(entry))) continue;
+      // The same place of the same source, read again: the later reading, where the earlier one was.
+      const earlier = current.findIndex((held) => samePlace(held, entry));
+      if (earlier !== -1) {
+        has.delete(evidenceKey(current[earlier]!));
+        has.add(evidenceKey(entry));
+        current[earlier] = entry;
+        added += 1;
+        continue;
+      }
       if (current.length >= EVIDENCE_LIMIT) {
         left += 1;
         continue;
@@ -199,15 +242,24 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
       skip(id, 'It is not in the snapshot.');
       continue;
     }
+    if (!wasRead(fact)) {
+      skip(id, UNREAD);
+      continue;
+    }
     if (drawn.has(id)) {
       attach.add(id);
       continue;
     }
     // Drawn by an earlier selection from this same source: its references, never a second shape.
+    // Known by what it cites, not by its id: a shape someone else put under that id is not the fact.
     const known = shapes.get(shapeIdFor(snapshot.source.id, id));
-    if (known) {
+    if (known && cites(known.node, snapshot.source.id, fact)) {
       drawn.set(id, { id: shapeIdFor(snapshot.source.id, id), path: known.path });
       attach.add(id);
+      continue;
+    }
+    if (known) {
+      skip(id, 'A shape with the id it would be given is already there, and does not cite it. Say which shape it is, or draw it elsewhere.');
       continue;
     }
     const shape = SHAPE_OF[fact.kind];
@@ -238,6 +290,10 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
       if (!skipped.some((entry) => entry.id === id)) skip(id, 'It is not a shape in the diagram, so there is nothing to add its references to.');
       continue;
     }
+    if (!wasRead(fact)) {
+      if (!skipped.some((entry) => entry.id === id)) skip(id, UNREAD);
+      continue;
+    }
     cite(id, at.path, at.id, shapes.get(at.id)?.node?.evidence, evidenceOf(snapshot, fact));
   }
 
@@ -256,8 +312,12 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
       skip(id, 'Its other end was not resolved.');
       continue;
     }
-    const from = drawn.get(link.from) ?? existingShape(shapes, snapshot, link.from);
-    const to = drawn.get(link.to) ?? existingShape(shapes, snapshot, link.to);
+    if (!wasRead(link)) {
+      skip(id, UNREAD);
+      continue;
+    }
+    const from = drawn.get(link.from) ?? existingShape(shapes, snapshot, facts.get(link.from));
+    const to = drawn.get(link.to) ?? existingShape(shapes, snapshot, facts.get(link.to));
     if (!from || !to) {
       skip(id, 'One of its ends is not drawn.');
       continue;
@@ -297,7 +357,8 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
     }
     for (const [id, evidence] of [...(updates.get(key) ?? [])].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) ops.push({ op: 'update', id, set: { evidence } });
     const view = key === '' ? [] : key.split(SEPARATOR);
-    for (let at = 0; at < ops.length; at += AGENT_LIMITS.opsPerRequest) requests.push({ view, ops: ops.slice(at, at + AGENT_LIMITS.opsPerRequest) });
+    // Made here, from a snapshot: these, and nothing an agent sends, say where a reference was read from.
+    for (let at = 0; at < ops.length; at += AGENT_LIMITS.opsPerRequest) requests.push({ view, ops: trustEvidence(ops.slice(at, at + AGENT_LIMITS.opsPerRequest)) });
   }
   return { requests, skipped };
 }
@@ -307,9 +368,10 @@ const SEPARATOR = '\u0000';
 const keyOf = (path: readonly string[]): string => path.join(SEPARATOR);
 const depthOf = (key: string): number => (key === '' ? 0 : key.split(SEPARATOR).length);
 
-/** The shape an earlier selection drew for `fact`, when the diagram has it. */
-function existingShape(shapes: ReadonlyMap<string, Placed>, snapshot: Snapshot, fact: string): { id: string; path: readonly string[] } | undefined {
-  const id = shapeIdFor(snapshot.source.id, fact);
+/** The shape an earlier selection drew for `fact`, when the diagram has it: under the id it was given, and citing the fact. */
+function existingShape(shapes: ReadonlyMap<string, Placed>, snapshot: Snapshot, fact: Fact | undefined): { id: string; path: readonly string[] } | undefined {
+  if (!fact) return undefined;
+  const id = shapeIdFor(snapshot.source.id, fact.id);
   const placed = shapes.get(id);
-  return placed ? { id, path: placed.path } : undefined;
+  return placed && cites(placed.node, snapshot.source.id, fact) ? { id, path: placed.path } : undefined;
 }

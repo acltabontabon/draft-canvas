@@ -165,6 +165,19 @@ see [Bring your own agent](connect-an-ai-agent.md). A reference read from a
 - A name that is no longer in the file, matched as a whole word.
 - A name or a line that has moved within the file.
 
+A reference read from a [connected source](connected-sources.md) is held against that source and
+no other. Say which source the folder is:
+
+```bash
+draftcanvas check shop.draftcanvas --repo ../billing --source billing
+```
+
+- `--source` takes the source's name, or its id when two are called the same.
+- With `--source`, the references that name that source are checked.
+- Without it, the references that name no source are checked, as always.
+- The rest are counted and reported as not checked, never as gone: a file in one repository says
+  nothing about a reference to another.
+
 What this can claim is deliberately narrow. A name found in a file means the reference is intact.
 It does not mean the code calls or implements anything, and nothing here says a relationship is
 verified. Evidence marked as inferred never fails a check with an error.

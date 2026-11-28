@@ -5,6 +5,7 @@ import { keyOf } from '../../src/collab/changes';
 import { sameValue } from '../../src/collab/equal';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
 import { addEdges, addNodes, updateEdge, updateNode } from '../../src/document/operations';
+import { withSources } from '../../src/document/sources';
 import type { DraftDocument } from '../../src/document/types';
 import { merge } from '../../src/evolution/merge';
 import { randomEdit, rngFrom, seededFile } from '../collab/support';
@@ -195,5 +196,46 @@ describe('the semantic merge', () => {
         }
       }
     }
+  });
+});
+
+describe('connected sources in a merge', () => {
+  const shop = { id: 'src_shop', name: 'shop' };
+  const billing = { id: 'src_billing', name: 'billing' };
+  const ops = { id: 'src_ops', name: 'ops' };
+
+  it('joins two branches that each connected a different source', () => {
+    const b = withSources(base(), [shop]);
+    const result = merge(b, withSources(b, [shop, billing]), withSources(b, [shop, ops]));
+    expect(result.conflicts).toEqual([]);
+    expect(result.candidate.sources).toEqual([billing, ops, shop]);
+    // From nothing, too.
+    const fresh = merge(base(), withSources(base(), [billing]), withSources(base(), [ops]));
+    expect(fresh.conflicts).toEqual([]);
+    expect(fresh.candidate.sources).toEqual([billing, ops]);
+  });
+
+  it('takes a disconnection on one side and a rename on the other, each for its own source', () => {
+    const b = withSources(base(), [shop, billing, ops]);
+    const result = merge(b, withSources(b, [shop, ops]), withSources(b, [shop, billing, { ...ops, name: 'operations' }]));
+    expect(result.conflicts).toEqual([]);
+    expect(result.candidate.sources).toEqual([{ id: 'src_ops', name: 'operations' }, shop]);
+  });
+
+  it('asks only when both sides changed the same source differently, and never equates two by name', () => {
+    const b = withSources(base(), [shop, billing]);
+    const ours = withSources(b, [{ ...shop, name: 'storefront' }, billing, ops]);
+    const theirs = withSources(b, [{ ...shop, name: 'web shop' }, billing, { id: 'src_other', name: 'ops' }]);
+    const result = merge(b, ours, theirs);
+    expect(result.conflicts).toHaveLength(1);
+    expect(result.conflicts[0]).toMatchObject({ kind: 'file', label: 'the connected sources' });
+    // Unresolved, ours for the one in question; everything that did not conflict is in either way.
+    expect(result.candidate.sources).toEqual([billing, ops, { id: 'src_other', name: 'ops' }, { id: 'src_shop', name: 'storefront' }]);
+    const taken = merge(b, ours, theirs, new Map([[result.conflicts[0]!.id, 'theirs']]));
+    expect(taken.candidate.sources).toEqual([billing, ops, { id: 'src_other', name: 'ops' }, { id: 'src_shop', name: 'web shop' }]);
+    // One side renamed what the other disconnected: a decision as well.
+    const gone = merge(b, withSources(b, [billing]), withSources(b, [{ ...shop, name: 'storefront' }, billing]));
+    expect(gone.conflicts).toHaveLength(1);
+    expect(gone.candidate.sources).toEqual([billing]);
   });
 });

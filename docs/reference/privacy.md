@@ -123,8 +123,24 @@ nothing anywhere. See [Connected sources](../guides/connected-sources.md) for wh
   environment values or configuration values. From the command line it is the one file `--output`
   names. The locations are paths, so a snapshot shows the names of the files and folders that were
   read: it is as confidential as the layout of the repository.
+- A snapshot also holds one hash of the text of the files that were read. Written from the
+  command line it is a plain hash, which could confirm a guess at a file's exact text, so treat
+  such a snapshot as you would those files. A source connected in the app is read under a key kept
+  with the connection, and its hash confirms nothing to anyone else.
 - A diagram lists a connected source by an id and a name only. Where the source is on your machine
   is never in the diagram.
+- In the desktop app the folder you pick is kept in the app's settings, and belongs to the file the
+  diagram is saved in. The editor itself is never told where the folder is: it names files by
+  their path inside the source. A copy of the file made outside the app has no connection.
+- A source's files are read by the rules in [What is never read or stored](../guides/connected-sources.md#what-is-never-read-or-stored):
+  no link is followed, and version-control folders, names that begin with a dot, files whose name
+  says they hold credentials and what a `.gitignore` hides are not read. Agents get no access to a
+  connected folder.
+- What is not yet verified is said in [What is known and what is not](../guides/connected-sources.md#what-is-known-and-what-is-not):
+  the Windows reader checks a file after opening it, which is weaker than the macOS and Linux
+  reader, and has not been run yet; skipping cloud-only files (iCloud, OneDrive) has not been
+  verified; whether a working tree is clean is never reported; and stopping a run takes effect
+  between files.
 - **Source references** are the evidence a shape or connector cites (a file, a line, a name, a
   commit) and the diagram's list of sources. They are part of the `.draftcanvas` file, so anyone
   you give the file to can read them, and an agent you connect reads them with the diagram.
@@ -133,7 +149,10 @@ nothing anywhere. See [Connected sources](../guides/connected-sources.md) for wh
   into another diagram, a reference loses the id of the source it named.
 - A backup, a diagram's history and a history published to Git keep them: those are your own store.
 - An agent you connect reads them with the diagram, as before. That is decided when you connect the
-  agent to a folder, not per diagram.
+  agent to a folder, not per diagram. An agent cannot write that a reference was read from a
+  connected source: on a reference it adds or changes, `source`, `via` and `dirty` are left off.
+- The list of connected sources is the owner's: a collaborator cannot rename, add or remove one,
+  whether or not references are shared.
 
 ## Optional AI agents
 

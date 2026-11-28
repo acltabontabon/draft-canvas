@@ -9,6 +9,7 @@ import { viewOf, type DepthPath } from '../depth/tree';
 import type { DraftDocument } from '../document/types';
 import { compose, type Composed } from './compile';
 import { applyUpdate, type PatchResult } from './patch';
+import { trustEvidence } from './input';
 import { prepareProposal, type PreparedProposal } from './proposal';
 import { silent, type Report } from './progress';
 import { elsewhereFix, smallestArrange, type QualityReport } from './quality';
@@ -22,7 +23,22 @@ import type { AgentStarter } from './starter';
 
 export type Job =
   | { kind: 'compose'; raw: unknown; diagramId: string; starter?: AgentStarter }
-  | { kind: 'update'; file: DraftDocument; path: DepthPath; ops: unknown; layout: unknown; scope?: unknown }
+  | {
+      kind: 'update';
+      file: DraftDocument;
+      path: DepthPath;
+      ops: unknown;
+      layout: unknown;
+      scope?: unknown;
+      /**
+       * The ops are a request `projectDiscovery` made, sent here by the code that made it: its
+       * references may say which connected source they were read from. A job is copied on its way
+       * to the worker, so this says again what the copy cannot (`trustEvidence`). Set only where a
+       * projection is applied; a job built from a tool's arguments never carries it, and nothing
+       * in those arguments can put it here.
+       */
+      projected?: true;
+    }
   | { kind: 'proposal'; file: DraftDocument; path: DepthPath; ops: unknown; layout: unknown; scope?: unknown }
   /** The editor's Arrange: `doc` is the room on screen (see `layoutPlan.ts`), bounded by work, not by `deadline`. */
   | { kind: 'arrange'; doc: DraftDocument; selection?: string[]; preset?: ArrangePreset }
@@ -73,7 +89,7 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
   }
   return withDeadline(deadline, () => {
     report('preparing');
-    const result = applyUpdate(job.file, job.path, job.ops, job.layout, job.scope);
+    const result = applyUpdate(job.file, job.path, job.projected === true && Array.isArray(job.ops) ? trustEvidence(job.ops) : job.ops, job.layout, job.scope);
     const view = viewOf(result.file, job.path);
     // The edited view whole, as it would be committed: what the preview shows while it is checked.
     if (view && result.file !== job.file) report('routing', { nodes: view.nodes, edges: view.edges, flows: view.flows });

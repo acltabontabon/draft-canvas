@@ -74,3 +74,21 @@ export function sha256Hex(text: string): string {
   for (const byte of digest) out += HEX[byte];
   return out;
 }
+
+/** HMAC-SHA-256 of `message` under `key` (both as UTF-8), as lowercase hex. RFC 2104, checked against RFC 4231's vectors. */
+export function hmacSha256Hex(key: string, message: string): string {
+  let keyBytes: Uint8Array = encoder.encode(key);
+  if (keyBytes.length > 64) keyBytes = sha256(keyBytes);
+  const block = new Uint8Array(64);
+  block.set(keyBytes);
+  const text = encoder.encode(message);
+  const inner = new Uint8Array(64 + text.length);
+  inner.set(block.map((byte) => byte ^ 0x36));
+  inner.set(text, 64);
+  const outer = new Uint8Array(64 + 32);
+  outer.set(block.map((byte) => byte ^ 0x5c));
+  outer.set(sha256(inner), 64);
+  let out = '';
+  for (const byte of sha256(outer)) out += HEX[byte];
+  return out;
+}

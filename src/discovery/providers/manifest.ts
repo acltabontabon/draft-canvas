@@ -11,6 +11,7 @@
 
 import type { FoundFact, FoundUnit, Provider, ProviderContext, ProviderResult } from '../run';
 import { own, type Kept } from '../sanitize';
+import { MANIFEST_READER } from '../sentences';
 
 type Project = 'maven' | 'gradle' | 'node' | 'go' | 'rust' | 'openapi';
 
@@ -40,6 +41,24 @@ export const MAX_MANIFESTS = 400;
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
+/**
+ * Whether any line of `text` begins, after its indent, the way `begins` says. Line by line, looking
+ * at the start of each and no further: a pattern anchored at every line that may also run across
+ * lines takes time in the square of a file of blank lines.
+ */
+function someLineBegins(text: string, begins: RegExp): boolean {
+  let start = 0;
+  while (start < text.length) {
+    let end = text.indexOf('\n', start);
+    if (end === -1) end = text.length;
+    let at = start;
+    while (at < end && (text.charCodeAt(at) === 0x20 || text.charCodeAt(at) === 0x09)) at += 1;
+    if (begins.test(text.slice(at, Math.min(end, at + 64)))) return true;
+    start = end + 1;
+  }
+  return false;
+}
+
 /** Whether `text` is the kind of file its name says: enough to tell a build file from a stray one, and no more. */
 function looksLike(project: Project, name: string, text: string): boolean {
   switch (project) {
@@ -54,19 +73,20 @@ function looksLike(project: Project, name: string, text: string): boolean {
       }
     }
     case 'go':
-      return /^\s*module\s+\S/m.test(text);
+      return someLineBegins(text, /^module[ \t]+\S/);
     case 'rust':
-      return /^\s*\[(package|workspace)\]/m.test(text);
+      return someLineBegins(text, /^\[(package|workspace)\]/);
     case 'openapi':
-      return name.endsWith('.json') ? /"(openapi|swagger)"\s*:/.test(text) : /^\s*(openapi|swagger)\s*:/m.test(text);
+      return name.endsWith('.json') ? /"(openapi|swagger)"[ \t\r\n]{0,64}:/.test(text) : someLineBegins(text, /^(openapi|swagger)[ \t]{0,16}:/);
     case 'gradle':
       return text.trim().length > 0;
   }
 }
 
 export const manifestProvider: Provider = {
-  id: 'manifest',
-  version: 1,
+  id: MANIFEST_READER.id,
+  version: MANIFEST_READER.version,
+  reader: MANIFEST_READER,
   select: (paths) =>
     paths
       .filter((path) => Object.hasOwn(MANIFESTS, baseName(path)) && !path.split('/').some((part) => NOT_SOURCE.has(part)))
@@ -84,7 +104,7 @@ export const manifestProvider: Provider = {
       const file = baseName(path);
       const project = MANIFESTS[file]!;
       if (!looksLike(project, file, read.text)) {
-        units.push({ path, state: 'unsupported', reason: because`Not read as the build file its name says.` });
+        units.push({ path, state: 'unsupported', reason: because('notBuildFile') });
         continue;
       }
       const folder = folderOf(path);
@@ -92,7 +112,7 @@ export const manifestProvider: Provider = {
       // give one: it is called what the person calls the source, never a word made up here.
       const name = folder === '' ? context.source.name : context.sanitize.name(baseName(folder));
       if (name === null) {
-        units.push({ path, state: 'unresolved', reason: folder === '' ? because`The name of the source was not kept.` : because`The name of its folder was not kept.` });
+        units.push({ path, state: 'unresolved', reason: folder === '' ? because('sourceName') : because('folderName') });
         continue;
       }
       const key = `${folder}#${project}`;

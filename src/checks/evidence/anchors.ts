@@ -40,12 +40,35 @@ export interface AnchorReport {
   checked: number;
   /** Entries whose file, line and name were all found. */
   intact: number;
+  /** Entries that are another source's to hold, so were not held against this one. Absent when there are none. */
+  notChecked?: number;
 }
 
-export async function checkAnchors(file: DraftDocument, reader: RepoReader, listing?: RepoListing): Promise<AnchorReport> {
-  const cited = citedIn(file);
+export interface AnchorOptions {
+  /**
+   * The connected source the reader reads (an id in the document's `sources`). With it, only
+   * references that name this source are checked. Without it, only references that name none are.
+   */
+  source?: string;
+}
+
+/**
+ * Whether a reference is this run's to check: one read from a connected source is held against
+ * that source and no other, and one that names no source is held against a folder nobody said was
+ * a source. A reference checked against another repository's files would be found intact, or gone,
+ * by accident of what that repository happens to hold.
+ */
+export function inRun(evidence: SourceEvidence, options: AnchorOptions = {}): boolean {
+  return options.source === undefined ? evidence.source === undefined : evidence.source === options.source;
+}
+
+export async function checkAnchors(file: DraftDocument, reader: RepoReader, listing?: RepoListing, options: AnchorOptions = {}): Promise<AnchorReport> {
+  const all = citedIn(file);
+  const cited = all.filter((entry) => inRun(entry.evidence, options));
   const findings: Finding[] = [];
-  if (cited.length === 0) return { findings, checked: 0, intact: 0 };
+  const left = all.length - cited.length;
+  if (left > 0) findings.push(notChecked(file, all.filter((entry) => !inRun(entry.evidence, options)), options));
+  if (cited.length === 0) return { findings, checked: 0, intact: 0, ...(left > 0 ? { notChecked: left } : {}) };
 
   const files = listing ?? (await reader.list());
   const byName = new Map<string, string[]>();
@@ -138,7 +161,7 @@ export async function checkAnchors(file: DraftDocument, reader: RepoReader, list
   if (outOfBudget > 0) {
     findings.push(finding({ rule: 'evidence/incomplete', class: 'tool-error', severity: 'warning', subjects: [], message: `${outOfBudget} evidence ${outOfBudget === 1 ? 'entry was' : 'entries were'} not checked: more than ${REPO_LIMITS.maxReads} files would have had to be read.` }));
   }
-  return { findings, checked: cited.length, intact };
+  return { findings, checked: cited.length, intact, ...(left > 0 ? { notChecked: left } : {}) };
 }
 
 /**
@@ -189,6 +212,24 @@ function citedIn(file: DraftDocument): Cited[] {
     }
   }
   return out;
+}
+
+/**
+ * One finding for every reference that was another run's to check: how many, whose they are, and
+ * how to check them. It is a statement of what this run covered, never a failure of the diagram.
+ */
+function notChecked(file: DraftDocument, entries: readonly Cited[], options: AnchorOptions): Finding {
+  const named = new Map((file.sources ?? []).map((source) => [source.id, source.name]));
+  const ids = [...new Set(entries.map((entry) => entry.evidence.source).filter((id): id is string => id !== undefined))];
+  const names = ids.map((id) => clip(named.get(id) ?? id)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const sourced = entries.filter((entry) => entry.evidence.source !== undefined).length;
+  const plain = entries.length - sourced;
+  const count = (n: number) => `${n} evidence ${n === 1 ? 'entry' : 'entries'}`;
+  const message =
+    options.source === undefined
+      ? `${count(sourced)} ${sourced === 1 ? 'cites' : 'cite'} a connected source (${names.join(', ')}) and ${sourced === 1 ? 'was' : 'were'} not checked against this folder. Check each source against its own: --repo <its folder> --source <its name>.`
+      : `${count(entries.length)} ${entries.length === 1 ? 'was' : 'were'} not checked in this run: ${[sourced > 0 ? `${sourced} ${sourced === 1 ? 'cites' : 'cite'} another connected source (${names.join(', ')})` : '', plain > 0 ? `${plain} ${plain === 1 ? 'names' : 'name'} no source` : ''].filter(Boolean).join(', ')}. Check each source against its own folder, and the ones that name none without --source.`;
+  return finding({ rule: 'evidence/not-checked', class: 'unsupported', severity: 'info', subjects: [], selector: options.source ?? '', message });
 }
 
 function nodeLabel(node: DraftNode | undefined): string {

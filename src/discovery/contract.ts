@@ -18,14 +18,23 @@
  * is and held to being one: relative, normalized, bounded, inside the scope, with nothing hidden in
  * it. So the names of files and folders are part of what a snapshot holds, and a snapshot is as
  * confidential as the layout of the repository it was read from. And a sentence (`Said`: a `why`,
- * a unit's `reason`) is the reader's own words around identifiers that were sanitized, never text
- * from a file: a provider can only make one through `ProviderContext.because`.
+ * a unit's `reason`) is one its reader declared (`sentences.ts`), around identifiers that were
+ * sanitized, never text from a file: a provider can only make one through
+ * `ProviderContext.because`, and a snapshot from a file is refused unless every sentence in it is
+ * one the reader it names could have written.
+ *
+ * One thing holds a snapshot together, whoever made it: a fact or a link is in it only when every
+ * file it was read from has a unit of its reader that says the file was read (`scanned` or
+ * `unresolved`). So nothing is cited that no unit accounts for.
  */
 
 import { cleanSourceName } from '../document/sources';
 import { sha256Hex } from '../lib/sha256';
 import { inScope, normalizeRepoPath, normalizeScope } from './reader';
-import { HIDDEN_IN_PATH, keyOnly, looksSecret, sanitizeChannel, sanitizeHost, sanitizeName, sanitizePathTemplate, sanitizeSymbol } from './sanitize';
+import { HIDDEN, HIDDEN_IN_PATH, isKept, keyOnly, sanitizeChannel, sanitizeHost, sanitizeName, sanitizePathTemplate, sanitizeSymbol } from './sanitize';
+import { checkedSentence, KNOWN_READERS, RUN_SENTENCES, SENTENCE_LIMITS, type ReaderDeclaration, type Said } from './sentences';
+
+export { checkedSentence, type Said } from './sentences';
 
 export const DISCOVERY_SCHEMA = 'draftcanvas.discovery/1';
 
@@ -69,15 +78,6 @@ export type Origin = (typeof ORIGINS)[number];
  */
 export const RESOLUTIONS = ['resolved', 'unresolved', 'ambiguous', 'conditional'] as const;
 export type Resolution = (typeof RESOLUTIONS)[number];
-
-declare const SAID: unique symbol;
-
-/**
- * A sentence in a reader's own words: fixed text around identifiers that have been sanitized, never
- * text from a file. What a `why` and a unit's `reason` are. A provider makes one only through
- * `ProviderContext.because`; a snapshot from a file is held to `checkedSentence`.
- */
-export type Said = string & { readonly [SAID]: true };
 
 /** Where something was read: a file of the source, and optionally the line and the name there. */
 export interface Ref {
@@ -139,9 +139,18 @@ export interface Revision {
   dirty?: boolean;
   /**
    * SHA-256 over the path and the content hash of exactly the files the providers read, in path
-   * order, and nothing else: unrelated files changing do not change it.
+   * order, and nothing else: unrelated files changing do not change it. The text of each file as it
+   * was read, so a different line ending is a different value.
+   *
+   * Unkeyed, it is a digest of file text and nothing more: whoever holds the snapshot can test a
+   * guess at a file's exact text against it. So it is as confidential as the files that were read.
    */
   content: string;
+  /**
+   * `content` was worked out under a key kept with the connection (`DiscoverOptions.key`). It
+   * compares only with snapshots of that same connection, and confirms no guess to anyone else.
+   */
+  keyed?: true;
 }
 
 export interface Snapshot {
@@ -154,9 +163,11 @@ export interface Snapshot {
   /**
    * Whether the files of the scope were listed to the end, and how many there were. `refused` counts
    * files whose path could not be kept as one (too long, something hidden in it): they were not
-   * read, and a listing with any is not complete.
+   * read, and a listing with any is not complete. `overflow` counts files a reader chose that were
+   * left out because a snapshot holds no more units: not read either, and the listing is not
+   * complete with any.
    */
-  listing: { complete: boolean; files: number; refused?: number };
+  listing: { complete: boolean; files: number; refused?: number; overflow?: number };
   units: Unit[];
   facts: Fact[];
   links: Link[];
@@ -171,8 +182,8 @@ export const DISCOVERY_LIMITS = {
   providers: 16,
   refs: 8,
   attrs: 12,
-  why: 240,
-  reason: 160,
+  why: SENTENCE_LIMITS.why,
+  reason: SENTENCE_LIMITS.reason,
   path: 500,
   /** Bytes of a snapshot read from a file. */
   bytes: 16 * 1024 * 1024,
@@ -226,23 +237,9 @@ export function nameAllowed(kind: FactKind, name: string, resolution: Resolution
   }
 }
 
-/** A string an attribute may hold: one a sanitizer hands back unchanged. */
+/** A string an attribute may hold: a name, a channel, a path template or a host, each by its own rule. */
 function attrAllowed(value: string): boolean {
-  return sanitizeName(value) === value || sanitizeChannel(value) === value || sanitizePathTemplate(value) === value || sanitizeHost(value)?.host === value;
-}
-
-/**
- * `value` as a sentence a snapshot may hold: one line of words and identifiers, bounded, with
- * nothing in it that has the shape of a secret. This is the check on a snapshot from a file and on
- * the run's own sentences. It cannot tell a reader's words from a file's, which is why a provider
- * is not handed it: a provider speaks through `ProviderContext.because`, and the run takes no
- * sentence from a provider that was not made there.
- */
-export function checkedSentence(value: unknown, max: number): Said | null {
-  if (typeof value !== 'string') return null;
-  const text = value.trim();
-  if (text.length === 0 || text.length > max || !/^[\p{L}\p{M}\p{N} .,;:'"()/_@{}#$*-]+$/u.test(text) || looksSecret(text)) return null;
-  return text as Said;
+  return isKept(value, ['name', 'channel', 'pathTemplate', 'host']);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -265,10 +262,23 @@ export function checkedPath(value: unknown, scope = ''): string | null {
   return normalizeRepoPath(value) === value && inScope(value, scope) ? value : null;
 }
 
-/** What a fact, a link or a unit is checked against: the scope its paths must be inside, and what the source is called. */
+/**
+ * What a fact, a link or a unit is checked against: the scope its paths must be inside, what the
+ * source is called, and, for one that came from a file, the readers its sentences are held to.
+ * Without `readers` a sentence is held to being a plain line and no more: the run, which takes a
+ * sentence only from its own `because`, checks that way.
+ */
 export interface CheckContext {
   scope?: string;
   sourceName?: string;
+  readers?: ReadonlyMap<string, ReaderDeclaration>;
+}
+
+/** A sentence on something `by` read: a plain line, and, where readers are given, one of `by`'s or (for a unit) one of the run's. */
+function sentenceOf(value: unknown, max: number, by: string, context: CheckContext, unit: boolean): Said | null {
+  const text = checkedSentence(value, max);
+  if (text === null || !context.readers) return text;
+  return context.readers.get(by)?.reads(text) || (unit && RUN_SENTENCES.reads(text)) ? text : null;
 }
 
 function refsOf(value: unknown, scope: string): Ref[] | null {
@@ -310,7 +320,8 @@ function sortRefs(refs: Ref[]): Ref[] {
 }
 
 const ATTR_KEY = /^[a-z][A-Za-z0-9]{0,31}$/;
-const NEVER_A_KEY = new Set(['constructor', 'prototype']);
+/** A key every object already answers to (`toString`, `constructor`) is never an attribute's. */
+const inherited = (key: string): boolean => key in Object.prototype || key === 'prototype';
 
 function attrsOf(value: unknown): Record<string, AttrValue> | null | undefined {
   if (value === undefined) return undefined;
@@ -319,7 +330,7 @@ function attrsOf(value: unknown): Record<string, AttrValue> | null | undefined {
   if (keys.length > DISCOVERY_LIMITS.attrs) return null;
   const out: Record<string, AttrValue> = {};
   for (const key of keys.sort()) {
-    if (!ATTR_KEY.test(key) || NEVER_A_KEY.has(key)) return null;
+    if (key.length > 32 || !ATTR_KEY.test(key) || inherited(key)) return null;
     const entry = value[key];
     if (typeof entry === 'boolean' || (typeof entry === 'number' && Number.isFinite(entry))) out[key] = entry;
     else if (typeof entry === 'string' && attrAllowed(entry)) out[key] = entry;
@@ -353,7 +364,7 @@ export function checkedFact(raw: unknown, context: CheckContext = {}): Fact | nu
   if (attrs) fact.attrs = attrs;
   const why = own(raw, 'why');
   if (why !== undefined) {
-    const text = checkedSentence(why, DISCOVERY_LIMITS.why);
+    const text = sentenceOf(why, DISCOVERY_LIMITS.why, by, context, false);
     if (!text) return null;
     fact.why = text;
   }
@@ -382,7 +393,7 @@ export function checkedLink(raw: unknown, context: CheckContext = {}): Link | nu
   const link: Link = { id, kind, from, to, origin, resolution, by, refs };
   const why = own(raw, 'why');
   if (why !== undefined) {
-    const text = checkedSentence(why, DISCOVERY_LIMITS.why);
+    const text = sentenceOf(why, DISCOVERY_LIMITS.why, by, context, false);
     if (!text) return null;
     link.why = text;
   }
@@ -399,7 +410,7 @@ export function checkedUnit(raw: unknown, context: CheckContext = {}): Unit | nu
   const unit: Unit = { path, provider, state };
   const reason = own(raw, 'reason');
   if (reason !== undefined) {
-    const text = checkedSentence(reason, DISCOVERY_LIMITS.reason);
+    const text = sentenceOf(reason, DISCOVERY_LIMITS.reason, provider, context, true);
     if (!text) return null;
     unit.reason = text;
   }
@@ -414,16 +425,22 @@ export function checkedProvider(raw: unknown): ProviderRef | null {
   return { id, version: version as number };
 }
 
-/** An id as a document holds one for a source: bounded, nothing around it, nothing hidden in it. */
+/** An id as a snapshot holds one for a source: bounded, with no space and nothing a reader does not see in it. */
 export function checkedSourceId(value: unknown): string | null {
-  // oxlint-disable-next-line no-control-regex -- an id must not contain hidden control characters
-  if (typeof value !== 'string' || value.length === 0 || value.length > 128 || value.trim() !== value || /[\u0000-\u001f\u007f]/.test(value)) return null;
+  if (typeof value !== 'string' || value.length === 0 || value.length > 128 || HIDDEN.test(value)) return null;
   return value;
 }
 
 export const COMMIT = /^[0-9a-f]{7,64}$/;
 const CONTENT = /^[0-9a-f]{64}$/;
-const TAKEN_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const TAKEN_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** A moment as a run writes it, and one there was: the thirtieth of February is refused. */
+function moment(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length !== 24 || !TAKEN_AT.test(value)) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(time).toISOString() === value ? value : null;
+}
 
 /* ------------------------------------------------------- canonical form -- */
 
@@ -478,8 +495,9 @@ export function canonicalSnapshot(snapshot: Snapshot): Snapshot {
       ...(snapshot.revision.commit === undefined ? {} : { commit: snapshot.revision.commit }),
       ...(snapshot.revision.dirty === undefined ? {} : { dirty: snapshot.revision.dirty }),
       content: snapshot.revision.content,
+      ...(snapshot.revision.keyed === true ? { keyed: true as const } : {}),
     },
-    listing: { complete: snapshot.listing.complete, files: snapshot.listing.files, ...(snapshot.listing.refused ? { refused: snapshot.listing.refused } : {}) },
+    listing: { complete: snapshot.listing.complete, files: snapshot.listing.files, ...(snapshot.listing.refused ? { refused: snapshot.listing.refused } : {}), ...(snapshot.listing.overflow ? { overflow: snapshot.listing.overflow } : {}) },
     units: snapshot.units
       .map((unit) => ({ path: unit.path, provider: unit.provider, state: unit.state, ...(unit.reason === undefined ? {} : { reason: unit.reason }) }))
       .sort((a, b) => compare(a.path, b.path) || compare(a.provider, b.provider)),
@@ -496,12 +514,15 @@ export function snapshotText(snapshot: Snapshot): string {
 
 /**
  * Whether two snapshots hold the same findings: everything a run read and how far it got, leaving
- * out how the run went (`taken`) and what the person calls the source, which is theirs to change.
+ * out how the run went (`taken`), what the person calls the source, which is theirs to change, and
+ * the digest of the files' text (`revision.content`), which is a mark of the text and of the key it
+ * was made under, not of what was found in it.
  */
 export function sameFindings(a: Snapshot, b: Snapshot): boolean {
   const findings = (snapshot: Snapshot): string => {
-    const { taken: _taken, source, ...rest } = canonicalSnapshot(snapshot);
-    return JSON.stringify({ source: source.id, ...rest });
+    const { taken: _taken, source, revision, ...rest } = canonicalSnapshot(snapshot);
+    const { content: _content, keyed: _keyed, ...known } = revision;
+    return JSON.stringify({ source: source.id, revision: known, ...rest });
   };
   return findings(a) === findings(b);
 }
@@ -517,44 +538,63 @@ export type ParseResult = { ok: true; snapshot: Snapshot } | { ok: false; error:
  * (every object is rebuilt from the fields it has, so nothing unknown is ever copied); anything
  * else that fails its check refuses the whole snapshot. Nothing is repaired, because a snapshot
  * with a fact quietly left out would compare as that fact no longer being found. Sizes and counts
- * are bounded before they are walked, every string is held to the sanitizer for what it is, and
+ * are bounded before they are walked, every string is held to the sanitizer for what it is, every
+ * sentence to the list its reader declared, every fact to a unit that says its file was read, and
  * nothing is evaluated. It answers with a reason, which names where and never repeats the value;
  * it does not throw.
  */
-export function parseSnapshot(raw: unknown): ParseResult {
+export function parseSnapshot(raw: unknown, options: ParseOptions = {}): ParseResult {
   try {
-    return parse(raw);
+    return parse(raw, options.readers ?? KNOWN_READERS);
   } catch {
     // A value that fails when it is read (a getter, a proxy) is not a snapshot.
     return { ok: false, error: 'The snapshot could not be read.' };
   }
 }
 
-function parse(raw: unknown): ParseResult {
+export interface ParseOptions {
+  /**
+   * The readers a snapshot may have been read by, each with the sentences it writes
+   * (`KNOWN_READERS` when absent: the readers this build ships). A snapshot that names any other
+   * reader, or another version of one, is refused: there is nothing to hold its sentences to.
+   */
+  readers?: readonly ReaderDeclaration[];
+}
+
+/** The states of a unit whose file was read: the only ones a fact or a link may rest on. */
+export const READ_STATES: readonly UnitState[] = ['scanned', 'unresolved'];
+
+function parse(raw: unknown, known: readonly ReaderDeclaration[]): ParseResult {
   const no = (where: string): ParseResult => ({ ok: false, error: `The snapshot is not readable at ${where}.` });
+  const unsaid = (where: string): ParseResult => ({ ok: false, error: `The snapshot is not readable at ${where}: it is not a sentence its reader writes.` });
   if (!isRecord(raw)) return no('its top level');
   const schema = own(raw, 'schema');
   if (schema !== DISCOVERY_SCHEMA) {
-    return { ok: false, error: typeof schema === 'string' && /^draftcanvas\.discovery\/\d{1,4}$/.test(schema) ? 'The snapshot was written in a format this version does not read.' : 'This is not a discovery snapshot.' };
+    return { ok: false, error: typeof schema === 'string' && schema.length < 40 && /^draftcanvas\.discovery\/\d{1,4}$/.test(schema) ? 'The snapshot was written in a format this version does not read.' : 'This is not a discovery snapshot.' };
   }
 
   const rawSource = own(raw, 'source');
   if (!isRecord(rawSource)) return no('source');
   const sourceId = checkedSourceId(own(rawSource, 'id'));
   const rawName = own(rawSource, 'name');
-  if (!sourceId || typeof rawName !== 'string' || cleanSourceName(rawName) !== rawName) return no('source');
+  // Its length before anything is made of it; then exactly what a source may be called.
+  if (!sourceId || typeof rawName !== 'string' || rawName.length > 400 || cleanSourceName(rawName) !== rawName) return no('source');
 
   const rawScope = own(raw, 'scope');
-  if (typeof rawScope !== 'string' || rawScope.length > DISCOVERY_LIMITS.path || normalizeScope(rawScope) !== rawScope) return no('scope');
+  if (typeof rawScope !== 'string' || rawScope.length > DISCOVERY_LIMITS.path || normalizeScope(rawScope) !== rawScope || (rawScope !== '' && checkedPath(rawScope) === null)) return no('scope');
 
   const rawProviders = own(raw, 'providers');
   if (!Array.isArray(rawProviders) || rawProviders.length > DISCOVERY_LIMITS.providers) return no('providers');
   const providers: ProviderRef[] = [];
   const providerIds = new Set<string>();
+  const readers = new Map<string, ReaderDeclaration>();
   for (let index = 0; index < rawProviders.length; index += 1) {
     const provider = checkedProvider(rawProviders[index]);
     if (!provider || providerIds.has(provider.id)) return no(`providers/${index}`);
+    const reader = known.find((entry) => entry.id === provider.id && entry.version === provider.version);
+    if (!reader) return { ok: false, error: 'The snapshot was read by a reader this version does not have.' };
     providerIds.add(provider.id);
+    readers.set(provider.id, reader);
     providers.push(provider);
   }
 
@@ -563,46 +603,62 @@ function parse(raw: unknown): ParseResult {
   const content = own(rawRevision, 'content');
   const commit = own(rawRevision, 'commit');
   const dirty = own(rawRevision, 'dirty');
-  if (typeof content !== 'string' || !CONTENT.test(content)) return no('revision/content');
-  if (commit !== undefined && (typeof commit !== 'string' || !COMMIT.test(commit))) return no('revision/commit');
+  const keyed = own(rawRevision, 'keyed');
+  if (typeof content !== 'string' || content.length !== 64 || !CONTENT.test(content)) return no('revision/content');
+  if (commit !== undefined && (typeof commit !== 'string' || commit.length > 64 || !COMMIT.test(commit))) return no('revision/commit');
   if (dirty !== undefined && typeof dirty !== 'boolean') return no('revision/dirty');
-  const revision: Revision = { ...(commit === undefined ? {} : { commit: commit as string }), ...(dirty === undefined ? {} : { dirty: dirty as boolean }), content };
+  if (keyed !== undefined && keyed !== true) return no('revision/keyed');
+  const revision: Revision = { ...(commit === undefined ? {} : { commit: commit as string }), ...(dirty === undefined ? {} : { dirty: dirty as boolean }), content, ...(keyed === true ? { keyed: true as const } : {}) };
 
   const rawListing = own(raw, 'listing');
   if (!isRecord(rawListing)) return no('listing');
   const complete = own(rawListing, 'complete');
   const files = own(rawListing, 'files');
   const refused = own(rawListing, 'refused');
+  const overflow = own(rawListing, 'overflow');
   if (typeof complete !== 'boolean' || !Number.isSafeInteger(files) || (files as number) < 0) return no('listing');
-  if (refused !== undefined && (!Number.isSafeInteger(refused) || (refused as number) < 1 || complete)) return no('listing');
-  const context: CheckContext = { scope: rawScope, sourceName: rawName };
+  // A listing that left anything out did not run to its end, whatever it says.
+  for (const left of [refused, overflow]) if (left !== undefined && (!Number.isSafeInteger(left) || (left as number) < 1 || complete)) return no('listing');
+  const context: CheckContext = { scope: rawScope, sourceName: rawName, readers };
+  const plain: CheckContext = { scope: rawScope, sourceName: rawName };
 
   const rawUnits = own(raw, 'units');
   if (!Array.isArray(rawUnits) || rawUnits.length > DISCOVERY_LIMITS.units) return no('units');
   const units: Unit[] = [];
-  const unitKeys = new Set<string>();
+  const unitStates = new Map<string, UnitState>();
   for (let index = 0; index < rawUnits.length; index += 1) {
     const unit = checkedUnit(rawUnits[index], context);
+    if (!unit && checkedUnit(rawUnits[index], plain)) return unsaid(`units/${index}/reason`);
     const key = unit ? `${unit.path}\u0000${unit.provider}` : '';
-    if (!unit || unitKeys.has(key) || !providerIds.has(unit.provider)) return no(`units/${index}`);
+    if (!unit || unitStates.has(key) || !providerIds.has(unit.provider)) return no(`units/${index}`);
     // Only a listing that ran to its end can say a file is not there.
     if (unit.state === 'absent' && !complete) return no(`units/${index}`);
-    unitKeys.add(key);
+    unitStates.set(key, unit.state);
     units.push(unit);
   }
+  /** Whether every file `item` was read from has a unit of its reader that says it was read. */
+  const rests = (item: Fact | Link): boolean => item.refs.every((ref) => READ_STATES.includes(unitStates.get(`${ref.path}\u0000${item.by}`) as UnitState));
 
   const rawFacts = own(raw, 'facts');
   if (!Array.isArray(rawFacts) || rawFacts.length > DISCOVERY_LIMITS.facts) return no('facts');
   const facts: Fact[] = [];
-  const factIds = new Set<string>();
+  const factsById = new Map<string, Fact>();
   for (let index = 0; index < rawFacts.length; index += 1) {
     const fact = checkedFact(rawFacts[index], context);
-    if (!fact || factIds.has(fact.id) || !providerIds.has(fact.by)) return no(`facts/${index}`);
-    factIds.add(fact.id);
+    if (!fact && checkedFact(rawFacts[index], plain)) return unsaid(`facts/${index}/why`);
+    if (!fact || factsById.has(fact.id) || !providerIds.has(fact.by)) return no(`facts/${index}`);
+    if (!rests(fact)) return no(`facts/${index}/refs`);
+    factsById.set(fact.id, fact);
     facts.push(fact);
   }
   for (let index = 0; index < facts.length; index += 1) {
-    if (facts[index]!.within !== undefined && !factIds.has(facts[index]!.within!)) return no(`facts/${index}/within`);
+    // What a fact is part of is there, and being part of leads somewhere: never back round.
+    let above = facts[index]!.within;
+    for (let steps = 0; above !== undefined; steps += 1) {
+      const parent = factsById.get(above);
+      if (!parent || parent === facts[index] || steps > facts.length) return no(`facts/${index}/within`);
+      above = parent.within;
+    }
   }
 
   const rawLinks = own(raw, 'links');
@@ -611,19 +667,32 @@ function parse(raw: unknown): ParseResult {
   const linkIds = new Set<string>();
   for (let index = 0; index < rawLinks.length; index += 1) {
     const link = checkedLink(rawLinks[index], context);
-    if (!link || linkIds.has(link.id) || !providerIds.has(link.by) || !factIds.has(link.from) || (typeof link.to === 'string' && !factIds.has(link.to))) return no(`links/${index}`);
+    if (!link && checkedLink(rawLinks[index], plain)) return unsaid(`links/${index}/why`);
+    if (!link || linkIds.has(link.id) || !providerIds.has(link.by) || !factsById.has(link.from) || (typeof link.to === 'string' && !factsById.has(link.to))) return no(`links/${index}`);
+    if (!rests(link)) return no(`links/${index}/refs`);
     linkIds.add(link.id);
     links.push(link);
   }
 
   const rawTaken = own(raw, 'taken');
   if (!isRecord(rawTaken)) return no('taken');
-  const at = own(rawTaken, 'at');
+  const at = moment(own(rawTaken, 'at'));
   const ms = own(rawTaken, 'ms');
-  if (typeof at !== 'string' || !TAKEN_AT.test(at) || !Number.isSafeInteger(ms) || (ms as number) < 0) return no('taken');
+  if (!at || !Number.isSafeInteger(ms) || (ms as number) < 0) return no('taken');
 
   return {
     ok: true,
-    snapshot: canonicalSnapshot({ schema: DISCOVERY_SCHEMA, source: { id: sourceId, name: rawName }, scope: rawScope, providers, revision, listing: { complete, files: files as number, ...(refused === undefined ? {} : { refused: refused as number }) }, units, facts, links, taken: { at, ms: ms as number } }),
+    snapshot: canonicalSnapshot({
+      schema: DISCOVERY_SCHEMA,
+      source: { id: sourceId, name: rawName },
+      scope: rawScope,
+      providers,
+      revision,
+      listing: { complete, files: files as number, ...(refused === undefined ? {} : { refused: refused as number }), ...(overflow === undefined ? {} : { overflow: overflow as number }) },
+      units,
+      facts,
+      links,
+      taken: { at, ms: ms as number },
+    }),
   };
 }

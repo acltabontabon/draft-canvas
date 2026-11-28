@@ -13,8 +13,12 @@
  * forgets a file therefore cannot make a later comparison say something is no longer there.
  *
  * A provider's sentences (`why`, a unit's `reason`) are taken only when they were made by the
- * `because` this run handed it: fixed words around identifiers that were sanitized. Any other
- * string in their place is refused, with the fact it came on.
+ * `because` this run handed it: one of the sentences its reader declared, around identifiers that
+ * were sanitized. Any other string in their place is refused, with the fact it came on.
+ *
+ * What comes out holds together the way `parseSnapshot` asks: a fact or a link is kept only when
+ * every file it was read from ends with a unit that says the file was read, and no more units are
+ * made than a snapshot holds, so nothing is cut after the fact.
  *
  * Nothing here depends on a clock or on the order a file system lists things in: the same files,
  * providers and budget give the same snapshot, apart from `taken`. The budget counts work (files
@@ -22,19 +26,19 @@
  */
 
 import { cleanSourceName } from '../document/sources';
-import { sha256Hex } from '../lib/sha256';
+import { hmacSha256Hex, sha256Hex } from '../lib/sha256';
 import {
   canonicalSnapshot,
   checkedFact,
   checkedLink,
   checkedPath,
-  checkedSentence,
   checkedSourceId,
   COMMIT,
   DISCOVERY_LIMITS,
   DISCOVERY_SCHEMA,
   factId,
   linkId,
+  READ_STATES,
   type CheckContext,
   type FactKind,
   type Fact,
@@ -48,8 +52,9 @@ import {
   type Unit,
   type UnitState,
 } from './contract';
-import { inScope, normalizeRepoPath, normalizeScope, REPO_LIMITS, scopedReader, type ReadResult, type RepoListing, type RepoReader } from './reader';
-import { HIDDEN_IN_PATH, isKept, SANITIZE, type Kept, type Sanitize } from './sanitize';
+import { normalizeRepoPath, normalizeScope, REPO_LIMITS, scopedReader, type ReadResult, type RepoListing, type RepoReader } from './reader';
+import { HIDDEN_IN_PATH, SANITIZE, type Kept, type Sanitize } from './sanitize';
+import { declareReader, RUN_SENTENCES, type ReaderDeclaration } from './sentences';
 
 /** What a provider is told when it asks for a file: the file, why it was not read, or that the run has stopped. */
 export type ProviderRead = ReadResult | { status: 'stopped'; why: 'budget' | 'cancelled' };
@@ -99,11 +104,12 @@ export interface FoundUnit {
 }
 
 /**
- * Makes a sentence: `because\`Declared as a service whose image is a ${technology} image.\``. The
- * words are the provider's, written in its code; what is put between them is an identifier a
- * sanitizer let through, or a number. The only way a provider gets a `Said`.
+ * Makes a sentence: `because('product', technology)` writes the sentence the provider's reader
+ * declared under `product`, with `technology` in its place. The words were declared up front
+ * (`declareReader`); what goes in a place is an identifier a sanitizer let through, or a count.
+ * The only way a provider gets a `Said`: there is no way to hand it words of one's own.
  */
-export type Because = (words: TemplateStringsArray, ...identifiers: readonly (Kept | number)[]) => Said;
+export type Because = (sentence: string, ...identifiers: readonly (Kept | number)[]) => Said;
 
 export interface ProviderContext {
   /** The files this provider chose (`Provider.select`), in the order it chose them, up to its limit. */
@@ -141,6 +147,12 @@ export interface Provider {
   select(paths: readonly string[]): string[];
   /** The most of them it reads in one run. The run marks the rest as skipped; the provider never sees them. */
   limit?: number;
+  /**
+   * The declaration of this reader: its id, its version, and every sentence it can write
+   * (`declareReader`, once, in `sentences.ts` for a reader that ships). A provider without one
+   * writes no sentence.
+   */
+  reader?: ReaderDeclaration;
   discover(context: ProviderContext): Promise<ProviderResult>;
 }
 
@@ -160,8 +172,27 @@ export interface DiscoverOptions {
   previous?: Snapshot;
   /** What whoever runs this knows of the source's revision. Never worked out here: nothing is run. */
   revision?: { commit?: string; dirty?: boolean };
+  /**
+   * A secret kept with this one connection, at least 16 characters. With it `revision.content` is a
+   * keyed digest: the same for the same files under the same key, and no test of a guess at a
+   * file's text to anyone who has only the snapshot. Without it the digest is plain.
+   */
+  key?: string;
   /** Milliseconds now, for `taken` alone. */
   now?: () => number;
+  /**
+   * Told how far the run is: listing, then how many of the files the readers chose have been read.
+   * For whoever shows a run going on, and nothing else: it is no part of the snapshot, it decides
+   * nothing, and whatever it does (throw included) changes nothing about what is found.
+   */
+  onProgress?: (progress: RunProgress) => void;
+}
+
+/** How far a run is. `read` and `of` are 0 while the source is being listed. */
+export interface RunProgress {
+  phase: 'listing' | 'reading';
+  read: number;
+  of: number;
 }
 
 /** The request itself was wrong: not a failure of the source, and never a snapshot. */
@@ -169,21 +200,21 @@ export class DiscoveryError extends Error {}
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The run's own sentences: fixed, and held to the same check as any other. */
-const fixed = (text: string): Said => checkedSentence(text, DISCOVERY_LIMITS.reason)!;
+/** The run's own sentences, declared like any reader's (`RUN_SENTENCES`). */
+const said = (key: string, ...values: number[]): Said => RUN_SENTENCES.say(key, values)!;
 
 const REASON = {
-  failed: fixed('The reader failed.'),
-  notRead: fixed('Its reader was handed it and did not read it.'),
-  notReported: fixed('Its reader read it and did not say what it made of it.'),
-  missing: fixed('It was listed and was not there when it came to be read.'),
-  tooLarge: fixed('It is larger than a file that is read.'),
-  binary: fixed('It is not text.'),
-  outside: fixed('It leads outside the source.'),
-  unreadable: fixed('It could not be read.'),
-  unkept: fixed('Something read from it was not kept.'),
-  stopped: fixed('The run was stopped.'),
-  incomplete: fixed('The listing was not complete.'),
+  failed: said('failed'),
+  notRead: said('notRead'),
+  notReported: said('notReported'),
+  missing: said('missing'),
+  tooLarge: said('tooLarge'),
+  binary: said('binary'),
+  outside: said('outside'),
+  unreadable: said('unreadable'),
+  unkept: said('unkept'),
+  stopped: said('stopped'),
+  incomplete: said('incomplete'),
 } as const;
 
 interface Attempt {
@@ -202,13 +233,22 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
   const providers = [...options.providers].sort((a, b) => compare(a.id, b.id));
   if (providers.length > DISCOVERY_LIMITS.providers) throw new DiscoveryError('Too many providers.');
   for (const [index, provider] of providers.entries()) {
-    if (!/^[a-z][a-z0-9-]{0,31}$/.test(provider.id) || !Number.isSafeInteger(provider.version) || provider.version < 1) throw new DiscoveryError('A provider has no readable id or version.');
+    if (typeof provider.id !== 'string' || provider.id.length > 32 || !/^[a-z][a-z0-9-]{0,31}$/.test(provider.id) || !Number.isSafeInteger(provider.version) || provider.version < 1) throw new DiscoveryError('A provider has no readable id or version.');
     if (index > 0 && providers[index - 1]!.id === provider.id) throw new DiscoveryError(`Two providers are called "${provider.id}".`);
+    if (provider.reader && (provider.reader.id !== provider.id || provider.reader.version !== provider.version)) throw new DiscoveryError(`The reader declared for "${provider.id}" is another reader's.`);
   }
+  if (options.key !== undefined && (typeof options.key !== 'string' || options.key.length < 16 || options.key.length > 512)) throw new DiscoveryError('The key must be at least 16 characters.');
   // Two connections are two sources. An earlier snapshot of another one says nothing about this one.
   if (options.previous && options.previous.source.id !== sourceId) throw new DiscoveryError('The earlier snapshot is of another source.');
 
   const signal = options.signal ?? new AbortController().signal;
+  const tell = (progress: RunProgress): void => {
+    try {
+      options.onProgress?.(progress);
+    } catch {
+      // Whoever is watching is not part of the run.
+    }
+  };
   const scoped = scopedReader(reader, scope);
   const check: CheckContext = { scope, sourceName };
   let left = Math.max(0, Math.floor(options.budget ?? DEFAULT_BUDGET));
@@ -221,24 +261,26 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
   let listing: RepoListing = { paths: [], truncated: true };
   let listed = false;
   let refused = 0;
+  /** Files a reader chose that were left out because a snapshot holds no more units. */
+  let overflow = 0;
   if (!halted()) {
     try {
+      tell({ phase: 'listing', read: 0, of: 0 });
       const raw = await scoped.list();
       const paths = new Set<string>();
-      for (const candidate of raw.paths) {
-        const normal = typeof candidate === 'string' ? normalizeRepoPath(candidate) : null;
-        if (normal === null || !inScope(normal, scope)) continue;
-        if (checkedPath(normal, scope) === null) refused += 1;
-        else paths.add(normal);
+      for (const candidate of Array.isArray(raw.paths) ? raw.paths : []) {
+        // Kept only as it was listed: a path that has to be rewritten to be one names a file the
+        // reader did not list, and one outside the scope is not this run's to read.
+        if (checkedPath(candidate, scope) === null) refused += 1;
+        else paths.add(candidate);
       }
-      listing = { paths: [...paths].sort(compare), truncated: raw.truncated };
+      listing = { paths: [...paths].sort(compare), truncated: raw.truncated === true || !Array.isArray(raw.paths) };
       listed = true;
     } catch {
       // A listing that failed is an incomplete one: nothing below may say a file is not there.
     }
   }
   halted();
-  const complete = listed && !listing.truncated && refused === 0;
   const known = new Set(listing.paths);
 
   /** SHA-256 of every file a provider was really given, by path: what `revision.content` covers. */
@@ -248,8 +290,26 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
   const units: Unit[] = [];
   let reads = 0;
 
-  for (const provider of providers) {
-    const chosen = listed ? uniquePaths(provider, listing.paths, known) : [];
+  // What each reader chose, asked once, before any of them reads: the same lists the loop below
+  // works through, and how many files that is for whoever is watching.
+  const selected = providers.map((provider) => (listed ? uniquePaths(provider, listing.paths, known) : []));
+  let of = 0;
+  for (let index = 0, held = 0; index < providers.length; index += 1) {
+    const fits = Math.min(selected[index]!.length, Math.max(0, DISCOVERY_LIMITS.units - held));
+    const limit = providers[index]!.limit;
+    of += Number.isSafeInteger(limit) && limit! > 0 ? Math.min(fits, limit!) : fits;
+    held += fits;
+  }
+  let done = 0;
+  if (listed && !halted()) tell({ phase: 'reading', read: 0, of });
+
+  for (const [index, provider] of providers.entries()) {
+    const every = selected[index]!;
+    // No more units than a snapshot holds. What does not fit is not read and not cut later: it is
+    // counted, and the listing is then not complete, so nothing is concluded from its not being here.
+    const chosen = every.slice(0, Math.max(0, DISCOVERY_LIMITS.units - units.length));
+    overflow += every.length - chosen.length;
+    const reader = provider.reader ?? declareReader(provider.id, provider.version, {});
     const limit = Number.isSafeInteger(provider.limit) && provider.limit! > 0 ? provider.limit! : chosen.length;
     const wanted = chosen.slice(0, limit);
     const mine = new Set(wanted);
@@ -284,6 +344,8 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
         hashes.set(normal, sha256Hex(result.text));
       }
       attempts.set(normal, { result: result.status });
+      done += 1;
+      tell({ phase: 'reading', read: done, of });
       return result;
     };
 
@@ -303,7 +365,14 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
       },
       signal,
       sanitize: SANITIZE,
-      because: (words, ...identifiers) => sentence(spoken, words, identifiers),
+      because: (key, ...identifiers) => {
+        const text = reader.say(key, identifiers);
+        // Not a sentence this reader declared, or an identifier that does not fit its place: it
+        // comes back unrecorded, and the run takes nothing that carries it.
+        if (text === null) return '' as Said;
+        spoken.add(text);
+        return text;
+      },
       factId: (kind, key) => factId(provider.id, kind, key),
     };
 
@@ -317,15 +386,26 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
       }
     }
 
-    const said = new Map<string, FoundUnit>();
-    if (result && !threw) for (const unit of Array.isArray(result.units) ? result.units : []) if (unit && typeof unit.path === 'string' && mine.has(unit.path)) said.set(unit.path, unit);
-    const unkept = result && !threw ? keep(provider, result, attempts, spoken, check, facts, links) : NOTHING_UNKEPT;
+    const reported = new Map<string, FoundUnit>();
+    if (result && !threw) for (const unit of Array.isArray(result.units) ? result.units : []) if (unit && typeof unit.path === 'string' && mine.has(unit.path)) reported.set(unit.path, unit);
+    const kept = result && !threw ? keep(provider, result, attempts, spoken, check, facts, links) : NOTHING_KEPT;
 
-    for (const path of wanted) units.push(unitFor(provider.id, path, attempts.get(path), said.get(path), spoken, threw, stopped, unkept));
+    const states = new Map<string, UnitState>();
+    for (const path of wanted) {
+      const unit = unitFor(provider.id, path, attempts.get(path), reported.get(path), spoken, threw, stopped, kept.unkept);
+      states.set(path, unit.state);
+      units.push(unit);
+    }
+    // A finding rests on files that were read, and said to be: one whose file ended any other way
+    // (read and never reported on, cut short) is not kept.
+    const rests = (item: Fact | Link) => item.refs.every((ref) => READ_STATES.includes(states.get(ref.path) as UnitState));
+    for (const id of kept.facts) if (!rests(facts.get(id)!)) facts.delete(id);
+    for (const id of kept.links) if (!rests(links.get(id)!)) links.delete(id);
     // Chosen, and past what this provider reads in one run: there, and said to be unread.
-    const past = checkedSentence(`Past the limit of ${limit} files this reader reads in one run.`, DISCOVERY_LIMITS.reason)!;
+    const past = said('pastLimit', limit);
     for (const path of chosen.slice(limit)) units.push({ path, provider: provider.id, state: 'skipped', reason: past });
   }
+  const complete = listed && !listing.truncated && refused === 0 && overflow === 0;
 
   // What an earlier run read and this one did not list. Only a listing that ran to its end may say
   // a file is not there; any other can only say it was not read this time.
@@ -333,15 +413,37 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
     const ran = new Set(providers.map((provider) => provider.id));
     const have = new Set(units.map((unit) => `${unit.path}\u0000${unit.provider}`));
     for (const unit of options.previous.units) {
-      if (!ran.has(unit.provider) || checkedPath(unit.path, scope) === null || have.has(`${unit.path}\u0000${unit.provider}`)) continue;
-      // Already not there last time: said once, not carried from run to run.
-      if (unit.state === 'absent') continue;
-      if (complete && !known.has(unit.path)) units.push({ path: unit.path, provider: unit.provider, state: 'absent' });
-      else if (!known.has(unit.path)) units.push({ path: unit.path, provider: unit.provider, state: 'not-scanned', reason: stopped === 'cancelled' ? REASON.stopped : REASON.incomplete });
+      if (units.length >= DISCOVERY_LIMITS.units) break;
+      if (!ran.has(unit.provider) || checkedPath(unit.path, scope) === null || have.has(`${unit.path}\u0000${unit.provider}`) || known.has(unit.path)) continue;
+      // Only a file the earlier run read can be said to be gone, or not to have been read this
+      // time: one it skipped, did not reach or had already found gone was never this run's to miss.
+      if (!WAS_READ.includes(unit.state)) continue;
+      if (complete) units.push({ path: unit.path, provider: unit.provider, state: 'absent' });
+      else units.push({ path: unit.path, provider: unit.provider, state: 'not-scanned', reason: stopped === 'cancelled' ? REASON.stopped : REASON.incomplete });
     }
   }
 
-  const content = sha256Hex([...hashes.keys()].sort(compare).map((path) => `${path}\u0000${hashes.get(path)}\n`).join(''));
+  // Dropping a fact can leave another's `within`, or a link's end, pointing at nothing.
+  for (const [id, fact] of facts) {
+    if (fact.within !== undefined && !facts.has(fact.within)) {
+      const { within: _within, ...rest } = fact;
+      facts.set(id, rest);
+    }
+  }
+  // And being part of something leads somewhere: a ring of facts each within the next is undone.
+  for (const [id, fact] of facts) {
+    const seen = new Set([id]);
+    for (let above = fact.within; above !== undefined; above = facts.get(above)?.within) {
+      if (seen.has(above)) {
+        const { within: _within, ...rest } = facts.get(id)!;
+        facts.set(id, rest);
+        break;
+      }
+      seen.add(above);
+    }
+  }
+  const read = [...hashes.keys()].sort(compare).map((path) => `${path}\u0000${hashes.get(path)}\n`).join('');
+  const content = options.key === undefined ? sha256Hex(read) : hmacSha256Hex(options.key, read);
   const ended = now();
   return canonicalSnapshot({
     schema: DISCOVERY_SCHEMA,
@@ -352,35 +454,14 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
       ...(options.revision?.commit === undefined ? {} : { commit: options.revision.commit }),
       ...(options.revision?.dirty === undefined ? {} : { dirty: options.revision.dirty }),
       content,
+      ...(options.key === undefined ? {} : { keyed: true as const }),
     },
-    listing: { complete, files: listing.paths.length, ...(refused > 0 ? { refused } : {}) },
-    units: units.slice(0, DISCOVERY_LIMITS.units),
+    listing: { complete, files: listing.paths.length, ...(refused > 0 ? { refused } : {}), ...(overflow > 0 ? { overflow } : {}) },
+    units,
     facts: [...facts.values()],
     links: [...links.values()].filter((link) => facts.has(link.from) && (typeof link.to !== 'string' || facts.has(link.to))),
     taken: { at: new Date(started).toISOString(), ms: Math.max(0, Math.round(ended - started)) },
   });
-}
-
-/**
- * One sentence, from a template's fixed words and what was put between them. It is recorded as
- * spoken only when the words came from a template (a frozen list with its raw text, which is what
- * the language makes of one), every identifier is one a sanitizer hands back unchanged, and the
- * whole is a sentence a snapshot may hold. Anything else comes back unrecorded, and the run takes
- * nothing that carries it.
- */
-function sentence(spoken: Set<string>, words: TemplateStringsArray, identifiers: readonly unknown[]): Said {
-  const template = Array.isArray(words) && Object.isFrozen(words) && Array.isArray((words as { raw?: unknown }).raw) && words.every((word) => typeof word === 'string') && identifiers.length === words.length - 1;
-  if (!template) return '' as Said;
-  let text = words[0]!;
-  for (let index = 0; index < identifiers.length; index += 1) {
-    const part = identifiers[index];
-    if (typeof part === 'number' ? !Number.isSafeInteger(part) : !isKept(part)) return '' as Said;
-    text += `${String(part)}${words[index + 1]!}`;
-  }
-  const checked = checkedSentence(text, DISCOVERY_LIMITS.why);
-  if (!checked) return '' as Said;
-  spoken.add(checked);
-  return checked;
 }
 
 /** What a provider chose, held to the listing: names it was given, each once, in its order. A provider that fails to choose reads nothing. */
@@ -408,7 +489,17 @@ interface Unkept {
   loose: boolean;
 }
 
-const NOTHING_UNKEPT: Unkept = { paths: new Set(), loose: false };
+/** What was taken from one provider: the facts and links it added, and what of its report was not kept. */
+interface Taken {
+  facts: Set<string>;
+  links: Set<string>;
+  unkept: Unkept;
+}
+
+const NOTHING_KEPT: Taken = { facts: new Set(), links: new Set(), unkept: { paths: new Set(), loose: false } };
+
+/** The states in which an earlier run had read a file: the only ones a later run can find it gone from. */
+const WAS_READ: readonly UnitState[] = ['scanned', 'unresolved', 'unsupported'];
 
 /**
  * A provider's facts and links, each rebuilt and checked as a snapshot from a file would be, and
@@ -416,7 +507,7 @@ const NOTHING_UNKEPT: Unkept = { paths: new Set(), loose: false };
  * one this provider made here. Returns where what was not kept had been read from, so those files
  * are not said to be fully accounted for.
  */
-function keep(provider: Provider, result: ProviderResult, attempts: ReadonlyMap<string, Attempt>, spoken: ReadonlySet<string>, check: CheckContext, facts: Map<string, Fact>, links: Map<string, Link>): Unkept {
+function keep(provider: Provider, result: ProviderResult, attempts: ReadonlyMap<string, Attempt>, spoken: ReadonlySet<string>, check: CheckContext, facts: Map<string, Fact>, links: Map<string, Link>): Taken {
   const unkept: Unkept = { paths: new Set(), loose: false };
   const drop = (found: { refs?: unknown } | null | undefined): void => {
     const paths = Array.isArray(found?.refs) ? found.refs.map((ref: unknown) => (ref as Ref | null)?.path).filter((path): path is string => typeof path === 'string' && attempts.has(path)) : [];
@@ -426,6 +517,7 @@ function keep(provider: Provider, result: ProviderResult, attempts: ReadonlyMap<
   const readOk = (refs: readonly FoundRef[]) => Array.isArray(refs) && refs.length > 0 && refs.every((ref) => attempts.get(ref?.path)?.result === 'ok');
   const saidHere = (why: unknown) => why === undefined || (typeof why === 'string' && spoken.has(why));
   const mine = new Set<string>();
+  const added = new Set<string>();
   for (const found of Array.isArray(result.facts) ? result.facts : []) {
     if (facts.size >= DISCOVERY_LIMITS.facts) {
       drop(found);
@@ -463,9 +555,12 @@ function keep(provider: Provider, result: ProviderResult, attempts: ReadonlyMap<
       drop(found);
       continue;
     }
-    if (!links.has(link.id)) links.set(link.id, link);
+    if (!links.has(link.id)) {
+      links.set(link.id, link);
+      added.add(link.id);
+    }
   }
-  return unkept;
+  return { facts: mine, links: added, unkept };
 }
 
 /** The states a provider may give a file it read. Every other state is the run's to give. */

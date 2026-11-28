@@ -9,6 +9,8 @@
  * limits and only then committed; whatever happens, the sender hears back, so its pending queue
  * never waits forever on a patch the owner dropped.
  *
+ * The list of connected sources is the owner's alone: no patch changes it, shared or not.
+ *
  * Source references (the evidence shapes and connectors cite, the file's list of connected
  * sources) are the owner's, and leave only when the owner chose so for this session
  * (`HostOptions.shareSources`). Otherwise they are no part of what is sent or taken: the copy a
@@ -48,6 +50,13 @@ export const HOST_ORIGIN = 'host';
 /** Past this share of the cap, the running size is checked against a real measure (`HostCore.size`). */
 const REMEASURE_ABOVE = 0.8;
 const REMEASURE_MS = 1000;
+/**
+ * And when it has fallen this far below the last real measure, or below nothing: a count that is
+ * too low is the one that lets a file past the cap, so one that drops is not taken on trust
+ * however far from the cap it is. A real measure sets the mark again, so this is paid once per
+ * genuine halving of the file, never per patch.
+ */
+const REMEASURE_BELOW = 0.5;
 
 export interface PatchOutcome {
   /** Set when the patch changed the file: the commit to send to everyone, the sender included. */
@@ -103,6 +112,8 @@ export class HostCore {
    */
   private size: number;
   private measuredAt: number;
+  /** What the last real measure found: the mark a falling count is held against (`REMEASURE_BELOW`). */
+  private measured: number;
   private readonly now: () => number;
   /** Whether source references are part of what this session sends and takes. */
   private cited: boolean;
@@ -116,8 +127,19 @@ export class HostCore {
     this.now = now;
     this.cited = options.shareSources === true;
     this.keptLimit = options.keptReferences ?? KEPT_REFERENCES;
-    this.size = fileBytes(this.snapshot());
+    this.size = this.measured = fileBytes(this.snapshot());
     this.measuredAt = now();
+  }
+
+  /** The shared file's size, measured: what is sent to someone joining, as it is written. */
+  private measure(): void {
+    this.size = this.measured = fileBytes(this.snapshot());
+    this.measuredAt = this.now();
+  }
+
+  /** Whether a count has dropped far enough below the last real measure to be measured, not believed. */
+  private fallen(size: number): boolean {
+    return size < 0 || size < this.measured * REMEASURE_BELOW - 64 * 1024;
   }
 
   /** Whether collaborators are sent the diagram's source references. */
@@ -140,8 +162,7 @@ export class HostCore {
     if (!share) return null;
     const changes = diffFile(withoutSourceReferences(this.current), this.current);
     if (changes.length === 0) return null;
-    this.size = fileBytes(this.current);
-    this.measuredAt = this.now();
+    this.measure();
     return this.record({ seq: this.seqNo + 1, changes, origin: HOST_ORIGIN });
   }
 
@@ -170,9 +191,11 @@ export class HostCore {
 
   /**
    * `after` with the references given back to every element `changes` brings in that a
-   * collaborator's change had taken out: the same id, and still the same thing (a shape of the same
-   * type, a connector between the same ends). Something else under the same id gets nothing, and
-   * what was held for the id is let go either way.
+   * collaborator's change had taken out: the same id, and still the same thing. For a shape that is
+   * the same type, for a connector the same two ends: one that comes back renamed, moved or
+   * restyled is still what the references were about, and gets them. A shape of another type, or a
+   * connector between other ends, is something else under that id and gets nothing. What was held
+   * for the id is let go either way.
    */
   private withKeptReferences(after: DraftDocument, changes: readonly Change[]): DraftDocument {
     if (this.kept.size === 0) return after;
@@ -235,8 +258,9 @@ export class HostCore {
   commitLocal(next: DraftDocument): Commit | null {
     const kept = this.asLoadKeeps(next);
     const changes = diffFile(this.current, kept, { sources: this.cited });
-    this.size += growthOf(this.current, kept, changes).bytes;
+    this.size += growthOf(this.current, kept, changes, { sources: this.cited }).bytes;
     this.current = kept;
+    if (this.fallen(this.size)) this.measure();
     // What the owner brings back, the owner brings back as it is: nothing held for it is laid over that.
     if (this.kept.size > 0) {
       for (const change of changes) {
@@ -282,9 +306,12 @@ export class HostCore {
 
     const sanitized = sanitizeChanges(rawChanges, this.current);
     if (!sanitized.ok) return { ack: { clientSeq, rejected: 'malformed' } };
+    // Which sources the diagram is connected to is the owner's to say, whether or not references are
+    // shared: a collaborator may see the list, and may not rename, add to or shorten it.
+    const theirs = sanitized.changes.some((change) => change.kind === 'sources') ? sanitized.changes.filter((change) => change.kind !== 'sources') : sanitized.changes;
 
     // Without the references shared, nothing a collaborator sends is about them (`ApplyOptions.sources`).
-    const candidate = applyPatch(this.current, sanitized.changes, { sources: this.cited });
+    const candidate = applyPatch(this.current, theirs, { sources: this.cited });
     if (candidate === this.current) return { ack: { clientSeq } };
     if (!withinLimits(candidate)) return { ack: { clientSeq, rejected: 'limits' } };
     // The last line of defence for the invariant everything else rests on: one id, one element.
@@ -303,11 +330,9 @@ export class HostCore {
     // one where they are not shared would differ here, and be refused.
     const replayed = applyChanges(this.current, changes, { sources: this.cited });
     if (repairReferences(replayed) !== replayed || diffFile(replayed, candidate).length > 0) return { ack: { clientSeq, rejected: 'malformed' } };
-    const growth = growthOf(this.current, candidate, changes).bytes;
-    if (this.size + growth > MAX_SHARED_FILE_BYTES * REMEASURE_ABOVE && this.now() - this.measuredAt >= REMEASURE_MS) {
-      this.size = fileBytes(this.snapshot());
-      this.measuredAt = this.now();
-    }
+    // Weighed as it is shared: where references are not, what an element cites is no part of it.
+    const growth = growthOf(this.current, candidate, changes, { sources: this.cited }).bytes;
+    if (this.fallen(this.size + growth) || (this.size + growth > MAX_SHARED_FILE_BYTES * REMEASURE_ABOVE && this.now() - this.measuredAt >= REMEASURE_MS)) this.measure();
     if (growth > 0 && this.size + growth > MAX_SHARED_FILE_BYTES) return { ack: { clientSeq, rejected: 'limits' } };
     this.size += growth;
     if (this.cited) {

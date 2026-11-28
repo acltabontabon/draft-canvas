@@ -1,4 +1,4 @@
-import { discover, memoryReader, type DiscoverOptions, type Provider, type ProviderContext, type RepoReader, type Snapshot } from '../../src/discovery';
+import { declareReader, discover, KNOWN_READERS, memoryReader, parseSnapshot, type DiscoverOptions, type ParseResult, type Provider, type ProviderContext, type ReaderDeclaration, type RepoReader, type Snapshot } from '../../src/discovery';
 
 export const SOURCE = { id: 'src_shop', name: 'Shop' };
 
@@ -38,10 +38,29 @@ export function watched(files: Record<string, string>, options: { order?: (paths
  * `-> other` in it is a call to the application `other.svc` beside it. It says what it made of
  * every file it read, as a provider must.
  */
+/** What the test reader writes, declared as a reader's sentences are. One for each version a test uses. */
+const LINE_SENTENCES = { nameNotKept: 'Its name was not kept.', named: 'Named in {name}, on line {count}.' };
+export const LINES = declareReader('lines', 1, LINE_SENTENCES);
+const READERS = new Map<string, ReaderDeclaration>();
+/** The declaration for a test reader of this id and version: the lines reader's sentences, under its name. */
+export function readerFor(id: string, version: number): ReaderDeclaration {
+  const key = `${id}/${version}`;
+  if (!READERS.has(key)) READERS.set(key, id === 'lines' && version === 1 ? LINES : declareReader(id, version, LINE_SENTENCES));
+  return READERS.get(key)!;
+}
+
+/** A snapshot from a file, as a caller that has the test readers as well as the ones that ship reads it. */
+export function parse(raw: unknown): ParseResult {
+  return parseSnapshot(raw, { readers: [...KNOWN_READERS, LINES, ...READERS.values()] });
+}
+
 export function lineProvider(overrides: Partial<Provider> = {}): Provider {
+  const id = overrides.id ?? 'lines';
+  const version = overrides.version ?? 1;
   return {
-    id: 'lines',
-    version: 1,
+    id,
+    version,
+    reader: readerFor(id, version),
     select: (paths) => paths.filter((path) => path.endsWith('.svc')),
     async discover(context: ProviderContext) {
       const facts = [];
@@ -54,7 +73,7 @@ export function lineProvider(overrides: Partial<Provider> = {}): Provider {
         if (read.status !== 'ok') continue;
         const name = context.sanitize.name(nameOf(path));
         if (!name) {
-          units.push({ path, state: 'unresolved' as const, reason: context.because`Its name was not kept.` });
+          units.push({ path, state: 'unresolved' as const, reason: context.because('nameNotKept') });
           continue;
         }
         facts.push({ kind: 'application' as const, key: path, name, origin: 'found' as const, refs: [{ path, line: 1, symbol: name }] });

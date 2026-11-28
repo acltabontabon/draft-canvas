@@ -27,7 +27,7 @@ import { diffFile, nodeValue } from '../collab/diff';
 import { sameValue } from '../collab/equal';
 import { indexOf } from '../collab/fileIndex';
 import { repairReferences } from '../collab/repair';
-import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
+import type { DocumentSource, DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { normalizeDocument } from '../document/validate';
 
 export type Side = 'ours' | 'theirs' | 'base';
@@ -99,6 +99,28 @@ function pick(value: Record<string, unknown>, fields: readonly string[]): Record
 
 function labelOf(value: { text?: string; title?: string; label?: string; type?: string } | null | undefined, fallback: string): string {
   return (value?.text ?? value?.title ?? value?.label ?? value?.type ?? fallback).split('\n')[0]!.slice(0, 80) || fallback;
+}
+
+/**
+ * Two lists of connected sources, both descended from `base`, as one: by id, each source as the
+ * side that changed it left it. Where both changed the same one differently, `ours` and `theirs`
+ * are the list with that side's answer for it, and `conflict` says there is a choice to make.
+ */
+function joinSources(base: readonly DocumentSource[], ours: readonly DocumentSource[], theirs: readonly DocumentSource[]): { ours: DocumentSource[]; theirs: DocumentSource[]; conflict: boolean } {
+  const named = (list: readonly DocumentSource[]) => new Map(list.map((source) => [source.id, source.name]));
+  const [was, mine, yours] = [named(base), named(ours), named(theirs)];
+  const out = { ours: [] as DocumentSource[], theirs: [] as DocumentSource[], conflict: false };
+  for (const id of [...new Set([...was.keys(), ...mine.keys(), ...yours.keys()])].sort()) {
+    const [b, a, t] = [was.get(id), mine.get(id), yours.get(id)];
+    // Unchanged on one side: the other side's answer. Changed the same way on both: that answer.
+    const settled = a === t || t === b ? { name: a } : a === b ? { name: t } : undefined;
+    if (!settled) out.conflict = true;
+    const forOurs = settled ? settled.name : a;
+    const forTheirs = settled ? settled.name : t;
+    if (forOurs !== undefined) out.ours.push({ id, name: forOurs });
+    if (forTheirs !== undefined) out.theirs.push({ id, name: forTheirs });
+  }
+  return out;
 }
 
 /** Per element, both sides' changes. */
@@ -185,6 +207,23 @@ export function merge(base: DraftDocument, ours: DraftDocument, theirs: DraftDoc
     if (sameValue(valueA, valueB)) {
       out.push(valueA);
       combined += 1;
+      continue;
+    }
+
+    // Connected sources join by id: each side's connections, disconnections and renames all stand,
+    // and only the same source changed two ways is a decision. Two sources are never one for
+    // sharing a name.
+    if (valueA.kind === 'sources' && valueB.kind === 'sources') {
+      const joined = joinSources(base.sources ?? [], valueA.value, valueB.value);
+      if (!joined.conflict) {
+        out.push({ kind: 'sources', value: joined.ours });
+        combined += 1;
+      } else {
+        choose(
+          { id: key, kind: 'file', key, label: 'the connected sources', ours: { kind: 'sources', value: joined.ours }, theirs: { kind: 'sources', value: joined.theirs }, description: 'Both sides changed the same connected source, differently.' },
+          { ours: [{ kind: 'sources', value: joined.ours }], theirs: [{ kind: 'sources', value: joined.theirs }], base: [] },
+        );
+      }
       continue;
     }
 

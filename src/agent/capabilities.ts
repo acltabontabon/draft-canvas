@@ -160,7 +160,7 @@ export function capabilities(args: { topics?: unknown; starter?: unknown; tool?:
   if (want('layout')) {
     out.preview = 'preview_diagram prepares an ephemeral candidate; render_diagram can inspect it by previewId; update_diagram applies it only to its original revision and agent session. Candidates expire after 10 minutes and never enter autosave or undo.';
     out.restructure = '{op:"moveInside", owner, ids}: moves an existing subgraph inward, preserving IDs, attached notes and complete flows. Crossing connectors redirect to owner; ambiguous mixed-view flows are refused, never discarded.';
-    out.evidence = 'Elements and relationships accept up to 8 evidence entries: relative path, observed/inferred basis, optional symbol, commit, line and explanation. An entry read from a source the person connected also carries source (which one), dirty (its tree had uncommitted changes) and via (what read it): keep them as read, never write your own. Source references are author claims, never fetched or proof of conformance.';
+    out.evidence = 'Elements and relationships accept up to 8 evidence entries: relative path, observed/inferred basis, optional symbol, commit, line and explanation. An entry Draft Canvas read from a source the person connected also carries source (which one), dirty (its tree had uncommitted changes) and via (what read it). Send such an entry back exactly as read to keep them; on a new or changed entry they are left off, and the receipt says so. Source references are author claims, never fetched or proof of conformance.';
     out.layout = {
       direction: ['right', 'down'],
       spacing: ['compact', 'comfortable', 'spacious'],

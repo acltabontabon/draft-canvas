@@ -16,7 +16,7 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { checkDiagram, builtinFindings, countBySeverity, impactOf, parseConfig, reaches, sortFindings, SEVERITIES, type CheckConfig, type CheckReport, type Finding, type RepoReader, type Severity } from '../src/checks';
 import { viewOf } from '../src/depth/tree';
-import { compareSnapshots, comparisonText, discover as runDiscovery, DiscoveryError, DISCOVERY_LIMITS, normalizeScope, parseSnapshot, PROVIDERS, shortHash, snapshotText, type Snapshot } from '../src/discovery';
+import { compareSnapshots, comparisonText, discover as runDiscovery, DiscoveryError, DISCOVERY_LIMITS, normalizeScope, parseSnapshot, PROVIDERS, REPO_LIMITS, shortHash, snapshotText, type Snapshot } from '../src/discovery';
 import { LIMITS } from '../src/document/limits';
 import { CURRENT_VERSION, type DraftDocument } from '../src/document/types';
 import { realRepairs } from '../src/document/validate';
@@ -25,7 +25,7 @@ import { isEmptyDiff, semanticDiff } from '../src/evolution/diff';
 import { deserializeDocument } from '../src/export/project';
 import { architectureChanges, connectionCount, drawingsOf, labelOf, modelOf, partOf, type ArchModel, type Entity } from '../src/model';
 import { renderDocumentSvg } from '../src/render/svg/document';
-import { fileSystemReader, RepoError } from './repo';
+import { excluding, fileSystemReader, pathInside, RepoError } from './repo';
 import { review as reviewRepo, reviewMarkdown, ReviewError } from './review';
 
 export const EXIT = { ok: 0, findings: 1, usage: 2, failed: 3 } as const;
@@ -83,17 +83,26 @@ interface Loaded {
 
 function load(path: string | undefined, what = 'a diagram'): Loaded {
   if (!path) throw new UsageError(`Name ${what}: a .draftcanvas file.`);
-  let text: string;
+  const text = regularFile(path, LIMITS.maxFileBytes, 'a diagram');
+  const parsed = deserializeDocument(text);
+  if (!parsed.ok) throw new UsageError(`${printable(path)}: ${parsed.error}`);
+  return { path, document: parsed.document, repairs: realRepairs(parsed.repairs) };
+}
+
+/**
+ * The text of a file named on the command line. Only a regular file is opened: a pipe, a device or
+ * a folder would be read until it ended, and some never do. Its size is known before it is read.
+ */
+function regularFile(path: string, max: number, what: string): string {
   try {
-    if (statSync(path).size > LIMITS.maxFileBytes) throw new UsageError(`${path} is too large to be a diagram.`);
-    text = readFileSync(path, 'utf8');
+    const info = statSync(path);
+    if (!info.isFile()) throw new UsageError(`${printable(path)} is not a file.`);
+    if (info.size > max) throw new UsageError(`${printable(path)} is too large to be ${what}.`);
+    return readFileSync(path, 'utf8');
   } catch (error) {
     if (error instanceof UsageError) throw error;
-    throw new UsageError(`${path} could not be read.`);
+    throw new UsageError(`${printable(path)} could not be read.`);
   }
-  const parsed = deserializeDocument(text);
-  if (!parsed.ok) throw new UsageError(`${path}: ${parsed.error}`);
-  return { path, document: parsed.document, repairs: realRepairs(parsed.repairs) };
 }
 
 function only(args: Args, allowed: readonly string[]): void {
@@ -222,13 +231,7 @@ async function configFor(args: Args, repo: RepoReader | undefined): Promise<{ co
   let source: string | undefined;
   let from: string | undefined;
   if (named) {
-    try {
-      if (statSync(named).size > 1024 * 1024) throw new UsageError(`${named} is too large to be a rule file.`);
-      source = readFileSync(named, 'utf8');
-    } catch (error) {
-      if (error instanceof UsageError) throw error;
-      throw new UsageError(`${named} could not be read.`);
-    }
+    source = regularFile(named, 1024 * 1024, 'a rule file');
     from = named;
   } else if (repo) {
     const read = await repo.read('draftcanvas.json');
@@ -251,18 +254,35 @@ async function configFor(args: Args, repo: RepoReader | undefined): Promise<{ co
   return { config: parsed.config, from };
 }
 
+/**
+ * The connected source `--source` names: by its id, or by its name when exactly one source of the
+ * diagram is called that. Two connections are two sources, so a name two of them share picks neither.
+ */
+function sourceFor(document: DraftDocument, wanted: string): string {
+  const sources = document.sources ?? [];
+  if (sources.some((source) => source.id === wanted)) return wanted;
+  const named = sources.filter((source) => source.name === wanted);
+  if (named.length === 1) return named[0]!.id;
+  if (named.length > 1) throw new UsageError(`${named.length} connected sources are called "${printable(wanted)}". Use an id: ${named.map((source) => printable(source.id)).join(', ')}.`);
+  const listed = sources.length ? ` This diagram lists: ${sources.map((source) => `${printable(source.name)} (${printable(source.id)})`).join(', ')}.` : ' This diagram lists none.';
+  throw new UsageError(`No connected source has the id or the name "${printable(wanted)}".${listed}`);
+}
+
 async function check(args: Args, version: string): Promise<Outcome> {
-  only(args, ['json', 'repo', 'fail-on', 'config', 'today']);
+  only(args, ['json', 'repo', 'fail-on', 'config', 'today', 'source']);
   const threshold = text(args, 'fail-on') ?? 'error';
   if (threshold !== 'never' && !(SEVERITIES as readonly string[]).includes(threshold)) throw new UsageError('--fail-on takes error, warning, info or never.');
   const { path, document, repairs } = load(args.positional[0]);
   const folder = text(args, 'repo');
+  const wanted = text(args, 'source');
+  if (wanted !== undefined && !folder) throw new UsageError('--source says which source the folder is: name the folder with --repo.');
+  const source = wanted === undefined ? undefined : sourceFor(document, wanted);
   const repo = folder ? fileSystemReader(folder) : undefined;
   const { config, from } = await configFor(args, repo);
   // The day decides which waivers have expired. `--today` pins it, so a report can be reproduced.
   const today = text(args, 'today') ?? new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new UsageError('--today takes a date as YYYY-MM-DD.');
-  const report = await checkDiagram(document, { ...(repo ? { repo } : {}), ...(config ? { config } : {}), today });
+  const report = await checkDiagram(document, { ...(repo ? { repo } : {}), ...(source ? { source } : {}), ...(config ? { config } : {}), today });
   const findings = sortFindings([...repairFindings(repairs), ...report.findings]);
   const counts = countBySeverity(findings);
   const failed = threshold !== 'never' && reaches(findings, threshold as Severity);
@@ -284,7 +304,7 @@ function checkText(document: DraftDocument, path: string, report: CheckReport, w
   lines.push(
     `${plural(checked.views, 'view')} · ${plural(checked.parts, 'part')} · ${plural(checked.relations, 'relation')}` +
       (checked.connections !== undefined ? ` · ${plural(checked.connections, 'connection')}` : '') +
-      (checked.evidence ? ` · ${plural(checked.evidence.cited, 'evidence entry', 'evidence entries')}, ${checked.evidence.intact} intact` : '') +
+      (checked.evidence ? ` · ${plural(checked.evidence.cited + (checked.evidence.notChecked ?? 0), 'evidence entry', 'evidence entries')}, ${checked.evidence.intact} intact${checked.evidence.notChecked ? `, ${checked.evidence.notChecked} not checked` : ''}` : '') +
       (checked.rules !== undefined ? ` · ${plural(checked.rules, 'rule')}` : ''),
   );
   if (!withRepo && anyEvidence) lines.push('Evidence was not checked: name the repository with --repo.');
@@ -449,22 +469,15 @@ export function cliSourceId(name: string): string {
 
 function snapshotFrom(path: string | undefined, what: string): Snapshot {
   if (!path) throw new UsageError(`Name ${what}: a snapshot file written by discover.`);
-  let source: string;
-  try {
-    if (statSync(path).size > DISCOVERY_LIMITS.bytes) throw new UsageError(`${path} is too large to be a snapshot.`);
-    source = readFileSync(path, 'utf8');
-  } catch (error) {
-    if (error instanceof UsageError) throw error;
-    throw new UsageError(`${path} could not be read.`);
-  }
+  const source = regularFile(path, DISCOVERY_LIMITS.bytes, 'a snapshot');
   let raw: unknown;
   try {
     raw = JSON.parse(source);
   } catch {
-    throw new UsageError(`${path} is not valid JSON.`);
+    throw new UsageError(`${printable(path)} is not valid JSON.`);
   }
   const parsed = parseSnapshot(raw);
-  if (!parsed.ok) throw new UsageError(`${path}: ${parsed.error}`);
+  if (!parsed.ok) throw new UsageError(`${printable(path)}: ${parsed.error}`);
   return parsed.snapshot;
 }
 
@@ -476,7 +489,7 @@ async function discoverCommand(args: Args, version: string): Promise<Outcome> {
     const comparison = compareSnapshots(before, after);
     // A difference is something to read, never a failure: this exits 0 whatever it found.
     if (args.flags.json) return out(JSON.stringify({ tool: { name: 'draftcanvas', version }, ...comparison }, null, 2));
-    return out([`${before.source.name} — ${text(args, 'compare')} and ${args.positional[0]}`, ...comparisonText(comparison)].join('\n'));
+    return out([`${before.source.name} — ${text(args, 'compare')} and ${args.positional[0]}`, ...comparisonText(comparison)].map(printable).join('\n'));
   }
 
   only(args, ['repo', 'scope', 'name', 'previous', 'output']);
@@ -487,7 +500,16 @@ async function discoverCommand(args: Args, version: string): Promise<Outcome> {
   if (scope === null) throw new UsageError('--scope takes a folder inside the repository, as a relative path.');
   const name = text(args, 'name') ?? basename(resolve(folder));
   const previous = text(args, 'previous') ? snapshotFrom(text(args, 'previous'), 'the earlier snapshot') : undefined;
-  const reader = fileSystemReader(folder);
+  // As a connected source is read anywhere: the same names refused, the same `.gitignore` kept to.
+  const whole = fileSystemReader(folder, REPO_LIMITS, 'source');
+  // The snapshot being written, and the earlier one handed in, may sit in the folder. They are not
+  // the repository's files: left out of the listing, so the same repository reads the same whether
+  // or not a snapshot of it is kept beside it.
+  const output = pathInside(folder, text(args, 'output')!);
+  const earlier = text(args, 'previous') ? pathInside(folder, text(args, 'previous')!) : null;
+  // But never over a file a reader reads: that would replace part of the source with a snapshot of it.
+  if (output !== null && PROVIDERS.some((provider) => provider.select([output]).length > 0)) throw new UsageError('The output would overwrite a file that is read. Give it another name.');
+  const reader = excluding(whole, [output, earlier].filter((path): path is string => path !== null));
   let snapshot: Snapshot;
   try {
     snapshot = await runDiscovery(reader, { source: { id: cliSourceId(name), name }, scope, providers: PROVIDERS, ...(previous ? { previous } : {}) });
@@ -506,7 +528,15 @@ async function discoverCommand(args: Args, version: string): Promise<Outcome> {
     ...(unread.length ? [`Not read to the end: ${unread.join(', ')}.`] : []),
     ...(states.get('absent') ? [`${plural(states.get('absent')!, 'file')} read last time ${states.get('absent') === 1 ? 'is' : 'are'} no longer there.`] : []),
   ];
-  return { ...written, stdout: `${lines.join('\n')}\n` };
+  return { ...written, stdout: `${lines.map(printable).join('\n')}\n` };
+}
+
+/**
+ * `text` as it is safe to print: a terminal acts on control characters, and marks that turn the
+ * direction of text or cannot be seen make one name read as another. Each is shown as its code.
+ */
+export function printable(text: string): string {
+  return text.replace(/[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (char) => `\\u{${char.codePointAt(0)!.toString(16)}}`);
 }
 
 function plural(n: number, one: string, many = `${one}s`): string {

@@ -86,8 +86,9 @@ export interface GuestEvents {
   /** Whether the owner shares source references in this session: said on joining, and whenever it changes. */
   sources?(shared: boolean): void;
   /**
-   * An edit made here added or changed a source reference, and the owner does not share them: that
-   * part of the edit was not taken, and is no longer on screen. The rest of the edit stands.
+   * An edit made here added or changed a source reference where the owner does not share them, or
+   * changed the list of connected sources, which is the owner's alone: that part of the edit was
+   * not taken, and is no longer on screen. The rest of the edit stands.
    */
   referencesNotShared?(): void;
 }
@@ -285,7 +286,8 @@ export class GuestSession {
     const edit = diffFile(this.replica.local, this.env.readFile());
     // Where references are not shared, what this edit says of one is no part of it: the owner would
     // not take it, so it is not sent, and it does not stay on screen as if it had been.
-    const changes = this.shared ? edit : withoutSourceChanges(edit);
+    // And which sources the diagram is connected to is the owner's to say, shared or not.
+    const changes = this.shared ? (edit.some((change) => change.kind === 'sources') ? edit.filter((change) => change.kind !== 'sources') : edit) : withoutSourceChanges(edit);
     const references = changes !== edit;
     if (changes.length === 0) {
       if (references) this.dropReferences();

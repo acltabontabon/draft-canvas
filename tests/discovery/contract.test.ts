@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { canonicalSnapshot, DISCOVERY_LIMITS, factId, linkId, memoryReader, parseSnapshot, sameFindings, snapshotText, type Snapshot } from '../../src/discovery';
-import { lineProvider, run, SHOP } from './support';
+import { canonicalSnapshot, DISCOVERY_LIMITS, factId, linkId, memoryReader, sameFindings, snapshotText, type Snapshot } from '../../src/discovery';
+import { lineProvider, parse, run, SHOP } from './support';
 
 const good = async (): Promise<Snapshot> => run(memoryReader(SHOP), [lineProvider()], { revision: { commit: 'a1b2c3d4', dirty: true } });
 const raw = async (): Promise<Record<string, unknown>> => JSON.parse(snapshotText(await good()));
@@ -11,7 +11,7 @@ type Loose = any;
 describe('a snapshot from a file is untrusted input', () => {
   it('takes back what a run wrote, unchanged', async () => {
     const snapshot = await good();
-    const parsed = parseSnapshot(JSON.parse(snapshotText(snapshot)));
+    const parsed = parse(JSON.parse(snapshotText(snapshot)));
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.snapshot).toEqual(snapshot);
   });
@@ -26,7 +26,7 @@ describe('a snapshot from a file is untrusted input', () => {
     value.facts[0].refs[0].text = 'export class Orders {}';
     value.units[0].absolutePath = '/Users/someone/repo/orders.svc';
     value.links[0].env = { DB_PASSWORD: 'hunter2' };
-    const parsed = parseSnapshot(value);
+    const parsed = parse(value);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const text = snapshotText(parsed.snapshot);
@@ -93,7 +93,7 @@ describe('a snapshot from a file is untrusted input', () => {
     ['a time that is not one', (value: Loose) => ({ ...value, taken: { at: 'yesterday', ms: 3 } })],
     ['a negative duration', (value: Loose) => ({ ...value, taken: { ...value.taken, ms: -1 } })],
   ] as [string, (value: Loose) => unknown][])('refuses %s', async (_name, spoil) => {
-    const result = parseSnapshot(spoil(await raw()));
+    const result = parse(spoil(await raw()));
     expect(result.ok).toBe(false);
     // The reason names where, and never repeats what was there.
     if (!result.ok) expect(result.error).not.toMatch(/hunter2|AKIA|sk_live|passwd|id_rsa|Users/);
@@ -102,7 +102,7 @@ describe('a snapshot from a file is untrusted input', () => {
   it('takes a path with a space in it, a module named as the source is, a broker, and a count of refused paths', async () => {
     const value: Loose = await raw();
     const fine = { ...value, source: { ...value.source, name: 'Shop platform' }, listing: { complete: false, files: 3, refused: 1 }, links: [], units: [...value.units, { path: 'my services/a b.svc', provider: 'lines', state: 'skipped', reason: 'It is not text.' }], facts: [{ ...value.facts[0], kind: 'module', name: 'Shop platform' }, { ...value.facts[1], kind: 'broker' }] };
-    const parsed = parseSnapshot(fine);
+    const parsed = parse(fine);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.snapshot.listing).toEqual({ complete: false, files: 3, refused: 1 });
   });
@@ -117,37 +117,37 @@ describe('a snapshot from a file is untrusted input', () => {
       },
     });
     for (const field of ['facts', 'links', 'units', 'providers']) {
-      expect(parseSnapshot({ ...value, [field]: huge }).ok, field).toBe(false);
+      expect(parse({ ...value, [field]: huge }).ok, field).toBe(false);
     }
     expect(touched).toBe(0);
-    expect(parseSnapshot({ ...value, facts: [{ ...value.facts[0], refs: new Array(1_000_000).fill({ path: 'a' }) }] }).ok).toBe(false);
+    expect(parse({ ...value, facts: [{ ...value.facts[0], refs: new Array(1_000_000).fill({ path: 'a' }) }] }).ok).toBe(false);
   });
 
   it('does not follow a prototype, a getter or a deep nest', async () => {
     const value: Loose = await raw();
     // Fields that are only inherited are not the snapshot's.
     const inherited = Object.create(value);
-    expect(parseSnapshot(inherited).ok).toBe(false);
+    expect(parse(inherited).ok).toBe(false);
     // `__proto__` in JSON is a key like any other, and one this format does not have.
     const polluted = JSON.parse(JSON.stringify(value).replace('"schema"', '"__proto__": { "polluted": true }, "schema"'));
-    const parsed = parseSnapshot(polluted);
+    const parsed = parse(polluted);
     expect(parsed.ok).toBe(true);
     expect(({} as Loose).polluted).toBeUndefined();
     if (parsed.ok) expect(Object.getPrototypeOf(parsed.snapshot)).toBe(Object.prototype);
     // A value that throws when it is read is refused, not thrown through.
     const hostile = { ...value, get facts(): never { throw new Error('boom'); } };
-    expect(parseSnapshot(hostile)).toEqual({ ok: false, error: 'The snapshot could not be read.' });
+    expect(parse(hostile)).toEqual({ ok: false, error: 'The snapshot could not be read.' });
     // Nested as deep as a parser allows: nothing recurses into it.
     let deep: unknown = 'x';
     for (let depth = 0; depth < 5_000; depth += 1) deep = { deep };
-    expect(parseSnapshot({ ...value, facts: [{ ...value.facts[0], attrs: { deep } }] }).ok).toBe(false);
-    expect(parseSnapshot({ ...value, revision: deep }).ok).toBe(false);
+    expect(parse({ ...value, facts: [{ ...value.facts[0], attrs: { deep } }] }).ok).toBe(false);
+    expect(parse({ ...value, revision: deep }).ok).toBe(false);
   });
 
   it('never throws, whatever it is given', () => {
     fc.assert(
       fc.property(fc.anything({ withBigInt: true, withDate: true, withMap: true, withSet: true, withTypedArray: true, withNullPrototype: true }), (value) => {
-        const result = parseSnapshot(value);
+        const result = parse(value);
         expect(result.ok).toBe(false);
       }),
       { numRuns: 400, seed: 3 },
@@ -159,7 +159,7 @@ describe('a snapshot from a file is untrusted input', () => {
     const fields = ['schema', 'source', 'scope', 'providers', 'revision', 'listing', 'units', 'facts', 'links', 'taken'];
     fc.assert(
       fc.property(fc.constantFrom(...fields), fc.anything(), (field, replacement) => {
-        const result = parseSnapshot({ ...value, [field]: replacement });
+        const result = parse({ ...value, [field]: replacement });
         if (result.ok) expect(() => snapshotText(result.snapshot)).not.toThrow();
       }),
       { numRuns: 400, seed: 5 },

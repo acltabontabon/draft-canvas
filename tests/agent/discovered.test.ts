@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { compose } from '../../src/agent/compile';
 import { validateToolInput } from '../../src/agent/contract';
-import { evidenceOf, projectDiscovery, relationshipIdFor, shapeIdFor, type Projection } from '../../src/agent/discovered';
+import { evidenceOf, projectDiscovery, projected, relationshipIdFor, shapeIdFor, type Projection } from '../../src/agent/discovered';
+import { runJob } from '../../src/agent/jobs';
 import { applyUpdate } from '../../src/agent/patch';
 import { roomsOf } from '../../src/depth/tree';
 import { withSources } from '../../src/document/sources';
@@ -126,11 +127,16 @@ describe('from what was found to a change to the diagram', () => {
     const once = send(drawn(), projectDiscovery(drawn(), snapshot, { facts: [id] }));
     const again = projectDiscovery(once, snapshot, { facts: [id] });
     expect(again).toEqual({ requests: [], skipped: [] });
-    // Read again at another commit: the new reference is added beside the old one.
+    // Read again at another commit: the reference to the same place is the newer one, in its place.
     const later = await read(FILES, SOURCE, { commit: 'ffff0000' });
     const refreshed = send(once, projectDiscovery(once, later, { facts: [id] }));
     expect(everyNode(refreshed)).toHaveLength(everyNode(once).length);
-    expect(node(refreshed, shapeIdFor(SOURCE.id, id)).evidence!.map((entry) => [entry.commit, entry.dirty])).toEqual([['a1b2c3d4', true], ['ffff0000', undefined]]);
+    expect(node(refreshed, shapeIdFor(SOURCE.id, id)).evidence!.map((entry) => [entry.commit, entry.dirty])).toEqual([['ffff0000', undefined]]);
+    // However many commits go by, the element cites the place once.
+    let current = refreshed;
+    for (let commit = 1; commit <= 12; commit += 1) current = send(current, projectDiscovery(current, await read(FILES, SOURCE, { commit: `abcdef${String(commit).padStart(2, '0')}` }), { facts: [id] }));
+    expect(node(current, shapeIdFor(SOURCE.id, id)).evidence).toHaveLength(1);
+    expect(node(current, shapeIdFor(SOURCE.id, id)).evidence![0]!.commit).toBe('abcdef12');
   });
 
   it('adds one link alone between two shapes that are there', async () => {
@@ -217,6 +223,79 @@ describe('from what was found to a change to the diagram', () => {
     expect(projection).toEqual({ requests: [], skipped: [{ id, reason: '1 of its references did not fit: an element holds 8.' }] });
   });
 
+  it('replaces a reference to the same place, and leaves every other one where it is', async () => {
+    const snapshot = await read();
+    const id = fact(snapshot, 'orders-api').id;
+    const before = build({
+      nodes: [
+        {
+          id: 'orders',
+          type: 'service',
+          label: 'Orders',
+          evidence: [
+            { path: 'README.md', basis: 'inferred', explanation: 'Named in the overview.' },
+            // The same file and name, written by hand with no source: another reference, not this one.
+            { path: 'docker-compose.yml', basis: 'observed', symbol: 'orders-api' },
+            // The same place, read from this source at an older commit: this is the one that is replaced.
+            { path: 'docker-compose.yml', basis: 'observed', symbol: 'orders-api', commit: '0000aaaa', line: 9 },
+            { path: 'docker-compose.yml', basis: 'observed', symbol: 'another-service' },
+          ],
+        },
+      ],
+    });
+    // As a file holds what an earlier projection wrote: the third entry is this source's.
+    const held = { ...before, nodes: before.nodes.map((entry) => ({ ...entry, evidence: entry.evidence!.map((item, index) => (index === 2 ? { ...item, source: 'src_shop', via: 'compose/1' } : item)) })) };
+    const after = send(held, projectDiscovery(held, snapshot, { drawnAs: { [id]: 'orders' }, attach: [id] }));
+    expect(node(after, 'orders').evidence).toEqual([
+      { path: 'README.md', basis: 'inferred', explanation: 'Named in the overview.' },
+      { path: 'docker-compose.yml', basis: 'observed', symbol: 'orders-api' },
+      { path: 'docker-compose.yml', basis: 'observed', symbol: 'orders-api', commit: 'a1b2c3d4', line: 2, source: 'src_shop', dirty: true, via: 'compose/1' },
+      { path: 'docker-compose.yml', basis: 'observed', symbol: 'another-service' },
+    ]);
+  });
+
+  it('refuses a snapshot of a source the diagram is not connected to', async () => {
+    const snapshot = await read(FILES, { id: 'src_stranger', name: 'shop' });
+    const before = drawn();
+    const chosen = snapshot.facts.map((entry) => entry.id);
+    expect(projectDiscovery(before, snapshot, { facts: chosen, links: snapshot.links.map((entry) => entry.id), drawnAs: { [chosen[0]!]: 'orders' }, attach: [chosen[0]!] })).toEqual({
+      requests: [],
+      skipped: [{ id: 'src_stranger', reason: 'The diagram is not connected to this source.' }],
+    });
+  });
+
+  it('never takes a shape for a fact because of its id alone', async () => {
+    const snapshot = await read();
+    const api = fact(snapshot, 'orders-api');
+    const db = fact(snapshot, 'db');
+    // Someone put shapes in the file under the ids a projection would give these facts.
+    const planted = build({
+      nodes: [
+        { id: shapeIdFor(SOURCE.id, api.id), type: 'service', label: 'Payroll' },
+        { id: shapeIdFor(SOURCE.id, db.id), type: 'database', label: 'Salaries' },
+      ],
+    });
+    const projection = projectDiscovery(planted, snapshot, { facts: [api.id, db.id], links: [link(snapshot, 'orders-api', 'db').id] });
+    // Nothing is written on them, and nothing is drawn between them.
+    expect(projection.requests).toEqual([]);
+    expect(projection.skipped.map((entry) => entry.reason)).toEqual([
+      'A shape with the id it would be given is already there, and does not cite it. Say which shape it is, or draw it elsewhere.',
+      'A shape with the id it would be given is already there, and does not cite it. Say which shape it is, or draw it elsewhere.',
+      'One of its ends is not drawn.',
+    ]);
+    expect(everyNode(planted).every((entry) => entry.evidence === undefined)).toBe(true);
+    // A shape this source's projection did draw cites the fact, and is the fact.
+    const drawnOnce = send(drawn(), projectDiscovery(drawn(), snapshot, { facts: [api.id, db.id] }));
+    expect(projectDiscovery(drawnOnce, snapshot, { links: [link(snapshot, 'orders-api', 'db').id] }).requests[0]!.ops[0]).toMatchObject({ op: 'add' });
+  });
+
+  it('cites only what a unit of the snapshot says was read', async () => {
+    const snapshot = await read();
+    const api = fact(snapshot, 'orders-api');
+    const unread = { ...snapshot, units: snapshot.units.map((unit) => (unit.path === 'docker-compose.yml' ? { ...unit, state: 'budget' as const } : unit)) };
+    expect(projectDiscovery(drawn(), unread, { facts: [api.id] })).toEqual({ requests: [], skipped: [{ id: api.id, reason: 'The snapshot does not say the file it was read from was read.' }] });
+  });
+
   it('never takes the same fact read from another source for the shape it drew for this one', async () => {
     const snapshot = await read();
     const other = await read(FILES, { id: 'src_other', name: 'shop' });
@@ -224,7 +303,8 @@ describe('from what was found to a change to the diagram', () => {
     // The same file in two sources gives the same fact id: two connections are still two sources.
     expect(fact(other, 'db').id).toBe(id);
     expect(shapeIdFor('src_other', id)).not.toBe(shapeIdFor('src_shop', id));
-    const first = send(drawn(), projectDiscovery(drawn(), snapshot, { facts: [id] }));
+    const both = withSources(drawn(), [SOURCE, { id: 'src_other', name: 'shop' }]);
+    const first = send(both, projectDiscovery(both, snapshot, { facts: [id] }));
     const second = send(first, projectDiscovery(first, other, { facts: [id] }));
     const stores = everyNode(second).filter((entry) => entry.text === 'db');
     expect(stores).toHaveLength(2);
@@ -262,5 +342,91 @@ describe('from what was found to a change to the diagram', () => {
     // The diagrams differ only in the ids `compose` minted for them, which no request names.
     expect(stable(two)).toBe(stable(one));
     send(drawn(), one);
+  });
+});
+
+/**
+ * `source`, `via` and `dirty` say that Draft Canvas read a reference from a connected source. An
+ * agent may hand back an entry that carries them exactly as it read it, and may not write them:
+ * a reference an agent made up would otherwise say a reader found it.
+ */
+describe('what an agent may say of where a reference came from', () => {
+  const READ: SourceEvidence = { path: 'docker-compose.yml', basis: 'observed', symbol: 'orders-api', commit: 'a1b2c3d4', source: 'src_shop', via: 'compose/1' };
+  const held = () => {
+    const file = build({ nodes: [{ id: 'orders', type: 'service', label: 'Orders' }, { id: 'store', type: 'database', label: 'Store' }], relationships: [{ id: 'write', from: 'orders', to: 'store' }] });
+    return { ...file, nodes: file.nodes.map((entry) => (entry.type === 'service' ? { ...entry, evidence: [READ] } : entry)) };
+  };
+  const update = (file: DraftDocument, ops: Record<string, unknown>[]) => {
+    validateToolInput('update_diagram', { requestId: 'r', diagramId: 'd', expectedRevision: 'f:1', ops }, { deferUpdateSet: true });
+    return applyUpdate(file, [], ops, undefined);
+  };
+  const DROPPED = 'Source, via and dirty say Draft Canvas read a reference from a connected source, so they were left off the references written here. An entry read_diagram returned may be sent back as it was.';
+
+  it('keeps them on an entry handed back exactly as it was read', () => {
+    const result = update(held(), [{ op: 'update', id: 'orders', set: { evidence: [READ, { path: 'docs/orders.md', basis: 'inferred' }] } }]);
+    expect(node(result.file, 'orders').evidence).toEqual([READ, { path: 'docs/orders.md', basis: 'inferred' }]);
+    expect(result.advisories).not.toContain(DROPPED);
+  });
+
+  it.each([
+    ['a new entry that claims a source', { path: 'src/Made.java', basis: 'observed', source: 'src_shop', via: 'spring/1' }, { path: 'src/Made.java', basis: 'observed' }],
+    ['a new entry that claims a reader', { path: 'src/Made.java', basis: 'observed', via: 'compose/1' }, { path: 'src/Made.java', basis: 'observed' }],
+    ['a new entry that claims a dirty tree', { path: 'src/Made.java', basis: 'inferred', dirty: true }, { path: 'src/Made.java', basis: 'inferred' }],
+    ['a read entry with its path changed', { ...READ, path: 'elsewhere.yml' }, { path: 'elsewhere.yml', basis: 'observed', symbol: 'orders-api', commit: 'a1b2c3d4' }],
+    ['a read entry with its commit changed', { ...READ, commit: 'ffffffff' }, { path: 'docker-compose.yml', basis: 'observed', symbol: 'orders-api', commit: 'ffffffff' }],
+    ['a read entry moved to another source', { ...READ, source: 'src_other' }, { path: 'docker-compose.yml', basis: 'observed', symbol: 'orders-api', commit: 'a1b2c3d4' }],
+  ] as [string, SourceEvidence, SourceEvidence][])('leaves them off %s, and says so', (_name, sent, kept) => {
+    const result = update(held(), [{ op: 'update', id: 'orders', set: { evidence: [sent] } }]);
+    expect(node(result.file, 'orders').evidence).toEqual([kept]);
+    expect(result.advisories).toContain(DROPPED);
+  });
+
+  it('leaves them off a new element, a new relationship, and an element that did not hold the entry', () => {
+    const result = update(held(), [
+      { op: 'add', nodes: [{ id: 'made', type: 'service', label: 'Made', evidence: [READ] }], relationships: [{ id: 'calls', from: 'made', to: 'orders', evidence: [READ] }] },
+      { op: 'update', id: 'store', set: { evidence: [READ] } },
+      { op: 'update', id: 'write', set: { evidence: [READ] } },
+    ]);
+    const plain = { path: 'docker-compose.yml', basis: 'observed', symbol: 'orders-api', commit: 'a1b2c3d4' };
+    expect(node(result.file, 'made').evidence).toEqual([plain]);
+    expect(node(result.file, 'store').evidence).toEqual([plain]);
+    for (const edge of everyEdge(result.file)) expect(edge.evidence).toEqual([plain]);
+    expect(result.advisories).toContain(DROPPED);
+    // The element that did hold it still does.
+    expect(node(result.file, 'orders').evidence).toEqual([READ]);
+  });
+
+  it('cannot be reached from tool input: only a projection made here carries them', async () => {
+    const snapshot = await read();
+    const projection = projectDiscovery(drawn(), snapshot, { facts: [fact(snapshot, 'db').id] });
+    // The projection's own request, sent as it was made: every reference says where it was read.
+    const trusted = applyUpdate(drawn(), [], projection.requests[0]!.ops, undefined);
+    expect(node(trusted.file, shapeIdFor(SOURCE.id, fact(snapshot, 'db').id)).evidence![0]).toMatchObject({ source: 'src_shop', via: 'compose/1', dirty: true });
+    // The same request as an agent would have to send it, as JSON: an equal copy, and not the one.
+    const copied = applyUpdate(drawn(), [], JSON.parse(JSON.stringify(projection.requests[0]!.ops)), undefined);
+    const written = node(copied.file, shapeIdFor(SOURCE.id, fact(snapshot, 'db').id)).evidence![0]!;
+    expect(written).not.toHaveProperty('source');
+    expect(written).not.toHaveProperty('via');
+    expect(written).not.toHaveProperty('dirty');
+    expect(copied.advisories).toContain(DROPPED);
+    // Nor by saying so in the request.
+    for (const claim of [{ trusted: true }, { trustedEvidence: true }, { projected: true }]) {
+      expect(() => validateToolInput('update_diagram', { requestId: 'r', diagramId: 'd', expectedRevision: 'f:1', ops: projection.requests[0]!.ops, ...claim }, { deferUpdateSet: true })).toThrow();
+    }
+    // On the worker, where every job is a copy: the job says a projection made it, which only the
+    // code applying one sets. A job built from a tool's arguments has no such field to carry.
+    const job = structuredClone({ kind: 'update' as const, file: drawn(), path: [] as string[], ops: projection.requests[0]!.ops, layout: undefined, projected: true as const });
+    const onWorker = runJob(job, Number.POSITIVE_INFINITY, () => {});
+    if (onWorker.kind !== 'update') throw new Error('expected an update');
+    expect(node(onWorker.file, shapeIdFor(SOURCE.id, fact(snapshot, 'db').id)).evidence![0]).toMatchObject({ source: 'src_shop', via: 'compose/1' });
+    const { projected: _projected, ...asTool } = job;
+    const fromTool = runJob(structuredClone(asTool), Number.POSITIVE_INFINITY, () => {});
+    if (fromTool.kind !== 'update') throw new Error('expected an update');
+    expect(node(fromTool.file, shapeIdFor(SOURCE.id, fact(snapshot, 'db').id)).evidence![0]).not.toHaveProperty('source');
+    expect(fromTool.advisories).toContain(DROPPED);
+    // After crossing a thread, where the request is a copy too, the code that made it says so again.
+    const afar = structuredClone(projection.requests[0]!);
+    const again = applyUpdate(drawn(), afar.view, projected(afar).ops, undefined);
+    expect(node(again.file, shapeIdFor(SOURCE.id, fact(snapshot, 'db').id)).evidence![0]).toMatchObject({ source: 'src_shop', via: 'compose/1' });
   });
 });

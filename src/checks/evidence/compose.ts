@@ -18,6 +18,7 @@ import { composeFiles, readCompose } from '../../discovery/providers/compose';
 import { labelOf, type ArchModel, type Entity } from '../../model/model';
 import { about } from '../about';
 import { finding, type Finding } from '../finding';
+import { inRun, type AnchorOptions } from './anchors';
 import { normalizeRepoPath, type RepoListing, type RepoReader } from './reader';
 
 /** Findings of each kind from one file; the rest are counted in the last one. */
@@ -33,7 +34,7 @@ export function composeServices(text: string): Declared[] | null {
   return readCompose(text)?.map(({ name, dependsOn }) => ({ name, dependsOn })) ?? null;
 }
 
-export async function checkCompose(model: ArchModel, reader: RepoReader, listing?: RepoListing): Promise<Finding[]> {
+export async function checkCompose(model: ArchModel, reader: RepoReader, listing?: RepoListing, options: AnchorOptions = {}): Promise<Finding[]> {
   const files = listing ?? (await reader.list());
   const candidates = composeFiles(files.paths);
   const findings: Finding[] = [];
@@ -45,7 +46,7 @@ export async function checkCompose(model: ArchModel, reader: RepoReader, listing
     const services = composeServices(read.text);
     if (!services) {
       // Only worth saying when the diagram points at this file.
-      if (entities.some((entity) => cites(entity, path))) {
+      if (entities.some((entity) => cites(entity, path, options))) {
         findings.push(finding({ rule: 'compose/unreadable', class: 'unsupported', severity: 'info', subjects: [], selector: path, message: `${path} is cited as evidence but could not be read as a Compose file.`, evidence: [{ path }] }));
       }
       continue;
@@ -55,11 +56,11 @@ export async function checkCompose(model: ArchModel, reader: RepoReader, listing
     // A part drawn in several views is one part here, so being drawn again never makes a name ambiguous.
     const drawnAs = new Map<string, Entity>();
     for (const service of services) {
-      const cited = entities.find((entity) => entity.evidence.some((item) => normalizeRepoPath(item.path) === path && item.symbol?.trim() === service.name));
+      const cited = entities.find((entity) => entity.evidence.some((item) => inRun(item, options) && normalizeRepoPath(item.path) === path && item.symbol?.trim() === service.name));
       const named = cited ?? uniquely(entities.filter((entity) => plain(entity.name) === plain(service.name) && plain(entity.name) !== ''));
       if (named) drawnAs.set(service.name, named);
     }
-    if (drawnAs.size === 0 && !entities.some((entity) => cites(entity, path))) continue;
+    if (drawnAs.size === 0 && !entities.some((entity) => cites(entity, path, options))) continue;
 
     const scope = `Read from ${path}; ${drawnAs.size} of its ${services.length} service${services.length === 1 ? '' : 's'} matched a part by name or by cited evidence.`;
     const undrawn = services.filter((service) => !drawnAs.has(service.name));
@@ -110,8 +111,9 @@ export async function checkCompose(model: ArchModel, reader: RepoReader, listing
   return findings;
 }
 
-function cites(entity: Entity, path: string): boolean {
-  return entity.evidence.some((item) => normalizeRepoPath(item.path) === path);
+/** Whether a part cites the file at `path`, by a reference that is this run's to hold against this repository. */
+function cites(entity: Entity, path: string, options: AnchorOptions): boolean {
+  return entity.evidence.some((item) => inRun(item, options) && normalizeRepoPath(item.path) === path);
 }
 
 /** Letters and digits only, lower case: "Orders API", "orders-api" and "orders_api" are one name. */

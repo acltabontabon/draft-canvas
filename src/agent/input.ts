@@ -34,6 +34,7 @@ import { safeId } from '../document/validationValues';
 import { Problems } from './errors';
 import { starterFor, starterIds, starterTaken, type AgentStarter } from './starter';
 import { isEvidence, EVIDENCE_LIMIT } from '../document/evidence';
+import { evidenceKey } from '../model/model';
 import type { SourceEvidence } from '../document/types';
 import { CREATE_FIELDS, ROOM_FIELDS, unknownFieldHint } from './fields';
 import { readPlace, readRoute, type PlaceSpec, type RouteSpec } from './placement';
@@ -325,8 +326,36 @@ const isObject = (value: unknown): value is Json => typeof value === 'object' &&
 
 /** Field readers that record a problem and return `undefined` rather than throwing, so one pass
  *  finds everything wrong with a request. */
+/**
+ * Lists of operations made by Draft Canvas's own code, which may say where a reference was read
+ * from (`trustEvidence`). Held by identity: what arrives as tool input is parsed from text, a new
+ * object every time, and is never one of these.
+ */
+const TRUSTED_EVIDENCE = new WeakSet<object>();
+
+/**
+ * Marks `ops` as written here, by code that read a connected source, so the references in them
+ * keep `source`, `via` and `dirty`. For `agent/discovered.ts`; nothing an agent sends reaches it.
+ */
+export function trustEvidence<T extends object>(ops: T): T {
+  TRUSTED_EVIDENCE.add(ops);
+  return ops;
+}
+
+export function evidenceTrusted(ops: unknown): boolean {
+  return typeof ops === 'object' && ops !== null && TRUSTED_EVIDENCE.has(ops);
+}
+
+/** What an update is told when it wrote references and those three fields were left off them. */
+export const EVIDENCE_ORIGIN_DROPPED =
+  'Source, via and dirty say Draft Canvas read a reference from a connected source, so they were left off the references written here. An entry read_diagram returned may be sent back as it was.';
+
 export class Reader {
   readonly problems: Problems;
+  /** The request was made by Draft Canvas's own reading of a source, not by an agent (`trustEvidence`). */
+  trustedEvidence = false;
+  /** A reference in the request claimed where it was read from, and the claim was left off. */
+  evidenceDropped = false;
 
   constructor(problems: Problems) {
     this.problems = problems;
@@ -412,11 +441,23 @@ export class Reader {
   }
 }
 
-export function readEvidence(r: Reader, value: unknown, path: string): SourceEvidence[] | undefined {
+/**
+ * The references a request writes on an element. `source`, `via` and `dirty` say that Draft Canvas
+ * read the reference from a connected source: an agent did not, so it may hand back an entry the
+ * element already holds (`held`) exactly as it is, and on any other entry the three are left off.
+ * A reference an agent wrote never says a reader found it.
+ */
+export function readEvidence(r: Reader, value: unknown, path: string, held: readonly SourceEvidence[] = []): SourceEvidence[] | undefined {
   if (value === undefined) return undefined;
   const entries = r.array(value, path, EVIDENCE_LIMIT);
   for (const [index, entry] of entries.entries()) if (!isEvidence(entry)) r.problems.add('INVALID_INPUT', `${path}/${index}`, 'must be a relative source path, observed/inferred basis and bounded optional symbol, commit, line and explanation (source, dirty and via only as read_diagram returned them)');
-  return entries.filter(isEvidence).map((entry) => ({ ...entry }));
+  const kept = new Set(held.map(evidenceKey));
+  return entries.filter(isEvidence).map((entry) => {
+    if (r.trustedEvidence || (entry.source === undefined && entry.via === undefined && entry.dirty === undefined) || kept.has(evidenceKey(entry))) return { ...entry };
+    r.evidenceDropped = true;
+    const { source: _source, via: _via, dirty: _dirty, ...written } = entry;
+    return written;
+  });
 }
 
 function readAttachments(r: Reader, value: unknown, path: string): AttachmentSpec[] | undefined {

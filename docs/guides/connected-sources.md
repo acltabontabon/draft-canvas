@@ -27,7 +27,7 @@ shop: 6 facts, 3 links from 3 files read, of 412 listed.
 | Option | What it does |
 | --- | --- |
 | `--repo <folder>` | The folder to read. Nothing outside it is read |
-| `--output <snapshot.json>` | The file the snapshot is written to. The only thing written |
+| `--output <snapshot.json>` | The file the snapshot is written to. The only thing written. It may be inside the repository: it is then left out of what is read. A file a reader reads (a `compose.yml`, a `package.json`) is refused as the output |
 | `--scope <sub-path>` | Keep to one folder of the repository |
 | `--name <display name>` | What the snapshot calls the source. The folder's own name when absent |
 | `--previous <snapshot.json>` | An earlier snapshot of the same source, so a file read then that is gone now is said to be. Without it, a comparison cannot say that what was in a deleted file is no longer found |
@@ -55,25 +55,50 @@ dependency or setting is taken from it, and nothing in it is run or resolved.
 
 ## What is never read or stored
 
-- Nothing outside the folder, or through a link that leads out of it. `node_modules`, `.git` and
-  build output are not read.
+- Nothing outside the folder. A link is never followed, whether it leads out of the folder or to
+  somewhere inside it, and a file is read only under the exact name its folder lists it by.
+- Nothing of `.git` or any other version-control folder, and nothing of `node_modules` and other
+  folders of downloaded code.
+- Nothing whose name begins with a dot, such as `.env`, `.npmrc` or `.vscode`. Four folders that
+  hold a project's own build files are read: `.github`, `.gitlab`, `.circleci` and `.devcontainer`.
+- No file whose name says it holds credentials: `.env` and its variants, SSH keys (`id_rsa` and the
+  like), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `credentials` and `secrets`
+  files and folders, `.netrc`, `terraform.tfstate`, `*.tfvars`, kubeconfig files, service-account
+  and OAuth client files, and a YAML or JSON file with `secret` standing alone in its name. And no
+  file that holds a private key, whatever it is called. The list is of names; a password written
+  in a file with an ordinary name is not noticed by it, which is why a snapshot keeps no file
+  contents.
+- Nothing a `.gitignore` hides, in any folder of the source. A line that brings a file back
+  (`!keep.txt`) is not honoured, so a hidden file stays hidden. Build output (`target`, `dist`,
+  `build`) is left out when a `.gitignore` says so, not by its name.
+
+The app, a folder picked in a browser and `draftcanvas discover` all read a folder by these rules,
+so one folder gives one snapshot whichever read it. `draftcanvas check --repo` is different: it
+reads the files a diagram cites, wherever they are, except that it never opens one whose name says
+it holds credentials.
+
 - No file contents. A snapshot holds names and where each was read: a path, a line, the name there.
 - No absolute path, and nothing about the machine: not the folder's location, the user or the
   environment.
 - No environment value, port, image, volume or command from a Compose file. An image is looked at
   once, against a short built-in list, to say that a service is PostgreSQL or Kafka.
 - Nothing in the shape of a secret. A name is kept only if it is short and made of name
-  characters: letters and digits of any language, joined by `-`, `_`, `.` or camel case, with no
-  space and nothing hidden in it. Words like `token` or `password` are fine in a name:
-  `auth-token-service` is kept. What is refused is the shapes secrets take: a pair with a value
-  (`password=…`, `token: …`), an address that carries a sign-in, an authorization header value, a
-  private key or a token that says what it is by its form, a digest or an id, and any run of 32
-  or more letters and digits with nothing between them. A name that fails is left out, and its
-  file is marked as not fully read. So a class name of 32 letters or more with no separator is
-  left out too.
+  characters: letters and digits of any language, joined by `-`, `_`, `.`, `:` or camel case, with
+  no space and nothing a reader does not see. Words like `token` or `password` are fine in a name:
+  `auth-token-service`, `auth:events` and `OAuth2AuthorizationCodeGrant` are kept. What is refused
+  is the shapes secrets take: a credential assigned a value (`password=…`, `token: …`), an address
+  that carries a sign-in, an authorization header value, a private key or a token that says what it
+  is by its form, a digest or an id, and a run of 20 or more letters and digits that reads as an
+  encoded value and not as words, whole or cut up by `-`, `_`, `.` or `:`. A name that fails is
+  left out, and its file is marked as not fully read.
+- That last rule is a judgement, not a proof. An encoded value is told from words by its mix of
+  cases, its digits and its vowels. A long value in one case with few digits can read as words run
+  together and be kept; a name of initials and digits can read as encoded and be left out.
 - No sentence from a file. Where a snapshot explains itself (why a service is taken for
-  PostgreSQL, why a file was not read), the words are the reader's own, around names that passed
-  the rule above.
+  PostgreSQL, why a file was not read), the sentence is one of a short list each reader declares,
+  around names that passed the rule above. A snapshot file with any other sentence in it is
+  refused, so nothing written into one reaches a diagram, or an agent reading the diagram, as an
+  explanation.
 - A setting that is not resolved in the file, such as `${ORDERS_TOPIC}`, is kept as its key
   (`ORDERS_TOPIC`), never as a value.
 
@@ -102,7 +127,14 @@ A snapshot never says a thing is not there. It says what was read and what was n
 nothing else. Two snapshots with the same value read the same Compose and build files. That does
 not mean the repository is unchanged: any other file may have changed, appeared or gone, and the
 value would be the same. It is worked out from each file as text, so it is not a checksum of the
-bytes on disk. A snapshot written from the command line carries no commit: nothing runs Git.
+bytes on disk, and the same file with other line endings gives another value. A snapshot written
+from the command line carries no commit: nothing runs Git.
+
+From the command line the value is a plain hash of file text. Anyone who holds the snapshot can
+test a guess at the exact text of a file that was read against it, so a snapshot is as confidential
+as those files, not only as their names. A source connected in the app is read under a key kept
+with that connection (`revision.keyed`): its value compares only with other reads of the same
+connection, and confirms no guess to anyone else.
 
 ### File and folder names
 
@@ -114,6 +146,10 @@ snapshot as you would the layout of the repository it was read from.
 
 The same repository gives the same snapshot on any machine, apart from `taken`: when it ran and
 how long it took.
+
+A snapshot file is read back only by a version that has the readers it names, at the versions it
+names: the sentences in it are held to what those readers write. One written by a reader this
+version does not have is refused, and says so.
 
 ## Compare two snapshots
 
@@ -153,6 +189,11 @@ whatever it found: a difference is something to read, not a failure.
 ## Limits
 
 - Files over 2 MB and files that are not text are skipped, and listed as skipped.
+- A Compose file longer than 512,000 characters is not parsed, and is listed as skipped.
+- A Compose file is read as far as its first 200 services. One with more is marked as not fully
+  read, so nothing is concluded from a service not being among them.
+- A snapshot holds at most 20,000 units. Files a reader chose past that are not read; they are
+  counted in `listing.overflow`, and the listing is then not complete.
 - A listing stops at 50,000 files, and the snapshot says it was not complete.
 - A run stops after a fixed amount of work, counted in files and their size and never in time, so a
   slow machine reads exactly what a fast one does. Files it did not reach are marked `budget`.
@@ -163,6 +204,29 @@ whatever it found: a difference is something to read, not a failure.
 The diagram lists each connected source by an id and a name. The id means something only inside
 that diagram. Duplicating a diagram, or importing a copy of it, keeps the list, so the copy shows
 the same names; it does not carry the connection, which belongs to the diagram it was made for.
+
+In the desktop app a connection belongs to the file the diagram is saved in, not to anything
+written inside it. Renaming or moving the file from inside Draft Canvas keeps its connections, and
+so does saving a draft for the first time. A copy of the file made in Finder or Explorer, or sent
+to you by someone, has none: connect it yourself if you want it to read a folder.
+
+## What is known and what is not
+
+- **The commit.** A reference carries a commit only when the folder is the top of a Git
+  repository whose checked-out commit could be read from its own files. Nothing runs Git. A linked
+  worktree, a submodule and a folder inside a repository report no commit.
+- **Uncommitted changes.** Whether the working tree is clean is never worked out, because that
+  would take running Git. So a reference from the app never says the tree was clean: it carries a
+  commit, or it does not.
+- **Stopping.** Stop ends a run between files, at once, and keeps what was read up to then. A
+  file that is being parsed when you press Stop is finished first; one file's parse cannot be
+  interrupted.
+- **Windows.** On macOS and Linux each folder and file is opened by name from the folder above
+  it, so nothing can be swapped for a link in between. Windows has no such call: there a file is
+  opened and then checked to be where it was asked for, before any of it is read. That is the
+  weaker of the two, and the Windows reader has not been run yet.
+- **Cloud folders.** A file that is in iCloud Drive or OneDrive but not on the disk is meant to
+  be skipped, since reading it would download it. That has not been verified with a real one.
 
 ## Source references in a diagram
 

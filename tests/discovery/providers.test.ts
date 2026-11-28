@@ -85,7 +85,9 @@ describe('the Compose provider', () => {
     const snapshot = await run(memoryReader({ 'compose.yaml': odd }), [composeProvider]);
     expect(snapshot.facts.map((entry) => entry.name)).toEqual(['web']);
     expect(snapshot.links).toEqual([]);
-    expect(snapshot.units).toEqual([{ path: 'compose.yaml', provider: 'compose', state: 'unresolved', reason: '4 names were not kept.' }]);
+    // Two services and one dependency that names nothing kept. The dependency on the service whose
+    // name was not kept is on something the file does declare: not counted again, and never unresolved.
+    expect(snapshot.units).toEqual([{ path: 'compose.yaml', provider: 'compose', state: 'unresolved', reason: '3 names were not kept.' }]);
     expect(snapshotText(snapshot)).not.toMatch(/hunter2|AKIA|BACKEND/);
   });
 
@@ -202,10 +204,9 @@ describe('the manifest provider', () => {
     const elsewhere = JSON.parse(snapshotText(named));
     elsewhere.source.name = 'Another name';
     expect(parseSnapshot(elsewhere).ok).toBe(false);
-    // A name with something hidden in it is not kept, and nothing is made up in its place.
+    // What cannot be seen in the name is taken out of it; nothing is made up in its place.
     const hidden = await run(memoryReader({ 'pom.xml': '<project/>' }), [manifestProvider], { source: { id: 'src_shop', name: 'Shop\u202emrof' } });
-    expect(hidden.facts).toEqual([]);
-    expect(hidden.units).toEqual([{ path: 'pom.xml', provider: 'manifest', state: 'unresolved', reason: 'The name of the source was not kept.' }]);
+    expect(hidden.facts.map((entry) => entry.name)).toEqual(['Shopmrof']);
     expect(snapshotText(hidden)).not.toContain('root');
   });
 
@@ -235,7 +236,7 @@ describe('the providers that ship', () => {
   it.each(sources)('%s casts nothing to a kept name or a sentence, and makes no sentence of its own', (_name, text) => {
     expect(text).not.toMatch(/\bas\s+(Kept|Said|never|any|unknown)\b/);
     expect(text).not.toMatch(/checkedSentence|@ts-|<Kept>|<Said>/);
-    // Every sentence is the run's `because`, on a template.
-    for (const line of text.split('\n').filter((entry) => /\b(reason|why):/.test(entry) && !entry.trim().startsWith('*') && !entry.trim().startsWith('//'))) expect(line, line.trim()).toMatch(/because`/);
+    // Every sentence is the run's `because`, by the key of one the reader declared.
+    for (const line of text.split('\n').filter((entry) => /\b(reason|why):/.test(entry) && !entry.trim().startsWith('*') && !entry.trim().startsWith('//'))) expect(line, line.trim()).toMatch(/because\(/);
   });
 });

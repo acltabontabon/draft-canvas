@@ -73,6 +73,8 @@ import {
   readDeliveryAttempts,
   readLink, readReplicas,
   readEvidence,
+  evidenceTrusted,
+  EVIDENCE_ORIGIN_DROPPED,
   readHighlight,
   readLabelStyle,
   readLayout,
@@ -260,6 +262,9 @@ function laterAdd(ops: readonly unknown[]): (problem: { path: string; message: s
 export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknown, rawLayout: unknown, rawScope: unknown = undefined): PatchResult {
   const problems = new Problems();
   const r = new Reader(problems);
+  // Only a list of operations Draft Canvas made itself, from its own reading of a connected source,
+  // may say where a reference was read from. Tool input is never such a list.
+  r.trustedEvidence = evidenceTrusted(rawOps);
   const ops = r.array(rawOps, '/ops', AGENT_LIMITS.opsPerRequest);
   if (!Array.isArray(rawOps) || ops.length === 0) {
     problems.add('INVALID_INPUT', '/ops', 'is required: a list of changes');
@@ -764,6 +769,7 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
     const was = new Map(original.nodes.map((n) => [n.id, n.technology]));
     advisories.push(...technologyAdvice(view.nodes.filter((n) => touched.has(n.id) && n.technology && n.technology !== was.get(n.id))));
   }
+  if (r.evidenceDropped) advisories.push(EVIDENCE_ORIGIN_DROPPED);
   return { file: nextFile, touched, counts, advisories, quality };
 }
 
@@ -1046,7 +1052,7 @@ function updateOne(
     if (!r.problems.empty) return undefined;
     const card = isCard(node);
     const patch: Partial<DraftNode> = {};
-    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`);
+    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`, node.evidence);
     const clear = (field: string) => set[field] === null;
     // A note's or a label's words come as text (or label); an element's or a boundary's name as label.
     const textField = set.text !== undefined ? 'text' : set.label !== undefined ? 'label' : undefined;
@@ -1215,7 +1221,7 @@ function updateOne(
     refuseOutOfScope(r, at, outOfScope(scope, [id], 'edges'));
     if (!r.problems.empty) return undefined;
     const patch: Partial<DraftEdge> = {};
-    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`);
+    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`, edge.evidence);
     if (set.label === null) patch.label = undefined;
     else if (set.label !== undefined) patch.label = r.text(set.label, `${at}/label`, AGENT_LIMITS.relationshipLabelLength, { singleLine: true });
     if (set.semantic !== undefined) {

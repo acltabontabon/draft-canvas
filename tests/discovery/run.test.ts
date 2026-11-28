@@ -1,8 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { compareSnapshots, discover, DiscoveryError, memoryReader, parseSnapshot, sameFindings, scopedReader, snapshotText, type Provider, type Snapshot } from '../../src/discovery';
+import { compareSnapshots, discover, DiscoveryError, memoryReader, sameFindings, scopedReader, snapshotText, type Provider, type Snapshot } from '../../src/discovery';
 import { sha256Hex } from '../../src/lib/sha256';
-import { lineProvider, run, SHOP, SOURCE, stateOf, ticking, watched } from './support';
+import { lineProvider, parse, run, SHOP, SOURCE, stateOf, ticking, watched } from './support';
 
 const withoutTaken = (snapshot: Snapshot): string => snapshotText({ ...snapshot, taken: { at: '2026-01-01T00:00:00.000Z', ms: 0 } });
 
@@ -118,7 +118,7 @@ describe('a discovery run', () => {
     expect(snapshot.facts.map((fact) => fact.name)).toEqual(['billing']);
     // What the cancelled read returned is no part of the revision.
     expect(snapshot.revision.content).toBe(sha256Hex(`billing.svc\u0000${sha256Hex(SHOP['billing.svc']!)}\n`));
-    expect(parseSnapshot(JSON.parse(snapshotText(snapshot))).ok).toBe(true);
+    expect(parse(JSON.parse(snapshotText(snapshot))).ok).toBe(true);
   });
 
   it('reads nothing at all when it is cancelled before it starts', async () => {
@@ -247,10 +247,10 @@ describe('a discovery run', () => {
       { path: 'stock.svc', provider: 'lines', state: 'not-scanned', reason: 'Its reader was handed it and did not read it.' },
     ]);
     expect(snapshotText(snapshot)).not.toMatch(/hunter2|Users|sk_live/);
-    expect(parseSnapshot(JSON.parse(snapshotText(snapshot))).ok).toBe(true);
+    expect(parse(JSON.parse(snapshotText(snapshot))).ok).toBe(true);
   });
 
-  it('takes a sentence from a provider only when it was made with the run\u2019s own `because`', async () => {
+  it('takes a sentence from a provider only when it is one its reader declared, made with the run\u2019s own `because`', async () => {
     const made: string[] = [];
     const speaker = lineProvider({
       async discover(context) {
@@ -260,12 +260,14 @@ describe('a discovery run', () => {
         const ref = [{ path: 'orders.svc' }];
         const fromFile = 'password = "hunter2"';
         made.push(
-          because`Named in ${name}, on line ${3}.`,
-          // Words that are not a template's, an identifier no sanitizer made, a sentence that is not one.
-          because(['Read from the file: ', ''] as never, name),
-          because`It says ${fromFile as never}.`,
-          because`It says ${'a plain phrase with spaces' as never}.`,
-          because`${name}\n${name}`,
+          because('named', name, 3),
+          // A sentence that was not declared, text from a file in a place, a phrase in a place, too few for the places.
+          because('Read from the file: {name}', name),
+          because('named', fromFile as never, 3),
+          because('named', 'a plain phrase with spaces' as never, 3),
+          because('named', name),
+          // What used to pass for a template: a frozen list of words with their raw text.
+          (because as unknown as (words: unknown, ...rest: unknown[]) => string)(Object.freeze(Object.assign(['Read from the file: ', ''], { raw: ['Read from the file: ', ''] })), name),
         );
         return {
           facts: [
@@ -282,10 +284,11 @@ describe('a discovery run', () => {
       },
     });
     const snapshot = await run(watched(SHOP), [speaker]);
-    expect(made).toEqual(['Named in orders, on line 3.', '', '', '', '']);
+    expect(made).toEqual(['Named in orders, on line 3.', '', '', '', '', '']);
     expect(snapshot.facts.map((fact) => fact.why)).toEqual(['Named in orders, on line 3.']);
     expect(snapshotText(snapshot)).not.toMatch(/hunter2|billing, on line/);
     expect(stateOf(snapshot, 'orders.svc')).toBe('unresolved');
+    expect(parse(JSON.parse(snapshotText(snapshot))).ok).toBe(true);
   });
 
   it('gives every file a provider chose a unit, whatever the provider forgets', async () => {
@@ -348,7 +351,7 @@ describe('a discovery run', () => {
     expect(reader.reads.sort()).toEqual(['billing.svc', 'orders.svc', 'stock.svc', 'with space/ok.svc']);
     expect(snapshot.units.map((unit) => unit.path)).toEqual(['billing.svc', 'orders.svc', 'stock.svc', 'with space/ok.svc']);
     expect(snapshotText(snapshot)).not.toMatch(/evil|deep\.svc|ctl/);
-    expect(parseSnapshot(JSON.parse(snapshotText(snapshot))).ok).toBe(true);
+    expect(parse(JSON.parse(snapshotText(snapshot))).ok).toBe(true);
     // And nothing a provider reports about a path outside the scope, or not a path, is kept.
     const astray = lineProvider({
       async discover(context) {
@@ -365,8 +368,9 @@ describe('a discovery run', () => {
     const names: (string | null)[] = [];
     const asking = lineProvider({ async discover(context) { names.push(context.source.name); return { facts: [], links: [], units: [] }; } });
     await run(memoryReader(SHOP), [asking], { source: { id: 'src_shop', name: '  Shop platform  ' } });
-    await run(memoryReader(SHOP), [asking], { source: { id: 'src_shop', name: 'Shop\u202emrof' } });
-    expect(names).toEqual(['Shop platform', null]);
+    // What cannot be seen in a name is taken out of it before anything is called by it.
+    await run(memoryReader(SHOP), [asking], { source: { id: 'src_shop', name: 'Shop\u202emrof\u200b\u0085' } });
+    expect(names).toEqual(['Shop platform', 'Shopmrof']);
   });
 
   it('keeps to the scope it was given, and names paths the same way whatever the scope', async () => {
@@ -455,7 +459,7 @@ describe('a discovery run', () => {
 
   it('writes a snapshot its own reader takes back unchanged', async () => {
     const snapshot = await run(memoryReader(SHOP), [lineProvider()], { revision: { commit: 'a1b2c3d', dirty: true } });
-    const parsed = parseSnapshot(JSON.parse(snapshotText(snapshot)));
+    const parsed = parse(JSON.parse(snapshotText(snapshot)));
     expect(parsed.ok && snapshotText(parsed.snapshot)).toBe(snapshotText(snapshot));
   });
 

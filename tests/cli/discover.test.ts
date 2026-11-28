@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +8,7 @@ import { cliSourceId } from '../../cli/commands';
 import { main, parseArgs } from '../../cli/main';
 import { fingerprint } from '../../src/checks';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
+import { withSources } from '../../src/document/sources';
 import { parseSnapshot, type Snapshot } from '../../src/discovery';
 import { serializeDocument } from '../../src/export/project';
 
@@ -72,7 +74,8 @@ describe('draftcanvas discover', () => {
     const before = everything(repo);
     const output = join(dir, 'first.json');
     const result = await main(['discover', '--repo', repo, '--output', output]);
-    expect(result).toEqual({ code: 0, stdout: 'shop: 6 facts, 3 links from 3 files read, of 6 listed.\nNot read to the end: 1 unsupported.\n', stderr: '' });
+    // Five listed, not six: `.env` is there and is not so much as listed, as in the app.
+    expect(result).toEqual({ code: 0, stdout: 'shop: 6 facts, 3 links from 3 files read, of 5 listed.\nNot read to the end: 1 unsupported.\n', stderr: '' });
     // Nothing in the repository was written, and no script in it ran.
     expect(everything(repo)).toEqual(before);
     expect(existsSync('/tmp/draftcanvas-should-never-run')).toBe(false);
@@ -80,7 +83,7 @@ describe('draftcanvas discover', () => {
     const snapshot = read(output);
     expect(snapshot.source).toEqual({ id: cliSourceId('shop'), name: 'shop' });
     expect(snapshot.providers).toEqual([{ id: 'compose', version: 1 }, { id: 'manifest', version: 1 }]);
-    expect(snapshot.listing).toEqual({ complete: true, files: 6 });
+    expect(snapshot.listing).toEqual({ complete: true, files: 5 });
     expect(snapshot.revision).toEqual({ content: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(snapshot.units.map((unit) => [unit.path, unit.provider, unit.state])).toEqual([
       ['deploy/compose.prod.yaml', 'compose', 'unsupported'],
@@ -150,7 +153,7 @@ describe('draftcanvas discover', () => {
     rmSync(join(moving, 'services', 'billing', 'pom.xml'));
     writeFileSync(join(moving, 'docker-compose.yml'), COMPOSE.replace('  mailer:', '  notifier:'));
     const result = await main(['discover', '--repo', moving, '--previous', first, '--output', second]);
-    expect(result.stdout).toBe('moving: 5 facts, 3 links from 2 files read, of 5 listed.\nNot read to the end: 1 unsupported.\n1 file read last time is no longer there.\n');
+    expect(result.stdout).toBe('moving: 5 facts, 3 links from 2 files read, of 4 listed.\nNot read to the end: 1 unsupported.\n1 file read last time is no longer there.\n');
     expect(read(second).units.find((unit) => unit.path === 'services/billing/pom.xml')).toEqual({ path: 'services/billing/pom.xml', provider: 'manifest', state: 'absent' });
 
     const compared = await main(['discover', '--compare', first, second]);
@@ -308,5 +311,143 @@ describe('draftcanvas check prints what it did before discovery read Compose fil
     // The hash of the report the commit before printed, which said `"format": 36` and was otherwise this.
     expect(json.length).toBe(2480);
     expect(fingerprint(json.replace('"format": 37', '"format": 36'))).toBe('130ef9aa24452da1');
+  });
+});
+
+/**
+ * A reference read from one connected source says nothing about another repository. `check --repo`
+ * holds a reference against the folder it is given only when the reference is that source's.
+ */
+describe('draftcanvas check holds a reference only against its own source', () => {
+  const shop = join(dir, 'two-shop');
+  const billing = join(dir, 'two-billing');
+  for (const folder of [shop, billing]) mkdirSync(join(folder, 'src'), { recursive: true });
+  writeFileSync(join(shop, 'pom.xml'), '<project><artifactId>shop</artifactId></project>\n');
+  writeFileSync(join(shop, 'src', 'Shop.java'), 'class Shop {}\n');
+  writeFileSync(join(shop, 'README.md'), '# Shop\n');
+  // Billing has a pom.xml too, and no Ledger.java any more.
+  writeFileSync(join(billing, 'pom.xml'), '<project><artifactId>billing</artifactId></project>\n');
+  const base = createDocument('Two sources');
+  const document = withSources(
+    {
+      ...base,
+      metadata: { ...base.metadata, id: 'two', createdAt: 0, updatedAt: 0 },
+      nodes: [
+        { ...createNode({ id: 'shop', type: 'service', text: 'Shop', x: 0, y: 0 }), evidence: [{ path: 'pom.xml', basis: 'observed' as const, symbol: 'shop', source: 'src_shop', via: 'manifest/1' }, { path: 'src/Shop.java', basis: 'observed' as const, symbol: 'Shop', source: 'src_shop' }] },
+        { ...createNode({ id: 'billing', type: 'service', text: 'Billing', x: 300, y: 0 }), evidence: [{ path: 'pom.xml', basis: 'observed' as const, symbol: 'billing', source: 'src_billing', via: 'manifest/1' }, { path: 'src/Ledger.java', basis: 'observed' as const, source: 'src_billing' }] },
+        { ...createNode({ id: 'docs', type: 'service', text: 'Docs', x: 600, y: 0 }), evidence: [{ path: 'README.md', basis: 'observed' as const }] },
+      ],
+      edges: [createEdge({ id: 'e1', source: 'shop', target: 'billing', semantic: 'http', semanticsOrigin: 'explicit' }), createEdge({ id: 'e2', source: 'billing', target: 'docs', semantic: 'http', semanticsOrigin: 'explicit' })],
+    },
+    [
+      { id: 'src_shop', name: 'shop' },
+      { id: 'src_billing', name: 'billing' },
+    ],
+  );
+  const file = join(dir, 'two.draftcanvas');
+  writeFileSync(file, serializeDocument(document));
+  const check = async (...args: string[]) => {
+    const result = await main(['check', file, '--today', '2026-01-01', '--json', ...args]);
+    return { code: result.code, stderr: result.stderr, report: result.stdout ? JSON.parse(result.stdout) : undefined };
+  };
+  const about = (report: { findings: { rule: string; subjects: string[]; message: string }[] }, rule: string) => report.findings.filter((entry) => entry.rule.startsWith(rule));
+
+  it('checks only references that name no source when no source is named, and says the rest were not checked', async () => {
+    const { code, report } = await check('--repo', shop);
+    // Billing's Ledger.java is not in Shop's folder: said of neither, because it was never Shop's to hold.
+    expect(code).toBe(0);
+    expect(about(report, 'evidence/missing-file')).toEqual([]);
+    expect(report.checked.evidence).toEqual({ cited: 1, intact: 1, notChecked: 4 });
+    expect(about(report, 'evidence/not-checked')).toMatchObject([{ class: 'unsupported', severity: 'info', subjects: [], message: '4 evidence entries cite a connected source (billing, shop) and were not checked against this folder. Check each source against its own: --repo <its folder> --source <its name>.' }]);
+    const text = await main(['check', file, '--repo', shop, '--today', '2026-01-01']);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain('5 evidence entries, 1 intact, 4 not checked');
+  });
+
+  it('checks a source’s references against that source’s folder, and no other’s', async () => {
+    const forShop = await check('--repo', shop, '--source', 'shop');
+    expect(forShop.code).toBe(0);
+    expect(forShop.report.checked.evidence).toEqual({ cited: 2, intact: 2, notChecked: 3 });
+    expect(about(forShop.report, 'evidence/missing')).toEqual([]);
+
+    const forBilling = await check('--repo', billing, '--source', 'src_billing');
+    expect(forBilling.code).toBe(1);
+    expect(forBilling.report.checked.evidence).toEqual({ cited: 2, intact: 1, notChecked: 3 });
+    expect(about(forBilling.report, 'evidence/missing-file').map((entry) => entry.subjects)).toEqual([['billing']]);
+    // What a run did not check, it says, with whose it was.
+    expect(about(forBilling.report, 'evidence/not-checked')[0]!.message).toBe('3 evidence entries were not checked in this run: 2 cite another connected source (shop), 1 names no source. Check each source against its own folder, and the ones that name none without --source.');
+  });
+
+  it('refuses a source it cannot tell, and --source with no folder', async () => {
+    expect(await main(['check', file, '--repo', shop, '--source', 'warehouse'])).toEqual({ code: 2, stdout: '', stderr: 'No connected source has the id or the name "warehouse". This diagram lists: billing (src_billing), shop (src_shop).\n' });
+    expect(await main(['check', file, '--source', 'shop'])).toEqual({ code: 2, stdout: '', stderr: '--source says which source the folder is: name the folder with --repo.\n' });
+    const twins = join(dir, 'twins.draftcanvas');
+    writeFileSync(twins, serializeDocument(withSources(document, [{ id: 'src_a', name: 'shop' }, { id: 'src_b', name: 'shop' }])));
+    expect(await main(['check', twins, '--repo', shop, '--source', 'shop'])).toEqual({ code: 2, stdout: '', stderr: '2 connected sources are called "shop". Use an id: src_a, src_b.\n' });
+    expect((await main(['check', twins, '--repo', shop, '--source', 'src_a'])).code).toBe(0);
+  });
+});
+
+describe('draftcanvas discover and what it is pointed at', () => {
+  const withoutTaken = (path: string) => JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), taken: null });
+
+  it('gives the same snapshot when its own output is inside the repository, as the guide’s example has it', async () => {
+    const inside = repository('inside');
+    const output = join(inside, 'shop.discovery.json');
+    const first = await main(['discover', '--repo', inside, '--name', 'shop', '--output', output]);
+    const one = withoutTaken(output);
+    const again = await main(['discover', '--repo', inside, '--name', 'shop', '--previous', output, '--output', output]);
+    // The snapshot is not one of the repository's files: not listed the second time, and never read.
+    expect(again.stdout).toBe(first.stdout);
+    expect(withoutTaken(output)).toBe(one);
+    expect(read(output).listing.files).toBe(5);
+    // Nor is an earlier snapshot kept beside it.
+    const earlier = join(inside, 'earlier.json');
+    writeFileSync(earlier, readFileSync(output));
+    rmSync(output);
+    const third = join(dir, 'inside-third.json');
+    await main(['discover', '--repo', inside, '--name', 'shop', '--previous', earlier, '--output', third]);
+    expect(read(third).listing.files).toBe(5);
+  });
+
+  it('refuses to write the snapshot over a file it reads', async () => {
+    const victim = repository('victim');
+    const before = readFileSync(join(victim, 'docker-compose.yml'), 'utf8');
+    for (const target of ['docker-compose.yml', 'package.json', join('services', 'billing', 'pom.xml')]) {
+      expect(await main(['discover', '--repo', victim, '--output', join(victim, target)]), target).toEqual({ code: 2, stdout: '', stderr: 'The output would overwrite a file that is read. Give it another name.\n' });
+    }
+    expect(readFileSync(join(victim, 'docker-compose.yml'), 'utf8')).toBe(before);
+    // Through another spelling of the same place, too.
+    expect((await main(['discover', '--repo', victim, '--output', join(victim, 'services', '..', 'package.json')])).code).toBe(2);
+  });
+
+  it('reads --previous and --compare only from regular files: a pipe or a folder is refused at once', async () => {
+    const good = join(dir, 'regular.json');
+    await main(['discover', '--repo', repo, '--output', good]);
+    const pipe = join(dir, 'a-pipe.json');
+    execFileSync('mkfifo', [pipe]);
+    for (const odd of [pipe, dir, '/dev/null', '/dev/zero']) {
+      const started = Date.now();
+      expect(await main(['discover', '--repo', repo, '--previous', odd, '--output', join(dir, 'never-2.json')]), odd).toMatchObject({ code: 2, stdout: '' });
+      expect(await main(['discover', '--compare', good, odd]), odd).toMatchObject({ code: 2, stdout: '' });
+      expect(await main(['discover', '--compare', odd, good]), odd).toMatchObject({ code: 2, stdout: '' });
+      expect(await main(['check', odd]), odd).toMatchObject({ code: 2, stdout: '' });
+      expect(Date.now() - started).toBeLessThan(2000);
+    }
+  });
+
+  it('prints nothing a terminal would act on or a reader would not see, whatever a name holds', async () => {
+    const output = join(dir, 'hidden.json');
+    const name = 'shop\u001b[31m\u009b31m\u202edlrow\u200b\u0007';
+    const result = await main(['discover', '--repo', repo, '--name', name, '--output', output]);
+    expect(result.code).toBe(0);
+    // The name is kept without what cannot be seen in it, and what is printed is plain.
+    expect(read(output).source.name).toBe('shop[31m31mdlrow');
+    expect(/[\p{C}\p{Default_Ignorable_Code_Point}]/u.test(result.stdout.replace(/\n/g, ''))).toBe(false);
+    const compared = await main(['discover', '--compare', output, output]);
+    expect(/[\p{C}\p{Default_Ignorable_Code_Point}]/u.test(compared.stdout.replace(/\n/g, ''))).toBe(false);
+    // An argument that is not a file is named back with what it hides shown as codes.
+    const missing = await main(['discover', '--compare', output, 'gone\u202etxt.json']);
+    expect(missing.stderr).toBe('gone\\u{202e}txt.json could not be read.\n');
   });
 });

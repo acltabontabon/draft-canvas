@@ -10,6 +10,8 @@ import { applyChanges } from '../../src/collab/apply';
 import type { Change } from '../../src/collab/changes';
 import { diffFile } from '../../src/collab/diff';
 import { indexOf } from '../../src/collab/fileIndex';
+import { fileBytes, MAX_SHARED_FILE_BYTES } from '../../src/collab/limits';
+import { LIMITS } from '../../src/document/limits';
 import { HostCore, type Commit } from '../../src/collab/hostCore';
 import type { Clock } from '../../src/collab/clock';
 import { GuestSession } from '../../src/collab/guestSession';
@@ -236,13 +238,47 @@ describe('a session whose owner chose to share source references', () => {
     expect(outcome.commit).toBeDefined();
     expect(host.file.nodes[1]!.evidence).toEqual([{ path: 'kept.ts', basis: 'inferred', source: 'src_shop', dirty: true, via: 'compose/2' }]);
 
-    // The list of sources is rebuilt from an id and a name each; anything else beside them refuses the patch.
-    const sources = host.receivePatch('guest', editor(), 2, wire([{ kind: 'sources', value: [{ id: 'src_shop', name: ' shop\u0007 ', path: '/Users/someone/shop', remote: 'git@example.com:shop.git' }] }]));
-    expect(sources.commit!.changes).toEqual([{ kind: 'sources', value: [{ id: 'src_shop', name: 'shop' }] }]);
+    // The owner's own change to the list is rebuilt from an id and a name each, as a file's is.
+    const mine = host.commitLocal({ ...host.file, sources: [{ id: 'src_shop', name: ' shop\u0007 ', path: '/Users/someone/shop', remote: 'git@example.com:shop.git' } as never] });
+    expect(mine!.changes).toEqual([{ kind: 'sources', value: [{ id: 'src_shop', name: 'shop' }] }]);
     expect(JSON.stringify(host.file.sources)).not.toMatch(/Users|git@/);
     for (const bad of [[{ name: 'no id' }], [{ id: 'a', name: 'x' }, { id: 'a', name: 'y' }], 'nope', Array.from({ length: 200 }, (_unused, index) => ({ id: `s${index}`, name: 'x' }))]) {
       expect(sanitizeChanges([{ kind: 'sources', value: bad }], host.file).ok).toBe(false);
     }
+  });
+
+  it('keeps the list of sources the owner\u2019s, whatever a collaborator sends and whatever is shared', () => {
+    for (const shareSources of [true, false]) {
+      const attempts: unknown[][] = [
+        [{ kind: 'sources', value: [] }],
+        [{ kind: 'sources', value: [{ id: 'src_evil', name: 'evil' }] }],
+        [{ kind: 'sources', value: [{ id: 'src_shop', name: 'pwned' }, { id: 'src_ops', name: 'ops' }] }],
+        [{ kind: 'sources', value: [{ id: 'src_shop', name: 'shop' }] }],
+      ];
+      for (const changes of attempts) {
+        const start = owned();
+        const host = new HostCore(start, Date.now, { shareSources });
+        expect(host.receivePatch('guest', editor(), 1, wire(changes))).toEqual({ ack: { clientSeq: 1 } });
+        expect(host.file.sources).toEqual(start.sources);
+      }
+      // With something else in the same patch: that is taken, the list is not.
+      const host = new HostCore(owned(), Date.now, { shareSources });
+      const outcome = host.receivePatch('guest', editor(), 1, wire([{ kind: 'sources', value: [] }, { kind: 'title', value: 'Renamed' }]));
+      expect(outcome.commit!.changes).toEqual([{ kind: 'title', value: 'Renamed' }]);
+      expect(host.file.sources).toEqual(owned().sources);
+    }
+    // And their own copy says so at once, where references are shared and the list is on their screen.
+    const { host, owner, guest, joined, connect } = session(true);
+    const link = connect();
+    guest.told.length = 0;
+    const held = guest.file!;
+    guest.file = withSources(held, [...held.sources!, { id: 'src_mine', name: 'mine' }]);
+    joined.localChanged();
+    link.settle();
+    expect(guest.told).toEqual(['refused']);
+    expect(guest.file.sources).toEqual(owner.file.sources);
+    expect(owner.file.sources!.map((source) => source.id)).toEqual(['src_ops', 'src_shop']);
+    host.end();
   });
 
   it('can be turned on while the session runs, and turning it off recalls nothing', () => {
@@ -423,6 +459,126 @@ describe('what a collaborator deletes and brings back, where references are not 
     expect(host.core.keptReferences).toBe(3);
     host.end();
     expect(host.core.keptReferences).toBe(0);
+  });
+});
+
+/* ------------------------------------------------- the size of what is shared -- */
+
+/** What the owner's side believes the shared file weighs, and what it does weigh. */
+const tracked = (host: HostCore): number => (host as unknown as { size: number }).size;
+const shared = (host: HostCore): number => fileBytes(host.snapshot());
+/** `growthOf` is close, not exact; this is far inside what it may be off by, and far outside what an attack needs. */
+const closeTo = (host: HostCore): void => {
+  const real = shared(host);
+  expect(Math.abs(tracked(host) - real), `tracked ${tracked(host)}, real ${real}`).toBeLessThanOrEqual(Math.max(16 * 1024, real * 0.02));
+};
+
+describe('the size of the shared file, where references are not shared', () => {
+  const cited = (count: number): DraftDocument =>
+    addNodes(
+      createDocument('Cited'),
+      Array.from({ length: count }, (_unused, index) => ({
+        ...createNode({ id: `n_${index}`, type: 'service', text: `S${index}`, x: index * 200, y: 0 }),
+        evidence: Array.from({ length: 8 }, (_also, at) => seen(`src/${'p'.repeat(400)}/${index}-${at}.ts`, { symbol: 's'.repeat(190), explanation: 'e'.repeat(290), source: 'src_shop', via: 'compose/1' })),
+      })),
+    );
+
+  it('is counted as it is shared: deleting and bringing back cited shapes moves it nowhere', () => {
+    const host = new HostCore(cited(40));
+    const guest = new Replica(host.snapshot(), 0);
+    const before = guest.local;
+    const start = shared(host);
+    expect(tracked(host)).toBe(start);
+    for (let round = 0; round < 80; round += 1) {
+      guestEdit(host, guest, (file) => removeElements(file, file.nodes.map((node) => node.id), []));
+      guestEdit(host, guest, () => before);
+      // Never below what an empty file weighs, let alone below nothing.
+      expect(tracked(host)).toBeGreaterThan(0);
+    }
+    closeTo(host);
+    expect(shared(host)).toBe(start);
+    // What each shape cited is no part of the count either way: a shape with references and one
+    // without weigh the same to a collaborator, coming and going.
+    const plain = new HostCore(withoutSourceReferences(cited(40)));
+    expect(tracked(host)).toBe(tracked(plain));
+  });
+
+  it('cannot be talked down: after any amount of that, the cap still holds', () => {
+    let now = 0;
+    const host = new HostCore(cited(40), () => now);
+    const guest = new Replica(host.snapshot(), 0);
+    const before = guest.local;
+    for (let round = 0; round < 80; round += 1) {
+      guestEdit(host, guest, (file) => removeElements(file, file.nodes.map((node) => node.id), []));
+      guestEdit(host, guest, () => before);
+    }
+    // Then as much as the counts allow, a patch at a time.
+    const ledger = editor();
+    const snippet = 'x'.repeat(LIMITS.maxCodeLength - 1000);
+    let refused = false;
+    for (let patch = 1; patch <= 12 && !refused; patch += 1) {
+      now += 2000;
+      const changes = Array.from({ length: 12 }, (_unused, index) => {
+        const id = `big_${patch}_${index}`;
+        return { kind: 'node', id, room: '', value: { id, type: 'code', x: index * 300, y: patch * 300, width: 240, height: 160, z: 0, code: snippet, language: 'plaintext' } };
+      });
+      ledger.lastClientSeq = 1000 + patch - 1;
+      refused = host.receivePatch('guest', ledger, 1000 + patch, changes).ack?.rejected === 'limits';
+      expect(shared(host)).toBeLessThanOrEqual(MAX_SHARED_FILE_BYTES);
+    }
+    expect(refused).toBe(true);
+  });
+
+  it('stays the real size of what is shared, whatever collaborators send', () => {
+    const counter = { n: 0 };
+    fc.assert(
+      fc.property(fc.integer(), fc.integer({ min: 10, max: 60 }), (seed, steps) => {
+        const rng = rngFrom(seed);
+        let start = seededFile(rng, 8);
+        for (let i = 0; i < 12; i += 1) start = citeEdit(start, rng, counter);
+        // And every shape citing as much as a shape can: what a miscount would be made of.
+        const heavy = Array.from({ length: 8 }, (_unused, at) => seen(`src/${'p'.repeat(400)}/${at}.ts`, { symbol: 's'.repeat(190), explanation: 'e'.repeat(290) }));
+        start = { ...start, nodes: start.nodes.map((node) => ({ ...node, evidence: heavy })) };
+        const host = new HostCore(start);
+        const guest = new Replica(host.snapshot(), 0);
+        const undo: DraftDocument[] = [];
+        for (let step = 0; step < steps; step += 1) {
+          const roll = rng();
+          if (roll < 0.15) {
+            // The owner cites, or edits: none of the first is shared, all of the second is.
+            host.commitLocal(rng() < 0.6 ? citeEdit(host.file, rng, counter) : randomEdit(host.file, rng));
+            const changes = diffFile(guest.confirmed, host.snapshot());
+            if (changes.length > 0) guest.reset(host.snapshot(), host.seq);
+          } else if (roll < 0.4) {
+            // Delete some shapes, cited or not, with what goes with them.
+            undo.push(guest.local);
+            guestEdit(host, guest, (file) => removeElements(file, file.nodes.filter(() => rng() < 0.5).map((node) => node.id), []));
+          } else if (roll < 0.6 && undo.length > 0) {
+            // Bring a past state back, whole: an undo, as their copy sends it.
+            const past = undo.pop()!;
+            guestEdit(host, guest, () => past);
+          } else if (roll < 0.75) {
+            // Try a reference of their own.
+            guestEdit(host, guest, (file) => citeEdit(file, rng, counter));
+          } else {
+            guestEdit(host, guest, (file) => randomEdit(file, rng));
+          }
+          closeTo(host);
+          expect(shared(host)).toBeLessThanOrEqual(MAX_SHARED_FILE_BYTES);
+        }
+      }),
+      { seed: 20261130, numRuns: 150 },
+    );
+  });
+
+  it('is measured again when the count has fallen far, not only when it nears the cap', () => {
+    let now = 0;
+    const host = new HostCore(cited(40), () => now);
+    // However the count came to be wrong, low is the direction that matters.
+    (host as unknown as { size: number }).size = -5_000_000;
+    now += 5;
+    host.receivePatch('guest', editor(), 1, wire([{ kind: 'fields', target: 'node', id: 'n_0', set: { text: 'Renamed' } }]));
+    closeTo(host);
   });
 });
 

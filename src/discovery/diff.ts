@@ -12,7 +12,9 @@
  *    snapshot under a complete listing); for the earlier run alone, a file with no unit under a
  *    complete listing was not there to read.
  * 3. Then: in both and reading the same is `same`; in both and reading differently is `changed`;
- *    only in the later is `new`; only in the earlier is `gone`, said "no longer found".
+ *    only in the later is `new`; only in the earlier is `gone`, said "no longer found". What a fact
+ *    is part of (`within`) counts as a difference only when the fact it is part of was itself read
+ *    both times: a parent whose file could not be read one time has not gone anywhere.
  * 4. Everything else is `inconclusive`, said "not read this time", with why. It is never guessed.
  *
  * So `gone` needs: found before, and now either its file was read to its end and it is not there
@@ -82,9 +84,10 @@ function unitStates(snapshot: Snapshot): Map<string, Unit['state']> {
   return new Map(snapshot.units.map((unit) => [`${unit.path}\u0000${unit.provider}`, unit.state]));
 }
 
-/** A finding as it is compared: without its id, and without the lines it was read on. */
-function meaning(item: Fact | Link, lines: boolean): string {
+/** A finding as it is compared: without its id, without the lines it was read on, and with what it is part of only where that can be told. */
+function meaning(item: Fact | Link, lines: boolean, part = true): string {
   const { id: _id, refs, ...rest } = item;
+  if (!part && 'within' in rest) delete (rest as { within?: string }).within;
   return JSON.stringify({ ...rest, refs: refs.map((ref: Ref) => (lines ? ref : { path: ref.path, ...(ref.symbol === undefined ? {} : { symbol: ref.symbol }) })) });
 }
 
@@ -142,6 +145,20 @@ export function compareSnapshots(earlier: Snapshot, later: Snapshot): Comparison
     return undefined;
   };
 
+  const factsBefore = new Map(before.facts.map((fact) => [fact.id, fact]));
+  const factsAfter = new Map(after.facts.map((fact) => [fact.id, fact]));
+  /**
+   * Whether what `a` and `b` are part of can be compared: every fact either names as its parent
+   * was read to its end in both runs. A parent that is in neither snapshot was read in neither.
+   */
+  const partKnown = (a: Fact | Link, b: Fact | Link): boolean => {
+    const parents = [(a as Fact).within, (b as Fact).within].filter((id): id is string => typeof id === 'string');
+    return parents.every((id) => {
+      const parent = factsBefore.get(id) ?? factsAfter.get(id);
+      return parent !== undefined && parent.refs.every((ref) => statesBefore.get(`${ref.path}\u0000${parent.by}`) === 'scanned' && statesAfter.get(`${ref.path}\u0000${parent.by}`) === 'scanned');
+    });
+  };
+
   const compared = <T extends Fact | Link>(left: readonly T[], right: readonly T[]): Compared<T>[] => {
     const earlierById = new Map(left.map((item) => [item.id, item]));
     const laterById = new Map(right.map((item) => [item.id, item]));
@@ -154,8 +171,9 @@ export function compareSnapshots(earlier: Snapshot, later: Snapshot): Comparison
       if (why) return { ...base, standing: 'inconclusive' as const, why };
       const byReader = readers.includes((a ?? b)!.by) ? { reader: true as const } : {};
       if (a && b) {
-        if (meaning(a, true) === meaning(b, true)) return { ...base, standing: 'same' as const };
-        if (meaning(a, false) === meaning(b, false)) return { ...base, standing: 'same' as const, moved: true as const };
+        const part = partKnown(a, b);
+        if (meaning(a, true, part) === meaning(b, true, part)) return { ...base, standing: 'same' as const };
+        if (meaning(a, false, part) === meaning(b, false, part)) return { ...base, standing: 'same' as const, moved: true as const };
         return { ...base, standing: 'changed' as const, ...byReader };
       }
       return { ...base, standing: a ? ('gone' as const) : ('new' as const), ...byReader };
