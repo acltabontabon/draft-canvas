@@ -29,7 +29,8 @@ Orders in the overview and Orders inside the Shop can be the same thing, drawn t
 1. Select a Service, Data Store, Queue, Actor, Component or Artifact and run **Draw this in another
    view…** from `⌘K`, or right-click it once the diagram has a second view.
 2. Go to the view where it should also appear. A bar at the top says what is in hand; `Esc` stops.
-3. Click where it goes.
+3. Click the canvas or a boundary where it goes, or press `Enter` to place it in the middle of the
+   view. A click on a shape selects it, so you can look inside it on the way to a deeper view.
 
 Each drawing of a thing wears a small **=** in its bottom-left corner. A thing drawn once shows
 nothing. The mark is the editor's, never part of an exported image.
@@ -46,7 +47,8 @@ nothing. The mark is the editor's, never part of an exported image.
 - **Where else is this?** (`G`, the toolbar's **Also drawn** line, right-click or `⌘K`) goes to the
   other drawing, or lists the views when there are several. `⇧G` comes back.
 - **Make this its own thing** stops one drawing following the others. Deleting a drawing leaves the
-  rest as they are.
+  rest as they are. If the deleted drawing held what is inside the thing, another drawing takes it
+  over; undo puts it back.
 - A thing is taken apart in one place: **Look inside** on a drawing that holds nothing reads **Go to
   where it's detailed** and opens the drawing that does. `⇧G` returns to the drawing you came from.
 

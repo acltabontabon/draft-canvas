@@ -259,7 +259,7 @@ export function useProposalReview(proposal: Proposal, onChanged: ProposalChanged
         // revision `ready` was worked out at lets `applyToFile` refuse atomically, inside the same
         // synchronous pass that would otherwise commit.
         const file = ready.file;
-        const applied = useEditorStore.getState().applyToFile(`Applied proposal: ${proposal.summary}`, () => file, ready.revision);
+        const applied = useEditorStore.getState().applyToFile(`Applied proposal: ${proposal.summary}`, () => file, ready.revision, { asGiven: true });
         if (!applied) {
           setError('The diagram changed while this was being accepted. Nothing was committed; accept it again.');
           return begun.proposal;

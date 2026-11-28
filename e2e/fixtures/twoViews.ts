@@ -51,3 +51,15 @@ export function drawnTwiceStore(): OutageDocument {
   store.edges.push(edge('orders-stock', 'orders', 'stock', 'readsWrites'));
   return store;
 }
+
+/**
+ * The same store three views deep: Checkout is a service inside the Storefront, with nothing
+ * drawn in it yet. What a journey that carries a part down through one view into the next starts
+ * from.
+ */
+export function threeLevelStore(): OutageDocument {
+  const store = twoViewStore();
+  const storefront = store.nodes.find((entry) => entry.id === 'storefront') as { inside: { nodes: Array<Record<string, unknown>> } };
+  storefront.inside.nodes.push(node('checkout', 'service', 'Checkout', 640, 0));
+  return store;
+}

@@ -42,17 +42,24 @@ export function applyChanges(file: DraftDocument, changes: readonly Change[]): D
   const before = indexOf(file);
   const adds = changes.filter((change) => change.kind === 'node' && change.value !== null && !before.nodes.has(change.id));
   let next = adds.length > 0 ? applyRooms(file, adds) : file;
-  for (const change of changes) if (change.kind === 'move') next = move(next, change);
+  // Shapes before what goes with them. A room exists only while it holds a shape, so connectors,
+  // flows and sketches have nowhere to arrive until the shapes they follow are there; and when a
+  // room's shapes all leave it, what is left in it goes with the room. Those are then read from the
+  // file as it was (`before`), which is what a room handed whole to another shape needs: the
+  // inside of a part moved to another of its drawings lost every connector on the way.
+  for (const change of changes) if (change.kind === 'move' && change.target === 'node') next = move(next, change, before);
+  for (const change of changes) if (change.kind === 'move' && change.target !== 'node') next = move(next, change, before);
   next = applyRooms(next, changes);
   return applyFileFields(next, changes);
 }
 
 /* ------------------------------------------------------------------ moves -- */
 
-function move(file: DraftDocument, change: Extract<Change, { kind: 'move' }>): DraftDocument {
+function move(file: DraftDocument, change: Extract<Change, { kind: 'move' }>, before: FileIndex): DraftDocument {
   const index = indexOf(file);
   const located = elementsOf(index, change.target).get(change.id);
-  if (!located || located.room === change.room) return file;
+  if (!located) return change.target === 'node' ? file : arrive(file, index, change, before);
+  if (located.room === change.room) return file;
   const from = index.rooms.get(located.room)?.path;
   const to = pathOf(index, change.room);
   if (!from || !to) return file;
@@ -73,6 +80,24 @@ function move(file: DraftDocument, change: Extract<Change, { kind: 'move' }>): D
   const added = updateRoom(removed, to, (view) => write(view, [...itemsOf(view, key), located.value]));
   // The destination stopped resolving: leave the element where it was rather than lose it.
   return added === removed ? file : added;
+}
+
+/**
+ * A connector, flow or sketch whose room went when its last shape was moved out, earlier in this
+ * same batch: put down where it was moving to, as the file had it before the batch. Only then: an
+ * element that is simply not in a room that still exists was deleted, and a move does not bring
+ * it back.
+ */
+function arrive(file: DraftDocument, index: FileIndex, change: Extract<Change, { kind: 'move' }>, before: FileIndex): DraftDocument {
+  const was = elementsOf(before, change.target).get(change.id);
+  if (!was || was.room === change.room || index.rooms.has(was.room)) return file;
+  const to = pathOf(index, change.room);
+  if (!to) return file;
+  const key = COLLECTION_OF[change.target];
+  return updateRoom(file, to, (view) => {
+    const items = [...itemsOf(view, key), was.value];
+    return key === 'ink' ? withInk(view, items as DraftInk[]) : { ...view, [key]: items };
+  });
 }
 
 function updateRoom(file: DraftDocument, path: DepthPath, fn: (view: DraftDocument) => DraftDocument): DraftDocument {

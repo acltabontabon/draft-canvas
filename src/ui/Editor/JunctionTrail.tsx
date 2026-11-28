@@ -80,14 +80,13 @@ export function JunctionPlacing() {
  */
 function PartInHand() {
   const sourceId = useUiStore((state) => state.junctionPlacing?.sourceId);
-  const document = useEditorStore((state) => state.document);
-  const path = useEditorStore((state) => state.path);
-  const outer = useEditorStore((state) => state.outer);
   const { getZoom } = useReactFlow();
   const ghostRef = useRef<HTMLSpanElement>(null);
 
-  // Read from the whole file: the person has usually changed rooms since picking it up.
-  const note = sourceId ? placingNote({ document, path, outer }, sourceId) : null;
+  // Read from the whole file: the person has usually changed rooms since picking it up. One
+  // remembered answer (`placingNote`), the same object until what it says changes, so the bar is
+  // drawn again when the view starts or stops taking the part and not on every edit or drag.
+  const note = useEditorStore((state) => (sourceId ? placingNote(state, sourceId) : null));
 
   // The part was deleted while it was in hand: there is nothing left to place.
   useEffect(() => {
@@ -130,7 +129,9 @@ function PartInHand() {
             </>
           )}
         </span>
-        <kbd>Esc</kbd>
+        {/* For someone who got here without a pointer: said, since the bar has room to show one key. */}
+        <span className="dc-sr-only">{placeable ? '. Press Enter to place it in the middle of this view, or Escape to stop.' : '. Press Escape to stop.'}</span>
+        <kbd aria-hidden="true">Esc</kbd>
       </div>
       {placeable && <span ref={ghostRef} className="dc-junction-ghost" data-part="true" aria-hidden="true" />}
     </>

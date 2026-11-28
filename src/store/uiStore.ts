@@ -1042,7 +1042,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
   requestExample: () => set({ newCanvasRequest: { kind: 'example' } }),
   requestCanvas: (document) => set({ newCanvasRequest: { kind: 'canvas', document } }),
   flowTrace: null,
-  setFlowTrace: (flowTrace) => set({ flowTrace }),
+  // Tracing takes no edits (`editingLockedIn`): whatever was in hand to be placed is put down.
+  setFlowTrace: (flowTrace) => set(flowTrace ? { flowTrace, junctionPlacing: null } : { flowTrace }),
   armed: null,
   pencil: null,
   setPencil: (pencil) =>
@@ -1176,8 +1177,10 @@ export const useUiStore = create<UiStore>((set, get) => ({
   requestFit: () => set((state) => ({ fitRequestId: state.fitRequestId + 1 })),
   clearFitRequest: (id) => set((state) => (state.fitRequestId === id ? { fitRequestId: 0 } : state)),
   setExportOpen: (exportOpen) => set({ exportOpen, ...(!exportOpen ? { shareFromHere: false } : {}) }),
-  setReadOnly: (readOnly) => set({ readOnly }),
-  setHistoryLens: (historyLens) => set({ historyLens }),
+  // A diagram that takes no edits has nothing in hand to place: left there, the next click would
+  // try to put a drawing on a diagram that is being read, or on the live one behind the lens.
+  setReadOnly: (readOnly) => set(readOnly ? { readOnly, junctionPlacing: null } : { readOnly }),
+  setHistoryLens: (historyLens) => set(historyLens ? { historyLens, junctionPlacing: null } : { historyLens }),
   setAboutOpen: (aboutOpen) => set({ aboutOpen }),
   setDiagnosticsOpen: (diagnosticsOpen) => set({ diagnosticsOpen }),
   setCollabOpen: (collabOpen) => set({ collabOpen }),

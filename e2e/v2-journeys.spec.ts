@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { connect, create, newCanvas } from './canvas';
-import { drawnTwiceStore, twoViewStore } from './fixtures/twoViews';
+import { drawnTwiceStore, threeLevelStore, twoViewStore } from './fixtures/twoViews';
 
 /*
  * Journeys through the editor as a whole, one per promise it makes. Each new capability adds a
@@ -180,5 +180,70 @@ test.describe('journeys', () => {
     await expect(shape(page, 'intake')).toBeVisible();
     await trail.getByRole('button', { name: /^Go back to Orders · inside Storefront$/ }).click();
     await expect(shape(page, 'orders-again')).toBeVisible();
+  });
+
+  test('a part is carried down through one view into the next, with the mouse alone', async ({ page }) => {
+    await importDocument(page, threeLevelStore(), 'store.draftcanvas');
+    await expect(shape(page, 'orders')).toBeVisible();
+
+    // Picked up from the right-click menu, which offers it now that the diagram has another view.
+    await shape(page, 'orders').locator('.dc-node').click({ button: 'right' });
+    await page.getByRole('menu').getByRole('menuitem', { name: 'Draw this in another view…' }).click();
+    await expect(bar(page)).toContainText('Go to the view where Orders should also appear');
+
+    // Into the Storefront: a click selects it, its own button goes inside.
+    await shape(page, 'storefront').locator('.dc-node').click();
+    await popover(page).getByRole('button', { name: 'Look inside' }).click();
+    await expect(shape(page, 'catalog')).toBeVisible();
+    await expect(bar(page)).toContainText('Click to place Orders here');
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+
+    // This view would take the part, and Checkout is a shape in it. The click must select
+    // Checkout, not put Orders on top of it: it is the only way on to the view inside.
+    await shape(page, 'checkout').locator('.dc-node').click();
+    await expect(shape(page, 'checkout')).toHaveClass(/\bselected\b/);
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    await expect(marked(page)).toHaveCount(0);
+    await expect(bar(page)).toContainText('Click to place Orders here');
+
+    await popover(page).getByRole('button', { name: 'Look inside' }).click();
+    await expect(shape(page, 'catalog')).toHaveCount(0);
+    await expect(page.locator('.react-flow__node')).toHaveCount(0);
+    await expect(bar(page)).toContainText('Click to place Orders here');
+
+    // Inside Checkout, on open canvas: placed.
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.click(pane.x + pane.width / 2, pane.y + pane.height / 2 + 120);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(page.locator('.react-flow__node')).toHaveCount(1);
+    await expect(marked(page)).toHaveCount(1);
+    await expect(marked(page)).toContainText('Orders');
+    await expect(popover(page).locator('.dc-element-same')).toHaveText('Also drawn at the top level');
+
+    // Nothing was left in the view passed through on the way.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press(`${MOD}+ArrowUp`);
+    await expect(shape(page, 'checkout')).toBeVisible();
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    await expect(marked(page)).toHaveCount(0);
+  });
+
+  test('Enter places the part in hand in the middle of the view', async ({ page }) => {
+    await importDocument(page, twoViewStore(), 'store.draftcanvas');
+    await shape(page, 'orders').locator('.dc-node').click();
+    await runCommand(page, 'Draw this in another view');
+    // Its own view does not take it: Enter places nothing and it stays in hand.
+    await page.keyboard.press('Enter');
+    await expect(bar(page)).toBeVisible();
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+
+    await shape(page, 'storefront').locator('.dc-node').click();
+    await page.keyboard.press(`${MOD}+ArrowDown`);
+    await expect(shape(page, 'catalog')).toBeVisible();
+    await expect(bar(page)).toContainText('Press Enter to place it in the middle of this view');
+    await page.keyboard.press('Enter');
+    await expect(bar(page)).toHaveCount(0);
+    await expect(page.locator('.react-flow__node')).toHaveCount(4);
+    await expect(marked(page)).toHaveCount(1);
   });
 });

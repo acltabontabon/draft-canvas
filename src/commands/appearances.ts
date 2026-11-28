@@ -156,24 +156,50 @@ export interface PlacingNote {
   says: string;
 }
 
-/** The part in hand as the room on screen takes it. `null` when the part is gone from the file. */
+/** What the last note was worked out from, and the note. One part is in hand at a time. */
+let lastNote: { nodes: readonly DraftNode[]; outer: readonly DraftNode[] | null; path: DepthPath; sourceId: string; note: PlacingNote | null } | null = null;
+
+const sameNote = (a: PlacingNote | null, b: PlacingNote | null): boolean =>
+  a === b || (a !== null && b !== null && a.name === b.name && a.width === b.width && a.height === b.height && a.refusal === b.refusal);
+
+/**
+ * The part in hand as the room on screen takes it. `null` when the part is gone from the file.
+ *
+ * Asked by the bar and by the canvas on every store update while a part is in hand, so it is
+ * worked out once for what it depends on (the room, the shapes in it, the rest of the file and
+ * which part) and handed back until one of those changes. The same object comes back for as long
+ * as it says the same, too: a drag gives the room new shapes without changing what a click would
+ * do, and nothing that reads this re-renders for it.
+ */
 export function placingNote(state: FileState, sourceId: string): PlacingNote | null {
+  const nodes = state.document.nodes;
+  const outer = state.outer?.nodes ?? null;
+  if (lastNote && lastNote.nodes === nodes && lastNote.outer === outer && lastNote.sourceId === sourceId && samePath(lastNote.path, state.path)) return lastNote.note;
   const file = fileOf(state);
   const source = drawingOf(file, sourceId);
   const refusal = placingRefusal(file, sourceId, state.path);
-  if (!source || refusal === 'gone') return null;
-  return {
-    name: displayNameFor(source.node),
-    width: source.node.width,
-    height: source.node.height,
-    refusal,
-    says: refusal && refusal !== 'own-view' ? REFUSALS[refusal] : '',
-  };
+  const made: PlacingNote | null =
+    !source || refusal === 'gone'
+      ? null
+      : {
+          name: displayNameFor(source.node),
+          width: source.node.width,
+          height: source.node.height,
+          refusal,
+          says: refusal && refusal !== 'own-view' ? REFUSALS[refusal] : '',
+        };
+  const note = lastNote && lastNote.sourceId === sourceId && sameNote(lastNote.note, made) ? lastNote.note : made;
+  lastNote = { nodes, outer, path: state.path, sourceId, note };
+  return note;
 }
 
-/** Whether a part is in hand that the room on screen will not take: a click there places nothing. */
+/**
+ * Whether a part is in hand that the room on screen will not take: a click there places nothing.
+ * The canvas's selector, so it reads the remembered note and nothing else; `false`, and nothing
+ * read at all, when no part is in hand.
+ */
 export function placingRefused(state: FileState, placing: { sourceId: string; part?: true } | null): boolean {
-  return placing?.part === true && placingRefusal(fileOf(state), placing.sourceId, state.path) !== null;
+  return placing?.part === true && placingNote(state, placing.sourceId)?.refusal !== null;
 }
 
 /**
@@ -204,9 +230,29 @@ function placeDrawing(center: { x: number; y: number }): boolean {
 /**
  * Puts down whatever is in hand where the canvas was clicked: a linked Junction's counterpart, or
  * another drawing of a part. The canvas asks this one question and does not need to know which.
+ *
+ * `on` is the kind of shape the click landed on, when it landed on one. Only the canvas itself and
+ * a Boundary take what is in hand: a Boundary covers the canvas, and "inside this section" is where
+ * a drawing is usually wanted. A click on any other shape places nothing and is left to select it,
+ * as a click always does. Placing there instead put the drawing on top of the very shape somebody
+ * was choosing in order to look inside it, on the way to a deeper view, and with the mouse there
+ * was then no way to get there.
  */
-export function placeInHand(center: { x: number; y: number }): boolean {
+export function placeInHand(center: { x: number; y: number }, on?: DraftNode['type']): boolean {
+  if (on !== undefined && on !== 'group') return false;
   return useUiStore.getState().junctionPlacing?.part ? placeDrawing(center) : placeCounterpart(center);
+}
+
+/**
+ * Enter, with a part in hand: puts it down in the middle of the view, for someone who got here
+ * without a pointer. The same refusals as a click: where the view will not take it, nothing is
+ * placed and it stays in hand. `false` when nothing was placed.
+ */
+export function placeInHandAtCentre(ctx: CommandContext): boolean {
+  if (!useUiStore.getState().junctionPlacing?.part) return false;
+  const { camera } = ctx;
+  const { x, y, zoom } = camera.getViewport();
+  return placeDrawing({ x: (camera.viewWidth / 2 - x) / zoom, y: (camera.viewHeight / 2 - y) / zoom });
 }
 
 /**

@@ -575,11 +575,11 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       event.stopPropagation();
       finishRecoveryConnect(node.id);
     } else if (editable && useUiStore.getState().junctionPlacing) {
-      // On a shape too: a boundary covers the pane, and "inside this section" is where a
-      // counterpart usually goes. The click places it; it does not select what it landed on.
-      // A part this view will not take stays in hand, and the click selects as it always does:
-      // that is how someone picks the shape to look inside on the way to another view.
-      placeInHand(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+      // On a Boundary too: it covers the pane, and "inside this section" is where a counterpart or
+      // a drawing usually goes. On any other shape the click places nothing and selects it, as it
+      // always does (`placeInHand`): that is how someone picks the shape to look inside on the way
+      // to a deeper view.
+      placeInHand(screenToFlowPosition({ x: event.clientX, y: event.clientY }), nodeIndex(useEditorStore.getState().document.nodes).get(node.id)?.type ?? 'service');
     } else if (useEditorStore.getState().mode === 'present' && nodeIndex(useEditorStore.getState().document.nodes).get(node.id)?.link) {
       // Nothing is selectable while presenting, so a click on a linked Junction can mean only one
       // thing: go where it continues (or show the places, when there are several). Any other shape

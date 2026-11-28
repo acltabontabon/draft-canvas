@@ -86,7 +86,8 @@ it also aligns, distributes and matches sizes.
 
 With one Service, Data Store, Queue, Actor, Component or Artifact selected, **Draw this in another
 view…** draws the same thing in a second view. Once it is drawn again, **Where else is this?** goes
-to its other drawings and **Make this its own thing** separates one. See
+to its other drawings and **Make this its own thing** separates one. While it is in hand, `Enter`
+places it in the middle of the view and `Esc` puts it away. See
 [Draw one thing in more than one view](depth.md#draw-one-thing-in-more-than-one-view).
 
 ## Keys in other guides

@@ -177,7 +177,7 @@ export async function restoreElements(oid: Oid, chosen: ElementChange[]): Promis
     if (picked.length === 0) return refused('Those elements are already as they were.');
     const next = repairReferences(applyChanges(live, picked));
     const label = chosen.length === 1 ? `“${chosen[0]!.label}”` : `${chosen.length} elements`;
-    if (!useEditorStore.getState().applyToFile(`Restore ${label}`, () => next, expectedRevision)) {
+    if (!useEditorStore.getState().applyToFile(`Restore ${label}`, () => next, expectedRevision, { asGiven: true })) {
       return refused('The diagram changed meanwhile; nothing was replaced. Try again.');
     }
     service.requestCapture('restore');

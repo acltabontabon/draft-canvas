@@ -26,6 +26,7 @@ import { labelGroupPlan } from '../src/edges/labelGroups';
 import { embed, totals, viewOf } from '../src/depth/tree';
 import type { DraftDocument, DraftNode, DraftSequence } from '../src/document/types';
 import { touchesSame } from '../src/appearances/groups';
+import { drawingPeerCount } from '../src/store/appearances';
 import { createMessage, insertItem, updateMessage, wrapItems } from '../src/document/sequenceOps';
 import { describeContext, describeNode, naturalSequenceSizeFor, sequenceLayoutFor } from '../src/nodes/describe';
 import { LIGHT } from '../src/render/theme/tokens';
@@ -277,6 +278,52 @@ describe(`a document with ${NODE_COUNT} nodes and ~${EDGE_COUNT} edges`, () => {
     reads = 0;
     expect(touchesSame(before, [...edited(2500, { x: 7 })].reverse())).toBe(false);
     expect(reads).toBeLessThan(before.length * 4);
+  });
+
+  /**
+   * Every shape on the canvas asks, on every store update, how many other drawings its thing has
+   * (`drawingPeerCount`, for the mark a shared drawing wears). A drag hands the store a new list of
+   * shapes every frame, so the index behind the answer is rebuilt every frame: once, in one pass,
+   * however many shapes ask, and never at all for a file in which nothing is drawn twice. Counted in
+   * reads of the shapes, as above: a second build, or a scan per asker, shows as a multiple.
+   */
+  it('builds the index of shared drawings once per update, and never for a file without one', () => {
+    const SHAPES = 5000;
+    /** One pass reads a shape a handful of times (is it shared, has it an inside, is its id a group's). */
+    const READS_A_SHAPE = 8;
+    let reads = 0;
+    const counted = (node: DraftNode): DraftNode => new Proxy(node, { get: (target, key, receiver) => ((reads += 1), Reflect.get(target, key, receiver)) });
+    // 500 shared drawings: 250 things, each drawn twice.
+    const raw = Array.from({ length: SHAPES }, (_, i) => ({ ...createNode({ id: `n${i}`, type: 'service' as const, x: i * 10, y: 0 }), ...(i % 10 === 0 ? { same: `s_${Math.floor(i / 20)}` } : {}) }));
+    expect(raw.filter((node) => node.same).length).toBe(500);
+    const stateOf = (nodes: DraftNode[]) => ({ document: { ...createDocument('Shared'), nodes }, path: [] as string[], outer: null });
+    const askEveryShape = (state: ReturnType<typeof stateOf>) => {
+      let marked = 0;
+      // What each shape's selector passes: its own `same`, read off the plain shape so the asking
+      // itself is not counted.
+      for (const node of raw) if (drawingPeerCount(state, node.same) > 0) marked += 1;
+      return marked;
+    };
+
+    let nodes = raw.map(counted);
+    for (let frame = 0; frame < 30; frame += 1) {
+      // A drag frame: one shape moved, every other shape the same object as before.
+      nodes = nodes.map((node, i) => (i === 2501 ? counted({ ...raw[2501]!, x: frame }) : node));
+      const state = stateOf(nodes);
+      reads = 0;
+      expect(askEveryShape(state)).toBe(500);
+      expect(reads).toBeLessThan(SHAPES * READS_A_SHAPE);
+      // Asked again within the same update, by all 5,000: answered from what was built.
+      const built = reads;
+      askEveryShape(state);
+      expect(reads).toBe(built);
+    }
+
+    // Nothing drawn twice: no shape passes a `same`, and nothing is read however many ask.
+    const plain = stateOf(raw.map((node) => counted({ ...node, same: undefined })));
+    reads = 0;
+    for (let i = 0; i < SHAPES; i += 1) expect(drawingPeerCount(plain, undefined)).toBe(0);
+    expect(reads).toBe(0);
   });
 
   it('asks nothing of the document for a shape that cannot be attached, frame after frame', () => {

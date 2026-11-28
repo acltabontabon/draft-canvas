@@ -88,8 +88,24 @@ export interface DrawingReading {
 const isName = (field: SharedField): boolean => field === 'text' || field === 'textOrigin';
 const byId = (a: Appearance, b: Appearance): number => (a.node.id < b.node.id ? -1 : a.node.id > b.node.id ? 1 : 0);
 
-/** The one reading last handed out: a popover is open on one shape at a time. */
-let lastReading: { key: string; reading: DrawingReading } | null = null;
+/**
+ * The reading last handed out for each shape asked about. One slot would do for one popover, and
+ * with two readers mounted (a popover and anything else that asks) each would evict the other and
+ * both would get a fresh object on every store update. Bounded: the least recently asked goes
+ * first, and a reading is a few short strings.
+ */
+const READINGS_KEPT = 16;
+const readings = new Map<string, { key: string; reading: DrawingReading }>();
+
+function remembered(id: string, key: string, make: () => DrawingReading): DrawingReading {
+  const known = readings.get(id);
+  // Asked again: moved to the end, so what is dropped when the map fills is what nobody reads.
+  if (known) readings.delete(id);
+  const entry = known && known.key === key ? known : { key, reading: make() };
+  readings.set(id, entry);
+  if (readings.size > READINGS_KEPT) readings.delete(readings.keys().next().value!);
+  return entry.reading;
+}
 
 /**
  * Where else the thing drawn as `id` is, and what its drawings disagree on. `null` for a shape
@@ -127,8 +143,5 @@ export function drawingReading(state: FileState, id: string, same: string | unde
   }
 
   const key = [id, ownName ? 'own' : '', calledElsewhere ?? '\u0000', differs.join(','), ...places.map((place) => `${place.id}@${pathKey(place.path)}:${place.where}`)].join('\u0001');
-  if (lastReading?.key === key) return lastReading.reading;
-  const reading: DrawingReading = { places, differs, calledElsewhere, ownName };
-  lastReading = { key, reading };
-  return reading;
+  return remembered(id, key, () => ({ places, differs, calledElsewhere, ownName }));
 }

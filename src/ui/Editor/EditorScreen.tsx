@@ -39,7 +39,7 @@ import { boundsOf, placeNear } from '../../document/operations';
 import { naturalCodeSize, describeContext } from '../../nodes/describe';
 import { isActivatableTarget, isEditableTarget, isInOwnKeyboardRegion, isTextChord } from '../../lib/isEditableTarget';
 import { followJunction, junctionKey, type JunctionKeyAction } from '../../commands/junctions';
-import { drawingKey, lookInsideFrom } from '../../commands/appearances';
+import { drawingKey, lookInsideFrom, placeInHandAtCentre } from '../../commands/appearances';
 import { JunctionPeek } from '../../canvas/JunctionPeek';
 import { JunctionPlacing, JunctionTrail } from './JunctionTrail';
 import { handleSequenceKey } from '../../canvas/sequence/sequenceKeys';
@@ -553,8 +553,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
 
   // Filled in below, once the command context exists: the keyboard is wired before it.
   const junctionKeys = useRef<(action: JunctionKeyAction) => boolean>(() => false);
-  const goInside = useRef<(id: string) => void>((id) => void lookInside(id));
-  useKeyboard({ createAtPointer, onPresent, playback, junctionKeys, goInside });
+  const drawingKeys = useRef<DrawingKeys>({ inside: (id) => void lookInside(id), place: () => false });
+  useKeyboard({ createAtPointer, onPresent, playback, junctionKeys, drawingKeys });
   useSelectionAnnouncements();
 
   // A file or flowchart text dropped onto the canvas. The browser's default for a dropped file is
@@ -595,8 +595,12 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       return junctionKey(ctx, action) || (action === 'follow' && drawingKey(ctx));
     };
     // ⌘↓ on a drawing whose thing is detailed in another of its drawings goes there by the trail,
-    // so Back returns; on any other shape it steps in as ever (`commands/appearances.ts`).
-    goInside.current = (id) => void lookInsideFrom(buildCommandContext(), id);
+    // so Back returns; on any other shape it steps in as ever. Enter, with a part in hand, puts it
+    // down in the middle of the view (`commands/appearances.ts`).
+    drawingKeys.current = {
+      inside: (id) => void lookInsideFrom(buildCommandContext(), id),
+      place: () => placeInHandAtCentre(buildCommandContext()),
+    };
   }, [buildCommandContext]);
 
   // The empty canvas's starter row runs the palette's own command rather than calling the store
@@ -926,21 +930,32 @@ const PLAIN_ARROWS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'Arro
  * reload the editor rather than patching it in place), which is a development convenience only;
  * moving the hook out would split the dispatch from the helpers it shares with this screen.
  */
+/**
+ * What two keys do for a part drawn in more than one view, handed in because both need the camera:
+ * `inside` steps into a shape, or goes to where its thing is taken apart when that is another
+ * drawing (`⌘↓`); `place` puts down the part in hand in the middle of the view (`Enter`), `false`
+ * when nothing was placed.
+ */
+export interface DrawingKeys {
+  inside: (id: string) => void;
+  place: () => boolean;
+}
+
 // oxlint-disable-next-line react/only-export-components -- see above
 export function useKeyboard({
   createAtPointer,
   onPresent,
   playback,
   junctionKeys,
-  goInside,
+  drawingKeys,
 }: {
   createAtPointer: (preset: Preset) => void;
   onPresent: (flowId?: string) => void;
   playback: ReturnType<typeof useFlowPlayback>;
   /** Follows the selected Junction, or steps along where following has led. False when there is nothing to do. */
   junctionKeys?: RefObject<(action: JunctionKeyAction) => boolean>;
-  /** Steps into the shape, or goes to where its thing is taken apart when that is another drawing. */
-  goInside?: RefObject<(id: string) => void>;
+  /** What the keys do for a part drawn in more than one view (`DrawingKeys`). */
+  drawingKeys?: RefObject<DrawingKeys>;
 }) {
   const setExportOpen = useUiStore((state) => state.setExportOpen);
   const setShortcutsOpen = useUiStore((state) => state.setShortcutsOpen);
@@ -1323,7 +1338,7 @@ export function useKeyboard({
               return;
             }
             event.preventDefault();
-            if (goInside) goInside.current(nodes[0]!);
+            if (drawingKeys) drawingKeys.current.inside(nodes[0]!);
             else void lookInside(nodes[0]!);
             return;
           }
@@ -1642,6 +1657,13 @@ export function useKeyboard({
           if (playback.active || state.focus.active) return;
           const uiState = useUiStore.getState();
           if (uiState.quickConnect || uiState.openAttachmentDetail) return;
+          // A part in hand: Enter puts it down in the middle of the view, where the view takes it.
+          // The key is the part's while it is held, so it never also opens a name for editing.
+          if (event.key === 'Enter' && uiState.junctionPlacing?.part) {
+            event.preventDefault();
+            drawingKeys?.current.place();
+            return;
+          }
           const { nodes, edges } = state.selection;
           if (nodes.length === 1 && edges.length === 0) {
             const target = state.document.nodes.find((n) => n.id === nodes[0]);
@@ -1731,7 +1753,7 @@ export function useKeyboard({
   }, [
     arm,
     createAtPointer,
-    goInside,
+    drawingKeys,
     junctionKeys,
     onPresent,
     openContextMenuFromKeyboard,

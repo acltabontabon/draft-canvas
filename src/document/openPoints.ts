@@ -36,7 +36,7 @@ export const OPEN_POINT_HINTS: Record<OpenPointKind, string> = {
   parked: 'Deliberately put off for now',
 };
 
-function withOpenPoints(doc: DraftDocument, openPoints: OpenPoint[]): DraftDocument {
+export function withOpenPoints(doc: DraftDocument, openPoints: OpenPoint[]): DraftDocument {
   return openPoints === doc.openPoints ? doc : { ...doc, openPoints };
 }
 

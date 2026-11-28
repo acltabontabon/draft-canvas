@@ -305,12 +305,24 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   inside are each drawing's own, and `ownName` lets one keep its own words. Do not add a field to
   the shared list without saying why every view must agree on it.
 - Only `settleSame` carries a shared field across drawings, after a local edit, behind the
-  `touchesSame` gate: `editorStore.apply`/`applyToFile` and an agent's update. Never on a remote
-  change, undo or repair. Drawings that disagree are left as they are and read through `readingOf`
-  (the home's value, else the lowest shape id's; never file order), which also says what `differs`.
+  `touchesSame` gate: in `editorStore.apply` (an edit to the room on screen) and in an agent's
+  update (`agent/patch.ts`). `applyToFile` settles only a recipe that is a plain edit to one place
+  in the file, and only when a room's shapes changed in a way `touchesSame` accepts, asked room by
+  room; today no caller is one. Every caller passes `{ asGiven: true }`, which settles nothing: a
+  file already settled where it was made (an agent's commit, a proposal), a file put back (restore,
+  merge, a collaborator's changes undone), and an action that wrote the group itself and means
+  exactly that ("Use the shared name", find and replace, "Make this its own thing", drawing again).
+  A new `applyToFile` caller says which it is. Never on a remote change, undo or repair. Drawings
+  that disagree are left as they are and read through `readingOf` (the home's value, else the
+  lowest shape id's; never file order), which also says what `differs`.
 - A copy is a new thing; several drawings copied together stay one thing under a new id; a move
   (cut and paste) keeps identity. Nothing depends on file order, and validation reads `same` on its
   own: a group of one is valid, and so is a file where two drawings disagree.
+- A delete that takes the drawing which holds a thing's inside hands that inside (shapes,
+  connectors, flows, sketches, level, camera, every id as it was, so open points keep their
+  targets) to a drawing of the thing that remains and can hold it, in the same undo step
+  (`appearances/inside.ts`, through `apply`'s `handsOver`), and says where it went. Where none can
+  hold it the delete is what it always was. A cut takes its inside along.
 - `src/appearances/` imports `document/` and `depth/` only. The architecture model folds drawings
   into one part and is the only analysis that reads `same`; routing, flows, Arrange, Tidy up, the
   outage walk and image export do not. Relations stay one per drawn connector: two alike

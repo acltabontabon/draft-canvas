@@ -7,6 +7,7 @@ import {
   goToDrawing,
   lookInsideFrom,
   placeInHand,
+  placeInHandAtCentre,
   placingNote,
   placingRefused,
   SEPARATE,
@@ -335,5 +336,97 @@ describe('look inside, on a drawing whose thing is detailed elsewhere', () => {
     await lookInsideFrom(ctx(), 'shop');
     expect(store.getState().path).toEqual(['shop']);
     expect(useUiStore.getState().junctionTrail.stops).toHaveLength(0);
+  });
+});
+
+describe('a click with something in hand', () => {
+  const boundary = () => store.getState().addNode({ type: 'group', x: 0, y: 400, width: 600, height: 300, text: 'Fulfilment' });
+
+  it('never places on a shape: the click selects it, which is how the way to a deeper view is chosen', () => {
+    beginDrawingAgain(stubContext(), 'web');
+    store.getState().enterInside('shop');
+    // Shop's view takes the part, and Cart is a shape in it: clicked, nothing is placed.
+    expect(placingNote(store.getState(), 'web')).toMatchObject({ refusal: null });
+    expect(placeInHand({ x: 300, y: 0 }, 'service')).toBe(false);
+    expect(placeInHand({ x: 300, y: 0 }, 'component')).toBe(false);
+    expect(placeInHand({ x: 300, y: 0 }, 'sequence')).toBe(false);
+    expect(useUiStore.getState().junctionPlacing).toEqual({ sourceId: 'web', part: true });
+    expect(store.getState().document.nodes).toHaveLength(2);
+    expect(store.getState().history.past).toHaveLength(0);
+  });
+
+  it('places on the canvas, and on a Boundary, which is canvas to draw in', () => {
+    beginDrawingAgain(stubContext(), 'web');
+    store.getState().enterInside('shop');
+    expect(placeInHand({ x: 300, y: 300 }, 'group')).toBe(true);
+    expect(store.getState().document.nodes.filter((candidate) => candidate.same === 'web')).toHaveLength(1);
+
+    open();
+    beginDrawingAgain(stubContext(), 'web');
+    store.getState().enterInside('shop');
+    expect(placeInHand({ x: 300, y: 300 })).toBe(true);
+  });
+
+  it('holds a linked Junction to the same rule', () => {
+    const junction = store.getState().addNode({ type: 'ellipse', x: 0, y: 600, text: 'A' });
+    boundary();
+    useUiStore.getState().setJunctionPlacing({ sourceId: junction.id });
+    expect(placeInHand({ x: 300, y: 0 }, 'service')).toBe(false);
+    expect(useUiStore.getState().junctionPlacing).toEqual({ sourceId: junction.id });
+    expect(placeInHand({ x: 300, y: 500 }, 'group')).toBe(true);
+    expect(store.getState().document.nodes.filter((candidate) => candidate.type === 'ellipse')).toHaveLength(2);
+  });
+
+  it('places nothing on a diagram that takes no edits, whatever is still in hand', () => {
+    store.getState().enterInside('shop');
+    for (const lock of [{ historyLens: true }, { flowTrace: { flowId: 'f', steps: [] } as never }, { readOnly: { sharedTitle: 'Online store' } }]) {
+      useUiStore.setState({ historyLens: false, flowTrace: null, readOnly: null, ...lock, junctionPlacing: { sourceId: 'web', part: true } });
+      expect(placeInHand({ x: 300, y: 300 })).toBe(false);
+      expect(placeInHandAtCentre(stubContext())).toBe(false);
+    }
+    expect(store.getState().document.nodes).toHaveLength(2);
+    expect(store.getState().history.past).toHaveLength(0);
+    useUiStore.setState({ historyLens: false, flowTrace: null, readOnly: null, junctionPlacing: null });
+  });
+});
+
+describe('Enter with a part in hand', () => {
+  it('places it in the middle of the view when the view takes it', () => {
+    beginDrawingAgain(stubContext(), 'web');
+    store.getState().enterInside('shop');
+    const base = stubContext();
+    const ctx = { ...base, camera: { ...base.camera, getViewport: () => ({ x: 100, y: 50, zoom: 2 }), viewWidth: 1000, viewHeight: 600 } };
+    expect(placeInHandAtCentre(ctx)).toBe(true);
+    const drawn = store.getState().document.nodes.find((candidate) => candidate.same === 'web')!;
+    // The middle of a 1000 by 600 view, through a camera at (100, 50) and 200%.
+    expect(drawn.x + drawn.width / 2).toBeCloseTo((500 - 100) / 2, 0);
+    expect(drawn.y + drawn.height / 2).toBeCloseTo((300 - 50) / 2, 0);
+    expect(useUiStore.getState().junctionPlacing).toBeNull();
+  });
+
+  it('places nothing where a click would not, and nothing when nothing is in hand', () => {
+    expect(placeInHandAtCentre(stubContext())).toBe(false);
+    beginDrawingAgain(stubContext(), 'web');
+    expect(placeInHandAtCentre(stubContext())).toBe(false);
+    expect(useUiStore.getState().junctionPlacing).not.toBeNull();
+    expect(store.getState().history.past).toHaveLength(0);
+  });
+});
+
+describe('what the bar and the canvas read while a part is in hand', () => {
+  it('is worked out once for a room and its shapes, and handed back until one of them changes', () => {
+    const first = placingNote(store.getState(), 'web');
+    expect(placingNote(store.getState(), 'web')).toBe(first);
+    // A selection, a camera move, anything that leaves the shapes and the room alone.
+    store.getState().setSelection({ nodes: ['shop'], edges: [] });
+    expect(placingNote(store.getState(), 'web')).toBe(first);
+    // A drag changes the shapes but nothing the note says: the same object, so nothing re-renders.
+    store.getState().commitPositions(new Map([['shop', { x: 640, y: 20 }]]));
+    expect(placingNote(store.getState(), 'web')).toBe(first);
+    store.getState().enterInside('shop');
+    expect(placingNote(store.getState(), 'web')).not.toBe(first);
+    expect(placingNote(store.getState(), 'web')).toMatchObject({ refusal: null });
+    expect(placingRefused(store.getState(), { sourceId: 'web', part: true })).toBe(false);
+    expect(placingRefused(store.getState(), null)).toBe(false);
   });
 });
