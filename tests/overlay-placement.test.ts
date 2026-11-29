@@ -7,6 +7,10 @@ const box = (x: number, y: number, width: number, height: number): Box => ({ x, 
 const ring = (x: number, y: number, size = 32): Box => box(x - size / 2, y - size / 2, size, size);
 /** Controls in a cross through the anchor, the width and height of the canvas: only its corners are free. */
 const CROSS = [box(12, 300, 1200, 240), box(500, 60, 200, 760)];
+/** A wide canvas whose only free room is in its far corners, beyond any spot near the anchor. */
+const WIDE = box(0, 0, 2400, 1600);
+const WIDE_ANCHOR = box(1190, 790, 20, 20);
+const WIDE_CROSS = [box(0, 400, 2400, 800), box(700, 0, 1000, 1600)];
 
 function input(overrides: Partial<OverlayPlacementInput> = {}): OverlayPlacementInput {
   return {
@@ -110,11 +114,15 @@ describe('placeOverlay', () => {
     expect(compact.maxHeight).toBeGreaterThanOrEqual(160);
   });
 
-  it('docks in a corner when no side of the anchor is free', () => {
-    const anchor = box(600, 420, 40, 18);
-    // A wall of controls around the anchor on every side.
-    const walls = CROSS;
-    const i = input({ anchor, protected: walls });
+  it('uses open canvas near the anchor when every side of it is covered', () => {
+    const i = input({ anchor: box(600, 420, 40, 18), protected: CROSS });
+    const result = placeOverlay(i);
+    expect(result.presentation).toBe('full');
+    expectClear(result, i);
+  });
+
+  it('docks in a corner when nothing near the anchor is free', () => {
+    const i = input({ anchor: WIDE_ANCHOR, protected: WIDE_CROSS, bounds: WIDE });
     const result = placeOverlay(i);
     expect(result.name).toBe('docked');
     expectClear(result, i);
@@ -174,16 +182,15 @@ describe('placeOverlay', () => {
   });
 
   it('needs two agreeing passes to leave a fallback tier', () => {
-    const anchor = box(600, 420, 40, 18);
-    const walls = CROSS;
-    const docked = placeOverlay(input({ anchor, protected: walls }));
+    const anchor = WIDE_ANCHOR;
+    const docked = placeOverlay(input({ anchor, protected: WIDE_CROSS, bounds: WIDE }));
     expect(docked.name).toBe('docked');
     // The walls are gone: the first pass stays and asks for confirmation…
-    const first = placeOverlay(input({ anchor, current: docked }));
+    const first = placeOverlay(input({ anchor, current: docked, bounds: WIDE }));
     expect(first.name).toBe('docked');
     expect(first.confirm).toBe(TIERS.fullBeside);
     // …and the second, agreeing, moves.
-    const second = placeOverlay(input({ anchor, current: first }));
+    const second = placeOverlay(input({ anchor, current: first, bounds: WIDE }));
     expect(second.name).toBe('above');
   });
 
@@ -235,12 +242,17 @@ describe('placeOverlay', () => {
     expectClear(result, i);
   });
 
-  it('shows no caret on a diagonal or docked placement', () => {
-    const anchor = box(600, 420, 40, 18);
-    const walls = CROSS;
-    expect(placeOverlay(input({ anchor, protected: walls })).caret).toBeNull();
-    const diagonal = placeOverlay(input({ order: ['above-right'] }));
-    expect(diagonal.caret).toBeNull();
-    expect(panelOf(diagonal, input()).x).toBeGreaterThan(630);
+  it('shows no caret on a docked placement, and one only where a side faces the anchor', () => {
+    expect(placeOverlay(input({ anchor: WIDE_ANCHOR, protected: WIDE_CROSS, bounds: WIDE })).caret).toBeNull();
+    const above = placeOverlay(input());
+    expect(above.caret?.edge).toBe('bottom');
+    expect(panelOf(above, input()).y + 260).toBeLessThanOrEqual(420);
+  });
+
+  it('prefers open canvas a little further off to covering another shape', () => {
+    // A shape right where the panel would go above the anchor, and open canvas beside it.
+    const shape = box(440, 150, 360, 240);
+    const result = placeOverlay(input({ soft: [{ box: shape, weight: 3 }], order: ['above'] }));
+    expect(overlapArea(result.footprint, shape)).toBe(0);
   });
 });

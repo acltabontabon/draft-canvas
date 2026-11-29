@@ -15,7 +15,7 @@ import {
   type EdgeRouting,
 } from '../document/types';
 import { stepIndexOf } from '../document/flow';
-import { compensationDisplayLabel, normalizeCompensationHttpLabel } from '../document/compensation';
+import { normalizeCompensationHttpLabel } from '../document/compensation';
 import { LIMITS } from '../document/limits';
 import {
   capabilityFor,
@@ -42,6 +42,8 @@ import { overlayBounds } from './canvasFrame';
 import { placeOverlay, type OverlayName, type OverlayPlacementResult } from './overlayPlacement';
 import { connectorOverlayInput, connectorOverlayOf, gestureNear, shapesNear } from './connectorOverlay';
 import { useCanvasChrome } from './useCanvasChrome';
+import { OverlayHeader } from './OverlayHeader';
+import { CONNECTOR_GLYPH, RECOVERY_GLYPH } from './overlayGlyphs';
 import { useLastPresent, usePopoverPresence } from './usePopoverPresence';
 import { usePopoverKeyboard } from './usePopoverKeyboard';
 import { useCanvasFocusReturn } from './canvasFocus';
@@ -116,14 +118,15 @@ const POPOVER_EXIT_MS = 120;
 
 /** Between the connector's words and the editor: clear of a label chip's own line clearance. */
 const POPOVER_GAP = 14;
-/** Between the editor and its companion: close enough to read as one surface. */
-const COMPANION_GAP = 6;
+/** Between the editor and its companion: just room for the companion's pointer to bridge. Must match
+ *  `.dc-overlay-companion` in `canvas.css`. */
+const COMPANION_GAP = 10;
 /** The least a scrolling body is cut to and still worth showing. */
 const MIN_BODY_HEIGHT = 180;
-/** What is left of the editor when it gives the canvas to a drag: its header, then a tab. Must match
- *  `.dc-overlay-header` in `canvas.css`. */
-const HEADER_SIZE = { width: 196, height: 34 };
-const TAB_SIZE = { width: 34, height: 34 };
+/** What is left of the editor when it gives the canvas to a drag: its header (as wide as the panel),
+ *  then a tab. Must match `.dc-overlay-head` in `canvas.css`. */
+const HEADER_HEIGHT = 36;
+const TAB_SIZE = { width: 36, height: 36 };
 /** Screen pixels round the anchor within which another shape may end up under the editor. */
 const AROUND_REACH = 720;
 
@@ -304,10 +307,12 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
     const input = {
       ...parts,
       size: frame.size,
-      header: HEADER_SIZE,
+      header: { width: frame.size.width, height: HEADER_HEIGHT },
       tab: TAB_SIZE,
       minHeight: MIN_BODY_HEIGHT,
-      companion: frame.companion ? { ...frame.companion, gap: COMPANION_GAP } : null,
+      companion: frame.companion
+        ? { width: frame.companion.width, height: frame.companion.height, top: frame.companion.top, gap: COMPANION_GAP }
+        : null,
       exclusions: chrome.rects(),
       bounds: overlayBounds(frame.root, toolbarHeight ?? null),
       gap: POPOVER_GAP,
@@ -342,10 +347,15 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
         hidden: result.hidden || away ? 'true' : undefined,
       },
       vars: {
-        '--dc-overlay-max-height': result.maxHeight !== undefined ? `${result.maxHeight}px` : 'none',
+        // The placement's height is the whole panel's; what scrolls is the body under the header.
+        '--dc-overlay-max-height': result.maxHeight !== undefined ? `${result.maxHeight - HEADER_HEIGHT}px` : 'none',
         '--dc-caret-offset': `${result.caret?.offset ?? 0}px`,
         '--dc-companion-top': `${result.companionTop}px`,
         '--dc-companion-max-height': result.companionMaxHeight !== undefined ? `${result.companionMaxHeight}px` : 'none',
+        // The companion's pointer, level with the middle of its row wherever the companion had to sit.
+        '--dc-companion-caret': frame.companion
+          ? `${Math.max(16, Math.round(frame.companion.top + frame.companion.rowHeight / 2 - result.companionTop))}px`
+          : '22px',
       },
     };
   }, { contentRef, companionRef, sources });
@@ -390,24 +400,17 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
         onPointerDown={(event) => event.stopPropagation()}
       >
         <span className="dc-popover-caret" aria-hidden="true" />
-        <button type="button" className="dc-popover-drag-zone" aria-label="Move connector popup" tabIndex={-1} data-pointer-only {...dragControl.handle} />
-        {/* What is left of the editor while a drag has the canvas, or the canvas has no room clear of
-            the connector's controls: a header that opens the rest by hand. */}
-        <button
-          type="button"
-          className="dc-overlay-header"
-          aria-label="Show connector options"
-          title="Show connector options"
-          onClick={() => useUiStore.getState().setConnectorOptions({ edgeId, state: 'expanded' })}
-        >
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-            <path d="M3 12.5 13 3.5M9.5 3.5H13v3.5" />
-          </svg>
-          <span className="dc-overlay-header-title">{headerTitle(displayEdge, sourceDraftNode, targetDraftNode)}</span>
-          <svg className="dc-overlay-header-open" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3 4.5 6 7.5 9 4.5" />
-          </svg>
-        </button>
+        <OverlayHeader
+          icon={displayEdge.compensationFor ? RECOVERY_GLYPH : CONNECTOR_GLYPH}
+          title={displayEdge.compensationFor ? 'Recovery' : 'Connector'}
+          meta={headerTitle(displayEdge, sourceDraftNode, targetDraftNode)}
+          closeLabel="Close connector options"
+          onClose={() => useEditorStore.getState().setSelection({ nodes: [], edges: [] })}
+          drag={dragControl.handle}
+          // Retracted to this header (a drag has the canvas, or there is no room): a click opens it.
+          onExpand={() => useUiStore.getState().setConnectorOptions({ edgeId, state: 'expanded' })}
+          expandLabel="Show connector options"
+        />
         <div className="dc-popover-inner" data-overlay-body>
           <div className="dc-overlay-content" ref={contentRef}>
             {(routeStatus === 'blocked' || routeStatus === 'budget') && !interactionActive && <RouteBlockedNotice edge={displayEdge} status={routeStatus} />}
@@ -463,10 +466,12 @@ interface CompanionSlot {
 }
 const CompanionSlotContext = createContext<CompanionSlot | null>(null);
 
-/** The few words the header keeps while the editor gives the canvas to a drag: what the connector says. */
-function headerTitle(edge: DraftEdge, source: DraftNode | undefined, target: DraftNode | undefined): string {
-  const relation = edge.semantic ? relationLabel(edge.semantic, source && categoryOf(source), target && categoryOf(target)) : undefined;
-  return compensationDisplayLabel(edge) ?? (edge.label || relation || 'Connector');
+/** Beside the header's title: the relationship (`calls`, `writes`), which no field below repeats. A
+ *  connector's label, a recovery's name and an operation each have a field of their own just under it,
+ *  so the header leaves them to it. */
+function headerTitle(edge: DraftEdge, source: DraftNode | undefined, target: DraftNode | undefined): string | undefined {
+  if (edge.compensationFor) return undefined;
+  return edge.semantic ? relationLabel(edge.semantic, source && categoryOf(source), target && categoryOf(target)) : undefined;
 }
 
 /**
@@ -1097,7 +1102,7 @@ function RecoverySection({
   const nameRef = useRef<HTMLInputElement>(null);
   const titleRefs = useRef(new Map<string, HTMLButtonElement>());
   const focusName = useRef(false);
-  const open = openId !== null && actions.some((action) => action.id === openId);
+  const open = !singleAction && openId !== null && actions.some((action) => action.id === openId);
   useLayoutEffect(() => {
     if (!companion) return;
     companion.show(open, companionId);
@@ -1168,14 +1173,16 @@ function RecoverySection({
 
   return (
     <section className="dc-inspector-section dc-recovery-section" data-single-action={singleAction ? 'true' : undefined} aria-label="Recovery and compensation">
-      <div className="dc-recovery-section-heading">
-        <span className="dc-inspector-section-label">{singleAction ? 'Compensating action' : 'Recovery'}</span>
-        {!singleAction && (
-          <Button variant="quiet" className="dc-recovery-add" aria-label="+ Add compensating action" onClick={add}>
-            + Add
-          </Button>
-        )}
-      </div>
+      {!singleAction && <div className="dc-recovery-section-heading">
+        <span className="dc-inspector-section-label">Recovery</span>
+        <Tooltip content={{ title: 'Add a compensating action', description: 'Counteract this step later: choose the shape that receives the recovery action.' }}>
+          {(tip) => (
+            <Button variant="quiet" className="dc-recovery-add" aria-label="+ Add compensating action" onClick={add} {...tip}>
+              + Add
+            </Button>
+          )}
+        </Tooltip>
+      </div>}
       {actions.map((action, index) => {
         const open = openId === action.id;
         const protocol = action.compensationProtocol ?? (parent.semantic === 'http' ? 'http' : 'calls');
@@ -1183,84 +1190,47 @@ function RecoverySection({
         const hasOperation = Boolean(operation && !/^(?:GET|POST|PUT|PATCH|DELETE)$/i.test(operation));
         const callers = participants.filter((option) => option.value === action.source || supportsCompensation(option.value, action.target));
         const targets = participants.filter((option) => option.value === action.target || supportsCompensation(action.source, option.value));
-        return (
-          <div className="dc-recovery-action" data-open={open ? 'true' : undefined} key={action.id}>
-            <div className="dc-recovery-action-heading" data-companion-row={open ? '' : undefined}>
-              <span className="dc-recovery-action-symbol" aria-hidden="true">↶<small>{index + 1}</small></span>
-              {open ? (
-                <input
-                  ref={nameRef}
-                  className="dc-recovery-action-name"
-                  aria-label="Compensating action name"
-                  key={action.compensationName ?? ''}
-                  defaultValue={action.compensationName ?? ''}
-                  maxLength={LIMITS.maxCompensationNameLength}
-                  placeholder="Name the recovery action"
-                  onBlur={(event) => useEditorStore.getState().updateEdgeById(action.id, { compensationName: event.currentTarget.value.trim() || undefined }, 'Name compensating action')}
-                  onKeyDown={(event) => {
-                    event.stopPropagation();
-                    if (event.key === 'Enter' && !isImeKeyEvent(event)) event.currentTarget.blur();
-                  }}
-                />
-              ) : (
-                <button
-                  type="button"
-                  ref={(element) => {
-                    if (element) titleRefs.current.set(action.id, element);
-                    else titleRefs.current.delete(action.id);
-                  }}
-                  className="dc-recovery-action-title"
-                  aria-expanded={false}
-                  aria-controls={companionId}
-                  onClick={() => {
-                    focusName.current = true;
-                    setOpenId(action.id);
-                  }}
-                >
-                  <span className="dc-recovery-action-summary">
-                    <span className={action.compensationName ? undefined : 'dc-recovery-action-unnamed'}>{action.compensationName || 'Name recovery action'}</span>
-                    <span className="dc-recovery-action-operation">{hasOperation ? operation : 'Add an operation'}</span>
-                  </span>
-                </button>
-              )}
-              {open && (
-                <button type="button" className="dc-recovery-collapse" aria-label="Collapse compensating action" title="Collapse action" onClick={() => setOpenId(null)}>
-                  <span className="dc-inspector-disclosure-chevron" aria-hidden="true" />
-                </button>
-              )}
-              {action.compensationVisible === false && (
-                <button type="button" className="dc-recovery-show-arrow" onClick={() => useEditorStore.getState().setCompensationVisible(action.id, true)}>
-                  Show arrow
-                </button>
-              )}
-            </div>
-            {open && companion && createPortal(
-              <div className="dc-recovery-action-fields" role="group" aria-label={`Counteraction${action.compensationName ? `: ${action.compensationName}` : ''}`}>
-                <div className="dc-recovery-operation-header">
-                  <span className="dc-recovery-operation-title">
-                    <span className="dc-inspector-section-label">Counteraction</span>
-                    {action.compensationName && <span className="dc-recovery-operation-name" title={action.compensationName}>{action.compensationName}</span>}
-                  </span>
-                  <div className="dc-recovery-protocols" role="group" aria-label="Compensation protocol">
-                    {COMPENSATION_PROTOCOL_OPTIONS.map((option) => (
-                      <button
-                        type="button"
-                        key={option.value}
-                        className="dc-recovery-protocol-button"
-                        // The three-way control has no room for "Generic Call", the name the
-                        // protocol picker and the guides use for it.
-                        {...(option.value === 'calls' ? { 'aria-label': 'Generic Call', title: 'Generic Call' } : {})}
-                        aria-pressed={protocol === option.value}
-                        onClick={() => useEditorStore.getState().updateEdgeById(action.id, {
-                          compensationProtocol: option.value as DraftEdge['compensationProtocol'],
-                          ...(option.value === 'http' ? { label: normalizeCompensationHttpLabel(action.label) } : {}),
-                        }, 'Set compensating protocol')}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
+        const fields = (
+                <div className="dc-recovery-companion-body">
+                  <label className="dc-recovery-field">
+                    <span className="dc-recovery-field-label">Name</span>
+                    <input
+                      ref={nameRef}
+                      className="dc-inspector-control dc-recovery-action-name"
+                      aria-label="Compensating action name"
+                      key={action.compensationName ?? ''}
+                      defaultValue={action.compensationName ?? ''}
+                      maxLength={LIMITS.maxCompensationNameLength}
+                      placeholder="Release reservation"
+                      onBlur={(event) => useEditorStore.getState().updateEdgeById(action.id, { compensationName: event.currentTarget.value.trim() || undefined }, 'Name compensating action')}
+                      onKeyDown={(event) => {
+                        event.stopPropagation();
+                        if (event.key === 'Enter' && !isImeKeyEvent(event)) event.currentTarget.blur();
+                      }}
+                    />
+                  </label>
+                  <div className="dc-recovery-field">
+                    <span className="dc-recovery-field-label">Operation</span>
+                    <div className="dc-recovery-protocols" role="group" aria-label="Compensation protocol">
+                      {COMPENSATION_PROTOCOL_OPTIONS.map((option) => (
+                        <button
+                          type="button"
+                          key={option.value}
+                          className="dc-recovery-protocol-button"
+                          // The three-way control has no room for "Generic Call", the name the
+                          // protocol picker and the guides use for it.
+                          {...(option.value === 'calls' ? { 'aria-label': 'Generic Call', title: 'Generic Call' } : {})}
+                          aria-pressed={protocol === option.value}
+                          onClick={() => useEditorStore.getState().updateEdgeById(action.id, {
+                            compensationProtocol: option.value as DraftEdge['compensationProtocol'],
+                            ...(option.value === 'http' ? { label: normalizeCompensationHttpLabel(action.label) } : {}),
+                          }, 'Set compensating protocol')}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
                 <div className="dc-inspector-section-row dc-recovery-operation-input">
                   {protocol === 'http' ? (
                     <HttpRequestEditor
@@ -1276,7 +1246,7 @@ function RecoverySection({
                     <SingleTextEditor
                       key={action.label ?? ''}
                       ariaLabel="Compensation operation"
-                      placeholder={protocol === 'grpc' ? 'ReleaseReservation' : 'Release reservation'}
+                      placeholder={protocol === 'grpc' ? 'Service.Method' : 'What it calls'}
                       value={action.label ?? ''}
                       onCommit={(next) => useEditorStore.getState().updateEdgeLabel(action.id, next)}
                     />
@@ -1296,19 +1266,88 @@ function RecoverySection({
                     ariaLabel="Compensation target"
                     onChange={(value) => useEditorStore.getState().setCompensationParticipants(action.id, action.source, value)}
                   />
+                  <Tooltip content={{ title: 'Remove', description: 'Take this compensating action and its arrow away.' }}>
+                    {(tip) => (
+                      <Button variant="ghost" className="dc-recovery-remove" aria-label="Remove compensating action" {...tip} onClick={() => useEditorStore.getState().removeCompensation(action.id)}>
+                        <Icon name="trash" size={14} />
+                      </Button>
+                    )}
+                  </Tooltip>
                 </div>
-                <div className="dc-recovery-action-footer">
-                  <Button variant="quiet" className="dc-recovery-remove" onClick={() => useEditorStore.getState().removeCompensation(action.id)}>
-                    Remove
-                  </Button>
                 </div>
+        );
+        // The recovery arrow itself selected: this action is the whole subject — its fields are the
+        // panel, under the panel's own header, with nothing to open beside it.
+        if (singleAction) {
+          return (
+            <div className="dc-recovery-single" key={action.id}>
+              {fields}
+              {action.compensationVisible === false && (
+                <button type="button" className="dc-recovery-show-arrow" onClick={() => useEditorStore.getState().setCompensationVisible(action.id, true)}>
+                  Show arrow
+                </button>
+              )}
+            </div>
+          );
+        }
+        return (
+          <div className="dc-recovery-action" data-open={open ? 'true' : undefined} key={action.id}>
+            <div className="dc-recovery-action-heading" data-companion-row={open ? '' : undefined}>
+              {/* One row per action, like a menu item whose submenu is the companion: selecting it
+                  opens the action's fields beside the panel, selecting it again closes them. */}
+              <button
+                type="button"
+                ref={(element) => {
+                  if (element) titleRefs.current.set(action.id, element);
+                  else titleRefs.current.delete(action.id);
+                }}
+                className="dc-recovery-action-title"
+                aria-expanded={open}
+                aria-controls={companionId}
+                onClick={() => {
+                  if (open) {
+                    setOpenId(null);
+                    return;
+                  }
+                  focusName.current = true;
+                  setOpenId(action.id);
+                }}
+              >
+                <span className="dc-recovery-action-symbol" aria-hidden="true">
+                  {RECOVERY_GLYPH}
+                  {actions.length > 1 && <small>{index + 1}</small>}
+                </span>
+                <span className="dc-recovery-action-summary">
+                  <span className={action.compensationName ? undefined : 'dc-recovery-action-unnamed'}>{action.compensationName || 'Name recovery action'}</span>
+                  <span className="dc-recovery-action-operation">{hasOperation ? operation : 'Add an operation'}</span>
+                </span>
+                <span className="dc-recovery-action-chevron" aria-hidden="true" />
+              </button>
+              {action.compensationVisible === false && (
+                <button type="button" className="dc-recovery-show-arrow" onClick={() => useEditorStore.getState().setCompensationVisible(action.id, true)}>
+                  Show arrow
+                </button>
+              )}
+            </div>
+            {open && companion && createPortal(
+              <div className="dc-recovery-action-fields" role="group" aria-label={`Counteraction${action.compensationName ? `: ${action.compensationName}` : ''}`}>
+                <OverlayHeader
+                  icon={RECOVERY_GLYPH}
+                  title="Counteraction"
+                  closeLabel="Collapse compensating action"
+                  onClose={() => {
+                    setOpenId(null);
+                    window.requestAnimationFrame(() => titleRefs.current.get(action.id)?.focus({ preventScroll: true }));
+                  }}
+                />
+                {fields}
               </div>,
               companion.slot,
             )}
           </div>
         );
       })}
-      {actions.length === 0 && <p className="dc-inspector-help">Counteract this step later.</p>}
+
     </section>
   );
 }
@@ -1653,8 +1692,8 @@ function ExpandedPanel({
 
       <section className="dc-connector-drawing-tools" aria-label="Route and style">
         <TooltipGroup>
-          {/* One row of tools, each named for the ear and in its tooltip: the route, then how it is drawn. */}
-          <div className="dc-connector-drawing-row dc-connector-tools" role="group" aria-label="Route and style">
+          <div className="dc-connector-drawing-row">
+            <span className="dc-inspector-section-label">Route</span>
             <div className="dc-connector-route-picker" role="group" aria-label="Connector shape">
               {ROUTE_PREVIEWS.map((route) => (
                 <Tooltip key={route.value} content={{ title: `${route.label} route` }}>
@@ -1691,7 +1730,9 @@ function ExpandedPanel({
                 )}
               </Tooltip>
             )}
-            <span className="dc-connector-tools-divider" aria-hidden="true" />
+          </div>
+          <div className="dc-connector-drawing-row">
+            <span className="dc-inspector-section-label">Style</span>
             <Tooltip content={{ title: edge.directed ? 'Remove arrowhead' : 'Add arrowhead', description: 'Choose whether this connector points to its target.' }}>
               {(tip) => (
                 <Button
@@ -1840,16 +1881,29 @@ function ExpandedPanel({
         {detailsOpen && (
           <div className="dc-connector-details-body" id={detailsId}>
             {!showEnds && ends}
-            {/* What exists, or a change someone proposes: a fact about this drawing (`document/proposed.ts`). */}
-            <div className="dc-part-proposed dc-connector-proposed">
-              <Button
-                variant="quiet"
-                className="dc-part-proposed-toggle"
-                // Its words name what it does, so it is no toggle: a pressed "Mark as existing" read as both.
-                onClick={() => useEditorStore.getState().markProposed({ edges: [edge.id] }, !edge.proposed)}
-              >
-                {edge.proposed ? 'Mark as existing' : 'Mark as proposed'}
-              </Button>
+            {/* What exists, or a change someone proposes: a fact about this drawing (`document/proposed.ts`).
+                Two named states side by side, the current one pressed — so it reads as a choice, and
+                neither word is a command that could be mistaken for a state. */}
+            <div className="dc-connector-attachment-mode dc-connector-proposed">
+              <span className="dc-inspector-section-label">Status</span>
+              <div className="dc-connector-route-picker dc-connector-attachment-picker" role="group" aria-label="Status">
+                <button
+                  type="button"
+                  className="dc-connector-route-option"
+                  aria-pressed={!edge.proposed}
+                  onClick={() => edge.proposed && useEditorStore.getState().markProposed({ edges: [edge.id] }, false)}
+                >
+                  Existing
+                </button>
+                <button
+                  type="button"
+                  className="dc-connector-route-option"
+                  aria-pressed={Boolean(edge.proposed)}
+                  onClick={() => !edge.proposed && useEditorStore.getState().markProposed({ edges: [edge.id] }, true)}
+                >
+                  Proposed
+                </button>
+              </div>
             </div>
             <SourceEvidenceDetails sources={edge.evidence} />
           </div>

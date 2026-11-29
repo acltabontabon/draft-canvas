@@ -68,6 +68,7 @@ import { Tooltip, TooltipGroup } from '../ui/common/Tooltip';
 import {
   BOUNDARY_PRESET_DESCRIPTIONS,
   BOUNDARY_PRESET_OPTION_LABELS,
+  NODE_TYPE_LABELS,
   NOTE_LABELS,
   TEXT_ROLE_OPTION_LABELS,
 } from '../lib/nodeKindLabels';
@@ -80,6 +81,8 @@ import { rightClearance } from './canvasFrame';
 import { rectOfInternal } from './edgeGeometry';
 import { useToolbarHeight } from './useToolbarHeight';
 import { useCanvasChrome } from './useCanvasChrome';
+import { OverlayHeader } from './OverlayHeader';
+import { SHAPE_GLYPH } from './overlayGlyphs';
 import { useOverlayPosition, type OverlayFrame } from './useOverlayPosition';
 import { useFocusPill } from './useFocusPill';
 import { usePopoverDrag } from './usePopoverDrag';
@@ -645,7 +648,18 @@ function ElementInspectorBody({
       >
         {/* The caret ties the popover to the element it belongs to — see `.dc-popover-caret`. */}
         <span className="dc-popover-caret" aria-hidden="true" />
-        <button type="button" className="dc-popover-drag-zone" aria-label="Move element popup" tabIndex={-1} data-pointer-only {...dragControl.handle} />
+        {/* The header every canvas editor wears: what it edits, a grip, and × — the same on a
+            connector's editor. Left out while text is being written, when the format bar stands alone. */}
+        {!editingText && (
+          <OverlayHeader
+            icon={SHAPE_GLYPH}
+            title={NODE_TYPE_LABELS[displayNode.type]}
+            meta={displayNode.text?.trim() || undefined}
+            closeLabel="Close element options"
+            onClose={() => useEditorStore.getState().setSelection({ nodes: [], edges: [] })}
+            drag={dragControl.handle}
+          />
+        )}
         <div className="dc-popover-inner">
           {insideSequence && displayNode.sequence ? (
             <SequenceInspectorRow

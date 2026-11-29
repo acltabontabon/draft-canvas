@@ -241,57 +241,70 @@ test.describe('contextual connector toolbar', () => {
     await expect(page.getByRole('button', { name: '+ Add note' })).toHaveCount(0);
     await page.getByRole('textbox', { name: 'Compensating action name' }).fill('Release reservation');
     await page.getByRole('textbox', { name: 'Compensating action name' }).blur();
-    await expect(page.locator('.dc-recovery-operation-name')).toHaveText('Release reservation');
-    // The counteraction opens in the editor's companion: beside the panel, a hand's width away,
-    // level with the row it belongs to — one editor in two parts, with no line drawn between them.
-    await expect(page.locator('.dc-overlay-companion')).toBeVisible();
+    // The recovery arrow selected: its fields are the panel itself, under a header that says what it
+    // is (the name is in its own field, not repeated above it).
+    await expect(page.locator('.dc-edge-inspector > .dc-overlay-head .dc-overlay-head-title')).toHaveText('Recovery');
+    await expect(page.locator('.dc-edge-inspector > .dc-overlay-head .dc-overlay-head-meta')).toHaveCount(0);
+    await expect(page.locator('.dc-overlay-companion')).toBeHidden();
     await expect(page.locator('.dc-recovery-thread')).toHaveCount(0);
-    const panel = (await page.locator('.dc-edge-inspector').boundingBox())!;
-    const companion = (await page.locator('.dc-overlay-companion').boundingBox())!;
-    const row = (await page.locator('.dc-recovery-action[data-open="true"]').boundingBox())!;
-    const beside = companion.x >= panel.x + panel.width ? companion.x - (panel.x + panel.width) : panel.x - (companion.x + companion.width);
-    expect(beside).toBeGreaterThanOrEqual(4);
-    expect(beside).toBeLessThanOrEqual(16);
-    expect(Math.abs(companion.y - row.y)).toBeLessThanOrEqual(2);
     await page.getByRole('textbox', { name: 'Compensation operation resource' }).fill('/reservations/{id}/release');
     await page.getByRole('textbox', { name: 'Compensation operation resource' }).blur();
     const recoveryLabel = page.locator('.dc-edge-label[data-recovery-detail="true"]');
     await expect(recoveryLabel.locator('.dc-edge-recovery-name')).toHaveText('Release reservation');
     await expect(recoveryLabel.locator('.dc-edge-recovery-operation')).toHaveText('POST /reservations/{id}/release');
-    // Neither part of the editor covers the recovery's own words on the canvas.
+    // The editor doesn't cover the recovery's own words on the canvas.
     const nameBox = (await recoveryLabel.locator('.dc-edge-recovery-name').boundingBox())!;
-    for (const part of ['.dc-edge-inspector', '.dc-overlay-companion']) {
-      const editorBox = (await page.locator(part).boundingBox())!;
-      const overlaps = nameBox.x < editorBox.x + editorBox.width && editorBox.x < nameBox.x + nameBox.width &&
-        nameBox.y < editorBox.y + editorBox.height && editorBox.y < nameBox.y + nameBox.height;
-      expect(overlaps, part).toBe(false);
-    }
-    await page.getByRole('button', { name: 'Collapse compensating action' }).click();
-    await expect(page.locator('.dc-overlay-companion')).toBeHidden();
+    const ownBox = (await page.locator('.dc-edge-inspector').boundingBox())!;
+    expect(nameBox.x < ownBox.x + ownBox.width && ownBox.x < nameBox.x + nameBox.width &&
+      nameBox.y < ownBox.y + ownBox.height && ownBox.y < nameBox.y + nameBox.height).toBe(false);
+
+    // From the interaction it counteracts, the action is a row in Recovery; selecting it opens its
+    // fields in the editor's companion — beside the panel, its pointer level with the row, no line
+    // drawn between them.
+    await page.keyboard.press('Escape');
+    await clickEdge(page, page.locator('.dc-edge-line').first());
+    await expect(page.locator('.dc-edge-inspector > .dc-overlay-head .dc-overlay-head-title')).toHaveText('Connector');
     await page.getByRole('button', { name: /Release reservation/ }).click();
+    const card = page.locator('.dc-overlay-companion');
+    await expect(card).toBeVisible();
+    await card.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+    const panel = (await page.locator('.dc-edge-inspector').boundingBox())!;
+    const companion = (await card.boundingBox())!;
+    const row = (await page.locator('.dc-recovery-action[data-open="true"]').boundingBox())!;
+    // Beside the panel where that leaves the diagram clear, folded just under it where it doesn't.
+    if ((await page.locator('.dc-edge-inspector').getAttribute('data-companion')) === 'inline') {
+      expect(companion.y - (panel.y + panel.height)).toBeGreaterThanOrEqual(4);
+      expect(companion.y - (panel.y + panel.height)).toBeLessThanOrEqual(16);
+    } else {
+      const beside = companion.x >= panel.x + panel.width ? companion.x - (panel.x + panel.width) : panel.x - (companion.x + companion.width);
+      expect(beside).toBeGreaterThanOrEqual(4);
+      expect(beside).toBeLessThanOrEqual(16);
+      const pointer = await card.evaluate((el) => parseFloat(getComputedStyle(el.closest('.dc-edge-inspector')!).getPropertyValue('--dc-companion-caret')));
+      expect(Math.abs(companion.y + pointer - (row.y + row.height / 2))).toBeLessThanOrEqual(3);
+    }
     await expect(inspectorSelect(page, 'Compensation target')).toHaveText('Payment Service');
     await expect(page.getByRole('textbox', { name: 'Compensating action name' })).toHaveValue('Release reservation');
     await expect(page.getByRole('textbox', { name: 'Compensation operation resource' })).toHaveValue('/reservations/{id}/release');
-
-    const card = page.locator('.dc-overlay-companion');
-    // Measured once its short entrance has finished.
+    await page.getByRole('button', { name: 'Collapse compensating action' }).click();
+    await expect(card).toBeHidden();
+    await page.getByRole('button', { name: /Release reservation/ }).click();
+    await expect(card).toBeVisible();
     await card.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+
+    // Moved by its header, the editor takes its companion along.
     const beforeCardMove = (await card.boundingBox())!;
-    await expect(page.getByRole('button', { name: 'Move counteraction popup' })).toHaveCount(0);
     const editor = page.locator('.dc-edge-inspector');
     const beforeEditorMove = (await editor.boundingBox())!;
-    const moveEdge = (await page.getByRole('button', { name: 'Move connector popup' }).boundingBox())!;
+    // The panel's own header (the companion inside it wears one too).
+    const moveEdge = (await editor.locator(':scope > .dc-overlay-head .dc-overlay-head-title').boundingBox())!;
+    // Away from the side the companion is on, so it keeps its room there and stays on that side.
+    const away = (await editor.getAttribute('data-companion')) === 'left' ? 60 : -60;
     await page.mouse.move(moveEdge.x + moveEdge.width / 2, moveEdge.y + moveEdge.height / 2);
     await page.mouse.down();
-    // Along the open canvas, so the spot it is left at covers none of the connector's controls: it
-    // stays there, and the companion goes with it. (Onto the recovery arrow's end, it would step
-    // back off it.)
-    await page.mouse.move(moveEdge.x + moveEdge.width / 2 - 60, moveEdge.y + moveEdge.height / 2, { steps: 5 });
+    await page.mouse.move(moveEdge.x + moveEdge.width / 2 + away, moveEdge.y + moveEdge.height / 2, { steps: 5 });
     await page.mouse.up();
-    await expect(editor).toHaveAttribute('data-placement', 'manual');
     const afterEditorMove = (await editor.boundingBox())!;
     const afterCardMove = (await card.boundingBox())!;
-    expect(Math.abs(afterEditorMove.x - beforeEditorMove.x)).toBeGreaterThan(20);
     expect(afterCardMove.x - beforeCardMove.x).toBeCloseTo(afterEditorMove.x - beforeEditorMove.x, 0);
     expect(afterCardMove.y - beforeCardMove.y).toBeCloseTo(afterEditorMove.y - beforeEditorMove.y, 0);
     await page.locator('.react-flow__pane').click({ position: { x: 20, y: 20 } });

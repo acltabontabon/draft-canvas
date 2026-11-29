@@ -28,7 +28,7 @@ import { clamp, inflate, overlapArea, type Box } from '../lib/math';
 export type { Box };
 
 export type OverlaySide = 'above' | 'below' | 'right' | 'left' | 'above-right' | 'above-left' | 'below-right' | 'below-left';
-export type OverlayName = OverlaySide | 'manual' | 'docked' | 'retracted' | 'tucked' | 'away';
+export type OverlayName = OverlaySide | 'nearby' | 'manual' | 'docked' | 'retracted' | 'tucked' | 'away';
 export type OverlayPresentation = 'full' | 'compact' | 'retracted' | 'tucked' | 'away';
 export type CompanionSide = 'right' | 'left' | 'inline';
 
@@ -95,6 +95,8 @@ export interface OverlayPlacementResult {
   hidden: boolean;
   /** A better tier was found while in a fallback tier: one more agreeing pass moves there. */
   confirm?: number;
+  /** Where it sits relative to its anchor's centre — what a placement held through a pan keeps. */
+  offset?: { dx: number; dy: number };
 }
 
 /** Square pixels of extra coverage a placement accepts before leaving one it already holds. */
@@ -104,6 +106,16 @@ const CHALLENGER_MARGIN = 6;
 /** What losing the caret is worth, in square pixels of diagram covered. Only side placements at full
  *  or compact size are weighed: the fallbacks are ranked among themselves, where none has one. */
 const CARETLESS_COST = 2400;
+/** What each pixel further from the anchor than the gap is worth, in square pixels of diagram covered. */
+const DISTANCE_COST = 36;
+/** What giving ground costs among the floating spots — full beside, full inline, compact beside,
+ *  compact inline — in the same square pixels, so they are weighed against what each would cover. */
+const FLOATING_COST = [0, 3000, 7000, 10000];
+/** And each pixel of body a compact spot hides behind its scroll. */
+const HIDDEN_COST = 80;
+
+/** The fallback tiers stand apart; the four floating ones are weighed against each other by cost. */
+const groupOf = (tier: number) => (tier <= TIERS.compactInline ? 0 : tier);
 /** Slots along each canvas edge for a header or tab that has nowhere better to go. */
 const EDGE_SLOTS = 8;
 
@@ -507,23 +519,131 @@ function score(candidate: Candidate, input: OverlayPlacementInput, hard: readonl
     // Outside the canvas is as bad as covering a control: the panel would be clipped.
     hard: hardOverlap(footprint, hard) + (inside ? 0 : 1),
     // A spot with no pointer back to the anchor (a diagonal, or a side slid past it) has to uncover
-    // clearly more of the diagram to win over one that keeps it.
-    soft: softCost(footprint, input.soft) + (pointsAt(candidate, input.anchor) ? 0 : CARETLESS_COST),
-    distance: Math.round(reach(input.anchor, footprint) / 4),
+    // clearly more of the diagram to win over one that keeps it; and every pixel further from the
+    // anchor than it need be counts against a spot too, so open canvas right beside the connector
+    // beats open canvas across the screen.
+    // Among the floating spots, folding the companion or scrolling the body is a cost, not a wall:
+    // a scrolling panel in open canvas beats a whole one over the drawing.
+    soft:
+      softCost(footprint, input.soft) +
+      (pointsAt(candidate, input.anchor) ? 0 : CARETLESS_COST) +
+      Math.round(Math.max(0, reach(input.anchor, footprint) - input.gap) * DISTANCE_COST) +
+      (candidate.tier <= TIERS.compactInline ? FLOATING_COST[candidate.tier]! : 0) +
+      (candidate.maxHeight !== undefined ? Math.round(Math.max(0, input.size.height - candidate.maxHeight) * HIDDEN_COST) : 0),
+    // Nearer by edge first; between spots as near, the one whose middle is nearer the anchor's.
+    distance: Math.round(reach(input.anchor, footprint) / 4) * 10000 +
+      Math.round(Math.hypot(centreX(footprint) - centreX(input.anchor), centreY(footprint) - centreY(input.anchor)) / 4),
   };
 }
 
 const better = (a: Scored, b: Scored) =>
-  a.tier - b.tier || Math.round(a.soft / 100) - Math.round(b.soft / 100) || a.distance - b.distance || a.index - b.index;
+  groupOf(a.tier) - groupOf(b.tier) || Math.round(a.soft / 100) - Math.round(b.soft / 100) || a.distance - b.distance || a.index - b.index;
 
 const pointsAt = (candidate: Candidate, anchor: Box) =>
   (candidate.presentation !== 'full' && candidate.presentation !== 'compact') || candidate.name === 'manual' || candidate.name === 'docked' ||
   caretFor(candidate, anchor) !== null;
 
+/** Open canvas near the anchor, on a coarse grid around it: where a side of the anchor is covered by
+ *  diagram, a spot a little further off often is not. Full size only, bounded, in a fixed order. */
+const NEARBY_STEP = 56;
+const NEARBY_RINGS = 5;
+
+function nearbyCandidates(input: OverlayPlacementInput): Candidate[] {
+  const { anchor, size, companion, bounds } = input;
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  const modes: CompanionSide[] = companion ? ['right', 'left', 'inline'] : ['right'];
+  const cx = centreX(anchor) - size.width / 2;
+  const cy = centreY(anchor) - size.height / 2;
+  // Beside each of the connector's own shapes, too: next to what it joins is near it, wherever the
+  // anchor itself sits — and these are spots a grid round the anchor may not reach.
+  const besideEnds: { x: number; y: number }[] = [];
+  for (const { box, weight } of input.soft) {
+    if (weight < HEAVY) continue;
+    besideEnds.push(
+      { x: right(box) + input.gap, y: centreY(box) - size.height / 2 },
+      { x: box.x - input.gap - size.width, y: centreY(box) - size.height / 2 },
+      { x: centreX(box) - size.width / 2, y: bottom(box) + input.gap },
+      { x: centreX(box) - size.width / 2, y: box.y - input.gap - size.height },
+    );
+  }
+  for (const companionSide of modes) {
+    const inline = Boolean(companion) && companionSide === 'inline';
+    const height = size.height + (inline ? companion!.height + companion!.gap : 0);
+    const offset = footprintOffset(companionSide, companion);
+    const footWidth = size.width + (companion && !inline ? companion.width + companion.gap : 0);
+    const spots: { x: number; y: number }[] = [...besideEnds];
+    for (let j = -NEARBY_RINGS; j <= NEARBY_RINGS; j++) {
+      for (let i = -NEARBY_RINGS; i <= NEARBY_RINGS; i++) spots.push({ x: cx + i * NEARBY_STEP, y: cy + j * NEARBY_STEP });
+    }
+    for (const spot of spots) {
+      const x = clamp(spot.x, bounds.x + offset, Math.max(bounds.x + offset, right(bounds) - footWidth + offset));
+      const free = Math.max(bounds.y, spot.y);
+      // Where the canvas ends under it, a scrolling body is a spot too, if enough of it shows.
+      const cut = bottom(bounds) - free - (inline ? companion!.height + companion!.gap : 0);
+      if (cut < size.height && cut >= input.minHeight) {
+        const ckey = `c:${companionSide}:${Math.round(x)}:${Math.round(free)}`;
+        if (!seen.has(ckey)) {
+          seen.add(ckey);
+          const besideC = companion && !inline ? companionBeside(companionSide as 'left' | 'right', x, free, size.width, companion, bounds, true) : null;
+          out.push({
+            name: 'nearby',
+            presentation: 'compact',
+            tier: inline ? TIERS.compactInline : TIERS.compactBeside,
+            x,
+            y: free,
+            width: size.width,
+            height: cut + (inline ? companion!.height + companion!.gap : 0),
+            maxHeight: cut,
+            companionSide: companion ? companionSide : 'right',
+            companionTop: besideC ? besideC.top : inline ? cut + companion!.gap : 0,
+            ...(besideC?.maxHeight !== undefined ? { companionMaxHeight: besideC.maxHeight } : {}),
+            companionBox: besideC ? besideC.box : null,
+            index: 1000 + out.length,
+          });
+        }
+      }
+      const y = clamp(spot.y, bounds.y, Math.max(bounds.y, bottom(bounds) - height));
+      const key = `${companionSide}:${Math.round(x)}:${Math.round(y)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const beside = companion && !inline ? companionBeside(companionSide as 'left' | 'right', x, y, size.width, companion, bounds, false) : null;
+      out.push({
+        name: 'nearby',
+        presentation: 'full',
+        tier: inline ? TIERS.fullInline : TIERS.fullBeside,
+        x,
+        y,
+        width: size.width,
+        height,
+        companionSide: companion ? companionSide : 'right',
+        companionTop: beside ? beside.top : inline ? size.height + companion!.gap : 0,
+        ...(beside?.maxHeight !== undefined ? { companionMaxHeight: beside.maxHeight } : {}),
+        companionBox: beside ? beside.box : null,
+        index: 1000 + out.length,
+      });
+    }
+  }
+  return out;
+}
+
+/** A caret across more than this points at nothing in particular. */
+const CARET_REACH = 48;
+
+/** The caret a spot can show, from where it is: a side of the panel that faces the anchor across a
+ *  short gap, with the anchor's middle along it. Whatever the spot was called. */
 function caretFor(chosen: Candidate, anchor: Box): OverlayPlacementResult['caret'] {
   if (chosen.presentation !== 'full' && chosen.presentation !== 'compact') return null;
-  const edge = chosen.name === 'above' ? 'bottom' : chosen.name === 'below' ? 'top' : chosen.name === 'right' ? 'left' : chosen.name === 'left' ? 'right' : null;
-  if (!edge) return null;
+  if (chosen.name === 'manual' || chosen.name === 'docked') return null;
+  const panelBottom = chosen.y + chosen.height;
+  const panelRight = chosen.x + chosen.width;
+  let edge: 'top' | 'bottom' | 'left' | 'right' | null = null;
+  let across = Infinity;
+  if (panelBottom <= anchor.y) [edge, across] = ['bottom', anchor.y - panelBottom];
+  else if (chosen.y >= bottom(anchor)) [edge, across] = ['top', chosen.y - bottom(anchor)];
+  else if (panelRight <= anchor.x) [edge, across] = ['right', anchor.x - panelRight];
+  else if (chosen.x >= right(anchor)) [edge, across] = ['left', chosen.x - right(anchor)];
+  if (!edge || across > CARET_REACH) return null;
   const vertical = edge === 'top' || edge === 'bottom';
   const length = vertical ? chosen.width : chosen.height;
   const along = vertical ? centreX(anchor) - chosen.x : centreY(anchor) - chosen.y;
@@ -547,6 +667,7 @@ function resultOf(chosen: Scored, input: OverlayPlacementInput, confirm?: number
     footprint: chosen.footprint,
     hidden: false,
     ...(confirm !== undefined ? { confirm } : {}),
+    offset: { dx: Math.round(chosen.x - centreX(input.anchor)), dy: Math.round(chosen.y - centreY(input.anchor)) },
   };
 }
 
@@ -581,7 +702,7 @@ export function placeOverlay(input: OverlayPlacementInput): OverlayPlacementResu
   const pools: Candidate[][] = input.retract
     ? [smallCandidates(input, input.header, 'retracted', hard), smallCandidates(input, input.tab, 'tucked', hard)]
     : [
-        [...manualCandidate(input), ...sideCandidates(input, hard)],
+        [...manualCandidate(input), ...sideCandidates(input, hard), ...nearbyCandidates(input)],
         dockedCandidates(input),
         smallCandidates(input, input.header, 'retracted', hard),
         smallCandidates(input, input.tab, 'tucked', hard),
@@ -614,26 +735,36 @@ export function placeOverlay(input: OverlayPlacementInput): OverlayPlacementResu
   }
   // A moved panel goes where it was put whenever that's clear: the person's choice, kept.
   // Whole or scrolling: the person's choice wins over any spot the placer would pick itself.
-  const manual = input.retract ? undefined : valid.filter((c) => c.name === 'manual').sort(better)[0];
+  // Its companion stays on the side it was on, where that is still clear: moving the panel by hand
+  // must not swing the companion across it.
+  const manuals = input.retract ? [] : valid.filter((c) => c.name === 'manual').sort(better);
+  const manual = manuals.find((c) => c.companionSide === current?.companionSide) ?? manuals[0];
   const target = manual ?? best;
   const shown = current && current.presentation !== 'away' && !current.hidden ? current : null;
   // The one already shown, recomputed where it would be now.
+  // Among spots of the same kind, the one nearest where it sits relative to its anchor now.
+  const offsetOf = (c: { x: number; y: number }) => ({ dx: c.x - centreX(input.anchor), dy: c.y - centreY(input.anchor) });
   const held = shown
     ? valid
         .filter((c) => c.name === shown.name && c.presentation === shown.presentation && c.companionSide === shown.companionSide)
-        .sort(better)[0]
+        .sort((a, b) => {
+          if (!shown.offset) return better(a, b);
+          const da = offsetOf(a);
+          const db = offsetOf(b);
+          return Math.abs(da.dx - shown.offset.dx) + Math.abs(da.dy - shown.offset.dy) - (Math.abs(db.dx - shown.offset.dx) + Math.abs(db.dy - shown.offset.dy)) || better(a, b);
+        })[0]
     : undefined;
   // Leaving a fallback tier for a better one: only once two passes in a row agree.
-  if (shown && shown.tier >= TIERS.docked && target.tier < shown.tier && !input.retract && shown.confirm !== target.tier) {
+  if (shown && shown.tier >= TIERS.docked && groupOf(target.tier) < shown.tier && !input.retract && shown.confirm !== target.tier) {
     const stay = held ?? valid.filter((c) => c.tier === shown.tier).sort(better)[0];
     if (stay) return resultOf(stay, input, target.tier);
   }
   if (manual) return resultOf(manual, input);
   if (shown) {
-    if (held && held.tier <= best.tier && held.soft <= best.soft + SOFT_TOLERANCE) return resultOf(held, input);
+    if (held && groupOf(held.tier) <= groupOf(best.tier) && held.soft <= best.soft + SOFT_TOLERANCE) return resultOf(held, input);
     // A newcomer must be clear with room to spare — no flip-flop at a boundary.
     const roomy = valid
-      .filter((c) => c.tier === best!.tier && hardOverlap(inflate(c.footprint, CHALLENGER_MARGIN), hard) === 0)
+      .filter((c) => groupOf(c.tier) === groupOf(best!.tier) && hardOverlap(inflate(c.footprint, CHALLENGER_MARGIN), hard) === 0)
       .sort(better)[0];
     if (roomy) return resultOf(roomy, input);
   }

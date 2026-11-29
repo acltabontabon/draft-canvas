@@ -21,7 +21,7 @@ export interface OverlayFrame {
   size: OverlaySize;
   /** The companion beside it, when one is open: its natural size, and the top of the row it belongs
    *  to, measured from the panel's top. */
-  companion: (OverlaySize & { top: number }) | null;
+  companion: (OverlaySize & { top: number; rowHeight: number }) | null;
   /** The overlay's own page rect — the canvas a popover has to fit inside. */
   root: DOMRect;
 }
@@ -84,7 +84,7 @@ export function useOverlayPosition<P extends string>(
   const applyRef = useRef<() => void>(() => {});
   const rootRef = useRef<{ node: HTMLElement; rect: DOMRect } | null>(null);
   const observerRef = useRef<{ panel: HTMLElement; content: HTMLElement | null; companion: HTMLElement | null; observer: ResizeObserver } | null>(null);
-  const companionSizeRef = useRef<(OverlaySize & { top: number }) | null>(null);
+  const companionSizeRef = useRef<(OverlaySize & { top: number; rowHeight: number }) | null>(null);
   const againRef = useRef<number | undefined>(undefined);
 
   useLayoutEffect(() => {
@@ -261,13 +261,17 @@ function measure(panel: HTMLElement, content: HTMLElement | null): OverlaySize {
   return { width, height: Math.round(panel.offsetHeight - scroller.clientHeight + scroller.scrollHeight) };
 }
 
-/** The open companion's natural size, and where its row sits in the panel. */
-function measureCompanion(panel: HTMLElement | null, companion: HTMLElement | null): (OverlaySize & { top: number }) | null {
+/** The open companion's natural size (as tall as its scrolling content), and where its row sits in the panel. */
+function measureCompanion(panel: HTMLElement | null, companion: HTMLElement | null): CompanionSize | null {
   if (!panel || !companion || companion.hidden) return null;
   const row = panel.querySelector<HTMLElement>('[data-companion-row]');
   const top = row ? Math.round(row.getBoundingClientRect().top - panel.getBoundingClientRect().top) : 0;
-  return { width: Math.round(companion.offsetWidth), height: Math.round(companion.scrollHeight), top };
+  const inner = companion.firstElementChild as HTMLElement | null;
+  const height = inner ? companion.offsetHeight - inner.clientHeight + inner.scrollHeight : companion.scrollHeight;
+  return { width: Math.round(companion.offsetWidth), height: Math.round(height), top, rowHeight: row ? Math.round(row.offsetHeight) : 0 };
 }
 
-const sameCompanion = (a: (OverlaySize & { top: number }) | null, b: (OverlaySize & { top: number }) | null) =>
-  a === b || (a !== null && b !== null && a.width === b.width && a.height === b.height && a.top === b.top);
+type CompanionSize = OverlaySize & { top: number; rowHeight: number };
+
+const sameCompanion = (a: CompanionSize | null, b: CompanionSize | null) =>
+  a === b || (a !== null && b !== null && a.width === b.width && a.height === b.height && a.top === b.top && a.rowHeight === b.rowHeight);

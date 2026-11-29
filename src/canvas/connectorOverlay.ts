@@ -251,7 +251,8 @@ export function connectorOverlayInput(
     ...rest.nearby.map((box) => ({ box: screenBox(box), weight: 1 })),
     ...around
       .filter((box) => !rest.ends.some((end) => end.x === box.x && end.y === box.y && end.width === box.width && end.height === box.height))
-      .map((box) => ({ box: screenBox(box), weight: 1 })),
+      // Another shape hidden under the editor is worse than a line crossed: it is what someone reads.
+      .map((box) => ({ box: screenBox(box), weight: 3 })),
   ];
 
   return {

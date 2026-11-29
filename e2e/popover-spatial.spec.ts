@@ -77,6 +77,13 @@ test.describe('the connector editor keeps out of the connector’s way', () => {
     // Toward the middle of the editor.
     await page.mouse.move(panel.x + panel.width / 2, panel.y + panel.height / 2, { steps: 12 });
     await expect(editor).toHaveAttribute('data-presentation', /retracted|tucked/);
+    // The header it folds to keeps clear of the end that stays and of the pointer.
+    const head = (await editor.locator(':scope > .dc-overlay-head').boundingBox())!;
+    const stays = (await page.locator('.dc-edge-endpoint').first().boundingBox())!;
+    const covers = (b: { x: number; y: number; width: number; height: number }, x: number, y: number) =>
+      x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
+    expect(covers(head, stays.x + stays.width / 2, stays.y + stays.height / 2)).toBe(false);
+    expect(covers(head, panel.x + panel.width / 2, panel.y + panel.height / 2)).toBe(false);
     // Out of reach of the keyboard while it is retracted, as well as the pointer.
     expect(await page.locator('.dc-edge-inspector .dc-popover-inner').evaluate((el) => (el as HTMLElement).inert)).toBe(true);
     // The pointer is over the canvas, not the editor.
@@ -152,7 +159,7 @@ test.describe('the connector editor keeps out of the connector’s way', () => {
   test('a moved editor follows its connector through a pan and keeps where it was put', async ({ page }) => {
     await twoCloseServices(page, 'Moved editor');
     const editor = page.locator('.dc-edge-inspector');
-    const zone = (await page.getByRole('button', { name: 'Move connector popup' }).boundingBox())!;
+    const zone = (await editor.locator('.dc-overlay-head-title').boundingBox())!;
     await page.mouse.move(zone.x + zone.width / 2, zone.y + zone.height / 2);
     await page.mouse.down();
     await page.mouse.move(zone.x + zone.width / 2 + 60, zone.y + zone.height / 2 + 40, { steps: 6 });
@@ -168,6 +175,22 @@ test.describe('the connector editor keeps out of the connector’s way', () => {
     const labelAfter = (await controlPoints(page)).find((point) => point.name.startsWith('words'))!;
     expect(Math.abs(after.y - before.y - (labelAfter.y - label.y))).toBeLessThanOrEqual(2);
     await expect(editor).toHaveAttribute('data-placement', 'manual');
+  });
+
+  test('every canvas editor wears the same header, and its × puts it away', async ({ page }) => {
+    await twoCloseServices(page, 'One header');
+    const connector = page.locator('.dc-edge-inspector');
+    await expect(connector.locator('.dc-overlay-head-title')).toHaveText('Connector');
+    await connector.getByRole('button', { name: 'Close connector options' }).click();
+    await expect(connector).toHaveCount(0);
+    await expect(page.locator('.react-flow__edge.selected')).toHaveCount(0);
+
+    await page.locator('.dc-node').first().click();
+    const shape = page.locator('.dc-element-inspector');
+    await expect(shape.locator('.dc-overlay-head-title')).toHaveText('Service');
+    await shape.getByRole('button', { name: 'Close element options' }).click();
+    await expect(shape).toHaveCount(0);
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
   });
 
   test('with no room clear of the controls, the editor steps back rather than cover them', async ({ page }) => {

@@ -1883,23 +1883,6 @@
   pointer-events: none;
 }
 
-.dc-popover-drag-zone {
-  position: absolute;
-  z-index: 3;
-  top: -5px;
-  left: 8px;
-  width: calc(100% - 16px);
-  height: 12px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: grab;
-  touch-action: none;
-}
-
-.dc-popover-drag-zone:active { cursor: grabbing; }
-.dc-popover-drag-zone:focus-visible { outline: 2px solid var(--dc-selection); outline-offset: -1px; }
-
 .dc-popover[data-moved='true'] .dc-popover-caret { display: none; }
 
 /*
@@ -1964,87 +1947,172 @@
   border-left-color: transparent;
 }
 
-/* What is left of the editor while a drag has the canvas or the canvas has no room clear of the
-   connector's controls: its header, then just a tab. The rest of the panel keeps its size and its
-   state, unseen, unfocusable (`inert`, set with the placement) and passed through by the pointer. */
-.dc-overlay-header {
+/*
+ * The header every contextual editor wears (`OverlayHeader`): what it edits, a grip, and a way to put
+ * it away. A shape never has one: it is the plainest sign that this is the app's, not the drawing's.
+ * The whole strip moves the panel; its buttons stay buttons.
+ */
+.dc-overlay-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 6px 0 9px;
+  border-bottom: 1px solid var(--dc-border);
+  color: var(--dc-text);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.dc-overlay-head[data-draggable='true'] {
+  cursor: grab;
+}
+
+.dc-overlay-head[data-draggable='true']:active {
+  cursor: grabbing;
+}
+
+.dc-overlay-head-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--dc-overlay-well);
+  color: var(--dc-text-muted);
+}
+
+.dc-overlay-head-title {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.dc-overlay-head-meta {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--dc-text-faint);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dc-overlay-head-grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 26px;
+  margin-left: auto;
+  color: var(--dc-text-faint);
+  opacity: 0.55;
+  transition: opacity var(--dc-dur-fast) ease;
+}
+
+.dc-overlay-head:hover .dc-overlay-head-grip {
+  opacity: 1;
+}
+
+.dc-overlay-head-close,
+.dc-overlay-head-expand {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: var(--dc-text-muted);
+  cursor: pointer;
+}
+
+.dc-overlay-head-close:hover,
+.dc-overlay-head-close:focus-visible,
+.dc-overlay-head-expand:hover,
+.dc-overlay-head-expand:focus-visible {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-overlay-head-expand {
   display: none;
 }
 
+/* A header with no grip still keeps its close button at the far end. */
+.dc-overlay-head-meta + .dc-overlay-head-close,
+.dc-overlay-head-title + .dc-overlay-head-close {
+  margin-left: auto;
+}
+
+/* What is left of the editor while a drag has the canvas or the canvas has no room clear of the
+   connector's controls: its header, then just a tab. The rest of the panel keeps its size and its
+   state, unseen, unfocusable (`inert`, set with the placement) and passed through by the pointer. */
 .dc-edge-inspector[data-presentation='retracted'],
 .dc-edge-inspector[data-presentation='tucked'] {
   visibility: hidden;
   pointer-events: none;
 }
 
-.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-header,
-.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-header {
-  position: absolute;
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head,
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-head {
+  position: relative;
   z-index: 4;
-  top: 0;
-  left: 0;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 196px;
-  height: 34px;
-  padding: 0 10px;
   border: 1px solid var(--dc-border);
-  border-radius: var(--dc-overlay-radius, var(--dc-radius-lg));
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface);
-  box-shadow: var(--dc-overlay-elevation, var(--dc-shadow-panel));
-  color: var(--dc-text-muted);
-  font: inherit;
-  text-align: left;
+  box-shadow: var(--dc-shadow-panel);
   cursor: pointer;
   visibility: visible;
   pointer-events: all;
   animation: dc-popover-fade-in var(--dc-dur-fast) ease;
 }
 
-.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-header {
-  justify-content: center;
-  width: 34px;
-  padding: 0;
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-expand {
+  display: grid;
 }
 
-.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-header-title,
-.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-header-open {
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-grip {
   display: none;
 }
 
-.dc-edge-inspector[data-hidden='true'] .dc-overlay-header {
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-expand {
+  margin-left: auto;
+}
+
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-head {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-head > :not(.dc-overlay-head-icon) {
+  display: none;
+}
+
+.dc-edge-inspector[data-hidden='true'] .dc-overlay-head {
   visibility: hidden;
 }
 
-.dc-overlay-header:hover,
-.dc-overlay-header:focus-visible {
-  color: var(--dc-text);
-}
-
-.dc-overlay-header-title {
-  overflow: hidden;
-  flex: 1;
-  color: var(--dc-text);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.dc-overlay-header-open {
-  flex: none;
-  color: var(--dc-text-faint);
+@media (prefers-reduced-motion: reduce) {
+  .dc-overlay-head,
+  .dc-overlay-head-grip {
+    animation: none !important;
+    transition: none;
+  }
 }
 
 /* Opened by hand over the connector's controls: it says so, so covering them reads as chosen. */
 .dc-edge-inspector[data-overriding='true'] {
   outline: 1px dashed var(--dc-border-strong);
   outline-offset: 3px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dc-overlay-header {
-    animation: none !important;
-  }
 }
 
 /*
@@ -2267,9 +2335,9 @@
   min-height: 32px;
   justify-content: flex-start;
   padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 21%, var(--dc-border));
+  border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius-sm);
-  background: color-mix(in srgb, var(--dc-selection) 7%, var(--dc-surface-raised));
+  background: var(--dc-overlay-well);
   color: var(--dc-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2278,8 +2346,8 @@
 
 .dc-element-action-tile:hover,
 .dc-element-action-tile:focus-visible {
-  border-color: var(--dc-selection);
-  background: color-mix(in srgb, var(--dc-selection) 14%, var(--dc-surface-raised));
+  border-color: color-mix(in srgb, var(--dc-selection) 55%, var(--dc-border));
+  background: color-mix(in srgb, var(--dc-selection) 10%, var(--dc-overlay-well));
 }
 
 .dc-popover-panel {
@@ -2677,8 +2745,8 @@
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: stretch;
-  gap: 9px;
-  padding: 11px 12px;
+  gap: 12px;
+  padding: 12px 12px 6px;
   width: 310px;
 }
 
@@ -2694,7 +2762,9 @@
   overflow: visible;
 }
 
-.dc-popover-inner > .dc-edge-inspector-expanded:first-child {
+.dc-popover-inner > .dc-edge-inspector-expanded:first-child,
+.dc-overlay-content > .dc-edge-inspector-expanded:first-child,
+.dc-overlay-content > .dc-popover-row:first-child {
   border-top: 0;
 }
 
@@ -2755,7 +2825,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--dc-border);
 }
 
@@ -2771,18 +2841,20 @@
   gap: 6px;
 }
 
+/* One label column down the whole editor: sentence case, comfortably sized, never wrapped. */
 .dc-connector-drawing-row > .dc-inspector-section-label,
 .dc-connector-attachment-mode > .dc-inspector-section-label,
 .dc-inspector-operation-row > .dc-inspector-section-label,
 .dc-inspector-reply-line > .dc-inspector-reply-label,
 .dc-recovery-section-heading > .dc-inspector-section-label {
-  flex: 0 0 70px;
+  flex: 0 0 76px;
   margin: 0;
   color: var(--dc-text-muted);
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 450;
   letter-spacing: 0;
   text-transform: none;
+  white-space: nowrap;
 }
 
 .dc-connector-route-picker {
@@ -2796,19 +2868,10 @@
   background: var(--dc-overlay-well);
 }
 
-/* Between the route and how it is drawn, in the one row of tools. */
-.dc-connector-tools-divider {
-  flex: none;
-  width: 1px;
-  height: 16px;
-  margin: 0 1px;
-  background: var(--dc-border);
-}
-
 /* Details: what is wanted less often, one quiet row until asked for. */
 .dc-connector-details {
-  margin-top: -3px;
-  padding-top: 3px;
+  margin: 0 -12px;
+  padding: 2px 6px 0;
   border-top: 1px solid var(--dc-border);
 }
 
@@ -2817,8 +2880,8 @@
   align-items: center;
   gap: 7px;
   width: 100%;
-  min-height: 28px;
-  padding: 0 2px;
+  min-height: 34px;
+  padding: 0 6px;
   border: 0;
   border-radius: var(--dc-radius-sm);
   background: none;
@@ -2850,7 +2913,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 4px 0 2px;
+  padding: 4px 6px 8px;
 }
 
 .dc-connector-details-body .dc-part-proposed {
@@ -2991,7 +3054,7 @@
 }
 
 .dc-recovery-section {
-  padding-top: 9px;
+  padding-top: 12px;
   border-top: 1px solid var(--dc-border);
 }
 
@@ -3007,9 +3070,8 @@
   min-height: 25px;
 }
 
-.dc-recovery-section > .dc-inspector-help {
-  margin-left: 76px;
-  font-size: 11px;
+.dc-recovery-section[data-single-action='true'] .dc-recovery-section-heading > .dc-inspector-section-label {
+  flex: 1 1 auto;
 }
 
 .dc-recovery-action {
@@ -3017,30 +3079,73 @@
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius);
   background: var(--dc-overlay-well);
-  transition: border-color var(--dc-dur-fast) ease, box-shadow var(--dc-dur-fast) ease;
+  transition: border-color var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease;
 }
 
-/* The row whose fields the companion holds: selected, with a tick on the edge facing the companion. */
-.dc-recovery-action[data-open='true'] {
+/* The row whose fields the companion holds: selected — tinted, with a bar on the edge facing the
+   companion and a chevron pointing at it — so the two read as one thing opened from the other. */
+.dc-recovery-action:hover {
   border-color: var(--dc-border-strong);
-  background: var(--dc-surface-hover);
-  box-shadow: inset -2px 0 var(--dc-selection);
 }
 
-.dc-edge-inspector[data-companion='left'] .dc-recovery-action[data-open='true'] {
-  box-shadow: inset 2px 0 var(--dc-selection);
+.dc-recovery-action[data-open='true'] {
+  border-color: color-mix(in srgb, var(--dc-selection) 45%, var(--dc-border));
+  background: color-mix(in srgb, var(--dc-selection) 9%, var(--dc-overlay-well));
 }
 
-.dc-edge-inspector[data-companion='inline'] .dc-recovery-action[data-open='true'] {
-  box-shadow: inset 0 -2px var(--dc-selection);
+.dc-recovery-action[data-open='true']::after {
+  position: absolute;
+  top: 9px;
+  right: 4px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-selection);
+  content: '';
+}
+
+.dc-edge-inspector[data-companion='left'] .dc-recovery-action[data-open='true']::after {
+  right: auto;
+  left: 4px;
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-recovery-action[data-open='true']::after {
+  top: auto;
+  right: 12px;
+  bottom: 3px;
+  left: 12px;
+  width: auto;
+  height: 3px;
+}
+
+.dc-recovery-action-chevron {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 8px 0 4px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  color: var(--dc-text-faint);
+  transform: rotate(45deg);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out), color var(--dc-dur-fast) ease;
+}
+
+.dc-recovery-action[data-open='true'] .dc-recovery-action-chevron {
+  color: var(--dc-selection);
+}
+
+.dc-edge-inspector[data-companion='left'] .dc-recovery-action-chevron {
+  transform: rotate(-135deg);
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-recovery-action[data-open='true'] .dc-recovery-action-chevron {
+  transform: rotate(135deg);
 }
 
 .dc-recovery-action-heading {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 42px;
-  padding: 5px 7px 5px 9px;
 }
 
 .dc-recovery-action-symbol {
@@ -3048,20 +3153,21 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 38%, var(--dc-border));
-  border-radius: 50%;
-  background: var(--dc-selection-soft);
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--dc-surface);
+  color: var(--dc-text-muted);
+}
+
+.dc-recovery-action[data-open='true'] .dc-recovery-action-symbol {
   color: var(--dc-selection);
-  font-size: 16px;
-  line-height: 1;
 }
 
 .dc-recovery-action-symbol small {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
+  right: -4px;
+  bottom: -4px;
   min-width: 11px;
   border-radius: var(--dc-radius-pill);
   background: var(--dc-surface-raised);
@@ -3072,37 +3178,20 @@
 }
 
 .dc-recovery-action-name {
-  flex: 1;
+  width: 100%;
   min-width: 0;
-  padding: 4px 0;
-  border: 0;
-  border-bottom: 1px solid transparent;
-  background: transparent;
-  color: var(--dc-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  outline: none;
-}
-
-.dc-recovery-action-name::placeholder {
-  color: var(--dc-text-muted);
-}
-
-.dc-recovery-action-name:hover,
-.dc-recovery-action-name:focus-visible {
-  border-bottom-color: var(--dc-selection);
 }
 
 .dc-recovery-action-title {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
   min-width: 0;
-  min-height: 30px;
-  padding: 1px 0;
+  min-height: 46px;
+  padding: 6px 6px 6px 9px;
   border: 0;
+  border-radius: inherit;
   background: transparent;
   color: var(--dc-text);
   font: inherit;
@@ -3118,6 +3207,11 @@
   min-width: 0;
 }
 
+.dc-recovery-action-summary > span:first-child {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 .dc-recovery-action-summary > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3130,34 +3224,10 @@
 }
 
 .dc-recovery-action-operation {
-  font-size: 10px;
+  font-size: 11px;
 }
 
-.dc-recovery-collapse {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 25px;
-  height: 25px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--dc-radius-sm);
-  background: transparent;
-  color: var(--dc-text-muted);
-  cursor: pointer;
-}
-
-.dc-recovery-collapse .dc-inspector-disclosure-chevron {
-  transform: rotate(225deg);
-}
-
-.dc-recovery-collapse:hover,
-.dc-recovery-collapse:focus-visible {
-  background: var(--dc-selection-soft);
-  color: var(--dc-selection);
-}
-
-.dc-recovery-collapse:focus-visible {
+.dc-recovery-action-title:focus-visible {
   outline: 2px solid var(--dc-selection);
   outline-offset: -2px;
 }
@@ -3175,8 +3245,6 @@
 .dc-recovery-action-fields {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px 11px 9px;
 }
 
 /*
@@ -3189,10 +3257,8 @@
   position: absolute;
   z-index: 2;
   top: var(--dc-companion-top, 0);
-  left: calc(100% + 6px);
-  width: 310px;
-  max-height: var(--dc-companion-max-height, none);
-  overflow-y: auto;
+  left: calc(100% + 10px);
+  width: 300px;
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-overlay-radius, var(--dc-radius-lg));
   background: var(--dc-surface);
@@ -3204,16 +3270,65 @@
   display: none;
 }
 
+.dc-overlay-companion-content {
+  max-height: var(--dc-companion-max-height, none);
+  overflow-y: auto;
+  border-radius: inherit;
+}
+
+/* The companion's pointer, level with the row it opened from: across the narrow gap, the one line
+   between the two is the app's own caret, never a drawn connector. */
+.dc-overlay-companion::before {
+  position: absolute;
+  z-index: 1;
+  top: var(--dc-companion-caret, 22px);
+  left: -6px;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--dc-border);
+  border-top-color: transparent;
+  border-right-color: transparent;
+  background: var(--dc-surface);
+  content: '';
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.dc-edge-inspector[data-companion='left'] .dc-overlay-companion::before {
+  right: -6px;
+  left: auto;
+  border: 1px solid var(--dc-border);
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-overlay-companion::before {
+  display: none;
+}
+
 .dc-edge-inspector[data-companion='left'] .dc-overlay-companion {
   left: auto;
-  right: calc(100% + 6px);
+  right: calc(100% + 10px);
   --dc-companion-from: 4px;
 }
 
+/* Folded under the panel, the companion is the panel's own lower part — one surface, the panel's
+   bottom edge its divider, one shadow — not a second card stacked under the first. */
 .dc-edge-inspector[data-companion='inline'] .dc-overlay-companion {
-  left: 0;
-  width: 100%;
+  top: 100%;
+  left: -1px;
+  width: calc(100% + 2px);
+  border-radius: 0 0 var(--dc-overlay-radius) var(--dc-overlay-radius);
+  box-shadow: 0 18px 32px -18px rgba(0, 0, 0, 0.55);
   --dc-companion-from: 0;
+}
+
+.dc-edge-inspector[data-companion='inline']:has(> .dc-overlay-companion:not([hidden])) {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-overlay-companion .dc-overlay-head {
+  height: 34px;
 }
 
 @keyframes dc-companion-in {
@@ -3229,49 +3344,55 @@
   }
 }
 
-.dc-recovery-operation-header,
-.dc-recovery-action-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.dc-recovery-operation-title {
+.dc-recovery-companion-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+  gap: 12px;
+  padding: 12px 12px 8px;
 }
 
-.dc-recovery-operation-name {
-  max-width: 135px;
-  overflow: hidden;
-  color: var(--dc-text);
-  font-size: 12px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dc-recovery-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* A selected recovery arrow: its fields are the panel's own body, laid out like the companion's. */
+.dc-recovery-single .dc-recovery-companion-body {
+  padding: 0;
+}
+
+.dc-recovery-field > .dc-inspector-control {
+  flex: none;
+}
+
+.dc-recovery-field-label {
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+}
+
+.dc-recovery-companion-body .dc-recovery-operation-input {
+  margin-top: -6px;
 }
 
 .dc-recovery-protocols {
-  display: inline-flex;
-  flex: none;
+  display: flex;
   gap: 2px;
+  height: 28px;
   padding: 2px;
   border: 1px solid var(--dc-border);
-  border-radius: 8px;
-  background: var(--dc-surface-raised);
+  border-radius: var(--dc-radius-sm);
+  background: var(--dc-overlay-well);
 }
 
 .dc-recovery-protocol-button {
-  min-height: 22px;
-  padding: 2px 7px;
+  flex: 1 1 0;
+  padding: 0 7px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   color: var(--dc-text-muted);
-  font: 600 10px/1 var(--dc-font);
+  font: 500 11.5px/1 var(--dc-font);
   cursor: pointer;
 }
 
@@ -3334,23 +3455,10 @@
 }
 
 .dc-recovery-route {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr) 28px;
   align-items: center;
   gap: 4px;
-  padding: 7px 0 1px;
-  border-top: 1px dashed color-mix(in srgb, var(--dc-selection) 40%, var(--dc-border));
-}
-
-.dc-recovery-route::before {
-  position: absolute;
-  top: calc(50% + 3px);
-  right: 16%;
-  left: 16%;
-  border-top: 1px dashed color-mix(in srgb, var(--dc-selection) 55%, transparent);
-  content: '';
-  pointer-events: none;
 }
 
 .dc-recovery-route .dc-inspector-select {
@@ -3364,35 +3472,26 @@
 }
 
 .dc-recovery-route-arrow {
-  position: relative;
-  z-index: 1;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  margin: auto;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 45%, var(--dc-border));
-  border-radius: 50%;
-  background: var(--dc-surface-raised);
-  color: var(--dc-selection);
+  color: var(--dc-text-faint);
   font-size: 13px;
 }
 
-.dc-recovery-action-footer {
-  justify-content: flex-end;
-  padding-top: 2px;
-}
-
 .dc-recovery-add {
-  min-height: 22px;
-  padding: 2px 4px;
+  min-height: 26px;
+  padding: 2px 8px;
+  margin-left: auto;
   color: var(--dc-selection);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .dc-recovery-remove {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
   color: var(--dc-text-muted);
-  font-size: 11px;
 }
 
 .dc-recovery-remove:hover {
