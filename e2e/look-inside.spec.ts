@@ -396,7 +396,9 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 
     // A view that no longer shows the shape is not worth coming back to: pan it off screen, step in
     // and out, and the view is framed by the fit, no closer than it is drawn.
-    await pan(page, 1500, 0);
+    // In three drags that stay inside the window: Firefox and WebKit stop a drag at its edge, and
+    // one of 1500px left the shape on screen there.
+    for (let i = 0; i < 3; i += 1) await pan(page, 500, 0);
     await expect(page.locator('.react-flow__node').first()).not.toBeInViewport();
     await lookInside(page);
     await expect(page.locator('.dc-room')).toHaveCount(1);
