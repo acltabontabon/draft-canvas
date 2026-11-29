@@ -21,7 +21,7 @@
  * the shape to, and an edit that arrived after a deletion brought the shape back. A whole value is
  * for what is new.
  */
-import type { DocumentSource, DraftEdge, DraftFlow, DraftInk, DraftNode, DraftSettings, OpenPoint, ViewLevel } from '../document/types';
+import type { DocumentSource, DraftEdge, DraftFlow, DraftInk, DraftNode, DraftSettings, OpenPoint, OpenPointReply, ViewLevel } from '../document/types';
 import type { DocumentStyle } from '../document/style';
 
 /** The id of the node that owns a room, or `''` for the document itself. */
@@ -59,8 +59,18 @@ export type Change =
   | { kind: 'flow'; id: string; room: RoomId; value: DraftFlow | null }
   /** A handwritten stroke. Whole strokes travel, once each — never the samples of one being drawn. */
   | { kind: 'ink'; id: string; room: RoomId; value: DraftInk | null }
-  /** Open points are the file's, never a room's. */
-  | { kind: 'point'; id: string; value: OpenPoint | null }
+  /**
+   * Open points are the file's, never a room's. With `apart`, `value` is the point's own fields and
+   * says nothing of its replies: they travel one by one as `reply` changes, and the point keeps the
+   * ones it has. Without it (history's whole values) the point is replaced with its replies.
+   */
+  | { kind: 'point'; id: string; value: OpenPoint | null; apart?: true }
+  /**
+   * One reply on an open point, by its id: two people replying at once both keep theirs, and every
+   * copy keeps a point's replies in the order they were written (`at`, then id). `null` removes it.
+   * A reply to a point that is no longer there does nothing.
+   */
+  | { kind: 'reply'; point: string; id: string; value: OpenPointReply | null }
   /**
    * Moves an existing element into another room. A node keeps what is inside it: moving a shape a
    * level up or down (`moveInside`/`moveOutside`) takes its rooms along, which an add and a remove
@@ -90,6 +100,22 @@ export type Change =
  * reverting only what an edit touched, a rebase refusing work both sides changed. Elements keep
  * their kind in the key because node, connector and flow ids are separate namespaces.
  */
+/** The key of one reply: its point and its own id, either of which may hold any character but a control one. */
+export function replyKey(point: string, id: string): string {
+  return `reply:${JSON.stringify([point, id])}`;
+}
+
+/** The point and reply a `replyKey` names, or `null` for a key that is not one. */
+export function replyOfKey(key: string): { point: string; id: string } | null {
+  if (!key.startsWith('reply:')) return null;
+  try {
+    const parsed: unknown = JSON.parse(key.slice('reply:'.length));
+    return Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === 'string' && typeof parsed[1] === 'string' ? { point: parsed[0], id: parsed[1] } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function keyOf(change: Change): string {
   switch (change.kind) {
     case 'node':
@@ -99,6 +125,8 @@ export function keyOf(change: Change): string {
       return `${change.kind}:${change.id}`;
     case 'point':
       return `point:${change.id}`;
+    case 'reply':
+      return replyKey(change.point, change.id);
     case 'move':
     // The element it changes, as a whole value for it would be: undo and rebase ask "was this touched".
     case 'fields':

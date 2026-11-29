@@ -14,7 +14,8 @@ import { levelAdvisories } from '../depth/c4';
 import { effectiveLevel } from '../depth/level';
 import { roomsOf } from '../depth/tree';
 import { cyclesOf } from '../model/graph';
-import { labelOf, modelOf, type ArchModel, type Relation } from '../model/model';
+import { labelOf, type ArchModel, type Relation } from '../model/model';
+import { readFor, type ReadOptions } from './proposed';
 import { about, viewCount } from './about';
 import { finding, type Finding, type Severity } from './finding';
 import { reviewView, type ReviewCode } from './review';
@@ -42,7 +43,15 @@ function isSyncCall(relation: Relation): boolean {
   return relation.directed && !relation.async && !(relation.kind && NOT_A_CALL.has(relation.kind)) && !!relation.semantic && SYNC_CALLS.has(relation.semantic);
 }
 
-export function builtinFindings(file: DraftDocument, model: ArchModel = modelOf(file)): Finding[] {
+/**
+ * What the drawing itself says is unfinished, every view. It reads what exists unless `options`
+ * asks for the design with what is proposed (`checks/proposed.ts`). A `model` given is the model of
+ * exactly that reading.
+ */
+export function builtinFindings(file: DraftDocument, model?: ArchModel, options: ReadOptions = {}): Finding[] {
+  const read = readFor(file, options);
+  file = read.file;
+  model ??= read.model;
   const out: Finding[] = [];
 
   for (const room of roomsOf(file)) {

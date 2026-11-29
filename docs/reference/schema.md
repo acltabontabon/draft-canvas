@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **38** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **39** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -79,6 +79,27 @@ the same shape.
   Re-pointing, reversing or copying the connector, or changing its `evidence`, drops it too. It goes
   wherever references go and is left out wherever they are (`withoutSourceReferences`). Nothing an
   agent sends can set it, and in a live session only the owner's changes do. It came with v38.
+- An architecture shape may carry `proposed: true`, and any connector may: the drawing shows a
+  change someone proposes, not what exists. It is a fact about that drawing alone: a part proposed
+  in one view is not proposed in another. What exists follows from the marks
+  (`src/document/proposed.ts`): a part exists when any drawing of it (shapes sharing `same`) is not
+  proposed, and a connector is proposed when it is marked or either end is a proposed part, marked or
+  not. Every analysis reads what exists unless asked for the proposed design. Only `true` is kept;
+  it is dropped from any other node type. It came with v39.
+- An architecture shape may carry `owner` (who looks after it: one line of at most 80 characters)
+  and `links` (at most 5 `{ title?, url }`; `url` an `http:` or `https:` address of at most 2,048
+  characters with a host and no user name or password, `title` one line of at most 80). A link that
+  is not such an address is dropped, never rewritten, and the same address is kept once. Links are
+  never fetched or previewed. Both are shared by every drawing of one part, like its name and
+  technology. Why a part exists is its `description`. They came with v39.
+- A flow's step may carry `show`: `existing` (presented as the design is, proposed drawings
+  unseen) or `proposed` (with the change). Absent shows everything as drawn. Presentation only. It
+  came with v39.
+- An open point may carry `replies`: at most 50 `{ id, by?, text, at }`, oldest first. `text` is
+  plain text of at most 500 characters, kept as typed with newlines; `by` a name somebody typed, of
+  at most 60 characters, never an identity; `at` milliseconds since the epoch, from 2020 and before 2200
+  (a reply from a device whose clock runs fast is kept). A reply without readable text, id or date is
+  dropped, as is one whose id is already listed. They came with v39.
 - `sources` (`DocumentSource`, `src/document/sources.ts`) holds an `id` and a `name` for each
   connected source and nothing else. The id is minted when the connection is made and is the only
   authority on which source is which; the name is the person's and may change. Any other field

@@ -31,6 +31,7 @@ const REFERS = {
   frame: null,
   caption: null,
   note: null,
+  show: null,
 } as const satisfies Record<keyof DraftFlowStep, string | null>;
 
 type IdField = { [K in keyof typeof REFERS]: (typeof REFERS)[K] extends null ? never : K }[keyof typeof REFERS];

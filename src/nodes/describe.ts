@@ -31,7 +31,9 @@ import { FONTS, LINE_HEIGHTS, TEXT_SIZES, type FontSpec } from '../render/text/f
 import { baselineOf, fitLabel, layoutRichText, layoutText, type RichBox, type RichRun, type TextLayout } from '../render/text/layout';
 import type { CalloutKind } from '../render/text/markdown';
 import { getMeasurer, type TextMeasurer } from '../render/text/measure';
-import { contrast } from '../lib/colour';
+import { contrast, mix } from '../lib/colour';
+import { isArchitecture } from '../document/architectureShapes';
+import { markerRail, RAIL_SIZE } from '../document/markerRail';
 import { clamp } from '../lib/math';
 import { nodeTechnologyIcon, technologyIconSnapshot, technologyMarkBounds, TECHNOLOGY_MARK_SIZE, type TechnologyIconSnapshot } from './technology';
 import { NOTE_ACCENTS, NOTE_LABELS } from './noteKinds';
@@ -413,7 +415,112 @@ export function describeNode(node: DraftNode, ctx: DescribeContext): DisplayList
       children: [{ t: 'path', d: icon.path, fill: ctx.theme.textMuted }],
     });
   }
-  return { width: node.width, height: node.height, shapes };
+  return { width: node.width, height: node.height, shapes: node.proposed && isArchitecture(node) ? asProposed(node, ctx, shapes) : shapes };
+}
+
+/* ------------------------------------------------------------- proposed -- */
+
+/** How far a proposed drawing's fill is taken toward the canvas: an outline with a wash, not a surface. */
+const PROPOSED_WASH = 0.62;
+/** How far its hatching is taken from the outline's colour toward the canvas. */
+const PROPOSED_HATCH = 0.55;
+/** Between two hatch lines, across them: wide enough to read as a texture at half size. */
+const PROPOSED_HATCH_STEP = 7;
+/** The word, in the caption style a kind is named in (`variantCaption`). */
+export const PROPOSED_WORD = 'PROPOSED';
+
+/**
+ * A proposed drawing: the same drawing as an outline over a washed, hatched fill, and the word
+ * "proposed" at the left end of the marker rail (`document/markerRail.ts`). Only how it looks
+ * changes: every shape keeps its place and outline, so the size, anchors and routing are exactly
+ * those of the drawing as it exists, and nothing here is measured but the one word. Neither dashes
+ * nor colour alone say it: a dash means how a connector is read, and colour is the person's. The
+ * hatching follows the drawing's own silhouette (a clip of the shapes its fill covers), so a
+ * cylinder, a person or a style's own artwork is hatched inside its outline and nowhere else.
+ */
+function asProposed(node: DraftNode, ctx: DescribeContext, shapes: Shape[]): Shape[] {
+  return [...hatched(shapes, ctx, 1), proposedWord(node, ctx)];
+}
+
+/**
+ * `shapes` with every fill washed toward the canvas and hatching laid over them, under the words.
+ * A group that draws part of the shape (a glyph scaled into its box) is treated in its own units,
+ * so its hatching keeps the same spacing and weight on screen; a group that carries a title (the
+ * technology mark) is a mark, not the drawing, and is left as it is.
+ */
+function hatched(shapes: Shape[], ctx: DescribeContext, scale: number): Shape[] {
+  const canvas = ctx.theme.canvas;
+  const silhouettes: string[] = [];
+  const bodies: Shape[] = [];
+  let outline: string | undefined;
+  const washed = shapes.map((shape): Shape => {
+    if (shape.t === 'group') {
+      if (shape.title !== undefined) return shape;
+      const children = hatched(shape.children, ctx, scale * (shape.scale ?? 1));
+      return children === shape.children ? shape : { ...shape, children };
+    }
+    if (shape.t !== 'rect' && shape.t !== 'ellipse' && shape.t !== 'path') return shape;
+    if (!shape.fill || shape.fill === 'none' || shape.fill === 'transparent') return shape;
+    silhouettes.push(silhouetteOf(shape));
+    bodies.push(shape);
+    outline ??= shape.stroke?.color;
+    return { ...shape, fill: mix(shape.fill, canvas, PROPOSED_WASH) };
+  });
+  const bounds = silhouettes.length > 0 ? drawnBounds(bodies) : undefined;
+  if (!bounds) return washed.some((shape, index) => shape !== shapes[index]) ? washed : shapes;
+  const hatch: Shape = {
+    t: 'group',
+    clip: { paths: silhouettes },
+    children: [{ t: 'path', d: hatchPath(bounds, PROPOSED_HATCH_STEP / scale), fill: 'none', stroke: { color: mix(outline ?? ctx.theme.textMuted, canvas, PROPOSED_HATCH), width: 1 / scale } }],
+  };
+  // Over the fills and under the words: placed before the first word or mark drawn after the drawing.
+  const out: Shape[] = [];
+  let placed = false;
+  for (const shape of washed) {
+    if (!placed && (shape.t === 'text' || shape.t === 'rich' || (shape.t === 'group' && shape.title !== undefined))) {
+      out.push(hatch);
+      placed = true;
+    }
+    out.push(shape);
+  }
+  if (!placed) out.push(hatch);
+  return out;
+}
+
+/** The outline of a filled shape, as path data for a clip. */
+function silhouetteOf(shape: Extract<Shape, { t: 'rect' | 'ellipse' | 'path' }>): string {
+  if (shape.t === 'path') return shape.d;
+  if (shape.t === 'ellipse') {
+    const { cx, cy, rx, ry } = shape;
+    return `M ${cx - rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx + rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx - rx} ${cy} Z`;
+  }
+  const { x, y, w, h } = shape;
+  const r = Math.max(0, Math.min(shape.r ?? 0, w / 2, h / 2));
+  if (r === 0) return `M ${x} ${y} H ${x + w} V ${y + h} H ${x} Z`;
+  return `M ${x + r} ${y} H ${x + w - r} A ${r} ${r} 0 0 1 ${x + w} ${y + r} V ${y + h - r} A ${r} ${r} 0 0 1 ${x + w - r} ${y + h} H ${x + r} A ${r} ${r} 0 0 1 ${x} ${y + h - r} V ${y + r} A ${r} ${r} 0 0 1 ${x + r} ${y} Z`;
+}
+
+/** Lines at 45° across `box`, one path, for the clip to keep inside the drawing. */
+function hatchPath(box: { x: number; y: number; w: number; h: number }, step: number): string {
+  const parts: string[] = [];
+  const left = Math.floor(box.x);
+  const top = Math.floor(box.y);
+  const right = Math.ceil(box.x + box.w);
+  const bottom = Math.ceil(box.y + box.h);
+  const height = bottom - top;
+  for (let x = left - height; x <= right; x += step) parts.push(`M ${round2(x)} ${bottom} L ${round2(x + height)} ${top}`);
+  return parts.join(' ');
+}
+
+const round2 = (value: number): number => Math.round(value * 100) / 100;
+
+/** The word above the drawing's top-left corner, where the marker rail starts its row. */
+function proposedWord(node: DraftNode, ctx: DescribeContext): Shape {
+  const at = markerRail(node, { proposed: true }).proposed!;
+  const font = FONTS.variantTag;
+  const lineHeight = font.size * LINE_HEIGHTS.label;
+  const layout = layoutText(PROPOSED_WORD, { font, maxWidth: Math.max(node.width, 80), lineHeight, maxLines: 1, measurer: ctx.measurer });
+  return { t: 'text', x: at.x, y: at.y + (RAIL_SIZE - layout.height) / 2, layout, font, fill: ctx.theme.textMuted, align: 'start' };
 }
 
 /**
@@ -3660,7 +3767,8 @@ export function naturalArchitectureSize(
   ctx: DescribeContext,
   bounds: { maxWidth: number; maxHeight: number; maxNameLines?: number } = { maxWidth: 280, maxHeight: 320 },
 ): { width: number; height: number; fits: boolean } {
-  const verdict = (width: number, height: number) => captionVerdict(describeNode({ ...node, width, height }, ctx).shapes, node, bounds.maxNameLines ?? 2);
+  // Measured as it exists: a proposed drawing's treatment is how it looks, never what it needs.
+  const verdict = (width: number, height: number) => captionVerdict(describeNode({ ...node, width, height, proposed: undefined }, ctx).shapes, node, bounds.maxNameLines ?? 2);
   const start = verdict(node.width, node.height);
   if (start.fits) return { width: node.width, height: node.height, fits: true };
   // The shapes drawn as a glyph with the name beneath it, not as a card around the name.
@@ -3734,7 +3842,7 @@ export function nameLineCount(node: DraftNode, ctx: DescribeContext): number {
     if (shape.t === 'group') shape.children.forEach(visit);
     else if (shape.t === 'text' && shape.role === 'label') lines = Math.max(lines, shape.layout.lines.length);
   };
-  describeNode(node, ctx).shapes.forEach(visit);
+  describeNode(node.proposed ? { ...node, proposed: undefined } : node, ctx).shapes.forEach(visit);
   return lines;
 }
 

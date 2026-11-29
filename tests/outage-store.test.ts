@@ -76,6 +76,28 @@ describe('outage walk in the store', () => {
     expect(outageIn(store.getState())).not.toBe(before);
   });
 
+  it('reads what exists: a proposed shape takes no part in the walk until it is marked as existing', () => {
+    store.getState().takeDown('external');
+    expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('failing');
+    store.getState().updateNodeById('integration-worker', { proposed: true });
+    // Left out with its connectors: the walk reads it as a shape that takes no part.
+    expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('dim');
+    expect(outageEdgeOf(store.getState(), 'call-external')).toBe('none');
+    store.getState().updateNodeById('integration-worker', { proposed: undefined });
+    expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('failing');
+  });
+
+  it('reads whether a part exists from every view, and again when another view changes', () => {
+    const inner = (proposed: boolean) => ({ nodes: [{ id: 'worker-elsewhere', type: 'service' as const, text: 'Integration worker', x: 0, y: 0, width: 160, height: 80, same: 'w', ...(proposed ? { proposed: true as const } : {}) }], edges: [], flows: [], viewport: { x: 0, y: 0, zoom: 1 } });
+    store.getState().updateNodeById('integration-worker', { proposed: true, same: 'w' });
+    store.getState().updateNodeById('producer', { inside: inner(false) } as never);
+    store.getState().takeDown('external');
+    // Drawn as existing in another view, the worker exists here too.
+    expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('failing');
+    store.getState().updateNodeById('producer', { inside: inner(true) } as never);
+    expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('dim');
+  });
+
   it('ends when presenting starts, and never starts while presenting', () => {
     store.getState().takeDown('external');
     store.getState().setMode('present');

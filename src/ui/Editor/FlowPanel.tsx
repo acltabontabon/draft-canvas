@@ -10,6 +10,8 @@ import type { DraftFlow, DraftFlowStep, DraftStepFrame } from '../../document/ty
 import { coveredBy, shownRect } from '../../presentation/framing';
 import { isEditableTarget, isImeKeyEvent } from '../../lib/isEditableTarget';
 import { count } from '../../lib/plural';
+import { drawnProposedIn } from '../../presentation/proposedShown';
+import { proposedSetOf } from '../../store/proposed';
 import { useEditorStore } from '../../store/editorStore';
 import { edgeIndex, nodeIndex } from '../../store/selectors';
 import { useUiStore } from '../../store/uiStore';
@@ -678,6 +680,14 @@ function StepRow({
   const [editing, setEditing] = useState<'caption' | 'note' | null>(null);
   const [noteShown, setNoteShown] = useState(false);
   const captionRef = useRef<HTMLButtonElement>(null);
+  // Only in a view with something drawn as proposed: a plain flow's steps offer nothing new.
+  const proposedHere = useEditorStore((state) => {
+    const drawn = drawnProposedIn(state.document.nodes, state.document.edges, proposedSetOf(state));
+    return drawn.nodes.size + drawn.edges.size > 0;
+  });
+  // A step about a connector that is itself drawn as proposed cannot show the design as it is:
+  // what it is about would not be in that picture.
+  const ownProposed = useEditorStore((state) => step.edgeId !== undefined && proposedSetOf(state).edges.has(step.edgeId));
   const flowId = flow.id;
   const stepId = step.id;
   const edge = step.edgeId ? edges.get(step.edgeId) : undefined;
@@ -728,7 +738,7 @@ function StepRow({
           : 'Empty step';
   // A scene that is only its view keeps it: taking it away would leave a step that shows nothing.
   const viewIsAll = !edge && extraNodes.length === 0 && extraEdges.length === 0 && !entered;
-  const hasExtras = extraNodes.length > 0 || extraEdges.length > 0 || (pinned && !viewIsAll) || entered !== undefined;
+  const hasExtras = extraNodes.length > 0 || extraEdges.length > 0 || (pinned && !viewIsAll) || entered !== undefined || step.show !== undefined;
   const store = () => useEditorStore.getState();
   // The part of the canvas this step shows, outlined there while its row is being looked at.
   const showFrame = () => {
@@ -940,6 +950,19 @@ function StepRow({
               />
             </span>
           )}
+          {step.show && (
+            <span className="dc-flow-step-chip" data-show={step.show}>
+              <span className="dc-flow-step-chip-label">{step.show === 'existing' ? 'Shows the design as it is' : 'Shows the design as proposed'}</span>
+              <Button
+                icon="close"
+                variant="quiet"
+                aria-label="Show everything at this step"
+                title="Show everything"
+                disabled={readOnly}
+                onClick={() => store().setFlowStepShow(flow.id, step.id, undefined)}
+              />
+            </span>
+          )}
           {entered && (
             <span className="dc-flow-step-chip" data-warn={emptyInside || flowGone ? 'true' : undefined}>
               <span className="dc-flow-step-chip-label">
@@ -1003,6 +1026,26 @@ function StepRow({
           >
             {pinned ? 'Update pinned view' : 'Pin this view'}
           </Button>
+          {/* What of a proposed change this step shows: the two it does not show now, and back to everything. */}
+          {(proposedHere || step.show) && (
+            <>
+              {step.show !== 'existing' && !ownProposed && (
+                <Button variant="quiet" title="Present this step without what is drawn as proposed" disabled={readOnly} onClick={() => store().setFlowStepShow(flow.id, step.id, 'existing')}>
+                  Show as it is
+                </Button>
+              )}
+              {step.show !== 'proposed' && (
+                <Button variant="quiet" title="Present this step with what is drawn as proposed, as it is drawn" disabled={readOnly} onClick={() => store().setFlowStepShow(flow.id, step.id, 'proposed')}>
+                  Show as proposed
+                </Button>
+              )}
+              {step.show && (
+                <Button variant="quiet" title="Present this step with everything as it is drawn" disabled={readOnly} onClick={() => store().setFlowStepShow(flow.id, step.id, undefined)}>
+                  Show everything
+                </Button>
+              )}
+            </>
+          )}
           {canGoInside && only && (
             <Button
               variant="quiet"

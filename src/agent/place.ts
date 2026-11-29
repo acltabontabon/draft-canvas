@@ -129,6 +129,9 @@ function elementFor(spec: NodeSpec, ctx: DescribeContext, parentId?: string): Dr
   });
   if (spec.evidence?.length) node.evidence = spec.evidence;
   if (spec.replicas && node.type === 'service') node.replicas = spec.replicas;
+  if (spec.proposed) node.proposed = true;
+  if (spec.owner) node.owner = spec.owner;
+  if (spec.links?.length) node.links = spec.links;
   const attachments = attachmentsOf(spec.attachments);
   if (attachments.length) node.attachments = attachments;
   return sizeToFit(node, ctx);
@@ -373,6 +376,7 @@ export function connectorFor(spec: RelationshipSpec, source: DraftNode, target: 
   const attachments = attachmentsOf(spec.attachments);
   if (attachments.length) edge.attachments = attachments;
   if (spec.evidence?.length) edge.evidence = spec.evidence;
+  if (spec.proposed) edge.proposed = true;
   return edge;
 }
 
@@ -841,6 +845,7 @@ export function flowFromSpec(spec: FlowSpec): DraftFlow {
     ...(s.inside ? { enter: { nodeId: s.inside.shape, ...(s.inside.flow ? { flowId: s.inside.flow } : {}) } } : {}),
     ...(s.caption ? { caption: s.caption } : {}),
     ...(s.note ? { note: s.note } : {}),
+    ...(s.show ? { show: s.show } : {}),
   }));
   return flow;
 }

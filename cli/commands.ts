@@ -14,7 +14,7 @@
 
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { checkDiagram, builtinFindings, countBySeverity, impactOf, parseConfig, reaches, sortFindings, SEVERITIES, type CheckConfig, type CheckReport, type Finding, type RepoReader, type Severity } from '../src/checks';
+import { checkDiagram, builtinFindings, countBySeverity, impactOf, parseConfig, proposedLines, proposedSection, reaches, sortFindings, SEVERITIES, type CheckConfig, type CheckReport, type Finding, type ProposedSection, type RepoReader, type Severity } from '../src/checks';
 import { viewOf } from '../src/depth/tree';
 import { candidatesAcross, candidateWords, keyWords } from '../src/discovery/across';
 import { compareSnapshots, comparisonText, discover as runDiscovery, DiscoveryError, DISCOVERY_LIMITS, normalizeScope, parseSnapshot, PROVIDERS, REPO_LIMITS, shortHash, snapshotText, type Snapshot } from '../src/discovery';
@@ -24,7 +24,7 @@ import { realRepairs } from '../src/document/validate';
 import { describe } from '../src/evolution/summary';
 import { isEmptyDiff, semanticDiff } from '../src/evolution/diff';
 import { deserializeDocument } from '../src/export/project';
-import { architectureChanges, connectionCount, drawingsOf, labelOf, modelOf, partOf, type ArchModel, type Entity } from '../src/model';
+import { architectureChangesOf, connectionCount, drawingsOf, labelOf, modelOf, partOf, type ArchModel, type Entity } from '../src/model';
 import { renderDocumentSvg } from '../src/render/svg/document';
 import { excluding, fileSystemReader, pathInside, RepoError } from './repo';
 import { review as reviewRepo, reviewMarkdown, ReviewError } from './review';
@@ -129,6 +129,19 @@ function write(args: Args, input: string, content: string): Outcome {
   return { code: EXIT.ok, stdout: '', stderr: '' };
 }
 
+/**
+ * How a command reads the diagram: what exists, or with `--with-proposed` the design as it would be,
+ * proposed parts and relations included.
+ */
+function reading(args: Args): { proposed: boolean } {
+  return { proposed: args.flags['with-proposed'] === true };
+}
+
+/** The `proposed` field of a report, added only when the diagram proposes something. */
+function proposedField(section: ProposedSection | undefined): { proposed: ProposedSection } | Record<string, never> {
+  return section ? { proposed: section } : {};
+}
+
 function repairFindings(repairs: readonly string[]): Finding[] {
   if (repairs.length === 0) return [];
   return [
@@ -184,11 +197,13 @@ function alsoDrawn(model: ArchModel, part: Entity, path: readonly string[]): str
 }
 
 function inspect(args: Args, version: string): Outcome {
-  only(args, ['json']);
+  only(args, ['json', 'with-proposed']);
   const { path, document } = load(args.positional[0]);
-  const model = modelOf(document);
+  const read = reading(args);
+  const model = modelOf(document, read);
+  const proposed = proposedSection(document, read);
   if (args.flags.json) {
-    return out(JSON.stringify({ schema: 'draftcanvas.inspect/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...modelJson(model) }, null, 2));
+    return out(JSON.stringify({ schema: 'draftcanvas.inspect/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...modelJson(model), ...proposedField(proposed) }, null, 2));
   }
   const connections = connectionsField(model).connections;
   const lines = [
@@ -208,7 +223,7 @@ function inspect(args: Args, version: string): Outcome {
       }
       const role = part.c4 && part.c4.role !== 'unspecified' ? `, ${part.c4.role}` : '';
       const elsewhere = part.appearances ? alsoDrawn(model, part, room.path) : [];
-      lines.push(`  ${labelOf(part)}  [${part.category}${role}]${part.technology ? `  ${part.technology}` : ''}${elsewhere.length ? `  (also drawn ${elsewhere.join(', ')})` : ''}`);
+      lines.push(`  ${labelOf(part)}  [${part.category}${role}]${part.technology ? `  ${part.technology}` : ''}${elsewhere.length ? `  (also drawn ${elsewhere.join(', ')})` : ''}${part.proposed ? '  (proposed)' : ''}`);
     }
     for (const relation of model.relations) {
       if (!room.relations.includes(relation.id)) continue;
@@ -216,11 +231,12 @@ function inspect(args: Args, version: string): Outcome {
         const part = model.entities.get(id) ?? model.boundaries.get(id);
         return part ? labelOf(part) : id;
       };
-      lines.push(`  ${end(relation.from)} ${relation.directed ? '→' : '—'} ${end(relation.to)}${relation.semantic ? `  ${relation.semantic}` : ''}${relation.async ? ' (async)' : ''}`);
+      lines.push(`  ${end(relation.from)} ${relation.directed ? '→' : '—'} ${end(relation.to)}${relation.semantic ? `  ${relation.semantic}` : ''}${relation.async ? ' (async)' : ''}${relation.proposed ? ' (proposed)' : ''}`);
     }
     lines.push('');
   }
   if (model.unread.length) lines.push(`${plural(model.unread.length, 'connector')} not read as a relation.`);
+  if (proposed && !proposed.included) lines.push(...(model.unread.length ? [''] : []), ...proposedLines(proposed));
   return out(lines.join('\n').trimEnd());
 }
 
@@ -270,7 +286,7 @@ function sourceFor(document: DraftDocument, wanted: string): string {
 }
 
 async function check(args: Args, version: string): Promise<Outcome> {
-  only(args, ['json', 'repo', 'fail-on', 'config', 'today', 'source']);
+  only(args, ['json', 'repo', 'fail-on', 'config', 'today', 'source', 'with-proposed']);
   const threshold = text(args, 'fail-on') ?? 'error';
   if (threshold !== 'never' && !(SEVERITIES as readonly string[]).includes(threshold)) throw new UsageError('--fail-on takes error, warning, info or never.');
   const { path, document, repairs } = load(args.positional[0]);
@@ -283,7 +299,7 @@ async function check(args: Args, version: string): Promise<Outcome> {
   // The day decides which waivers have expired. `--today` pins it, so a report can be reproduced.
   const today = text(args, 'today') ?? new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new UsageError('--today takes a date as YYYY-MM-DD.');
-  const report = await checkDiagram(document, { ...(repo ? { repo } : {}), ...(source ? { source } : {}), ...(config ? { config } : {}), today });
+  const report = await checkDiagram(document, { ...(repo ? { repo } : {}), ...(source ? { source } : {}), ...(config ? { config } : {}), today, ...reading(args) });
   const findings = sortFindings([...repairFindings(repairs), ...report.findings]);
   const counts = countBySeverity(findings);
   const failed = threshold !== 'never' && reaches(findings, threshold as Severity);
@@ -292,14 +308,14 @@ async function check(args: Args, version: string): Promise<Outcome> {
   const code = broken ? EXIT.failed : failed ? EXIT.findings : EXIT.ok;
 
   if (args.flags.json) {
-    return out(JSON.stringify({ schema: 'draftcanvas.check/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...(from ? { rules: from } : {}), checked: report.checked, counts, findings, waived: report.waived }, null, 2), code);
+    return out(JSON.stringify({ schema: 'draftcanvas.check/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...(from ? { rules: from } : {}), checked: report.checked, counts, findings, waived: report.waived, ...proposedField(report.proposed) }, null, 2), code);
   }
   return out(checkText(document, path, { ...report, findings, counts }, !!folder), code);
 }
 
 function checkText(document: DraftDocument, path: string, report: CheckReport, withRepo: boolean): string {
   const { checked } = report;
-  const cited = modelOf(document);
+  const cited = modelOf(document, { proposed: report.proposed?.included === true });
   const anyEvidence = [...cited.entities.values()].some((part) => part.evidence.length) || cited.relations.some((relation) => relation.evidence.length);
   const lines = [`${document.metadata.title} — ${path}`];
   lines.push(
@@ -319,20 +335,24 @@ function checkText(document: DraftDocument, path: string, report: CheckReport, w
   const { error, warning, info } = report.counts;
   lines.push(report.findings.length === 0 ? 'Nothing found.' : `${plural(error, 'error')}, ${plural(warning, 'warning')}, ${plural(info, 'note')}.`);
   if (report.waived.length) lines.push(`${plural(report.waived.length, 'finding')} waived: ${report.waived.map((entry) => entry.id).join(', ')}.`);
+  if (report.proposed) lines.push('', ...proposedLines(report.proposed));
   return lines.join('\n');
 }
 
 // --- diff ------------------------------------------------------------------------------------
 
 function diff(args: Args, version: string): Outcome {
-  only(args, ['json']);
+  only(args, ['json', 'with-proposed']);
   const before = load(args.positional[0], 'the earlier diagram');
   const after = load(args.positional[1], 'the later diagram');
   const changes = semanticDiff(before.document, after.document);
   const description = describe(changes);
-  const architecture = architectureChanges(modelOf(before.document), modelOf(after.document));
-  const was = new Map(builtinFindings(before.document).map((entry) => [entry.id, entry]));
-  const now = new Map(builtinFindings(after.document).map((entry) => [entry.id, entry]));
+  // What exists, before and after, unless the design as it would be is asked for.
+  const read = reading(args);
+  const architecture = architectureChangesOf(before.document, after.document, read);
+  const was = new Map(builtinFindings(before.document, undefined, read).map((entry) => [entry.id, entry]));
+  const now = new Map(builtinFindings(after.document, undefined, read).map((entry) => [entry.id, entry]));
+  const proposed = proposedSection(after.document, read);
   const introduced = sortFindings([...now.values()].filter((entry) => !was.has(entry.id)));
   const resolved = sortFindings([...was.values()].filter((entry) => !now.has(entry.id)));
 
@@ -350,6 +370,7 @@ function diff(args: Args, version: string): Outcome {
           elements: changes.elements,
           file: changes.file,
           findings: { introduced, resolved },
+          ...proposedField(proposed),
         },
         null,
         2,
@@ -365,6 +386,7 @@ function diff(args: Args, version: string): Outcome {
   }
   if (introduced.length) lines.push('', 'New findings', ...introduced.map((entry) => `  ${entry.severity.padEnd(7)} ${entry.message}`));
   if (resolved.length) lines.push('', 'No longer found', ...resolved.map((entry) => `  ${entry.message}`));
+  if (proposed) lines.push('', ...proposedLines(proposed));
   return out(lines.join('\n'));
 }
 
@@ -387,12 +409,22 @@ function partFor(model: ArchModel, wanted: string | undefined): string {
 }
 
 function impact(args: Args, version: string): Outcome {
-  only(args, ['json']);
+  only(args, ['json', 'with-proposed']);
   const { path, document } = load(args.positional[0]);
-  const model = modelOf(document);
-  const report = impactOf(document, partFor(model, args.positional[1]), model)!;
+  const read = reading(args);
+  const model = modelOf(document, read);
+  const wanted = args.positional[1];
+  // A part only proposed is not there to ask about in what exists: say how to read it.
+  if (!read.proposed && wanted && !partOf(model, wanted) && !model.boundaries.has(wanted)) {
+    const whole = modelOf(document, { proposed: true });
+    const plain = (name: string) => name.trim().toLowerCase();
+    if (partOf(whole, wanted)?.proposed || [...whole.entities.values()].some((part) => part.proposed && part.name && plain(part.name) === plain(wanted))) {
+      throw new UsageError(`"${wanted}" is proposed, not part of what exists. Add --with-proposed to read the design with it.`);
+    }
+  }
+  const report = impactOf(document, partFor(model, wanted), model, read)!;
   if (args.flags.json) {
-    return out(JSON.stringify({ schema: 'draftcanvas.impact/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...report }, null, 2));
+    return out(JSON.stringify({ schema: 'draftcanvas.impact/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...report, ...proposedField(proposedSection(document, read)) }, null, 2));
   }
   // An id here is what a part is known by, a boundary, or the shape that owns a view.
   const name = (id: string) => {

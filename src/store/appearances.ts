@@ -83,6 +83,12 @@ export interface DrawingReading {
   calledElsewhere: string | null;
   /** Whether this drawing keeps its own name (`DraftNode.ownName`). */
   ownName: boolean;
+  /**
+   * Only on a drawing marked proposed: where a drawing of the thing as existing is (`whereOf`), so
+   * the part exists and this drawing is only a drawing of it (`document/proposed.ts`). `null` when
+   * every drawing of it is proposed.
+   */
+  existingAt: string | null;
 }
 
 const isName = (field: SharedField): boolean => field === 'text' || field === 'textOrigin';
@@ -142,6 +148,13 @@ export function drawingReading(state: FileState, id: string, same: string | unde
     if (other) calledElsewhere = other.node.text ?? '';
   }
 
-  const key = [id, ownName ? 'own' : '', calledElsewhere ?? '\u0000', differs.join(','), ...places.map((place) => `${place.id}@${pathKey(place.path)}:${place.where}`)].join('\u0001');
-  return remembered(id, key, () => ({ places, differs, calledElsewhere, ownName }));
+  // A proposed drawing of a thing drawn as existing somewhere: the first such place, in the order above.
+  let existingAt: string | null = null;
+  if (self.node.proposed) {
+    const standing = [...away, ...here].find((member) => member !== self && !member.node.proposed);
+    if (standing) existingAt = places.find((place) => place.id === standing.node.id)?.where ?? null;
+  }
+
+  const key = [id, ownName ? 'own' : '', calledElsewhere ?? '\u0000', existingAt ?? '\u0000', differs.join(','), ...places.map((place) => `${place.id}@${pathKey(place.path)}:${place.where}`)].join('\u0001');
+  return remembered(id, key, () => ({ places, differs, calledElsewhere, ownName, existingAt }));
 }

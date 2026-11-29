@@ -969,6 +969,12 @@ const MIGRATIONS: Record<number, Migration> = {
   // sources. A diagram without it means what it always did. The version moves so an older build
   // refuses the file rather than dropping what the person confirmed on save.
   37: (document) => document,
+  // Optional `proposed` on shapes and connectors (a change someone sketched, not what exists),
+  // `owner` and `links` on architecture shapes, `show` on a flow's steps and `replies` on open
+  // points. A diagram without them means what it always did. The version moves so an older build
+  // refuses the file rather than reading a proposed part as one that exists and dropping the
+  // replies on save.
+  38: (document) => document,
 };
 
 export class UnsupportedVersionError extends Error {

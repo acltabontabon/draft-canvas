@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { cameraAtRest, connect, create, newCanvas } from './canvas';
+import { cameraAtRest, clickEdge, connect, create, newCanvas, toggleFlows } from './canvas';
 import { drawnTwiceStore, threeLevelStore, twoViewStore } from './fixtures/twoViews';
 
 /*
@@ -627,5 +627,116 @@ test.describe('journeys', () => {
     await expect(decided.locator('.dc-sources-across-row')).toHaveCount(2);
     await expect(decided).not.toContainText('no longer offered');
     await expect(connectors).toHaveCount(before + 1);
+  });
+  test('a proposed change, discussed and presented without touching what exists', async ({ page }) => {
+    const part = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, type, text, x, y, width: 180, height: 84, z: 0, ...extra });
+    const line = (id: string, source: string, target: string, semantic: string) => ({ id, source, target, semantic, semanticsOrigin: 'explicit', directed: true, routing: 'orthogonal' });
+    await importDocument(page, {
+      format: 'draft-canvas',
+      version: 39,
+      metadata: { id: 'proposed-journey', title: 'Online store', createdAt: 1, updatedAt: 1 },
+      nodes: [
+        part('web', 'service', 'Storefront', 0, 0),
+        part('orders', 'service', 'Orders', 320, 0),
+        part('stock', 'service', 'Stock', 640, 0),
+        part('events', 'queue', 'order-events', 320, 220, { queueKind: 'queue', height: 48 }),
+        part('pricing', 'service', 'Pricing', 640, 260),
+        part('tax', 'service', 'Tax rules', 960, 260),
+      ],
+      edges: [
+        line('e1', 'web', 'orders', 'http'),
+        line('e2', 'orders', 'stock', 'calls'),
+        line('e3', 'orders', 'events', 'publishes'),
+        line('e4', 'stock', 'pricing', 'calls'),
+        line('e5', 'pricing', 'orders', 'calls'),
+        line('e6', 'pricing', 'tax', 'calls'),
+      ],
+      flows: [{ id: 'f1', title: 'Pricing an order', steps: [{ id: 's1', edgeId: 'e2' }, { id: 's2', edgeId: 'e4' }] }],
+      viewport: { x: 0, y: 0, zoom: 1 },
+      settings: {},
+    }, 'store.draftcanvas');
+    // As drawn: a queue nothing consumes, and Orders, Stock and Pricing calling each other in a loop.
+    await expect(checksChip(page)).toHaveText('2 notes');
+
+    // Pricing, from its Details: one undo step, and the drawing keeps its size and place.
+    const pricing = shape(page, 'pricing');
+    const before = await pricing.boundingBox();
+    await pricing.click();
+    await popover(page).getByRole('button', { name: 'Details' }).click();
+    await popover(page).getByRole('button', { name: 'Mark as proposed' }).click();
+    await expect(page.locator('.react-flow__node[data-id="pricing"] .dc-node')).toContainText('PROPOSED');
+    expect(await pricing.boundingBox()).toEqual(before);
+    await page.keyboard.press('Escape');
+    // Tax rules, from ⌘K.
+    await shape(page, 'tax').click();
+    await runCommand(page, 'Mark as proposed');
+    await expect(page.locator('.react-flow__node[data-id="tax"] .dc-node')).toContainText('PROPOSED');
+    await page.keyboard.press('Escape');
+    // The connector into Pricing, from ⌘K.
+    await clickEdge(page, page.locator('.react-flow__edge[data-id="e4"] .dc-edge-line'));
+    await runCommand(page, 'Mark as proposed');
+    await expect(page.locator('.react-flow__edge[data-id="e4"] .dc-edge-proposed')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+
+    // Checks read what exists: the loop runs through what is only proposed, so it is not there.
+    await expect(checksChip(page)).toHaveText('1 note');
+    await checksChip(page).click();
+    const checks = page.getByRole('complementary', { name: 'Checks' });
+    await expect(checks.locator('.dc-checks-row')).toHaveCount(1);
+    await checks.getByText('Include proposed').click();
+    await expect(checks.locator('.dc-checks-row')).toHaveCount(2);
+    await expect(checks.locator('.dc-checks-row').first()).toContainText('call each other in a loop');
+    await checks.getByText('Include proposed').click();
+    await expect(checks.locator('.dc-checks-row')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+
+    // An open point about the proposed Tax rules, and two replies under it.
+    await shape(page, 'tax').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Add open point…' }).click();
+    await page.getByRole('button', { name: 'Awaiting input' }).click();
+    await page.keyboard.type('Who owns the tax tables?');
+    await page.keyboard.press('Enter');
+    await page.locator('.dc-open-point-marker').first().click();
+    const reply = page.getByLabel('Reply to this point');
+    await reply.fill('Finance does.');
+    await reply.press('Enter');
+    await expect(page.locator('.dc-open-point-reply')).toHaveCount(1);
+    await page.getByLabel('Reply to this point').fill('Then Finance reviews this change.');
+    await page.getByLabel('Reply to this point').press('Enter');
+    await expect(page.locator('.dc-open-point-reply')).toHaveCount(2);
+    await expect(page.locator('.dc-open-point-reply').nth(1)).toContainText('Then Finance reviews this change.');
+    await page.keyboard.press('Escape');
+
+    // The walkthrough: the design as it is first, then as proposed.
+    await page.keyboard.press('Escape');
+    await toggleFlows(page);
+    const flows = page.getByRole('region', { name: 'Flows' });
+    await flows.getByRole('button', { name: 'Expand' }).click();
+    await flows.getByRole('button', { name: 'More for step 1' }).click();
+    await page.getByRole('button', { name: 'Show as it is' }).click();
+    await page.getByRole('button', { name: 'More for step 2' }).click();
+    await page.getByRole('button', { name: 'Show as proposed' }).click();
+    await expect(page.locator('.dc-flow-step-chip[data-show="existing"]')).toHaveCount(1);
+    await expect(page.locator('.dc-flow-step-chip[data-show="proposed"]')).toHaveCount(1);
+
+    await page.getByRole('button', { name: 'Present Pricing an order' }).click();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.dc-explain-count')).toHaveText('Step 1 / 2');
+    // As it is: what is proposed is not in the picture, and nothing else moved.
+    await expect(page.locator('.react-flow__node[data-id="pricing"] .dc-node')).toHaveAttribute('data-buildup', 'unseen');
+    await expect(page.locator('.react-flow__node[data-id="tax"] .dc-node')).toHaveAttribute('data-buildup', 'unseen');
+    await expect(page.locator('.react-flow__edge[data-id="e5"] .dc-edge')).toHaveAttribute('data-buildup', 'unseen');
+    await expect(page.locator('.react-flow__node[data-id="stock"] .dc-node')).not.toHaveAttribute('data-buildup', /.+/);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.dc-explain-count')).toHaveText('Step 2 / 2');
+    // As proposed: there, drawn as proposed.
+    await expect(page.locator('.react-flow__node[data-id="pricing"] .dc-node')).not.toHaveAttribute('data-buildup', /.+/);
+    await expect(page.locator('.react-flow__node[data-id="pricing"] .dc-node')).toContainText('PROPOSED');
+    await page.keyboard.press('Escape');
+    // Nothing about presenting was kept: the shape is back, still proposed, at its own size.
+    await expect(shape(page, 'pricing')).toBeVisible();
+    await expect(page.locator('.react-flow__node[data-id="pricing"] .dc-node')).not.toHaveAttribute('data-buildup', /.+/);
+    const after = (await shape(page, 'pricing').boundingBox())!;
+    expect([Math.round(after.width / after.height * 100)]).toEqual([Math.round(before!.width / before!.height * 100)]);
   });
 });

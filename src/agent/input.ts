@@ -26,8 +26,14 @@ import {
   TEXT_FONTS,
   TEXT_ROLES,
   type DraftNode,
+  type DraftNodeType,
+  type NodeLink,
+  STEP_SHOWS,
+  type StepShow,
   type ViewLevel,
 } from '../document/types';
+import { isArchitecture } from '../document/architectureShapes';
+import { cleanOwner, parseLinks, webAddress } from '../document/partContext';
 import { LIMITS } from '../document/limits';
 import { DEFAULT_TITLE } from '../document/sanitize';
 import { safeId } from '../document/validationValues';
@@ -104,6 +110,10 @@ export interface NodeSpec {
   replicas?: number;
   /** Junctions only: the group it continues in (`DraftNode.link`). */
   link?: string;
+  /** Architecture elements only: a change someone proposes, not what exists. */
+  proposed?: true;
+  owner?: string;
+  links?: NodeLink[];
   group?: string;
   color?: Accent;
   attachments?: AttachmentSpec[];
@@ -114,6 +124,8 @@ export interface NodeSpec {
 
 export interface RelationshipSpec {
   evidence?: SourceEvidence[];
+  /** A relation someone proposes, not one that exists. */
+  proposed?: true;
   id: string;
   from: string;
   to: string;
@@ -172,6 +184,8 @@ export interface StepSpec {
   /** The element the step goes inside, and the flow of its inside view to play — `DraftFlowStep.enter`.
    *  Whether the element can hold an inside is checked once the room is placed (`place.ts`). */
   inside?: { shape: string; flow?: string };
+  /** What of a proposed change the step shows while presenting — `DraftFlowStep.show`. */
+  show?: StepShow;
   extraNodeIds?: string[];
   extraEdgeIds?: string[];
 }
@@ -180,8 +194,12 @@ export interface StepSpec {
  * A step's `note` and `inside` as a new flow gives them. `inside.shape` must be an element of this
  * view; the flow it names is in another view and is looked up when the flow is placed.
  */
-export function readStepExtras(r: Reader, step: Json, at: string, known: Lightable): Pick<StepSpec, 'note' | 'inside'> {
-  const out: Pick<StepSpec, 'note' | 'inside'> = {};
+export function readStepExtras(r: Reader, step: Json, at: string, known: Lightable): Pick<StepSpec, 'note' | 'inside' | 'show'> {
+  const out: Pick<StepSpec, 'note' | 'inside' | 'show'> = {};
+  if (step.show !== undefined && step.show !== null) {
+    const show = r.oneOf(step.show, `${at}/show`, STEP_SHOWS);
+    if (show) out.show = show;
+  }
   if (step.note !== undefined && step.note !== null) {
     const note = r.text(step.note, `${at}/note`, AGENT_LIMITS.stepNoteLength);
     if (note) out.note = note;
@@ -611,6 +629,9 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const technology = r.text(item.technology, `${at}/technology`, AGENT_LIMITS.technologyLength, { singleLine: true });
     const replicas = readReplicas(r, item.replicas, `${at}/replicas`, shape?.type);
     const link = readLink(r, item.link, `${at}/link`, shape?.type);
+    const proposed = readProposed(r, item.proposed, `${at}/proposed`, shape?.type);
+    const owner = readOwner(r, item.owner, `${at}/owner`, shape?.type);
+    const links = readLinks(r, item.links, `${at}/links`, shape?.type);
     if (link && label) {
       const labels = (ctx.junctionLabels ??= new Map());
       const first = labels.get(link);
@@ -653,6 +674,9 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
         ...(technology ? { technology } : {}),
         ...(replicas ? { replicas } : {}),
         ...(link ? { link } : {}),
+        ...(proposed ? { proposed } : {}),
+        ...(owner ? { owner } : {}),
+        ...(links ? { links } : {}),
         ...(group ? { group } : {}),
         ...(color ? { color } : {}),
         ...(attachments ? { attachments } : {}),
@@ -697,6 +721,7 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const evidence = readEvidence(r, item.evidence, `${at}/evidence`);
     const attachments = readAttachments(r, item.attachments, `${at}/attachments`);
     const route = item.route !== undefined ? readRoute(r, item.route, `${at}/route`) : undefined;
+    const proposed = readProposed(r, item.proposed, `${at}/proposed`);
     if (!id || !from || !to || from === to || !elementIds.has(from) || !elementIds.has(to)) return;
     const spec: RelationshipSpec = {
       id,
@@ -720,6 +745,7 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
       ...(attachments ? { attachments } : {}),
       ...(evidence?.length ? { evidence } : {}),
       ...(route ? { route } : {}),
+      ...(proposed ? { proposed } : {}),
     };
     const key = `${from}\u0000${to}`;
     const same = pairs.get(key) ?? [];
@@ -934,7 +960,7 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
       return;
     }
     if (step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['spotlight', 'caption', 'note', 'inside']);
+      r.fields(step, stepAt, ['spotlight', 'caption', 'note', 'inside', 'show']);
       if (step.spotlight === undefined) {
         r.problems.add('INVALID_INPUT', `${stepAt}/relationship`, 'is required (or spotlight: the ids a step lights without a relationship)');
         return;
@@ -945,7 +971,7 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
       if (lit && lit.nodes.length + lit.edges.length > 0) steps.push({ ...extrasOf(lit), ...(caption ? { caption } : {}), ...readStepExtras(r, step, stepAt, known) });
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'note', 'inside']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'note', 'inside', 'show']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');
@@ -980,6 +1006,75 @@ export function readResponse(r: Reader, value: unknown, at: string): string | tr
   if (value === null || value === false) return null;
   if (value === true) return true;
   return r.text(value, at, AGENT_LIMITS.responseLength, { singleLine: true, required: true });
+}
+
+/**
+ * Whether a drawing shows a change someone proposes (`DraftNode.proposed`, `DraftEdge.proposed`):
+ * `true` marks it, `false` or `null` marks it as existing again. Only an architecture element or a
+ * relationship carries it. An agent's mark is a change like any other, reviewed before it lands.
+ */
+export function readProposed(r: Reader, value: unknown, at: string, type?: string): true | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === false) return null;
+  if (value !== true) {
+    r.problems.add('INVALID_INPUT', at, 'must be true (proposed) or false (exists)');
+    return undefined;
+  }
+  if (type !== undefined && !isArchitecture({ type: type as DraftNodeType })) {
+    r.problems.add('UNSUPPORTED', at, 'proposed belongs to an architecture element (service, data store, queue, actor, component, artifact) or a relationship');
+    return undefined;
+  }
+  return true;
+}
+
+/** Who looks after an element, in a few words; `null` clears it. Architecture elements only. */
+export function readOwner(r: Reader, value: unknown, at: string, type?: string): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const text = r.text(value, at, LIMITS.maxOwnerLength, { singleLine: true });
+  if (text === undefined) return undefined;
+  if (type !== undefined && !isArchitecture({ type: type as DraftNodeType })) {
+    r.problems.add('UNSUPPORTED', at, 'owner belongs to an architecture element');
+    return undefined;
+  }
+  return cleanOwner(text) ?? null;
+}
+
+/**
+ * An element's links: at most `LIMITS.maxNodeLinks` `{title?, url}`, each an http(s) address with no
+ * credentials. Never fetched. `null` or `[]` clears them. A link that is not a web address is
+ * refused, never rewritten.
+ */
+export function readLinks(r: Reader, value: unknown, at: string, type?: string): NodeLink[] | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!Array.isArray(value)) {
+    r.problems.add('INVALID_INPUT', at, 'must be a list of {title?, url}');
+    return undefined;
+  }
+  if (value.length > LIMITS.maxNodeLinks) {
+    r.problems.add('LIMIT_EXCEEDED', at, `at most ${LIMITS.maxNodeLinks} links`);
+    return undefined;
+  }
+  if (type !== undefined && !isArchitecture({ type: type as DraftNodeType })) {
+    r.problems.add('UNSUPPORTED', at, 'links belong to an architecture element');
+    return undefined;
+  }
+  let ok = true;
+  value.forEach((entry, index) => {
+    const item = r.object(entry, `${at}/${index}`, ['title', 'url']);
+    if (!item) {
+      ok = false;
+      return;
+    }
+    if (!webAddress(item.url)) {
+      r.problems.add('INVALID_INPUT', `${at}/${index}/url`, `must be an http or https address of at most ${LIMITS.maxLinkUrlLength} characters, with no user name or password`);
+      ok = false;
+    }
+    if (item.title !== undefined && r.text(item.title, `${at}/${index}/title`, LIMITS.maxLinkTitleLength, { singleLine: true }) === undefined) ok = false;
+  });
+  if (!ok) return undefined;
+  return parseLinks(value) ?? null;
 }
 
 /** A Service's instance count; `null` (or 1) is one instance. Refused on any other shape. */

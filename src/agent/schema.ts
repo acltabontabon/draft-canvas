@@ -7,7 +7,7 @@
  * A client that ignores discovery still receives the same field-by-field validation errors.
  */
 
-import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, OPEN_POINT_KINDS, SIDES, TEXT_ALIGNS, TEXT_BACKGROUNDS, TEXT_FONTS, TEXT_ROLES } from '../document/types';
+import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, OPEN_POINT_KINDS, SIDES, STEP_SHOWS, TEXT_ALIGNS, TEXT_BACKGROUNDS, TEXT_FONTS, TEXT_ROLES } from '../document/types';
 import { EVIDENCE_VIA } from '../document/evidence';
 import { LIMITS } from '../document/limits';
 import { AGENT_LIMITS, NEW_ID } from './input';
@@ -95,6 +95,19 @@ const replicasSchema: Schema = { type: 'integer', minimum: AGENT_LIMITS.replicas
  *  in `get_capabilities`' field notes. */
 const linkSchema: Schema = { type: 'string', minLength: 1, maxLength: AGENT_LIMITS.linkLength };
 
+/** A change someone proposes, drawn in the diagram it would change; not what exists. Explained once, in field notes. */
+const proposedSchema: Schema = { type: 'boolean' };
+/** Who looks after an element, in a few words. Explained once, in field notes. */
+const ownerSchema: Schema = { type: 'string', maxLength: LIMITS.maxOwnerLength };
+/** Web addresses about an element (http/https), never fetched. Explained once, in field notes. */
+const linksSchema: Schema = {
+  type: 'array',
+  maxItems: LIMITS.maxNodeLinks,
+  items: { type: 'object', properties: { title: { type: 'string', maxLength: LIMITS.maxLinkTitleLength }, url: { type: 'string', maxLength: LIMITS.maxLinkUrlLength } }, required: ['url'], additionalProperties: false },
+};
+/** What of a proposed change a step shows while presenting. */
+const stepShow = { anyOf: [{ enum: [...STEP_SHOWS] }, { type: 'null' }], description: 'existing: the design as it is (proposed drawings unseen); proposed: with the change. null shows everything as drawn.' };
+
 /** An element `depth` rooms below the top; with an `inside` while a room may still nest there. */
 const element = (depth: number): Schema => ({
   type: 'object',
@@ -106,6 +119,9 @@ const element = (depth: number): Schema => ({
     technology: text(AGENT_LIMITS.technologyLength, 'One product, as named, e.g. "Spring Boot 3": shows its logo.'),
     replicas: replicasSchema,
     link: linkSchema,
+    proposed: proposedSchema,
+    owner: ownerSchema,
+    links: linksSchema,
     group: { type: 'string', description: 'Id of the group/boundary it sits in.' },
     color: ref('accent'),
     evidence: ref('evidence'),
@@ -150,6 +166,7 @@ const relationship: Schema = {
     evidence: ref('evidence'),
     attachments: { type: 'array', maxItems: AGENT_LIMITS.attachmentsPerElement, items: ref('attachment') },
     route: ref('route'),
+    proposed: proposedSchema,
   },
   required: ['id', 'from', 'to'],
   additionalProperties: false,
@@ -198,14 +215,14 @@ const steps: Schema = {
           { type: 'string' },
           {
             type: 'object',
-            properties: { relationship: { type: 'string' }, caption, note: stepNote, highlight: lit('More element, boundary or relationship ids lit with this step. null clears them.'), inside, pinnedView },
+            properties: { relationship: { type: 'string' }, caption, note: stepNote, highlight: lit('More element, boundary or relationship ids lit with this step. null clears them.'), inside, show: stepShow, pinnedView },
             required: ['relationship'],
             additionalProperties: false,
           },
-          { type: 'object', properties: { spotlight: lit('The element, boundary or relationship ids this step lights, with no relationship of its own.'), caption, note: stepNote, inside }, required: ['spotlight'], additionalProperties: false },
+          { type: 'object', properties: { spotlight: lit('The element, boundary or relationship ids this step lights, with no relationship of its own.'), caption, note: stepNote, inside, show: stepShow }, required: ['spotlight'], additionalProperties: false },
           {
             type: 'object',
-            properties: { frame: { type: 'string', description: 'Keeps an existing step with no relationship (as read_diagram returns it).' }, spotlight: lit('Replaces what it lights.'), caption, note: stepNote, inside, pinnedView },
+            properties: { frame: { type: 'string', description: 'Keeps an existing step with no relationship (as read_diagram returns it).' }, spotlight: lit('Replaces what it lights.'), caption, note: stepNote, inside, show: stepShow, pinnedView },
             required: ['frame'],
             additionalProperties: false,
           },
@@ -426,10 +443,13 @@ const setProperties: Record<string, Schema> = {
   to: { type: 'string' },
   steps: ref('steps'), variantOf: nullable({ type: 'string' }), buildUp: { type: 'boolean' },
   code: text(4000), language: ref('codeLanguage'),
-  mermaid: text(AGENT_LIMITS.sequenceSourceLength), links: nullable(sequenceLinks),
+  // A sequence's participant links (an object), or an element's web links (a list): one name, by target.
+  mermaid: text(AGENT_LIMITS.sequenceSourceLength), links: { anyOf: [sequenceLinks, linksSchema, { type: 'null' }] },
   style: nullable(ref('labelStyle')),
   about: { anyOf: [{ type: 'string' }, { type: 'array', minItems: 1, maxItems: 40, items: { type: 'string' } }] },
   near: { type: 'string' }, place: ref('place'), route: nullable(ref('route')), context: nullable(text(500)), resolved: { type: 'boolean' }, resolution: nullable(text(500)), evidence: nullable(ref('evidence')),
+  proposed: nullable(proposedSchema), owner: nullable(ownerSchema),
+  reply: { ...text(LIMITS.maxOpenPointReplyLength), description: 'Open point only: adds a reply after the others.' },
 };
 const setSchema: Schema = {
   type: 'object', minProperties: 1, additionalProperties: false,
@@ -577,7 +597,7 @@ const TOOL_INPUTS = [
         query: { anyOf: [text(200), { type: 'array', minItems: 1, maxItems: 8, items: text(200) }], description: 'Name substring across rooms. format:edit also accepts an array to find ALL targets in one read, includes connection endpoints and patch syntax; cursor pages results. Do not combine with view/focus/include. Without edit, only one string is accepted. Refine if ambiguous or truncated.' },
         view: { type: 'object', properties: { inside: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'Element ids from the top view down to the view to read.' } }, additionalProperties: false },
         focus: { type: 'object', properties: { nodes: { type: 'array', items: { type: 'string' }, maxItems: 200 }, group: { type: 'string' }, flow: { type: 'string' } }, additionalProperties: false },
-        include: { type: 'array', items: { enum: ['geometry', 'attachments', 'suggestions', 'fullText', 'views', 'checks'] }, description: 'views: an outline of every inside view in the file (path, owner, level, size) — the Depth map. checks: what the checks find in every view.' },
+        include: { type: 'array', items: { enum: ['geometry', 'attachments', 'suggestions', 'fullText', 'views', 'checks', 'proposed'] }, description: 'views: an outline of every inside view in the file (path, owner, level, size) — the Depth map. checks: what the checks find in every view. proposed: read the design as it would be — proposed elements and relationships in the main lists (proposed: true), and review, checks, outage and impact reading them; without it they are listed apart under proposed and every reading is of what exists.' },
         // {element, allInstances?}: checked by `read.ts`, described above and in get_capabilities. Left
         // open here because the published catalog has a byte budget (`tests/agent/schema.test.ts`).
         outage: {},

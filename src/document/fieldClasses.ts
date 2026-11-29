@@ -74,6 +74,11 @@ const NODE_FIELDS = {
   // architecture model reads from it.
   same: 'property',
   ownName: 'property',
+  // Whether the part exists or is proposed decides whether an analysis reads it at all.
+  proposed: 'property',
+  // Context a person wrote about the part: what it says, never what it is.
+  owner: 'text',
+  links: 'text',
 } as const satisfies Record<keyof DraftNode, FieldClass>;
 
 const EDGE_FIELDS = {
@@ -109,6 +114,8 @@ const EDGE_FIELDS = {
   evidence: 'property',
   // A person's reading of two references, kept with them: what the connector means is unchanged.
   confirmed: 'property',
+  // A proposed relation is left out of what exists: what the connector means to an analysis changes.
+  proposed: 'relationship',
   deliveryAttempts: 'relationship',
 } as const satisfies Record<keyof DraftEdge, FieldClass>;
 
@@ -142,7 +149,8 @@ export const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(['x', 'y', 'width', 
  * and which boundary holds it. Everything an analysis of the diagram may read from a shape, and
  * nothing about where or how it is drawn. `inside` is the room a shape owns, read through
  * `depth/tree.ts`, never compared here. `same` and `ownName` say which thing a shape is a drawing
- * of and whether its name is the thing's, so a change to either changes what is read.
+ * of and whether its name is the thing's, so a change to either changes what is read. `proposed`
+ * decides whether the part is read as existing at all.
  */
 export const ARCHITECTURE_NODE_FIELDS = [
   'type',
@@ -160,6 +168,7 @@ export const ARCHITECTURE_NODE_FIELDS = [
   'replicas',
   'same',
   'ownName',
+  'proposed',
 ] as const satisfies readonly (keyof DraftNode)[];
 
 /** What a connector says about the architecture: what it joins and what kind of relationship it is. */
@@ -175,6 +184,7 @@ export const ARCHITECTURE_EDGE_FIELDS = [
   'hasResponse',
   'deliveryAttempts',
   'compensationFor',
+  'proposed',
 ] as const satisfies readonly (keyof DraftEdge)[];
 
 /** Two versions of one shape that say the same about the architecture: only a move or a restyle apart. */

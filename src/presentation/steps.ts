@@ -1,5 +1,5 @@
 import { messageOfStep } from '../document/sequenceFlow';
-import type { DraftEdge, DraftFlow, DraftFlowStep, DraftNode, DraftStepFrame, DraftViewport, SeqMessage } from '../document/types';
+import type { DraftEdge, DraftFlow, DraftFlowStep, DraftNode, DraftStepFrame, DraftViewport, SeqMessage, StepShow } from '../document/types';
 
 // What a flow's steps resolve to, apart from the hook that plays them (`useFlowPlayback.ts`): this
 // module imports the document model only, so the sequence builder and the export can number steps
@@ -32,6 +32,8 @@ export interface FlowPlaybackStep {
   enter?: { node: DraftNode; flowId?: string };
   /** What the presenter wants to remember to say here — never shown to an audience. */
   note?: string;
+  /** What of a proposed change this step shows (`DraftFlowStep.show`); absent shows everything as drawn. */
+  show?: StepShow;
   /**
    * The message this step is about, when the flow is a sequence telling itself
    * (`document/sequenceFlow.ts`): the step lights that one message inside the sequence, not the
@@ -83,6 +85,7 @@ export function resolveFlowStep(
     scene: edges.length === 0 && extraNodes.length === 0,
     ...(entered ? { enter: { node: entered, ...(stepEntry.enter?.flowId ? { flowId: stepEntry.enter.flowId } : {}) } } : {}),
     ...(stepEntry.note ? { note: stepEntry.note } : {}),
+    ...(stepEntry.show ? { show: stepEntry.show } : {}),
     ...(host && message ? { part: { nodeId: host.id, message } } : {}),
   };
 }

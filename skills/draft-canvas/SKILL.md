@@ -2,7 +2,7 @@
 name: draft-canvas
 description: Draft Canvas diagrams.
 metadata:
-  version: "102"
+  version: "103"
   contract: "4"
 ---
 

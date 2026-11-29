@@ -8,15 +8,16 @@
 
 import type { DraftDocument } from '../document/types';
 import { connectionCount } from '../model/graph';
-import { modelOf } from '../model/model';
 import { applyWaivers, assertFindings, type CheckConfig } from './assertions';
 import { checkAnchors } from './evidence/anchors';
 import { checkCompose } from './evidence/compose';
 import type { RepoReader } from './evidence/reader';
 import { countBySeverity, finding, sortFindings, type Finding, type Severity } from './finding';
+import { proposedSection, readFor, type ProposedSection } from './proposed';
 import { builtinFindings } from './rules';
 
 export { builtinFindings } from './rules';
+export { proposedLines, proposedSection, readFor, type ProposedSection, type ReadOptions } from './proposed';
 export { applyWaivers, assertFindings, parseConfig, CONFIG_LIMITS, CONFIG_VERSION, type CheckConfig, type ConfigResult, type Requirement, type Rule, type Selector, type Waived, type Waiver } from './assertions';
 export { impactOf, IMPACT_LIMIT, type Impact, type ImpactOutage, type ImpactReach } from './impact';
 export { checkAnchors, inRun, linesNaming, type AnchorOptions, type AnchorReport } from './evidence/anchors';
@@ -37,6 +38,11 @@ export interface CheckOptions {
   config?: CheckConfig;
   /** `YYYY-MM-DD`, for deciding which waivers have expired. Without it, none has. */
   today?: string;
+  /**
+   * Read the design as it would be, with what is proposed. Without it the check reads what exists,
+   * and what is proposed is only listed (`CheckReport.proposed`).
+   */
+  proposed?: boolean;
 }
 
 export interface CheckReport {
@@ -65,11 +71,14 @@ export interface CheckReport {
     /** Declared rules checked; absent when no rule file was given. */
     rules?: number;
   };
+  /** What the diagram proposes, and whether it was read. Absent when it proposes nothing. */
+  proposed?: ProposedSection;
 }
 
-export async function checkDiagram(file: DraftDocument, options: CheckOptions = {}): Promise<CheckReport> {
-  const model = modelOf(file);
-  const findings = builtinFindings(file, model);
+export async function checkDiagram(whole: DraftDocument, options: CheckOptions = {}): Promise<CheckReport> {
+  const reading = { proposed: options.proposed === true };
+  const { file, model } = readFor(whole, reading);
+  const findings = builtinFindings(file, model, { proposed: true });
   const checked: CheckReport['checked'] = { views: model.rooms.length, parts: model.entities.size, relations: model.relations.length, ...(model.aliases.size > 0 ? { connections: connectionCount(model) } : {}) };
 
   if (options.repo) {
@@ -95,5 +104,6 @@ export async function checkDiagram(file: DraftDocument, options: CheckOptions = 
   const settled = applyWaivers(findings, options.config?.waivers ?? [], options.today ?? '0000-00-00');
   const sorted = sortFindings(settled.findings);
   const waived = settled.waived.map(({ finding: entry, reason, expires }) => ({ id: entry.id, rule: entry.rule, message: entry.message, reason, ...(expires ? { expires } : {}) }));
-  return { findings: sorted, counts: countBySeverity(sorted), waived, checked };
+  const proposed = proposedSection(whole, reading);
+  return { findings: sorted, counts: countBySeverity(sorted), waived, checked, ...(proposed ? { proposed } : {}) };
 }

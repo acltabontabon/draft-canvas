@@ -19,6 +19,24 @@ The list reads the drawing alone. It is never saved with the diagram, shared, ex
 Evidence and your own rules are checked from the command line, where there is a repository to
 hold them against.
 
+### What is proposed
+
+A shape or connector [marked as proposed](shapes-and-connectors.md) shows a change someone
+sketched, not what exists. The checks read what exists: a proposed part, and every connector to or
+from it, is left out, so nothing is found about a change that is not there yet. When the diagram
+proposes something, the list says so at the top, such as **Proposed: 2 parts and 1 relation, not
+read: these checks read what exists.**
+
+Tick **Include proposed** in the list's header to read the design as it would be, with the change in
+it. The box is there only when something is proposed, starts unticked for every diagram you open,
+and is never saved or shared. The count in the status bar always reads what exists.
+
+A part drawn in several views exists when any drawing of it does: a drawing marked proposed in one
+view is then only a drawing, and the part is read in every view.
+
+Asking about one shape (below) reads what exists too, unless the shape you ask about is itself
+proposed: then the answer is about the design it is proposed for.
+
 ### Ask about one shape
 
 Select a Service, Data Store, Queue, Actor, Component or Artifact. When there is more to it than
@@ -151,6 +169,25 @@ reaches `--fail-on`, which is `error` unless you say otherwise; `--fail-on never
 `--json` prints a report with a `schema` field (`draftcanvas.check/1`) and a stable `id` on every
 finding, so a script can tell a new finding from one it has seen.
 
+### What is proposed
+
+`inspect`, `check`, `impact` and `diff` read what exists. A part or relation the diagram proposes
+is left out of what they report and listed apart, after the rest, under **Proposed, not read**. Add
+`--with-proposed` to read the design as it would be: proposed parts and relations are then read with
+the rest, marked `(proposed)` where they are listed, and the section says **Proposed, read with what
+exists**.
+
+```bash
+draftcanvas check orders.draftcanvas --with-proposed
+draftcanvas impact orders.draftcanvas "Payments" --with-proposed
+```
+
+Asked about a part that is only proposed, `impact` says so and exits with `2`, rather than read it
+as if it existed. With `--json`, the section is a `proposed` field, added only when the diagram
+proposes something: `{ included, parts: [{ id, shape, name }], relations: [{ id, from, to, edges }] }`.
+A diagram that proposes nothing prints exactly what it printed before. `review` compares what exists
+and lists what each changed diagram proposes under **Proposed**.
+
 ## Evidence
 
 A shape or connector can cite where it comes from in a repository: a file, and optionally a name
@@ -276,11 +313,18 @@ draftcanvas diff before.draftcanvas after.draftcanvas
 
 - **What changed in the file**, element by element, matched by id as
   [history](history.md#compare-two-versions) does. Moves and restyles are included.
-- **What changed in the architecture**, as statements: a part added or removed, a relation that
+- **What changed in the architecture**, as statements: a part added or no longer in the drawing, a relation that
   became asynchronous, a data store that gained a user, a relation that now crosses a boundary. A
   diagram that was only rearranged says so. A diagram drawn again with new ids is still read as
   the same parts when their names and places make that unambiguous.
 - **Findings** the change introduced or resolved.
+
+Both versions are read as they exist. A part or relation still drawn but now marked as proposed is
+said as that, `Service "Payments" is now drawn as proposed.` (kind `part-now-proposed` or
+`relation-now-proposed`), never as taken out of the drawing, and is listed under **Proposed**; one
+that was proposed and is now drawn as existing is `part-now-existing` or `relation-now-existing`,
+never an addition. `--with-proposed` compares the two designs as they would be, and says the same
+of a change of standing.
 
 A part drawn in another view is not a part added. In `--json` each statement has a `kind`, and
 these say what happened to a part drawn more than once:

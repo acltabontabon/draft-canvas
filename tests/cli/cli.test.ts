@@ -310,7 +310,7 @@ describe('reviewing a branch', () => {
     expect(report).toContain('Added service "&lt;b&gt;@\u200bteam&lt;/b&gt; \\[x\\]\\(http:\u200b//e\\)".');
     expect(report).not.toContain('<b>');
     expect(report).toContain('**New findings**');
-    expect(report).toContain('### docs/gone.draftcanvas\n\nThe diagram was removed.');
+    expect(report).toContain('### docs/gone.draftcanvas\n\nThe diagram is no longer in the repository.');
     expect(report).toContain('### new.draftcanvas\n\nA new diagram.');
     expect(report).toContain('### broken.draftcanvas\n\nCould not be reviewed');
     expect(report).not.toContain('same.draftcanvas');
@@ -368,6 +368,8 @@ describe('draftcanvas on a diagram where every part is drawn once', () => {
   const report = async (...args: string[]) => {
     const parsed = JSON.parse((await main([...args, '--json'])).stdout);
     parsed.tool.version = 'x';
+    // As it always was but for the document format it names, which moves with every new field.
+    if (parsed.diagram) parsed.diagram.format = 38;
     return fingerprint(JSON.stringify(parsed).split(pinned).join('<dir>'));
   };
 
@@ -499,7 +501,7 @@ describe('draftcanvas on a diagram where every part is drawn once', () => {
         "Architecture",
         "  \"Stock\" is now called \"Inventory\".",
         "  Added service \"Mailer\".",
-        "  Removed service \"Audit\".",
+        "  Service \"Audit\" is no longer in the drawing.",
         "  \"Orders\" now has a relation to \"Mailer\" (calls).",
         "  The new relation from \"Orders\" to \"Mailer\" crosses \"Store\".",
       ].join('\n') + '\n',

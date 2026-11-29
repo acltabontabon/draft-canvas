@@ -710,6 +710,33 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - The mark a shared drawing wears is canvas chrome, never a shape in `nodes/describe.ts`: a picture
   of one view must not depend on another view.
 
+### Proposed drawings and context
+
+- `proposed` (on a shape or a connector) is a fact about one drawing and is never in
+  `SHARED_FIELDS`. A part exists when any drawing of it is existing (a drawing inside a proposed
+  shape's inside does not count unless that shape is kept); a connector is proposed when it is
+  marked or touches a proposed part, and a Junction left with no way in or no way on by that goes
+  too, with its other legs. `document/proposed.ts`'s `existingOf` is the one projection, and
+  returns the same file when nothing is proposed, so a plain diagram pays nothing. `proposedIn` is
+  the one rule: the canvas (`store/proposed.ts`, memoized so a drag reads nothing again), every
+  export and a step shown as it is draw as proposed exactly what `existingOf` leaves out.
+- Everything that describes the architecture reads what exists by default (`modelOf(file)`,
+  `existingOf(file)`) and lists what is proposed in a section of its own. Reading the proposed
+  design is always asked for: `{ proposed: true }`, `--with-proposed`, `include: ["proposed"]` or
+  the Checks panel's toggle (transient).
+- A proposed drawing changes how it looks, never its geometry: shapes washed and hatched, clipped
+  to their silhouette, with the word in the marker rail's `proposed` slot; connectors drawn as two
+  lines over the same path, the gap between them cut out by a mask (see-through, never the
+  canvas's colour), with the markers on the path outside it (`edges/proposed.ts`, both renderers).
+  Never a dash, never colour alone, and sizing never sees the treatment.
+- `DraftFlowStep.show` is presentation only: "as it is" is build-up's unseen, mounted only while
+  presenting, and never hides what the step itself lights.
+- `owner` and `links` are context a person wrote, shared across drawings and compared by value
+  (`sameShared`). Links are http(s) only, never fetched, and opened only through `openLink`. They
+  are never drawn on the canvas or exported, and nothing asks for them.
+- An open point's replies travel as their own `reply` changes: a point change never carries or
+  replaces replies.
+
 ### Live collaboration
 
 - `src/collab/` is React-free and store-free: it imports `document/`, `depth/` and `lib/` only (and its own

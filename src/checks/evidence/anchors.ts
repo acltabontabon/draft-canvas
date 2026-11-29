@@ -173,7 +173,9 @@ export async function checkAnchors(file: DraftDocument, reader: RepoReader, list
  */
 function citedIn(file: DraftDocument): Cited[] {
   const out: Cited[] = [];
-  const model = modelOf(file);
+  // `file` is already the reading asked for (what exists, or with what is proposed): its parts are
+  // all to be read, so the model is asked for everything in it.
+  const model = modelOf(file, { proposed: true });
   // For each part drawn more than once, the drawing and position that speaks for each of its entries.
   const speakers = new Map<string, Map<string, { shape: string; index: number; selector: string }>>();
   if (model.aliases.size > 0) {

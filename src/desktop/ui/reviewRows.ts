@@ -22,6 +22,7 @@ const NAMES: Record<string, string> = {
   lineStyle: 'Line',
   source: 'From',
   target: 'To',
+  reply: 'Reply',
 };
 
 export interface ReviewRows {

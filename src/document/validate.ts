@@ -80,12 +80,15 @@ import {
   type OpenPointKind,
   type OpenPointTarget,
   OPEN_POINT_KINDS,
+  STEP_SHOWS,
+  type StepShow,
   type ViewLevel,
   type DraftOrigin,
 } from './types';
 import { clamp } from '../lib/math';
 import { isRecord } from '../lib/isRecord';
-import { normalizeOpenPointText, normalizeTargets, OPEN_POINT_ID_PREFIX } from './openPoints';
+import { normalizeOpenPointText, normalizeTargets, OPEN_POINT_ID_PREFIX, parseReplies } from './openPoints';
+import { cleanOwner, parseLinks } from './partContext';
 import { normalizeSequence } from './validateSequence';
 import { INK_ID_PREFIX, parseInkStroke } from './ink';
 import { normalizeStyle } from './style';
@@ -537,6 +540,13 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
         // Only beside `same`: a shape that is its own thing has no other drawings to differ from.
         if (candidate.ownName === true) node.ownName = true;
       }
+      // A fact about this drawing, read on its own: whether the part exists is the file's to say
+      // (`document/proposed.ts`), never one shape's against another's.
+      if (candidate.proposed === true) node.proposed = true;
+      const owner = cleanOwner(candidate.owner);
+      if (owner) node.owner = owner;
+      const links = parseLinks(candidate.links);
+      if (links) node.links = links;
     }
     if (type === 'text') {
       const textRole = oneOfOptional<TextRole>(candidate.textRole, TEXT_ROLES);
@@ -775,6 +785,7 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
     if (edgeEvidence) edge.evidence = edgeEvidence;
     // A person's join of two references stands only while the references it joined are there.
     if (candidate.confirmed === true && confirmedHolds(edge.evidence)) edge.confirmed = true;
+    if (candidate.proposed === true) edge.proposed = true;
     edges.push(edge);
   }
 
@@ -941,6 +952,8 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       if (caption) step.caption = caption;
       const note = text(candidateStep.note, LIMITS.maxStepNoteLength)?.trim();
       if (note) step.note = note;
+      const show = oneOfOptional<StepShow>(candidateStep.show, STEP_SHOWS);
+      if (show) step.show = show;
       steps.push(step);
     }
 
@@ -1054,6 +1067,8 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       const resolution = text(candidate.resolution, LIMITS.maxOpenPointContextLength);
       const normalizedResolution = resolution === undefined ? '' : normalizeOpenPointText(resolution);
       if (normalizedResolution) point.resolution = normalizedResolution;
+      const replies = parseReplies(candidate.replies);
+      if (replies) point.replies = replies;
       openPoints.push(point);
     }
     if (droppedPoints > 0) {

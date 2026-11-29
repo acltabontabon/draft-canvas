@@ -16,7 +16,9 @@
 import type { DraftDocument } from '../document/types';
 import { roomsOf, viewOf, type DepthPath } from '../depth/tree';
 import { downstreamOf, membersOf, upstreamOf } from '../model/graph';
-import { drawingsOf, labelOf, modelOf, partOf, shapesOf, type ArchModel, type Drawing } from '../model/model';
+import { hasProposed } from '../document/proposed';
+import { drawingsOf, labelOf, partOf, shapesOf, type ArchModel, type Drawing } from '../model/model';
+import { readFor, type ReadOptions } from './proposed';
 import { analyzeTraffic, outageOf, type OutageState } from '../traffic';
 
 /** Ids listed under each heading before the rest are only counted. */
@@ -88,7 +90,11 @@ function reach(found: { ids: string[]; truncated: boolean }): ImpactReach {
  * id, any drawing of the part, or what the part is known by. Every id in the answer names a part
  * (`Entity.id`) or a boundary, each once.
  */
-export function impactOf(file: DraftDocument, id: string, model: ArchModel = modelOf(file)): Impact | undefined {
+export function impactOf(whole: DraftDocument, id: string, given?: ArchModel, options: ReadOptions = {}): Impact | undefined {
+  // What exists, unless the design with what is proposed is asked for; a model given is that reading's.
+  const read = readFor(whole, options);
+  const file = read.file;
+  const model = given ?? read.model;
   const part = partOf(model, id);
   const boundary = part ? undefined : model.boundaries.get(id);
   const subject = part ?? boundary;
@@ -203,17 +209,33 @@ export interface ReachScope extends ImpactScope {
  * `id` is a shape of any view. A part drawn in more than one view is one part: every drawing of it
  * that is in this view is lit, and it is counted as elsewhere only when none is.
  */
-export function impactScope(file: DraftDocument, path: DepthPath, id: string, model: ArchModel = modelOf(file)): ImpactScope {
-  const { nodeIds, edgeIds, elsewhere } = reachScope(file, path, id, 'around', model);
+export function impactScope(file: DraftDocument, path: DepthPath, id: string, model?: ArchModel, options?: ReadOptions): ImpactScope {
+  const { nodeIds, edgeIds, elsewhere } = reachScope(file, path, id, 'around', model, options);
   return { nodeIds, edgeIds, elsewhere };
 }
+
+/**
+ * How a question about the shape `id` of the view at `path` is read when nobody said: what exists,
+ * unless the shape is itself drawn as proposed. Asked about a proposed part, the answer is in the
+ * design it is proposed for; what exists has no such part to answer about.
+ */
+export function askedAbout(file: DraftDocument, path: DepthPath, id: string): ReadOptions {
+  if (!hasProposed(file)) return NOT_PROPOSED;
+  return viewOf(file, path)?.nodes.some((node) => node.id === id && node.proposed) ? WITH_PROPOSED : NOT_PROPOSED;
+}
+
+const NOT_PROPOSED: ReadOptions = {};
+const WITH_PROPOSED: ReadOptions = { proposed: true };
 
 /**
  * `impactScope` asked one way: what the arrows lead to from `id`, what leads to it, or both, with
  * how many things that is in all and which of them this view does not draw. The same walk and the
  * same lighting; only the direction is chosen.
  */
-export function reachScope(file: DraftDocument, path: DepthPath, id: string, way: ReachWay, model: ArchModel = modelOf(file)): ReachScope {
+export function reachScope(whole: DraftDocument, path: DepthPath, id: string, way: ReachWay, given?: ArchModel, options?: ReadOptions): ReachScope {
+  const read = readFor(whole, options ?? askedAbout(whole, path, id));
+  const file = read.file;
+  const model = given ?? read.model;
   const view = viewOf(file, path);
   const key = partOf(model, id)?.id ?? (model.boundaries.has(id) ? id : undefined);
   if (!view || key === undefined) return { nodeIds: [], edgeIds: [], elsewhere: 0, total: 0, parts: 0, boundaries: 0, away: [] };

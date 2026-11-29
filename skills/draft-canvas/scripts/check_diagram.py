@@ -242,6 +242,9 @@ ELEMENT_FIELDS = {
     'inside',
     'evidence',
     'place',
+    'proposed',
+    'owner',
+    'links',
 }
 RELATIONSHIP_FIELDS = {
     'id',
@@ -265,6 +268,7 @@ RELATIONSHIP_FIELDS = {
     'attachments',
     'evidence',
     'route',
+    'proposed',
 }
 FLOW_FIELDS = {'id', 'title', 'color', 'variantOf', 'buildUp', 'steps'}
 NOTE_FIELDS = {'id', 'text', 'kind', 'code', 'language', 'about', 'near', 'attach', 'style', 'color'}

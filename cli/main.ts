@@ -12,18 +12,18 @@ import { EXIT, run, type Args } from './commands';
 const HELP = `draftcanvas ${pkg.version}
 
 Usage
-  draftcanvas inspect <diagram> [--json]
+  draftcanvas inspect <diagram> [--with-proposed] [--json]
       What the diagram describes: its parts, boundaries and relations, every view.
-  draftcanvas check <diagram> [--repo <folder>] [--source <id or name>] [--config <rules.json>] [--fail-on error|warning|info|never] [--json]
+  draftcanvas check <diagram> [--repo <folder>] [--source <id or name>] [--config <rules.json>] [--fail-on error|warning|info|never] [--with-proposed] [--json]
       What the diagram itself says is unfinished; with --repo, whether the evidence it cites is
       still where it says; and whether your own rules hold (draftcanvas.json in the repository,
       or --config). --source says which of the diagram's connected sources the folder is: then
       the references read from that source are the ones checked. Reads only; exits 1 when findings
       reach --fail-on (error).
-  draftcanvas impact <diagram> <part> [--json]
+  draftcanvas impact <diagram> <part> [--with-proposed] [--json]
       What a change to one part touches: what it reaches and is reached by, what it shares and
       crosses, which flows run over it, and what the drawing says fails if it stops.
-  draftcanvas diff <before> <after> [--json]
+  draftcanvas diff <before> <after> [--with-proposed] [--json]
       What changed between two versions, in the diagram's own terms.
   draftcanvas review --base <revision> [--repo <folder>] [--output <file.md>] [--json]
       For a pull request: what every diagram in the repository changes about the architecture
@@ -41,6 +41,11 @@ Usage
       What in one source may talk to what in another, where both declare the same explicit key (a
       host, a service name, a channel on the same brokers, a specification's title). Candidates
       only: nothing is joined.
+
+What is proposed
+  A shape or connector marked proposed shows a change someone sketched, not what exists. inspect,
+  check, impact and diff read what exists and list what is proposed apart, under "Proposed";
+  --with-proposed reads the design as it would be, with it.
 
 Exit codes
   0 done   1 findings at or above --fail-on   2 wrong input   3 could not finish

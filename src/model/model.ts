@@ -39,6 +39,7 @@ import type { BoundaryPreset, ConnectorKind, DraftDocument, DraftEdge, DraftNode
 import { classify, systemBoundaryOf, type C4Classification } from '../depth/c4';
 import { effectiveLevel } from '../depth/level';
 import { roomsOf, type DepthPath } from '../depth/tree';
+import { existingOf, proposedIn } from '../document/proposed';
 
 /** The shapes that are parts of an architecture. Notes, text, code, sequences and Junctions are not. */
 const PART_TYPES: ReadonlySet<DraftNodeType> = new Set(['service', 'database', 'queue', 'actor', 'component', 'artifact']);
@@ -119,6 +120,8 @@ export interface Entity {
    * people editing at once): the fields they disagree on. What is said above is the stand-in's.
    */
   differs?: SharedField[];
+  /** Read with what is proposed (`ModelOptions.proposed`): every drawing of this part is proposed. */
+  proposed?: true;
 }
 
 export interface Boundary {
@@ -162,6 +165,8 @@ export interface Relation {
   /** Boundaries one end is inside and the other is not, innermost first. */
   crosses: string[];
   evidence: readonly SourceEvidence[];
+  /** Read with what is proposed: a proposed connector on the way, or a proposed part at an end. */
+  proposed?: true;
 }
 
 export type UnreadReason =
@@ -294,8 +299,24 @@ function relationOf(input: {
 const roomCache = new WeakMap<readonly DraftNode[], RoomPart>();
 const fileCache = new WeakMap<DraftDocument, ArchModel>();
 
-/** The architecture `file` describes, across every room. The same file object answers from memory. */
-export function modelOf(file: DraftDocument): ArchModel {
+export interface ModelOptions {
+  /**
+   * Read the design as it would be: proposed parts and relations included, each marked `proposed`.
+   * Without it the model is what exists (`existingOf`), and nothing in it is proposed.
+   */
+  proposed?: boolean;
+}
+
+/**
+ * The architecture `file` describes, across every room: what exists, or with `proposed` the design
+ * with what is proposed in it. The same file object answers from memory, and a file that proposes
+ * nothing gives the same model either way.
+ */
+export function modelOf(file: DraftDocument, options?: ModelOptions): ArchModel {
+  if (!options?.proposed) {
+    const existing = existingOf(file);
+    if (existing !== file) return modelOf(existing, PROPOSED);
+  }
   const known = fileCache.get(file);
   if (known) return known;
 
@@ -408,9 +429,35 @@ export function modelOf(file: DraftDocument): ArchModel {
     });
   }
 
-  const model: ArchModel = { entities, boundaries, relations, rooms, unread, aliases };
+  const model: ArchModel = { entities, boundaries, relations: markProposed(file, entities, relations), rooms, unread, aliases };
   fileCache.set(file, model);
   return model;
+}
+
+const PROPOSED: ModelOptions = { proposed: true };
+
+/**
+ * Marks what `file` proposes: a part every drawing of which is proposed, and a relation drawn with a
+ * proposed connector on the way or a proposed part at an end. Nothing is marked in a file that
+ * proposes nothing, which is every file `existingOf` returns.
+ */
+function markProposed(file: DraftDocument, entities: Map<string, Entity>, relations: Relation[]): Relation[] {
+  const set = proposedIn(file);
+  if (set.nodes.size === 0 && set.edges.size === 0) return relations;
+  for (const [id, entity] of entities) {
+    if (shapesOf(entity).every((shape) => set.nodes.has(shape))) entities.set(id, { ...entity, proposed: true });
+  }
+  return relations.map((relation) => {
+    const proposed = relation.edges.some((edge) => set.edges.has(edge)) || entities.get(relation.from)?.proposed || entities.get(relation.to)?.proposed;
+    return proposed ? { ...relation, proposed: true } : relation;
+  });
+}
+
+/** What `model` reads as proposed: its parts and relations marked so. Empty for the reading of what exists. */
+export function proposedOf(model: ArchModel): { parts: Entity[]; relations: Relation[] } {
+  const parts: Entity[] = [];
+  for (const entity of model.entities.values()) if (entity.proposed) parts.push(entity);
+  return { parts, relations: model.relations.filter((relation) => relation.proposed) };
 }
 
 const NO_ALIASES: ReadonlyMap<string, string> = new Map();

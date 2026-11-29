@@ -8,7 +8,9 @@ import { ownerAt, viewOf } from '../../depth/tree';
 import type { DraftDocument } from '../../document/types';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { count } from '../../lib/plural';
-import { checksOf } from '../../store/checks';
+import { hasProposed } from '../../document/proposed';
+import { proposedSection } from '../../checks/proposed';
+import { checksOf, useChecksReading } from '../../store/checks';
 import { fileOf, useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
 import { Button } from '../common/Button';
@@ -26,6 +28,11 @@ import { Button } from '../common/Button';
  */
 
 const EXIT_MS = 140;
+
+/** "Proposed: 2 parts and 1 relation", only the ones there are. */
+function proposedWords(parts: number, relations: number): string {
+  return `Proposed: ${[parts ? count(parts, 'part') : '', relations ? count(relations, 'relation') : ''].filter(Boolean).join(' and ')},`;
+}
 
 /** A word for each severity, so the list never tells them apart by colour alone. */
 const SEVERITY_WORD: Record<Severity, string> = { error: 'Problem', warning: 'Worth a look', info: 'Note' };
@@ -56,10 +63,31 @@ export function ChecksPanel({ buildCommandContext }: { buildCommandContext: () =
     >
       <div className="dc-points-header">
         <strong className="dc-points-title">Checks</strong>
+        <ProposedToggle />
         <Button variant="quiet" icon="close" aria-label="Close checks" onClick={close} />
       </div>
       <ChecksBody buildCommandContext={buildCommandContext} />
     </div>
+  );
+}
+
+/**
+ * Whether the checks read the design with what is proposed. Only there when the diagram proposes
+ * something, and off until asked: by default the checks read what exists.
+ */
+function ProposedToggle() {
+  const revision = useEditorStore((state) => state.revision);
+  const proposes = useMemo(() => {
+    void revision;
+    return hasProposed(fileOf(useEditorStore.getState()));
+  }, [revision]);
+  const withProposed = useChecksReading((state) => state.withProposed);
+  if (!proposes) return null;
+  return (
+    <label className="dc-checks-proposed" title="Read the design as it would be, with what is proposed">
+      <input type="checkbox" checked={withProposed} onChange={(event) => useChecksReading.getState().setWithProposed(event.currentTarget.checked)} />
+      <span>Include proposed</span>
+    </label>
   );
 }
 
@@ -78,11 +106,12 @@ function targetOf(file: DraftDocument, finding: Finding): { kind: 'node' | 'edge
 function ChecksBody({ buildCommandContext }: { buildCommandContext: () => CommandContext }) {
   // Read once per edit, never per frame: `checksOf` also keeps its answer across a move or a restyle.
   const revision = useEditorStore((state) => state.revision);
-  const { file, checks } = useMemo(() => {
+  const withProposed = useChecksReading((state) => state.withProposed);
+  const { file, checks, proposed } = useMemo(() => {
     void revision;
     const current = fileOf(useEditorStore.getState());
-    return { file: current, checks: checksOf(current) };
-  }, [revision]);
+    return { file: current, checks: checksOf(current, { proposed: withProposed }), proposed: proposedSection(current, { proposed: withProposed }) };
+  }, [revision, withProposed]);
 
   const goTo = useCallback(
     async (finding: Finding) => {
@@ -98,6 +127,11 @@ function ChecksBody({ buildCommandContext }: { buildCommandContext: () => Comman
   return (
     <>
       <div className="dc-points-scroll">
+        {proposed && (
+          <p className="dc-points-empty dc-checks-proposed-note">
+            {proposedWords(proposed.parts.length, proposed.relations.length)} {proposed.included ? 'read with what exists.' : 'not read: these checks read what exists.'}
+          </p>
+        )}
         {checks.findings.length === 0 ? (
           <p className="dc-points-empty">Nothing found. Checks read the drawing as it stands: a queue nothing consumes, parts that call each other in a loop, connectors that lead nowhere.</p>
         ) : (

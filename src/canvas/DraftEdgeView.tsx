@@ -36,6 +36,8 @@ import { labelGroupPlan, labelLeader, pointAlong } from '../edges/labelGroups';
 import { replyLabelPlan } from '../edges/replyLabels';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y, LABEL_PADDING_X, LABEL_PADDING_Y, fittedConnectorCaption, labelChipSize, layoutEdgeLabel, layoutEdgeResponse, layoutRecoveryLabel } from '../edges/labelLayout';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from '../edges/kindStyle';
+import { maskBounds, proposedStrokes } from '../edges/proposed';
+import { drawnAsProposed } from '../store/proposed';
 import { compensationLabelParts } from '../edges/compensationMarker';
 import { compensationDisplayLabel } from '../document/compensation';
 import { EdgeLabels } from './EdgeLabels';
@@ -449,6 +451,9 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const targetDatabaseKind = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.databaseKind);
   const sourceArtifactKind = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.artifactKind);
   const targetArtifactKind = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.artifactKind);
+  // Whether this connector is drawn as proposed: what the file leaves out of what exists, the
+  // analyses' own rule (`store/proposed.ts`). One set for every connector, kept between updates.
+  const drawnProposed = useEditorStore((state) => drawnAsProposed(state, id));
   const attachTarget = useUiStore((state) => state.attachArmedEdgeTarget === id);
   /** A dragged, unconnected shape would go into the middle of this connector on drop. Tinted like
    *  an attach target, with no landing dot: the shape lands where it is, not at the label point. */
@@ -864,7 +869,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // A portal's stubs are drawn as they are: two short straight lines have nothing to wobble or bridge.
   const drawnPath = portal ? portal.d : bridgePath(connectorStrokePath(styledPath, `${seed}:0`, profile, keepWobble, crossings.length > 0), crossings);
   const secondStrokePath =
-    profile.strokes === 2 && !portal
+    // A second, lighter pass of a hand-drawn line would fill in a proposed connector's gap.
+    profile.strokes === 2 && !portal && !drawnProposed
       ? bridgePath(connectorStrokePath(styledPath, `${seed}:1`, profile, keepWobble, crossings.length > 0), crossings)
       : null;
   // Sketch draws its own arrowhead inline instead of referencing the shared marker — see
@@ -918,6 +924,19 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // The hover emphasis itself is an editing affordance — "click to select this" — so Present, where
   // nothing is selected, keeps only the reveals above.
   const hoverShown = hovering && !selected && mode === 'edit';
+  const lineWidthNow = Math.max(diagramStyle.connector.lineWidth,
+    isActiveStep
+      ? 2.6
+      : selected || attachTarget || spliceTarget
+        ? 2.4
+        : lensMember || (overview && isShownStep) || hoverShown || outageReading === 'recovery'
+          ? 2.0
+          : diagramStyle.connector.lineWidth);
+  const proposedLine = !portal && drawnProposed ? proposedStrokes(lineWidthNow) : null;
+  // The gap between a proposed connector's two lines is cut out of the line, see-through. Ids are
+  // the connector's own: one canvas shows one room, and connector ids are unique in it.
+  const hollowId = proposedLine ? `dc-edge-hollow-${id.replace(/[^a-zA-Z0-9_-]/gu, '_')}` : undefined;
+  const hollowBounds = proposedLine ? maskBounds(drawnPath, proposedLine.reach) : undefined;
 
   return (
     <g
@@ -983,30 +1002,45 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
       {hoverShown && (
         <path className="dc-edge-hover" d={drawnPath} fill="none" pointerEvents="none" stroke={theme.selectionMark} strokeLinecap="round" />
       )}
-      <RouteMorph id={id} line={lineRef} styledPath={styledPath} still={transient || usesHandDrawnArrow || arriving || Boolean(portal)} />
+      <RouteMorph id={id} line={lineRef} styledPath={styledPath} still={transient || usesHandDrawnArrow || arriving || Boolean(portal) || Boolean(proposedLine)} />
+      {/* A proposed connector is two thin lines: the line itself stroked wide in its colour with
+          its middle cut out by this mask, see-through, so a Boundary or a backdrop shows between
+          them; the markers are drawn outside the mask, on the same path (`edges/proposed.ts`).
+          Mirrors `edges/describe.ts`. */}
+      {proposedLine && hollowBounds && (
+        <mask id={hollowId} maskUnits="userSpaceOnUse" x={hollowBounds.x} y={hollowBounds.y} width={hollowBounds.width} height={hollowBounds.height}>
+          <path d={drawnPath} fill="none" stroke="#fff" strokeWidth={proposedLine.reach} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={drawnPath} fill="none" stroke="#000" strokeWidth={proposedLine.hollow} strokeLinecap="round" strokeLinejoin="round" />
+        </mask>
+      )}
       <path
         ref={lineRef}
         className="react-flow__edge-path dc-edge-line"
         d={drawnPath}
         fill="none"
         pointerEvents="none"
-        markerEnd={edge.directed && !usesHandDrawnArrow ? markerRef(strokeColor, markerVariantForEdge(edge)) : undefined}
+        mask={hollowId ? `url(#${hollowId})` : undefined}
+        markerEnd={!proposedLine && edge.directed && !usesHandDrawnArrow ? markerRef(strokeColor, markerVariantForEdge(edge)) : undefined}
         // Where a directed line leaves its shape: the origin dot. Mirrors `edges/describe.ts`.
-        markerStart={edge.directed && !usesHandDrawnArrow ? originRef(strokeColor) : undefined}
+        markerStart={!proposedLine && edge.directed && !usesHandDrawnArrow ? originRef(strokeColor) : undefined}
         style={{
           stroke: strokeColor,
-          strokeWidth: Math.max(diagramStyle.connector.lineWidth,
-            isActiveStep
-              ? 2.6
-              : selected || attachTarget || spliceTarget
-                ? 2.4
-                : lensMember || (overview && isShownStep) || hoverShown || outageReading === 'recovery'
-                  ? 2.0
-                  : diagramStyle.connector.lineWidth),
+          strokeWidth: proposedLine ? proposedLine.casing : lineWidthNow,
           strokeLinecap: 'round',
           strokeDasharray: dashForEdge(edge)?.join(' '),
         }}
       />
+      {proposedLine && (
+        <path
+          className="dc-edge-proposed"
+          d={drawnPath}
+          fill="none"
+          stroke="none"
+          pointerEvents="none"
+          markerEnd={edge.directed && !usesHandDrawnArrow ? markerRef(strokeColor, markerVariantForEdge(edge)) : undefined}
+          markerStart={edge.directed && !usesHandDrawnArrow ? originRef(strokeColor) : undefined}
+        />
+      )}
       {/* The route an outage brings into use (a fallback, a dead-letter route): light travelling
           along the very path drawn, so what now carries the work reads at a glance. Pure CSS — see
           `.dc-outage-flow` — and still under reduced motion. Chrome: never exported. */}

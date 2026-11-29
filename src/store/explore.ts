@@ -15,13 +15,14 @@
  * keeps its findings the same way). What comes back is the same object for as long as it says the
  * same, so nothing that reads it re-renders for a move either.
  */
-import { reachScope } from '../checks/impact';
+import { askedAbout, reachScope } from '../checks/impact';
+import { readFor } from '../checks/proposed';
 import { isArchitecture } from '../document/architectureShapes';
 import { ARCHITECTURE_EDGE_FIELDS, sameArchitecture } from '../document/fieldClasses';
 import type { DraftDocument, DraftEdge, DraftFlow, DraftNode, SourceEvidence } from '../document/types';
 import { pathKey, walkGraphs } from '../depth/tree';
 import { downstreamOf, upstreamOf, type Reach } from '../model/graph';
-import { drawingsOf, modelOf, partOf } from '../model/model';
+import { drawingsOf, partOf } from '../model/model';
 import { fileOf, useEditorStore, type FileState, type FocusQuestion } from './editorStore';
 import { edgeIndex, nodeIndex } from './selectors';
 
@@ -209,7 +210,9 @@ function sameLine(a: Explore | null, b: Explore | null): boolean {
 }
 
 function readLine(state: FileState, file: DraftDocument, nodeId: string): Explore | null {
-  const model = modelOf(file);
+  // What exists; asked about a part drawn as proposed, the design it is proposed for.
+  const asked = askedAbout(file, state.path, nodeId);
+  const { model } = readFor(file, asked);
   const part = partOf(model, nodeId);
   if (!part) return null;
   const edges = edgeIndex(state.document.edges);
@@ -225,7 +228,7 @@ function readLine(state: FileState, file: DraftDocument, nodeId: string): Explor
   // that is any further than the neighbours the shape's own arrows already point at on screen. A
   // Boundary is a neighbour, and something beyond, like any other end of an arrow.
   const oneWay = (way: 'reaches' | 'reachedBy', neighbours: number): Reached => {
-    const { total, parts, boundaries, away } = reachScope(file, state.path, nodeId, way, model);
+    const { total, parts, boundaries, away } = reachScope(file, state.path, nodeId, way, model, asked);
     return { parts, boundaries, beyond: total > neighbours || away.length > 0 };
   };
   const reaches = oneWay('reaches', beside(downstreamOf(model, part.id)));

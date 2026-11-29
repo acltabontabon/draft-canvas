@@ -11,7 +11,7 @@ import type { DocumentStyle } from './style';
 export const DRAFT_FORMAT = 'draft-canvas' as const;
 
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 38;
+export const CURRENT_VERSION = 39;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -568,6 +568,34 @@ export interface DraftNode {
    * (what the thing is, what it is built with) still follows. Absent means the name is shared.
    */
   ownName?: true;
+  /**
+   * Architecture shapes only. This drawing shows a part someone proposes, not one that exists: a
+   * change sketched in the diagram it would change. A fact about the drawing, local to it: a part
+   * proposed in one view is not proposed in another, and a part drawn as existing anywhere exists
+   * (`document/proposed.ts`). What the architecture is read as leaves a part with only proposed
+   * drawings out unless the proposed design is asked for. Absent means it exists, which is every
+   * shape saved before v39.
+   */
+  proposed?: true;
+  /**
+   * Architecture shapes only. Who looks after the thing, in a few words ("Payments team"). Free
+   * text, never an identity: nothing resolves it to a person or an account. Shared by every drawing
+   * of one thing (`appearances/groups.ts`). Never inferred from source.
+   */
+  owner?: string;
+  /**
+   * Architecture shapes only. At most `LIMITS.maxNodeLinks` web addresses about the thing (a runbook,
+   * a design note). `http:` and `https:` only; never fetched, never previewed, opened only when a
+   * person asks. Shared by every drawing of one thing.
+   */
+  links?: NodeLink[];
+}
+
+/** One web address on a shape — see `DraftNode.links`. */
+export interface NodeLink {
+  /** What to call it; the address is shown where there is none. */
+  title?: string;
+  url: string;
 }
 
 /**
@@ -914,6 +942,12 @@ export interface DraftEdge {
    */
   confirmed?: true;
   /**
+   * This connector shows a relation someone proposes, not one that exists. A fact about the drawing,
+   * like `DraftNode.proposed`. A connector with a proposed part at either end is read as proposed
+   * whether or not it carries this (`document/proposed.ts`). Absent means it exists.
+   */
+  proposed?: true;
+  /**
    * How many delivery attempts occur before this edge's failure route is taken — only meaningful
    * alongside `semantic: 'deadLetters'`, same convention as `response` being only meaningful
    * alongside `hasResponse`. Deliberately not called `retryAttempts`: the actual mechanism behind
@@ -977,7 +1011,17 @@ export interface DraftFlowStep {
    * presenter's screen. It is not private, and nothing should treat it as if it were.
    */
   note?: string;
+  /**
+   * What of a proposed change this step shows while presenting: `'existing'` the design as it is
+   * (proposed drawings unseen), `'proposed'` the design with the change. Absent shows everything as
+   * drawn. Presentation only (`presentation/proposedShown.ts`): the editor and every export always
+   * show the whole diagram.
+   */
+  show?: StepShow;
 }
+
+export const STEP_SHOWS = ['existing', 'proposed'] as const;
+export type StepShow = (typeof STEP_SHOWS)[number];
 
 /** A rectangle of a room, in the room's own coordinates — see `DraftFlowStep.frame`. */
 export interface DraftStepFrame {
@@ -1121,6 +1165,24 @@ export interface OpenPoint {
   resolved?: true;
   /** How it was settled, when somebody wrote that down. Plain text; kept when a point is reopened. */
   resolution?: string;
+  /**
+   * What people said about it since, in the order it was said: at most `LIMITS.maxOpenPointReplies`.
+   * Each reply is its own record, so two people replying at once both keep theirs (`collab/diff.ts`).
+   */
+  replies?: OpenPointReply[];
+}
+
+/**
+ * One reply on an open point. `by` is a name somebody typed (a collaborator's display name in a
+ * session), never an identity: nothing checks it, and any copy of the file may change it.
+ */
+export interface OpenPointReply {
+  id: string;
+  by?: string;
+  /** Plain text, exactly as typed, newlines kept. */
+  text: string;
+  /** When it was written, in milliseconds since the epoch. */
+  at: number;
 }
 
 export interface DraftDocument {

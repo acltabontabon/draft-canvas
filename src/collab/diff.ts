@@ -20,7 +20,7 @@
  * element both land. Something new is told whole, and something gone as `null`.
  */
 import { withoutEvidence } from '../document/sources';
-import type { DraftDocument, DraftNode } from '../document/types';
+import type { DraftDocument, DraftNode, OpenPoint, OpenPointReply } from '../document/types';
 import { ROOT_ROOM, type Change, type NodeValue, type RoomId } from './changes';
 import { sameExcept, sameValue } from './equal';
 import { elementsOf, indexOf, itemsOf, type ElementKind, type FileIndex, type Located } from './fileIndex';
@@ -108,7 +108,7 @@ export function diffFile(prev: DraftDocument, next: DraftDocument, options: Diff
   diffElements(before, after, 'flow', out, implied, true, true);
   diffElements(before, after, 'ink', out, implied, true, true);
   diffRooms(before, after, out, implied);
-  diffPoints(prev, next, out);
+  diffPoints(prev, next, out, whole, implied);
   return out;
 }
 
@@ -208,22 +208,60 @@ function expectedOrder(
   return addsFirst ? [...kept, ...added, ...movedIn] : [...kept, ...movedIn, ...added];
 }
 
+/** Each reply `after` adds, changes or removes against `before`, as `reply` changes by its id. */
+export function diffReplies(point: string, before: readonly OpenPointReply[], after: readonly OpenPointReply[], out: Change[]): void {
+  if (before === after) return;
+  const was = new Map(before.map((reply) => [reply.id, reply]));
+  const now = new Set<string>();
+  for (const reply of after) {
+    now.add(reply.id);
+    const old = was.get(reply.id);
+    if (!old || (old !== reply && !sameValue(old, reply))) out.push({ kind: 'reply', point, id: reply.id, value: reply });
+  }
+  for (const reply of before) if (!now.has(reply.id)) out.push({ kind: 'reply', point, id: reply.id, value: null });
+}
+
 function sameIds(ids: readonly string[], items: readonly { id: string }[]): boolean {
   if (ids.length !== items.length) return false;
   for (let i = 0; i < ids.length; i += 1) if (ids[i] !== items[i]!.id) return false;
   return true;
 }
 
-function diffPoints(prev: DraftDocument, next: DraftDocument, out: Change[]): void {
+/** A point's own fields: what a `point` change with `apart` carries. */
+export function pointOwn(point: OpenPoint): OpenPoint {
+  if (!point.replies) return point;
+  const { replies: _replies, ...own } = point;
+  return own;
+}
+
+const NO_REPLIES: readonly OpenPointReply[] = [];
+
+/**
+ * Open points, and each one's replies apart from it: a reply is told by its own id, so two people
+ * replying to one point at once both keep theirs. `whole` tells each point with its replies, as
+ * history reads a change. `implied` also tells the replies that go with a point that is gone.
+ */
+function diffPoints(prev: DraftDocument, next: DraftDocument, out: Change[], whole: boolean, implied: boolean): void {
   if (prev.openPoints === next.openPoints) return;
   const was = new Map(prev.openPoints.map((point) => [point.id, point]));
   const now = new Set<string>();
   for (const point of next.openPoints) {
     now.add(point.id);
     const old = was.get(point.id);
-    if (!old || !sameValue(old, point)) out.push({ kind: 'point', id: point.id, value: point });
+    if (old === point) continue;
+    if (whole) {
+      if (!old || !sameValue(old, point)) out.push({ kind: 'point', id: point.id, value: point });
+      continue;
+    }
+    const own = pointOwn(point);
+    if (!old || !sameValue(pointOwn(old), own)) out.push({ kind: 'point', id: point.id, value: own, apart: true });
+    diffReplies(point.id, old?.replies ?? NO_REPLIES, point.replies ?? NO_REPLIES, out);
   }
-  for (const point of prev.openPoints) if (!now.has(point.id)) out.push({ kind: 'point', id: point.id, value: null });
+  for (const point of prev.openPoints) {
+    if (now.has(point.id)) continue;
+    out.push({ kind: 'point', id: point.id, value: null });
+    if (implied && !whole) for (const reply of point.replies ?? NO_REPLIES) out.push({ kind: 'reply', point: point.id, id: reply.id, value: null });
+  }
 
   const kept = prev.openPoints.filter((point) => now.has(point.id)).map((point) => point.id);
   const keptSet = new Set(kept);

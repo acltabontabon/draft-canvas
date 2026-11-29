@@ -66,6 +66,18 @@ export const LIMITS = {
   maxOpenPointContextLength: 500,
   /** One point may be about this many shapes and connectors at once — a whole boundary's worth. */
   maxOpenPointTargets: 40,
+  /** Replies on one open point: a discussion, not a ticket thread. The oldest are kept. */
+  maxOpenPointReplies: 50,
+  /** One reply: a few sentences, like the point itself. */
+  maxOpenPointReplyLength: 500,
+  /** The name a reply is signed with: a display name. */
+  maxReplyByLength: 60,
+  /** Who looks after a part ("Payments team"): a few words, not an org chart. */
+  maxOwnerLength: 80,
+  /** Links on one shape: a runbook and a design note, not a bookmark list. */
+  maxNodeLinks: 5,
+  maxLinkUrlLength: 2048,
+  maxLinkTitleLength: 80,
   /** Bend points on one connector — a hand-routed line needs a handful; more is a scribble. */
   maxWaypointsPerEdge: 32,
   /**

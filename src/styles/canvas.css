@@ -2196,6 +2196,79 @@
   color: var(--dc-text);
 }
 
+.dc-c4-field input {
+  flex: none;
+  font: inherit;
+  color: var(--dc-text);
+}
+
+/* A part's links: each opened only when clicked, never previewed. */
+.dc-part-links-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-part-links-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dc-part-link {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--dc-accent-text, var(--dc-text));
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dc-part-link-title {
+  min-width: 0;
+  overflow: hidden;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-overflow: ellipsis;
+}
+
+/* The host beside a titled link, quieter than the title and never cut short by it, so a title
+   written to look like an address cannot pass for the one it opens. */
+.dc-part-link-host {
+  flex: none;
+  margin-inline-start: 6px;
+  color: var(--dc-text-muted);
+  font-size: 0.92em;
+}
+
+.dc-part-link-remove {
+  flex: none;
+}
+
+.dc-part-links-problem,
+.dc-part-proposed-note {
+  margin: 0;
+  font-size: var(--dc-popover-font);
+  color: var(--dc-text-muted);
+}
+
+.dc-part-proposed {
+  display: flex;
+  border-top: 1px solid var(--dc-border);
+  padding-top: 6px;
+}
+
 .dc-technology-input {
   position: relative;
 }
@@ -5066,6 +5139,30 @@
   var(--dc-shadow-panel);
 }
 
+/* Who looks after the part and where to read more, under what it says: quieter than the thread. */
+.dc-callout-context {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 16px 10px 13px;
+  border-top: 1px solid color-mix(in srgb, var(--dc-callout-line) 50%, var(--dc-border));
+  font-size: 12px;
+  color: var(--dc-text-muted);
+}
+
+.dc-callout-owner {
+  margin: 0;
+}
+
+.dc-callout-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 /* The thread: one hairline runs down the leaves, each attachment knotted onto it in its own accent —
    the connector's line, continued into what it has to say. */
 .dc-callout-thread {
@@ -7332,6 +7429,67 @@
   margin-top: 2px;
 }
 
+/* What was said about a point since, under it: a thread, set in from the point by a hairline. */
+.dc-open-point-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dc-open-point-reply-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0 0 0 9px;
+  border-left: 2px solid var(--dc-border);
+  list-style: none;
+}
+
+.dc-open-point-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dc-open-point-reply-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--dc-text-faint);
+  font-size: 10.5px;
+}
+
+.dc-open-point-reply-by {
+  color: var(--dc-text-muted);
+  font-weight: 600;
+}
+
+.dc-open-point-reply-own {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.dc-open-point-reply-own .dc-open-point-link {
+  font-size: 10.5px;
+}
+
+.dc-open-point-reply-field {
+  min-height: 28px;
+  resize: none;
+  overflow-y: auto;
+}
+
+.dc-open-point-reply-ask {
+  align-self: flex-start;
+}
+
+.dc-open-points-row .dc-open-point-replies {
+  margin: 4px 0 2px 22px;
+}
+
 .dc-open-point-kind-chip {
   display: inline-flex;
   align-items: center;
@@ -7525,6 +7683,7 @@
   .dc-edge[data-arriving='true'] .dc-edge-line,
   .dc-edge[data-arriving='true'] .dc-edge-response-line,
   .dc-edge[data-arriving='true'] .dc-edge-arrow,
+  .dc-edge[data-arriving='true'] .dc-edge-proposed,
   .dc-edge[data-arriving='true'] .dc-edge-async-marker,
   .dc-edge-caption[data-arriving='true'],
   .dc-edge-label[data-arriving='true'] {

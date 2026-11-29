@@ -656,6 +656,15 @@ describe('checks of a part drawn in more than one view', () => {
     expect(less.findings.map((entry) => entry.id).sort()).toEqual(report.findings.map((entry) => entry.id).sort());
   });
 
+  it('checks a proposed part’s evidence once too, in a reading that includes it', async () => {
+    const gone = seen('src/gone.ts', { symbol: 'Orders' });
+    const proposed = { proposed: true as const };
+    const store = storeDrawnThrice({ orders: { evidence: [gone], ...proposed }, inShop: { evidence: [{ ...gone }], ...proposed }, inBilling: proposed });
+    const report = await checkAnchors(store, memoryReader({ 'src/here.ts': 'x' }));
+    expect(report.checked).toBe(1);
+    expect(report.findings.map((entry) => entry.subjects)).toEqual([['orders']]);
+  });
+
   it('never finds a Compose service ambiguous because its part is drawn in several views', async () => {
     const compose = 'services:\n  orders:\n    depends_on: [ledger, shop]\n  ledger: {}\n  shop: {}\n';
     const found = await checkCompose(modelOf(storeDrawnThrice()), memoryReader({ 'compose.yaml': compose }));

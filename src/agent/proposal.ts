@@ -11,7 +11,7 @@ import type { DepthPath } from '../depth/tree';
 import { roomsOf, viewOf, walkGraphs } from '../depth/tree';
 import { AgentError, Problems } from './errors';
 import { Reader } from './input';
-import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftNode, OpenPoint } from '../document/types';
+import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftNode, OpenPoint, OpenPointReply } from '../document/types';
 import { GEOMETRY_FIELDS } from '../document/fieldClasses';
 import { OPEN_POINT_LABELS } from '../document/openPoints';
 import { applyUpdate, type PatchResult } from './patch';
@@ -274,8 +274,10 @@ function flowFields(flow: DraftFlow, view: DraftDocument | undefined, other?: Dr
         : was?.frame || was?.viewport
           ? ' (no pinned view)'
           : '';
+    // What of a proposed change the step shows: said on the side that has it, and "shows everything" on the one that lost it.
+    const shown = step.show === 'existing' ? ' (shows the design as it is)' : step.show === 'proposed' ? ' (shows the design as proposed)' : was?.show ? ' (shows everything as drawn)' : '';
     if (step.note) notes.push(`${index + 1}. ${step.note}`);
-    return `${index + 1}. ${interaction}${step.caption ? ` — ${step.caption}` : ''}${highlights.length ? ` (also highlights ${highlights.join(', ')})` : ''}${inside}${pinned}`;
+    return `${index + 1}. ${interaction}${step.caption ? ` — ${step.caption}` : ''}${highlights.length ? ` (also highlights ${highlights.join(', ')})` : ''}${inside}${shown}${pinned}`;
   }).join('\n') || undefined;
   if (notes.length) fields.notes = notes.join('\n');
   return fields;
@@ -509,10 +511,11 @@ function diffAt(before: DraftDocument, after: DraftDocument, path: DepthPath, in
   for (const [id, point] of afterPoints) {
     const was = beforePoints.get(id);
     if (!was) {
-      rows.push({ kind: 'open point', id, change: 'added', label: pointLabel(point) });
+      const replies = replyFields(undefined, point);
+      rows.push({ kind: 'open point', id, change: 'added', label: pointLabel(point), ...(replies.length ? { fields: replies } : {}) });
       continue;
     }
-    const fields = changedFields(pointFields(was), pointFields(point));
+    const fields = [...changedFields(pointFields(was), pointFields(point)), ...replyFields(was, point)];
     if (fields.length) rows.push({ kind: 'open point', id, change: 'modified', label: pointLabel(point), fields });
   }
   for (const [id, was] of beforePoints) {
@@ -578,6 +581,30 @@ export function diffForPreview(before: DraftDocument, after: DraftDocument, path
 
 function pointLabel(point: OpenPoint): string {
   return `${OPEN_POINT_LABELS[point.kind]}${point.context ? ` · ${point.context}` : ''}`;
+}
+
+/** A reply as the review shows it: its words, and the name it is signed with when it has one. */
+function replyText(reply: OpenPointReply): string {
+  return reply.by ? `${reply.text} (${reply.by})` : reply.text;
+}
+
+/**
+ * Every reply `after` adds, rewords or removes against `before`, one `reply` field each, in the
+ * point's order. Replies are words someone put in the diagram, an agent's as much as a person's,
+ * so none changes unread (`set.reply` in `patch.ts`).
+ */
+function replyFields(before: OpenPoint | undefined, after: OpenPoint): DiffField[] {
+  const was = new Map((before?.replies ?? []).map((reply) => [reply.id, reply]));
+  const now = new Set((after.replies ?? []).map((reply) => reply.id));
+  const fields: DiffField[] = [];
+  for (const reply of after.replies ?? []) {
+    const prior = was.get(reply.id);
+    const text = replyText(reply);
+    const previous = prior ? replyText(prior) : undefined;
+    if (previous !== text) fields.push({ field: 'reply', before: previous, after: text });
+  }
+  for (const reply of before?.replies ?? []) if (!now.has(reply.id)) fields.push({ field: 'reply', before: replyText(reply), after: undefined });
+  return fields;
 }
 
 function pointFields(point: OpenPoint): Record<string, string | undefined> {

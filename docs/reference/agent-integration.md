@@ -156,6 +156,7 @@ is bound to the revision and read options; a change answers `CURSOR_STALE`.
 | `outage: {}` | Every element, group and relationship whose loss changes something drawn: `review` and `connectors` (each with `reaches`, `flows`, `affected`, `open` and a sentence), `oneInstanceOfSeveral` and `nothingElseChanges`. An order, not a severity. |
 | `impact: {element}` | What a change to that element or group touches, anywhere in the file: `reaches` and `reachedBy` (ids nearest first, with a `total`), `contains`, `crossings` (the boundaries its relationships cross), `shares`, `flows` and `openPoints`. Follows the relationships as drawn, through junctions and linked junctions into other views. Read from the drawing, never measured. |
 | `include: ["checks"]` | What the drawing itself says is unfinished or tangled, across every view: `counts` by severity and `findings` (each with a stable `id`, `rule`, `class`, `severity`, `ids`, `view` and a sentence). The same findings `draftcanvas check` reports without a repository; evidence is not held against files here. |
+| `include: ["proposed"]` | Reads the design as it would be: proposed elements and relationships are in `elements` and `relationships`, each with `proposed: true`, and the review, `checks`, `outage` and `impact` read them. Without it they read what exists ([Proposed changes](#proposed-changes)). |
 
 | `format` | Returns |
 | --- | --- |
@@ -345,6 +346,37 @@ chooses; an agent reads it and cannot set it.
   answers with `same` and `appearances: [{id, view}]`; every id in it is an element's, a part drawn
   more than once named by the drawing that stands for it.
 - Flows, semantics and outage reads follow one view's drawing, as they always have.
+
+### Proposed changes
+
+A person can mark a part or a relationship as proposed: a change sketched in the diagram it would
+change, not what exists. An agent may mark one too, when the person asks for a change to be
+sketched; its proposal is reviewed like any other change.
+
+- By default `read_diagram` reads what exists. Proposed elements, and every relationship that is
+  marked or reaches a proposed element, are left out of `elements` and `relationships` and listed
+  in the same shape under `proposed: {basis, elements, relationships}`, so they can still be edited
+  by id. The review, `checks`, `outage` and `impact` leave them out too; `impact` on a proposed
+  element answers `INVALID_INPUT` with a hint to read with `include: ["proposed"]`.
+- An element that is a drawing of a part drawn as existing in another view stays in `elements`,
+  with `proposed: true` and `existsElsewhere: true`: the part exists.
+- `set.proposed: true` marks an element or relationship; `false` or `null` marks it as existing
+  again. `add` takes `proposed: true` on new elements and relationships. Only architecture elements
+  (services, data stores, queues, actors, components, artifacts) and relationships take it.
+- A step's `show` (`"existing"` or `"proposed"`, `null` to clear) says what of a proposed change it
+  presents: the design as it is, with proposed drawings unseen, or as proposed. Steps read back with
+  it, and the review lists it.
+
+### Context and replies
+
+- Elements read back with `owner` (who looks after it, as the person wrote it) and `links`
+  (`[{title?, url}]`, at most 5). `set.owner` (text, `null` clears) and `set.links` (a list, `null`
+  or `[]` clears) change them, on every drawing of a part; `add` takes both. A link must be an
+  `http` or `https` address with no user name or password, or the update is refused. Links are
+  never fetched. Why an element exists is its `description`. None of these is inferred from code.
+- Open points read back with `replies: [{id, by?, text, at}]`, oldest first. `{op: "update", id:
+  "<open point id>", set: {reply: "…"}}` adds a reply after the others, unsigned (no `by`): the
+  proposal review says whose change it is. An agent cannot edit or delete a reply.
 
 ## Selection-aware editing
 

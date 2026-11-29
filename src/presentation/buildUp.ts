@@ -15,8 +15,10 @@
  */
 import type { PlaybackMoment } from '../document/flow';
 import { playbackFlowOf } from '../document/sequenceFlow';
+import type { DepthPath } from '../depth/tree';
 import type { DraftDocument, DraftEdge, DraftFlow, DraftNode } from '../document/types';
 import type { FlowPlaybackState } from '../store/editorStore';
+import { proposedAround, unseenForShow, type Unseen } from './proposedShown';
 import { resolveFlowSteps, type FlowPlaybackStep } from './steps';
 
 export interface BuildUp {
@@ -41,6 +43,7 @@ export interface BuildUp {
 export type RevealWait = 'line' | 'source-line';
 
 const NONE: ReadonlySet<string> = new Set();
+const NOTHING_UNSEEN: Unseen = { nodes: NONE, edges: NONE };
 const NO_NODES: readonly DraftNode[] = [];
 const NO_WAITS: ReadonlyMap<string, RevealWait> = new Map();
 
@@ -207,7 +210,7 @@ export type BuildUpState = 'unseen' | 'arriving' | null;
 const cache = new WeakMap<FlowPlaybackState, WeakMap<DraftDocument, BuildUp | null>>();
 
 /** The build-up at the moment being presented, or `null` when nothing is being built up. */
-export function buildUpOf(state: { document: DraftDocument; flowPlayback: FlowPlaybackState }): BuildUp | null {
+export function buildUpOf(state: { document: DraftDocument; flowPlayback: FlowPlaybackState; path?: DepthPath; outer?: DraftDocument | null }): BuildUp | null {
   const { flowPlayback, document } = state;
   if (!flowPlayback.active || !flowPlayback.flowId) return null;
   let byDocument = cache.get(flowPlayback);
@@ -215,11 +218,36 @@ export function buildUpOf(state: { document: DraftDocument; flowPlayback: FlowPl
   const known = byDocument.get(document);
   if (known !== undefined) return known;
   const flow: DraftFlow | undefined = playbackFlowOf(document, flowPlayback.flowId, flowPlayback.sequenceNodeId, flowPlayback.walk);
-  const built = flow?.buildUp
-    ? buildUpAt(resolveFlowSteps(flow, document.edges, document.nodes), document.edges, flowPlayback, document.nodes)
-    : null;
+  // A step may show the design as it is: what is drawn as proposed is unseen at that step, by the
+  // same means as what a built-up telling has not reached (`proposedShown.ts`).
+  const steps = flow && (flow.buildUp || flow.steps.some((step) => step.show === 'existing')) ? resolveFlowSteps(flow, document.edges, document.nodes) : undefined;
+  const at = steps && !flowPlayback.stage ? steps[flowPlayback.step - 1] : undefined;
+  // What the step lights stays in the picture: its connector, that connector's ends and its extras.
+  const asItIs = at?.show === 'existing'
+    ? unseenForShow(at.show, document.nodes, document.edges, proposedAround(state), {
+        nodes: [...at.edges.flatMap((edge) => [edge.source, edge.target]), ...at.extraNodes.map((node) => node.id)],
+        edges: at.edges.map((edge) => edge.id),
+      })
+    : NOTHING_UNSEEN;
+  let built = flow?.buildUp && steps ? buildUpAt(steps, document.edges, flowPlayback, document.nodes) : null;
+  if (asItIs.nodes.size > 0 || asItIs.edges.size > 0) built = withUnseen(built, asItIs);
   byDocument.set(document, built);
   return built;
+}
+
+/** `built` (or nothing built up) with `unseen` unseen as well: neither arriving nor waiting for anything. */
+function withUnseen(built: BuildUp | null, unseen: Unseen): BuildUp {
+  const unseenNodes = new Set([...(built?.unseenNodes ?? NONE), ...unseen.nodes]);
+  const unseenEdges = new Set([...(built?.unseenEdges ?? NONE), ...unseen.edges]);
+  const without = (set: ReadonlySet<string> | undefined, gone: ReadonlySet<string>) => (set && set.size > 0 ? new Set([...set].filter((id) => !gone.has(id))) : NONE);
+  return {
+    unseenNodes,
+    unseenEdges,
+    arrivingNodes: without(built?.arrivingNodes, unseen.nodes),
+    arrivingEdges: without(built?.arrivingEdges, unseen.edges),
+    lateEdges: without(built?.lateEdges, unseen.edges),
+    waitingNodes: built ? new Map([...built.waitingNodes].filter(([id]) => !unseen.nodes.has(id))) : NO_WAITS,
+  };
 }
 
 export function nodeBuildUp(state: { document: DraftDocument; flowPlayback: FlowPlaybackState }, id: string): BuildUpState {

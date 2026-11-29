@@ -10,6 +10,7 @@ import { checksOf } from '../store/checks';
 import { sequenceActions } from '../store/sequenceActions';
 import { bridgeProblems } from '../document/splice';
 import { CONVERTIBLE_TYPES, CONVERTIBLE_TYPE_NAMES, isConvertibleType } from '../document/convert';
+import { proposedStanding } from '../document/proposed';
 import { reconnectProblem } from '../document/reconnect';
 import { baseCategory, capabilityFor, categoryOf, edgeRelationLabel, isServiceInteraction } from '../document/connectorSemantics';
 import { relationLabel } from '../document/edgeSemantics';
@@ -1593,6 +1594,40 @@ function boundaryUngroupCommand(): Command {
  *  every render; callers should still memoize on the node fields that can change the result
  *  (`type`, `queueKind`, `deliveryRole`, and whether a `deadLetters` edge exists) rather than on
  *  node position, so dragging a node doesn't recompute this every animation frame. */
+/**
+ * Mark as proposed / Mark as existing, for the shapes and connectors named: each offered while any
+ * of them could take it. Only architecture shapes carry the mark (`document/proposed.ts`); one undo
+ * step through `editorStore.markProposed`.
+ */
+function proposedCommands(ctx: CommandContext, ids: { nodes: readonly string[]; edges: readonly string[] }): Command[] {
+  // A context built for one question (a test, a preview) may carry no UI: then nothing is read-only.
+  if (ctx.ui?.readOnly) return [];
+  const { markable, proposed } = proposedStanding(ctx.editor.document, ids);
+  if (markable === 0) return [];
+  const commands: Command[] = [];
+  if (proposed < markable) {
+    commands.push({
+      id: 'mark-proposed',
+      title: 'Mark as proposed',
+      group: 'selection',
+      keywords: ['proposed', 'proposal', 'planned', 'future', 'to be', 'change', 'sketch', 'new', 'draft', 'not built'],
+      hint: 'A change someone proposes, not part of what exists',
+      run: (inner) => void inner.editor.markProposed(ids, true),
+    });
+  }
+  if (proposed > 0) {
+    commands.push({
+      id: 'mark-existing',
+      title: 'Mark as existing',
+      group: 'selection',
+      keywords: ['existing', 'exists', 'built', 'current', 'as is', 'accept', 'unpropose'],
+      hint: 'Part of what exists',
+      run: (inner) => void inner.editor.markProposed(ids, false),
+    });
+  }
+  return commands;
+}
+
 export function primaryCommandsFor(ctx: CommandContext, node: DraftNode): Command[] {
   // Offered first wherever it applies: once a shape has architecture inside it, going in is the
   // likeliest thing anyone wants from it. A shape that merely *could* hold one still gets the
@@ -1824,6 +1859,7 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
   const keepingLines = deleteKeepingLinesCommand(ctx);
   if (keepingLines) commands.push(keepingLines);
   if (!drawnAgain) commands.push(...drawing);
+  commands.push(...proposedCommands(ctx, { nodes: [node.id], edges: [] }));
   return commands;
 }
 
@@ -2193,6 +2229,7 @@ export function edgeCommands(ctx: CommandContext, edge: DraftEdge): Command[] {
   commands.push(...cutConnectorCommands(ctx, edge));
   // Nowhere left to add it: every flow already has it or is full, and no room for a new one.
   if (flowsAvailable.length === 0 && !canStartFlow) return commands.filter((command) => command.id !== 'edge-add-to-flow');
+  commands.push(...proposedCommands(ctx, { nodes: [], edges: [edge.id] }));
   return commands;
 }
 
@@ -2312,6 +2349,7 @@ export function multiCommands(ctx: CommandContext): Command[] {
   commands.push(deleteCommand('Delete selection'));
   const keepingLines = deleteKeepingLinesCommand(ctx);
   if (keepingLines) commands.push(keepingLines);
+  commands.push(...proposedCommands(ctx, { nodes: selection.nodes, edges: selection.edges }));
   return commands;
 }
 

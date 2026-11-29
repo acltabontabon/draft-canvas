@@ -141,7 +141,8 @@ export function elsewhereStage(state: FileState, question: FocusQuestion): Comma
   const asked = nodeIndex(state.document.nodes).get(question.nodeId);
   if (!answer || !asked || answer.away.length === 0) return null;
   const file = fileOf(state);
-  const model = modelOf(file);
+  // Read whole: an answer asked of a proposed part may lead to other proposed parts.
+  const model = modelOf(file, { proposed: true });
   const places = answer.away.flatMap((id) => {
     const part = model.entities.get(id);
     // A Boundary is known by its own shape's id; a part by its own, or its stand-in's when it is drawn more than once.

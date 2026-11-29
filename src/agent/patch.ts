@@ -16,7 +16,9 @@
 
 import {
   addOpenPoint,
+  addOpenPointReply,
   createOpenPoint,
+  createReply,
   findOpenPoint,
   removeOpenPoint,
   reopenOpenPoint,
@@ -61,7 +63,7 @@ import { sameValue } from '../collab/equal';
 import { classOfField } from '../document/fieldClasses';
 import { DEFAULTS, LIMITS } from '../document/limits';
 import type { Accent, AttachableType, Attachment, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftInside, DraftNode, DraftSequence } from '../document/types';
-import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS } from '../document/types';
+import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, STEP_SHOWS } from '../document/types';
 import { canCreateInside, embed, hasInside, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
 import { effectiveLevel, inheritedLevel } from '../depth/level';
 import { assignAnchors } from '../layout/anchors';
@@ -73,6 +75,9 @@ import {
   extrasOf,
   readDeliveryAttempts,
   readLink, readReplicas,
+  readLinks,
+  readOwner,
+  readProposed,
   readEvidence,
   evidenceTrusted,
   EVIDENCE_ORIGIN_DROPPED,
@@ -1089,6 +1094,21 @@ function updateOne(
       if (link === null) patch.link = undefined;
       else if (link !== undefined) patch.link = link;
     }
+    if (set.proposed !== undefined) {
+      const proposed = readProposed(r, set.proposed, `${at}/proposed`, node.type);
+      if (proposed === null) patch.proposed = undefined;
+      else if (proposed) patch.proposed = proposed;
+    }
+    if (set.owner !== undefined) {
+      const owner = readOwner(r, set.owner, `${at}/owner`, node.type);
+      if (owner === null) patch.owner = undefined;
+      else if (owner !== undefined) patch.owner = owner;
+    }
+    if (set.links !== undefined) {
+      const links = readLinks(r, set.links, `${at}/links`, node.type);
+      if (links === null) patch.links = undefined;
+      else if (links !== undefined) patch.links = links;
+    }
     if (clear('color')) patch.accent = undefined;
     else if (set.color !== undefined) {
       const accent = r.oneOf<Accent>(set.color, `${at}/color`, ACCENTS);
@@ -1223,6 +1243,11 @@ function updateOne(
     if (!r.problems.empty) return undefined;
     const patch: Partial<DraftEdge> = {};
     if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`, edge.evidence);
+    if (set.proposed !== undefined) {
+      const proposed = readProposed(r, set.proposed, `${at}/proposed`);
+      if (proposed === null) patch.proposed = undefined;
+      else if (proposed) patch.proposed = proposed;
+    }
     if (set.label === null) patch.label = undefined;
     else if (set.label !== undefined) patch.label = r.text(set.label, `${at}/label`, AGENT_LIMITS.relationshipLabelLength, { singleLine: true });
     if (set.semantic !== undefined) {
@@ -1612,6 +1637,20 @@ function updateOpenPointOp(r: Reader, view: DraftDocument, id: string, set: Json
     const resolution = set.resolution === null ? '' : r.text(set.resolution, `${at}/resolution`, AGENT_LIMITS.openPointContextLength);
     if (resolution !== undefined) next = setOpenPointResolution(next, id, resolution);
   }
+  if (set.reply !== undefined) {
+    // A reply goes after the others, unsigned: the agent is not a person in the discussion, and the
+    // proposal's review is where it is said whose change it is. Its id marks it as written by no
+    // device, so no device offers to edit it as its own.
+    const text = r.text(set.reply, `${at}/reply`, LIMITS.maxOpenPointReplyLength, { required: true });
+    const point = next.openPoints.find((p) => p.id === id);
+    if (text !== undefined && point) {
+      if ((point.replies?.length ?? 0) >= LIMITS.maxOpenPointReplies) r.problems.add('LIMIT_EXCEEDED', `${at}/reply`, `an open point holds at most ${LIMITS.maxOpenPointReplies} replies`);
+      else {
+        const reply = createReply(text, { tag: 'agent' });
+        if (reply) next = addOpenPointReply(next, id, reply);
+      }
+    }
+  }
   if (set.about !== undefined) {
     const raw = typeof set.about === 'string' ? [set.about] : r.array(set.about, `${at}/about`, AGENT_LIMITS.openPointTargets);
     const about = raw.filter((entry): entry is string => typeof entry === 'string');
@@ -1865,6 +1904,12 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
         base.enter = { nodeId: node.id, ...(flowId ? { flowId } : {}) };
       }
     }
+    if (step.show === null) delete base.show;
+    else if (step.show !== undefined) {
+      const show = r.oneOf(step.show, `${stepAt}/show`, STEP_SHOWS);
+      if (!show) return false;
+      base.show = show;
+    }
     if (step.pinnedView !== undefined) {
       const pinned = r.bool(step.pinnedView, `${stepAt}/pinnedView`);
       if (pinned === false) {
@@ -1882,7 +1927,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
     const step = typeof item === 'string' ? { relationship: item } : r.object(item, stepAt);
     if (!step) return;
     if (step.frame !== undefined || step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'pinnedView']);
+      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'show', 'pinnedView']);
       let base: DraftFlowStep;
       if (step.frame !== undefined) {
         const frame = typeof step.frame === 'string' ? unused.find((s) => s.id === step.frame && !s.edgeId) : undefined;
@@ -1915,7 +1960,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       out.push(base);
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'pinnedView']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'show', 'pinnedView']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');

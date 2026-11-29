@@ -29,6 +29,7 @@
  * closed, reopened or the app restarts; only a change left unsaved carries the editor's revision.
  */
 
+import { proposedIn } from '../document/proposed';
 import { validateToolInput } from '../agent/contract';
 import { renderFocus } from '../agent/focus';
 import { diffForPreview } from '../agent/proposal';
@@ -463,7 +464,7 @@ async function render(host: AgentHost, args: Record<string, unknown>, context: A
 
   const only = renderFocus(view, focus, selected);
   await loadTechnologyIcons(view.nodes);
-  const rendered = renderDocumentSvg(view, { theme, preset: deviceHand(), deviceStyle: deviceStyle(), only, ...(focus && typeof focus === 'object' && 'flow' in focus ? { selectedFlowId: String(focus.flow) } : {}), includeBackground: false, idScope: path.length ? `agent-${path.join('.')}` : 'agent' });
+  const rendered = renderDocumentSvg(view, { proposedEdges: proposedIn(file).edges, theme, preset: deviceHand(), deviceStyle: deviceStyle(), only, ...(focus && typeof focus === 'object' && 'flow' in focus ? { selectedFlowId: String(focus.flow) } : {}), includeBackground: false, idScope: path.length ? `agent-${path.join('.')}` : 'agent' });
   const base = { diagramId, title: file.metadata.title, revision, ...(args.previewId ? { previewId: args.previewId, provisional: true } : {}), ...(only ? { focus: [...only] } : {}), ...(path.length ? { view: { path } } : {}) };
   const tooLarge = (what: string, hint: string) =>
     new AgentError('LIMIT_EXCEEDED', `${what} Nothing was rendered.`, { hint, details: { width: rendered.width, height: rendered.height, maxBytes: RENDER_MAX_BYTES } });

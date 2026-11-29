@@ -16,6 +16,7 @@
  * panel previews is what the file gets.
  */
 
+import { proposedIn } from '../../document/proposed';
 import { displayNameFor } from '../../document/factory';
 import type { DraftDocument } from '../../document/types';
 import { hasInside, ownerAt, viewOf } from '../../depth/tree';
@@ -81,6 +82,7 @@ export async function renderDocsImage(file: DraftDocument, source: string, setti
   await loadTechnologyIcons(view.nodes);
   const rendered = renderDocumentSvg(view, {
     theme: settings.theme,
+    proposedEdges: proposedIn(file).edges,
     preset: settings.style,
     // Transparent means nothing behind the diagram: neither the canvas colour nor its backdrop.
     transparent: settings.transparent === true,

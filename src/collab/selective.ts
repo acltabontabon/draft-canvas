@@ -16,8 +16,8 @@
 import type { DraftDocument } from '../document/types';
 import type { DraftNode } from '../document/types';
 import { applyChanges, withFields } from './apply';
-import { keyOf, ROOT_ROOM, type Change, type Collection, type RoomId } from './changes';
-import { diffFile, fieldsBetween, nodeValue, type FieldsPatch } from './diff';
+import { keyOf, replyOfKey, ROOT_ROOM, type Change, type Collection, type RoomId } from './changes';
+import { diffFile, fieldsBetween, nodeValue, pointOwn, type FieldsPatch } from './diff';
 import { sameExcept, sameValue } from './equal';
 import { COLLECTION_OF, elementsOf, indexOf, itemsOf } from './fileIndex';
 import { repairReferences } from './repair';
@@ -331,8 +331,19 @@ export function sameAt(current: DraftDocument, left: DraftDocument, key: string)
       if (!x || !y) return !x && !y;
       return x.room === y.room && sameValue(x.value, y.value);
     }
-    case 'point':
-      return sameValue(current.openPoints.find((p) => p.id === rest), left.openPoints.find((p) => p.id === rest));
+    case 'point': {
+      // Its own fields: a reply somebody wrote since is theirs, and no reason to keep an edit to the point.
+      const x = current.openPoints.find((p) => p.id === rest);
+      const y = left.openPoints.find((p) => p.id === rest);
+      if (!x || !y) return !x && !y;
+      return sameValue(pointOwn(x), pointOwn(y));
+    }
+    case 'reply': {
+      const named = replyOfKey(key);
+      if (!named) return false;
+      const replyIn = (file: DraftDocument) => file.openPoints.find((p) => p.id === named.point)?.replies?.find((reply) => reply.id === named.id);
+      return sameValue(replyIn(current), replyIn(left));
+    }
     case 'title':
       return current.metadata.title === left.metadata.title;
     case 'settings':

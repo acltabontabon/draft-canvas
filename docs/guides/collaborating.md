@@ -75,6 +75,22 @@ read by whatever answers there later.
   they change the same thing (both rename it), the last change to reach the owner wins. A change
   to a shape someone has just deleted does not bring it back.
 
+## Replies
+
+An open point can be talked about where it is. Open its marker (or find it in the **Open points**
+list) and type under it: `Enter` sends, `Shift+Enter` starts a new line. Replies show in the order
+they were written, with the name the writer goes by in the session (or the name this device was
+given for sessions) and when.
+
+- Two people replying to the same point at once both keep their reply. Changing a point's words or
+  its kind never takes away a reply.
+- **Edit** and **Delete** show only on replies written on this device. That is a convenience, not a
+  lock: there are no accounts, so a reply's name is only what was typed, and anyone with the file
+  can still change or remove any reply.
+- Replies are part of the diagram. They are saved with it, shared with everyone in a session and in
+  every copy of the file, and stay with a point when it is resolved.
+- A view-only collaborator, and anyone watching a presentation, can read replies but not add them.
+
 ## Owner controls
 
 Hover a face in the people column, or open the faces beside **Share** in the toolbar.

@@ -6,7 +6,7 @@
 import { HAND_PRESETS } from '../../src/document/style';
 import { embed, roomsOf, viewOf, type DepthPath } from '../../src/depth/tree';
 import { addFlow, addSceneStep, addStepToFlow, createFlow, pruneFlowSteps, setFlowBuildUp, setStepEnter, setStepFrame, updateFlowStepNote } from '../../src/document/flow';
-import { addOpenPoint, createOpenPoint, removeOpenPoint } from '../../src/document/openPoints';
+import { addOpenPoint, addOpenPointReply, createOpenPoint, editOpenPointReply, removeOpenPoint, removeOpenPointReply } from '../../src/document/openPoints';
 import { addEdges, addNodes, insideHeight, removeElements, setParent, setSettings, setStyle, setTitle, updateEdge, updateNode } from '../../src/document/operations';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
 import { LIMITS } from '../../src/document/limits';
@@ -222,6 +222,13 @@ export function randomEdit(file: DraftDocument, rng: Rng, options: RandomEditOpt
       const target = node ? { kind: 'node' as const, id: node.id } : { kind: 'edge' as const, id: edge!.id };
       const point = createOpenPoint(pick(rng, ['tentative', 'awaiting', 'parked'] as const)!, [target], `point ${counter}`);
       if (point && rng() < 0.2 && file.openPoints.length > 0) return removeOpenPoint(file, file.openPoints[0]!.id);
+      // Replies are told one by one: write one, reword one, or take one back.
+      const answered = file.openPoints.length > 0 && rng() < 0.3 ? pick(rng, file.openPoints)! : undefined;
+      if (answered) {
+        const last = answered.replies?.at(-1);
+        if (last && rng() < 0.3) return rng() < 0.5 ? editOpenPointReply(file, answered.id, last.id, `reworded ${counter}`) : removeOpenPointReply(file, answered.id, last.id);
+        return addOpenPointReply(file, answered.id, { id: `rp_t_${counter}`, text: `reply ${counter}`, at: Date.UTC(2026, 0, 1) + counter * 1000 });
+      }
       return point ? addOpenPoint(file, point) : file;
     }
     case 12:

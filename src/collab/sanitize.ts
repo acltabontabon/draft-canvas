@@ -25,13 +25,14 @@ import { confirmedHolds } from '../document/evidence';
 import { normalizeStyle } from '../document/style';
 import { normalizeDocument } from '../document/validate';
 import { parseInkStroke } from '../document/ink';
+import { parseReplies } from '../document/openPoints';
 import { isRecord } from '../lib/isRecord';
-import { ROOT_ROOM, type Change, type Collection, type NodeValue } from './changes';
-import { fieldsBetween, nodeValue } from './diff';
+import { replyKey, ROOT_ROOM, type Change, type Collection, type NodeValue } from './changes';
+import { fieldsBetween, nodeValue, pointOwn } from './diff';
 import { elementsOf, indexOf } from './fileIndex';
 
 /** More changes than this in one patch is not an edit anybody made by hand or by command. */
-export const MAX_CHANGES_PER_PATCH = LIMITS.maxNodes + LIMITS.maxEdges + LIMITS.maxOpenPoints + LIMITS.maxFlows + LIMITS.maxInkStrokes + 64;
+export const MAX_CHANGES_PER_PATCH = LIMITS.maxNodes + LIMITS.maxEdges + LIMITS.maxOpenPoints * (1 + LIMITS.maxOpenPointReplies) + LIMITS.maxFlows + LIMITS.maxInkStrokes + 64;
 
 export type SanitizeResult = { ok: true; changes: Change[] } | { ok: false; reason: string };
 
@@ -80,6 +81,8 @@ function namedBy(candidate: unknown): string | null {
     case 'ink':
     case 'point':
       return `${candidate.kind}:${candidate.id}`;
+    case 'reply':
+      return typeof candidate.point === 'string' ? replyKey(candidate.point, candidate.id) : null;
     case 'fields':
       return `${String(candidate.target)}:${candidate.id}`;
     case 'move':
@@ -153,7 +156,17 @@ function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean): 
       if (!id) return 'unreadable open point change';
       if (candidate.value === null) return { kind: 'point', id, value: null };
       const value = sanitizePoint(candidate.value, id);
-      return value ? { kind: 'point', id, value } : `unreadable open point ${id}`;
+      // A point travels without its replies, whatever it was sent with: they change only one by one
+      // (`reply`), so nobody's change to a point's words can take away a reply somebody else wrote.
+      return value ? { kind: 'point', id, value: pointOwn(value), apart: true } : `unreadable open point ${id}`;
+    }
+    case 'reply': {
+      const point = safeId(candidate.point);
+      const id = safeId(candidate.id);
+      if (!point || !id) return 'unreadable reply change';
+      if (candidate.value === null) return { kind: 'reply', point, id, value: null };
+      const value = isRecord(candidate.value) && candidate.value.id === id ? parseReplies([candidate.value])?.[0] : undefined;
+      return value && value.id === id ? { kind: 'reply', point, id, value } : `unreadable reply ${id}`;
     }
     case 'move': {
       const target = candidate.target;

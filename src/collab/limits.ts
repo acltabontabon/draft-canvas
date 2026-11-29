@@ -8,7 +8,7 @@ import { LIMITS } from '../document/limits';
 import { withoutEvidence } from '../document/sources';
 import type { DraftDocument, DraftNode } from '../document/types';
 import type { Change } from './changes';
-import { nodeValue } from './diff';
+import { nodeValue, pointOwn } from './diff';
 import { elementsOf, indexOf } from './fileIndex';
 import { MAX_MESSAGE_BYTES } from './protocol';
 
@@ -98,6 +98,7 @@ export function growthOf(before: DraftDocument, after: DraftDocument, changes: r
       .filter((change) => change.kind === 'fields' || ((change.kind === 'node' || change.kind === 'edge' || change.kind === 'flow' || change.kind === 'ink') && change.value !== null))
       .map((change) => `${change.kind === 'fields' ? change.target : change.kind}:${(change as { id: string }).id}`),
   );
+  const removedPoints = new Set(changes.filter((change) => change.kind === 'point' && change.value === null).map((change) => (change as { id: string }).id));
   for (const change of changes) {
     switch (change.kind) {
       case 'node':
@@ -122,8 +123,19 @@ export function growthOf(before: DraftDocument, after: DraftDocument, changes: r
         break;
       }
       case 'point': {
-        const was = before.openPoints.find((point) => point.id === change.id);
+        const found = before.openPoints.find((point) => point.id === change.id);
+        // A point told apart from its replies is its own fields; a removed one takes its replies along.
+        const was = found && change.apart ? pointOwn(found) : found;
         bytes += (change.value ? written(change.value, 2).bytes : 0) - (was ? written(was, 2).bytes : 0) + (!was && change.value ? SEPARATOR_BYTES : 0);
+        break;
+      }
+      case 'reply': {
+        // A point this patch removes took its replies with it, counted there already.
+        if (removedPoints.has(change.point)) break;
+        const point = before.openPoints.find((entry) => entry.id === change.point);
+        if (!point) break;
+        const was = point.replies?.find((reply) => reply.id === change.id);
+        bytes += (change.value ? written(change.value, 4).bytes : 0) - (was ? written(was, 4).bytes : 0) + (!was && change.value ? SEPARATOR_BYTES : 0) - (was && !change.value ? SEPARATOR_BYTES : 0);
         break;
       }
       case 'title':

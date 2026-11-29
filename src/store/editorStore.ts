@@ -143,6 +143,7 @@ import {
   setStepFrame,
   updateFlowStepCaption as updateFlowStepCaptionOp,
   updateFlowStepNote as updateFlowStepNoteOp,
+  setStepShow as setStepShowOp,
   type SceneStepInput,
 } from '../document/flow';
 import {
@@ -154,6 +155,9 @@ import {
   removeOpenPointTarget as removeOpenPointTargetOp,
   reopenOpenPoint as reopenOpenPointOp,
   resolveOpenPoint as resolveOpenPointOp,
+  addOpenPointReply as addOpenPointReplyOp,
+  editOpenPointReply as editOpenPointReplyOp,
+  removeOpenPointReply as removeOpenPointReplyOp,
   retargetOpenPoints,
   setOpenPointContext as setOpenPointContextOp,
   setOpenPointKind as setOpenPointKindOp,
@@ -176,6 +180,7 @@ import { lineageOf } from '../document/dataFlow';
 import { reachScope, type ReachWay } from '../checks/impact';
 import { makeRoom as makeRoomOp, type RoomPush } from '../document/makeRoom';
 import { fixedIds } from '../document/held';
+import { withProposed } from '../document/proposed';
 import { replicasField, splitReplicaCount } from '../document/replicas';
 import { CONVERTIBLE_TYPE_NAMES, convertNodeType, isConvertibleType, type ConvertibleType } from '../document/convert';
 import { bridgeThrough, canSpliceInto, removeAndBridge, spliceNodeIntoEdge } from '../document/splice';
@@ -203,6 +208,8 @@ import type {
   RouteMode,
   OpenPointKind,
   OpenPointTarget,
+  OpenPointReply,
+  StepShow,
   ServiceKind,
   Side,
   ViewLevel,
@@ -909,6 +916,8 @@ export interface EditorStore {
   setFlowStepEnter: (flowId: string, stepId: string, enter: DraftStepEnter | null) => void;
   /** Whether a flow's picture is built up as it is told. */
   setFlowBuildUp: (flowId: string, buildUp: boolean) => void;
+  /** What of a proposed change a step shows while presenting; `undefined` shows everything as drawn. */
+  setFlowStepShow: (flowId: string, stepId: string, show: StepShow | undefined) => void;
   /** Which flow's step badges show on the canvas. `null` shows none. */
   setSelectedFlowId: (flowId: string | null) => void;
 
@@ -927,6 +936,16 @@ export interface EditorStore {
   addOpenPointTargets: (pointId: string, targets: readonly OpenPointTarget[]) => void;
   /** Detaches one element from a shared point; the last one takes the point with it. */
   removeOpenPointTarget: (pointId: string, target: OpenPointTarget) => void;
+  /** A reply under a point, after the others; `false` when it could not land (nothing said, or the cap). */
+  addOpenPointReply: (pointId: string, reply: OpenPointReply) => boolean;
+  /** Coalesces a burst of typing into one undo step. Down to nothing removes the reply. */
+  editOpenPointReply: (pointId: string, replyId: string, text: string) => void;
+  removeOpenPointReply: (pointId: string, replyId: string) => void;
+  /**
+   * Marks the shapes and connectors named (in the room on screen) as proposed, or as existing again.
+   * Only architecture shapes take the mark. One undo step; `false` when nothing changed.
+   */
+  markProposed: (ids: { nodes?: readonly string[]; edges?: readonly string[] }, proposed: boolean) => boolean;
   /** Puts plain text on the system clipboard.
    *  Not a document edit — no undo step, nothing touched. */
   /** Resolves to whether the text reached the system clipboard. */
@@ -4338,6 +4357,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     get().apply(buildUp ? 'Build up flow' : 'Show flow whole', (doc) => setFlowBuildUpOp(doc, flowId, buildUp));
   },
 
+  setFlowStepShow(flowId, stepId, show) {
+    get().apply(show === 'existing' ? 'Show as it is' : show === 'proposed' ? 'Show as proposed' : 'Show everything', (doc) => setStepShowOp(doc, flowId, stepId, show));
+  },
+
+  markProposed(ids, proposed) {
+    const before = get().document;
+    get().apply(proposed ? 'Mark as proposed' : 'Mark as existing', (doc) => withProposed(doc, ids, proposed));
+    return get().document !== before;
+  },
+
   setSelectedFlowId(flowId) {
     set({ selectedFlowId: flowId });
   },
@@ -4377,6 +4406,19 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   removeOpenPoint(pointId) {
     get().apply('Delete open point', (doc) => removeOpenPointOp(doc, pointId));
+  },
+
+  addOpenPointReply(pointId, reply) {
+    get().apply('Reply', (doc) => addOpenPointReplyOp(doc, pointId, reply));
+    return get().document.openPoints.some((point) => point.id === pointId && point.replies?.some((entry) => entry.id === reply.id));
+  },
+
+  editOpenPointReply(pointId, replyId, text) {
+    get().apply('Edit reply', (doc) => editOpenPointReplyOp(doc, pointId, replyId, text), { coalesceKey: `open-point-reply:${replyId}` });
+  },
+
+  removeOpenPointReply(pointId, replyId) {
+    get().apply('Delete reply', (doc) => removeOpenPointReplyOp(doc, pointId, replyId));
   },
 
   addOpenPointTargets(pointId, targets) {

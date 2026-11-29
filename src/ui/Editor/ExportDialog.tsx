@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { proposedSetOf } from '../../store/proposed';
 import {
   collectLevels,
   copyImage,
@@ -305,6 +306,8 @@ export function ExportDialog() {
     openPoints: hasOpenPoints ? includeOpenPoints : false,
     // What the canvas shows is what the image carries: the legend follows the canvas's own switch.
     legend: legendShown,
+    // Drawn as proposed as the canvas draws it: what the whole file leaves out of what exists.
+    proposedEdges: proposedSetOf(useEditorStore.getState()).edges,
   };
 
   const title = document.metadata.title;

@@ -34,7 +34,8 @@ import { LIMITS } from '../document/limits';
 import { addNodes } from '../document/operations';
 import { reinferIfEligible } from '../document/reinfer';
 import { syncLinks } from '../document/sequenceLinks';
-import type { ComponentKind, DraftDocument, DraftNode, ServiceKind } from '../document/types';
+import { sameLinks } from '../document/partContext';
+import type { ComponentKind, DraftDocument, DraftNode, NodeLink, ServiceKind } from '../document/types';
 import { canCreateInside, embed, hasInside, ownerAt, pathKey, roomsOf, totals, viewOf, type DepthPath } from '../depth/tree';
 
 /** The prefix of a group id that is not a shape's own — `s_…`, beside `n_…` for the shapes themselves. */
@@ -82,7 +83,20 @@ export const SHARED_FIELDS = [
   'artifactKind',
   'deliveryRole',
   'replicas',
+  // Who looks after the thing and where to read about it: about the thing, not one picture of it,
+  // so a view that disagreed would be saying another team runs the same part.
+  'owner',
+  'links',
 ] as const satisfies readonly (keyof DraftNode)[];
+
+/**
+ * Whether two drawings say the same in one shared field. Every field is a plain value but `links`,
+ * a list compared by what it says: two loads of one file give two lists that are the same links.
+ */
+export function sameShared(field: SharedField, a: DraftNode[SharedField], b: DraftNode[SharedField]): boolean {
+  if (a === b) return true;
+  return field === 'links' ? sameLinks(a as NodeLink[] | undefined, b as NodeLink[] | undefined) : false;
+}
 
 export type SharedField = (typeof SHARED_FIELDS)[number];
 
@@ -269,7 +283,7 @@ function readingOfNodes(nodes: readonly DraftNode[]): Reading | null {
     const name = isNameField(field);
     const value = (name ? nameSpeaker : speaker)[field];
     if (value !== undefined) (values as Record<string, unknown>)[field] = value;
-    if ((name ? named : nodes).some((node) => node[field] !== value)) differs.push(field);
+    if ((name ? named : nodes).some((node) => !sameShared(field, node[field], value))) differs.push(field);
   }
   return { values, differs };
 }
@@ -610,7 +624,7 @@ function settledGroup(
   const sources = new Map<SharedField, DraftNode>();
   for (const { node, old } of edited) {
     for (const field of SHARED_FIELDS) {
-      if (node[field] === old[field]) continue;
+      if (sameShared(field, node[field], old[field])) continue;
       if (isNameField(field) && node.ownName) continue;
       const unit = field === 'textOrigin' ? 'text' : field;
       if (!sources.has(unit)) sources.set(unit, node);
@@ -719,7 +733,7 @@ function sharesDiffer(was: DraftNode | undefined, now: DraftNode): boolean {
   if (!was) return now.same !== undefined || (now.inside?.nodes.some((inner) => sharesDiffer(undefined, inner)) ?? false);
   if (now.same === undefined && was.same === undefined) return false;
   if (now.same !== was.same || now.ownName !== was.ownName) return true;
-  for (const field of SHARED_FIELDS) if (now[field] !== was[field]) return true;
+  for (const field of SHARED_FIELDS) if (!sameShared(field, now[field], was[field])) return true;
   return false;
 }
 

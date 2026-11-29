@@ -244,7 +244,7 @@ describe('a group of drawings', () => {
     expect(reading.differs).toEqual(['type', 'serviceKind', 'databaseKind']);
     expect(() => counterpartsOf(file, 'orders-shop')).not.toThrow();
     // Shares exactly what the list says, and both fields are what the architecture is read from.
-    expect(SHARED_FIELDS).toEqual(['type', 'text', 'textOrigin', 'technology', 'kindOrigin', 'serviceKind', 'databaseKind', 'queueKind', 'actorKind', 'componentKind', 'artifactKind', 'deliveryRole', 'replicas']);
+    expect(SHARED_FIELDS).toEqual(['type', 'text', 'textOrigin', 'technology', 'kindOrigin', 'serviceKind', 'databaseKind', 'queueKind', 'actorKind', 'componentKind', 'artifactKind', 'deliveryRole', 'replicas', 'owner', 'links']);
     expect(ARCHITECTURE_NODE_FIELDS).toEqual(expect.arrayContaining(['same', 'ownName']));
     expect([classOfField('same'), classOfField('ownName')]).toEqual(['property', 'property']);
     expect(sameArchitecture(find(file, 'orders'), { ...find(file, 'orders'), same: 'other' })).toBe(false);

@@ -27,6 +27,7 @@ import { embed, ownerAt, viewOf, type DepthPath } from '../depth/tree';
 import { LIMITS } from '../document/limits';
 import { insideHeight } from '../document/operations';
 import { withInk } from '../document/ink';
+import { replyOrder } from '../document/openPoints';
 import { withoutEvidence, withSources } from '../document/sources';
 import type { DocumentSource, DraftDocument, DraftEdge, DraftFlow, DraftInk, DraftNode, DraftSettings, OpenPoint, ViewLevel } from '../document/types';
 import type { DocumentStyle } from '../document/style';
@@ -437,6 +438,7 @@ function applyFileFields(file: DraftDocument, changes: readonly Change[]): Draft
   let sources: DocumentSource[] | undefined;
   const points: ElementPlan<OpenPoint> = { set: new Map(), added: [] };
   let pointOrder: string[] | undefined;
+  const replies: Extract<Change, { kind: 'reply' }>[] = [];
   const known = new Set(file.openPoints.map((point) => point.id));
 
   for (const change of changes) {
@@ -448,8 +450,8 @@ function applyFileFields(file: DraftDocument, changes: readonly Change[]): Draft
     else if (change.kind === 'point') {
       if (!known.has(change.id) && change.value === null) continue;
       if (!known.has(change.id) && !points.set.has(change.id)) points.added.push(change.id);
-      points.set.set(change.id, change.value);
-    }
+      points.set.set(change.id, change.value && change.apart ? withRepliesOf(change.value, file.openPoints.find((point) => point.id === change.id)) : change.value);
+    } else if (change.kind === 'reply') replies.push(change);
   }
 
   let next = file;
@@ -464,6 +466,56 @@ function applyFileFields(file: DraftDocument, changes: readonly Change[]): Draft
     applyElements(file.openPoints, points, new Map([...known].map((id) => [id, true])), (_current, value) => value),
     pointOrder,
   );
-  if (openPoints !== file.openPoints) next = { ...next, openPoints };
+  const answered = applyReplies(openPoints, replies);
+  if (answered !== file.openPoints) next = { ...next, openPoints: answered };
   return next;
+}
+
+/** `own` (a point's own fields) with the replies `current` has, or none for a point new here. */
+function withRepliesOf(own: OpenPoint, current: OpenPoint | undefined): OpenPoint {
+  const { replies: _told, ...point } = own;
+  return current?.replies ? { ...point, replies: current.replies } : point;
+}
+
+/**
+ * Each reply change onto its point: added, replaced or removed by its id, and kept in the order they
+ * were written. A reply to a point that is not there does nothing, and a point at its cap takes no
+ * more.
+ */
+function applyReplies(points: OpenPoint[], changes: readonly Extract<Change, { kind: 'reply' }>[]): OpenPoint[] {
+  if (changes.length === 0) return points;
+  const byPoint = new Map<string, Extract<Change, { kind: 'reply' }>[]>();
+  for (const change of changes) {
+    const list = byPoint.get(change.point);
+    if (list) list.push(change);
+    else byPoint.set(change.point, [change]);
+  }
+  let changed = false;
+  const out = points.map((point) => {
+    const told = byPoint.get(point.id);
+    if (!told) return point;
+    let replies = point.replies ? point.replies.slice() : [];
+    let touched = false;
+    for (const change of told) {
+      const at = replies.findIndex((reply) => reply.id === change.id);
+      if (change.value === null) {
+        if (at < 0) continue;
+        replies.splice(at, 1);
+      } else if (at >= 0) {
+        if (sameValue(replies[at], change.value)) continue;
+        replies[at] = change.value;
+      } else {
+        if (replies.length >= LIMITS.maxOpenPointReplies) continue;
+        replies.push(change.value);
+      }
+      touched = true;
+    }
+    if (!touched) return point;
+    changed = true;
+    replies = replies.sort(replyOrder);
+    if (replies.length > 0) return { ...point, replies };
+    const { replies: _none, ...rest } = point;
+    return rest;
+  });
+  return changed ? out : points;
 }

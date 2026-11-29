@@ -1,9 +1,12 @@
 import { SourceEvidenceDetails } from './SourceEvidenceDetails';
+import { LinkHost } from './LinkHost';
 import { TechnologyInput } from './TechnologyInput';
 import { useTechnologyIcon } from './useTechnologyIcon';
 import { GENERIC_TECHNOLOGY_ICON } from '../nodes/technology';
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { LIMITS } from '../document/limits';
+import { cleanOwner, linkLabel, webAddress } from '../document/partContext';
+import { openLink } from '../host/openLink';
 import { createPortal } from 'react-dom';
 import { useInternalNode, useNodesStore, useReactFlow } from '@xyflow/react';
 import { nodeCommands, primaryCommandsFor } from '../commands/registry';
@@ -37,6 +40,7 @@ import {
   type ComponentKind,
   type DatabaseKind,
   type DraftNode,
+  type NodeLink,
   type NoteKind,
   type QueueKind,
   type ServiceKind,
@@ -168,6 +172,8 @@ const SHARED_FIELD_WORDS: Partial<Record<SharedField, string>> = {
   artifactKind: 'kind',
   deliveryRole: 'delivery',
   replicas: 'instances',
+  owner: 'who looks after it',
+  links: 'links',
 };
 
 const NAME_FIELDS: readonly SharedField[] = ['text', 'textOrigin'];
@@ -233,6 +239,11 @@ function DrawnElsewhere({ nodeId, same, buildCommandContext }: { nodeId: string;
             )}
           </p>
         )
+      )}
+      {reading.existingAt !== null && (
+        <p className="dc-element-same-differs" data-exists-elsewhere="true">
+          <span>Exists elsewhere: drawn as existing {reading.existingAt}</span>
+        </p>
       )}
       {words.length > 0 && (
         <p className="dc-element-same-differs">
@@ -666,6 +677,7 @@ const C4_TYPES: ReadonlySet<string> = new Set(C4_TEXT_TYPES);
  */
 function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; sources: readonly SourceEvidence[] | undefined; forSources: boolean }) {
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const locked = useUiStore((state) => editingLockedIn(state));
   const commit = (patch: { technology?: string; description?: string }) => useEditorStore.getState().setNodeC4Text(node.id, patch);
   const stop = (event: ReactKeyboardEvent<HTMLElement>) => event.stopPropagation();
   return (
@@ -677,8 +689,9 @@ function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; source
         // Opened for the sources, the typing field is not what was asked for: focus stays where it was.
         autoFocus={!forSources}
       />
+      {/* Why it exists is what the part is responsible for: the C4 description, drawn small under its name. */}
       <label className="dc-c4-field">
-        <span>Description</span>
+        <span>Why it exists</span>
         <textarea
           ref={descriptionRef}
           dir="auto"
@@ -694,7 +707,139 @@ function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; source
           onKeyDown={stop}
         />
       </label>
+      <OwnerField node={node} />
+      <LinksField node={node} readOnly={locked} />
+      <ProposedToggle node={node} readOnly={locked} />
       <SourceEvidenceDetails sources={sources} open={forSources} />
+    </div>
+  );
+}
+
+/**
+ * Who looks after the part, in a few words. Shared by every drawing of one thing, so a change here
+ * is the thing's (`appearances/groups.ts`). Keyed by its own value, so an undo shows through.
+ */
+function OwnerField({ node }: { node: DraftNode }) {
+  const save = (raw: string) => {
+    const owner = cleanOwner(raw);
+    if (owner === node.owner) return;
+    useEditorStore.getState().updateNodeById(node.id, { owner }, owner ? 'Set who looks after it' : 'Clear who looks after it');
+  };
+  return (
+    <label className="dc-c4-field">
+      <span>Looked after by</span>
+      <input
+        key={node.owner ?? ''}
+        dir="auto"
+        className="dc-inspector-control"
+        defaultValue={node.owner ?? ''}
+        maxLength={LIMITS.maxOwnerLength}
+        placeholder="A team or a person"
+        spellCheck={false}
+        onBlur={(event) => save(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (isImeKeyEvent(event)) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+/**
+ * Where to read more about the part: at most a few web addresses, each opened only when clicked,
+ * never fetched or previewed. Only `http:` and `https:` are taken (`partContext.ts`).
+ */
+function LinksField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) {
+  const links = node.links ?? [];
+  const [problem, setProblem] = useState<string | null>(null);
+  const write = (next: NodeLink[], label: string) => useEditorStore.getState().updateNodeById(node.id, { links: next.length > 0 ? next : undefined }, label);
+  const add = (input: HTMLInputElement) => {
+    const raw = input.value.trim();
+    if (!raw) return;
+    // An address typed without its scheme is read as https; one with any other scheme is refused.
+    const url = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? webAddress(raw) : webAddress(`https://${raw}`);
+    if (!url) {
+      setProblem('Only web addresses (http or https) can be kept.');
+      return;
+    }
+    setProblem(null);
+    if (links.some((link) => link.url === url)) {
+      input.value = '';
+      return;
+    }
+    write([...links, { url }], 'Add link');
+    input.value = '';
+  };
+  if (readOnly && links.length === 0) return null;
+  return (
+    <div className="dc-c4-field dc-part-links">
+      <span>Links</span>
+      {links.length > 0 && (
+        <ul className="dc-part-links-list">
+          {links.map((link) => (
+            <li key={link.url}>
+              <button
+                type="button"
+                className="dc-part-link"
+                title={link.url}
+                onClick={() => {
+                  const url = webAddress(link.url);
+                  if (url) openLink(url);
+                }}
+              >
+                <span className="dc-part-link-title">{linkLabel(link)}</span>
+                <LinkHost link={link} />
+              </button>
+              {!readOnly && (
+                <Button
+                  variant="quiet"
+                  icon="close"
+                  className="dc-part-link-remove"
+                  aria-label={`Remove link ${linkLabel(link)}`}
+                  onClick={() => write(links.filter((other) => other.url !== link.url), 'Remove link')}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!readOnly && links.length < LIMITS.maxNodeLinks && (
+        <input
+          className="dc-inspector-control"
+          aria-label="Add a link"
+          placeholder="Add a link: https://…"
+          inputMode="url"
+          spellCheck={false}
+          maxLength={LIMITS.maxLinkUrlLength}
+          onBlur={(event) => add(event.currentTarget)}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (isImeKeyEvent(event)) return;
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              add(event.currentTarget);
+            }
+          }}
+        />
+      )}
+      {problem && <p className="dc-part-links-problem" role="status">{problem}</p>}
+    </div>
+  );
+}
+
+/** Whether this drawing shows what exists or a proposed change. One undo step; the drawing's own. */
+function ProposedToggle({ node, readOnly }: { node: DraftNode; readOnly: boolean }) {
+  if (readOnly) return node.proposed ? <p className="dc-part-proposed-note">Drawn as proposed</p> : null;
+  return (
+    <div className="dc-part-proposed">
+      <Button variant="quiet" className="dc-part-proposed-toggle" aria-pressed={node.proposed === true} onClick={() => useEditorStore.getState().markProposed({ nodes: [node.id] }, !node.proposed)}>
+        {node.proposed ? 'Mark as existing' : 'Mark as proposed'}
+      </Button>
     </div>
   );
 }

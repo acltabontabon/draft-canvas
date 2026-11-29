@@ -75,6 +75,16 @@ still to come. `←` takes back what the step you are leaving brought in. Build-
 changes what you see while presenting only; the diagram, its exports and its picture in the library
 always show everything.
 
+### As it is and as proposed
+
+In a diagram with [proposed changes](shapes-and-connectors.md#proposed-changes), a step can show
+the design as it is or as proposed. Choose **⋯ → Show as it is** on a step: while it is presented,
+what is drawn as proposed is not in the picture, except what the step itself lights. A step about
+a proposed connector has no **Show as it is**. **Show as proposed** shows it, drawn as proposed,
+and **Show everything** goes back to the step as drawn. From one step to the next, what appears
+fades in and what goes fades out; nothing else moves. Like build-up, this changes only what you
+see while presenting.
+
 ### Notes
 
 A note is what you want to remember to say at a step. It is part of the diagram, saved like the rest

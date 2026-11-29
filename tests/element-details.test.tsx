@@ -87,7 +87,7 @@ describe('element details shortcut', () => {
     const field = screen.getByRole('combobox', { name: 'Technology' });
     fireEvent.change(field, { target: { value: 'Internal runtime' } });
     fireEvent.keyDown(field, { key: 'Enter' });
-    const description = screen.getByRole('textbox', { name: 'Description' });
+    const description = screen.getByRole('textbox', { name: 'Why it exists' });
     expect(description).toHaveFocus();
     expect(useEditorStore.getState().document.nodes[0]!.technology).toBe('Internal runtime');
     fireEvent.keyDown(description, { key: 'Escape' });
@@ -101,11 +101,11 @@ describe('element details shortcut', () => {
   it('keeps a description typed but not yet committed when Escape closes the panel, and returns focus', () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
-    const description = screen.getByRole('textbox', { name: 'Description' });
+    const description = screen.getByRole('textbox', { name: 'Why it exists' });
     description.focus();
     fireEvent.change(description, { target: { value: 'Takes orders.' } });
     fireEvent.keyDown(description, { key: 'Escape' });
-    expect(screen.queryByRole('textbox', { name: 'Description' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Why it exists' })).toBeNull();
     expect(useEditorStore.getState().document.nodes[0]!.description).toBe('Takes orders.');
     expect(screen.getByRole('button', { name: /^Details|Description/ })).toHaveFocus();
   });
@@ -124,7 +124,7 @@ describe('element details shortcut', () => {
     expect(field).toHaveAttribute('aria-expanded', 'false');
     expect(useEditorStore.getState().document.nodes[0]!.technology).toBe(selected);
     fireEvent.keyDown(field, { key: 'Enter' });
-    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Why it exists' })).toHaveFocus();
     expect(useEditorStore.getState().history.past).toHaveLength(1);
   });
 

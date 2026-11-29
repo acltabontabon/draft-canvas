@@ -21,7 +21,8 @@
  * only that the two parts were, or still are, connected.
  */
 
-import { drawingsOf, labelOf, partOf, shapeOf, shapesOf, type ArchModel, type Boundary, type Drawing, type Entity, type Relation } from './model';
+import type { DraftDocument } from '../document/types';
+import { drawingsOf, labelOf, modelOf, partOf, shapeOf, shapesOf, type ArchModel, type Boundary, type Drawing, type Entity, type ModelOptions, type Relation } from './model';
 
 export type ArchChangeKind =
   | 'part-added'
@@ -47,7 +48,15 @@ export type ArchChangeKind =
   /** A connector is gone from one view and the two parts are still connected that way in another. */
   | 'relation-drawing-removed'
   | 'crossing-added'
-  | 'crossing-removed';
+  | 'crossing-removed'
+  /** A part that is still drawn and every drawing of which is now proposed. Nothing was removed. */
+  | 'part-now-proposed'
+  /** A part that was drawn only as proposed and now has a drawing as existing. Nothing was added. */
+  | 'part-now-existing'
+  /** A relation still drawn, now proposed: its connector was marked. */
+  | 'relation-now-proposed'
+  /** A relation that was proposed and is now drawn as existing. */
+  | 'relation-now-existing';
 
 export interface ArchChange {
   kind: ArchChangeKind;
@@ -204,8 +213,42 @@ function pairUp(list: readonly Relation[], earlier: readonly Relation[], roomNow
   return { was, gone: earlier.filter((_relation, position) => !used[position]) };
 }
 
-/** The architecture's changes from `before` to `after`: parts first, then boundaries, then relations. */
-export function architectureChanges(before: ArchModel, after: ArchModel): ArchChange[] {
+/**
+ * The two versions read with what is proposed (`modelOf(file, { proposed: true })`), for a
+ * comparison of what exists. A part or relation that leaves what exists only because it is now
+ * drawn as proposed is still drawn: these say so, so it is told as a change of standing, never as
+ * taken out of the drawing (and the other way, never as added).
+ */
+export interface WholeReadings {
+  before: ArchModel;
+  after: ArchModel;
+}
+
+/** Whether a relation of `model` is drawn with any of `edges`, and is proposed there. */
+function proposedWith(model: ArchModel, edges: readonly string[]): boolean {
+  return model.relations.some((relation) => relation.proposed && relation.edges.some((edge) => edges.includes(edge)));
+}
+
+/** Whether any of `entity`'s shapes draws a part of `model` that is proposed there. */
+function proposedAs(model: ArchModel, entity: Entity): boolean {
+  return shapesOf(entity).some((shape) => drawnAs(model, shape)?.proposed === true);
+}
+
+/**
+ * What changed in the architecture from file `before` to file `after`: what exists, unless
+ * `options.proposed` asks for the design with what is proposed, with a part or relation whose
+ * standing alone changed said as that. The one way the command line compares two diagrams.
+ */
+export function architectureChangesOf(before: DraftDocument, after: DraftDocument, options?: ModelOptions): ArchChange[] {
+  if (options?.proposed) return architectureChanges(modelOf(before, options), modelOf(after, options));
+  return architectureChanges(modelOf(before), modelOf(after), { before: modelOf(before, { proposed: true }), after: modelOf(after, { proposed: true }) });
+}
+
+/**
+ * The architecture's changes from `before` to `after`: parts first, then boundaries, then relations.
+ * `whole` is the two read with what is proposed, when `before` and `after` are what exists.
+ */
+export function architectureChanges(before: ArchModel, after: ArchModel, whole?: WholeReadings): ArchChange[] {
   const out: ArchChange[] = [];
   const { forward, separated, joined } = matchParts(before, after);
   const backward = new Map([...forward].map(([was, now]) => [now, was]));
@@ -266,6 +309,17 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
     return { kind: 'part-separated', subjects, text: `${nameBefore(from)} is now ${count} parts: ${list}.` };
   };
   const split = new Set<string>();
+  /** A part still drawn, whose standing alone changed. */
+  const nowDrawnAs = (entity: Entity, proposed: boolean, name = nameAfter(entity.id)): ArchChange => ({
+    kind: proposed ? 'part-now-proposed' : 'part-now-existing',
+    subjects: [shapeOf(entity)],
+    text: `${capital(kindWord(entity))} ${name} is now drawn as ${proposed ? 'proposed' : 'existing'}.`,
+  });
+  const relationNowDrawnAs = (subjects: string[], from: string, to: string, proposed: boolean): ArchChange => ({
+    kind: proposed ? 'relation-now-proposed' : 'relation-now-existing',
+    subjects,
+    text: `The relation from ${nameAfter(from)} to ${nameAfter(to)} is now drawn as ${proposed ? 'proposed' : 'existing'}.`,
+  });
 
   for (const entity of after.entities.values()) {
     const wasId = backward.get(entity.id);
@@ -280,9 +334,12 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
         }
         continue;
       }
-      out.push({ kind: 'part-added', subjects: [shapeOf(entity)], text: `Added ${kindWord(entity)} ${nameAfter(entity.id)}${entity.technology ? ` (${entity.technology})` : ''}.` });
+      if (whole && proposedAs(whole.before, entity)) out.push(nowDrawnAs(entity, false));
+      else out.push({ kind: 'part-added', subjects: [shapeOf(entity)], text: `Added ${kindWord(entity)} ${nameAfter(entity.id)}${entity.technology ? ` (${entity.technology})` : ''}.` });
       continue;
     }
+    // Read with what is proposed, a part can be there both times and only its standing change.
+    if (Boolean(was.proposed) !== Boolean(entity.proposed)) out.push(nowDrawnAs(entity, entity.proposed === true));
     if (was.name !== entity.name) out.push({ kind: 'part-renamed', subjects: [shapeOf(entity)], text: `${nameBefore(was.id)} is now called ${nameAfter(entity.id)}.` });
     if (was.type !== entity.type || kindWord(was) !== kindWord(entity)) out.push({ kind: 'part-retyped', subjects: [shapeOf(entity)], text: `${nameAfter(entity.id)} changed from ${kindWord(was)} to ${kindWord(entity)}.` });
     if ((was.technology ?? '') !== (entity.technology ?? '')) {
@@ -320,7 +377,11 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
   for (const entity of before.entities.values()) {
     // One whose drawings all became drawings of another part is said there, as drawn again.
     if (forward.has(entity.id) || joined.has(entity.id)) continue;
-    out.push({ kind: 'part-removed', subjects: [shapeOf(entity)], text: `Removed ${kindWord(entity)} ${nameBefore(entity.id)}.` });
+    if (whole && proposedAs(whole.after, entity)) {
+      out.push({ ...nowDrawnAs(entity, true, nameBefore(entity.id)), subjects: [shapeOf(entity)] });
+      continue;
+    }
+    out.push({ kind: 'part-removed', subjects: [shapeOf(entity)], text: `${capital(kindWord(entity))} ${nameBefore(entity.id)} is no longer in the drawing.` });
   }
 
   for (const boundary of after.boundaries.values()) {
@@ -330,7 +391,7 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
     else if (was.preset !== boundary.preset) out.push({ kind: 'boundary-retyped', subjects: [boundary.id], text: `${nameAfter(boundary.id)} changed from a ${was.preset} boundary to a ${boundary.preset} boundary.` });
   }
   for (const boundary of before.boundaries.values()) {
-    if (!forward.has(boundary.id)) out.push({ kind: 'boundary-removed', subjects: [boundary.id], text: `Removed boundary ${nameBefore(boundary.id)}.` });
+    if (!forward.has(boundary.id)) out.push({ kind: 'boundary-removed', subjects: [boundary.id], text: `Boundary ${nameBefore(boundary.id)} is no longer in the drawing.` });
   }
 
   // Relations are told apart by their two ends, in the later version's ids. Several between the
@@ -370,6 +431,8 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
   const roomWas = (relation: Relation) => relation.room.map((id) => forward.get(id) ?? id).join('/');
   const several = (model: ArchModel, id: string) => model.entities.get(id)?.same !== undefined;
   const ends = (relation: Relation) => [relation.fromShape ?? pointAt(relation.from), relation.toShape ?? pointAt(relation.to)];
+  /** A part of the later version that is proposed now and was not. */
+  const wentProposed = (id: string) => after.entities.get(id)?.proposed === true && before.entities.get(backward.get(id) ?? id)?.proposed !== true;
   const paired = new Map<string, ReturnType<typeof pairUp>>();
   for (const [key, list] of now) paired.set(key, pairUp(list, were.get(key) ?? [], roomNow, roomWas));
 
@@ -387,12 +450,21 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
           if (relation.crosses.length) out.push({ kind: 'crossing-added', subjects: [...ends(relation), ...relation.crosses], text: `The relation from ${nameAfter(from)} to ${nameAfter(to)}, as drawn ${whereAfter(relation.room)}, crosses ${relation.crosses.map(nameAfter).join(', ')}.` });
           return;
         }
+        if (whole && proposedWith(whole.before, relation.edges)) {
+          out.push(relationNowDrawnAs([...ends(relation), ...relation.edges], from, to, false));
+          return;
+        }
         const target = after.entities.get(to);
         const others = usersBefore.get(to);
         const shared = target && STORES.has(target.category) && backward.has(to) && others && others.size > 0 && !others.has(from) ? ` ${nameAfter(to)} now has ${others.size + 1} users.` : '';
         out.push({ kind: 'relation-added', subjects: [...ends(relation), ...relation.edges], text: `${nameAfter(from)} now ${relation.directed ? 'has a relation to' : 'is related to'} ${nameAfter(to)}${relation.semantic ? ` (${relation.semantic}${isAsync(relation) ? ', asynchronous' : ''})` : ''}.${shared}` });
         if (relation.crosses.length) out.push({ kind: 'crossing-added', subjects: [...ends(relation), ...relation.crosses], text: `The new relation from ${nameAfter(from)} to ${nameAfter(to)} crosses ${relation.crosses.map(nameAfter).join(', ')}.` });
         return;
+      }
+      // Read with what is proposed: a relation whose standing changed. One that went proposed with
+      // an end is said by the part, as a relation goes unsaid with a part that is taken out.
+      if (Boolean(was.proposed) !== Boolean(relation.proposed) && !(relation.proposed && (wentProposed(from) || wentProposed(to)))) {
+        out.push(relationNowDrawnAs([...ends(relation), ...relation.edges], from, to, relation.proposed === true));
       }
       if (meaning(was) !== meaning(relation)) {
         const said: string[] = [];
@@ -421,10 +493,19 @@ export function architectureChanges(before: ArchModel, after: ArchModel): ArchCh
         out.push({ kind: 'relation-drawing-removed', subjects: [pointAt(from), pointAt(to)], text: `The relation from ${nameAfter(from)} to ${nameAfter(to)} is no longer drawn ${whereBefore(relation.room)}; the two are still connected in ${views(new Set(kept.map(roomNow)).size)}.` });
         return;
       }
+      if (whole && proposedWith(whole.after, relation.edges)) {
+        out.push(relationNowDrawnAs([pointAt(from), pointAt(to), ...relation.edges.filter((edge) => whole.after.relations.some((now) => now.edges.includes(edge)))], from, to, true));
+        return;
+      }
       out.push({ kind: 'relation-removed', subjects: [pointAt(from), pointAt(to)], text: `${nameAfter(from)} no longer has a relation to ${nameAfter(to)}${relation.semantic ? ` (${relation.semantic})` : ''}.` });
     });
   }
   // A relation that went with a removed part is said by the part's removal; one between two
   // surviving parts is said above.
   return out;
+}
+
+/** A sentence starts with a capital, whatever word comes first. */
+function capital(text: string): string {
+  return text ? `${text[0]!.toUpperCase()}${text.slice(1)}` : text;
 }

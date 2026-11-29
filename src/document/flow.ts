@@ -13,7 +13,7 @@
  */
 import { createId } from './ids';
 import { LIMITS } from './limits';
-import type { Accent, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftStepEnter, DraftStepFrame, DraftViewport } from './types';
+import type { Accent, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftStepEnter, DraftStepFrame, DraftViewport, StepShow } from './types';
 
 export interface CreateFlowInput {
   title?: string;
@@ -631,6 +631,16 @@ export function updateFlowStepNote(doc: DraftDocument, flowId: string, stepId: s
       return rest;
     }
     return { ...step, note: trimmed };
+  });
+}
+
+/** Sets, or clears (`undefined`), what of a proposed change a step shows while presenting — see `DraftFlowStep.show`. */
+export function setStepShow(doc: DraftDocument, flowId: string, stepId: string, show: StepShow | undefined): DraftDocument {
+  return updateStep(doc, flowId, stepId, (step) => {
+    if (step.show === show) return step;
+    if (show) return { ...step, show };
+    const { show: _drop, ...rest } = step;
+    return rest;
   });
 }
 

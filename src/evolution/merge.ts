@@ -23,7 +23,7 @@
  */
 import { keyOf, type Change } from '../collab/changes';
 import { applyChanges } from '../collab/apply';
-import { diffFile, nodeValue } from '../collab/diff';
+import { diffFile, diffReplies, nodeValue, pointOwn } from '../collab/diff';
 import { sameValue } from '../collab/equal';
 import { indexOf } from '../collab/fileIndex';
 import { repairReferences } from '../collab/repair';
@@ -123,6 +123,30 @@ function joinSources(base: readonly DocumentSource[], ours: readonly DocumentSou
   return out;
 }
 
+/**
+ * A point both sides kept and changed, told apart from its replies on both: its own fields under
+ * the point's key, compared as a unit, and each reply by its own id, as a live session tells them
+ * (`collab/diff.ts`). Two branches that each replied both keep their reply, a reply beside a change
+ * to the point's words is no conflict, and only one reply changed two ways asks, about that reply.
+ * A point one side removed stays whole, so a reply to it on the other side is a decision.
+ */
+function repliesApart(base: DraftDocument, mine: Map<string, Change[]>, yours: Map<string, Change[]>): void {
+  for (const point of base.openPoints) {
+    const key = `point:${point.id}`;
+    const a = valueChange(mine.get(key));
+    const b = valueChange(yours.get(key));
+    if (a?.kind !== 'point' || b?.kind !== 'point' || !a.value || !b.value) continue;
+    for (const [side, change] of [[mine, a.value], [yours, b.value]] as const) {
+      side.delete(key);
+      const own = pointOwn(change);
+      if (!sameValue(pointOwn(point), own)) side.set(key, [{ kind: 'point', id: point.id, value: own, apart: true }]);
+      const replies: Change[] = [];
+      diffReplies(point.id, point.replies ?? [], change.replies ?? [], replies);
+      for (const reply of replies) side.set(keyOf(reply), [reply]);
+    }
+  }
+}
+
 /** Per element, both sides' changes. */
 function byKey(changes: Change[]): Map<string, Change[]> {
   const out = new Map<string, Change[]>();
@@ -151,6 +175,7 @@ export function merge(base: DraftDocument, ours: DraftDocument, theirs: DraftDoc
   // Each changed element whole: the merge below works out its own field-by-field answer from them.
   const mine = byKey(diffFile(base, ours, { whole: true }));
   const yours = byKey(diffFile(base, theirs, { whole: true }));
+  repliesApart(base, mine, yours);
   const baseIndex = indexOf(base);
   const conflicts: Conflict[] = [];
   let out: Change[] = [];
@@ -235,7 +260,11 @@ export function merge(base: DraftDocument, ours: DraftDocument, theirs: DraftDoc
 
     const elementA = valueA as Extract<Change, { value: unknown; id: string }>;
     const elementB = valueB as Extract<Change, { value: unknown; id: string }>;
-    const existed = valueA.kind === 'point' ? base.openPoints.some((point) => point.id === elementA.id) : (valueA.kind === 'node' ? baseIndex.nodes : valueA.kind === 'edge' ? baseIndex.edges : valueA.kind === 'flow' ? baseIndex.flows : baseIndex.ink).has(elementA.id);
+    const existed = valueA.kind === 'point'
+      ? base.openPoints.some((point) => point.id === elementA.id)
+      : valueA.kind === 'reply'
+        ? base.openPoints.some((point) => point.id === valueA.point && point.replies?.some((reply) => reply.id === valueA.id))
+        : (valueA.kind === 'node' ? baseIndex.nodes : valueA.kind === 'edge' ? baseIndex.edges : valueA.kind === 'flow' ? baseIndex.flows : baseIndex.ink).has(elementA.id);
     const label = labelOf((elementA.value ?? elementB.value ?? null) as never, valueA.kind);
 
     if (!existed) {

@@ -5,6 +5,7 @@ import { keyOf } from '../../src/collab/changes';
 import { sameValue } from '../../src/collab/equal';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
 import { addEdges, addNodes, updateEdge, updateNode } from '../../src/document/operations';
+import { addOpenPointReply, editOpenPointReply } from '../../src/document/openPoints';
 import { withSources } from '../../src/document/sources';
 import type { DraftDocument } from '../../src/document/types';
 import { merge } from '../../src/evolution/merge';
@@ -237,5 +238,42 @@ describe('connected sources in a merge', () => {
     const gone = merge(b, withSources(b, [billing]), withSources(b, [{ ...shop, name: 'storefront' }, billing]));
     expect(gone.conflicts).toHaveLength(1);
     expect(gone.candidate.sources).toEqual([billing]);
+  });
+});
+
+describe('replies on an open point in a merge', () => {
+  const withPoint = (): DraftDocument => ({ ...base(), openPoints: [{ id: 'op1', kind: 'awaiting', context: 'Who owns refunds?', targets: [{ kind: 'node', id: 'a' }] }] });
+  const reply = (id: string, text: string, at: number) => ({ id, text, at });
+  const at = Date.UTC(2026, 5, 1);
+
+  it('keeps both branches’ replies to one point, in the order they were written', () => {
+    const b = withPoint();
+    const ours = addOpenPointReply(b, 'op1', reply('rp_aaaaaaaa_1', 'Ours', at + 500));
+    const theirs = addOpenPointReply(b, 'op1', reply('rp_bbbbbbbb_1', 'Theirs', at));
+    const result = merge(b, ours, theirs);
+    expect(result.conflicts).toEqual([]);
+    expect(result.candidate.openPoints[0]!.replies!.map((entry) => entry.text)).toEqual(['Theirs', 'Ours']);
+  });
+
+  it('keeps a reply beside a change to the point’s own words, and asks only of one reply changed two ways', () => {
+    const b = addOpenPointReply(withPoint(), 'op1', reply('rp_cccccccc_1', 'Payments team', at));
+    const reworded = { ...b, openPoints: b.openPoints.map((point) => ({ ...point, context: 'Who owns refunds now?' })) };
+    const answered = addOpenPointReply(b, 'op1', reply('rp_bbbbbbbb_1', 'Finance', at + 1));
+    const both = merge(b, reworded, answered);
+    expect(both.conflicts).toEqual([]);
+    expect(both.candidate.openPoints[0]).toMatchObject({ context: 'Who owns refunds now?', replies: [{ text: 'Payments team' }, { text: 'Finance' }] });
+    const ours = editOpenPointReply(addOpenPointReply(b, 'op1', reply('rp_aaaaaaaa_2', 'Mine', at + 2)), 'op1', 'rp_cccccccc_1', 'Payments squad');
+    const theirs = editOpenPointReply(addOpenPointReply(b, 'op1', reply('rp_bbbbbbbb_2', 'Yours', at + 3)), 'op1', 'rp_cccccccc_1', 'Billing team');
+    const split = merge(b, ours, theirs);
+    expect(split.conflicts.map((conflict) => [conflict.kind, conflict.key])).toEqual([['both-changed', 'reply:["op1","rp_cccccccc_1"]']]);
+    expect(split.candidate.openPoints[0]!.replies!.map((entry) => entry.text)).toEqual(['Payments squad', 'Mine', 'Yours']);
+    const theirsChosen = merge(b, ours, theirs, new Map([[split.conflicts[0]!.id, 'theirs']]));
+    expect(theirsChosen.candidate.openPoints[0]!.replies![0]!.text).toBe('Billing team');
+  });
+
+  it('still asks when one side removed the point the other replied to', () => {
+    const b = withPoint();
+    const result = merge(b, addOpenPointReply(b, 'op1', reply('rp_aaaaaaaa_1', 'Ours', at)), { ...b, openPoints: [] });
+    expect(result.conflicts.map((conflict) => conflict.kind)).toEqual(['removed-and-changed']);
   });
 });

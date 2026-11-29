@@ -34,7 +34,7 @@ describe('architecture changes', () => {
     const after = file([...base().filter((node) => node.id !== 'billing'), service('audit', 'Audit', { serviceKind: 'worker', technology: 'Go' })], [wired()[0]!, edge('3', 'audit', 'db', { semantic: 'writes' })]);
     expect(changes(before, after)).toEqual([
       ['part-added', 'Added worker "Audit" (Go).'],
-      ['part-removed', 'Removed service "Billing".'],
+      ['part-removed', 'Service "Billing" is no longer in the drawing.'],
       ['relation-added', '"Audit" now has a relation to "Orders DB" (writes). "Orders DB" now has 2 users.'],
     ]);
   });
@@ -93,7 +93,7 @@ describe('architecture changes in a file where every part is drawn once', () => 
     expect(architectureChanges(modelOf(before), modelOf(after))).toEqual([
       { kind: 'part-renamed', subjects: ['stock'], text: '"Stock" is now called "Inventory".' },
       { kind: 'part-added', subjects: ['mail'], text: 'Added service "Mailer".' },
-      { kind: 'part-removed', subjects: ['audit'], text: 'Removed service "Audit".' },
+      { kind: 'part-removed', subjects: ['audit'], text: 'Service "Audit" is no longer in the drawing.' },
       { kind: 'relation-added', subjects: ['orders', 'mail', 'o-m'], text: '"Orders" now has a relation to "Mailer" (calls).' },
       { kind: 'crossing-added', subjects: ['orders', 'mail', 'sys'], text: 'The new relation from "Orders" to "Mailer" crosses "Store".' },
     ]);
