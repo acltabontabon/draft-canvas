@@ -17,6 +17,18 @@ the native file is the interchange format. Do not add an exporter to another dia
 format, a converter to one, or a plugin mechanism for them; output is the native file, PNG and
 SVG, and machine-readable access is the file's own schema, the CLI's versioned reports and MCP.
 
+The mission is **Explain software better**: quick to draw two boxes and an arrow, with depth
+underneath for whoever goes looking. Two rules follow for anything a person sees:
+
+- **Surface budget.** A new capability appears in a place that already exists (the shape popover,
+  right-click, `⌘K`, the Flows panel, Details) and only when it applies. A plain shape stays plain:
+  no mark, warning or "incomplete" hint, and nothing asks for a methodology, a C4 level or metadata
+  before someone can draw. New permanent chrome needs its reason written in the change.
+- **Facts, not judgment.** Draft Canvas says what a drawing or a source shows and never rates an
+  architecture. A finding is worded as a fact about what is drawn ("call each other, as drawn"),
+  never as what runs or what ought to change; what is unknown is said to be unknown. Only a broken
+  reference, or a rule the person declared themselves, counts as failing.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, commands and the repository map;
 [docs/index.md](docs/index.md) for guides and reference material.
 
@@ -97,6 +109,11 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   `updateNodeInternals` only on a real size change.
 - Render handles in every mode, including presentation. Hide them with `visibility: hidden`, never
   `display: none` or opacity alone. Revealing a handle sets both `visibility: visible` and `opacity: 1`.
+- A stylesheet that is always loaded must not put `:has()` on a shape's or connector's wrapper, nor
+  a rule over everything inside one: the browser keeps such rules answered on every canvas change
+  whether or not they match, and that cost a third more main-thread time per drag. Styles that
+  need them are mounted only while their feature is on, as `canvas/BuildUpStyles.tsx` does
+  (`tests/performance.test.ts` holds the build-up names out of the always-loaded sheets).
 - Memoized routing and crossing plans must not retain planner scratch data through closures.
   Build returned lookup objects in module-level functions, as `planOf` in `crossings.ts` does.
 
@@ -127,6 +144,37 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Camera movement decisions belong in pure `presentation/framing.ts`. While a move is in flight,
   `useFlowPlayback` judges against the requested camera. A presenter's pan sets `framing: 'manual'`;
   guided framing stays off until requested again.
+
+### Walkthroughs
+
+- A walkthrough is a flow: there is no second presentation engine, timeline or animation setting.
+  A step may carry `note`, `frame` and `enter`; a flow may `buildUp`. A step's own view is `frame`,
+  a world rectangle fitted to whatever window it is presented in (`fitFrame`); `viewport` is read
+  only where there is no `frame`, and nothing writes it. A scene (a view with nothing lit) is
+  presented undimmed: ask `explaining(state)`, not `flowPlayback.active`, for "is the canvas dimmed".
+- A walkthrough across views is a stack: `flowPlayback.outer` holds the tellings a step that went
+  inside left waiting, under what is told in the room on screen. Only `commands/presentation.ts`
+  writes it; `crossingFor` is the one place that decides when Next or Previous changes rooms, and
+  `useFlowPlayback` asks it first. With frames waiting, `flowId: null` is the room shown as a whole,
+  never the picker. Nothing that moves the camera or changes the flow is taken between rooms.
+- `enter.flowId` names a flow in another room: never validated, repaired or substituted. It is
+  resolved when played, and one that cannot be told shows the room and says so (`unplayed`).
+  `enter.nodeId` is a reference like any other: every path that rewrites ids accounts for it
+  (`tests/step-references.test.ts`), and a shape that cannot hold an inside never keeps one.
+- Build-up is derived by `presentation/buildUp.ts` from the flow and the step. It is never stored,
+  routed round, exported or shown outside a presentation. Unseen is `visibility` and `opacity`,
+  never `display`, and never hit-testable, focusable or announced. A connector draws in once, on
+  the way in only, at `drawInMs`, then its target appears; it never suggests traffic or timing. The
+  picture a room change flies shows the room as the audience was seeing it (`presentation/shown.ts`).
+- Words wait for the picture: while a room change is in flight no caption or card is shown, and
+  the new one arrives with the room. A flight that never ends is ended where it lands after
+  `SCOPE_HANG_MS` (`camera/moves.ts`, not a move), and the words' own backstop is longer than that.
+- A presenter's note is part of the diagram: anyone who has the file can read it in the Flows
+  panel. While presenting it shows only in the bar's own strip, only when
+  `uiStore.presentation.notes` is on, and never to a follower. No wording may call it private.
+- Everything an agent can set on a step or a flow is named in the proposal review
+  (`tests/agent/review-walkthrough.test.ts` is driven from the schema, so a new field fails until
+  it is listed).
 
 ### Styles
 
@@ -236,6 +284,16 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Checks reach a repository only through a `RepoReader` (`checks/evidence/reader.ts`) someone
   handed them. `src/checks/` touches no file system. Findings carry paths, names and line numbers,
   never file contents. A name found in a file means "anchor intact", never "relationship verified".
+- The reader's contract is discovery's (`discovery/reader.ts`), re-exported from
+  `checks/evidence/reader.ts`; the one reading of a Compose file is `discovery/providers/compose.ts`.
+  `draftcanvas check` prints what it did before either moved (`tests/cli/discover.test.ts`).
+- `draftcanvas check --repo` holds a reference only against its own source: with `--source`, the
+  references that name that source; without it, the ones that name none. The rest are reported as
+  not checked (`evidence/not-checked`, never a failure). `checkAnchors` and `checkCompose` take the
+  same `AnchorOptions`.
+- The CLI opens only regular files named on the command line, prints nothing a terminal would act
+  on (`printable`), leaves its own `--output` and `--previous` out of a listing, and refuses an
+  `--output` that a reader would read.
 - Checks in the editor are a view (`store/checks.ts`, `ui/Editor/ChecksPanel.tsx`,
   `uiStore.checksPanelOpen`): never saved, undone, shared or exported, and they change nothing.
   `checksOf` keeps its answer while shapes are only moved or restyled; a drag must not read the
@@ -257,6 +315,297 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - `agent/review.ts` re-exports `checks/review.ts`. What `read_diagram` returns must not change
   when a check is added: new checks go in `checks/rules.ts`.
 
+### Connected sources and discovery
+
+- A person may connect a diagram to source on their own machine and read it. Nothing is executed,
+  built, downloaded or uploaded, and nothing in a diagram changes unless the person adds it.
+- The document holds `sources` (`{ id, name }[]`, root-only, in id order, `document/sources.ts`) and
+  nothing else about a source: no path, URL, remote, commit or fingerprint. The id is the only
+  authority, and means something only inside the diagram that lists it. Two connections are two
+  sources: nothing merges or equates them by name, path, remote or history. Grants, scopes,
+  snapshots and decisions are device-local, never in the file, and whoever stores them keys them by
+  diagram id and source id together, so a duplicated diagram inherits no connection.
+- A `SourceEvidence` entry is one independent reference, never merged with another. `source`,
+  `dirty` and `via` say which source, whether its tree was clean and what read it. `basis` is about
+  source as written; evidence from a running system would be a new value, never a second meaning
+  of `observed`.
+- `src/discovery/` imports `document/` and `lib/sha256.ts` only, and is free of React, the store,
+  the DOM, Node, clocks that decide a result and any network (`tests/privacy.test.ts`). A provider
+  reaches source only through `ProviderContext.read`: it never makes a reader, never sees an
+  absolute path, never widens a scope. The editor imports `discovery/contract` and
+  `discovery/diff`, never `discovery/index`, `run` or `providers/`, which bring the YAML parser.
+- A snapshot (`draftcanvas.discovery/1`, `discovery/contract.ts`) holds facts and locations, never
+  file contents, absolute paths, environment values or configuration values. Ids are hashes of what
+  a thing is, never positions. `snapshotText` is the same bytes for the same input apart from
+  `taken`; a new field is added, never repurposed. `parseSnapshot` drops unknown fields and refuses
+  everything else whole; it repairs nothing.
+- A string from source is kept only through `discovery/sanitize.ts`, which fails closed and marks
+  what it lets through (`Kept`). Every function there looks at the length first and uses no pattern
+  that can take more than time in proportion to the text; the same holds for every provider and for
+  `parseSnapshot` (`tests/discovery/sanitize.test.ts`, `tests/discovery/review.test.ts`). A secret
+  is refused by its shape (a credential assigned a value, an address that signs in, a header
+  value, a key or token by its form, a digest, a run of letters and digits that reads as encoded
+  and not as words, whole or cut up by separators), never by a word: `auth-token-service`,
+  `auth:events` and long camel-case names are names. Names are letters and digits of any script,
+  with nothing a reader does not see. `isKept` answers for the kinds it is asked about and no
+  wider. Passing is not permission to share.
+- A sentence in a snapshot (`Said`: a `why`, a unit's `reason`) is one its reader declared
+  (`declareReader` in `discovery/sentences.ts`, once per reader and version), around identifiers
+  that fit the declared places. `ProviderContext.because(key, …)` writes a declared sentence and
+  nothing else; there is no way to hand it words. `parseSnapshot` refuses a sentence the named
+  reader could not have written, and a snapshot naming a reader or version not in `KNOWN_READERS`.
+  Raising a reader's version keeps the old declaration there, or its snapshots stop opening.
+- A path is a location and is kept as it is, held to `checkedPath`: normalized, bounded, inside the
+  scope, no control or bidi character. A file whose path is not is not read, is counted in
+  `listing.refused`, and makes the listing incomplete. File and folder names are therefore part of
+  a snapshot.
+- The run (`discovery/run.ts`) owns the account of units. Every file a provider `select`ed gets a
+  unit, from what happened and not from what the provider says: read and reported is `scanned`;
+  read or handed over and not accounted for is `not-scanned`; past `Provider.limit` is `skipped`,
+  said by the run. A read that stopped at a cap inside a file is `unresolved`, never `scanned`.
+  No more units are made than a snapshot holds: what does not fit is not read, is counted in
+  `listing.overflow`, and makes the listing incomplete. A listed path that is not a path as listed
+  is counted in `listing.refused`. `absent` is said only of a file the earlier snapshot read, and
+  only under a complete listing. The budget counts work, never time.
+- `compareSnapshots` judges each fact and link on its own (the rule is at the top of
+  `discovery/diff.ts`): compared only when its provider ran both times, its files are inside both
+  scopes and their units are conclusive on both sides; otherwise `inconclusive`, with why. `gone`
+  needs its unit `scanned` now without it, or `absent` now. `within` counts as a difference only
+  when the parent's unit is `scanned` on both sides. Its words are neutral: never "removed",
+  "violation" or "regression". A different provider version is reported as the reader.
+- A `broker` (Kafka, RabbitMQ) is not a `channel` (a named topic or queue), and no provider guesses
+  one from the other. A fact's name is never a word a provider made up: the top module is called
+  what the person calls the source.
+- Source references (each element's `evidence`, the file's `sources`) leave the device for other
+  eyes only when the person chose so for that session, link, picture or archive.
+  `withoutSourceReferences` is the one projection. `HostOptions.shareSources`,
+  `ShareOptions.sources`, `EditableOptions.sources` and `DocsBundleOptions.sources` are off by
+  default. The `.draftcanvas` file, a ZIP backup, history and Git publish are the person's own
+  store and keep everything. Changing a choice never changes the owner's file.
+- In a session that does not share them, references are left out of `diffFile` and `applyChanges`
+  in both directions, not stripped after the fact, and the shared file's size is counted as it is
+  shared (`growthOf(..., { sources: false })`), measured again whenever the count falls far below
+  the last measure. The owner's side holds what an element cited when a collaborator's change
+  removed it (`HostCore`, bounded, in memory, gone with the session) and gives it back when the
+  same thing returns under the same id from a collaborator; the owner's own deletions and re-adds
+  stand as made. A collaborator is told whether references are shared (`welcome.sources`, the
+  `sources` message, `GuestSession.sharesSources`), and an edit of theirs to one is dropped on
+  their own canvas at once (`GuestEvents.referencesNotShared`).
+- The list of connected sources is the owner's in every session: a `sources` change in a
+  collaborator's patch is dropped, shared or not. In a merge (`evolution/merge.ts`) sources join by
+  id; only the same source changed two ways is a conflict.
+- What a person chooses from a snapshot becomes `update_diagram` operations
+  (`agent/discovered.ts`), so placement, validation and review are the agent pipeline's. It only
+  adds: it never moves, renames, restyles or removes what exists. It refuses a snapshot whose
+  source the document does not list, and takes a shape for a fact only when the person named it
+  (`drawnAs`) or it already cites that fact from that source, never by its id. Citing the same
+  place of the same source again replaces that reference. A shape's id carries the source, so the
+  same fact from two sources is two shapes.
+- Only a projection's own requests may write `source`, `via` and `dirty` on a reference
+  (`trustEvidence`, by identity; `projected()` after a copy; `projected: true` on the worker's
+  `update` job, which only the code applying a projection sets). From tool input, `readEvidence`
+  keeps them only on an entry the element already holds unchanged and leaves them off any other,
+  with an advisory. Nothing in a tool's arguments can ask for the trusted route: a job is built
+  from named fields of them, never spread. A collaborator's change is held to the same rule,
+  `provenanceAsHeld` in `document/evidence.ts` (the one place it lives), on the owner's side
+  (`collab/sanitize.ts`, against the element as it is or as `HostCore` held it when their change
+  removed it); only the owner's commit, read by a collaborator (`fromOwner`), keeps them as sent.
+- An agent sees source references: `read_diagram` returns each element's `evidence` and the file's
+  `sources`, because the agent is the person's own and the file is the person's own store. The
+  agent may be a cloud model, and that is said in `docs/reference/agent-integration.md`. Nothing
+  else of a source reaches an agent, and a diagram without references goes to one as a copy
+  exported with **Include source references** off, never through an agent-side filter.
+- A source's folder is reached only through a reader someone handed over, and there are three:
+  the CLI's (`cli/repo.ts`), the desktop shell's (`src-tauri/src/sources/`, asked through
+  `desktop/sources.ts`) and the browser's over a picked folder (`sources/directoryReader.ts`).
+  The person picks every folder, in the system's or the browser's own dialog. Nothing matches a
+  folder to a source, and where a browser has no folder picker there is no polyfill: a source comes
+  in as a snapshot file (`sources/storage.ts`'s `importSnapshot`).
+- All three read a source by one set of rules, so one folder is one snapshot whichever read it:
+  `tests/fixtures/source-reader/tree.json` is a folder with what each must list and answer, held
+  by `tests/sources/three-readers.test.ts` and by `reader.rs`. The rules are one table held twice,
+  `src-tauri/src/sources/names.rs` and `src/discovery/refusals.ts`, with `.gitignore` read by
+  `sources/ignore.rs` and `discovery/ignore.ts`; `tests/sources/refusals.test.ts` reads the Rust
+  and fails when they differ. A name added to one is added to the other and to the fixtures
+  (`names.json`, and `order.json` for the one order names are listed in: UTF-16 code units).
+  A path is taken only as it is written (`plain_path`, `plainPath`): no reader tidies `a//b`,
+  `./a`, a backslash or a space into one. A file with a second name (a hard link) is neither
+  listed nor read where that can be seen (Rust, the CLI). `.gitignore` matching is bounded by
+  counted work (`MATCH_WORK` a path, `LIST_MATCH_WORK` a listing), never by time: out of work is
+  hidden, and a listing that ran out is not complete.
+  `REPO_LIMITS` is enforced by the reader itself, in Rust on the desktop, whatever the page asks.
+  `draftcanvas check --repo` reads what a diagram cites (`fileSystemReader`'s `cited`), which lists
+  everything, and never opens a file whose name is a secret's or that holds a private key, nor
+  anything inside version-control metadata, nor anything but a regular file (opened without
+  waiting, so a named pipe cannot hold the CLI).
+- On the desktop a connection belongs to a document as Rust knows it, never to an id the page
+  supplies: the file's canonical path, taken from the handle the page holds for the document
+  (`grants.rs`), or a draft's recovery id (`sources::DocRef`, `settings::DocKey`). No `source_*`
+  command takes a `metadata.id`. A file copied outside the app is another document and has no
+  connection; `rename_file` and `project_move_file` carry a file's connections themselves
+  (`sources::file_moved`), and a draft saved to a file takes its own along inside the save command
+  itself, which is told which draft it is saving (`sources::draft_saved`): no command of its own
+  moves a connection. A draft is one only while Rust holds a recovery copy of it, and a draft's
+  connections end with that copy. A connection also remembers the id inside the file it was made
+  for, read from disk: another diagram saved at that path has none. What the page keeps follows
+  the same working copy (`desktop/sources.ts`'s `sourceKeyOf`, `sources/storage.ts`'s
+  `moveDiagramSources`) and is held to the same rule (`claimDocument`, called by the controller
+  with the id in the text it loads); in a browser the key is the diagram's id. `settings.json` is
+  read as hostile: a stored connection is held to connect's own rule again every time it is used
+  (`sources::checked_root`), and one that is not plausible is dropped on load.
+- The page never holds a path to a source. It holds a handle made for this run of the app, and
+  every `source_*` command takes the document and the handle together, back to the stored
+  connection and the folder's canonical path when it is used; a handle shown with another
+  document stands for nothing. No command takes a path, an address or a scheme from the page: a
+  file is a relative path of plain names (`sources/names.rs`'s `plain_path`), and the address a
+  file opens at in an editor is built in Rust (`sources/editor.rs`) for one of a fixed list.
+  Which editor is the person's to say to the app itself: `settings_set` changes `sourceEditor`
+  only after a dialog Rust raises (`sources::set_editor`), `source_open_in_editor` opens one file
+  a second and drops the rest, and it refuses a workspace or project file (`PROJECT_FILES`).
+  `source_read` serves only what the last `source_list` for that handle listed, each file a few
+  times at most (`READS_OF_ONE_FILE`: two readers may read one file), and no more files than it
+  listed. `open_external` still opens web and mail links only.
+- A file of a source is opened one name at a time from its folder's own descriptor, never through
+  a link, and under the exact spelling its folder lists it by (`sources/fsys.rs`). Nothing under
+  `src-tauri/src/sources/` joins a page's string onto a path, and nothing outside `fsys.rs` opens a
+  source's file. Where a file is cannot be read back, it is not read: the check fails closed
+  (`is_at`, with `listed_exactly` where the platform cannot say or the name is not ASCII). The
+  Windows half is open-then-verify, lists through the handle it checked, and says at its top what
+  is not proven; its tests compile and have not been run. `.git` is read only
+  by `sources/revision.rs`, for which commit is checked out; no program is run, and whether a tree
+  is clean is never said, so nothing may report `dirty: false` for a source read by the app.
+- Agents get nothing from a connected source: `agent/scope.rs` reads `Settings::projects`, never
+  `Settings::sources`, and no agent tool reaches a `source_*` command.
+- A run happens on the discovery worker (`discovery/worker.ts`, started only by
+  `sources/discoveryClient.ts`), which holds no reader: it asks the page for each file by path
+  (`discovery/protocol.ts`). Cancel stops both ends at once, between files, and still returns the
+  snapshot of what was reached; one file's parse cannot be interrupted. Where a worker cannot
+  start the run fails; it is never done on the page, which would bring the providers into the
+  editor. What the worker returns is parsed again (`parseSnapshot`) and held to the request
+  (the same source, folder, readers, commit and key) before it is used; anything else is a failed
+  run. A run nobody stops is ended by a count of questions (`asksFor`) and, for a worker gone
+  silent while nothing is read for it, by `HANG_MS`, which is only a hang guard. How far a
+  run is comes from `discover`'s `onProgress`, which decides nothing: nothing else calls a
+  provider's `select`.
+- Every run of a connected source is keyed (`DiscoverOptions.key`): one random key a source, made
+  and kept by `sources/storage.ts`'s `sourceKey` with the rest of what the device holds for it,
+  handed out to nothing but a run. It is never in the diagram, in a record the interface reads, or
+  in a snapshot, so exporting a snapshot never exports it.
+- What a device keeps of a source (`sources/storage.ts`, IndexedDB `draft-canvas-sources`) is
+  bounded, checked again on every read, and removed with the diagram. A kept snapshot is sized
+  from its text, never from what its row says; earlier snapshots go before anybody's latest. A
+  stored scope that is not a folder of the source is `scopeLost`, and is asked for again: never
+  read as all of the source. `store/sourcesStore.ts` is
+  transient like `collabStore`: never saved, undone, shared or exported. Its actions that change
+  the diagram are one undo step each through `applyToFile`; `addFromSnapshot` goes through
+  `projectDiscovery` and the agent worker's `update` job marked `projected`, on the revision it
+  read, and attaches to an existing shape only through the person's `drawnAs`. `forgetSource`
+  removes what the device kept and leaves the diagram, and what it cites, as it is. An import
+  that `parseSnapshot` refuses says the reason it gave.
+
+- A fact or a link is in a snapshot only when every file it was read from has a unit of its reader
+  in `READ_STATES` (`scanned`, `unresolved`). The run drops what does not, `parseSnapshot` refuses
+  it, and `projectDiscovery` cites nothing else.
+- `revision.content` is a digest of the text of the files read. With `DiscoverOptions.key` (one
+  per connection, kept on the device) it is keyed and marked `keyed`; unkeyed, as from the CLI, it
+  can confirm a guess at a file's text and the snapshot is as confidential as those files.
+  `sameFindings` does not depend on it.
+- A Compose file is parsed once, with nothing printed (a parser warning repeats file text), and
+  only up to `MAX_COMPOSE_LENGTH`: a parse is one step no budget or Cancel can interrupt, so what
+  it is handed is bounded. A provider that parses a file bounds it the same way.
+
+- The Sources panel (`ui/Editor/sources/`, `uiStore.sourcesPanelOpen`) is a view in the corner
+  Checks and Open points share; opening one closes the others. It and everything it imports is one
+  chunk, loaded on first open; a diagram with no source shows no chip, no panel and one `⌘K` entry.
+  `StatusBar`'s chip and `registry.ts` read only `document.sources`. A row says how a fact is known
+  only when it was inferred or not resolved; a heading is true of what is under it (`within`
+  decides "Parts inside them"; two facts are one row only on the folder they were read from, never
+  on a name). Its words are "read", "found in source", "inferred", "not read", "no longer found":
+  never a score, a percentage or a word that judges.
+- Adding from a source is previewed: `uiStore.sourcePreview`, never the document, history or
+  autosave, keyed to `editorStore.revision`. Only `sourcesStore.addFromSnapshot` writes, as one undo
+  step; `previewFromSnapshot` is the same work with no write. After adding nothing is selected and
+  the view is moved so what was added is beside the panel (`sources/showBeside.ts`).
+- "Check now" is `checkAnchors` over a reader for that source (`store/sourceCheck.ts`); what it says
+  is shown with when it was checked, kept nowhere, and cleared when what it was about changes.
+- Opening a source's file in an editor goes through `store/sourceEditor.ts`, which only the desktop
+  boot sets. Choosing the editor is confirmed in a native dialog raised by Rust; the page's own
+  setting call changes nothing, opens are limited in Rust, and a project or workspace file is never
+  opened.
+- `ShareSourcesOption` is the one control for source references wherever something is shared: shown
+  only when `hasSourceReferences`, off on every open for a session, a link, a picture and a docs
+  archive, and on for an exported `.draftcanvas` or encrypted file, which is the person's own copy.
+
+- The Spring Boot reader (`discovery/providers/spring.ts`, `providers/spring/`) reads build files,
+  `application*.{properties,yml,yaml}` and `src/main/java` as text and runs nothing. Java is read by
+  this project's own shallow reader (`javaTokens.ts`, `javaDeclarations.ts`): every loop moves
+  forward over the tokens, brackets are paired once, depth is capped where text nests, and work is
+  held to a multiple of the text's length (`tests/discovery/spring-readers.test.ts`). It steps over
+  what it does not understand, stops where brackets stop pairing, and never throws. A
+  grammar-driven parser was measured and refused (a syntax error gave nothing, nesting exhausted
+  memory, and one shipped `eval`): do not add one.
+- It says what the source declares, never what runs: a bean is declared, an injection is a declared
+  dependency, a client is a declaration and not an observed call. A framework type or annotation
+  counts only by its import. When the reader cannot be sure it says less: `unresolved` under the
+  key, `conditional`, `ambiguous`, or nothing, rather than imitating Spring.
+- A setting is resolved only through `configTable` (`spring/config.ts`), and only when nothing in
+  the files read could change it (a profile file, an activated or imported document, two
+  spellings); a default after a key is never the value, and a key the files do not set is "not set
+  in the files read". Values live in memory for one run: a setting whose key says credential or
+  sign-in is dropped as its line is read, and a value is stored only through a sanitizer.
+  Migrations are known from the listing's names and never read.
+- A path belongs to a module only under the `src/main` that follows its first `src`; build-folder
+  names apply before `src` only, and every `.java` there has a unit. Inside a method a name is a
+  parameter or a local before it is a field or a constant. A cap that binds in a file makes its unit
+  `unresolved`.
+- An injection is resolved only when every Java file in the application's reach was read to its
+  end and no other-language source sits in a reached module; otherwise nothing is resolved by
+  only-candidate, name or primary. Two readers may read one file and each gives it a unit: whatever
+  counts files counts paths.
+- A channel is shared between applications only on brokers the files settle for both; otherwise
+  it is `within` its application. An exchange is not a queue. Work beyond reading is counted in
+  steps and charged through `context.charge`, so a budget and Cancel stop it.
+- `projectDiscovery` follows `within` into views: a part goes inside the nearest drawn thing it is
+  part of; a connector never crosses views, and a link across them is drawn once where they meet.
+  What was placed or shown another way is in `Projection.notes`, which the preview bar says.
+- An endpoint is a detail of its controller and is never drawn; `overviewOf` (`agent/discovered.ts`)
+  is what a person is shown first, and nothing is chosen for them.
+
+- Across sources (`discovery/across.ts`) is pure and worker-safe and only offers candidates; nothing
+  joins sources by itself. A candidate comes only from an explicit key both sources state (a client's
+  host and port equal to an OpenAPI server's; a Feign service name equal to a settled
+  `spring.application.name`; a channel on the same settled broker; a specification repository's
+  server host), never from a name, an unsettled or profile value, a library, a Compose service name
+  or a path. A key is offered only when exactly one lister on the other side states it and that
+  lister was read to its end and settled. Every OpenAPI document and Spring application is indexed
+  whatever its coverage, and one that may state any key (servers not all known, a name not settled)
+  blocks the key; an unread, partly read or older-reader listed source blocks every offer; two
+  sources read from the same files are never paired. Each refusal is said once in `Across.notes`.
+  Work is indexed by key and counted, never timed.
+- A host is a key only through `hostRefusal` and only with a port (80/443 filled in from the
+  scheme): no loopback in any spelling, private or link-local range, one-label, cluster-local,
+  `.local`, Docker-internal or reserved example name. Broker identity is the host set plus, for
+  RabbitMQ, the virtual host; Kafka role-specific brokers that differ leave it unsettled. A Feign
+  service name needs no URL under its name, `contextId` or `default`. A specification is "served"
+  only beside a Spring application in its own source, and the end is that application when there is
+  exactly one.
+- A candidate's words never include "likely", a score, a percentage or "confidence". Decisions live
+  on the device (`sources/storage.ts`, keyed by a candidate id that includes the ends' names, with a
+  real date, held to `acrossDecisionOf`), are capped per source and per diagram with a let-go count,
+  are written before anything is drawn, and are never in the diagram. One whose candidate is gone is
+  shown as "no longer offered", never dropped or applied. Reconsider never removes a connector.
+- Confirming goes through `projectAcross` (`agent/discovered.ts`): one connector carrying both sides'
+  evidence unchanged, reusing a shape that already cites either end. An existing connector between
+  the two shapes is cited only when its meaning is unset or of the candidate's family; otherwise it
+  is left as it is and nothing is drawn. `DraftEdge.confirmed` says a person joined two references
+  and never strengthens either; it holds only while true: only `withConfirmed` sets it (in a live
+  session only the owner), `withoutJoin` drops it on any re-point, reverse, copy or evidence change,
+  and `heldJoins` checks it against the listed sources on load and whenever sources change.
+- `providers/data.ts`'s `parseData` is the one bounded YAML/JSON parse (Compose, OpenAPI, AsyncAPI).
+  The specification readers follow no `$ref` and read AsyncAPI 2's inverted publish/subscribe as the
+  specification defines it. `KNOWN_READERS` keeps every released reader version so its snapshots
+  open; `CURRENT_READERS` is what a run names.
+
 ### Linked junctions
 
 - A Junction's group is `DraftNode.link`, an opaque id on the Junction, and nothing else. Do not add
@@ -271,8 +620,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Every way to travel (the Go key, the peek card, menus, search, a click while presenting) goes
   through `commands/junctions.ts`. Where the camera stops and how it moves are decided in
   `junctions/journey.ts`; what is framed in `junctions/destination.ts`, which must stay bounded.
-- The peek (`uiStore.junctionPeek`), a counterpart in hand (`junctionPlacing`) and the trail
-  (`junctionTrail`) are transient: never saved, undone, shared or exported. Following a Junction
+- The peek (`uiStore.junctionPeek`), what is in hand (`junctionPlacing`) and where you have been
+  (`uiStore.places`, `depth/history.ts`) are transient: never saved, undone, shared or exported. Following a Junction
   leaves nothing selected and records no history entry.
 - A Junction's selectors read `store/junctions.ts`, two map lookups. Previews draw only the context
   through `canvas/junctionPreview.ts`, which keeps a bounded number and drops one when its room changes.
@@ -282,11 +631,133 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   update's ops: a label set on a linked junction is the group's, in every view; a junction joining a
   group takes its label. A change that reaches other views is listed by `diffForReview` with its view.
 
+### Camera and moving about
+
+- `src/camera/` is React-free and store-free. `camera/view.ts` holds the one `View`, `Insets` and
+  on-screen arithmetic; `camera/moves.ts` names every move and its duration, in tiers: feedback,
+  contextual, camera (nudge, cut, overview, glide, flight), scope (entering or leaving a room) and
+  choreography (presenting only). Never write a camera duration or easing as a literal: pick the
+  move by name, or add one there with what it is for. `styles/tokens.css` names the same tiers, and
+  a CSS duration equal to a token is written as the token. Nothing a person is aiming at overshoots:
+  no overshooting curve may style a control or anything holding one. `tests/motion-tokens.test.ts`
+  holds all three.
+- Where moving about has led is `depth/history.ts` (`uiStore.places`): one list for rooms and
+  jumps, transient, bounded, never saved, undone, shared or exported, cleared when another diagram
+  opens. A stop is pushed only in `commands/depthNavigation.ts` and by `travelTo` for its own
+  journey; the store's `enterInside`/`exitTo` never record. Back and Forward work for every stop;
+  the pill shows only once there has been a jump. The list can be wrong after a room change it did
+  not make (Find, following a presenter, undo, a remote change): read what it remembers only
+  through `standingAt`, and a stop replaced on leaving keeps what it was about.
+- A room change and its landing are one move. Work the landing out first, from `viewOf(file, path)`
+  and the pane size, and hand it over as `uiStore.arrival`; never move the camera after a room
+  change. `arrival` is taken once by whatever lands the room (`canvas/arrival.ts`), and
+  `landingCamera` uses it only while it still shows what it is for, else Fit to view; a landing that
+  is a fit carries `refit`, so it is worked out for the pane the room lands in. Coming out of a room
+  restores the view its parent was left with. Zooming never changes rooms.
+- Read where the camera is from `canvas/liveCamera.ts` or a `CommandContext`, never
+  `editorStore.liveViewport`, which only hears a person's own gestures. A move with a known target
+  calls `headingTo`, so a stop recorded mid-move remembers where it was going; a gesture or an
+  instant set calls `settle`.
+- A presentation that leaves a room is kept with the place left (`commands/telling.ts`) and carried
+  on from the same step on return. Do not end playback to change rooms. A telling belongs to one
+  presentation: it is never resumed after Present has been left or another diagram opened, and
+  resuming writes playback only, never the camera.
+
+### Asking about one part
+
+- Every question about one selected part (what it reaches, what reaches it, what is around it,
+  which flows include it) goes through `commands/explore.ts`, from the popover's line, `⌘K` and
+  right-click alike. The words say what the arrows show ("reaches"), never "depends on", "calls"
+  or what runs; no adjective, icon or rating. Only `What's around this?` is on the right-click menu.
+- The popover's line shows an item only when it is true, and a direction only when the answer goes
+  beyond the shape's own arrows (more parts than its direct neighbours, or one drawn in another
+  view): a plain draft shows no line. Its number is the number the focus will show. `N parts
+  inside` goes through `look-inside`. It is read for the one selected shape through
+  `store/explore.ts`, never per node, keeps its answer while shapes are only moved or restyled
+  (`tests/explore-store.test.ts` counts `modelOf` across a drag), and returns the same object while
+  it says the same.
+- The answer is the existing focus with `FocusState.question` (the question and the shape, never
+  the answer), not a second dimming system. What is lit and counted is read from the drawing
+  (`answerOf`) and kept true by `settleAnswer`. Asking never changes the selection or the camera;
+  the focus is never saved, undone, shared or exported, and is cleared on a room or document
+  change and when the asked shape is deleted.
+- `reachScope` in `checks/impact.ts` is the one walk; `impactScope` is it asked both ways. The
+  editor imports `checks/impact`, `model/model` and `model/graph`, never `checks/index`.
+- These commands are views: each is listed in `READ_SAFE_COMMANDS`.
+
+### One part, drawn more than once
+
+- A part may carry `DraftNode.same`, the id of the thing it is a drawing of, and nothing else says
+  so: no table of things, nothing keyed on a name. Shape ids name drawings; `same` (or the shape id
+  where there is none) names the thing. A group takes the id of the shape it was founded from, so a
+  part keeps its identity the first time it is drawn again; say which kind of id a field holds.
+- What the drawings share is `SHARED_FIELDS` in `src/appearances/groups.ts` (type, kind, technology,
+  replicas, delivery role, name). Position, style, boundary, notes, description, evidence and the
+  inside are each drawing's own, and `ownName` lets one keep its own words. Do not add a field to
+  the shared list without saying why every view must agree on it.
+- Only `settleSame` carries a shared field across drawings, after a local edit, behind the
+  `touchesSame` gate: in `editorStore.apply` (an edit to the room on screen) and in an agent's
+  update (`agent/patch.ts`). `applyToFile` settles only a recipe that is a plain edit to one place
+  in the file, and only when a room's shapes changed in a way `touchesSame` accepts, asked room by
+  room; today no caller is one. Every caller passes `{ asGiven: true }`, which settles nothing: a
+  file already settled where it was made (an agent's commit, a proposal), a file put back (restore,
+  merge, a collaborator's changes undone), and an action that wrote the group itself and means
+  exactly that ("Use the shared name", find and replace, "Make this its own thing", drawing again).
+  A new `applyToFile` caller says which it is. Never on a remote change, undo or repair. Drawings
+  that disagree are left as they are and read through `readingOf` (the home's value, else the
+  lowest shape id's; never file order), which also says what `differs`.
+- A copy is a new thing; several drawings copied together stay one thing under a new id; a move
+  (cut and paste) keeps identity. Nothing depends on file order, and validation reads `same` on its
+  own: a group of one is valid, and so is a file where two drawings disagree.
+- A delete that takes the drawing which holds a thing's inside hands that inside (shapes,
+  connectors, flows, sketches, level, camera, every id as it was, so open points keep their
+  targets) to a drawing of the thing that remains and can hold it, in the same undo step
+  (`appearances/inside.ts`, through `apply`'s `handsOver`), and says where it went. Where none can
+  hold it the delete is what it always was. A cut takes its inside along.
+- `src/appearances/` imports `document/` and `depth/` only. The architecture model folds drawings
+  into one part and is the only analysis that reads `same`; routing, flows, Arrange, Tidy up, the
+  outage walk and image export do not. Relations stay one per drawn connector: two alike
+  connectors are never taken for one interaction, and connectivity (`connectionsOf`) is derived
+  apart from them.
+- The mark a shared drawing wears is canvas chrome, never a shape in `nodes/describe.ts`: a picture
+  of one view must not depend on another view.
+
+### Proposed drawings and context
+
+- `proposed` (on a shape or a connector) is a fact about one drawing and is never in
+  `SHARED_FIELDS`. A part exists when any drawing of it is existing (a drawing inside a proposed
+  shape's inside does not count unless that shape is kept); a connector is proposed when it is
+  marked or touches a proposed part, and a Junction left with no way in or no way on by that goes
+  too, with its other legs. `document/proposed.ts`'s `existingOf` is the one projection, and
+  returns the same file when nothing is proposed, so a plain diagram pays nothing. `proposedIn` is
+  the one rule: the canvas (`store/proposed.ts`, memoized so a drag reads nothing again), every
+  export and a step shown as it is draw as proposed exactly what `existingOf` leaves out.
+- Everything that describes the architecture reads what exists by default (`modelOf(file)`,
+  `existingOf(file)`) and lists what is proposed in a section of its own. Reading the proposed
+  design is always asked for: `{ proposed: true }`, `--with-proposed`, `include: ["proposed"]` or
+  the Checks panel's toggle (transient).
+- A proposed drawing changes how it looks, never its geometry: shapes washed and hatched, clipped
+  to their silhouette, with the word in the marker rail's `proposed` slot; connectors drawn as two
+  lines over the same path, the gap between them cut out by a mask (see-through, never the
+  canvas's colour), with the markers on the path outside it (`edges/proposed.ts`, both renderers).
+  Never a dash, never colour alone, and sizing never sees the treatment.
+- `DraftFlowStep.show` is presentation only: "as it is" is build-up's unseen, mounted only while
+  presenting, and never hides what the step itself lights.
+- `owner` and `links` are context a person wrote, shared across drawings and compared by value
+  (`sameShared`). Links are http(s) only, never fetched, and opened only through `openLink`. They
+  are never drawn on the canvas or exported, and nothing asks for them.
+- An open point's replies travel as their own `reply` changes: a point change never carries or
+  replaces replies.
+
 ### Live collaboration
 
 - `src/collab/` is React-free and store-free: it imports `document/`, `depth/` and `lib/` only (and its own
   `transport/`). The editor meets it in `store/collabBridge.ts`; session state for the UI lives in the
   transient `store/collabStore.ts`, never saved, undone or exported.
+- A change to a shape or connector that exists carries only the fields that differ
+  (`FieldsChange`), applied onto the element as it is: two people changing different things about
+  one shape both keep their change, and a late change never brings back something deleted. A new
+  node or edge field needs no code here, but anything that must travel as a unit must be one field.
 - The owner's file is the single authority. Every incoming change goes through `collab/sanitize.ts`,
   in both directions. A root-level `DraftDocument` field must be handled by `collab/diff.ts` and
   `collab/apply.ts`, or listed as not shared in `tests/collab/untrusted.test.ts`.
@@ -319,7 +790,7 @@ and the presence hooks in `ui/collab/`. The theme and personality hooks live in 
 labels and presets in `lib/`.
 Library and editor are states of `src/App.tsx`, with no router. Keep the editor's Vite `base: './'`.
 
-`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `model/` imports `document/` and `depth/`; `checks/` imports those, `model/` and `traffic/`. `junctions/` imports `document/` and `depth/`. `collab/`
+`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `junctions/` imports `document/` and `depth/`. `collab/`
 imports `document/`, `depth/` and `lib/`. `history/` imports `document/` and `depth/`, plus `collab/selective`'s
 `changeKeys`, which records what an edit touched while a session is live. `continuation/` also imports
 `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/` types. None of these import UI, canvas or

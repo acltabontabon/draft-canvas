@@ -4,7 +4,11 @@ Thanks for helping. Keep each change focused, and read the principles below befo
 
 ## Principles
 
-Draft Canvas is built on **your architecture, your agents, your decisions**:
+Draft Canvas exists to **explain software better**: quick to sketch an idea in, with depth for
+exploring a system and walking others through it, and no methodology to adopt first. It says what
+a drawing or a source shows, and never rates an architecture.
+
+It is built on **your architecture, your agents, your decisions**:
 
 - No feature may need a Draft Canvas account, an API key held by Draft Canvas, or a server that sees
   diagrams.
@@ -70,14 +74,17 @@ script is described in the [development reference](docs/reference/development.md
 
 | Path | Contents |
 | --- | --- |
-| `src/document/`, `src/depth/` | The file model: operations, validation, migrations; views inside shapes |
+| `src/document/`, `src/depth/` | The file model: operations, validation, migrations; views inside shapes, and the history of moving between them |
 | `src/store/`, `src/history/` | Editor state and undo |
 | `src/canvas/`, `src/ui/` | Canvas interaction and controls |
+| `src/camera/` | What the camera shows, and the named moves it makes with how long each takes |
 | `src/nodes/`, `src/edges/`, `src/render/` | Drawing, connector routing and text layout |
 | `src/commands/` | Command palette, context menus and search |
 | `src/presentation/`, `src/sequence/` | Presenting; sequence diagrams |
 | `src/gallery/`, `src/traffic/`, `src/openPoints/` | Starters gallery, outage walk, open points |
 | `src/model/`, `src/checks/`, `cli/` | The architecture read out of a file, the checks on it and its evidence, the headless CLI |
+| `src/discovery/` | Reading source a person has on their own machine into a snapshot of facts: the reader contract, the providers, the comparison |
+| `src/sources/` | The device's side of a connected source: the browser's reader over a picked folder, the discovery worker's client, and what is kept on the device. The desktop app's reader is `src-tauri/src/sources/` |
 | `src/collab/` | Live collaboration; network code only in `src/collab/transport/` |
 | `src/agent/`, `src/layout/` | Agent operations and automatic layout |
 | `src/storage/`, `src/export/`, `src/import/` | Persistence, export and import |

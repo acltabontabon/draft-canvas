@@ -23,11 +23,11 @@
  */
 import { keyOf, type Change } from '../collab/changes';
 import { applyChanges } from '../collab/apply';
-import { diffFile, nodeValue } from '../collab/diff';
+import { diffFile, diffReplies, nodeValue, pointOwn } from '../collab/diff';
 import { sameValue } from '../collab/equal';
 import { indexOf } from '../collab/fileIndex';
 import { repairReferences } from '../collab/repair';
-import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
+import type { DocumentSource, DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { normalizeDocument } from '../document/validate';
 
 export type Side = 'ours' | 'theirs' | 'base';
@@ -101,6 +101,52 @@ function labelOf(value: { text?: string; title?: string; label?: string; type?: 
   return (value?.text ?? value?.title ?? value?.label ?? value?.type ?? fallback).split('\n')[0]!.slice(0, 80) || fallback;
 }
 
+/**
+ * Two lists of connected sources, both descended from `base`, as one: by id, each source as the
+ * side that changed it left it. Where both changed the same one differently, `ours` and `theirs`
+ * are the list with that side's answer for it, and `conflict` says there is a choice to make.
+ */
+function joinSources(base: readonly DocumentSource[], ours: readonly DocumentSource[], theirs: readonly DocumentSource[]): { ours: DocumentSource[]; theirs: DocumentSource[]; conflict: boolean } {
+  const named = (list: readonly DocumentSource[]) => new Map(list.map((source) => [source.id, source.name]));
+  const [was, mine, yours] = [named(base), named(ours), named(theirs)];
+  const out = { ours: [] as DocumentSource[], theirs: [] as DocumentSource[], conflict: false };
+  for (const id of [...new Set([...was.keys(), ...mine.keys(), ...yours.keys()])].sort()) {
+    const [b, a, t] = [was.get(id), mine.get(id), yours.get(id)];
+    // Unchanged on one side: the other side's answer. Changed the same way on both: that answer.
+    const settled = a === t || t === b ? { name: a } : a === b ? { name: t } : undefined;
+    if (!settled) out.conflict = true;
+    const forOurs = settled ? settled.name : a;
+    const forTheirs = settled ? settled.name : t;
+    if (forOurs !== undefined) out.ours.push({ id, name: forOurs });
+    if (forTheirs !== undefined) out.theirs.push({ id, name: forTheirs });
+  }
+  return out;
+}
+
+/**
+ * A point both sides kept and changed, told apart from its replies on both: its own fields under
+ * the point's key, compared as a unit, and each reply by its own id, as a live session tells them
+ * (`collab/diff.ts`). Two branches that each replied both keep their reply, a reply beside a change
+ * to the point's words is no conflict, and only one reply changed two ways asks, about that reply.
+ * A point one side removed stays whole, so a reply to it on the other side is a decision.
+ */
+function repliesApart(base: DraftDocument, mine: Map<string, Change[]>, yours: Map<string, Change[]>): void {
+  for (const point of base.openPoints) {
+    const key = `point:${point.id}`;
+    const a = valueChange(mine.get(key));
+    const b = valueChange(yours.get(key));
+    if (a?.kind !== 'point' || b?.kind !== 'point' || !a.value || !b.value) continue;
+    for (const [side, change] of [[mine, a.value], [yours, b.value]] as const) {
+      side.delete(key);
+      const own = pointOwn(change);
+      if (!sameValue(pointOwn(point), own)) side.set(key, [{ kind: 'point', id: point.id, value: own, apart: true }]);
+      const replies: Change[] = [];
+      diffReplies(point.id, point.replies ?? [], change.replies ?? [], replies);
+      for (const reply of replies) side.set(keyOf(reply), [reply]);
+    }
+  }
+}
+
 /** Per element, both sides' changes. */
 function byKey(changes: Change[]): Map<string, Change[]> {
   const out = new Map<string, Change[]>();
@@ -126,8 +172,10 @@ type Choices = ReadonlyMap<string, Side>;
  * an unresolved conflict takes `ours` in the candidate (and stays listed).
  */
 export function merge(base: DraftDocument, ours: DraftDocument, theirs: DraftDocument, choices: Choices = new Map()): MergeResult {
-  const mine = byKey(diffFile(base, ours));
-  const yours = byKey(diffFile(base, theirs));
+  // Each changed element whole: the merge below works out its own field-by-field answer from them.
+  const mine = byKey(diffFile(base, ours, { whole: true }));
+  const yours = byKey(diffFile(base, theirs, { whole: true }));
+  repliesApart(base, mine, yours);
   const baseIndex = indexOf(base);
   const conflicts: Conflict[] = [];
   let out: Change[] = [];
@@ -187,15 +235,36 @@ export function merge(base: DraftDocument, ours: DraftDocument, theirs: DraftDoc
       continue;
     }
 
-    if (valueA.kind === 'title' || valueA.kind === 'settings' || valueA.kind === 'style' || valueA.kind === 'level' || valueA.kind === 'order') {
-      const what = valueA.kind === 'style' ? 'how the diagram is drawn' : valueA.kind === 'order' ? 'the order of elements' : valueA.kind === 'level' ? 'what a view shows' : `the diagram’s ${valueA.kind}`;
+    // Connected sources join by id: each side's connections, disconnections and renames all stand,
+    // and only the same source changed two ways is a decision. Two sources are never one for
+    // sharing a name.
+    if (valueA.kind === 'sources' && valueB.kind === 'sources') {
+      const joined = joinSources(base.sources ?? [], valueA.value, valueB.value);
+      if (!joined.conflict) {
+        out.push({ kind: 'sources', value: joined.ours });
+        combined += 1;
+      } else {
+        choose(
+          { id: key, kind: 'file', key, label: 'the connected sources', ours: { kind: 'sources', value: joined.ours }, theirs: { kind: 'sources', value: joined.theirs }, description: 'Both sides changed the same connected source, differently.' },
+          { ours: [{ kind: 'sources', value: joined.ours }], theirs: [{ kind: 'sources', value: joined.theirs }], base: [] },
+        );
+      }
+      continue;
+    }
+
+    if (valueA.kind === 'title' || valueA.kind === 'settings' || valueA.kind === 'style' || valueA.kind === 'sources' || valueA.kind === 'level' || valueA.kind === 'order') {
+      const what = valueA.kind === 'style' ? 'how the diagram is drawn' : valueA.kind === 'sources' ? 'the connected sources' : valueA.kind === 'order' ? 'the order of elements' : valueA.kind === 'level' ? 'what a view shows' : `the diagram’s ${valueA.kind}`;
       choose({ id: key, kind: 'file', key, label: what, ours: valueA, theirs: valueB, description: `Both sides changed ${what}, differently.` }, { ours: [valueA], theirs: [valueB], base: [] });
       continue;
     }
 
     const elementA = valueA as Extract<Change, { value: unknown; id: string }>;
     const elementB = valueB as Extract<Change, { value: unknown; id: string }>;
-    const existed = valueA.kind === 'point' ? base.openPoints.some((point) => point.id === elementA.id) : (valueA.kind === 'node' ? baseIndex.nodes : valueA.kind === 'edge' ? baseIndex.edges : valueA.kind === 'flow' ? baseIndex.flows : baseIndex.ink).has(elementA.id);
+    const existed = valueA.kind === 'point'
+      ? base.openPoints.some((point) => point.id === elementA.id)
+      : valueA.kind === 'reply'
+        ? base.openPoints.some((point) => point.id === valueA.point && point.replies?.some((reply) => reply.id === valueA.id))
+        : (valueA.kind === 'node' ? baseIndex.nodes : valueA.kind === 'edge' ? baseIndex.edges : valueA.kind === 'flow' ? baseIndex.flows : baseIndex.ink).has(elementA.id);
     const label = labelOf((elementA.value ?? elementB.value ?? null) as never, valueA.kind);
 
     if (!existed) {

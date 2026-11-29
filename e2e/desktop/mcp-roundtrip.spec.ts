@@ -80,7 +80,8 @@ test('real MCP sidecar: inspect a candidate, commit, submit a semantic proposal,
     await page.locator('.dc-element-inspector').getByRole('button', { name: 'Details' }).click();
     await page.locator('.dc-source-evidence summary').click();
     await expect(page.locator('.dc-source-evidence')).toContainText('src/orders.ts:42');
-    await expect(page.locator('.dc-source-evidence')).toContainText('Observed');
+    // `basis: 'observed'` is worded as how it was obtained: read in source (Connected Sources).
+    await expect(page.locator('.dc-source-evidence')).toContainText('read in source');
     await page.screenshot({ path: test.info().outputPath('mcp-source-evidence.png') });
     await page.keyboard.press('Escape');
     const diagramId = 'd_mcp00000001';

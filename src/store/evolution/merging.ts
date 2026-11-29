@@ -164,7 +164,7 @@ async function fastForward(theirs: Oid, name: string): Promise<Outcome> {
   }
   await store.journalPut(operationRecord(opId, 'fast-forward', 'pointer-moved', data, Date.now()));
   closeLens();
-  if (!useEditorStore.getState().applyToFile(`Bring in ${name}`, () => target, expectedRevision)) {
+  if (!useEditorStore.getState().applyToFile(`Bring in ${name}`, () => target, expectedRevision, { asGiven: true })) {
     useEvolutionStore.setState({ unfinished: { opId, kind: 'fast-forward', reason: 'The diagram changed while bringing that in. Its revisions are in history; nothing on the canvas was replaced.' } });
     await service.adopt(context.token, { tip: theirs });
     return refused('The diagram changed meanwhile, so nothing on the canvas was replaced.');
@@ -243,7 +243,7 @@ export async function finishMerge(): Promise<Outcome> {
     await store.journalPut(operationRecord(session.opId, 'merge', 'pointer-moved', data, Date.now()));
     useEvolutionStore.setState({ merge: null, compare: null });
     closeLens();
-    if (!useEditorStore.getState().applyToFile(`Merge ${session.source.name}`, () => merged, session.revision)) {
+    if (!useEditorStore.getState().applyToFile(`Merge ${session.source.name}`, () => merged, session.revision, { asGiven: true })) {
       useEvolutionStore.setState({ unfinished: { opId: session.opId, kind: 'merge', reason: 'The diagram changed while merging. The merge is in history; nothing on the canvas was replaced.' } });
       await service.adopt(context.token, { tip: commit });
       return refused('The diagram changed meanwhile, so nothing on the canvas was replaced.');

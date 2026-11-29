@@ -368,7 +368,7 @@ button.dc-timeline-session-label:disabled {
   margin: 4px 0 0;
   padding: 6px 2px 2px;
   border-top: 1px solid var(--dc-border);
-  animation: dc-timeline-unfold 220ms var(--dc-ease-out);
+  animation: dc-timeline-unfold var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 @keyframes dc-timeline-unfold {

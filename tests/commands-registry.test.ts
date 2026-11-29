@@ -421,7 +421,8 @@ describe('commandsFor — contextual (8.2)', () => {
     const boldAgain = commandsFor(stubContext()).find((c) => c.id === 'text-toggle-bold')!;
     expect(boldAgain.title).toBe('Remove bold');
     boldAgain.run(stubContext());
-    expect(useEditorStore.getState().document.nodes[0]!.textBold).toBe(false);
+    // Off is the field gone, as a file keeps it: `false` was a value a reload and a collaborator dropped.
+    expect('textBold' in useEditorStore.getState().document.nodes[0]!).toBe(false);
 
     const italic = commandsFor(stubContext()).find((c) => c.id === 'text-toggle-italic')!;
     italic.run(stubContext());

@@ -12,6 +12,7 @@ import { Button } from '../common/Button';
 import { LayoutNotes } from './LayoutBusyBar';
 import { SegmentedControl } from '../common/SegmentedControl';
 import { startArrange } from '../../commands/arrange';
+import { CAMERA_MS as CAMERA_MOVES } from '../../camera/moves';
 import { crossingsNote, directionNote, fixesNote, layoutNotes, movesNote, readsAs } from './arrangeSummary';
 
 const DIRECTIONS: { value: ArrangeDirection; label: string; name: string }[] = [
@@ -33,8 +34,8 @@ const SHOWS: { value: ArrangeShow; label: string; name: string }[] = [
   { value: 'moves', label: 'Moves', name: 'Moves: where every shape goes' },
 ];
 
-/** How long the camera takes to go back, or on to the applied result: `focusBoundsInView`'s own. */
-const CAMERA_MS = 320;
+/** How long the camera takes to go back, or on to the applied result: `focusBoundsInView`'s own, the camera's `nudge`. */
+const CAMERA_MS = CAMERA_MOVES.nudge;
 
 /**
  * Apply or Cancel for an Arrange preview, and the reading direction to arrange in: the room laid out

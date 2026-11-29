@@ -219,8 +219,20 @@ export function emitShape(shape: Shape): SvgEl[] {
       return [emitRect(shape)];
     case 'ellipse':
       return [emitEllipse(shape)];
-    case 'path':
-      return [emitPath(shape)];
+    case 'path': {
+      if (!shape.hollow) return [emitPath(shape)];
+      // The gap is a mask, not a stroke in the canvas's colour: what is behind the line shows
+      // through it. Its id comes from the same scoped counter as a clip's.
+      clipCounter += 1;
+      const maskId = scopedId(`dc-${clipScope}-mask-${clipCounter}`);
+      const { width, reach, bounds } = shape.hollow;
+      const along = (color: string, strokeWidth: number) => el('path', { d: shape.d, fill: 'none', stroke: color, 'stroke-width': n(strokeWidth), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+      const path = emitPath(shape);
+      return [
+        el('mask', { id: maskId, maskUnits: 'userSpaceOnUse', x: n(bounds.x), y: n(bounds.y), width: n(bounds.width), height: n(bounds.height) }, [along('#fff', reach), along('#000', width)]),
+        { ...path, attrs: { ...path.attrs, mask: `url(#${maskId})` } },
+      ];
+    }
     case 'text':
       return emitText(shape);
     case 'rich':
@@ -242,17 +254,23 @@ export function emitShape(shape: Shape): SvgEl[] {
 
       clipCounter += 1;
       const clipId = scopedId(`dc-${clipScope}-clip-${clipCounter}`);
-      const { x, y, w, h, r } = shape.clip;
+      const clip = shape.clip;
       return [
-        el('clipPath', { id: clipId }, [
-          el('rect', {
-            x: n(x),
-            y: n(y),
-            width: n(w),
-            height: n(h),
-            rx: r === undefined ? undefined : n(r),
-          }),
-        ]),
+        el(
+          'clipPath',
+          { id: clipId },
+          'paths' in clip
+            ? clip.paths.map((d) => el('path', { d }))
+            : [
+                el('rect', {
+                  x: n(clip.x),
+                  y: n(clip.y),
+                  width: n(clip.w),
+                  height: n(clip.h),
+                  rx: clip.r === undefined ? undefined : n(clip.r),
+                }),
+              ],
+        ),
         el('g', { ...attrs, 'clip-path': `url(#${clipId})` }, children),
       ];
     }

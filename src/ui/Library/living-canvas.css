@@ -92,7 +92,7 @@
   text-align: left;
   cursor: pointer;
   box-shadow: 7px 7px 0 var(--dc-selection-soft);
-  transition: filter 120ms ease;
+  transition: filter var(--dc-dur-fast) ease;
 }
 
 .dc-living .dc-living-primary:hover {

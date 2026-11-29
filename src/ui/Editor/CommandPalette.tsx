@@ -80,7 +80,9 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
   // Read once, on the open that carried it: the body remounts per open, so this is that open's
   // starting point and nothing else.
   const [query, setQuery] = useState(() => useUiStore.getState().commandPaletteQuery);
-  const [stage, setStage] = useState<CommandStage | null>(null);
+  // A picker handed over with the open (`uiStore.commandPaletteStage`) is where this one starts,
+  // read once like the query. Backspace steps out of it to the command list, as from any stage.
+  const [stage, setStage] = useState<CommandStage | null>(() => useUiStore.getState().commandPaletteStage);
   // The top-level command that opened the current stage — what history records once one of its
   // options actually runs, so "Connect to… → Ledger" counts as one use of "Connect to…".
   const [stageRoot, setStageRoot] = useState<string | null>(null);
@@ -181,10 +183,13 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
         ctx.ui.notify(error instanceof Error ? error.message : 'That command failed.', 'error');
         return;
       }
-      if (isStage(result)) {
+      // A command that opens the palette on a picker from any surface (`openCommandPaletteOn`) has
+      // just handed one over; taken here, since this body is already open and will not remount.
+      const next = isStage(result) ? result : useUiStore.getState().commandPaletteStage;
+      if (next) {
         // Same event, so React batches this with the close above: the palette never blinks —
         // it just swaps its list for the stage's options and shows the breadcrumb.
-        setStage(result);
+        setStage(next);
         setStageRoot(root);
         setQuery('');
         setHighlight(0);

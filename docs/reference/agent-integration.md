@@ -155,7 +155,8 @@ is bound to the revision and read options; a change answers `CURSOR_STALE`.
 | `outage: {element, allInstances?}` / `{connector}` | What the drawing says follows if that element or group goes down, or that relationship while both its ends stay up: `headline`, `affected` (id and state), `unaffected`, `notes` (an open question carrying `open`, a quoted product behaviour its `sources`) and `flows` (each flow's `state`, and the `step` it breaks at). First page only. |
 | `outage: {}` | Every element, group and relationship whose loss changes something drawn: `review` and `connectors` (each with `reaches`, `flows`, `affected`, `open` and a sentence), `oneInstanceOfSeveral` and `nothingElseChanges`. An order, not a severity. |
 | `impact: {element}` | What a change to that element or group touches, anywhere in the file: `reaches` and `reachedBy` (ids nearest first, with a `total`), `contains`, `crossings` (the boundaries its relationships cross), `shares`, `flows` and `openPoints`. Follows the relationships as drawn, through junctions and linked junctions into other views. Read from the drawing, never measured. |
-| `include: ["checks"]` | What the drawing itself says is unfinished or tangled, across every view: `counts` by severity and `findings` (each with a stable `id`, `rule`, `class`, `severity`, `ids`, `view` and a sentence). The same findings `draftcanvas check` reports without a repository; evidence is not held against files here. |
+| `include: ["checks"]` | What the drawing itself says is unfinished or loops back on itself, across every view: `counts` by severity and `findings` (each with a stable `id`, `rule`, `class`, `severity`, `ids`, `view` and a sentence). The same findings `draftcanvas check` reports without a repository; evidence is not held against files here. |
+| `include: ["proposed"]` | Reads the design as it would be: proposed elements and relationships are in `elements` and `relationships`, each with `proposed: true`, and the review, `checks`, `outage` and `impact` read them. Without it they read what exists ([Proposed changes](#proposed-changes)). |
 
 | `format` | Returns |
 | --- | --- |
@@ -264,7 +265,13 @@ agent session refuses the candidate; panning and zooming are not changes.
 **Source evidence.** Elements and relationships take up to 8 `evidence` entries:
 `{path, basis: "observed" | "inferred", symbol?, commit?, line?, explanation?}`, with a
 repository-relative `path`. They show under **Source evidence** in Details and are never fetched or
-checked.
+checked. An entry Draft Canvas read from a [connected source](../guides/connected-sources.md) also
+carries `source`, `dirty` and `via`. Send such an entry back exactly as it was read and they are
+kept; on a new entry, or one changed in any field, they are left off and the receipt's advisories
+say so. `read_diagram` lists the diagram's connected sources as `sources`, an `id` and a `name`
+each, when it has any. A relationship whose references a person joined across two sources says
+`confirmed: true`: their reading of the two references, never stronger evidence than the references
+themselves. No tool can set it.
 
 ### Exact-label rename
 
@@ -317,6 +324,61 @@ and people travel between them.
   an advisory when that replaced its own.
 - A link adds no relationship for flows, semantics and outage reads, which follow drawn relationships only. An `impact` read and the `checks` do follow it: two halves that meet at linked junctions are one relationship there.
 - `link` on any other element type is `UNSUPPORTED`.
+
+### Parts drawn in more than one view
+
+A person can draw the same part in several views. Its drawings share `same`, an id the app
+chooses; an agent reads it and cannot set it.
+
+- `read_diagram` returns `same` on each element that is such a drawing, and `appearances: [{same,
+  label, places: [{id, view}]}]` for every such part with a drawing on the page. `label` is the
+  name the drawings share. A drawing that keeps its own words has `ownLabel: true`: its label is
+  not the part's. `query` finds every drawing of a part by its `same`.
+- `set.label`, `set.technology`, `set.type`, `set.replicas`, `set.owner` and `set.links` on one
+  drawing change every drawing, in every view. The receipt names each one that changed with its
+  view, a review or proposal lists each as its own row, and a `scope` that does not hold them
+  refuses the change. A drawing with
+  `ownLabel` neither sends its label nor takes one. Relationships drawn at the other drawings
+  whose meaning was inferred are inferred again, as they are at the one that was edited; one with
+  a meaning somebody chose stays.
+- Everything else stays the one drawing's: where it is, its description, colour, notes, evidence
+  and inside view.
+- An `impact` read and the `checks` count the part once. `impact` takes any of its drawings, and
+  answers with `same` and `appearances: [{id, view}]`; every id in it is an element's, a part drawn
+  more than once named by the drawing that stands for it.
+- Flows, semantics and outage reads follow one view's drawing, as they always have.
+
+### Proposed changes
+
+A person can mark a part or a relationship as proposed: a change sketched in the diagram it would
+change, not what exists. An agent may mark one too, when the person asks for a change to be
+sketched; its proposal is reviewed like any other change.
+
+- By default `read_diagram` reads what exists. Proposed elements, and every relationship that is
+  marked or reaches a proposed element, are left out of `elements` and `relationships` and listed
+  in the same shape under `proposed: {basis, elements, relationships}`, so they can still be edited
+  by id. The review, `checks`, `outage` and `impact` leave them out too; `impact` on a proposed
+  element answers `INVALID_INPUT` with a hint to read with `include: ["proposed"]`.
+- An element that is a drawing of a part drawn as existing in another view stays in `elements`,
+  with `proposed: true` and `existsElsewhere: true`: the part exists.
+- `set.proposed: true` marks an element or relationship; `false` or `null` marks it as existing
+  again. `add` takes `proposed: true` on new elements and relationships. Only architecture elements
+  (services, data stores, queues, actors, components, artifacts) and relationships take it.
+- A step's `show` (`"existing"` or `"proposed"`, `null` to clear) says what of a proposed change it
+  presents: the design as it is, with proposed drawings unseen, or as proposed. Steps read back with
+  it, and the review lists it.
+
+### Context and replies
+
+- Architecture elements read back with `owner` (who looks after it, as the person wrote it) and `links`
+  (`[{title?, url}]`, at most 5). `set.owner` (text, `null` clears) and `set.links` (a list, `null`
+  or `[]` clears) change them, on every drawing of a part; `add` takes both. A link must be an
+  `http` or `https` address with no user name or password, or the update is refused. Links are
+  never fetched. On any other element `set.owner` and `set.links` are `UNSUPPORTED`. Why an
+  element exists is its `description`. None of these is inferred from code.
+- Open points read back with `replies: [{id, by?, text, at}]`, oldest first. `{op: "update", id:
+  "<open point id>", set: {reply: "…"}}` adds a reply after the others, unsigned (no `by`): the
+  proposal review says whose change it is. An agent cannot edit or delete a reply.
 
 ## Selection-aware editing
 
@@ -569,11 +631,30 @@ bold, italic, colour).
 use them). There is no stored "main" flow: agents build flows only from an order
 the person or code gives.
 
-- A step is a relationship id, `{relationship, caption?, highlight?}`, or
-  `{spotlight: [ids], caption?}`.
-- Updating `set.steps` keeps each surviving step's id, caption, highlights and camera. Reads return
-  steps in the form an update takes.
-- `pinnedView: false` drops a pinned camera; agents cannot pin one.
+- A step is a relationship id, `{relationship, caption?, note?, highlight?, inside?}`, or
+  `{spotlight: [ids], caption?, note?, inside?}`.
+- Updating `set.steps` keeps each surviving step's id, caption, note, highlights, the element it
+  goes inside and its pinned view. Reads return steps in the form an update takes, so a step sent
+  back unchanged keeps all of them.
+- `note` is what the presenter wants to remember to say at the step; `null` clears it. It is part
+  of the diagram: anyone who has the file or a link to it and opens the Flows panel can read it.
+  While presenting it shows only when the presenter turns notes on, on the presenter's screen.
+- `inside: {shape, flow?}` sends the step inside an element of the view: presenting steps on from
+  it into that element's inside view, plays the named flow of that view (or shows the view as a
+  whole), and comes back out to the next step. `shape` must be a service or a component of the
+  view, and `flow` a flow of its inside view, or the update is `INVALID_REFERENCE`. A step read
+  with a flow that has since been deleted is kept as read. `null` clears it. On a new flow, a shape
+  that cannot hold an inside keeps the step and drops `inside`, with an advisory; a `flow` that is
+  not there yet is kept as named (at most 128 characters, as long as an id may be) and said too.
+- `buildUp: true` on a flow (`set.buildUp` on an update) keeps what each step names unseen while
+  presenting until the telling reaches it; `false` clears it.
+- `pinnedView: true` reads for a step a person pinned a view on, whichever way the file holds it;
+  `pinnedView: false` drops it. Agents cannot pin one.
+- A review or proposal lists a flow, new or changed, with each step on a line (what it tells and
+  lights, the shape it goes inside and the flow played there, a pinned view) and every note in
+  full, so nothing an agent writes into a walkthrough lands unread.
+- These came without a contract change: every one is an optional addition, and requests written
+  before them mean what they did.
 - Duplicate titles are `DUPLICATE_FLOW`. A relationship appears once per flow.
 - `variantOf` links a variant to a base flow; a variant of a variant is `INVALID_REFERENCE`.
 
@@ -626,7 +707,8 @@ attachments and flow steps stay.
   with `inside: {…}`, or the first `add` with `view.inside`.
 - **`moveInside` / `moveOutside`** keep ids, attachments, evidence and internal connectors.
   Connectors across levels meet the owner. A flow moves only whole; a split flow, self-loop or
-  merging connectors is refused.
+  merging connectors is refused. A step that goes inside a shape is told with that shape: its
+  flow moves with it or the move is refused. A view pinned on a moved step shifts with the shapes.
 - **Text.** Services, data stores, queues, actors and components take `description` and
   `technology`.
 - **Boundaries** are groups of kind `system`, `domain`, `network`, `deployment`, `group` or
@@ -683,6 +765,16 @@ Threat model: another local program, or a web page, trying to drive the bridge.
   owner builds on it.
 - **Privacy.** Draft Canvas sends nothing anywhere. The agent's model provider sees what the agent
   reads and writes. See [Privacy](privacy.md).
+- **Source references.** The agent is the person's own, and a diagram in an allowed folder is the
+  person's own file, so `read_diagram` returns it whole: each element's `evidence` (path, line,
+  symbol, commit, and for a reference read from a
+  [connected source](../guides/connected-sources.md) its `source`, `dirty` and `via`) and the
+  diagram's `sources` (an id and a name each). That is file paths and names from the person's
+  repositories, and the agent may be a cloud model that sends all of it to its provider. Nothing
+  else about a source reaches an agent: not where it is on the machine, and no file of it; no tool
+  reaches a connected folder. To hand an agent a diagram without them, export a copy with
+  **Include source references** off ([Sharing them](../guides/connected-sources.md#sharing-them))
+  and put that copy in the agent's folder.
 
 ## Running while the window is hidden
 

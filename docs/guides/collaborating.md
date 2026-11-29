@@ -15,7 +15,10 @@ one that is saved. A session holds the owner and up to 10 collaborators.
      and people ask to join.
    - **Only my network** contacts nothing outside your network. There is no session link: you invite
      people one at a time, and they must be on your network.
-4. Choose **Start session**.
+4. If the diagram cites or lists a [connected source](connected-sources.md), decide whether to
+   tick **Include source references**: file paths and names from your source. It is off every
+   time. Off, they stay on this device.
+5. Choose **Start session**.
 
 ![The Collaborate dialog before a session, with the name tag, the two network choices and Start session.](../media/guides/collab-start.png)
 
@@ -58,14 +61,35 @@ read by whatever answers there later.
 ![The owner's canvas with Grace's face in the people column, her named pointer, and her selection outlined in her colour.](../media/guides/collab-live.png)
 
 - Edits reach everyone when committed. Changes from others wait while you drag or resize.
-- Undo takes back only your own edits. If someone changed or built on the same thing since, their
-  work stays and Draft Canvas says why.
+- Undo takes back only your own edits, down to the detail you changed: undoing a rename leaves a
+  shape where someone else has since moved it. If someone changed the same detail or built on the
+  same thing since, their work stays and Draft Canvas says why. Redo puts back only what the undo
+  before it took.
 - The people column (top right) shows everyone, each in a colour. Hover a face to see where they are;
   **Find** takes you there.
 - Pointers and selections show for people inside the same shape (level) as you.
 - Collaborators can follow the owner's presentation. Moving the canvas, stepping into or out of a
   shape, or `Esc` stops following.
-- If two people change the same shape at the same moment, the last change to reach the owner wins.
+- Two people can change the same shape or connector at the same moment and both keep their change,
+  as long as they changed different things about it: one renames it while the other moves it. If
+  they change the same thing (both rename it), the last change to reach the owner wins. A change
+  to a shape someone has just deleted does not bring it back.
+
+## Replies
+
+An open point can be talked about where it is. Open its marker and type under it, or choose **Reply**
+under it in the **Open points** list: `Enter` sends, `Shift+Enter` starts a new line. Replies show in the order
+they were written, with the name the writer goes by in the session (or the name this device was
+given for sessions) and when.
+
+- Two people replying to the same point at once both keep their reply. Changing a point's words or
+  its kind never takes away a reply.
+- **Edit** and **Delete** show only on replies written on this device. That is a convenience, not a
+  lock: there are no accounts, so a reply's name is only what was typed, and anyone with the file
+  can still change or remove any reply.
+- Replies are part of the diagram. They are saved with it, shared with everyone in a session and in
+  every copy of the file, and stay with a point when it is resolved.
+- A view-only collaborator, and anyone watching a presentation, can read replies but not add them.
 
 ## Owner controls
 
@@ -74,9 +98,10 @@ Hover a face in the people column, or open the faces beside **Share** in the too
 | Control | Does |
 | --- | --- |
 | **Can edit** / **Can view** | Changes what that person may do, at once |
-| **Undo changes** | Takes back everything that person changed this session, even after they leave; one undo reverses it |
+| **Undo changes** | Takes back what that person changed this session, detail by detail, even after they leave: their rename goes back although someone else has since moved the shape. One undo reverses it |
 | **Remove** | Takes them out of the session, without a copy of the diagram; offers **Undo their changes** if they edited |
 | **Re-invite** | Makes a new direct invite for someone who joined by one |
+| **Include source references** | In the Collaborate dialog, for a diagram that cites or lists a source. Sends collaborators its source references from now on. What was already sent stays sent |
 | **End session** | Disconnects everyone; their canvases close |
 
 Closing the diagram or tab, reloading or opening another diagram also ends the session. A
@@ -119,6 +144,12 @@ stops when you turn it off or end the session.
   a public STUN server helps browsers find each other. Both see IP addresses, never the diagram.
 - Direct invite links and reply codes contain IP addresses: send them only to the people you mean.
 - The desktop app's local network link is the only unencrypted option.
+- Source references (the files and lines your shapes cite, and the diagram's
+  [connected sources](connected-sources.md)) stay with the owner unless the owner ticks **Include
+  source references** for that session. Without it, collaborators are not sent them, see **The
+  owner is not sharing source references** where a reference would be, and a change of theirs to
+  one is not kept. With it, a reference a collaborator writes is kept as theirs: it never says that
+  it was read from a source, or which one, unless it is one the shape already had, unchanged.
 
 See [Privacy and security](../reference/privacy.md#live-collaboration) for what each part of a
 session can see.

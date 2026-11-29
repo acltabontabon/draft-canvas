@@ -11,10 +11,14 @@
  * reviewed like code, and neither a collaborator on the canvas nor an agent's proposal can relax
  * one. A waiver names a finding by id, gives a reason and may expire; once it has, the finding
  * comes back and the waiver itself is reported.
+ *
+ * A rule is about parts, and a part drawn in more than one view is one part: it is selected once,
+ * it breaks a rule once, and it counts once among the writers of a store or the members of a loop.
  */
 
 import { cyclesOf, downstreamOf } from '../model/graph';
-import { labelOf, type ArchModel, type Boundary, type Entity, type Relation } from '../model/model';
+import { drawingsOf, labelOf, type ArchModel, type Boundary, type Entity, type Relation } from '../model/model';
+import { about, viewCount } from './about';
 import { finding, SEVERITIES, type Finding, type Severity } from './finding';
 
 export const CONFIG_VERSION = 1;
@@ -29,7 +33,8 @@ export interface Selector {
   name?: string;
   /** The single product its technology names (`postgresql`), or part of the technology text. */
   technology?: string;
-  /** It sits in a boundary with this name (`*` allowed), however deeply. */
+  /** It sits in a boundary with this name (`*` allowed), however deeply. A part drawn in more
+   *  than one view does when any of its drawings does. */
   boundary?: string;
   /** C4 scope: inside the system the view is about, or outside it. */
   scope?: 'internal' | 'external';
@@ -210,7 +215,7 @@ function matcher(model: ArchModel, selector: Selector): (entity: Entity) => bool
     if (kinds && !kinds.includes(entity.type) && !kinds.includes(entity.category.toLowerCase()) && !(entity.kind && kinds.includes(entity.kind.toLowerCase()))) return false;
     if (name && !name.test(entity.name)) return false;
     if (technology && entity.product !== technology && !(entity.technology ?? '').toLowerCase().includes(technology)) return false;
-    if (boundary && !entity.boundaries.some((id) => boundary.test(model.boundaries.get(id)?.name ?? ''))) return false;
+    if (boundary && !drawingsOf(entity).some((drawing) => drawing.boundaries.some((id) => boundary.test(model.boundaries.get(id)?.name ?? '')))) return false;
     if (selector.scope && entity.c4?.scope !== selector.scope) return false;
     return true;
   };
@@ -229,17 +234,52 @@ export function assertFindings(model: ArchModel, rules: readonly Rule[]): Findin
     const part: Entity | Boundary | undefined = model.entities.get(id) ?? model.boundaries.get(id);
     return part ? (part.name ? `"${clip(part.name, 60)}"` : labelOf(part)) : id;
   };
-  const roomOf = (id: string) => {
-    const room = model.entities.get(id)?.room ?? model.boundaries.get(id)?.room ?? [];
-    return room.length ? { room: [...room] } : {};
-  };
+  const shared = (id: string) => model.entities.get(id)?.same !== undefined;
 
   for (const rule of rules) {
     const why = rule.because ? ` (${rule.because})` : '';
     const before = out.length;
-    const violation = (subjects: string[], message: string, selector: string) => {
+    /**
+     * `things` are part or boundary ids as the model names them; `others` the connectors that draw
+     * it. `byParts` is for a finding that stands for every drawing of a dependency: it is known by
+     * its parts alone, so it is the same finding when one of those connectors is deleted.
+     */
+    const violation = (things: string[], others: string[], message: string, selector: string, byParts = false) => {
       if (out.length - before >= CONFIG_LIMITS.maxListed) return;
-      out.push(finding({ rule: `rule/${rule.id}`, class: 'violation', severity: rule.severity, subjects, message: `${message}${why}`, selector, ...roomOf(subjects[0]!) }));
+      const first = model.entities.get(things[0]!) ?? model.boundaries.get(things[0]!);
+      const named = about(model, things, others);
+      out.push(finding({ rule: `rule/${rule.id}`, class: 'violation', severity: rule.severity, ...named, ...(byParts ? { identity: things } : {}), message: `${message}${why}`, selector, ...(first?.room.length ? { room: [...first.room] } : {}) }));
+    };
+    /**
+     * What a rule about single relations is held against. A relation between two parts that are
+     * each drawn once is its own claim, as it always was. One with an end drawn in more than one
+     * view is the same dependency wherever it is drawn again, so those between the same two parts,
+     * the same way, are one claim: the part breaks the rule once, not once for each view.
+     */
+    const claims = (relations: readonly Relation[]): { from: string; to: string; relations: Relation[]; pair: boolean }[] => {
+      const list: { from: string; to: string; relations: Relation[]; pair: boolean }[] = [];
+      const pairs = new Map<string, { relations: Relation[] }>();
+      for (const relation of relations) {
+        if (!shared(relation.from) && !shared(relation.to)) {
+          list.push({ from: relation.from, to: relation.to, relations: [relation], pair: false });
+          continue;
+        }
+        const key = `${relation.from}\u0000${relation.to}`;
+        const known = pairs.get(key);
+        if (known) known.relations.push(relation);
+        else {
+          const claim = { from: relation.from, to: relation.to, relations: [relation], pair: true };
+          pairs.set(key, claim);
+          list.push(claim);
+        }
+      }
+      return list;
+    };
+    /** Reports one claim: by its relation, or by its two parts when it stands for every drawing of them. */
+    const claimed = (claim: ReturnType<typeof claims>[number], sentence: (drawn: string) => string, prefix = '') => {
+      const views = viewCount(claim.relations.map((relation) => relation.room));
+      const drawn = claim.relations.length > 1 ? (views > 1 ? `, as drawn in ${views} views` : `, as drawn ${claim.relations.length} times`) : '';
+      violation([claim.from, claim.to], claim.relations.flatMap((relation) => relation.edges), sentence(drawn), `${prefix}${claim.pair ? `${claim.from}>${claim.to}` : claim.relations[0]!.id}`, claim.pair);
     };
     /** A rule that selects nothing checks nothing: say so, or a typo passes for ever. */
     const empty = (what: string) => {
@@ -255,11 +295,11 @@ export function assertFindings(model: ArchModel, rules: readonly Rule[]): Findin
         for (const source of from) {
           if (rule.transitive) {
             for (const reached of downstreamOf(model, source.id, (relation) => relation.directed).ids) {
-              if (to.has(reached) && reached !== source.id) violation([source.id, reached], `${name(source.id)} reaches ${name(reached)}, which rule "${rule.id}" forbids.`, `${source.id}>${reached}`);
+              if (to.has(reached) && reached !== source.id) violation([source.id, reached], [], `${name(source.id)} reaches ${name(reached)}, which rule "${rule.id}" forbids.`, `${source.id}>${reached}`);
             }
           } else {
-            for (const relation of model.relations) {
-              if (relation.from === source.id && to.has(relation.to)) violation([source.id, relation.to, ...relation.edges], `${name(source.id)} depends on ${name(relation.to)}, which rule "${rule.id}" forbids.`, relation.id);
+            for (const claim of claims(model.relations.filter((relation) => relation.from === source.id && to.has(relation.to)))) {
+              claimed(claim, (drawn) => `${name(claim.from)} depends on ${name(claim.to)}${drawn}, which rule "${rule.id}" forbids.`);
             }
           }
         }
@@ -272,11 +312,13 @@ export function assertFindings(model: ArchModel, rules: readonly Rule[]): Findin
         if (!entities.some(isFrom)) empty('from');
         else if (!entities.some(isTo)) empty('to');
         else if (!entities.some(isVia)) empty('via');
-        for (const relation of model.relations) {
+        const direct = model.relations.filter((relation) => {
           const source = model.entities.get(relation.from);
           const target = model.entities.get(relation.to);
-          if (!source || !target || !isFrom(source) || !isTo(target) || isVia(source) || isVia(target)) continue;
-          violation([source.id, target.id, ...relation.edges], `${name(source.id)} reaches ${name(target.id)} directly; rule "${rule.id}" says it goes through something else.`, relation.id);
+          return !!source && !!target && isFrom(source) && isTo(target) && !isVia(source) && !isVia(target);
+        });
+        for (const claim of claims(direct)) {
+          claimed(claim, (drawn) => `${name(claim.from)} reaches ${name(claim.to)} directly${drawn}; rule "${rule.id}" says it goes through something else.`);
         }
         break;
       }
@@ -284,7 +326,7 @@ export function assertFindings(model: ArchModel, rules: readonly Rule[]): Findin
         const among = new Set(entities.filter(matcher(model, rule.among)).map((entity) => entity.id));
         if (among.size === 0) empty('among');
         const within = (relation: Relation) => among.has(relation.from) && among.has(relation.to);
-        for (const loop of cyclesOf(model, within)) violation(loop, `${loop.slice(0, 5).map(name).join(', ')}${loop.length > 5 ? ` and ${loop.length - 5} more` : ''} form a loop, which rule "${rule.id}" forbids.`, loop.join(','));
+        for (const loop of cyclesOf(model, within)) violation(loop, [], `${loop.slice(0, 5).map(name).join(', ')}${loop.length > 5 ? ` and ${loop.length - 5} more` : ''} form a loop, which rule "${rule.id}" forbids.`, loop.join(','));
         break;
       }
       case 'no-shared-store': {
@@ -293,7 +335,7 @@ export function assertFindings(model: ArchModel, rules: readonly Rule[]): Findin
         if (stores.length === 0) empty('store');
         for (const store of stores) {
           const writers = [...new Set(model.relations.filter((relation) => relation.to === store.id && relation.semantic && WRITES.has(relation.semantic)).map((relation) => relation.from))];
-          if (writers.length > 1) violation([store.id, ...writers], `${name(store.id)} is written by ${writers.slice(0, 5).map(name).join(', ')}${writers.length > 5 ? ` and ${writers.length - 5} more` : ''}; rule "${rule.id}" allows one writer.`, store.id);
+          if (writers.length > 1) violation([store.id, ...writers], [], `${name(store.id)} is written by ${writers.slice(0, 5).map(name).join(', ')}${writers.length > 5 ? ` and ${writers.length - 5} more` : ''}; rule "${rule.id}" allows one writer.`, store.id);
         }
         break;
       }
@@ -304,11 +346,9 @@ export function assertFindings(model: ArchModel, rules: readonly Rule[]): Findin
         if (boundaries.length === 0) empty('boundary');
         else if (!entities.some(isVia)) empty('via');
         for (const boundary of boundaries) {
-          for (const relation of model.relations) {
-            if (!relation.crosses.includes(boundary.id)) continue;
-            const ends = [model.entities.get(relation.from), model.entities.get(relation.to)];
-            if (ends.some((end) => end && isVia(end))) continue;
-            violation([relation.from, relation.to, ...relation.edges], `${name(relation.from)} and ${name(relation.to)} are connected across ${name(boundary.id)} without going through what rule "${rule.id}" allows.`, `${boundary.id}:${relation.id}`);
+          const crossing = model.relations.filter((relation) => relation.crosses.includes(boundary.id) && ![model.entities.get(relation.from), model.entities.get(relation.to)].some((end) => end && isVia(end)));
+          for (const claim of claims(crossing)) {
+            claimed(claim, (drawn) => `${name(claim.from)} and ${name(claim.to)} are connected across ${name(boundary.id)}${drawn ? `${drawn},` : ''} without going through what rule "${rule.id}" allows.`, `${boundary.id}:`);
           }
         }
         break;
@@ -318,12 +358,13 @@ export function assertFindings(model: ArchModel, rules: readonly Rule[]): Findin
         if (of.length === 0) empty('of');
         const has: Record<Requirement, (entity: Entity) => boolean> = {
           technology: (entity) => !!entity.technology,
-          description: (entity) => !!entity.description,
+          // A description is each drawing's own: the part has one when any drawing gives it one.
+          description: (entity) => drawingsOf(entity).some((drawing) => !!drawing.description),
           evidence: (entity) => entity.evidence.length > 0,
-          boundary: (entity) => entity.boundaries.length > 0,
+          boundary: (entity) => drawingsOf(entity).some((drawing) => drawing.boundaries.length > 0),
         };
         const lacks: Record<Requirement, string> = { technology: 'no technology', description: 'no description', evidence: 'no evidence', boundary: 'no boundary around it' };
-        for (const entity of of) if (!has[rule.require](entity)) violation([entity.id], `${name(entity.id)} has ${lacks[rule.require]}, which rule "${rule.id}" requires.`, rule.require);
+        for (const entity of of) if (!has[rule.require](entity)) violation([entity.id], [], `${name(entity.id)} has ${lacks[rule.require]}, which rule "${rule.id}" requires.`, rule.require);
         break;
       }
     }

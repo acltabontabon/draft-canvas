@@ -12,6 +12,7 @@
  * lenient reader) goes after the known ones, sorted, with its own value deep-sorted the same way.
  * A key whose value is `undefined` is not written at all — "absent" is the only spelling of none.
  */
+import { canonicalSources } from '../document/sources';
 import { canonicalStyle } from '../document/style';
 import type {
   Attachment,
@@ -19,6 +20,8 @@ import type {
   DraftEdge,
   DraftFlow,
   DraftFlowStep,
+  DraftStepEnter,
+  DraftStepFrame,
   DraftInk,
   DraftInside,
   DraftNode,
@@ -27,7 +30,9 @@ import type {
   DraftViewport,
   EdgeAnchor,
   EdgeDetails,
+  NodeLink,
   OpenPoint,
+  OpenPointReply,
   OpenPointTarget,
   SeqFragment,
   SeqGroup,
@@ -87,7 +92,13 @@ const NODE_KEYS = [
   'sequence',
   'held',
   'link',
+  'same',
+  'ownName',
+  'proposed',
+  'owner',
+  'links',
 ] as const satisfies KeysOf<DraftNode>;
+const NODE_LINK_KEYS = ['title', 'url'] as const satisfies KeysOf<NodeLink>;
 const SEQUENCE_KEYS = ['participants', 'groups', 'items', 'numberMessages'] as const satisfies KeysOf<DraftSequence>;
 const SEQ_PARTICIPANT_KEYS = [
   'id',
@@ -155,15 +166,20 @@ const EDGE_KEYS = [
   'semanticsOrigin',
   'attachments',
   'evidence',
+  'confirmed',
+  'proposed',
   'deliveryAttempts',
 ] as const satisfies KeysOf<DraftEdge>;
-const STEP_KEYS = ['id', 'edgeId', 'extraEdgeIds', 'extraNodeIds', 'viewport', 'caption'] as const satisfies KeysOf<DraftFlowStep>;
-const FLOW_KEYS = ['id', 'title', 'steps', 'accent', 'variantOf'] as const satisfies KeysOf<DraftFlow>;
+const STEP_KEYS = ['id', 'edgeId', 'extraEdgeIds', 'extraNodeIds', 'viewport', 'frame', 'enter', 'caption', 'note', 'show'] as const satisfies KeysOf<DraftFlowStep>;
+const STEP_FRAME_KEYS = ['x', 'y', 'width', 'height'] as const satisfies KeysOf<DraftStepFrame>;
+const STEP_ENTER_KEYS = ['nodeId', 'flowId'] as const satisfies KeysOf<DraftStepEnter>;
+const FLOW_KEYS = ['id', 'title', 'steps', 'accent', 'variantOf', 'buildUp'] as const satisfies KeysOf<DraftFlow>;
 const INSIDE_KEYS = ['nodes', 'edges', 'flows', 'ink', 'viewport', 'level'] as const satisfies KeysOf<DraftInside>;
 const INK_KEYS = ['id', 'tool', 'color', 'size', 'x', 'y', 'points', 'pressure'] as const satisfies KeysOf<DraftInk>;
 const SETTINGS_KEYS = ['showSequence', 'grid'] as const satisfies KeysOf<DraftSettings>;
 const OPEN_POINT_TARGET_KEYS = ['kind', 'id'] as const satisfies KeysOf<OpenPointTarget>;
-const OPEN_POINT_KEYS = ['id', 'kind', 'context', 'targets', 'resolved', 'resolution'] as const satisfies KeysOf<OpenPoint>;
+const OPEN_POINT_KEYS = ['id', 'kind', 'context', 'targets', 'resolved', 'resolution', 'replies'] as const satisfies KeysOf<OpenPoint>;
+const OPEN_POINT_REPLY_KEYS = ['id', 'by', 'text', 'at'] as const satisfies KeysOf<OpenPointReply>;
 
 type Nested = Partial<Record<string, (value: unknown) => unknown>>;
 
@@ -220,12 +236,12 @@ const edge = orderedIfObject(EDGE_KEYS, {
   targetAnchor: anchor,
   attachments,
 });
-const step = orderedIfObject(STEP_KEYS, { viewport });
+const step = orderedIfObject(STEP_KEYS, { viewport, frame: orderedIfObject(STEP_FRAME_KEYS), enter: orderedIfObject(STEP_ENTER_KEYS) });
 const flow = orderedIfObject(FLOW_KEYS, { steps: list(step) });
 const flows = list(flow);
 const edges = list(edge);
 const ink = list(orderedIfObject(INK_KEYS));
-const openPoint = orderedIfObject(OPEN_POINT_KEYS, { targets: list(orderedIfObject(OPEN_POINT_TARGET_KEYS)) });
+const openPoint = orderedIfObject(OPEN_POINT_KEYS, { targets: list(orderedIfObject(OPEN_POINT_TARGET_KEYS)), replies: list(orderedIfObject(OPEN_POINT_REPLY_KEYS)) });
 
 // An item may be a fragment, whose branches hold items.
 function sequenceItem(value: unknown): unknown {
@@ -242,7 +258,7 @@ const sequence = orderedIfObject(SEQUENCE_KEYS, {
 
 // `node` and `inside` refer to each other: a room holds nodes, and a node may hold a room.
 function node(value: unknown): unknown {
-  return orderedIfObject(NODE_KEYS, { attachments, evidence: deepSorted, inside, sequence })(value);
+  return orderedIfObject(NODE_KEYS, { attachments, evidence: deepSorted, inside, sequence, links: list(orderedIfObject(NODE_LINK_KEYS)) })(value);
 }
 function inside(value: unknown): unknown {
   return orderedIfObject(INSIDE_KEYS, { nodes: list(node), edges, flows, ink, viewport })(value);
@@ -262,4 +278,6 @@ export const canonical = {
   openPoints: list(openPoint) as (points: OpenPoint[]) => unknown,
   // A style orders its own keys: the check that makes it safe is also what makes it canonical.
   style: canonicalStyle,
+  // Id then name, in id order: the one order the list is kept in.
+  sources: canonicalSources,
 } satisfies Partial<Record<keyof DraftDocument, unknown>>;

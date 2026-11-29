@@ -13,7 +13,7 @@
  */
 import { createId } from './ids';
 import { LIMITS } from './limits';
-import type { Accent, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftViewport } from './types';
+import type { Accent, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftStepEnter, DraftStepFrame, DraftViewport, StepShow } from './types';
 
 export interface CreateFlowInput {
   title?: string;
@@ -70,7 +70,8 @@ export function flowHasMembers(doc: DraftDocument, flow: DraftFlow): boolean {
     (step) =>
       (step.edgeId !== undefined && edgeIds.has(step.edgeId)) ||
       step.extraEdgeIds?.some((id) => edgeIds.has(id)) ||
-      step.extraNodeIds?.some((id) => nodeIds.has(id)),
+      step.extraNodeIds?.some((id) => nodeIds.has(id)) ||
+      (step.enter !== undefined && nodeIds.has(step.enter.nodeId)),
   );
   byNodes.set(doc.nodes, result);
   return result;
@@ -141,16 +142,29 @@ function nodeStepsOf(steps: readonly DraftFlowStep[], edges: readonly DraftEdge[
     }
     steps.forEach((step, index) => {
       for (const id of step.extraNodeIds ?? []) add(id, index + 1);
+      // The shape a step goes inside is lit by that step, like one it names outright.
+      if (step.enter && !step.extraNodeIds?.includes(step.enter.nodeId)) add(step.enter.nodeId, index + 1);
     });
     return positions;
   });
 }
 
+/**
+ * Whether a step has anything left to show: a connector, a shape, a view of its own, or a shape to
+ * go inside. The one rule for "is this still a step", shared by validation, pruning and the
+ * resolver (`presentation/steps.ts`), which asks it of what still exists.
+ */
+export function stepShowsSomething(step: DraftFlowStep): boolean {
+  return Boolean(
+    step.edgeId || step.extraEdgeIds?.length || step.extraNodeIds?.length || step.viewport || step.frame || step.enter,
+  );
+}
+
 /** Whether presenting the flow would show at least one step — `flowHasMembers`, or a step that
- *  pins its own viewport (a "frame" step with nothing but a camera position still plays). Mirrors
- *  `resolveFlowStep`'s non-null rule in `presentation/steps.ts`. */
+ *  shows a view of its own (a scene with nothing but a `frame`, or an older pinned `viewport`,
+ *  still plays). Mirrors `resolveFlowStep`'s non-null rule in `presentation/steps.ts`. */
 export function flowIsPlayable(doc: DraftDocument, flow: DraftFlow): boolean {
-  return flowHasMembers(doc, flow) || flow.steps.some((step) => step.viewport !== undefined);
+  return flowHasMembers(doc, flow) || flow.steps.some((step) => step.viewport !== undefined || step.frame !== undefined);
 }
 
 /**
@@ -513,6 +527,149 @@ export function removeStepExtraEdge(
   });
 }
 
+/** Sets, or clears (absent), whether the flow is built up as it is told — see `DraftFlow.buildUp`. */
+export function setFlowBuildUp(doc: DraftDocument, flowId: string, buildUp: boolean): DraftDocument {
+  const flow = findFlow(doc, flowId);
+  if (!flow || (flow.buildUp === true) === buildUp) return doc;
+  const next = { ...flow };
+  if (buildUp) next.buildUp = true;
+  else delete next.buildUp;
+  return withFlows(
+    doc,
+    doc.flows.map((f) => (f.id === flowId ? next : f)),
+  );
+}
+
+/** A frame as the file keeps it: finite, a real size, inside the coordinate limits. `undefined`
+ *  for one that shows nothing. Shared with validation, so a frame is the same thing wherever it
+ *  comes from. */
+export function cleanStepFrame(frame: { x?: unknown; y?: unknown; width?: unknown; height?: unknown }): DraftStepFrame | undefined {
+  const { x, y, width, height } = frame;
+  if (![x, y, width, height].every((value) => typeof value === 'number' && Number.isFinite(value))) return undefined;
+  if ((width as number) < MIN_FRAME_SIZE || (height as number) < MIN_FRAME_SIZE) return undefined;
+  const within = (value: number) => Math.min(LIMITS.maxCoordinate, Math.max(-LIMITS.maxCoordinate, value));
+  return {
+    x: within(x as number),
+    y: within(y as number),
+    width: Math.min(MAX_FRAME_SIZE, width as number),
+    height: Math.min(MAX_FRAME_SIZE, height as number),
+  };
+}
+
+/** Smaller than the smallest shape is a point, not a picture. */
+const MIN_FRAME_SIZE = LIMITS.minNodeSize;
+/** A frame may take in the whole coordinate space, and no more. */
+const MAX_FRAME_SIZE = LIMITS.maxCoordinate * 2;
+
+/** What a new scene step shows — see `addSceneStep`. */
+export interface SceneStepInput {
+  frame?: DraftStepFrame;
+  extraNodeIds?: readonly string[];
+  extraEdgeIds?: readonly string[];
+}
+
+/**
+ * Appends a step with no connector of its own: a view of the room (`frame`), some shapes and
+ * connectors lit together, or both. Unlike `addStepToFlow`, nothing here leads the step, so the
+ * one-connector-leads-one-step rule does not apply: a connector may be lit by any number of these.
+ * No-op when nothing it names exists and it shows no view, or the flow is full.
+ */
+export function addSceneStep(doc: DraftDocument, flowId: string, scene: SceneStepInput): DraftDocument {
+  const flow = findFlow(doc, flowId);
+  if (!flow || flow.steps.length >= LIMITS.maxStepsPerFlow) return doc;
+  const nodeIds = idsOf(doc.nodes);
+  const edgeIds = idsOf(doc.edges);
+  const unique = (ids: readonly string[] | undefined, known: ReadonlySet<string>) =>
+    [...new Set(ids ?? [])].filter((id) => known.has(id)).slice(0, LIMITS.maxExtraMembersPerStep);
+  const extraNodeIds = unique(scene.extraNodeIds, nodeIds);
+  const extraEdgeIds = unique(scene.extraEdgeIds, edgeIds);
+  const frame = scene.frame ? cleanStepFrame(scene.frame) : undefined;
+  if (!frame && extraNodeIds.length === 0 && extraEdgeIds.length === 0) return doc;
+
+  const step: DraftFlowStep = { id: createId('fs') };
+  if (extraEdgeIds.length > 0) step.extraEdgeIds = extraEdgeIds;
+  if (extraNodeIds.length > 0) step.extraNodeIds = extraNodeIds;
+  if (frame) step.frame = frame;
+  return withFlows(
+    doc,
+    doc.flows.map((f) => (f.id === flowId ? { ...f, steps: [...f.steps, step] } : f)),
+  );
+}
+
+/**
+ * Sets, or clears (`undefined`), the part of the room a step shows. A frame takes the place of an
+ * older pinned `viewport`: the step has one view of its own, never two. Clearing takes both away,
+ * which is what "let the camera frame this step itself" has always meant; a step left with
+ * nothing to show (a scene that was only its view) is kept as it is rather than emptied.
+ */
+export function setStepFrame(
+  doc: DraftDocument,
+  flowId: string,
+  stepId: string,
+  frame: DraftStepFrame | undefined,
+): DraftDocument {
+  const cleaned = frame ? cleanStepFrame(frame) : undefined;
+  if (frame && !cleaned) return doc;
+  return updateStep(doc, flowId, stepId, (step) => {
+    const { viewport: _viewport, frame: before, ...rest } = step;
+    if (cleaned) {
+      if (!step.viewport && before && before.x === cleaned.x && before.y === cleaned.y && before.width === cleaned.width && before.height === cleaned.height) return step;
+      return { ...rest, frame: cleaned };
+    }
+    if (!step.viewport && !before) return step;
+    return stepShowsSomething(rest) ? rest : step;
+  });
+}
+
+/** Sets, or clears (empty), what the presenter wants to remember to say at a step. */
+export function updateFlowStepNote(doc: DraftDocument, flowId: string, stepId: string, note: string): DraftDocument {
+  const trimmed = note.trim().slice(0, LIMITS.maxStepNoteLength);
+  return updateStep(doc, flowId, stepId, (step) => {
+    if ((step.note ?? '') === trimmed) return step;
+    if (!trimmed) {
+      const { note: _drop, ...rest } = step;
+      return rest;
+    }
+    return { ...step, note: trimmed };
+  });
+}
+
+/** Sets, or clears (`undefined`), what of a proposed change a step shows while presenting — see `DraftFlowStep.show`. */
+export function setStepShow(doc: DraftDocument, flowId: string, stepId: string, show: StepShow | undefined): DraftDocument {
+  return updateStep(doc, flowId, stepId, (step) => {
+    if (step.show === show) return step;
+    if (show) return { ...step, show };
+    const { show: _drop, ...rest } = step;
+    return rest;
+  });
+}
+
+/**
+ * Sets, or clears (`undefined`), the shape a step goes inside. The shape must be one of this room;
+ * whether it can hold an inside is the caller's to know (`depth/tree.ts`), as it is for Look inside.
+ * `flowId` names a flow of the room inside and is kept as given: that room is not this one's to read.
+ * Clearing is refused for a step that would then show nothing.
+ */
+export function setStepEnter(
+  doc: DraftDocument,
+  flowId: string,
+  stepId: string,
+  enter: DraftStepEnter | undefined,
+): DraftDocument {
+  if (enter && !doc.nodes.some((node) => node.id === enter.nodeId)) return doc;
+  return updateStep(doc, flowId, stepId, (step) => {
+    if (enter) {
+      if (step.enter?.nodeId === enter.nodeId && step.enter.flowId === enter.flowId) return step;
+      return { ...step, enter: enter.flowId ? { nodeId: enter.nodeId, flowId: enter.flowId } : { nodeId: enter.nodeId } };
+    }
+    if (!step.enter) return step;
+    const { enter: _drop, ...rest } = step;
+    // The shape was what the step was about: left lit, so the step is still one.
+    if (!stepShowsSomething(rest)) return { ...rest, extraNodeIds: [step.enter.nodeId] };
+    return rest;
+  });
+}
+
 /** Sets, or clears (`undefined`), a step's explicit playback viewport. */
 export function setStepViewport(
   doc: DraftDocument,
@@ -561,7 +718,7 @@ export function spliceEdgeInFlows(
         const [first, ...rest] = replacementEdgeIds.filter((id) => !leading.has(id));
         if (first === undefined) {
           const { edgeId: _replaced, ...withoutEdge } = step;
-          if (step.extraEdgeIds?.length || step.extraNodeIds?.length || step.viewport) steps.push(withoutEdge);
+          if (stepShowsSomething(withoutEdge)) steps.push(withoutEdge);
           continue;
         }
         steps.push({ ...step, edgeId: first });
@@ -595,7 +752,8 @@ export function spliceEdgeInFlows(
  * The reverse of `spliceEdgeInFlows`: two connectors through a shape that is going away
  * (`A → G`, `G → B`) become one (`A → B`). Every step that named either now names `mergedEdgeId`.
  * A flow told the two as consecutive beats, so once the first of them names the merged connector
- * the second is folded into it — its caption appended, its extra members added — rather than
+ * the second is folded into it — its caption and its note appended, its extra members added, the
+ * shape it goes inside and the view it pinned kept where the first has none — rather than
  * telling the same connector twice. Extra-member lists get the merged connector in place.
  * No-op if neither connector is in any flow.
  */
@@ -638,11 +796,24 @@ export function mergeEdgesInFlows(
         const nodes = [...(kept.extraNodeIds ?? []), ...(rewritten.extraNodeIds ?? [])]
           .filter((id, index, all) => all.indexOf(id) === index)
           .slice(0, LIMITS.maxExtraMembersPerStep);
+        // What the presenter meant to say at each is said at the one step, in order, as the
+        // captions are. A note runs over lines, so the two are set on lines of their own.
+        const note = [kept.note, rewritten.note].filter(Boolean).join('\n').slice(0, LIMITS.maxStepNoteLength);
+        // A step goes inside one shape and shows one view, so of two the first is kept: it is the
+        // step that stays, and where the telling was already going. The second's is taken only
+        // when the first had none; dropped with the step, as it was, a way into a room or a
+        // picture someone framed went without a word.
+        const enter = kept.enter ?? rewritten.enter;
+        const view: Pick<DraftFlowStep, 'frame' | 'viewport'> =
+          kept.frame || kept.viewport ? {} : rewritten.frame ? { frame: rewritten.frame } : rewritten.viewport ? { viewport: rewritten.viewport } : {};
         steps[mergedIndex] = {
           ...kept,
           ...(caption ? { caption } : {}),
+          ...(note ? { note } : {}),
           ...(extras.length > 0 ? { extraEdgeIds: extras } : {}),
           ...(nodes.length > 0 ? { extraNodeIds: nodes } : {}),
+          ...(enter ? { enter } : {}),
+          ...view,
         };
         continue;
       }
@@ -657,10 +828,11 @@ export function mergeEdgesInFlows(
 
 /**
  * Repairs (rather than always dropping) a step referencing a deleted
- * connector or node: a dangling primary `edgeId` is cleared, and dangling
- * ids are filtered out of `extraEdgeIds`/`extraNodeIds` — the step survives
- * if anything is still left for it to show, a pinned `viewport` included. A
- * step with nothing left at all is the only one actually removed.
+ * connector or node: a dangling primary `edgeId` is cleared, dangling
+ * ids are filtered out of `extraEdgeIds`/`extraNodeIds`, and `enter` goes with
+ * the shape it went inside — the step survives if anything is still left for
+ * it to show, a view of its own included. A step with nothing left at all is
+ * the only one actually removed.
  */
 export function pruneFlowSteps(
   doc: DraftDocument,
@@ -679,21 +851,24 @@ export function pruneFlowSteps(
       const extraNodeIds = step.extraNodeIds?.filter((id) => !removedNodeIds.has(id));
       const extraNodesTrimmed = (extraNodeIds?.length ?? 0) !== (step.extraNodeIds?.length ?? 0);
 
-      if (!primaryRemoved && !extraEdgesTrimmed && !extraNodesTrimmed) {
+      const enterRemoved = step.enter !== undefined && removedNodeIds.has(step.enter.nodeId);
+
+      if (!primaryRemoved && !extraEdgesTrimmed && !extraNodesTrimmed && !enterRemoved) {
         steps.push(step);
         continue;
       }
       flowChanged = true;
       const next: DraftFlowStep = { ...step };
       if (primaryRemoved) delete next.edgeId;
+      if (enterRemoved) delete next.enter;
       if (extraEdgeIds && extraEdgeIds.length > 0) next.extraEdgeIds = extraEdgeIds;
       else delete next.extraEdgeIds;
       if (extraNodeIds && extraNodeIds.length > 0) next.extraNodeIds = extraNodeIds;
       else delete next.extraNodeIds;
 
-      // A pinned view is still something to show (same rule as `validate.ts`), so the
+      // A view of its own is still something to show (same rule as `validate.ts`), so the
       // step — and its caption — survive losing every member.
-      if (!next.edgeId && !next.extraEdgeIds?.length && !next.extraNodeIds?.length && !next.viewport) continue;
+      if (!stepShowsSomething(next)) continue;
       steps.push(next);
     }
     if (!flowChanged) return flow;

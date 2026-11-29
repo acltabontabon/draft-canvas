@@ -10,9 +10,9 @@ describe('complete example and shared starting points', () => {
   it('builds ordinary editable content with fresh ids and a playable explanation', () => {
     const first = exampleCanvas();
     const second = exampleCanvas();
-    expect(first.nodes).toHaveLength(4);
-    expect(first.flows[0]!.steps).toHaveLength(3);
-    expect(first.nodes[1]!.attachments).toHaveLength(1);
+    expect(first.nodes).toHaveLength(6);
+    expect(first.flows[0]!.steps).toHaveLength(5);
+    expect(first.nodes.find((node) => node.type === 'queue')!.attachments).toHaveLength(1);
     expect(first.nodes.map((node) => node.id)).not.toEqual(second.nodes.map((node) => node.id));
     // The gallery features five starters on an empty canvas; the example is not one of them.
     expect(vendoredCatalog().starters.filter((s) => s.featured).map((s) => s.id)).toHaveLength(5);

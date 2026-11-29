@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: orders-api
+  datasource:
+    url: jdbc:postgresql://orders_app:hunter2-not-a-real-password@orders-db.internal:5432/orders
+    username: orders_app
+    password: hunter2-not-a-real-password
+  kafka:
+    bootstrap-servers: kafka-1.internal:9092,kafka-2.internal:9092
+server:
+  port: 8081
+
+payments:
+  base-url: https://payments.internal:8443/api
+  api-key: sk_live_not_a_real_key_0000
+
+shop:
+  topics:
+    order-cancelled: orders.cancelled.v1
+---
+spring:
+  config:
+    activate:
+      on-profile: staging
+  datasource:
+    url: jdbc:postgresql://orders-db.staging.internal:5432/orders

@@ -17,20 +17,15 @@
  *
  * Nothing here moves anything: `commands/junctions.ts` hands the result to the camera.
  */
+import { easeInOut, easeOut, flightMs, glideMs } from '../camera/moves';
+import { centredIn, inside, onScreen, usableArea, type Insets, type View } from '../camera/view';
 import type { Bounds } from '../document/geometry';
 import type { DraftViewport } from '../document/types';
 
-export interface View {
-  width: number;
-  height: number;
-}
-
-export interface Insets {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
+// The view and its insets are the camera's own (`camera/view.ts`), and the durations and curves its
+// named moves (`camera/moves.ts`); named here as they always were for what follows a Junction.
+export type { Insets, View };
+export { FLIGHT_MAX_MS, FLIGHT_MIN_MS, GLIDE_MAX_MS, GLIDE_MIN_MS, easeInOut, easeOut } from '../camera/moves';
 
 /** React Flow's own range (`minZoom`/`maxZoom` in `Canvas.tsx`). */
 const MIN_ZOOM = 0.1;
@@ -53,36 +48,6 @@ export interface Arrival {
   kind: ArrivalKind;
 }
 
-function usable(view: View, insets: Insets): Bounds {
-  return {
-    x: insets.left,
-    y: insets.top,
-    width: Math.max(0, view.width - insets.left - insets.right),
-    height: Math.max(0, view.height - insets.top - insets.bottom),
-  };
-}
-
-function onScreen(box: Bounds, camera: DraftViewport): Bounds {
-  return { x: box.x * camera.zoom + camera.x, y: box.y * camera.zoom + camera.y, width: box.width * camera.zoom, height: box.height * camera.zoom };
-}
-
-function inside(inner: Bounds, outer: Bounds, margin: number): boolean {
-  return (
-    inner.x >= outer.x + margin &&
-    inner.y >= outer.y + margin &&
-    inner.x + inner.width <= outer.x + outer.width - margin &&
-    inner.y + inner.height <= outer.y + outer.height - margin
-  );
-}
-
-function centredOn(box: Bounds, area: Bounds, zoom: number): DraftViewport {
-  return {
-    x: area.x + area.width / 2 - (box.x + box.width / 2) * zoom,
-    y: area.y + area.height / 2 - (box.y + box.height / 2) * zoom,
-    zoom,
-  };
-}
-
 function fits(box: Bounds, area: Bounds, zoom: number, padding: number): boolean {
   return box.width * zoom <= area.width - padding * 2 && box.height * zoom <= area.height - padding * 2;
 }
@@ -96,18 +61,18 @@ function fits(box: Bounds, area: Bounds, zoom: number, padding: number): boolean
  * room (not measured yet, or all chrome) answers `stay`: moving blind is worse than not moving.
  */
 export function arrivalFrame(context: Bounds, focus: Bounds, camera: DraftViewport, view: View, insets: Insets): Arrival {
-  const area = usable(view, insets);
+  const area = usableArea(view, insets);
   if (area.width <= PADDING * 2 || area.height <= PADDING * 2) return { camera, kind: 'stay' };
 
   const useful = camera.zoom >= ARRIVAL_READABLE_ZOOM && camera.zoom <= ARRIVAL_KEEP_MAX_ZOOM;
   if (useful && inside(onScreen(context, camera), area, COMFORT)) return { camera, kind: 'stay' };
-  if (useful && fits(context, area, camera.zoom, PADDING)) return { camera: centredOn(context, area, camera.zoom), kind: 'pan' };
+  if (useful && fits(context, area, camera.zoom, PADDING)) return { camera: centredIn(context, area, camera.zoom), kind: 'pan' };
 
   const ideal = Math.min((area.width - PADDING * 2) / Math.max(1, context.width), (area.height - PADDING * 2) / Math.max(1, context.height), ARRIVAL_MAX_ZOOM);
-  if (ideal >= ARRIVAL_READABLE_ZOOM) return { camera: centredOn(context, area, ideal), kind: ideal === camera.zoom ? 'pan' : 'fit' };
+  if (ideal >= ARRIVAL_READABLE_ZOOM) return { camera: centredIn(context, area, ideal), kind: ideal === camera.zoom ? 'pan' : 'fit' };
   // Too much to show legibly: stay readable, and keep the Junction itself in the middle.
   const zoom = Math.max(MIN_ZOOM, ARRIVAL_READABLE_ZOOM);
-  return { camera: centredOn(focus, area, zoom), kind: zoom === camera.zoom ? 'pan' : 'fit' };
+  return { camera: centredIn(focus, area, zoom), kind: zoom === camera.zoom ? 'pan' : 'fit' };
 }
 
 /** A straight pan at one zoom, or the eased zoom-out-and-in flight. */
@@ -126,16 +91,6 @@ export interface Journey {
    */
   length: number;
 }
-
-export const GLIDE_MIN_MS = 180;
-export const GLIDE_MAX_MS = 300;
-export const FLIGHT_MIN_MS = 300;
-export const FLIGHT_MAX_MS = 850;
-
-/** Soft landing, quick start: a short pan should feel answered at once. */
-export const easeOut = (t: number): number => 1 - (1 - t) ** 3;
-/** Soft at both ends: a flight that starts hard reads as a lurch. */
-export const easeInOut = (t: number): number => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 
 const RHO = Math.SQRT2;
 
@@ -186,9 +141,7 @@ export function journeyOf(from: DraftViewport, to: DraftViewport, view: View): J
 
   const length = pathLength(start, end);
   if (screens <= 0.9 && zoomRatio <= 1.35) {
-    const duration = Math.round(Math.min(GLIDE_MAX_MS, GLIDE_MIN_MS + (GLIDE_MAX_MS - GLIDE_MIN_MS) * (screens / 0.9)));
-    return { kind: 'glide', duration, interpolate: 'linear', ease: easeOut, length };
+    return { kind: 'glide', duration: glideMs(screens), interpolate: 'linear', ease: easeOut, length };
   }
-  const duration = Math.round(Math.min(FLIGHT_MAX_MS, Math.max(FLIGHT_MIN_MS, 200 + 130 * length)));
-  return { kind: 'flight', duration, interpolate: 'smooth', ease: easeInOut, length };
+  return { kind: 'flight', duration: flightMs(length), interpolate: 'smooth', ease: easeInOut, length };
 }

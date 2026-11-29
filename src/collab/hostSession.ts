@@ -17,7 +17,7 @@ import { ByteBudget, CLOSE_GRACE_MS, GONE_MS, HEARTBEAT_MS, HELLO_TIMEOUT_MS, HO
 import { Authorship } from './authorship';
 import { resumeProof, sameSecret } from './rendezvous';
 import { repairReferences } from './repair';
-import { HostCore, HOST_ORIGIN, type Commit, type PeerLedger } from './hostCore';
+import { HostCore, HOST_ORIGIN, type Commit, type HostOptions, type PeerLedger } from './hostCore';
 import {
   encode,
   exceedsMessageLimit,
@@ -197,7 +197,7 @@ export class HostSession {
   private readonly owner: { name: string };
   private readonly clock: Clock;
 
-  constructor(env: HostEnvironment, events: HostEvents, owner: { name: string }, clock: Clock = REAL_CLOCK) {
+  constructor(env: HostEnvironment, events: HostEvents, owner: { name: string }, clock: Clock = REAL_CLOCK, options: HostOptions = {}) {
     this.env = env;
     this.events = events;
     this.owner = owner;
@@ -205,7 +205,7 @@ export class HostSession {
     // The first copy anyone gets is held to the same rules as every commit after it (`commitLocal`).
     const file = env.readFile();
     const repaired = repairReferences(file);
-    this.core = new HostCore(repaired !== file && !env.isBusy() && env.applyRemote(repaired) ? repaired : file, () => clock.now());
+    this.core = new HostCore(repaired !== file && !env.isBusy() && env.applyRemote(repaired) ? repaired : file, () => clock.now(), options);
     this.scheduleHeartbeat();
   }
 
@@ -410,6 +410,8 @@ export class HostSession {
       role: slot.ledger.role,
       seq: this.core.seq,
       snapshot: this.core.snapshot(),
+      // Whether references are shared here, so their own copy can say so and not offer what will not be taken.
+      sources: this.core.sharesSources,
       ...this.resend(slot),
       // Only people still in the session: dropped places are kept for coming back, and listing them
       // here could push the list past what a collaborator accepts (`MAX_COLLABORATORS + 1`).
@@ -611,8 +613,37 @@ export class HostSession {
       file = repaired;
     }
     const commit = this.core.commitLocal(file);
+    // What was sent is the edit as a load keeps it (`HostCore.commitLocal`); where that is not what
+    // the editor wrote, the owner's canvas takes it too, so the owner looks at what everyone holds.
+    // Mid-gesture it waits: the next commit finds the same difference and tries again.
+    if (this.core.file !== file && !this.env.isBusy()) this.env.applyRemote(this.core.file);
     if (commit) this.broadcast({ t: 'commit', ...commit });
     return commit;
+  }
+
+  /**
+   * Whether collaborators are being sent the diagram's source references, as the session itself
+   * holds it: what it was started with, or what `setShareSources` last made it. Whoever shows the
+   * choice reads it here and keeps no copy of its own to fall out of step.
+   */
+  get sharesSources(): boolean {
+    return this.core.sharesSources;
+  }
+
+  /**
+   * Whether collaborators are sent the diagram's source references, changed while the session runs
+   * (`HostCore.setShareSources`). The owner's file is not changed, and turning it off recalls
+   * nothing that was already sent.
+   */
+  setShareSources(share: boolean): void {
+    if (this.ended) return;
+    if (share === this.core.sharesSources) return;
+    // What the owner did just before goes out under the choice that held when it was done.
+    this.commitLocal();
+    const commit = this.core.setShareSources(share);
+    // Told first, so the references that follow arrive at a copy that knows they are shared.
+    this.broadcast({ t: 'sources', shared: share });
+    if (commit) this.broadcast({ t: 'commit', ...commit });
   }
 
   setPresence(presence: Presence | null): void {
@@ -700,6 +731,8 @@ export class HostSession {
       this.closeSoon(pending.transport, reason);
     }
     this.slots.clear();
+    // What was held of deleted elements' references is the session's, and ends with it.
+    this.core.forgetKept();
     this.held.length = 0;
     this.heldBytes = 0;
     this.heldOut.clear();

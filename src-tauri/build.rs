@@ -111,6 +111,15 @@ const COMMANDS: &[&str] = &[
     "collab_lan_stop",
     "collab_lan_send",
     "collab_lan_close",
+    "source_connect",
+    "source_reconnect",
+    "source_resolve",
+    "source_set_scope",
+    "source_list",
+    "source_read",
+    "source_revision",
+    "source_forget",
+    "source_open_in_editor",
 ];
 
 fn main() {

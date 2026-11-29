@@ -169,6 +169,11 @@ function setPresenceOf(peerId: string, presence: Presence | null): void {
 export interface HostOptions {
   /** The owner's name as collaborators see it. */
   name: string;
+  /**
+   * Whether collaborators are sent the diagram's source references. Off unless the owner chose it
+   * for this session; never remembered for the next one.
+   */
+  shareSources?: boolean;
 }
 
 /** Starts sharing the canvas on screen. Idempotent while a session is running. */
@@ -203,8 +208,10 @@ export function startHosting(options: HostOptions): HostSession {
       }),
     },
     { name: options.name },
+    undefined,
+    { shareSources: options.shareSources === true },
   );
-  useCollabStore.setState({ ...COLLAB_AT_REST, role: 'host', status: 'live', access: 'owner', selfId: HOST_ORIGIN, selfName: options.name });
+  useCollabStore.setState({ ...COLLAB_AT_REST, role: 'host', status: 'live', access: 'owner', selfId: HOST_ORIGIN, selfName: options.name, sharesSources: options.shareSources === true });
   const session = host;
   // History is the owner's alone, captured from this canvas; it learns who contributed what.
   frozenTouches = null;
@@ -229,6 +236,16 @@ export function stopHosting(reason: EndReason = 'ended'): void {
   session.end(reason);
   cleanUp();
   useCollabStore.setState(COLLAB_AT_REST);
+}
+
+/**
+ * The owner's: whether collaborators are sent the diagram's source references, from now on. What
+ * was already sent stays sent; the owner's file is not changed either way.
+ */
+export function setSessionSharesSources(share: boolean): void {
+  if (!host || host.isEnded) return;
+  host.setShareSources(share);
+  useCollabStore.setState({ sharesSources: share });
 }
 
 export function hostSession(): HostSession | null {
@@ -300,7 +317,7 @@ export function undoChangesOf(peerId: string, name: string): UndoChangesOutcome 
   // Bringing back what they deleted, after others have added their own, could pass the limits —
   // the same check every collaborator's patch gets.
   if (!withinLimits(reverted) || !idsUnique(reverted)) return 'too-large';
-  if (!useEditorStore.getState().applyToFile(`Undo ${name}’s changes`, (file) => withLocalView(reverted, file))) return 'nothing';
+  if (!useEditorStore.getState().applyToFile(`Undo ${name}’s changes`, (file) => withLocalView(reverted, file), undefined, { asGiven: true })) return 'nothing';
   return result.partial || result.kept ? 'partial' : 'done';
 }
 
@@ -491,6 +508,12 @@ export function joinSession(transport: CollabTransport, options: JoinOptions): G
       presenter: (state: FollowState | null) => useCollabStore.setState({ presenter: state }),
       rejected: (reason: RejectReason) => ui.notify(REJECTIONS[reason], 'error'),
       unconfirmed: (count: number) => useCollabStore.setState({ unconfirmed: count }),
+      // Told on joining and whenever the owner changes it.
+      sources: (shared: boolean) => useCollabStore.setState({ sharesSources: shared }),
+      // An edit of theirs to a reference, in a session that does not carry them: not taken, and said.
+      // In a session that does carry them, the same event means the list of sources, which is the owner's alone.
+      referencesNotShared: () =>
+        ui.notify(useCollabStore.getState().sharesSources ? 'The list of connected sources is the owner’s. That change was not kept.' : 'The owner is not sharing source references. That change was not kept.'),
       tooLarge: () => ui.notify('That change is too large to share live, so it was undone. Smaller edits still go through.', 'error'),
       backlogFull: () => ui.notify('Too many edits are waiting to be shared, so that change was undone. Wait for the connection to catch up before editing more.', 'error'),
       refusedLink: () => {

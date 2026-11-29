@@ -111,8 +111,27 @@ pub async fn settings_set(
     patch: SettingsPatch,
 ) -> Result<DesktopSettings, AppError> {
     let turned_on = patch.auto_check_updates == Some(true);
-    let settings = run_blocking(&app, move |_, state| {
-        Ok(state.settings.apply(patch)?.public())
+    let settings = run_blocking(&app, move |app, state| {
+        let editor = patch.source_editor;
+        let mut settings = state.settings.apply(patch)?;
+        // Which program a source's files open in is the person's to say, to the app itself: the
+        // page asking is only a request. Naming a program, or another one, waits for their answer
+        // in a dialog raised here; saying no leaves the setting as it was, and the page reads
+        // which from what comes back.
+        if let Some(wanted) = editor {
+            let now = crate::sources::set_editor(state, wanted, |question| {
+                let buttons = [
+                    format!("Use {}", wanted.program().unwrap_or("it")),
+                    "Cancel".to_string(),
+                ];
+                matches!(
+                    crate::dialogs::ask(app, "Open source files in an editor", question, &buttons),
+                    Ok(0)
+                )
+            })?;
+            settings.source_editor = now;
+        }
+        Ok(settings.public())
     })
     .await?;
     // Checking was switched back on: look now rather than tomorrow.
@@ -163,6 +182,7 @@ mod tests {
             settings: DesktopSettings {
                 close_behavior: crate::settings::CloseBehavior::Ask,
                 auto_check_updates: true,
+                source_editor: crate::sources::editor::SourceEditor::None,
             },
             projects: vec![ProjectInfo {
                 handle: "h_1".into(),
@@ -176,7 +196,7 @@ mod tests {
             json!({
                 "version": "1.10.0",
                 "platform": "macos",
-                "settings": {"closeBehavior": "ask", "autoCheckUpdates": true},
+                "settings": {"closeBehavior": "ask", "autoCheckUpdates": true, "sourceEditor": "none"},
                 "projects": [{"handle": "h_1", "name": "P", "displayPath": "~/P"}],
                 "tray": true
             })

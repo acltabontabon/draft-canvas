@@ -4,6 +4,7 @@ import { impactScope } from '../../src/checks/impact';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
 import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../../src/document/types';
 import { modelOf } from '../../src/model';
+import { line, plainStore, reshaped, room, shape, storeDrawnThrice, titled } from '../fixtures/drawnAgain';
 
 type NodeInput = Parameters<typeof createNode>[0];
 
@@ -255,6 +256,12 @@ describe('impact', () => {
     expect(impact.basis).toContain('not what was measured');
   });
 
+  it('counts a flow that only goes inside the part', () => {
+    const toured: DraftDocument = { ...shop, flows: [...shop.flows, { id: 'f3', title: 'A closer look', steps: [{ id: 's1', extraNodeIds: ['web'], enter: { nodeId: 'billing' } }] }] };
+    expect(impactOf(toured, 'billing')!.flows).toEqual([{ id: 'f2', title: 'Bill' }, { id: 'f3', title: 'A closer look' }]);
+    expect(impactOf(toured, 'api')!.flows).toEqual([{ id: 'f1', title: 'Place an order' }]);
+  });
+
   it('carries the outage walk\'s reading, by the same rules', () => {
     const impact = impactOf(shop, 'api')!;
     expect(impact.outage!.headline).toContain('Orders API');
@@ -404,5 +411,272 @@ describe('impact in one view', () => {
     expect(scope.elsewhere).toBe(2);
     expect(impactScope(doc, [], 'nope')).toEqual({ nodeIds: [], edgeIds: [], elsewhere: 0 });
     expect(impactScope(doc, [], 'other')).toMatchObject({ elsewhere: 0 });
+  });
+});
+
+const listed = (findings: { id: string; rule: string; subjects: string[] }[]) => findings.map((entry) => `${entry.id} ${entry.rule} ${entry.subjects.join(',')}`);
+const config = (list: unknown[]) => {
+  const parsed = parseConfig({ version: 1, rules: list });
+  if (!parsed.ok) throw new Error(parsed.errors.join('\n'));
+  return parsed.config;
+};
+
+/** Rules of every type, held against the store. */
+const STORE_RULES = [
+  { id: 'no-web-to-db', type: 'must-not-depend', from: { name: 'Web' }, to: { kind: ['database'] }, transitive: true },
+  { id: 'no-direct', type: 'must-not-depend', from: { name: 'Billing' }, to: { kind: ['database'] } },
+  { id: 'through-web', type: 'must-go-through', from: { kind: ['actor'] }, to: { kind: ['service'] }, via: { name: 'Audit' } },
+  { id: 'no-loops', type: 'no-cycle', among: { boundary: 'Store' } },
+  { id: 'one-writer', type: 'no-shared-store', store: {} },
+  { id: 'edge', type: 'crossing-only-via', boundary: 'Store', via: { name: 'Web' } },
+  { id: 'tech', type: 'must-have', of: { kind: ['service'] }, require: 'technology' },
+  { id: 'cited', type: 'must-have', of: { kind: ['service'] }, require: 'evidence', severity: 'info' },
+];
+
+describe('findings about a file where every part is drawn once', () => {
+  // Recorded before a part could be drawn again. A finding's id is named in waivers and baselines
+  // in other people's repositories: none of these may ever change.
+  it('keep the ids they have always had', async () => {
+    const store = plainStore();
+    expect(listed(builtinFindings(store))).toEqual(['ccc37e49aa37d028 review/shared-database db,orders,billing', 'ee5dc5410ea4e4f3 model/dependency-cycle billing,orders,stock']);
+    expect(listed(assertFindings(modelOf(store), config(STORE_RULES).rules))).toEqual([
+      'bc4c5747ec76ba0b rule/no-web-to-db web,db',
+      'fd469b90abb2eead rule/no-direct billing,db,b-db',
+      '0864eea9506e55b3 rule/through-web shopper,web,s-w',
+      '47ecab776aca19e5 rule/no-loops billing,orders,stock',
+      '4712342c6c32f61d rule/one-writer db,orders,billing',
+      '5da86382f8944d98 rule/edge orders,events,o-fan,fan-e',
+      '75fb68ae04d052a9 rule/edge orders,audit,o-fan,fan-a',
+      '1dddba88a7eca3e1 rule/tech web',
+      'b471a8f30a73aecf rule/tech billing',
+      '6344408839c0ce9f rule/tech stock',
+      '2aca075d82658aa6 rule/tech audit',
+      'f450f8d0b7b1b3de rule/cited web',
+      'bdbba8bb0b2868f7 rule/cited billing',
+      'e0c7428071a4eb22 rule/cited stock',
+      '2d9a92254b1a75ff rule/cited audit',
+    ]);
+    const report = await checkDiagram(store, { repo: memoryReader({ 'src/other.ts': 'x', 'compose.yaml': 'services:\n  orders:\n    depends_on: [audit]\n  audit: {}\n  mailer: {}\n' }), config: config(STORE_RULES), today: '2026-01-01' });
+    expect(report.checked).toEqual({ views: 2, parts: 10, relations: 11, evidence: { cited: 1, intact: 0 }, rules: 8 });
+    expect(listed(report.findings).filter((entry) => /evidence|compose|model/.test(entry))).toEqual([
+      '5df19f70b96fbe49 evidence/missing-file orders',
+      'ee5dc5410ea4e4f3 model/dependency-cycle billing,orders,stock',
+      '5de8ebc5a687d2a8 compose/undrawn-service ',
+    ]);
+  });
+
+  it('are worked out from their subjects unless told what they are about', () => {
+    const base: FindingInput = { rule: 'rule/x', class: 'violation', severity: 'error', subjects: ['a', 'b'], room: ['shop'], message: 'm' };
+    expect(finding(base).id).toBe(fingerprint(['rule/x', 'shop', 'a,b', ''].join('\u0000')));
+    // Told, neither the shapes that stand for the parts nor the view they are in is part of the id.
+    const told = finding({ ...base, identity: ['orders', 'b'] });
+    expect(told.id).toBe(fingerprint(['rule/x', '', 'orders,b', ''].join('\u0000')));
+    expect(finding({ ...base, subjects: ['other', 'b'], room: [], identity: ['orders', 'b'] }).id).toBe(told.id);
+    expect(told).not.toHaveProperty('identity');
+    expect(told.subjects).toEqual(['a', 'b']);
+  });
+});
+
+/**
+ * Orders calls Stock at the top, Stock calls Billing inside Warehouse, Billing calls Orders inside
+ * Accounts: a loop no single view shows, since each part is drawn again where its next call is.
+ */
+function loopAcrossViews(): DraftDocument {
+  const part = (id: string, name: string, same: string, x: number) => shape(id, 'service', name, { same, x });
+  return titled(
+    'Store',
+    [
+      part('orders', 'Orders', 'orders', 0),
+      part('stock', 'Stock', 'stock', 400),
+      shape('warehouse', 'service', 'Warehouse', { x: 800, inside: room([part('stock-w', 'Stock', 'stock', 0), part('billing', 'Billing', 'billing', 400)], [line('s-b', 'stock-w', 'billing')]) }),
+      shape('accounts', 'service', 'Accounts', { x: 1200, inside: room([part('billing-a', 'Billing', 'billing', 0), part('orders-a', 'Orders', 'orders', 400)], [line('b-o', 'billing-a', 'orders-a')]) }),
+    ],
+    [line('o-s', 'orders', 'stock')],
+  );
+}
+
+describe('checks of a part drawn in more than one view', () => {
+  it('find a loop that lies across views, and say so', () => {
+    const found = builtinFindings(loopAcrossViews()).filter((entry) => entry.rule === 'model/dependency-cycle');
+    expect(found).toHaveLength(1);
+    // Pointed at by the drawing that stands for each part: a person goes to a shape.
+    expect(found[0]).toMatchObject({ severity: 'warning', subjects: ['billing', 'orders', 'stock'], room: ['warehouse'] });
+    expect(found[0]!.message).toBe('"Billing", "Orders", "Stock" call each other in a loop across 3 views, as drawn.');
+  });
+
+  it('keep a finding its id when the drawing a part was founded from is deleted, or the file is reordered', () => {
+    const loop = (file: DraftDocument) => builtinFindings(file).find((entry) => entry.rule === 'model/dependency-cycle')!;
+    const whole = loopAcrossViews();
+    // Orders loses its first drawing; Stock still calls from the top through another line.
+    const moved = reshaped(whole, (node) => (node.id === 'orders' ? null : node));
+    const rewired = { ...moved, nodes: moved.nodes.map((node) => (node.id === 'accounts' ? { ...node, inside: { ...node.inside!, nodes: [...node.inside!.nodes, shape('stock-a', 'service', 'Stock', { same: 'stock', x: 800 })], edges: [...node.inside!.edges, line('o-s-a', 'orders-a', 'stock-a')] } } : node)) };
+    expect(loop(rewired).subjects).toEqual(['billing', 'orders-a', 'stock']);
+    expect(loop(rewired).id).toBe(loop(whole).id);
+    const flipped = reshaped({ ...whole, nodes: [...whole.nodes].reverse() }, (node) => (node.inside ? { ...node, inside: { ...node.inside, nodes: [...node.inside.nodes].reverse(), edges: [...node.inside.edges].reverse() } } : node));
+    expect(loop(flipped)).toEqual(loop(whole));
+  });
+
+  it('keeps the id a finding had before the part was first drawn again, at the top', () => {
+    const calls3 = [line('ab', 'a', 'b'), line('bc', 'b', 'c'), line('ca', 'c', 'a')];
+    const before = titled('Loop', [shape('a', 'service', 'A'), shape('b', 'service', 'B'), shape('c', 'service', 'C'), shape('host', 'service', 'Host')], calls3);
+    const after = titled('Loop', [shape('a', 'service', 'A', { same: 'a' }), shape('b', 'service', 'B'), shape('c', 'service', 'C'), shape('host', 'service', 'Host', { inside: room([shape('a2', 'service', 'A', { same: 'a' })]) })], calls3);
+    const loop = (file: DraftDocument) => builtinFindings(file).find((entry) => entry.rule === 'model/dependency-cycle')!;
+    expect(loop(after).id).toBe(loop(before).id);
+    expect(loop(after).message).toBe('"A", "B", "C" call each other in a loop, as drawn.');
+    // The same for rules about parts. A rule about single relations is from then on about the
+    // dependency wherever it is drawn, and is a new finding once: its waiver needs renewing.
+    const ids = (file: DraftDocument, rule: Record<string, unknown>) => assertFindings(modelOf(file), config([{ id: 'r', ...rule }]).rules).map((entry) => entry.id);
+    for (const rule of [
+      { type: 'no-cycle' },
+      { type: 'must-have', of: { name: 'A' }, require: 'technology' },
+      { type: 'must-not-depend', from: { name: 'A' }, to: { name: 'C' }, transitive: true },
+    ]) {
+      expect(ids(after, rule), rule.type).toEqual(ids(before, rule));
+    }
+    const direct = { type: 'must-not-depend', from: { name: 'A' }, to: { name: 'B' } };
+    expect(ids(after, direct)).toHaveLength(1);
+    expect(ids(after, direct)).not.toEqual(ids(before, direct));
+  });
+
+  it('gives a finding about a part inside another view a new id once, when the part is first drawn again', () => {
+    const inner = (same: boolean) => room([shape('a', 'service', 'A', same ? { same: 'a' } : {})]);
+    const before = titled('Nested', [shape('host', 'service', 'Host', { inside: inner(false) }), shape('other', 'service', 'Other')]);
+    const after = titled('Nested', [shape('host', 'service', 'Host', { inside: inner(true) }), shape('other', 'service', 'Other', { inside: room([shape('a2', 'service', 'A', { same: 'a' })]) })]);
+    const later = titled('Nested', [shape('host', 'service', 'Host'), shape('other', 'service', 'Other', { inside: room([shape('a2', 'service', 'A', { same: 'a' })]) })]);
+    const id = (file: DraftDocument) => assertFindings(modelOf(file), config([{ id: 'r', type: 'must-have', of: { name: 'A' }, require: 'technology' }]).rules)[0]!.id;
+    expect(id(after)).not.toBe(id(before));
+    // From then on it is the same finding, whichever drawings come and go.
+    expect(id(later)).toBe(id(after));
+  });
+
+  it('counts the part once in what a change touches', () => {
+    const store = storeDrawnThrice();
+    for (const id of ['orders', 'orders-shop', 'orders-billing']) {
+      const impact = impactOf(store, id)!;
+      expect(impact).toMatchObject({ id: 'orders', kind: 'part', name: 'Orders', same: 'orders', shape: 'orders', room: [] });
+      expect(impact.appearances!.map((drawing) => drawing.id)).toEqual(['orders', 'orders-billing', 'orders-shop']);
+      expect(impact.downstream).toEqual({ ids: ['ledger'], total: 1, truncated: false });
+      expect(impact.upstream).toEqual({ ids: ['shop', 'cart'], total: 2, truncated: false });
+    }
+    // The outage walk reads one view: the one the drawing asked about is in, and it says which.
+    expect(impactOf(store, 'orders-shop')!.outage).toMatchObject({ room: ['shop'], affected: [{ id: 'orders-shop', state: 'down' }, { id: 'ledger-shop', state: 'quiet' }] });
+    expect(impactOf(store, 'orders')!.outage!.room).toEqual([]);
+    expect(impactOf(plainStore(), 'orders')!.outage).not.toHaveProperty('room');
+    expect(impactOf(plainStore(), 'orders')).not.toHaveProperty('same');
+  });
+
+  it('gathers what is inside any drawing, and the flows and open points of every one', () => {
+    const base = storeDrawnThrice({ inBilling: { inside: room([shape('rules', 'component', 'Rules')]) } });
+    const flow = { id: 'f1', title: 'Checkout', steps: [{ id: 's1', edgeId: 'cart-o' }] };
+    const store: DraftDocument = {
+      ...base,
+      nodes: base.nodes.map((node) => (node.id === 'shop' ? { ...node, inside: { ...node.inside!, flows: [flow] } } : node)),
+      openPoints: [{ id: 'p1', kind: 'tentative', targets: [{ kind: 'node', id: 'orders-billing' }] }],
+    };
+    const impact = impactOf(store, 'orders')!;
+    expect(impact.contains).toEqual(['rules']);
+    expect(impact.flows).toEqual([{ id: 'f1', title: 'Checkout' }]);
+    expect(impact.openPoints).toEqual(['p1']);
+  });
+
+  it('lights every drawing of what it touches that is in the view, and counts the rest elsewhere', () => {
+    const store = storeDrawnThrice();
+    // Asked from any view about any drawing: the part, its neighbours as drawn here, the lines drawn here.
+    expect(impactScope(store, ['shop'], 'orders-shop')).toEqual({ nodeIds: ['orders-shop', 'ledger-shop', 'cart'], edgeIds: ['shop-o-l', 'cart-o'], elsewhere: 1 });
+    expect(impactScope(store, [], 'orders-shop')).toEqual({ nodeIds: ['orders', 'ledger', 'shop'], edgeIds: ['top-o-l', 'shop-o'], elsewhere: 1 });
+    expect(impactScope(store, ['billing'], 'orders')).toEqual({ nodeIds: ['orders-billing', 'ledger-billing'], edgeIds: ['billing-o-l'], elsewhere: 2 });
+    // Two drawings of one part in the same view are both lit.
+    const twice = { ...store, nodes: [...store.nodes, shape('ledger-too', 'database', 'Ledger', { same: 'ledger', databaseKind: 'sql', x: 1600 })] };
+    expect(impactScope(twice, [], 'orders').nodeIds).toEqual(['orders', 'ledger', 'ledger-too', 'shop']);
+  });
+
+  it('holds a declared rule against the part once, however often it is drawn', () => {
+    const store = storeDrawnThrice();
+    const model = modelOf(store);
+    const run = (rule: Record<string, unknown>) => assertFindings(model, config([{ id: 'r', ...rule }]).rules);
+
+    const direct = run({ type: 'must-not-depend', from: { name: 'Orders' }, to: { kind: ['database'] } });
+    expect(direct).toHaveLength(1);
+    expect(direct[0]).toMatchObject({ subjects: ['orders', 'ledger', 'top-o-l', 'shop-o-l', 'billing-o-l'] });
+    expect(direct[0]!.message).toBe('"Orders" depends on "Ledger", as drawn in 3 views, which rule "r" forbids.');
+    expect(run({ type: 'must-not-depend', from: { name: 'Orders' }, to: { kind: ['database'] }, transitive: true })).toHaveLength(1);
+    expect(run({ type: 'must-go-through', from: { name: 'Orders' }, to: { name: 'Ledger' }, via: { name: 'Cart' } })).toHaveLength(1);
+    expect(run({ type: 'must-have', of: { name: 'Orders' }, require: 'description' }).map((entry) => entry.subjects)).toEqual([['orders']]);
+    // A description on any drawing is the part's, though it is not on the drawing that stands for it.
+    const described = modelOf(storeDrawnThrice({ inShop: { description: 'Takes orders' } }));
+    expect(described.entities.get('orders')).toMatchObject({ shape: 'orders' });
+    expect(described.entities.get('orders')!.description).toBeUndefined();
+    expect(assertFindings(described, config([{ id: 'r', type: 'must-have', of: { name: 'Orders' }, require: 'description' }]).rules)).toEqual([]);
+    expect(run({ type: 'must-have', of: { kind: ['database'] }, require: 'technology' }).map((entry) => entry.subjects)).toEqual([['ledger']]);
+    // One writer, drawn writing in three views, is one writer.
+    expect(run({ type: 'no-shared-store', store: {} })).toEqual([]);
+    const second = { ...store, edges: [...store.edges, line('shop-l', 'shop', 'ledger', 'writes')] };
+    const shared = assertFindings(modelOf(second), config([{ id: 'r', type: 'no-shared-store', store: {} }]).rules);
+    expect(shared.map((entry) => [entry.subjects, entry.message])).toEqual([[['ledger', 'orders', 'shop'], '"Ledger" is written by "Orders", "Shop"; rule "r" allows one writer.']]);
+  });
+
+  it('keeps a rule finding its id when a drawing and its connector are deleted', () => {
+    const rule = config([{ id: 'r', type: 'must-not-depend', from: { name: 'Orders' }, to: { kind: ['database'] } }]).rules;
+    const whole = assertFindings(modelOf(storeDrawnThrice()), rule);
+    const less = assertFindings(modelOf(reshaped(storeDrawnThrice(), (node) => (node.id === 'orders' || node.id === 'ledger' ? null : node))), rule);
+    expect(less.map((entry) => entry.subjects)).toEqual([['orders-billing', 'ledger-billing', 'shop-o-l', 'billing-o-l']]);
+    expect(less[0]!.id).toBe(whole[0]!.id);
+    expect(less[0]!.message).toBe('"Orders" depends on "Ledger", as drawn in 2 views, which rule "r" forbids.');
+  });
+
+  it('selects a part by a boundary any of its drawings is in, and takes evidence from any drawing', () => {
+    const base = storeDrawnThrice({ inBilling: { evidence: [seen('src/orders.ts')] } });
+    const store = reshaped(base, (node) => (node.id === 'orders-shop' ? { ...node, parentId: 'core' } : node.id === 'shop' ? { ...node, inside: { ...node.inside!, nodes: [...node.inside!.nodes, shape('core', 'group', 'Core')] } } : node));
+    const model = modelOf(store);
+    const run = (rule: Record<string, unknown>) => assertFindings(model, config([{ id: 'r', ...rule }]).rules);
+    expect(run({ type: 'must-have', of: { boundary: 'Core' }, require: 'technology' })).toEqual([]);
+    expect(run({ type: 'must-have', of: { boundary: 'Core' }, require: 'description' }).map((entry) => entry.subjects)).toEqual([['orders']]);
+    expect(run({ type: 'must-have', of: { name: 'Orders' }, require: 'evidence' })).toEqual([]);
+    expect(run({ type: 'must-have', of: { name: 'Orders' }, require: 'boundary' })).toEqual([]);
+    expect(run({ type: 'must-have', of: { name: 'Ledger' }, require: 'boundary' })).toHaveLength(1);
+    // Crossing is a fact about a drawing: the two connectors that cross Core, said once for each pair.
+    expect(run({ type: 'crossing-only-via', boundary: 'Core', via: { name: 'Shop' } }).map((entry) => entry.subjects)).toEqual([
+      ['orders', 'ledger', 'shop-o-l'],
+      ['cart', 'orders', 'cart-o'],
+    ]);
+  });
+
+  it('checks evidence once for each entry, whichever drawings carry it', async () => {
+    const gone = seen('src/gone.ts', { symbol: 'Orders' });
+    const store = storeDrawnThrice({ orders: { evidence: [gone] }, inShop: { evidence: [{ ...gone }, seen('src/also-gone.ts')] }, inBilling: { evidence: [{ ...gone }] } });
+    const report = await checkAnchors(store, memoryReader({ 'src/here.ts': 'x' }));
+    expect(report.checked).toBe(2);
+    expect(report.findings.map((entry) => [entry.rule, entry.subjects, entry.room, entry.message])).toEqual([
+      ['evidence/missing-file', ['orders'], undefined, 'Evidence for "Orders": src/gone.ts is no longer in the repository.'],
+      ['evidence/missing-file', ['orders-shop'], ['shop'], 'Evidence for "Orders": src/also-gone.ts is no longer in the repository.'],
+    ]);
+    // The same entry is the same finding when the drawing that carried it first is deleted.
+    const less = await checkAnchors(reshaped(store, (node) => (node.id === 'orders' ? null : node)), memoryReader({ 'src/here.ts': 'x' }));
+    expect(less.findings.map((entry) => entry.subjects)).toEqual([['orders-shop'], ['orders-billing']]);
+    expect(less.findings.map((entry) => entry.id).sort()).toEqual(report.findings.map((entry) => entry.id).sort());
+  });
+
+  it('checks a proposed part’s evidence once too, in a reading that includes it', async () => {
+    const gone = seen('src/gone.ts', { symbol: 'Orders' });
+    const proposed = { proposed: true as const };
+    const store = storeDrawnThrice({ orders: { evidence: [gone], ...proposed }, inShop: { evidence: [{ ...gone }], ...proposed }, inBilling: proposed });
+    const report = await checkAnchors(store, memoryReader({ 'src/here.ts': 'x' }));
+    expect(report.checked).toBe(1);
+    expect(report.findings.map((entry) => entry.subjects)).toEqual([['orders']]);
+  });
+
+  it('never finds a Compose service ambiguous because its part is drawn in several views', async () => {
+    const compose = 'services:\n  orders:\n    depends_on: [ledger, shop]\n  ledger: {}\n  shop: {}\n';
+    const found = await checkCompose(modelOf(storeDrawnThrice()), memoryReader({ 'compose.yaml': compose }));
+    // Every service is matched by name; the one dependency with nothing drawn that way is named once.
+    expect(found.map((entry) => [entry.rule, entry.subjects])).toEqual([]);
+    const undrawn = await checkCompose(modelOf(storeDrawnThrice()), memoryReader({ 'compose.yaml': 'services:\n  orders:\n    depends_on: [billing]\n  billing: {}\n' }));
+    expect(undrawn.map((entry) => [entry.rule, entry.subjects])).toEqual([['compose/undrawn-dependency', ['orders', 'billing']]]);
+    expect(undrawn[0]!.scope).toContain('2 of its 2 services matched');
+  });
+
+  it('counts parts once and says how many connections the relations draw', async () => {
+    expect((await checkDiagram(storeDrawnThrice())).checked).toEqual({ views: 3, parts: 5, relations: 5, connections: 3 });
+    expect((await checkDiagram(plainStore())).checked).toEqual({ views: 2, parts: 10, relations: 11 });
   });
 });

@@ -18,6 +18,8 @@ import { DocsPublisher } from './docs';
 import type { DocsSettings } from '../export/docs/marker';
 import { picturesOf } from '../export/docs/names';
 import { logDiagnostic } from '../lib/diagnostics';
+import { claimDocument, moveDiagramSources, removeDiagramSources } from '../sources/storage';
+import { sourceKeyOf, type OpenSourceDocument } from './sources';
 import { isRecord } from '../lib/isRecord';
 import { typingInField } from '../lib/recentTyping';
 import { exampleCanvas } from '../gallery/example';
@@ -46,6 +48,7 @@ import {
   type RecoveryEntry,
   type RenamedFile,
   type SavedAs,
+  type SourceEditor,
   type StartLocation,
   type UpdateSnapshot,
 } from './api';
@@ -90,6 +93,23 @@ function historyKeyOf(session: Session): CopyKey | null {
   if (session.kind === 'file') return { kind: 'file', path: session.displayPath };
   if (session.kind === 'quick' || session.kind === 'pending') return { kind: 'draft', recoveryId: session.id };
   return null;
+}
+
+/** A session as connected sources know it: `null` when nothing is open. */
+function sourceDocumentOf(session: Session): OpenSourceDocument | null {
+  const copy = historyKeyOf(session);
+  if (!copy || session.kind === 'none') return null;
+  return { key: sourceKeyOf(copy), doc: session.kind === 'file' ? { handle: session.handle } : { draft: session.id } };
+}
+
+/** The id a diagram's text carries, read from the text; `null` when there is none to read. */
+function idInside(text: string): string | null {
+  try {
+    const id = (JSON.parse(text) as { metadata?: { id?: unknown } } | null)?.metadata?.id;
+    return typeof id === 'string' ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 type Session =
@@ -322,6 +342,15 @@ export class DesktopController {
   /** Which working copy is open, for Canvas Evolution. */
   historyCopyKey(): CopyKey | null {
     return historyKeyOf(this.session);
+  }
+
+  /**
+   * The document open now, as connected sources know it (`desktop/sources.ts`): the key what this
+   * device keeps of its sources is under, and what tells the shell which document it is, the
+   * file's own handle or the draft's id. Never the id inside the file.
+   */
+  sourceDocument(): OpenSourceDocument | null {
+    return sourceDocumentOf(this.session);
   }
 
   /** The saved file open now, for committing it into its project repository. */
@@ -749,8 +778,21 @@ export class DesktopController {
     this.outside = null;
     this.snapshotFirstAt = null;
     this.clearSnapshotTimer();
+    this.claimSources(text);
     const message: LoadMessage = { type: 'draft-canvas:load', text, title, seq: this.seq };
     this.link.deliver(message);
+  }
+
+  /**
+   * Says whose this working copy's place on the device is, before the editor is given the diagram:
+   * the one whose text this is. A file can be deleted outside the app and another diagram saved
+   * where it was, and that diagram must find nothing the first one kept (`claimDocument`). The
+   * shell holds its own half of this to the id in the file on disk.
+   */
+  private claimSources(text: string): void {
+    const open = sourceDocumentOf(this.session);
+    const id = idInside(text);
+    if (open && id !== null) claimDocument(open.key, id);
   }
 
   /**
@@ -1045,6 +1087,7 @@ export class DesktopController {
       // for, and the tile staying put with no word was all a failure told them. Never the open
       // document's copy, which Home doesn't list.
       await this.api.recoveryDiscard(id);
+      if (id.startsWith('q_')) await this.forgetDraftSources(id);
     });
     await this.refreshRecovery();
   }
@@ -1206,6 +1249,8 @@ export class DesktopController {
       this.suggestedName(text),
       encoder.encode(text),
       session.kind === 'pending' ? { projectHandle: session.project, relPath: session.relPath } : undefined,
+      // A draft's connected sources go to the file this save makes, in the shell, with the save.
+      session.kind === 'file' ? undefined : session.id,
     );
     if (saved && this.session === session) await this.becomeFile(saved, text);
     else if (saved) this.ui.notify(`Saved ${saved.name}.draftcanvas.`);
@@ -1225,7 +1270,7 @@ export class DesktopController {
       const text = this.latestText ?? this.savedText;
       // The folder dialog above can stay open while a Save As, which runs outside the turn, makes it a file.
       if (!project || text === null || this.session.kind !== 'quick') return;
-      const saved = await this.api.projectSaveNew(project.handle, this.suggestedName(text), encoder.encode(text));
+      const saved = await this.api.projectSaveNew(project.handle, this.suggestedName(text), encoder.encode(text), this.session.id);
       await this.becomeFile(saved, text);
       await this.scanProjects([project.handle], { again: true });
     });
@@ -1252,6 +1297,15 @@ export class DesktopController {
       if (before.kind === 'file') void attachHistory(historyAfter);
       else void rebindHistoryCopy(historyBefore, historyAfter);
     }
+    // The same goes for what the draft was connected to: it is the file's now, in the shell and in
+    // what this device keeps. Before the draft's recovery entry goes, which ends a draft's
+    // connections. A file saved as another file is a new copy, connected to nothing.
+    if (before.kind === 'quick' || before.kind === 'pending') await this.carrySources(before);
+    // A file saved as another file: whatever this device kept for a file that was at that path is not its.
+    else if (before.kind === 'file') {
+      await removeDiagramSources(sourceKeyOf({ kind: 'file', path: saved.displayPath })).catch(() => undefined);
+      this.claimSources(text);
+    }
     // A chooser can stay open while an agent or another app event updates the diagram. Only the
     // captured snapshot was written; newer edits must stay dirty and gain recovery under the new file.
     this.latestText ??= text;
@@ -1264,6 +1318,33 @@ export class DesktopController {
     this.publish();
     void this.refreshRecents();
     void this.refreshRecovery();
+  }
+
+  /**
+   * A draft became a file. The shell carried what it was connected to with the save itself; what
+   * this device keeps of those sources follows here. Never stops a save.
+   */
+  private async carrySources(draft: Extract<Session, { kind: 'quick' | 'pending' }>): Promise<void> {
+    const from = sourceDocumentOf(draft);
+    const to = sourceDocumentOf(this.session);
+    try {
+      if (from && to) await moveDiagramSources(from.key, to.key);
+    } catch (error) {
+      logDiagnostic(error, { operation: 'desktop-sources-follow' });
+    }
+  }
+
+  /**
+   * For connecting a source to a draft: the shell keeps a draft's connections with its recovery
+   * copy and takes no draft it has no copy of, so there has to be one. A draft nobody has typed
+   * in has none yet.
+   */
+  async keepDraftForSources(): Promise<void> {
+    const session = this.session;
+    if (session.kind !== 'quick' && session.kind !== 'pending') return;
+    const text = this.latestText ?? this.savedText;
+    if (text === null) return;
+    await this.api.recoveryWrite(session.id, { kind: 'quick' }, titleOf(text) ?? QUICK_DRAFT_TITLE, encoder.encode(text));
   }
 
   private suggestedName(text: string): string {
@@ -1430,10 +1511,15 @@ export class DesktopController {
       }
       if (this.session.kind === 'file' && this.session.handle === handle) {
         const historyBefore = historyKeyOf(this.session);
+        const sourcesBefore = sourceDocumentOf(this.session);
         this.session = { ...this.session, handle: changed.handle, name: changed.name, displayPath: changed.displayPath };
         // Renamed or moved from here: the same diagram, so its history follows it.
         const historyAfter = historyKeyOf(this.session);
         if (historyBefore && historyAfter) void rebindHistoryCopy(historyBefore, historyAfter);
+        // The shell carried the file's connections itself when it moved it; what this device keeps
+        // of them follows here.
+        const sourcesAfter = sourceDocumentOf(this.session);
+        if (sourcesBefore && sourcesAfter) void moveDiagramSources(sourcesBefore.key, sourcesAfter.key);
         this.publish();
         // The recovery copy names the file by its old handle and path, and a crash now would offer it
         // back for a file that is no longer there. Rewritten once this change is over (it waits for it).
@@ -1590,6 +1676,18 @@ export class DesktopController {
     } catch (error) {
       logDiagnostic(error, { operation: 'desktop-recovery-discard' });
     }
+    // Asked only for a draft: a file's recovery copy keeps nothing of its own, and waits for nothing.
+    if (id.startsWith('q_')) await this.forgetDraftSources(id);
+  }
+
+  /**
+   * A draft that is gone takes with it what this device kept of its connected sources: their
+   * snapshots, decisions and keys. (The shell lets go of the folders itself, with the recovery
+   * copy.) A draft saved to a file had all of it moved to the file first.
+   */
+  private async forgetDraftSources(id: string): Promise<void> {
+    if (!id.startsWith('q_')) return;
+    await removeDiagramSources(sourceKeyOf({ kind: 'draft', recoveryId: id })).catch(() => undefined);
   }
 
   // ─── Quit, focus ────────────────────────────────────────────────────────────────────
@@ -1911,6 +2009,22 @@ export class DesktopController {
     await this.guard('Couldn’t change checking for updates', async () => {
       this.store.update({ settings: await this.api.settingsSet({ autoCheckUpdates }) });
     });
+  }
+
+  /**
+   * Which editor a connected source's file opens in: one of the shell's fixed list, `none` for off.
+   * This asks; the shell decides. Naming a program, or another one, waits for the person to agree
+   * in a dialog the shell raises, and resolves once they have answered: `confirmed` when the
+   * setting is now what was asked for (turning it off always is), `declined` when it is as it was.
+   */
+  async setSourceEditor(sourceEditor: SourceEditor): Promise<'confirmed' | 'declined'> {
+    let now: SourceEditor | undefined;
+    await this.guard('Couldn’t change the editor source files open in', async () => {
+      const settings = await this.api.settingsSet({ sourceEditor });
+      this.store.update({ settings });
+      now = settings.sourceEditor;
+    });
+    return now === sourceEditor ? 'confirmed' : 'declined';
   }
 
   /** Where agent access stands: asked at start, by Settings → AI agents, and on the shell's

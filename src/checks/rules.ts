@@ -1,9 +1,10 @@
 /**
  * The checks every diagram gets with no setup: what the diagram itself says is unfinished or
- * tangled. They read the drawing alone, need no repository, and never change it.
+ * looping back on itself. They read the drawing alone, need no repository, and never change it.
  *
  * - The semantic review (`review.ts`), every view of the file, as findings.
- * - Longer call loops than the review's two-part one, from the architecture model.
+ * - Longer call loops than the review's two-part one, from the architecture model, which sees a
+ *   part drawn in several views as one part: such a loop may lie across views.
  * - A view whose parts don't match its level (`depth/c4.ts`).
  * - Connectors the model could not read as a relationship.
  */
@@ -13,7 +14,9 @@ import { levelAdvisories } from '../depth/c4';
 import { effectiveLevel } from '../depth/level';
 import { roomsOf } from '../depth/tree';
 import { cyclesOf } from '../model/graph';
-import { labelOf, modelOf, type ArchModel, type Relation } from '../model/model';
+import { labelOf, type ArchModel, type Relation } from '../model/model';
+import { readFor, type ReadOptions } from './proposed';
+import { about, viewCount } from './about';
 import { finding, type Finding, type Severity } from './finding';
 import { reviewView, type ReviewCode } from './review';
 
@@ -40,7 +43,15 @@ function isSyncCall(relation: Relation): boolean {
   return relation.directed && !relation.async && !(relation.kind && NOT_A_CALL.has(relation.kind)) && !!relation.semantic && SYNC_CALLS.has(relation.semantic);
 }
 
-export function builtinFindings(file: DraftDocument, model: ArchModel = modelOf(file)): Finding[] {
+/**
+ * What the drawing itself says is unfinished, every view. It reads what exists unless `options`
+ * asks for the design with what is proposed (`checks/proposed.ts`). A `model` given is the model of
+ * exactly that reading.
+ */
+export function builtinFindings(file: DraftDocument, model?: ArchModel, options: ReadOptions = {}): Finding[] {
+  const read = readFor(file, options);
+  file = read.file;
+  model ??= read.model;
   const out: Finding[] = [];
 
   for (const room of roomsOf(file)) {
@@ -65,7 +76,7 @@ export function builtinFindings(file: DraftDocument, model: ArchModel = modelOf(
   }
 
   // The review names two parts that call each other. A loop through three or more is the same
-  // trouble, harder to see.
+  // fact, harder to see. It is a loop in what is drawn: nothing here says what runs.
   for (const loop of cyclesOf(model, isSyncCall)) {
     if (loop.length < 3) continue;
     const first = model.entities.get(loop[0]!) ?? model.boundaries.get(loop[0]!);
@@ -73,13 +84,18 @@ export function builtinFindings(file: DraftDocument, model: ArchModel = modelOf(
       const part = model.entities.get(id) ?? model.boundaries.get(id);
       return part ? quoted(labelOf(part), !!part.name) : id;
     });
+    const named = about(model, loop);
+    // A part drawn in several views may call one neighbour in one view and be called by another in
+    // the next: no single view shows the loop, so the sentence says how many it takes.
+    const members = new Set(loop);
+    const views = named.identity ? viewCount(model.relations.filter((relation) => isSyncCall(relation) && members.has(relation.from) && members.has(relation.to)).flatMap((relation) => (relation.toRoom ? [relation.room, relation.toRoom] : [relation.room]))) : 1;
     out.push(
       finding({
         rule: 'model/dependency-cycle',
         class: 'advisory',
         severity: 'warning',
-        subjects: loop,
-        message: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''} call each other in a loop: none of them can change or fail on its own.`,
+        ...named,
+        message: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''} call each other in a loop${views > 1 ? ` across ${views} views` : ''}, as drawn.`,
         ...(first && first.room.length ? { room: [...first.room] } : {}),
       }),
     );

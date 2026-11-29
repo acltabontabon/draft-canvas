@@ -58,7 +58,7 @@ describe('jumpCommands across rooms', () => {
     expect(rows.map((row) => row.entry.title)).toContain('Orders worker');
   });
 
-  it('picking a row from another room goes there first, then selects, frames and flashes it', async () => {
+  it('picking a row from another room goes there framed on it, then selects and flashes it', async () => {
     const ctx = stubContext();
     const ownerId = useEditorStore.getState().document.nodes[0]!.id;
     const rows = jumpCommands(useEditorStore.getState().document, scope());
@@ -67,7 +67,9 @@ describe('jumpCommands across rooms', () => {
     worker.run(ctx);
     await vi.waitFor(() => expect(useEditorStore.getState().path).toEqual([ownerId]));
     await vi.waitFor(() => expect(useEditorStore.getState().selection).toEqual({ nodes: [workerId], edges: [] }));
-    expect(ctx.camera.setViewport).toHaveBeenCalled();
+    // The frame is the room change's own landing (`uiStore.arrival`), not a second move after it.
+    expect(ctx.camera.setViewport).not.toHaveBeenCalled();
+    expect(useUiStore.getState().arrival).toMatchObject({ path: [ownerId] });
     expect(useUiStore.getState().jumpFlashId).toBe(workerId);
 
     // And back out again from inside: the root row climbs up.

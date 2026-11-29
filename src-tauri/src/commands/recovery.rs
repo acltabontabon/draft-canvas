@@ -142,7 +142,14 @@ pub async fn recovery_read(app: AppHandle, id: String) -> Result<RecoveryText, A
 
 #[tauri::command]
 pub async fn recovery_discard(app: AppHandle, id: String) -> Result<(), AppError> {
-    run_blocking(&app, move |_, state| state.recovery.discard(&id)).await
+    run_blocking(&app, move |_, state| {
+        state.recovery.discard(&id)?;
+        // A draft that is gone is connected to nothing. One saved to a file was moved there first
+        // (`source_follow`), so there is nothing left under the draft to lose.
+        crate::sources::draft_gone(state, &id);
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(test)]

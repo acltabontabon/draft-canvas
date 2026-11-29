@@ -56,10 +56,6 @@ export const BOUNDARY_HEADER = 56;
  */
 export const BOUNDARY_HEADER_CAPTION_ONLY = 48;
 
-/** The least room any child may leave under a generic boundary's top edge — its header is one
- *  title line ending near y 25, with no plate, tab or rule below it. */
-export const BOUNDARY_HEADER_PLAIN_MIN = 40;
-
 /**
  * The same, for a generic boundary (`boundaryPreset: 'boundary'`) — no marker and no kind caption
  * in `nodes/describe.ts`'s `BOUNDARY_STYLES`, just the title. Kept as its own named constant rather

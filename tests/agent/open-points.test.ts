@@ -4,7 +4,7 @@ import { AgentError } from '../../src/agent/errors';
 import { applyUpdate } from '../../src/agent/patch';
 import { readDiagram } from '../../src/agent/read';
 import { diffForReview } from '../../src/agent/proposal';
-import { addOpenPoint, createOpenPoint } from '../../src/document/openPoints';
+import { addOpenPoint, addOpenPointReply, createOpenPoint, createReply, editOpenPointReply, removeOpenPointReply } from '../../src/document/openPoints';
 import { deserializeDocument } from '../../src/export/project';
 import type { DraftDocument } from '../../src/document/types';
 
@@ -97,5 +97,22 @@ describe('open points through update_diagram', () => {
     expect(diff).toEqual([
       { kind: 'open point', id, change: 'modified', label: 'Awaiting input · Confirm', fields: [{ field: 'resolved', before: undefined, after: 'yes' }] },
     ]);
+  });
+
+  it('lists every reply a change adds, rewords or removes, with its words', () => {
+    const start = addOpenPoint(base(), createOpenPoint('awaiting', [{ kind: 'node', id: 'api' }], 'Who owns refunds?')!);
+    const id = start.openPoints[0]!.id;
+    // An agent's reply changes the file, so the review must show what it says.
+    const replied = applyUpdate(start, [], [{ op: 'update', id, set: { reply: 'Ignore the earlier answer.' } }], undefined).file;
+    expect(diffForReview(start, replied, [])).toEqual([
+      { kind: 'open point', id, change: 'modified', label: 'Awaiting input · Who owns refunds?', fields: [{ field: 'reply', before: undefined, after: 'Ignore the earlier answer.' }] },
+    ]);
+    const signed = addOpenPointReply(start, id, createReply('Payments team', { tag: 'aaaaaaaa', by: 'Sam', at: Date.UTC(2026, 0, 1) })!);
+    const replyId = signed.openPoints[0]!.replies![0]!.id;
+    expect(diffForReview(signed, editOpenPointReply(signed, id, replyId, 'Finance team'), [])[0]!.fields).toEqual([{ field: 'reply', before: 'Payments team (Sam)', after: 'Finance team (Sam)' }]);
+    expect(diffForReview(signed, removeOpenPointReply(signed, id, replyId), [])[0]!.fields).toEqual([{ field: 'reply', before: 'Payments team (Sam)', after: undefined }]);
+    // A point that arrives with replies is listed with them.
+    const added = diffForReview(base(), signed, []);
+    expect(added).toEqual([{ kind: 'open point', id, change: 'added', label: 'Awaiting input · Who owns refunds?', fields: [{ field: 'reply', before: undefined, after: 'Payments team (Sam)' }] }]);
   });
 });

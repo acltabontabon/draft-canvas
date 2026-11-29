@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { newCanvas, create, reopenAfterReload, cameraAtRest } from './canvas';
+import { newCanvas, create, reopenAfterReload, cameraAtRest, cameraWritesDuring } from './canvas';
 
 /**
  * Looking inside a shape, drawing there, and coming back out — through the real UI.
@@ -50,12 +50,47 @@ async function cameraMovesWithin(page: Page, ms: number): Promise<string[]> {
   }, ms);
 }
 
-/** The camera is already where Fit to view (Shift 1) would put it. */
-async function fitHasNothingToDo(page: Page): Promise<void> {
-  const landed = await page.locator('.react-flow__viewport').getAttribute('style');
-  await page.keyboard.press('Shift+Digit1');
+const cameraStyle = async (page: Page): Promise<string> => (await page.locator('.react-flow__viewport').getAttribute('style')) ?? '';
+
+/** Drags the canvas by the middle button, as a person pans, and waits for it to settle. */
+async function pan(page: Page, dx: number, dy: number) {
+  const pane = (await page.locator(CANVAS).boundingBox())!;
+  const from = { x: pane.x + pane.width / 2, y: pane.y + pane.height - 60 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(from.x + dx, from.y + dy, { steps: 8 });
+  await page.mouse.up({ button: 'middle' });
   await cameraAtRest(page);
-  expect(await page.locator('.react-flow__viewport').getAttribute('style')).toBe(landed);
+}
+
+/** The camera on screen, read off the viewport's transform. */
+async function cameraOf(page: Page): Promise<{ x: number; y: number; zoom: number }> {
+  return page.locator('.react-flow__viewport').evaluate((viewport: HTMLElement) => {
+    const match = /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/.exec(viewport.style.transform);
+    return match ? { x: Number(match[1]), y: Number(match[2]), zoom: Number(match[3]) } : { x: 0, y: 0, zoom: 1 };
+  });
+}
+
+/**
+ * The camera is where the view on screen lands by itself (`landingCamera`): where Fit to view
+ * (Shift 1) would put it, but never closer than full size, and inside a shape with the room's name
+ * clear of the Depth chip. It used to be Fit to view exactly, which blew a small room up to fill
+ * the window.
+ */
+async function landedByTheFit(page: Page): Promise<{ x: number; y: number; zoom: number }> {
+  const expected = await page.evaluate(async () => {
+    const { landingCamera } = await import('/src/canvas/depthCamera.ts');
+    const { useEditorStore } = await import('/src/store/editorStore.ts');
+    const state = useEditorStore.getState();
+    const pane = document.querySelector('.react-flow')!.getBoundingClientRect();
+    return landingCamera(state.document.nodes, { width: pane.width, height: pane.height }, null, state.path.length > 0)!;
+  });
+  const landed = await cameraOf(page);
+  expect(landed.zoom).toBeLessThanOrEqual(1);
+  expect(landed.zoom).toBeCloseTo(expected.zoom, 4);
+  expect(Math.abs(landed.x - expected.x)).toBeLessThan(0.6);
+  expect(Math.abs(landed.y - expected.y)).toBeLessThan(0.6);
+  return landed;
 }
 
 /** Observe the actual layers while they fly: a stationary camera alone can also mean no animation. */
@@ -214,7 +249,7 @@ test('rapid opposite room moves replace the flight and release every old layer',
   }))).toEqual({ canceled: true, attached: false });
   await noDepthMotion(page);
   await cameraAtRest(page);
-  await fitHasNothingToDo(page);
+  await landedByTheFit(page);
   await entering.dispose();
   await leaving.dispose();
 });
@@ -296,6 +331,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await backOut(page);
     await expect(page.locator('.dc-room')).toHaveCount(0);
     await cameraAtRest(page);
+    const entered = await cameraStyle(page);
 
     await lookInside(page);
     await expect(page.locator('.dc-room')).toHaveCount(1);
@@ -317,18 +353,183 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     expect(bounds.y + bounds.height).toBeLessThan(pane.y + pane.height);
     expect(Math.abs(bounds.x + bounds.width / 2 - pane.x - pane.width / 2)).toBeLessThan(5);
     expect(Math.abs(bounds.y + bounds.height / 2 - pane.y - pane.height / 2)).toBeLessThan(5);
-    // The transition has already landed on the fitted camera; Shift+1 has nothing left to fix.
+    // The transition has already landed, and stays there: on the fit, which for a room this small
+    // is its drawn size. Fit to view itself would bring it closer; arriving does not.
     expect(await cameraMovesWithin(page, 400)).toEqual([]);
-    await fitHasNothingToDo(page);
+    expect((await landedByTheFit(page)).zoom).toBe(1);
 
-    // And back out: the room it came from is framed the same way, not left where it was panned.
+    // And back out: to the view the shape was stepped into from, exactly as it was left. It used to
+    // be framed by Fit to view as well, which lost someone's place every time they looked inside.
     await backOut(page);
     await expect(page.locator('.dc-room')).toHaveCount(0);
     await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
     await cameraAtRest(page);
-    await fitHasNothingToDo(page);
+    expect(await cameraStyle(page)).toBe(entered);
   });
 }
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`coming back out restores the view the shape was stepped into from (${reducedMotion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await newCanvas(page, 'The way back');
+    await create(page, 'Service', { x: 520, y: 360 });
+    await create(page, 'Data Store', { x: 820, y: 520 });
+    // Somewhere deliberate, that Fit to view would not choose.
+    await pan(page, -140, -90);
+    const before = await cameraStyle(page);
+
+    await select(page, 0);
+    await lookInside(page);
+    await expect(page.locator('.dc-node')).toHaveCount(0);
+    await cameraAtRest(page);
+    await create(page, 'Component', { x: 300, y: 260 });
+    await pan(page, 220, 120);
+    await backOut(page);
+    await expect(page.locator('.dc-room')).toHaveCount(0);
+    // One move: where the room change lands is where the camera stays.
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+    expect(await cameraStyle(page)).toBe(before);
+    expect(await cameraMovesWithin(page, 400)).toEqual([]);
+    // Nothing of it was written to the file as an edit.
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(1);
+
+    // A view that no longer shows the shape is not worth coming back to: pan it off screen, step in
+    // and out, and the view is framed by the fit, no closer than it is drawn.
+    // In three drags that stay inside the window: Firefox and WebKit stop a drag at its edge, and
+    // one of 1500px left the shape on screen there.
+    for (let i = 0; i < 3; i += 1) await pan(page, 500, 0);
+    await expect(page.locator('.react-flow__node').first()).not.toBeInViewport();
+    await lookInside(page);
+    await expect(page.locator('.dc-room')).toHaveCount(1);
+    await cameraAtRest(page);
+    await backOut(page);
+    await expect(page.locator('.dc-room')).toHaveCount(0);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+    await landedByTheFit(page);
+  });
+}
+
+for (const size of [
+  { width: 1280, height: 800 },
+  { width: 1024, height: 720 },
+]) {
+  test(`a room with one small shape lands at its drawn size, with its name clear of the Depth chip (${size.width}×${size.height})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await newCanvas(page, 'Drawn size');
+    await create(page, 'Service', { x: 420, y: 300 });
+    await lookInside(page);
+    await expect(page.locator('.dc-node')).toHaveCount(0);
+    await cameraAtRest(page);
+    await create(page, 'Component', { x: 300, y: 260 });
+    await backOut(page);
+    await expect(page.locator('.dc-room')).toHaveCount(0);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+
+    // Into a room that holds one shape: at 100%, in the middle. It used to fill the window at 400%.
+    await lookInside(page);
+    await expect(page.locator('.dc-room')).toHaveCount(1);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+    const landed = await landedByTheFit(page);
+    expect(landed.zoom).toBe(1);
+    const pane = (await page.locator('.react-flow').boundingBox())!;
+    const shape = (await page.locator('.react-flow__node').boundingBox())!;
+    expect(Math.abs(shape.x + shape.width / 2 - pane.x - pane.width / 2)).toBeLessThan(2);
+    expect(Math.abs(shape.y + shape.height / 2 - pane.y - pane.height / 2)).toBeLessThan(2);
+    expect(shape.width).toBeLessThan(260);
+    // The room's name is written above its sheet, and is not under the Depth chip.
+    const name = (await page.locator('.dc-room-name').boundingBox())!;
+    const chip = (await page.locator('.dc-depth').boundingBox())!;
+    expect(name.y).toBeGreaterThan(chip.y + chip.height);
+
+    // Fit to view is still the person's to ask for, and still fills the window.
+    await page.keyboard.press('Shift+Digit1');
+    await cameraAtRest(page);
+    expect((await cameraOf(page)).zoom).toBeGreaterThan(2);
+  });
+}
+
+test('⌘↓ and ⌘↑ within a moment, and Back during a flight, leave one settled canvas', async ({ page }) => {
+  await newCanvas(page, 'In a hurry');
+  await create(page, 'Service', { x: 520, y: 360 });
+  await create(page, 'Data Store', { x: 820, y: 520 });
+  await pan(page, -140, -90);
+  // Give the Service something inside, so each room has a picture to fly.
+  await select(page, 0);
+  await lookInside(page);
+  await expect(page.locator('.dc-node')).toHaveCount(0);
+  await cameraAtRest(page);
+  await create(page, 'Component', { x: 300, y: 260 });
+  await backOut(page);
+  await expect(page.locator('.dc-room')).toHaveCount(0);
+  await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+  await cameraAtRest(page);
+  const before = await cameraStyle(page);
+  const transformOf = (style: string) => style.replace(/^transform:\s*/, '').replace(/;$/, '');
+
+  // In and straight back out, long before the first flight could have landed.
+  const hurried = await cameraWritesDuring(
+    page,
+    async () => {
+      await lookInside(page);
+      await backOut(page);
+    },
+    1100,
+  );
+  await expect(page.locator('.dc-room')).toHaveCount(0);
+  await noDepthMotion(page);
+  expect(await cameraStyle(page)).toBe(before);
+  // One landing for each room change and nothing after: the camera ends on the view it left.
+  expect(hurried.length).toBeLessThanOrEqual(2);
+  expect(hurried.at(-1) ?? transformOf(before)).toBe(transformOf(before));
+  expect(await cameraWritesDuring(page, async () => {}, 500)).toEqual([]);
+
+  // Back, pressed while the room is still flying open: that flight ends and the way back is one move.
+  const turnedBack = await cameraWritesDuring(
+    page,
+    async () => {
+      await lookInside(page);
+      await page.waitForTimeout(150);
+      await page.keyboard.press('Shift+g');
+    },
+    1100,
+  );
+  await expect(page.locator('.dc-room')).toHaveCount(0);
+  await noDepthMotion(page);
+  expect(await cameraStyle(page)).toBe(before);
+  expect(turnedBack).toHaveLength(2);
+  expect(turnedBack[1]).toBe(transformOf(before));
+  expect(await cameraWritesDuring(page, async () => {}, 500)).toEqual([]);
+});
+
+test('three levels deep and back out: every room is found as it was left', async ({ page }) => {
+  await newCanvas(page, 'Three deep');
+  const views: string[] = [];
+  // A service inside a service inside a service, each room left somewhere of its own.
+  for (let level = 0; level < 3; level += 1) {
+    await create(page, 'Service', { x: 480 + level * 40, y: 340 });
+    await pan(page, -60 - level * 45, 30 + level * 25);
+    views.push(await cameraStyle(page));
+    await select(page, 0);
+    await lookInside(page);
+    await expect(page.locator('.dc-node')).toHaveCount(0);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+  }
+  expect(new Set(views).size).toBe(3);
+  for (let level = 2; level >= 0; level -= 1) {
+    await backOut(page);
+    await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
+    await cameraAtRest(page);
+    expect(await cameraStyle(page)).toBe(views[level]);
+  }
+  await expect(page.locator('.dc-room')).toHaveCount(0);
+  // Stepping in and out asked for no controls: the way back was ⌘↑ all along.
+  await expect(page.getByRole('navigation', { name: 'Where you have been' })).toHaveCount(0);
+});
 
 test('draw inside a shape, come back out, and find it still there', async ({ page }) => {
   await newCanvas(page, 'Lending');

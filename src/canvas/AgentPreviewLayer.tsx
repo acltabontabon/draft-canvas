@@ -1,5 +1,5 @@
 import { memo, useMemo, useRef, useState } from 'react';
-import { pathKey } from '../depth/tree';
+import { pathKey, viewOf } from '../depth/tree';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
@@ -93,6 +93,29 @@ export const ArrangePreviewLayer = memo(function ArrangePreviewLayer() {
   const marked = useMemo(() => new Set((fixes ?? []).map((fix) => fix.id).filter(Boolean)), [fixes]);
   if (!source || !current || preview?.show === 'before' || pathKey(source.path as string[]) !== pathKey(path)) return null;
   return <PreviewBody preview={source} source="tidy" label="Arrange preview" sheet trails={preview?.show === 'moves' ? 'all' : 'picked'} marked={marked} />;
+});
+
+/**
+ * What adding a person's choice from a connected source would put in this view
+ * (`uiStore.sourcePreview`, set by the Sources panel and cleared by its bar): the new shapes and
+ * connectors as ghosts, where Add would put them. Only over the diagram it was worked out from, and
+ * only in the view it goes into.
+ */
+export const SourcePreviewLayer = memo(function SourcePreviewLayer() {
+  const preview = useUiStore((state) => state.sourcePreview);
+  const path = useEditorStore((state) => state.path);
+  const current = useEditorStore((state) => preview !== null && state.revision === preview.revision);
+  // The view the preview opened on, or another the person has looked into since: what is added may
+  // go inside shapes, and each view shows its own part of it. A view the addition does not reach
+  // reads the same before and after, and shows nothing.
+  const shown = useMemo(() => {
+    if (!preview) return null;
+    if (pathKey(preview.path as string[]) === pathKey(path)) return preview;
+    const view = viewOf(preview.after, path);
+    return view ? { path, nodes: view.nodes, edges: view.edges } : null;
+  }, [preview, path]);
+  if (!preview || !current || !shown) return null;
+  return <PreviewBody preview={shown} source="proposal" label={`From ${preview.sourceName}`} />;
 });
 
 type PreviewOrigin = 'live' | 'proposal' | 'tidy';

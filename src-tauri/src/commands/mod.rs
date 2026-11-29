@@ -15,6 +15,7 @@ pub mod projects;
 pub mod raw;
 pub mod recents;
 pub mod recovery;
+pub mod sources;
 pub mod updates;
 
 use crate::errors::AppError;

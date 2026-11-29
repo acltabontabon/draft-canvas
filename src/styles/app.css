@@ -897,7 +897,7 @@ kbd {
   -webkit-mask-image: radial-gradient(ellipse 60% 60% at var(--cx, 50%) 50%, #000 20%, transparent 100%);
   mask-image: radial-gradient(ellipse 60% 60% at var(--cx, 50%) 50%, #000 20%, transparent 100%);
   opacity: 0.7;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 /* The frame hugs the drawing, not the tile — selecting a starter looks like selecting the
@@ -920,7 +920,7 @@ kbd {
   height: 76px;
   overflow: visible;
   color: var(--dc-text-muted);
-  transition: color 120ms ease;
+  transition: color var(--dc-dur-fast) ease;
 }
 
 .dc-starter:hover .dc-starter-glyph,
@@ -952,7 +952,7 @@ kbd {
   font-size: 13px;
   font-weight: 550;
   line-height: 20px;
-  transition: color 120ms ease;
+  transition: color var(--dc-dur-fast) ease;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -971,8 +971,8 @@ kbd {
   opacity: 0;
   transform: translateY(2px);
   transition:
-  opacity 120ms ease,
-  transform 120ms var(--dc-ease-out);
+  opacity var(--dc-dur-fast) ease,
+  transform var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 .dc-starter:hover .dc-starter-description,
@@ -1279,7 +1279,7 @@ kbd {
 
 @media (prefers-reduced-motion: no-preference) {
   .dc-editor {
-  animation: dc-screen-in 160ms var(--dc-ease-out) both;
+  animation: dc-screen-in var(--dc-dur) var(--dc-ease-out) both;
   }
 }
 
@@ -1478,8 +1478,8 @@ kbd {
   font-weight: 600;
   line-height: 20px;
   transition:
-  background-color 120ms var(--dc-ease-out),
-  border-color 120ms var(--dc-ease-out);
+  background-color var(--dc-dur-fast) var(--dc-ease-out),
+  border-color var(--dc-dur-fast) var(--dc-ease-out);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1580,16 +1580,16 @@ kbd {
   color: var(--dc-text-muted);
   font-size: 12.5px;
   transition:
-  background-color 120ms var(--dc-ease-out),
-  border-color 120ms var(--dc-ease-out),
-  color 120ms var(--dc-ease-out),
-  box-shadow 120ms var(--dc-ease-out),
+  background-color var(--dc-dur-fast) var(--dc-ease-out),
+  border-color var(--dc-dur-fast) var(--dc-ease-out),
+  color var(--dc-dur-fast) var(--dc-ease-out),
+  box-shadow var(--dc-dur-fast) var(--dc-ease-out),
   transform 140ms var(--dc-ease-out);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .dc-create-rail .dc-button:active:not(:disabled) {
-  transition-duration: 120ms, 120ms, 120ms, 120ms, 60ms;
+  transition-duration: var(--dc-dur-fast), var(--dc-dur-fast), var(--dc-dur-fast), var(--dc-dur-fast), 60ms;
   }
 }
 
@@ -1658,7 +1658,7 @@ kbd {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
-  transition: max-width 220ms var(--dc-ease-out), opacity 160ms ease, margin 220ms var(--dc-ease-out);
+  transition: max-width var(--dc-dur-slow) var(--dc-ease-out), opacity var(--dc-dur) ease, margin var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 .dc-create-rail .dc-tool[data-active='true'] {
@@ -1702,7 +1702,7 @@ kbd {
   line-height: 1;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 .dc-create-rail:hover .dc-tool-key,
@@ -1731,7 +1731,7 @@ kbd {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
-  transition: color 120ms var(--dc-ease-out);
+  transition: color var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 .dc-create-rail .dc-tool-shapes:is(:hover, [data-open]) .dc-tool-shapes-word {
@@ -1747,7 +1747,7 @@ kbd {
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0.7;
-  transition: transform 160ms var(--dc-ease-out);
+  transition: transform var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-create-rail .dc-tool-shapes[data-open]:not([data-active='true']) {
@@ -2114,7 +2114,7 @@ kbd {
   background: var(--dc-surface-raised);
   box-shadow: var(--dc-shadow-panel);
   font-size: 12.5px;
-  animation: dc-tidy-bar-in 160ms ease-out;
+  animation: dc-tidy-bar-in var(--dc-dur) ease-out;
 }
 
 .dc-tidy-bar-text {
@@ -2251,11 +2251,51 @@ kbd {
 
 /* The shared close button, sized to the pill: 24px meets the minimum target size. */
 .dc-focus-indicator .dc-button {
+  flex-shrink: 0;
   width: 24px;
   height: 24px;
   justify-content: center;
   padding: 0;
   border-radius: 50%;
+}
+
+/* A focus that answers a question about one part says the question. A long name gives way before
+   the count beside it does, and the pill never runs under the edges of the canvas. */
+.dc-focus-answer {
+  gap: 6px;
+  max-width: min(520px, calc(100% - 32px));
+}
+
+.dc-focus-says {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-focus-answer > [aria-hidden='true'] {
+  color: var(--dc-text-faint);
+}
+
+/* How many of them are in other views, and the way to them: a quiet link, as the popover's are. */
+.dc-focus-elsewhere {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.dc-focus-elsewhere:hover,
+.dc-focus-elsewhere:focus-visible {
+  color: var(--dc-text);
+  text-decoration-color: currentColor;
 }
 
 /* The same pill while a chosen flow dims the canvas: the flow it is showing, and the way back to
@@ -2268,7 +2308,8 @@ kbd {
 
 /* A shared or example diagram's banner holds the top-centre already (an example opens on its
    flow): the pill sits just under it rather than on top of its buttons. */
-.dc-editor-canvas:has(.dc-read-only-banner) .dc-flow-lens-indicator {
+.dc-editor-canvas:has(.dc-read-only-banner) .dc-flow-lens-indicator,
+.dc-editor-canvas:has(.dc-read-only-banner) .dc-focus-answer {
   top: 48px;
 }
 
@@ -2377,9 +2418,9 @@ button.dc-status-level:focus-visible {
   backdrop-filter: blur(6px);
   font-size: 12.5px;
   transition:
-  background-color 160ms var(--dc-ease-out),
-  border-color 160ms var(--dc-ease-out),
-  box-shadow 160ms var(--dc-ease-out);
+  background-color var(--dc-dur) var(--dc-ease-out),
+  border-color var(--dc-dur) var(--dc-ease-out),
+  box-shadow var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-depth[data-open='true'] {
@@ -2552,7 +2593,7 @@ button.dc-depth-plate-step {
 .dc-depth-layer {
   position: relative;
   z-index: 1;
-  animation: dc-depth-deal 220ms var(--dc-ease-out) both;
+  animation: dc-depth-deal var(--dc-dur-slow) var(--dc-ease-out) both;
   animation-delay: calc(var(--i) * 35ms);
 }
 
@@ -2638,7 +2679,7 @@ button.dc-depth-plate-step {
 /* ---- rows: where you are, and below ---- */
 .dc-depth-tier {
   position: relative;
-  animation: dc-depth-deal 220ms var(--dc-ease-out) both;
+  animation: dc-depth-deal var(--dc-dur-slow) var(--dc-ease-out) both;
   animation-delay: 70ms;
   --i: 1;
 }
@@ -3028,6 +3069,97 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   box-shadow: var(--dc-shadow-panel);
 }
 
+/* A second line in the strip itself, above its controls: the presenter's note for the step, or a
+   plain fact about what is being shown. Set like the strip's secondary text and wrapping within
+   it, so it is never a card over the diagram; the strip's own height cap bounds it, and a long
+   note scrolls there. With a line above the controls the strip is a panel rather than a pill. */
+.dc-explain-bar[data-note] {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding-top: 8px;
+  border-radius: var(--dc-radius);
+}
+
+/* The strip is anchored by its bottom edge and the note is its first line, so opening one grows
+   the strip upward: the controls' row stays exactly where it was, under the presenter's pointer. */
+.dc-explain-bar[data-note] {
+  transition: border-radius var(--dc-dur-slow) var(--dc-ease-out);
+}
+
+/* Pressed, the Notes control is set heavier, and heavier is wider: the strip is centred, so every
+   control in it moved a few pixels as notes went on and off. It is always as wide as its heavier
+   self (an unseen copy of its word at that weight), and nothing moves. */
+.dc-explain-notes {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+}
+
+.dc-explain-notes::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  font-weight: 600;
+  visibility: hidden;
+}
+
+/* The mark a shape with an inside wears, on the Next control when the next press goes inside. */
+.dc-explain-inside .dc-depth-glyph {
+  display: block;
+}
+
+/* As wide as the strip and no wider: it asks for no width of its own (so the controls still set
+   the strip's size and stay on one line) and then takes the whole of the line it is on. */
+.dc-explain-bar > .dc-explain-note {
+  flex: 0 0 auto;
+  width: 0;
+  min-width: 100%;
+  max-height: 60px;
+  overflow-y: auto;
+  /* Nothing of its own across, not even padding or the gap to the next control: any of it would
+     be added to the strip's width, and the controls would shift as a note came and went. */
+  box-sizing: border-box;
+  margin-right: -6px;
+  padding: 0 0 6px;
+  border-bottom: 1px solid var(--dc-border);
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* One contextual beat to open and one to close, upward from the controls. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-explain-bar > .dc-explain-note {
+    animation: dc-explain-note-open var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  .dc-explain-bar[data-note='closing'] > .dc-explain-note {
+    animation: dc-explain-note-close var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  @keyframes dc-explain-note-open {
+    from {
+      max-height: 0;
+      margin-bottom: -4px;
+      padding-bottom: 0;
+      border-bottom-width: 0;
+      opacity: 0;
+    }
+  }
+
+  @keyframes dc-explain-note-close {
+    to {
+      max-height: 0;
+      margin-bottom: -4px;
+      padding-bottom: 0;
+      border-bottom-width: 0;
+      opacity: 0;
+    }
+  }
+}
+
 /* Keep each control's readable width. The strip scrolls on small windows rather than crushing
    its flow name into a vertical column; its height stays inside PRESENTATION_INSETS.bottom. */
 .dc-explain-bar > * {
@@ -3066,7 +3198,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   height: 4px;
   border-radius: 2px;
   background: var(--dc-border-strong);
-  transition: background-color 160ms ease, transform 160ms var(--dc-ease-out);
+  transition: background-color var(--dc-dur) ease, transform var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-present-tick[data-covered='true']::before {
@@ -3360,7 +3492,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   color: inherit;
   font: inherit;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dc-dur-fast) ease, border-color var(--dc-dur-fast) ease;
 }
 
 .dc-explain-flow-pick:hover,
@@ -4317,7 +4449,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   height: 24px;
   padding: 0 4px;
   opacity: 0;
-  transition: opacity 120ms ease, background 90ms ease, color 90ms ease;
+  transition: opacity var(--dc-dur-fast) ease, background 90ms ease, color 90ms ease;
 }
 
 .dc-flow-item-head:hover .dc-flow-item-actions .dc-button,
@@ -4377,11 +4509,121 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   color: var(--dc-text-faint);
 }
 
+/* The row's words: who to whom, then what the step says, wrapping together as one sentence. */
+.dc-flow-step-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.dc-flow-step-words .dc-flow-step-label {
+  flex: none;
+}
+
+/* The caption, written where it is read: a button that becomes a field. */
 .dc-flow-step-caption {
   margin-left: 2px;
+  /* A target 24px high at least (WCAG 2.5.8): at 11px the words alone left it at 20px in WebKit. */
+  min-height: 24px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
   color: var(--dc-text-faint);
+  font: inherit;
   font-size: 11px;
   font-style: normal;
+  text-align: left;
+  cursor: text;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dc-flow-step-caption:hover:not(:disabled) {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text-muted);
+}
+
+/* With nothing to say yet, the invitation is there only while the row is being looked at. */
+.dc-flow-step-caption[data-empty='true'] {
+  opacity: 0;
+  font-style: italic;
+}
+
+.dc-flow-step-row-group:hover .dc-flow-step-caption[data-empty='true'],
+.dc-flow-step-row-group:focus-within .dc-flow-step-caption[data-empty='true'] {
+  opacity: 1;
+}
+
+.dc-flow-step-input {
+  width: 100%;
+  margin-top: 2px;
+  padding: 3px 6px;
+  border: 1px solid var(--dc-border-strong, var(--dc-border));
+  border-radius: var(--dc-radius-xs);
+  background: var(--dc-surface-raised);
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.dc-flow-step-note {
+  padding: 0 4px 5px 28px;
+}
+
+.dc-flow-step-note-input {
+  display: block;
+  resize: vertical;
+  min-height: 52px;
+}
+
+/* A step that has a note says so, quietly, and the row stays one line. The words are for anyone
+   who has the diagram: in the mark's tooltip, and under the row while the mark has focus. */
+.dc-flow-step-note-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 0 2px;
+  border-radius: var(--dc-radius-xs);
+  color: var(--dc-text-faint);
+}
+
+.dc-flow-step-note-mark:focus {
+  color: var(--dc-text-muted);
+}
+
+/* As the note was written, line breaks and all, set in from the step's number like its field. */
+.dc-flow-step-note-words {
+  margin: 0;
+  padding: 0 4px 5px 28px;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dc-flow-step-chip[data-warn='true'] {
+  border-color: color-mix(in srgb, var(--dc-caution) 45%, var(--dc-border));
+  white-space: normal;
+}
+
+.dc-flow-step-select {
+  height: 22px;
+  max-width: 100%;
+  padding: 0 4px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-xs);
+  background: var(--dc-surface-raised);
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* The flow's own row of tools, under its steps. */
+.dc-flow-tools {
+  padding-top: 2px;
+  padding-bottom: 8px;
 }
 
 .dc-flow-step-actions {
@@ -4394,7 +4636,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   height: 24px;
   padding: 0 3px;
   opacity: 0;
-  transition: opacity 120ms ease, background 90ms ease, color 90ms ease;
+  transition: opacity var(--dc-dur-fast) ease, background 90ms ease, color 90ms ease;
 }
 
 .dc-flow-step-row-group:hover .dc-flow-step-actions .dc-button,
@@ -4488,8 +4730,8 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 @media (prefers-reduced-motion: no-preference) {
   .dc-modal {
   transition:
-  width 160ms ease,
-  max-height 160ms ease;
+  width var(--dc-dur) ease,
+  max-height var(--dc-dur) ease;
   }
 }
 
@@ -4690,15 +4932,15 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   -webkit-user-select: none;
   user-select: none;
   transition:
-  background-color 120ms ease,
-  color 120ms ease;
+  background-color var(--dc-dur-fast) ease,
+  color var(--dc-dur-fast) ease;
 }
 
 .dc-export-mode svg {
   flex-shrink: 0;
   margin-top: 2px;
   color: var(--dc-text-faint);
-  transition: color 120ms ease;
+  transition: color var(--dc-dur-fast) ease;
 }
 
 .dc-export-mode-text {
@@ -4866,33 +5108,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   line-height: 1.45;
 }
 
-/* A row of controls that cluster together when there's room (Format + Palette, Flow + Speed) and
-   wrap onto their own lines rather than overflow when there isn't. Left-anchored on purpose: any
-   leftover width becomes trailing space after the cluster, never a gap pushed into the middle of
-   it — a control and its label stay visually adjacent, never stretched to opposite edges. */
-.dc-export-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 22px;
-}
-
-/* A label tight against its own control, spread across a row rather than stacked — unlike
-   `.dc-field`, which every other label+control pairing in the app uses. */
-.dc-export-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--dc-text-muted);
-  font-size: 12.5px;
-}
-
-.dc-export-field .dc-select {
-  max-width: 200px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 .dc-export-checks {
   display: flex;
   flex-wrap: wrap;
@@ -4968,7 +5183,7 @@ button.dc-export-stage:focus-visible {
   font-size: 11px;
   font-weight: 500;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 button.dc-export-stage:hover .dc-export-stage-hint,
@@ -5565,9 +5780,9 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   -webkit-user-select: none;
   user-select: none;
   transition:
-  background-color 120ms ease,
-  color 120ms ease,
-  box-shadow 120ms ease;
+  background-color var(--dc-dur-fast) ease,
+  color var(--dc-dur-fast) ease,
+  box-shadow var(--dc-dur-fast) ease;
 }
 
 .dc-segmented-option:hover {
@@ -5645,7 +5860,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   background: transparent;
   color: var(--dc-text-faint);
   cursor: help;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dc-dur-fast) ease, color var(--dc-dur-fast) ease, border-color var(--dc-dur-fast) ease;
 }
 
 .dc-export-privacy:hover {
@@ -6441,6 +6656,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   .dc-status-right > .dc-inspector-divider,
   .dc-status-right > button.dc-status-outage,
   .dc-status-right > button.dc-status-checks,
+  .dc-status-right > button.dc-status-sources,
   .dc-status-right > button.dc-status-open-points,
   .dc-status-right > button.dc-status-level {
   display: none;
@@ -6482,7 +6698,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   border-radius: var(--dc-radius-lg);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
-  animation: dc-palette-in 120ms var(--dc-ease-out);
+  animation: dc-palette-in var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 @keyframes dc-palette-in {
@@ -6734,7 +6950,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
 .dc-points-remove {
   flex: none;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 .dc-points-row:hover .dc-points-remove,
@@ -6948,17 +7164,14 @@ button.dc-status-checks[aria-expanded='true'] {
   color: var(--dc-text);
 }
 
-/* A small diamond: a mark to look at, where the open point beside it is a square. */
+/* A small diamond: a mark to look at, where the open point beside it is a square. Faint on
+   purpose: a note about the drawing never asks for attention. */
 .dc-status-checks-glyph {
   display: inline-block;
   width: 7px;
   height: 7px;
-  border: 1.4px solid var(--dc-text-muted);
+  border: 1.4px solid var(--dc-text-faint);
   transform: rotate(45deg);
-}
-
-button.dc-status-checks[data-quiet] .dc-status-checks-glyph {
-  border-color: var(--dc-text-faint);
 }
 
 /* The Checks list, on the same panel surface as the open points (`.dc-points`). */
@@ -6976,6 +7189,27 @@ button.dc-status-checks[data-quiet] .dc-status-checks-glyph {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* Reading the design with what is proposed: a plain checkbox in the header, shown only when the
+   diagram proposes something. */
+.dc-checks-proposed {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 4px;
+  font-size: 12px;
+  color: var(--dc-text-muted);
+  cursor: pointer;
+}
+
+.dc-checks-proposed input {
+  margin: 0;
+  accent-color: var(--dc-selection);
+}
+
+.dc-checks-proposed-note {
+  margin-bottom: 6px;
 }
 
 .dc-checks-row {
@@ -7032,6 +7266,623 @@ button.dc-status-checks[data-quiet] .dc-status-checks-glyph {
   font-size: 12.5px;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- sources -- */
+
+/* The status bar's count of connected sources: the same chip as the checks and open points beside
+   it, and absent for a diagram that lists none. */
+button.dc-status-sources {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+button.dc-status-sources:hover,
+button.dc-status-sources:focus-visible,
+button.dc-status-sources[aria-expanded='true'] {
+  color: var(--dc-text);
+}
+
+/* Two short lines, one under the other: something read. Faint, like the marks beside it. */
+.dc-status-sources-glyph {
+  display: inline-block;
+  width: 8px;
+  height: 6px;
+  border-top: 1.4px solid var(--dc-text-faint);
+  border-bottom: 1.4px solid var(--dc-text-faint);
+}
+
+/* The Sources panel, on the same surface as the open points and the checks (`.dc-points`), in the
+   same corner. Taller: it holds lists. */
+.dc-sources {
+  width: min(360px, calc(100% - 24px));
+  max-height: min(560px, calc(100% - 24px));
+}
+
+/* Stepped aside while a preview of what would be added is on the canvas: still open, not shown. */
+.dc-sources[hidden] {
+  display: none;
+}
+
+.dc-sources-scroll {
+  padding-bottom: 10px;
+}
+
+/* Across sources: one line until it is opened, at the top of the panel and set off from the
+   sources below it by the same hairline that sets one source off from the next. */
+.dc-sources-across {
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--dc-border);
+}
+
+.dc-sources-across-head {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dc-sources-across-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  margin: 0 -4px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dc-sources-across-toggle:hover,
+.dc-sources-across-toggle:focus-visible {
+  background: var(--dc-surface-hover);
+}
+
+.dc-sources-across-twist {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--dc-text-faint);
+  transform: translateY(-1px);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-sources-across-twist[data-open] {
+  transform: translateY(-1px) rotate(90deg);
+}
+
+.dc-sources-across-count {
+  margin-left: auto;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.dc-sources-across-body {
+  padding: 2px 0 0 13px;
+}
+
+.dc-sources-across-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-sources-across-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 0;
+}
+
+.dc-sources-across-row + .dc-sources-across-row {
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-sources-across-sentence,
+.dc-sources-across-sentence-text {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.dc-sources-across-sentence {
+  cursor: pointer;
+}
+
+.dc-sources-across-sentence:hover,
+.dc-sources-across-sentence:focus-visible {
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 3px;
+}
+
+.dc-sources-across-key {
+  color: var(--dc-text-faint);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dc-sources-across-row .dc-sources-row-more {
+  margin: 3px 0 2px;
+}
+
+.dc-sources-across-actions,
+.dc-sources-across-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 3px;
+}
+
+.dc-sources-across-pick {
+  padding-left: 10px;
+  border-left: 1px solid var(--dc-border);
+}
+
+.dc-sources-across-row[data-gone] .dc-sources-across-sentence-text {
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-across-decided {
+  margin-top: 6px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}
+
+.dc-sources-across-decided summary {
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+/* One source. Whitespace and a hairline set one apart from the next; nothing is boxed. */
+.dc-sources-block {
+  padding: 6px 0 10px;
+}
+
+.dc-sources-block + .dc-sources-block,
+.dc-sources-block + .dc-sources-connect,
+.dc-sources-block + .dc-sources-more {
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-sources-block + .dc-sources-more {
+  width: 100%;
+  padding-top: 9px;
+}
+
+.dc-sources-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 -4px 0 -5px;
+}
+
+.dc-sources-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dc-sources-name-input {
+  width: 100%;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.dc-sources-name-input:hover {
+  border-color: var(--dc-border);
+}
+
+.dc-sources-name-input:focus-visible {
+  border-color: var(--dc-border-strong);
+  background: var(--dc-surface-raised);
+  outline: none;
+}
+
+/* A sentence about the source, with what can be done about it right after the words. */
+.dc-sources-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 2px 0;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dc-sources-note {
+  margin: 4px 0;
+  color: var(--dc-text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dc-sources-inline,
+.dc-sources-more,
+.dc-sources-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.dc-sources-inline:hover,
+.dc-sources-inline:focus-visible,
+.dc-sources-more:hover,
+.dc-sources-more:focus-visible,
+.dc-sources-link:hover,
+.dc-sources-link:focus-visible {
+  text-decoration-color: currentColor;
+}
+
+.dc-sources-inline:disabled {
+  color: var(--dc-text-faint);
+  cursor: default;
+}
+
+.dc-sources-inline[aria-pressed='true'] {
+  font-weight: 600;
+  text-decoration-color: currentColor;
+}
+
+.dc-sources-more {
+  margin-top: 4px;
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.dc-sources-connect .dc-points-empty {
+  margin: 8px 0;
+}
+
+.dc-sources-connect:not([data-first]) {
+  padding-top: 4px;
+}
+
+/* What was found: a small heading, then its rows. */
+.dc-sources-groups {
+  margin-top: 6px;
+}
+
+.dc-sources-group-title {
+  margin: 10px 0 2px;
+  color: var(--dc-text-muted);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.05em;
+}
+
+.dc-sources-row {
+  padding: 2px 0;
+}
+
+/* A tree: a row is set in under what it is part of, with a triangle before it when it has parts
+   of its own. The keyboard is on one row at a time. */
+.dc-sources-row-line:focus-visible,
+.dc-sources-more-row:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: -1px;
+  border-radius: var(--dc-radius-xs);
+}
+
+.dc-sources-twist {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+  margin-right: -8px;
+  color: var(--dc-text-faint);
+}
+
+.dc-sources-twist:not(:empty) {
+  cursor: pointer;
+}
+
+.dc-sources-twist:not(:empty):hover {
+  color: var(--dc-text);
+}
+
+li.dc-sources-more-row {
+  display: block;
+  margin-top: 0;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  list-style: none;
+}
+
+.dc-sources-also {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dc-sources-row-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The name and what it is, as one run of text: it wraps between words, and a second line starts
+   under the name, clear of the box. */
+.dc-sources-row-text {
+  flex: 1;
+  min-width: 0;
+  padding-left: 20px;
+  text-indent: -20px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.dc-sources-row-text > * {
+  text-indent: 0;
+}
+
+.dc-sources-row-name {
+  font-size: 12.5px;
+  cursor: default;
+}
+
+label.dc-sources-row-name {
+  cursor: pointer;
+}
+
+.dc-sources-row-name input {
+  width: 13px;
+  height: 13px;
+  margin: 0 7px 0 0;
+  vertical-align: -2px;
+}
+
+/* A row that cannot be ticked lines its name up with the ones that can. */
+.dc-sources-row-name[data-plain]::before {
+  content: '';
+  display: inline-block;
+  width: 20px;
+}
+
+.dc-sources-row-words {
+  margin-left: 4px;
+  color: var(--dc-text-faint);
+  font-size: 11.5px;
+}
+
+.dc-sources-row-text .dc-sources-inline {
+  margin-left: 4px;
+}
+
+.dc-sources-row[data-past] .dc-sources-row-name {
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-expand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  /* A target of its own size among rows this close together; the row is no taller for it. */
+  width: 24px;
+  height: 24px;
+  margin: -2px 0 -2px auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  color: var(--dc-text-faint);
+  cursor: pointer;
+}
+
+.dc-sources-expand:hover,
+.dc-sources-expand:focus-visible {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-sources-row-more {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 1px 0 4px 20px;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dc-sources-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.dc-sources-ref {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font-family: var(--dc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+button.dc-sources-ref {
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+button.dc-sources-ref:hover,
+button.dc-sources-ref:focus-visible {
+  color: var(--dc-text);
+}
+
+/* What was not read, said once and small; the files are behind the sentence. */
+.dc-sources-coverage {
+  margin-top: 10px;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dc-sources-coverage summary {
+  cursor: pointer;
+}
+
+.dc-sources-coverage ul {
+  margin: 4px 0 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+}
+
+.dc-sources-coverage li {
+  overflow-wrap: anywhere;
+}
+
+.dc-sources-coverage code {
+  font-size: 11px;
+}
+
+.dc-sources-reason {
+  margin-left: 6px;
+  color: var(--dc-text-faint);
+}
+
+.dc-sources-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dc-sources-form p {
+  margin: 0;
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-form label {
+  color: var(--dc-text-muted);
+}
+
+/* What can be done with the ticked rows: the count, then the actions together after it. */
+.dc-sources-foot {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  padding: 7px 8px 7px 12px;
+}
+
+.dc-sources-foot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.dc-sources-foot .dc-button {
+  height: 28px;
+  max-width: 100%;
+}
+
+.dc-sources-clip {
+  overflow: hidden;
+  max-width: 180px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* What a preview places another way than asked: the small line over the bar, as Arrange's notes are. */
+.dc-sources-bar-notes {
+  border-radius: var(--dc-radius-lg);
+  text-align: left;
+}
+
+/* The bar for a preview of what would be added, where Tidy up's and Arrange's sit. */
+.dc-sources-bar .dc-tidy-bar-text {
+  overflow: hidden;
+}
+
+.dc-sources-bar .dc-tidy-bar-text strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+/* An option about source references, where something is shared: the line under it says what it is,
+   set in under the words it explains. */
+.dc-check.dc-share-sources {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.dc-share-sources > input {
+  flex: none;
+  margin-top: 3px;
+}
+
+.dc-share-sources-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Among an image's switches it takes a row of its own, under the switch it belongs to. */
+.dc-export-checks > .dc-share-sources {
+  flex-basis: 100%;
+}
+
+.dc-share-sources-about {
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 /* The overview's rows, on the panel surface above (`.dc-points`). */
@@ -7411,7 +8262,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   border-radius: 50%;
   background: var(--dc-ink-swatch);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dc-text) 18%, transparent);
-  transition: transform 120ms var(--dc-ease-out);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 /* The ink in hand: a ring of the rail's own paper, then the selection colour, round the dot. */
@@ -7463,7 +8314,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   font: inherit;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms var(--dc-ease-out), color 120ms var(--dc-ease-out);
+  transition: background-color var(--dc-dur-fast) var(--dc-ease-out), color var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 .dc-ink-choice:hover {
@@ -7581,6 +8432,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   .dc-status button.dc-zoom-value,
   .dc-status button.dc-status-outage,
   .dc-status button.dc-status-checks,
+  .dc-status button.dc-status-sources,
   .dc-status button.dc-status-open-points,
   .dc-status button.dc-status-level {
     min-height: 40px;

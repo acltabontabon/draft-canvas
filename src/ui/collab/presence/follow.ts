@@ -1,8 +1,9 @@
+import { CAMERA_MS, easeOut } from '../../../camera/moves';
+import type { View } from '../../../camera/view';
 import type { FollowState } from '../../../collab/protocol';
 import type { DepthPath } from '../../../depth/tree';
 import { playbackFlowOf } from '../../../document/sequenceFlow';
 import type { DraftDocument, DraftViewport } from '../../../document/types';
-import type { View } from '../../../presentation/framing';
 import { resolveFlowSteps } from '../../../presentation/useFlowPlayback';
 
 /**
@@ -41,10 +42,13 @@ export interface FollowMotion {
   easeOut: boolean;
 }
 
-/** Updates arrive ~10 a second; each glide outlasts the gap to the next a little, so they chain. */
-const GLIDE_MS = 220;
-/** A cut across the diagram — a new step framed, a different room — gets a flight it can be read in. */
-const FLIGHT_MS = 520;
+/** Updates arrive ~10 a second; each glide outlasts the gap to the next a little, so they chain.
+ *  A length of its own (`camera/moves.ts`'s `follow`), and not the camera's glide, which shortens
+ *  with the distance: the smallest of those ended before a late update came. */
+const GLIDE_MS = CAMERA_MS.follow;
+/** A cut across the diagram — a new step framed, a different room — gets a flight it can be read in:
+ *  as long as the presenter's own camera takes to pull back to a whole flow (`camera/moves.ts`). */
+const FLIGHT_MS = CAMERA_MS.overview;
 /** Past this share of the view's diagonal, or this zoom ratio, a move is a flight rather than a glide. */
 const FLIGHT_DISTANCE = 0.6;
 const FLIGHT_ZOOM_RATIO = 1.6;
@@ -64,10 +68,8 @@ export function followMotion(current: DraftViewport, target: DraftViewport, view
     : { duration: GLIDE_MS, interpolate: 'linear', easeOut: true };
 }
 
-/** Cubic ease-out: fast away, soft landing. */
-export function easeOut(t: number): number {
-  return 1 - (1 - t) ** 3;
-}
+/** Cubic ease-out: fast away, soft landing. The camera's own (`camera/moves.ts`). */
+export { easeOut };
 
 /**
  * The way from room `from` to room `to`: climb out to the depth the two share, then step into each

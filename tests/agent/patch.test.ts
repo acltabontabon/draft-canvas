@@ -434,7 +434,7 @@ describe('semantic review for agents', () => {
   const missing = {
     code: 'no-dead-letter',
     ids: ['q', 'w'],
-    message: 'Queue "Orders" has a consumer ("Billing Worker") but no dead-letter path: a message that keeps failing has nowhere to go.',
+    message: 'Queue "Orders" has a consumer ("Billing Worker") but no dead-letter path is drawn for a message that keeps failing.',
   };
 
   it('read_diagram lists what a pattern in the view is missing, and nothing for a view with no such gap', () => {

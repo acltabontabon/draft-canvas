@@ -15,6 +15,7 @@ import { CURRENT_VERSION } from '../document/types';
 import { parseDocument } from '../document/validate';
 import { CLOSE_GRACE_MS, GONE_MS, HEARTBEAT_MS, HOLD_RETRY_MS, REAL_CLOCK, RESYNC_RETRY_MS, SILENT_MS, type Clock } from './clock';
 import type { Change } from './changes';
+import { withoutSourceChanges } from './apply';
 import { diffFile } from './diff';
 import {
   encode,
@@ -82,6 +83,14 @@ export interface GuestEvents {
    * prove it is this one): that connection is closed and this session carries on reconnecting.
    */
   refusedLink?(): void;
+  /** Whether the owner shares source references in this session: said on joining, and whenever it changes. */
+  sources?(shared: boolean): void;
+  /**
+   * An edit made here added or changed a source reference where the owner does not share them, or
+   * changed the list of connected sources, which is the owner's alone: that part of the edit was
+   * not taken, and is no longer on screen. The rest of the edit stands.
+   */
+  referencesNotShared?(): void;
 }
 
 type Inbound = Extract<HostMessage, { t: 'commit' | 'ack' | 'snapshot' }>;
@@ -139,6 +148,8 @@ export class GuestSession {
   private heldOut = false;
   /** A local edit that cannot be shared must wait for its gesture to end before it can be taken back. */
   private restorePending = false;
+  /** Whether the owner shares source references here. Not, until the owner says so. */
+  private shared = false;
   /** Patches waiting their turn behind a paced resend (`sendOrDrop`), in the order they must go. */
   private outbox: PendingPatch[] = [];
   private outboxTimer: unknown = null;
@@ -184,6 +195,14 @@ export class GuestSession {
   /** What the owner lets this person do now — the latest `role`, not the one the welcome gave. */
   get role(): Role {
     return this.access;
+  }
+
+  /**
+   * Whether this session's owner shares source references. Where they are not shared, this person
+   * is sent none, and an edit of theirs to one is not taken (`GuestEvents.referencesNotShared`).
+   */
+  get sharesSources(): boolean {
+    return this.shared;
   }
 
   /** The file as the owner has confirmed it, plus this person's unconfirmed edits. */
@@ -264,9 +283,15 @@ export class GuestSession {
     if (this.env.isBusy() && this.waitLive()) return;
     if (this.liveTimer !== null) this.clock.clearTimeout(this.liveTimer);
     this.liveTimer = null;
-    const changes = diffFile(this.replica.local, this.env.readFile());
+    const edit = diffFile(this.replica.local, this.env.readFile());
+    // Where references are not shared, what this edit says of one is no part of it: the owner would
+    // not take it, so it is not sent, and it does not stay on screen as if it had been.
+    // And which sources the diagram is connected to is the owner's to say, shared or not.
+    const changes = this.shared ? (edit.some((change) => change.kind === 'sources') ? edit.filter((change) => change.kind !== 'sources') : edit) : withoutSourceChanges(edit);
+    const references = changes !== edit;
     if (changes.length === 0) {
-      this.restorePending = false;
+      if (references) this.dropReferences();
+      else this.restorePending = false;
       return;
     }
     // Measured before it is recorded: an edit too big to carry would otherwise sit unconfirmed
@@ -292,6 +317,20 @@ export class GuestSession {
     if (this.outbox.length > 0) this.outbox.push(patch);
     else this.sendPatch(patch);
     this.events.unconfirmed(this.replica.pending.length);
+    if (references) this.dropReferences();
+  }
+
+  /**
+   * An edit here named a source reference the owner does not share. The canvas goes back to what
+   * this copy holds (the edit, without that), now or once a held gesture ends, and the person is
+   * told: said at the moment, never found out later when the owner's answer takes it away.
+   */
+  private dropReferences(): void {
+    // Still waiting to put the canvas back from the last time: the same attempt, said once.
+    const waiting = this.restorePending;
+    this.restorePending = this.env.isBusy() || !this.env.applyRemote(this.replica!.local);
+    if (this.restorePending) this.scheduleHold();
+    if (!waiting) this.events.referencesNotShared?.();
   }
 
   /**
@@ -432,6 +471,11 @@ export class GuestSession {
         }
         this.events.joined(this.selfId!, message.role);
         return;
+      case 'sources':
+        if (message.shared === this.shared) return;
+        this.shared = message.shared;
+        this.events.sources?.(message.shared);
+        return;
       case 'presence':
         if (message.peer !== this.selfId) this.events.presence(message.peer, message.presence);
         return;
@@ -476,6 +520,7 @@ export class GuestSession {
     this.selfId = message.peer;
     this.key = message.key;
     this.access = message.role;
+    this.shared = message.sources === true;
     this.awaitingSnapshot = false;
     this.held.length = 0;
     this.heldBytes = 0;
@@ -510,6 +555,7 @@ export class GuestSession {
       this.env.open(this.replica.local, message.role);
     }
     this.events.joined(message.peer, message.role, message.peers.find((peer) => peer.id === message.peer)?.color);
+    this.events.sources?.(this.shared);
     this.events.peers(message.peers.filter((peer) => peer.id !== message.peer).map((peer) => ({ ...peer, link: 'live' as const })));
     this.setStatus('live');
     this.events.unconfirmed(this.replica!.pending.length);
@@ -556,7 +602,8 @@ export class GuestSession {
       if (message.rejected) this.events.rejected(message.rejected);
     } else {
       if (this.awaitingSnapshot) return;
-      const changes = sanitizeChanges(message.changes);
+      // Read against the confirmed copy: the file the owner's commit was made from, and is applied to.
+      const changes = sanitizeChanges(message.changes, replica!.confirmed, { fromOwner: true });
       if (!changes.ok) return this.resync();
       const own = message.origin === this.selfId ? message.clientSeq : undefined;
       const outcome = replica!.receiveCommit(message.seq, changes.changes, own);

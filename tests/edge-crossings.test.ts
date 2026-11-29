@@ -6,7 +6,7 @@ import { flattenPath } from '../src/edges/routing';
 const UP = { nx: 0, ny: -1 };
 
 function at(x: number, y: number, bow = UP): Crossing {
-  return { x, y, nx: bow.nx, ny: bow.ny, otherSource: 'other-a', otherTarget: 'other-b' };
+  return { x, y, nx: bow.nx, ny: bow.ny, otherSource: 'other-a', otherTarget: 'other-b', over: ['other'] };
 }
 
 /** The drawn path's endpoints — a bridge must never move where a connector attaches. */

@@ -33,12 +33,16 @@ import { motionMs } from '../lib/motion';
 import { centerOf, pointInBox } from '../lib/math';
 import { pathKey } from '../depth/tree';
 
+import { explaining } from '../presentation/stepContext';
+import { BuildUpStyles } from './BuildUpStyles';
+import { FramePreview } from './FramePreview';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
+import { buildUpOf, pickable } from '../presentation/buildUp';
 import { accentOf } from '../render/theme/tokens';
 import { lensFlow, useEditorStore } from '../store/editorStore';
 import { PresentationPointer } from './presentation/PresentationPointer';
 import { edgeIndex, nodeIndex, selectSequenceMessage, sequenceNodes } from '../store/selectors';
-import { placeCounterpart } from '../commands/junctions';
+import { placeInHand, placingRefused } from '../commands/appearances';
 import { pointer, useUiStore } from '../store/uiStore';
 import { useThemeValue } from '../theme/useTheme';
 import { DiagramTheme } from './DiagramTheme';
@@ -67,7 +71,9 @@ import { EdgeLabelRoot } from './EdgeLabels';
 import { ViewportLayer } from './ViewportLayer';
 import { useChangeFeedback } from './useChangeFeedback';
 import { FanInPreview } from './FanInPreview';
-import { DEPTH_MOVE_MS, depthEase, fitCamera } from './depthCamera';
+import { takeArrival } from './arrival';
+import { DEPTH_MOVE_MS, depthEase, landingCamera } from './depthCamera';
+import { headingTo, provideCamera, settle } from './liveCamera';
 import { DraftNodeView } from './DraftNodeView';
 import { Markers } from './Markers';
 import {
@@ -90,7 +96,7 @@ import { zoomBand } from './zoomBand';
 import { snapBypassed, trackSnapBypass } from './snapBypass';
 import { useIdSet } from './useIdSet';
 import { DRAG_THRESHOLD_PX, LONG_PRESS_DRIFT_PX, LONG_PRESS_MS } from './gestureThresholds';
-import { AgentPreviewLayer, ArrangePreviewLayer, ProposalPreviewLayer, TidyPreviewLayer } from './AgentPreviewLayer';
+import { AgentPreviewLayer, ArrangePreviewLayer, ProposalPreviewLayer, SourcePreviewLayer, TidyPreviewLayer } from './AgentPreviewLayer';
 import { ContinuationGhost } from './ContinuationGhost';
 import { RecoveryConnectGhost } from './RecoveryConnectGhost';
 import { RoomFrame } from './RoomFrame';
@@ -443,6 +449,9 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   const selection = useEditorStore((state) => state.selection);
   const mode = useEditorStore((state) => state.mode);
   const explainActive = useEditorStore((state) => state.flowPlayback.active);
+  // Whether the presentation is singling something out. A scene (a step that lights nothing) and a
+  // room shown as a whole are presented with nothing dimmed: the diagram as it is.
+  const explainDimming = useEditorStore(explaining);
   // The opening and closing overviews light the whole path at full strength; a step lights one
   // interaction. One attribute on the container, so the switch costs no per-node work.
   const explainOverview = useEditorStore((state) => state.flowPlayback.active && state.flowPlayback.stage !== undefined);
@@ -463,13 +472,30 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   // A fresh object here would defeat React Flow's own memoized renderer on every drag frame.
   const connectionLineStyle = useMemo(() => ({ stroke: theme.selection, strokeWidth: 1.8 }), [theme.selection]);
 
-  const { screenToFlowPosition, flowToScreenPosition, getNodes, getInternalNode, getZoom, setViewport } =
+  const { screenToFlowPosition, flowToScreenPosition, getNodes, getInternalNode, getZoom, setViewport, getViewport } =
     useReactFlow<DraftRfNode>();
+
+  // The commands that change rooms hold no React Flow hook, and the store's own viewport hears only
+  // gestures (`onMoveEnd` below): this canvas is where the camera really is (`liveCamera.ts`).
+  const viewportApi = useReactFlowStoreApi().viewportStore;
+  useEffect(
+    () =>
+      provideCamera(() => {
+        const { width, height } = viewportApi.getState();
+        return { camera: getViewport(), view: { width, height } };
+      }),
+    [getViewport, viewportApi],
+  );
 
   // `defaultViewport` is read once, at mount — so stepping into or out of a shape has to move the
   // camera itself. Wherever a room was left, arriving in it frames all of it as Fit to view would:
   // it used to restore the room's own camera, and a room panned off to one side opened on an empty
   // corner of it.
+  //
+  // It restores a camera again now, but never the room's own stored one and never unconditionally:
+  // only one a command asked for on the way here (`uiStore.arrival`: the view the room was left
+  // with, coming back to it, or the frame of what a jump is going to), and only while that camera
+  // still shows what it is for (`landingCamera`). Anything else is Fit to view, as above.
   //
   // Which room this *was* is remembered by value, not by a "first run" flag: React runs effects
   // twice on mount in development, and a flag would spend itself on the first run and then move
@@ -486,19 +512,23 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     const state = useEditorStore.getState();
     const duration = motionMs(DEPTH_MOVE_MS);
     const pane = paneRef.current?.getBoundingClientRect();
-    const landing = pane ? fitCamera(state.document.nodes, pane) : null;
     // The compositor flight owns populated and empty rooms alike. An empty room used to start a
     // second camera animation here, racing the fixed camera underneath the departing picture.
+    // It has taken the landing asked for, too: its effect runs before this one.
     const move = useUiStore.getState().depthTransition;
     if (duration > 0 && move && (move.direction === 'out' || move.nodeId === path[path.length - 1])) return;
+    const landing = pane ? landingCamera(state.document.nodes, pane, takeArrival(path), path.length > 0) : null;
     // An empty room starts where a new canvas does. Never a `fitView`: React Flow holds one with
     // nothing to measure and springs it on the first shape drawn in here (or, backing out first,
     // on the room left behind — overriding the camera it had just restored).
     if (!pane || !landing) {
+      headingTo(state.document.viewport, duration);
       void setViewport(state.document.viewport, { duration });
       return;
     }
-    // Direct store navigation has no picture to fly: move the camera itself instead.
+    // Direct store navigation has no picture to fly: move the camera itself instead. Until it gets
+    // there, the landing is where the camera is for anything that asks (`liveCamera.ts`).
+    headingTo(landing, duration);
     void setViewport(landing, { duration, ease: depthEase });
   }, [path, setViewport]);
 
@@ -575,9 +605,11 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       event.stopPropagation();
       finishRecoveryConnect(node.id);
     } else if (editable && useUiStore.getState().junctionPlacing) {
-      // On a shape too: a boundary covers the pane, and "inside this section" is where a
-      // counterpart usually goes. The click places it; it does not select what it landed on.
-      placeCounterpart(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+      // On a Boundary too: it covers the pane, and "inside this section" is where a counterpart or
+      // a drawing usually goes. On any other shape the click places nothing and selects it, as it
+      // always does (`placeInHand`): that is how someone picks the shape to look inside on the way
+      // to a deeper view.
+      placeInHand(screenToFlowPosition({ x: event.clientX, y: event.clientY }), nodeIndex(useEditorStore.getState().document.nodes).get(node.id)?.type ?? 'service');
     } else if (useEditorStore.getState().mode === 'present' && nodeIndex(useEditorStore.getState().document.nodes).get(node.id)?.link) {
       // Nothing is selectable while presenting, so a click on a linked Junction can mean only one
       // thing: go where it continues (or show the places, when there are several). Any other shape
@@ -607,7 +639,11 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   // The Pencil: drawing claims the pointer only while it is in hand on an editable canvas.
   const pencil = useUiStore((state) => state.pencil);
   const armedShape = useUiStore((state) => state.armed !== null);
-  const placingJunction = useUiStore((state) => editable && state.junctionPlacing !== null);
+  const placing = useUiStore((state) => (editable ? state.junctionPlacing : null));
+  // A part in hand in a view that will not take it (its own, one that already shows it) is not
+  // about to be placed: the pointer stays as it was. Constant `false` with nothing in hand.
+  const placingRefusedHere = useEditorStore((state) => placingRefused(state, placing));
+  const placingJunction = placing !== null && !placingRefusedHere;
   const drawing = editable && pencil !== null && !outageActive;
   useInkInput(paneRef, drawing);
 
@@ -875,6 +911,14 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   const onNodesChange = useCallback(
     (changeset: NodeChangeset<DraftRfNode>) => {
       let changes = changeset.toArray();
+      // A marquee picks by where a shape is, whether or not it can be seen. One a built-up telling
+      // being followed has not reached is not there to pick: its selection is refused here, before
+      // React Flow's copy of the shape can say it is selected (`onSelectionChange` reads that copy).
+      const built = buildUpOf(useEditorStore.getState());
+      if (built && built.unseenNodes.size > 0 && changes.some((change) => change.type === 'select')) {
+        changes = changes.filter((change) => !(change.type === 'select' && change.selected && built.unseenNodes.has(change.id)));
+        if (changes.length === 0) return;
+      }
       // A cancelled drag (Escape) still receives frames until the pointer is released — React
       // Flow has no cancel of its own. Dropping their position changes is what pins the card
       // where `onDragCancel` put it back; everything else (a dimensions change, a selection
@@ -1241,9 +1285,14 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   const onEdgesChange = useCallback(
     (changeset: EdgeChangeset<DraftRfEdge>) => {
       const changes: EdgeChange<DraftRfEdge>[] = changeset.toArray();
+      // A connector a built-up telling being followed has not reached is not there to pick, as
+      // with a shape (`onNodesChange`).
+      const built = buildUpOf(useEditorStore.getState());
       const rest = userSelectionActive
         ? changes.filter((change) => change.type !== 'select')
-        : changes;
+        : built && built.unseenEdges.size > 0
+          ? changes.filter((change) => !(change.type === 'select' && change.selected && built.unseenEdges.has(change.id)))
+          : changes;
       if (rest.length === 0) return;
       setEdges((current) => new EdgeChangeset(rest).applyTo(current));
     },
@@ -1288,11 +1337,17 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
 
   const onSelectionChange = useCallback(
     ({ nodes: selectedNodeList, edges: selectedEdgeList }: OnSelectionChangeParams) => {
-      const nodeIds = selectedNodeList.map((node) => node.id);
+      // Less what a built-up telling being followed has not reached (`pickable`): it is refused
+      // where the gesture reports it (`onNodesChange`), and again here for whatever gets past.
+      const reported = pickable(buildUpOf(useEditorStore.getState()), {
+        nodes: selectedNodeList.map((node) => node.id),
+        edges: selectedEdgeList.map((edge) => edge.id),
+      });
+      const nodeIds = reported.nodes;
       // Compares against whatever the *next* commit will actually see — a still-pending report
       // from earlier this same burst, if there is one, not the (about to be stale) store value.
       const baseline = pendingSelectionRef.current ?? useEditorStore.getState().selection;
-      const reportedEdgeIds = selectedEdgeList.map((edge) => edge.id);
+      const reportedEdgeIds = reported.edges;
       // A report that already matches the store is the controlled view acknowledging our choice.
       // In particular, Shift-click may deliberately add an edge outside a multi-node selection;
       // deriving its edges again here would immediately erase that explicit choice.
@@ -1305,7 +1360,9 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         reportedEdgeIds,
         visibleEdges(useEditorStore.getState().document.edges),
       );
-      const next = { nodes: nodeIds, edges: edgeIds };
+      // The connectors between the shapes picked are worked out from the file, which knows
+      // nothing of the telling: one not in the picture yet is left out of those too.
+      const next = pickable(buildUpOf(useEditorStore.getState()), { nodes: nodeIds, edges: edgeIds });
       if (sameSelection(baseline, next)) return;
 
       const now = performance.now();
@@ -2025,9 +2082,10 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     (event: React.MouseEvent) => {
       // A click on empty canvas puts chosen sketch strokes down, as it does shapes.
       useUiStore.getState().setInkSelection([]);
-      // A linked Junction in hand is put down where the click lands (`commands/junctions.ts`).
+      // A linked Junction in hand, or a part being drawn in another view, is put down where the
+      // click lands (`commands/appearances.ts`).
       if (editable && useUiStore.getState().junctionPlacing) {
-        placeCounterpart(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+        placeInHand(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
         return;
       }
       if (!editable || !useUiStore.getState().armed) return;
@@ -2304,6 +2362,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   const onMove = useCallback((event: MouseEvent | TouchEvent | null) => {
     presenterMovedCamera(event);
     stopFollowingOnGesture(event);
+    // A hand on the camera ends whatever move the app had under way: it is where it is now.
+    if (event) settle();
   }, []);
 
   const onMoveEnd = useCallback(
@@ -2331,7 +2391,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       ref={paneRef}
       className="dc-canvas"
       data-attach-drag={carryingCapsule ? 'true' : undefined}
-      data-explain={explainActive ? 'on' : undefined}
+      data-explain={explainDimming ? 'on' : undefined}
       data-explain-stage={explainOverview ? 'overview' : undefined}
       data-focus={focusActive ? 'on' : undefined}
       data-trace={traceActive ? 'on' : undefined}
@@ -2508,6 +2568,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
           <TidyPreviewLayer />
           {/* What Arrange would change, in the direction chosen (`ArrangeBar`). Never in the document. */}
           <ArrangePreviewLayer />
+          {/* What adding from a connected source would put here, while the person decides. Never in the document. */}
+          <SourcePreviewLayer />
 
           {/* Other people in a live session: their pointers and what they hold. Never exported. */}
           <PresenceLayer />
@@ -2533,7 +2595,9 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         <CompareOverlay />
         <CompareSplit />
         {outageActive && <OutageDock />}
+        {mode === 'edit' && <FramePreview />}
       </ReactFlow>
+      <BuildUpStyles />
     </div>
   );
 });

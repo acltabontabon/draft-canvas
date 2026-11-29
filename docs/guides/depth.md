@@ -10,7 +10,11 @@ Shortcuts use Mac keys. On Windows and Linux, use `Ctrl` for `⌘`.
 
 1. Select a Service or Component and press `⌘↓`, or right-click → **Look inside**.
 2. Draw its detail on the empty canvas.
-3. Press `⌘↑` to go back out, or `Esc` with nothing selected.
+3. Press `⌘↑` to go back out, or `Esc` with nothing selected. You come back to the view you left,
+   panned and zoomed as it was, with the shape you were inside selected.
+
+A view you step into is shown whole and never larger than it is drawn: a small one sits in the
+middle at 100%. `⇧1` fits it to the window.
 
 Rooms nest three levels deep. A Port has no room. A room exists only while it holds a shape:
 deleting its last shape removes the room with its sketches and flows, and undo brings them back.
@@ -20,7 +24,47 @@ deleting its last shape removes the room with its sketches and flows, and undo b
 Once any room exists, **Depth** appears at the top left of the canvas. Click a plane to go up,
 across to a sibling room, or down.
 
+`⇧G` goes back to where you were and `⌥G` forward again, through every room you stepped into or out
+of and every place you jumped to: a search result, a Checks or Open points row, a linked junction,
+another drawing of a part. Each place is found as you left it. After a jump to another view, a bar at
+the top left says where **Back** leads; stepping in and out alone shows no bar, since `⌘↑` is
+already the way back. Moving about is not an edit, so undo doesn't take you back.
+
 ![The Depth control showing the overview above the current Shop room.](../media/guides/depth-map.png)
+
+## Draw one thing in more than one view
+
+Orders in the overview and Orders inside the Shop can be the same thing, drawn twice.
+
+1. Select a Service, Data Store, Queue, Actor, Component or Artifact and run **Draw this in another
+   view…** from `⌘K`, or right-click it once the diagram has a second view.
+2. Go to the view where it should also appear. A bar at the top says what is in hand; `Esc` stops.
+3. Click the canvas or a boundary where it goes, or press `Enter` to place it in the middle of the
+   view. A click on a shape selects it, so you can look inside it on the way to a deeper view.
+
+Each drawing of a thing wears a small **=** in its bottom-left corner. A thing drawn once shows
+nothing. The mark is the editor's, never part of an exported image.
+
+- **Shared**: the name, the kind of shape, its kind, its technology, its instances, who looks after
+  it and its links. Change one drawing and the others follow, in every view, as one undo step.
+- **Each drawing's own**: where it sits, its size and colour, its description, notes and connectors.
+- **Its own name**: when one drawing should read differently, rename it and its toolbar says
+  **Called "…" elsewhere**, with **Keep this name here** and **Use this name everywhere**. **Use the
+  shared name** takes a kept name back. If drawings come to disagree
+  some other way, such as two people editing at once, the toolbar says what differs and offers
+  **Use this everywhere**.
+- **A copy is a new thing**: copy and paste, or duplicate, makes a separate shape. Cut and paste
+  moves the drawing and keeps what it is a drawing of.
+- **Where else is this?** (`G`, the toolbar's **Also drawn** line, right-click or `⌘K`) goes to the
+  other drawing, or lists the views when there are several. `⇧G` comes back.
+- **Make this its own thing** stops one drawing following the others. Deleting a drawing leaves the
+  rest as they are. If the deleted drawing held what is inside the thing, another drawing takes it
+  over; undo puts it back.
+- A thing is taken apart in one place: **Look inside** on a drawing that holds nothing reads **Go to
+  where it's detailed** and opens the drawing that does. `⇧G` returns to the drawing you came from.
+
+[Checks](checking-a-diagram.md#a-part-drawn-in-more-than-one-view) and agents read the drawings of
+one thing as one part.
 
 ## Set the view level
 
@@ -38,7 +82,9 @@ A room is one level finer than the canvas outside it unless you set its own.
 
 ## Present and export
 
-- `⌘↓` and `⌘↑` work while presenting.
+- Looking inside a shape doesn't end a presentation. `⌘↑` goes out while presenting, and `⌘↓` steps
+  back into the shape you last came out of, since nothing is selected then. The story waits where
+  you left it and carries on from the same step when you return, by either key or by `⇧G`.
 - Inside a room, an image export offers the room or **The whole canvas**.
 - A `.draftcanvas` file holds every room. Copying or deleting a shape takes its room with it, and
   diagram size limits count across all rooms.

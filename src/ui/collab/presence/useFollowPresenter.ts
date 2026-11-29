@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useReactFlow, useReactFlowStoreApi } from '@xyflow/react';
 import type { FollowState } from '../../../collab/protocol';
+import { JUMP_MS } from '../../../camera/moves';
 import { pathKey, type DepthPath } from '../../../depth/tree';
 import { motionMs } from '../../../lib/motion';
 import { useCollabStore } from '../../../store/collabStore';
@@ -28,7 +29,7 @@ export function stopFollowingOnGesture(event: Event | null): void {
 }
 
 /** The smallest move there is, for a camera that must be stopped where it is. */
-const ARRIVAL: FollowMotion = { duration: 1, interpolate: 'linear', easeOut: false };
+const ARRIVAL: FollowMotion = { duration: JUMP_MS, interpolate: 'linear', easeOut: false };
 
 /** Steps from the room on screen to `to`, through `editorStore`'s own navigation (never a write). */
 function walkTo(to: readonly string[]): void {
@@ -122,7 +123,7 @@ export function useFollowPresenter(path: DepthPath): void {
       void setViewport(target, {
         // Never 0, even for reduced motion: an instant jump does not interrupt a transition still in
         // flight (the room's own camera move), and that move would carry on over it.
-        duration: Math.max(1, motionMs(motion.duration)),
+        duration: Math.max(JUMP_MS, motionMs(motion.duration)),
         interpolate: motion.interpolate,
         ...(motion.easeOut ? { ease: easeOut } : {}),
       });

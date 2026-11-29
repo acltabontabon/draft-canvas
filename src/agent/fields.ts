@@ -45,28 +45,28 @@ export function unknownFieldHint(key: string, allowed: readonly string[]): strin
 /** Runtime field sets are also the keys of the published patch schema. */
 export const ROOM_FIELDS = ['level', 'nodes', 'relationships', 'groups', 'flows', 'notes', 'sequences'] as const;
 export const SET_FIELDS = {
-  element: ['label', 'type', 'description', 'technology', 'replicas', 'link', 'color', 'group', 'evidence', 'place'],
+  element: ['label', 'type', 'description', 'technology', 'replicas', 'link', 'color', 'group', 'evidence', 'place', 'proposed', 'owner', 'links'],
   group: ['label', 'kind', 'group', 'color', 'place'],
   // The three free cards a note can be — a note, a code snippet, a label — and an attachment, which
   // is any of them folded onto a host. `attach` turns one into the other, keeping its id.
   note: ['label', 'text', 'kind', 'about', 'near', 'group', 'color', 'attach', 'place'],
   code: ['code', 'language', 'kind', 'about', 'near', 'group', 'color', 'attach', 'place'],
   label: ['label', 'text', 'kind', 'style', 'about', 'near', 'group', 'color', 'attach', 'place'],
-  relationship: ['label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'from', 'to', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'evidence', 'route'],
-  flow: ['title', 'color', 'steps', 'variantOf'],
+  relationship: ['label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'from', 'to', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'evidence', 'route', 'proposed'],
+  flow: ['title', 'color', 'steps', 'variantOf', 'buildUp'],
   // A sequence is replaced whole by new text; `links` alone re-links the participants it has.
   sequence: ['title', 'mermaid', 'links', 'place'],
   attachment: ['label', 'text', 'kind', 'code', 'language', 'about', 'attach'],
-  openPoint: ['kind', 'context', 'resolved', 'resolution', 'about'],
+  openPoint: ['kind', 'context', 'resolved', 'resolution', 'about', 'reply'],
 } as const;
 /** What each object of a create request (and of an `add` op) may carry. The skill's checker
  *  (`skills/draft-canvas/scripts/check_diagram.py`) restates these; `tests/agent-skill.test.ts` keeps it so. */
 export const CREATE_FIELDS = {
   request: ['requestId', 'title', 'project', 'starter', ...ROOM_FIELDS, 'layout', 'open', 'allowDuplicateTitle', 'fallbackType'],
   group: ['id', 'label', 'kind', 'parent', 'color'],
-  element: ['id', 'type', 'label', 'description', 'technology', 'replicas', 'link', 'group', 'color', 'attachments', 'inside', 'evidence', 'place'],
-  relationship: ['id', 'from', 'to', 'label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'attachments', 'evidence', 'route'],
-  flow: ['id', 'title', 'color', 'variantOf', 'steps'],
+  element: ['id', 'type', 'label', 'description', 'technology', 'replicas', 'link', 'group', 'color', 'attachments', 'inside', 'evidence', 'place', 'proposed', 'owner', 'links'],
+  relationship: ['id', 'from', 'to', 'label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'attachments', 'evidence', 'route', 'proposed'],
+  flow: ['id', 'title', 'color', 'variantOf', 'buildUp', 'steps'],
   note: ['id', 'text', 'kind', 'code', 'language', 'about', 'near', 'attach', 'style', 'color'],
   sequence: ['id', 'title', 'mermaid', 'links'],
 } as const;

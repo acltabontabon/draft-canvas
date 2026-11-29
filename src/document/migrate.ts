@@ -948,6 +948,33 @@ const MIGRATIONS: Record<number, Migration> = {
   // (`migrateApiToGlyph`), and the pins on the top and bottom of every shape that is one stay where
   // they were drawn (`keepGlyphPins`).
   33: everyRoom((graph) => keepGlyphPins(migrateApiToGlyph(migrateExternalToCard(graph)))),
+  // Optional `same` and `ownName` on architecture shapes: the thing a shape is a drawing of, when
+  // one thing is drawn in more than one place. A diagram without them means what it always did, and
+  // shapes that merely share a name are never made one thing by a guess. The version moves so an
+  // older build refuses the file rather than making every drawing a thing of its own on save.
+  34: (document) => document,
+  // Optional `note`, `frame` and `enter` on a flow's steps, and `buildUp` on a flow: what the
+  // presenter means to say, the part of the room a step shows, the shape it goes inside, and a
+  // picture built up as it is told. A flow without them plays as it always did. The version moves
+  // so an older build refuses the file rather than playing a walkthrough with its scenes, its
+  // steps inside and its build-up missing, and dropping them on save.
+  35: (document) => document,
+  // Optional `sources` at the root (the sources a diagram is connected to: an id and a name each),
+  // and `source`, `dirty` and `via` on an evidence entry: which source a reference was read from,
+  // whether its tree was clean, and what read it. A diagram without them means what it always did.
+  // The version moves so an older build refuses the file: it would drop every reference that names
+  // its source, and the list of sources with them, on save.
+  36: (document) => document,
+  // Optional `confirmed` on connectors: a person joined two references read from two connected
+  // sources. A diagram without it means what it always did. The version moves so an older build
+  // refuses the file rather than dropping what the person confirmed on save.
+  37: (document) => document,
+  // Optional `proposed` on shapes and connectors (a change someone sketched, not what exists),
+  // `owner` and `links` on architecture shapes, `show` on a flow's steps and `replies` on open
+  // points. A diagram without them means what it always did. The version moves so an older build
+  // refuses the file rather than reading a proposed part as one that exists and dropping the
+  // replies on save.
+  38: (document) => document,
 };
 
 export class UnsupportedVersionError extends Error {

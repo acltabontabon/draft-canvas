@@ -39,6 +39,7 @@ import { boundsOf, placeNear } from '../../document/operations';
 import { naturalCodeSize, describeContext } from '../../nodes/describe';
 import { isActivatableTarget, isEditableTarget, isInOwnKeyboardRegion, isTextChord } from '../../lib/isEditableTarget';
 import { followJunction, junctionKey, type JunctionKeyAction } from '../../commands/junctions';
+import { drawingKey, lookInsideFrom, placeInHandAtCentre } from '../../commands/appearances';
 import { JunctionPeek } from '../../canvas/JunctionPeek';
 import { JunctionPlacing, JunctionTrail } from './JunctionTrail';
 import { handleSequenceKey } from '../../canvas/sequence/sequenceKeys';
@@ -58,9 +59,10 @@ import { SessionEnded } from '../collab/SessionEnded';
 import type { DocumentSession } from '../../store/useDocumentSession';
 import { isWalkId, WALK_OF_DIAGRAM, WALK_OF_SELECTION, walkOfDiagram, walkOfSelection, walkToPresent } from '../../presentation/walk';
 import { useFlowPlayback } from '../../presentation/useFlowPlayback';
+import { buildUpOf, pickable } from '../../presentation/buildUp';
 import { presentationScope, revealIn } from '../../presentation/presentationAttachments';
 import { useThemeValue } from '../../theme/useTheme';
-import { backOut, lookInside } from '../../commands/depthNavigation';
+import { backOut, lookInside, shapeLeft } from '../../commands/depthNavigation';
 import { OpenPointsPanel } from './OpenPointsPanel';
 import { ChecksPanel } from './ChecksPanel';
 import { OutlinePanel } from './OutlinePanel';
@@ -95,6 +97,8 @@ import { ErrorBoundary } from '../common/ErrorBoundary';
 import { PanelBoundary } from '../common/PanelBoundary';
 import { retryableLazy } from '../common/retryableLazy';
 import { motionMs } from '../../lib/motion';
+import { CAMERA_MS } from '../../camera/moves';
+import { LANDING_MAX_ZOOM } from '../../camera/view';
 import { returnHome } from '../../host/hostInfo';
 import { PRODUCT } from '../../product';
 
@@ -104,6 +108,9 @@ const CollaborateChunk = retryableLazy(() => import('../collab/CollaborateDialog
 const ExportDialogChunk = retryableLazy(() => import('./ExportDialog').then((module) => ({ default: module.ExportDialog })));
 // Proposal review is desktop-only (an AI agent's own feature); `__DESKTOP__` drops it from the web
 // build entirely, the same way `App.tsx` gates every other desktop-only chunk.
+// Connected sources: the panel, its preview bar and everything they read with, loaded the first time
+// the panel is opened. A diagram that never connects a source never loads any of it.
+const SourcesChunk = retryableLazy(() => import('./sources').then((module) => ({ default: module.SourcesSurface })));
 const ProposalPanelChunk = __DESKTOP__ ? retryableLazy(() => import('../../desktop/ui/ProposalPanel').then((module) => ({ default: module.ProposalPanel }))) : null;
 
 /**
@@ -213,6 +220,22 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     // Otherwise a later plain ⌘⇧E would open still forced to "Selection only".
     ui.requestExportSelection(false);
     const notice = loadFailureNotice(error, 'Export couldn’t open. Check your connection and try again.');
+    ui.notify(notice.message, 'error', notice.action);
+  }, []);
+  // Mounted for the diagram the panel was opened on, and kept while that one is open, so a preview
+  // outlives the panel being closed; another diagram starts with nothing of it mounted.
+  const sourcesOpen = useUiStore((state) => state.sourcesPanelOpen);
+  const sourcesDocumentId = useEditorStore((state) => state.document.metadata.id);
+  const [sourcesMountedFor, setSourcesMountedFor] = useState<string | null>(null);
+  if (sourcesOpen && sourcesMountedFor !== sourcesDocumentId) setSourcesMountedFor(sourcesDocumentId);
+  const onSourcesFailed = useCallback((error: Error, componentStack: string) => {
+    logDiagnostic(error, { operation: 'sources-panel' }, componentStack);
+    SourcesChunk.reset();
+    setSourcesMountedFor(null);
+    const ui = useUiStore.getState();
+    ui.setSourcesPanelOpen(false);
+    ui.setSourcePreview(null);
+    const notice = loadFailureNotice(error, 'Sources couldn’t open. Check your connection and try again.');
     ui.notify(notice.message, 'error', notice.action);
   }, []);
   const quickConnect = useUiStore((state) => state.quickConnect);
@@ -512,7 +535,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       void fitView({
         nodes: flowFitViewNodes(useEditorStore.getState()),
         padding: { top: '9%', right: '9%', bottom: '128px', left: '9%' },
-        duration: motionMs(320),
+        // The app's choice of view, not the presenter's: never closer than the diagram is drawn.
+        maxZoom: LANDING_MAX_ZOOM,
+        duration: motionMs(CAMERA_MS.nudge),
       });
     },
     [playback, fitView, getViewport, setMode],
@@ -547,12 +572,13 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     if (!going || going.documentId !== state.document.metadata.id || going.roomKey !== pathKey(state.path)) return;
     // Nothing fights this: playback has stopped by the time the mode flips, so no step focus is
     // in flight to animate over the top of it.
-    void setViewport(going.viewport, { duration: motionMs(320) });
+    void setViewport(going.viewport, { duration: motionMs(CAMERA_MS.nudge) });
   }, [mode, setViewport]);
 
   // Filled in below, once the command context exists: the keyboard is wired before it.
   const junctionKeys = useRef<(action: JunctionKeyAction) => boolean>(() => false);
-  useKeyboard({ createAtPointer, onPresent, playback, junctionKeys });
+  const drawingKeys = useRef<DrawingKeys>({ inside: (id) => void lookInside(id), place: () => false });
+  useKeyboard({ createAtPointer, onPresent, playback, junctionKeys, drawingKeys });
   useSelectionAnnouncements();
 
   // A file or flowchart text dropped onto the canvas. The browser's default for a dropped file is
@@ -586,7 +612,19 @@ function EditorScreen({ session }: { session: DocumentSession }) {
 
   const buildCommandContext = useCommandContext({ createAt, createAtPointer, playback, onPresent });
   useEffect(() => {
-    junctionKeys.current = (action) => junctionKey(buildCommandContext(), action);
+    // G follows a linked Junction first; on a part drawn in more than one view it goes to where
+    // else that part is. Back and forward along the trail are the same keys for both.
+    junctionKeys.current = (action) => {
+      const ctx = buildCommandContext();
+      return junctionKey(ctx, action) || (action === 'follow' && drawingKey(ctx));
+    };
+    // ⌘↓ on a drawing whose thing is detailed in another of its drawings goes there by the trail,
+    // so Back returns; on any other shape it steps in as ever. Enter, with a part in hand, puts it
+    // down in the middle of the view (`commands/appearances.ts`).
+    drawingKeys.current = {
+      inside: (id) => void lookInsideFrom(buildCommandContext(), id),
+      place: () => placeInHandAtCentre(buildCommandContext()),
+    };
   }, [buildCommandContext]);
 
   // The empty canvas's starter row runs the palette's own command rather than calling the store
@@ -820,6 +858,13 @@ function EditorScreen({ session }: { session: DocumentSession }) {
           )}
           {!presenting && !tracing && <OpenPointsPanel buildCommandContext={buildCommandContext} />}
           {!presenting && !tracing && <ChecksPanel buildCommandContext={buildCommandContext} />}
+          {!tracing && sourcesMountedFor === sourcesDocumentId && (
+            <PanelBoundary onError={onSourcesFailed}>
+              <Suspense fallback={null}>
+                <SourcesChunk.Component buildCommandContext={buildCommandContext} />
+              </Suspense>
+            </PanelBoundary>
+          )}
           <FlowBar playback={playback} follower={collabFollowing && mode !== 'present'} />
           <FocusIndicator />
           <LayoutBusyBar />
@@ -916,18 +961,32 @@ const PLAIN_ARROWS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'Arro
  * reload the editor rather than patching it in place), which is a development convenience only;
  * moving the hook out would split the dispatch from the helpers it shares with this screen.
  */
+/**
+ * What two keys do for a part drawn in more than one view, handed in because both need the camera:
+ * `inside` steps into a shape, or goes to where its thing is taken apart when that is another
+ * drawing (`⌘↓`); `place` puts down the part in hand in the middle of the view (`Enter`), `false`
+ * when nothing was placed.
+ */
+export interface DrawingKeys {
+  inside: (id: string) => void;
+  place: () => boolean;
+}
+
 // oxlint-disable-next-line react/only-export-components -- see above
 export function useKeyboard({
   createAtPointer,
   onPresent,
   playback,
   junctionKeys,
+  drawingKeys,
 }: {
   createAtPointer: (preset: Preset) => void;
   onPresent: (flowId?: string) => void;
   playback: ReturnType<typeof useFlowPlayback>;
   /** Follows the selected Junction, or steps along where following has led. False when there is nothing to do. */
   junctionKeys?: RefObject<(action: JunctionKeyAction) => boolean>;
+  /** What the keys do for a part drawn in more than one view (`DrawingKeys`). */
+  drawingKeys?: RefObject<DrawingKeys>;
 }) {
   const setExportOpen = useUiStore((state) => state.setExportOpen);
   const setShortcutsOpen = useUiStore((state) => state.setShortcutsOpen);
@@ -963,7 +1022,7 @@ export function useKeyboard({
       const margin = 96; // clear of the toolbar and edges, not flush against them
       const { right, bottom } = canvasBounds();
       const onScreen = screen.x > margin && screen.x < right - margin && screen.y > margin && screen.y < bottom - margin;
-      if (!onScreen) void setCenter(center.x, center.y, { zoom: getZoom(), duration: motionMs(200) });
+      if (!onScreen) void setCenter(center.x, center.y, { zoom: getZoom(), duration: motionMs(CAMERA_MS.reveal) });
     },
     [flowToScreenPosition, getZoom, setCenter],
   );
@@ -1276,10 +1335,13 @@ export function useKeyboard({
             return;
           case 'a': {
             event.preventDefault();
-            state.setSelection({
-              nodes: state.document.nodes.map((node) => node.id),
-              edges: [],
-            });
+            // Less what a built-up telling being followed has not reached, as the command does.
+            state.setSelection(
+              pickable(buildUpOf(state), {
+                nodes: state.document.nodes.map((node) => node.id),
+                edges: [],
+              }),
+            );
             return;
           }
           case 'g':
@@ -1300,6 +1362,14 @@ export function useKeyboard({
           case 'arrowdown': {
             const { nodes, edges } = state.selection;
             if (event.shiftKey || event.altKey) return;
+            // Nothing can be selected while presenting, so ⌘↑ leaves no shape chosen for ⌘↓ to go
+            // straight back into, as it does while editing. The history knows which it was.
+            const left = presenting && nodes.length === 0 && edges.length === 0 ? shapeLeft() : undefined;
+            if (left) {
+              event.preventDefault();
+              if (!event.repeat) void lookInside(left);
+              return;
+            }
             if (nodes.length !== 1 || edges.length > 0) {
               // Only when something was selected: with nothing chosen, ⌘↓ is someone scrolling,
               // not someone asking to go somewhere, and a toast would be an answer to no question.
@@ -1310,7 +1380,8 @@ export function useKeyboard({
               return;
             }
             event.preventDefault();
-            void lookInside(nodes[0]!);
+            if (drawingKeys) drawingKeys.current.inside(nodes[0]!);
+            else void lookInside(nodes[0]!);
             return;
           }
           case 'arrowup':
@@ -1393,7 +1464,7 @@ export function useKeyboard({
         // walkthrough's own O (overview) and R (re-centre) are the camera keys there.
         if (presenting) return;
         event.preventDefault();
-        if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(320), nodes: flowFitViewNodes(state) });
+        if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
         return;
       }
 
@@ -1424,7 +1495,8 @@ export function useKeyboard({
           }
           // Mid endpoint drag, Escape cancels that drag (the handle's own listener) — and only that.
           if (useUiStore.getState().reconnectDragActive) return;
-          // A linked Junction in hand is put away, and nothing else: Escape backs out one thing.
+          // A linked Junction in hand, or a part being drawn in another view, is put away, and
+          // nothing else: Escape backs out one thing.
           if (useUiStore.getState().junctionPlacing) {
             useUiStore.getState().setJunctionPlacing(null);
             return;
@@ -1453,6 +1525,11 @@ export function useKeyboard({
           // The Checks list is the same kind of surface, in the same corner.
           if (useUiStore.getState().checksPanelOpen && state.mode !== 'present') {
             useUiStore.getState().setChecksPanelOpen(false);
+            return;
+          }
+          // And so is the Sources panel.
+          if (useUiStore.getState().sourcesPanelOpen && state.mode !== 'present') {
+            useUiStore.getState().setSourcesPanelOpen(false);
             return;
           }
           // A presenter's reveal closes first — Escape backs out one thing, not the whole presentation.
@@ -1627,6 +1704,13 @@ export function useKeyboard({
           if (playback.active || state.focus.active) return;
           const uiState = useUiStore.getState();
           if (uiState.quickConnect || uiState.openAttachmentDetail) return;
+          // A part in hand: Enter puts it down in the middle of the view, where the view takes it.
+          // The key is the part's while it is held, so it never also opens a name for editing.
+          if (event.key === 'Enter' && uiState.junctionPlacing?.part) {
+            event.preventDefault();
+            drawingKeys?.current.place();
+            return;
+          }
           const { nodes, edges } = state.selection;
           if (nodes.length === 1 && edges.length === 0) {
             const target = state.document.nodes.find((n) => n.id === nodes[0]);
@@ -1716,6 +1800,7 @@ export function useKeyboard({
   }, [
     arm,
     createAtPointer,
+    drawingKeys,
     junctionKeys,
     onPresent,
     openContextMenuFromKeyboard,

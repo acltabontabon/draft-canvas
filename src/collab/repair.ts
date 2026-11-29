@@ -14,12 +14,12 @@
  * connector's end on a point its shape doesn't have goes to the one it has (`anchorOnShape`).
  */
 import { mapRooms, type Graph } from '../depth/tree';
-import { pruneFlowSteps } from '../document/flow';
+import { pruneFlowSteps, stepShowsSomething } from '../document/flow';
 import { pruneOpenPoints } from '../document/openPoints';
 import { repairCompensationLinks } from '../document/compensation';
 import { anchorOnShape, middlePointsOnly } from '../document/queueGeometry';
 import type { DraftDocument, DraftEdge, DraftFlow, DraftNode } from '../document/types';
-import { withinGroupDepth } from '../document/validate';
+import { CAN_HOLD_INSIDE, withinGroupDepth } from '../document/validate';
 import { indexOf } from './fileIndex';
 
 export function repairReferences(file: DraftDocument): DraftDocument {
@@ -38,7 +38,7 @@ function repairGraph<G extends Graph>(graph: G): G {
   edges = repairCompensationLinks(edges);
   edges = repairAnchors(edges, nodes);
 
-  const flows = repairFlows(graph.flows, nodeIds, new Set(edges.map((edge) => edge.id)));
+  const flows = repairFlows(graph.flows, nodes, nodeIds, new Set(edges.map((edge) => edge.id)));
   if (nodes === graph.nodes && edges === graph.edges && flows === graph.flows) return graph;
   return { ...graph, nodes, edges, flows };
 }
@@ -88,7 +88,7 @@ function parentIsValid(node: DraftNode, byId: Map<string, DraftNode>): boolean {
   return withinGroupDepth(node, byId);
 }
 
-function repairFlows(flows: DraftFlow[], nodeIds: ReadonlySet<string>, edgeIds: ReadonlySet<string>): DraftFlow[] {
+function repairFlows(flows: DraftFlow[], nodes: readonly DraftNode[], nodeIds: ReadonlySet<string>, edgeIds: ReadonlySet<string>): DraftFlow[] {
   if (flows.length === 0) return flows;
   const missingEdges = new Set<string>();
   const missingNodes = new Set<string>();
@@ -97,6 +97,9 @@ function repairFlows(flows: DraftFlow[], nodeIds: ReadonlySet<string>, edgeIds: 
       if (step.edgeId !== undefined && !edgeIds.has(step.edgeId)) missingEdges.add(step.edgeId);
       for (const id of step.extraEdgeIds ?? []) if (!edgeIds.has(id)) missingEdges.add(id);
       for (const id of step.extraNodeIds ?? []) if (!nodeIds.has(id)) missingNodes.add(id);
+      // The shape a step goes inside is one of its references too: left dangling, the step would
+      // keep offering a way into a room that is no longer there.
+      if (step.enter && !nodeIds.has(step.enter.nodeId)) missingNodes.add(step.enter.nodeId);
     }
   }
   let out = flows;
@@ -104,7 +107,37 @@ function repairFlows(flows: DraftFlow[], nodeIds: ReadonlySet<string>, edgeIds: 
     // `pruneFlowSteps` reads and writes only `flows`; a graph is all of a document it needs.
     out = pruneFlowSteps({ flows } as DraftDocument, missingEdges, missingNodes).flows;
   }
-  return repairVariants(out);
+  return repairVariants(repairWaysInside(out, nodes));
+}
+
+/**
+ * A step goes inside a shape that can hold an inside, and no other (`validate.ts`'s
+ * `CAN_HOLD_INSIDE`). A flow is checked against stand-ins on its way in (`sanitizeFlow`), which
+ * are all Services, so one that went inside a note, a Boundary or a Junction passed and was
+ * committed as sent: the owner's file then held a step the next open dropped, and differed from
+ * the copy every later joiner was sent. Here the real shape is known, as it is for a connector's
+ * end (`repairAnchors`). The shape stays lit if the step lit it, so this is not `pruneFlowSteps`'s
+ * removal; what is left is held to the same rule a load applies: a step with nothing to show goes.
+ */
+function repairWaysInside(flows: DraftFlow[], nodes: readonly DraftNode[]): DraftFlow[] {
+  if (!flows.some((flow) => flow.steps.some((step) => step.enter !== undefined))) return flows;
+  const types = new Map(nodes.map((node) => [node.id, node.type]));
+  let out: DraftFlow[] | undefined;
+  flows.forEach((flow, i) => {
+    const holds = (step: DraftFlow['steps'][number]) => {
+      const type = step.enter ? types.get(step.enter.nodeId) : undefined;
+      return step.enter === undefined || (type !== undefined && CAN_HOLD_INSIDE.includes(type));
+    };
+    if (flow.steps.every(holds)) return;
+    const steps = flow.steps.flatMap((step) => {
+      if (holds(step)) return [step];
+      const { enter: _dropped, ...rest } = step;
+      return stepShowsSomething(rest) ? [rest] : [];
+    });
+    out ??= flows.slice();
+    out[i] = { ...flow, steps };
+  });
+  return out ?? flows;
 }
 
 /**

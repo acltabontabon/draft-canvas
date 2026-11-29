@@ -75,7 +75,7 @@ test.describe('element inspector popover', () => {
     // The first Enter accepts a suggestion; the next commits and advances to the description.
     await expect(technology).toBeFocused();
     await technology.press('Enter');
-    await expect(page.getByLabel('Description')).toBeFocused();
+    await expect(page.getByLabel('Why it exists')).toBeFocused();
 
     await page.locator('.dc-canvas').focus();
     await page.keyboard.press('ControlOrMeta+z');
@@ -95,7 +95,7 @@ test.describe('element inspector popover', () => {
     const value = 'Internal application runtime, long-named on purpose';
     await technology.fill(value);
     await technology.press('Enter');
-    await expect(page.getByLabel('Description')).toBeFocused();
+    await expect(page.getByLabel('Why it exists')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(technology).toHaveCount(0);
 
@@ -279,7 +279,7 @@ test.describe('element inspector popover', () => {
     await page.locator('.dc-node').first().click();
     await page.getByRole('button', { name: 'Details' }).click();
     const popup = page.locator('.dc-element-inspector');
-    const description = page.getByLabel('Description');
+    const description = page.getByLabel('Why it exists');
     await expect(description).toHaveCSS('resize', 'vertical');
     // Opening the details repositions the popup; wait for a stable field before locating its grip.
     await description.hover();

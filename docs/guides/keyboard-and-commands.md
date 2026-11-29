@@ -35,15 +35,15 @@ suggestions** from `⌘K`, or use the switch on the **Canvas** tab of
 | --- | --- |
 | `⌥` + arrow | Select the nearest shape in that direction |
 | `⌥⇧→` / `⌥⇧←` | Follow an outgoing / incoming connector |
-| `G` | Go where the selected [linked junction](shapes-and-connectors.md#linked-junctions) continues; with several places, list them |
-| `⇧G` / `⌥G` | Back to where you followed a junction from / forward again |
+| `G` | Go where the selected [linked junction](shapes-and-connectors.md#linked-junctions) continues, or where else a shape [drawn in more than one view](depth.md#draw-one-thing-in-more-than-one-view) is; with several places, list them |
+| `⇧G` / `⌥G` | Back to where you were / forward again: every view you stepped into or out of, and every place you jumped to, as you left it |
 | Arrow / `Shift` + arrow | Nudge the selection 1 / 10 units |
 | Hold `⌥` while dragging or resizing | Turn off [snapping](shapes-and-connectors.md#line-things-up) |
 | Hold `Shift` and rest on a shape | Light up everything its data comes from and feeds |
 | `⇧1` | Fit the diagram in view |
 | `⌘+` / `⌘−` / `⌘0` | Zoom in / out / to 100% |
 | `Space` + drag | Pan (scrolling also pans) |
-| `⌘↓` / `⌘↑` | [Look inside](depth.md) the selected shape / back out; `⌘↓` also steps into a selected sequence |
+| `⌘↓` / `⌘↑` | [Look inside](depth.md) the selected shape / back out, to the view you left; `⌘↓` also steps into a selected sequence |
 | `⌥O` | Outline: arrows move and expand, `Enter` edits, `Esc` closes |
 
 ## Edit
@@ -84,12 +84,31 @@ it also aligns, distributes and matches sizes.
 
 ![The command palette finding Add Queue.](../media/guides/command-palette.png)
 
+With one Service, Data Store, Queue, Actor, Component or Artifact selected, **Draw this in another
+view…** draws the same thing in a second view. Once it is drawn again, **Where else is this?** goes
+to its other drawings and **Make this its own thing** separates one. While it is in hand, `Enter`
+places it in the middle of the view and `Esc` puts it away. See
+[Draw one thing in more than one view](depth.md#draw-one-thing-in-more-than-one-view).
+
+Once such a shape is connected, **What does this reach?**, **What reaches this?** and **What's
+around this?** light the answer on the canvas until you press `Esc`, and **Which flows include
+this?** shows the flow it is in. The shape's toolbar says the same in one line when there is more
+than its own arrows show. See
+[Ask about one shape](checking-a-diagram.md#ask-about-one-shape).
+
+**Connect a source…** opens the Sources panel to connect a folder of source or bring in a
+snapshot. **Sources** opens it again once the diagram lists one. In its list, `↑` and `↓` move
+between rows, `→` and `←` open and close one, `Space` ticks and `Enter` shows where a row was read.
+`Esc` closes the panel; while a preview of what would be added is on the canvas, `Enter` adds it
+and `Esc` cancels. See
+[Connected sources](connected-sources.md#connect-a-source).
+
 ## Keys in other guides
 
 | Keys for | Guide |
 | --- | --- |
 | The Pencil (`P`) and its tools | [Sketch and Smart Ink](sketching.md) |
-| Presenting (`⌘Enter`) | [Flows and presenting](flows-and-presentation.md#present) |
+| Presenting (`⌘Enter`), and your notes while presenting (`N`) | [Flows and presenting](flows-and-presentation.md#present) |
 | Sequences | [Sequence diagrams](sequence-diagrams.md#keyboard) |
 | The timeline | [Diagram history](history.md#the-timeline) |
 | Files and windows in the desktop app | [Desktop app](desktop.md#keyboard) |

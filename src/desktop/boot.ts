@@ -12,7 +12,9 @@ import { createExplorerSaver } from './saveExplorer';
 import { createTauriApi } from './tauri/api';
 import { installDesktopHistory } from './history';
 import { installRemoteHistory } from './remoteHistory';
+import { installDesktopSources } from './sources';
 import { setDesktopController } from './useDesktop';
+import { setSourceEditorReach } from '../store/sourceEditor';
 
 /** Exports go through the shell's Save dialog. Cancelling it rejects the way the export dialog expects a cancel to. */
 function fileSaverFor(api: DesktopApi) {
@@ -93,8 +95,32 @@ export async function bootDesktop(): Promise<void> {
     // wasn't there.
     installDesktopHistory(api, () => controller.historyCopyKey());
     installRemoteHistory(api, () => controller.historyFile());
+    // Connected sources are read by the shell here, never by the page's own folder picker.
+    installDesktopSources(api, () => controller.sourceDocument(), () => controller.keepDraftForSources());
+    // A reference into a source can be opened in the person's editor: the page says which source,
+    // which file of it and which line, and the shell does the rest for the editor chosen in
+    // Settings, or refuses. Nothing here names a program, a path on the machine or an address.
+    setSourceEditorReach({
+      chosen: () => desktopStore.getSnapshot().settings.sourceEditor !== 'none',
+      subscribe: desktopStore.subscribe,
+      open: async (sourceId, path, line) => {
+        try {
+          const doc = controller.sourceDocument()?.doc;
+          const resolved = doc ? await api.sourceResolve(doc, sourceId) : null;
+          if (!doc || !resolved) return false;
+          await api.sourceOpenInEditor(doc, resolved.handle, path, line);
+          return true;
+        } catch (error) {
+          logDiagnostic(error, { operation: 'desktop-source-open-in-editor' });
+          return false;
+        }
+      },
+      choose: () => desktopStore.update({ settingsOpen: true, settingsCategory: 'general' }),
+    });
   } catch (error) {
     logDiagnostic(error, { operation: 'desktop-boot' });
+    // No shell, so nothing opens a source's file: a reference is plain text, as in a browser.
+    setSourceEditorReach(null);
     setDesktopController(null);
     registerDesktopHost(null);
     setFileSaver(null);

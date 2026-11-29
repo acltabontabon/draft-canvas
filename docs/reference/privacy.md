@@ -59,14 +59,18 @@ No analytics, error reporting or webfonts. The Content-Security-Policy blocks ot
 ## Exports and imports
 
 Both run locally. Anyone can read `.draftcanvas` files, ZIP backups and PNG/SVG exports that embed
-the diagram. A passphrase-protected `.dcenc` export protects only that file, and a lost passphrase
+the diagram. An editable PNG or SVG and the download for **Use in docs** leave out the diagram's
+[source references](#connected-sources) unless you choose to include them. A `.draftcanvas` file, a
+ZIP backup, a diagram's history and what you publish of it to Git are your own store and keep them;
+exporting a file offers to leave them out of that copy. A passphrase-protected `.dcenc` export protects only that file, and a lost passphrase
 cannot be recovered.
 
 ## Share links
 
-A share link carries the whole diagram after the URL's `#`, including text, notes, code, source
-evidence and nested rooms. The fragment is not sent to the app host. Desktop links point to
-`app.draftcanvas.dev`, where they open in a browser.
+A share link carries the whole diagram after the URL's `#`, including text, notes, code and nested
+rooms. It leaves out [source references](#connected-sources) unless you choose to include them in
+that link. The fragment is not sent to the app host. Desktop links point to `app.draftcanvas.dev`,
+where they open in a browser.
 
 The snapshot is shortened and compressed locally, without changing your document; there is no
 short-link service, upload or remote lookup. File identity and timestamps are assigned afresh when
@@ -103,6 +107,61 @@ Only session members receive the diagram, and only the owner's copy is saved.
   networks you trust.
 - Collaborators' copies are never saved unless they choose **Keep a copy** or **Make an editable
   copy**. Someone the owner removes is not offered either.
+- [Source references](#connected-sources) stay with the owner unless the owner chooses to share
+  them in that session. Without that, collaborators are never sent one, and nothing a collaborator
+  sends can set or clear one on the owner's diagram. A collaborator is told whether they are
+  shared, and an edit of theirs to one is refused on their own screen at once. If a collaborator
+  deletes a shape and brings it back, the owner's copy gives it its references again; they are
+  held in memory for that, until the session ends. Turning sharing off stops sending them; it
+  cannot take back what collaborators already hold.
+
+## Connected sources
+
+Reading a source (a repository folder on your machine) runs nothing, builds nothing and sends
+nothing anywhere. See [Connected sources](../guides/connected-sources.md) for what is read.
+
+- A snapshot of what was found holds names and locations, never file contents, absolute paths,
+  environment values or configuration values. From the command line it is the one file `--output`
+  names. The locations are paths, so a snapshot shows the names of the files and folders that were
+  read: it is as confidential as the layout of the repository.
+- A snapshot also holds one hash of the text of the files that were read. Written from the
+  command line it is a plain hash, which could confirm a guess at a file's exact text, so treat
+  such a snapshot as you would those files. A source connected in the app is read under a key kept
+  with the connection, and its hash confirms nothing to anyone else.
+- A diagram lists a connected source by an id and a name only. Where the source is on your machine
+  is never in the diagram.
+- In the desktop app the folder you pick is kept in the app's settings, and belongs to the file the
+  diagram is saved in. The editor itself is never told where the folder is: it names files by
+  their path inside the source. A copy of the file made outside the app has no connection.
+- A source's files are read by the rules in [What is never read or stored](../guides/connected-sources.md#what-is-never-read-or-stored):
+  no link is followed, and version-control folders, names that begin with a dot, files whose name
+  says they hold credentials, files that hold a private key, files with a second name (hard
+  links) and what a `.gitignore` hides are not read. Agents get no access to a connected folder.
+- Connections are kept apart for each document, so that one diagram does not show or read
+  another's sources. That is for your sake, not a wall inside the app: the editor is one page, and
+  all of it is trusted alike. If the page itself were compromised, it could ask the app to read
+  any folder you have connected to any diagram, by the same rules as above. It could not reach a
+  folder you never picked, a file those rules refuse, or anything outside a connected folder.
+- In the desktop app a file of a source opens only in an editor you chose from a fixed list, and
+  the app asks you itself, in its own dialog, before that choice takes effect. The page cannot
+  choose one for you.
+- What is not yet verified is said in [What is known and what is not](../guides/connected-sources.md#what-is-known-and-what-is-not):
+  the Windows reader checks a file after opening it, which is weaker than the macOS and Linux
+  reader, and has not been run yet; skipping cloud-only files (iCloud, OneDrive) has not been
+  verified; whether a working tree is clean is never reported; and stopping a run takes effect
+  between files.
+- **Source references** are the evidence a shape or connector cites (a file, a line, a name, a
+  commit) and the diagram's list of sources. They are part of the `.draftcanvas` file, so anyone
+  you give the file to can read them, and an agent you connect reads them with the diagram.
+- A share link, a live session, an editable picture and the download for **Use in docs** leave
+  them out unless you choose otherwise for that one. Copying shapes keeps what they cite; pasted
+  into another diagram, a reference loses the id of the source it named.
+- A backup, a diagram's history and a history published to Git keep them: those are your own store.
+- An agent you connect reads them with the diagram, as before. That is decided when you connect the
+  agent to a folder, not per diagram. An agent cannot write that a reference was read from a
+  connected source: on a reference it adds or changes, `source`, `via` and `dirty` are left off.
+- The list of connected sources is the owner's: a collaborator cannot rename, add or remove one,
+  whether or not references are shared.
 
 ## Optional AI agents
 

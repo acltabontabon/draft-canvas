@@ -1548,6 +1548,18 @@ function ExpandedPanel({
         </section>
       )}
 
+      {/* What exists, or a change someone proposes: a fact about this drawing (`document/proposed.ts`). */}
+      <div className="dc-part-proposed dc-connector-proposed">
+        <Button
+          variant="quiet"
+          className="dc-part-proposed-toggle"
+          // Its words name what it does, so it is no toggle: a pressed "Mark as existing" read as both.
+          onClick={() => useEditorStore.getState().markProposed({ edges: [edge.id] }, !edge.proposed)}
+        >
+          {edge.proposed ? 'Mark as existing' : 'Mark as proposed'}
+        </Button>
+      </div>
+
       <section className="dc-connector-drawing-tools" aria-label="Route and style">
         <TooltipGroup>
           <div className="dc-connector-drawing-row">

@@ -142,7 +142,7 @@ export async function installMockShell(page: Page): Promise<void> {
       ['claude-code', 'agents'].map((target) => [target, { target, state: 'not-installed', location: skillAt(target), installedVersion: null, bundledVersion: '1', backup: null }]),
     );
     const proposals = new Map<string, Record<string, unknown>>();
-    let settings: Record<string, unknown> = { closeBehavior: 'ask', autoCheckUpdates: true };
+    let settings: Record<string, unknown> = { closeBehavior: 'ask', autoCheckUpdates: true, sourceEditor: 'none' };
     let events: ChannelLike | null = null;
     let eventIndex = 0;
     const decode = (bytes: unknown) => new TextDecoder().decode(bytes as Uint8Array);

@@ -15,11 +15,11 @@
 import * as fs from 'node:fs';
 import { resolve } from 'node:path';
 import git from 'isomorphic-git';
-import { builtinFindings, sortFindings, type Finding } from '../src/checks';
+import { builtinFindings, proposedSection, sortFindings, type Finding, type ProposedSection } from '../src/checks';
 import { LIMITS } from '../src/document/limits';
 import type { DraftDocument } from '../src/document/types';
 import { deserializeDocument } from '../src/export/project';
-import { architectureChanges, modelOf, type ArchChange } from '../src/model';
+import { architectureChangesOf, type ArchChange } from '../src/model';
 import { fileSystemReader } from './repo';
 
 /** Diagrams compared in one review; the rest are counted. */
@@ -37,6 +37,8 @@ export interface DiagramReview {
   architecture: ArchChange[];
   introduced: Finding[];
   resolved: Finding[];
+  /** What the later version proposes, apart from what exists, which is all the rest of this compares. */
+  proposed?: ProposedSection;
 }
 
 export interface Review {
@@ -129,9 +131,10 @@ export async function review(folder: string, base: string): Promise<Review> {
       path,
       status: before ? 'changed' : 'added',
       // A new diagram's parts are all new; listing every one as a change would say nothing.
-      architecture: before ? architectureChanges(modelOf(before), modelOf(after)) : [],
+      architecture: before ? architectureChangesOf(before, after) : [],
       introduced: sortFindings([...is.values()].filter((entry) => !was.has(entry.id))),
       resolved: sortFindings([...was.values()].filter((entry) => !is.has(entry.id))),
+      ...((proposed) => (proposed ? { proposed } : {}))(proposedSection(after)),
     });
   }
   return { base, commit, diagrams, skipped: Math.max(0, all.length - MAX_DIAGRAMS), incomplete: listing.truncated };
@@ -174,7 +177,7 @@ export function reviewMarkdown(result: Review): string {
       continue;
     }
     if (diagram.status === 'removed') {
-      lines.push('The diagram was removed.', '');
+      lines.push('The diagram is no longer in the repository.', '');
       continue;
     }
     if (diagram.status === 'added') lines.push('A new diagram.', '');
@@ -192,6 +195,13 @@ export function reviewMarkdown(result: Review): string {
     if (diagram.resolved.length) {
       lines.push('**No longer found**', '');
       list(diagram.resolved, (entry) => `- ${md(entry.message, 400)}`, 'findings');
+      lines.push('');
+    }
+    if (diagram.proposed) {
+      // Proposed is not part of what exists: said apart, so nothing above is taken to include it.
+      lines.push('**Proposed** (not part of what exists, and not compared above)', '');
+      list(diagram.proposed.parts, (part) => `- ${md(part.name)}`, 'parts');
+      list(diagram.proposed.relations, (relation) => `- ${md(relation.from)} → ${md(relation.to)}`, 'relations');
       lines.push('');
     }
   }

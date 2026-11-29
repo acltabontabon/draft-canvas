@@ -203,6 +203,11 @@ impl Recovery {
         Ok(entries)
     }
 
+    /// Whether there is a copy under `id`: a draft Rust has, as opposed to an id somebody made up.
+    pub fn has(&self, id: &str) -> bool {
+        is_valid_id(id) && fs::metadata(self.data_path(id)).is_ok_and(|meta| meta.is_file())
+    }
+
     pub fn read(&self, id: &str) -> Result<String, AppError> {
         checked(id)?;
         let _held = lock(&self.guard);

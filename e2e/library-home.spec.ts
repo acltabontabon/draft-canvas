@@ -62,7 +62,7 @@ test.describe('Home screen', () => {
   test('the first example brings back views and search; shelf and gallery navigation work by keyboard', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Try an example' }).click();
-    await expect(page.locator('.dc-node')).toHaveCount(4);
+    await expect(page.locator('.dc-node')).toHaveCount(6);
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await expect(page.getByRole('tab')).toHaveText(['Drafts', 'Recent', 'Projects']);
     await expect(page.getByRole('button', { name: 'Find a diagram' })).toBeVisible();
@@ -72,7 +72,7 @@ test.describe('Home screen', () => {
     await page.keyboard.press('ArrowRight');
     await expect(page.getByRole('tab', { name: 'Recent' })).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('button', { name: /^Order processing\b/ })).toBeFocused();
+    await expect(page.getByRole('button', { name: /^Online store\b/ })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('.dc-editor')).toBeVisible();
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
@@ -93,7 +93,7 @@ test.describe('Home screen', () => {
     await page.getByRole('button', { name: 'Find a diagram' }).click();
     const search = page.getByPlaceholder('Search diagrams…');
     await expect(search).toBeFocused();
-    await search.fill('order');
+    await search.fill('store');
     await expect(page.getByText('1 of 1')).toBeVisible();
     await search.fill('zzz');
     await expect(page.getByText('No diagrams match “zzz”.')).toBeVisible();

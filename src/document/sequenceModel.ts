@@ -195,10 +195,6 @@ export function contains(outer: SeqItem, innerId: string): boolean {
 
 export const isBranching = (operator: SeqOperator): boolean => SEQ_BRANCHING_OPERATORS.includes(operator);
 
-export function participantIndex(sequence: DraftSequence, id: string): number {
-  return sequence.participants.findIndex((participant) => participant.id === id);
-}
-
 /** The group a participant is drawn in, if any. */
 export function groupOf(sequence: DraftSequence, participantId: string) {
   return sequence.groups?.find((group) => group.participantIds.includes(participantId));
