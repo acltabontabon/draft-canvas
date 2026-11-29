@@ -80,13 +80,13 @@ const reopened = (file: DraftDocument): DraftDocument => {
 };
 const mentions = (text: string): boolean => /evidence|"sources"|src_shop|src_ops|Api\.java|compose\.yml|Repo\.java|Controller\.java|a1b2c3d|spring\/1/.test(text);
 
-describe('document format 37', () => {
+describe('document format 37, and 38 after it', () => {
   it('writes the sources and the references that name them, and reads them back the same', () => {
-    expect(CURRENT_VERSION).toBe(37);
+    expect(CURRENT_VERSION).toBe(38);
     const file = cited();
     const text = serializeDocument(file);
     const json = JSON.parse(text);
-    expect(json.version).toBe(37);
+    expect(json.version).toBe(38);
     // Id order, id then name, at the end of the file: the one written form.
     expect(json.sources).toEqual([{ id: 'src_ops', name: 'ops' }, { id: 'src_shop', name: 'shop' }]);
     expect(Object.keys(json).at(-1)).toBe('sources');
@@ -114,10 +114,10 @@ describe('document format 37', () => {
     const old = { ...JSON.parse(serializeDocument(plain)), version: 36 };
     const parsed = parseDocument(JSON.stringify(old));
     if (!parsed.ok) throw new Error(parsed.error);
-    expect(parsed.document.version).toBe(37);
+    expect(parsed.document.version).toBe(38);
     expect(serializeDocument(parsed.document)).toBe(serializeDocument(plain));
     // And a file from a build that knows more than this one is refused, not half-read.
-    expect(parseDocument(JSON.stringify({ ...old, version: 38 })).ok).toBe(false);
+    expect(parseDocument(JSON.stringify({ ...old, version: 39 })).ok).toBe(false);
   });
 
   it('keeps the list in one order however it was put together', () => {

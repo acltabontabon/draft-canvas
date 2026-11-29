@@ -564,4 +564,68 @@ test.describe('journeys', () => {
     await expect(shape(page, 'orders')).toHaveClass(/selected/);
     await expect(popover(page).locator('.dc-element-explore')).toContainText('1 reference');
   });
+  test('across sources: a candidate is confirmed through its preview, one is set aside, and both decisions outlast a refresh', async ({ page }) => {
+    // Three repositories of an online store, each read from the command line
+    // (`draftcanvas discover --repo tests/fixtures/sources/across/<name>`) and brought in as a snapshot.
+    const snapshot = (name: string) => ({ name: `${name}.discovery.json`, mimeType: 'application/json', buffer: readFileSync(`e2e/fixtures/sources/across/${name}.discovery.json`) });
+    await importDocument(page, twoViewStore(), 'store.draftcanvas');
+    const panel = page.locator('.dc-sources');
+    const across = panel.locator('.dc-sources-across');
+    const preview = page.locator('.dc-sources-bar');
+    const connectors = page.locator('.react-flow__edge');
+    await runCommand(page, 'Connect a source');
+    await panel.locator('.dc-sources-scroll > input[type="file"]').setInputFiles(snapshot('orders'));
+    // One source: nothing across sources to say, and nothing said.
+    await expect(panel.locator('.dc-sources-block')).toHaveCount(1);
+    await expect(across).toHaveCount(0);
+    for (const name of ['payments', 'notifications']) {
+      await panel.getByRole('button', { name: 'Connect another source…' }).click();
+      await panel.locator('.dc-sources-scroll > input[type="file"]').setInputFiles(snapshot(name));
+    }
+    await expect(panel.locator('.dc-sources-block')).toHaveCount(3);
+
+    // Closed to begin with, its heading the count of what is to look at and nothing else.
+    const toggle = across.getByRole('button', { name: /Across sources/ });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toHaveText(/Across sources\s*2 to look at/);
+    await expect(across.locator('.dc-sources-across-row')).toHaveCount(0);
+    await toggle.click();
+    const calls = across.locator('.dc-sources-across-row').filter({ hasText: 'orders-api calls payments-service' });
+    const event = across.locator('.dc-sources-across-row').filter({ hasText: 'orders-api publishes orders.created.v1, notifications consumes it' });
+    await expect(calls).toContainText('same host payments.internal:8080');
+    await expect(event).toContainText('same topic on kafka-1.internal');
+    await expect(across).not.toContainText(/likely|score|confidence|%/);
+    // Expanded: where each side says it, and why the two were put side by side.
+    await calls.getByRole('button', { name: 'orders-api calls payments-service' }).click();
+    await expect(calls).toContainText('orders: PaymentsClient.java:8');
+    await expect(calls).toContainText('payments: openapi.yaml:3');
+    await expect(calls).toContainText('a specification in the other source lists that host among its servers');
+
+    // Confirmed: shown on the canvas first, written only on Add, as one connector.
+    const before = await connectors.count();
+    await calls.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(preview).toContainText('orders-api calls payments-service');
+    await expect(connectors).toHaveCount(before);
+    await preview.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(preview).toHaveCount(0);
+    await expect(connectors).toHaveCount(before + 1);
+
+    // The other is set aside: not the same. Nothing is drawn for it.
+    await event.getByRole('button', { name: 'Not the same' }).click();
+    await expect(toggle).toHaveText(/nothing to look at/);
+    await expect(connectors).toHaveCount(before + 1);
+    const decided = across.locator('.dc-sources-across-decided');
+    await decided.locator('summary').click();
+    await expect(decided.locator('.dc-sources-across-row')).toHaveCount(2);
+    await expect(decided).toContainText('Confirmed');
+    await expect(decided).toContainText('Not the same');
+
+    // Read again (the same snapshot brought in once more): both decisions stand.
+    await panel.locator('.dc-sources-block').nth(2).locator('input[type="file"]').setInputFiles(snapshot('notifications'));
+    await panel.locator('.dc-sources-block').nth(1).locator('input[type="file"]').setInputFiles(snapshot('payments'));
+    await expect(toggle).toHaveText(/nothing to look at/);
+    await expect(decided.locator('.dc-sources-across-row')).toHaveCount(2);
+    await expect(decided).not.toContainText('no longer offered');
+    await expect(connectors).toHaveCount(before + 1);
+  });
 });

@@ -1,6 +1,6 @@
 import { finite, oneOf, oneOfOptional, safeId, text } from './validationValues';
 import { parseAttachments, validateAttachableFields } from './validateAttachments';
-import { parseEvidence } from './evidence';
+import { confirmedHolds, parseEvidence } from './evidence';
 import { normalizeSources } from './sources';
 import { isArchitecture } from './architectureShapes';
 /**
@@ -773,6 +773,8 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
 
     const edgeEvidence = parseEvidence(candidate.evidence);
     if (edgeEvidence) edge.evidence = edgeEvidence;
+    // A person's join of two references stands only while the references it joined are there.
+    if (candidate.confirmed === true && confirmedHolds(edge.evidence)) edge.confirmed = true;
     edges.push(edge);
   }
 

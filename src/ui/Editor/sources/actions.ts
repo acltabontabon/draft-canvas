@@ -8,13 +8,14 @@
  * was already there.
  */
 
-import type { DiscoverySelection } from '../../../agent/discovered';
+import type { AcrossChoice, DiscoverySelection } from '../../../agent/discovered';
+import { candidateWords } from '../../../discovery/across';
 import { backOut, lookInside } from '../../../commands/depthNavigation';
 import { roomsOf, samePath, viewOf } from '../../../depth/tree';
 import { displayNameFor } from '../../../document/factory';
 import type { DraftDocument, DraftNode } from '../../../document/types';
 import { useEditorStore } from '../../../store/editorStore';
-import { addFromSnapshot, previewFromSnapshot, useSourcesStore, type AddedFromSnapshot } from '../../../store/sourcesStore';
+import { addAcross, addFromSnapshot, previewAcross, previewFromSnapshot, useSourcesStore, type AddedFromSnapshot, type PreviewedFromSnapshot } from '../../../store/sourcesStore';
 import { useUiStore, type SourcePreview } from '../../../store/uiStore';
 import { addedWords } from './model';
 
@@ -77,6 +78,35 @@ function notesOf(sourceId: string, notes: readonly { id: string; note: string }[
 export async function previewAdd(sourceId: string, sourceName: string, selection: DiscoverySelection, inside?: DraftNode): Promise<{ shown: true } | { shown: false; why: string }> {
   const view = [...useEditorStore.getState().path];
   const result = await previewFromSnapshot(sourceId, { ...selection, view, ...(inside ? { inside: inside.id } : {}) });
+  return show(result, { sourceId, sourceName, view, selection: { ...selection, view, ...(inside ? { inside: inside.id } : {}) }, ...(inside ? { inside } : {}) });
+}
+
+/**
+ * Confirming a candidate across two sources, shown as a ghost before anything is written: the ends
+ * drawn where they are not, and the one connector between them. Changes nothing; Add confirms it
+ * (`commitPreview`), Cancel leaves the candidate as it was, still to be looked at.
+ */
+export async function previewConfirm(choice: Omit<AcrossChoice, 'view'>): Promise<{ shown: true } | { shown: false; why: string }> {
+  const view = [...useEditorStore.getState().path];
+  const across: AcrossChoice = { ...choice, view };
+  const result = await previewAcross(across);
+  const { candidate } = choice;
+  const to = choice.to === undefined ? undefined : useSourcesStore.getState().snapshots[candidate.to.source]?.latest?.facts.find((fact) => fact.id === choice.to)?.name;
+  return show(result, { sourceId: candidate.from.source, sourceName: `${candidate.from.sourceName} and ${candidate.to.sourceName}`, view, selection: { view }, across, title: candidateWords(candidate, to) });
+}
+
+interface Shown {
+  sourceId: string;
+  sourceName: string;
+  view: string[];
+  selection: SourcePreview['selection'];
+  inside?: DraftNode;
+  across?: AcrossChoice;
+  title?: string;
+}
+
+async function show(result: PreviewedFromSnapshot, shown: Shown): Promise<{ shown: true } | { shown: false; why: string }> {
+  const { sourceId, sourceName, view, inside } = shown;
   if (!result.file) return { shown: false, why: whyNothing(result) };
   // An edit made while it was being worked out: what would be shown is of a diagram that is gone.
   if (useEditorStore.getState().revision !== result.revision) return { shown: false, why: 'The diagram changed while this was being worked out. Choose Add to the diagram again.' };
@@ -105,7 +135,9 @@ export async function previewAdd(sourceId: string, sourceName: string, selection
     ...(deeper.length > 0 ? { within: { shapes: deeper.length, views: views.size, unseen: [...views.values()].some((each) => each.some((owner) => !change.had.has(owner))) } } : {}),
     ...(notes.length > 0 ? { notes } : {}),
     ...(inside ? { inside: { name: displayNameFor(inside), from: view } } : {}),
-    selection: { ...selection, view, ...(inside ? { inside: inside.id } : {}) },
+    selection: shown.selection,
+    ...(shown.across ? { across: shown.across } : {}),
+    ...(shown.title ? { title: shown.title } : {}),
   };
   if (inside) await lookInside(inside.id);
   // Still the diagram it was worked out from: stepping inside is no edit.
@@ -144,7 +176,7 @@ export async function commitPreview(): Promise<string[] | null> {
   // Said first: the edit that follows is this preview going in, and whoever watches for the diagram
   // changing under a preview must not take it for one.
   ui.setSourcePreview({ ...preview, committing: true });
-  const result = await addFromSnapshot(preview.sourceId, preview.selection);
+  const result = preview.across ? await addAcross(preview.across) : await addFromSnapshot(preview.sourceId, preview.selection);
   useUiStore.getState().setSourcePreview(null);
   if (!result.added) {
     ui.notify(result.refused ?? whyNothing(result), 'error');

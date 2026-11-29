@@ -43,6 +43,13 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   talks to, what it stores and what it publishes and consumes, each with the file and line it
   was read from. It is read as text and no build is run; what the source does not say is listed
   as not resolved, never guessed. See [Spring Boot](docs/guides/connected-sources.md#spring-boot).
+- **Across sources** — With two sources or more connected, the Sources panel lists what in one may
+  talk to what in another, but only where both declare the same host, service name or channel on
+  the same brokers, and that key points at one thing only, and says why. Confirm one to see it drawn as a
+  connector carrying both sides' references, set it aside, or pick the other end yourself;
+  nothing is joined until you do. OpenAPI and AsyncAPI documents are read too, and
+  `draftcanvas discover --across` lists the same candidates. See
+  [Across sources](docs/guides/connected-sources.md#across-sources).
 - **References you can check** — A shape's Details shows where each reference was read, from which
   source and at what commit. With the folder connected, **Check now** says whether each is still
   there.

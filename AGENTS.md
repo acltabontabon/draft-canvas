@@ -559,6 +559,29 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - An endpoint is a detail of its controller and is never drawn; `overviewOf` (`agent/discovered.ts`)
   is what a person is shown first, and nothing is chosen for them.
 
+- Across sources (`discovery/across.ts`) is pure and worker-safe and only offers candidates; nothing
+  joins sources by itself. A candidate comes only from an explicit key both sources state (a client's
+  host and port equal to an OpenAPI server's; a Feign service name equal to a `spring.application.name`
+  the files settle; a channel on the same settled `broker`; a specification repository's server
+  host), and only when the key points at exactly one thing on the other side: otherwise nothing is
+  offered and `Across.notes` says so once. Never from a name, an unsettled or profile value, a
+  library, a Compose service name or a path. Each end rests on `scanned` units and is `resolved`; a
+  host is a key only if `hostIsKey` passes. Work is indexed by key and counted, never timed.
+- A candidate's words never include "likely", a score, a percentage or "confidence". Decisions live
+  on the device (`sources/storage.ts`, keyed by candidate id, held to `acrossDecisionOf`), never in
+  the diagram; one whose candidate is gone is shown as "no longer offered", never dropped or applied.
+  Reconsider never removes a connector.
+- Confirming goes through `projectAcross` (`agent/discovered.ts`): one connector carrying both sides'
+  evidence unchanged. An existing connector between the two shapes is cited only when its meaning is
+  unset, inferred or of the candidate's family; otherwise it is left as it is and nothing is drawn.
+  `DraftEdge.confirmed` says a person joined two references and never strengthens either: only
+  `withConfirmed` sets it, after the trusted requests run, and it is kept only while the evidence
+  names two or more sources.
+- `providers/data.ts`'s `parseData` is the one bounded YAML/JSON parse (Compose, OpenAPI, AsyncAPI).
+  The specification readers follow no `$ref` and read AsyncAPI 2's inverted publish/subscribe as the
+  specification defines it. `KNOWN_READERS` keeps every released reader version so its snapshots
+  open; `CURRENT_READERS` is what a run names.
+
 ### Linked junctions
 
 - A Junction's group is `DraftNode.link`, an opaque id on the Junction, and nothing else. Do not add

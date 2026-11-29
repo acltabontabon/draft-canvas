@@ -12,10 +12,10 @@
  * diagram against a Compose file (`checks/evidence/compose.ts`) both rest on it.
  */
 
-import { LineCounter, isMap, isPair, isScalar, isSeq, parseDocument } from 'yaml';
 import type { FoundFact, FoundLink, FoundUnit, Provider, ProviderContext, ProviderResult } from '../run';
 import { own, type Kept } from '../sanitize';
 import { COMPOSE_READER } from '../sentences';
+import { entriesOf, MAX_DATA_LENGTH, parseData, valueAt } from './data';
 
 export const COMPOSE_FILE = /(^|\/)(docker-)?compose(\.[A-Za-z0-9_-]+)?\.ya?ml$/;
 /** Compose files read in one run, shallowest first. */
@@ -24,9 +24,9 @@ export const MAX_COMPOSE_FILES = 12;
 export const MAX_COMPOSE_SERVICES = 200;
 /**
  * Characters of one file that are parsed. A Compose file is a few thousand; parsing is one step
- * that no budget and no Cancel can interrupt, so what is handed to it is bounded here.
+ * that no budget and no Cancel can interrupt, so what is handed to it is bounded (`parseData`).
  */
-export const MAX_COMPOSE_LENGTH = 512 * 1024;
+export const MAX_COMPOSE_LENGTH = MAX_DATA_LENGTH;
 
 export interface ComposeService {
   name: string;
@@ -46,28 +46,20 @@ interface ComposeFile {
 }
 
 /**
- * Parsed, with nothing said: a warning from the parser would repeat text from the file (a tag, a
- * key) on the terminal, so none is printed. Any error is "not a Compose file".
+ * Parsed once, bounded, with nothing said (`parseData`). Any error is "not a Compose file".
  */
 function composeFile(text: string): ComposeFile | null {
   if (text.length > MAX_COMPOSE_LENGTH) return null;
+  const parsed = parseData(text);
+  if (!parsed) return null;
   let root: unknown;
   const lines = new Map<string, number>();
   try {
-    const counter = new LineCounter();
     // Aliases are capped so a small file can't expand into a huge one.
-    // `error`: nothing is printed, and a second document in the file is still an error.
-    // The parser's own check for a key written twice compares every key of a map with every other,
-    // which a file of fifty thousand services turns into minutes; it is made here in one pass.
-    const parsed = parseDocument(text, { prettyErrors: false, lineCounter: counter, logLevel: 'error', uniqueKeys: false });
-    if (!parsed || parsed.errors.length > 0 || repeatsKey(parsed.contents)) return null;
-    root = parsed.toJS({ maxAliasCount: 64 });
-    const services = isMap(parsed.contents) ? parsed.contents.get('services', true) : undefined;
-    if (isMap(services)) {
-      for (const pair of services.items) {
-        const key = pair.key;
-        if (isScalar(key) && typeof key.value === 'string' && key.range) lines.set(key.value, counter.linePos(key.range[0]).line);
-      }
+    root = parsed.doc.toJS({ maxAliasCount: 64 });
+    for (const entry of entriesOf(valueAt(parsed.root, 'services'))) {
+      const line = parsed.line(entry.keyNode);
+      if (line !== undefined) lines.set(entry.key, line);
     }
   } catch {
     return null;
@@ -81,28 +73,6 @@ function composeFile(text: string): ComposeFile | null {
     services.push({ name, dependsOn, ...(image === undefined ? {} : { image }) });
   }
   return { services, lines };
-}
-
-/** Whether any map under `root` has the same plain key twice: what the parser refuses when it is left to check. */
-function repeatsKey(root: unknown): boolean {
-  const pending: unknown[] = [root];
-  while (pending.length > 0) {
-    const node = pending.pop();
-    if (isMap(node)) {
-      const seen = new Set<unknown>();
-      for (const pair of node.items) {
-        const key = isScalar(pair.key) ? pair.key.value : undefined;
-        if (key !== undefined) {
-          if (seen.has(key)) return true;
-          seen.add(key);
-        }
-        pending.push(pair.key, pair.value);
-      }
-    } else if (isSeq(node)) {
-      for (const item of node.items) pending.push(isPair(item) ? item.value : item);
-    }
-  }
-  return false;
 }
 
 /** The services a Compose document declares, the first `MAX_COMPOSE_SERVICES` of them, or `null` when it is not one. */

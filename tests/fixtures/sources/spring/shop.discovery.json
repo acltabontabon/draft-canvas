@@ -8,7 +8,7 @@
   "providers": [
     {
       "id": "spring",
-      "version": 1
+      "version": 2
     }
   ],
   "revision": {
@@ -440,6 +440,32 @@
       "attrs": {
         "stereotype": "component"
       }
+    },
+    {
+      "id": "f_22fa7547f565e4d0",
+      "kind": "broker",
+      "name": "rabbit.internal",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments-service/src/main/resources/application.properties",
+          "line": 4,
+          "symbol": "spring.rabbitmq.host"
+        }
+      ],
+      "attrs": {
+        "hostsAreKeys": true,
+        "technology": "RabbitMQ",
+        "via": "rabbit"
+      },
+      "why": "Declared by spring.rabbitmq.host in the default configuration."
     },
     {
       "id": "f_2475729487ac1be0",
@@ -1358,6 +1384,53 @@
       "why": "Its address is set where the bean method BankConfig#ratesApi creates it."
     },
     {
+      "id": "f_b6ebb30773b27f7f",
+      "kind": "broker",
+      "name": "kafka-1.internal",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/NotificationsApplication.java",
+          "line": 7,
+          "symbol": "NotificationsApplication"
+        },
+        {
+          "path": "notifications/src/main/resources/application.properties",
+          "line": 3,
+          "symbol": "spring.kafka.bootstrap-servers"
+        },
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "line": 11,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "orders-api/src/main/resources/application.yml",
+          "line": 9,
+          "symbol": "spring.kafka.bootstrap-servers"
+        },
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments-service/src/main/resources/application.properties",
+          "line": 10,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "attrs": {
+        "hosts": 2,
+        "hostsAreKeys": true,
+        "technology": "Kafka",
+        "via": "kafka"
+      },
+      "why": "Declared by spring.kafka.bootstrap-servers in the default configuration."
+    },
+    {
       "id": "f_b84cf81fd016739c",
       "kind": "entry-point",
       "name": "PATCH /api/v1/orders/{id}/status",
@@ -1839,6 +1912,28 @@
   ],
   "links": [
     {
+      "id": "l_00ada432cd6743d2",
+      "kind": "depends",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_22fa7547f565e4d0",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments-service/src/main/resources/application.properties",
+          "line": 4,
+          "symbol": "spring.rabbitmq.host"
+        }
+      ],
+      "why": "Set against these brokers by spring.rabbitmq.host in its default configuration."
+    },
+    {
       "id": "l_08976a317bf8ad88",
       "kind": "depends",
       "from": "f_f017cf10d3cc3007",
@@ -2182,6 +2277,28 @@
       ]
     },
     {
+      "id": "l_7b8a4d21ed5bc410",
+      "kind": "depends",
+      "from": "f_f74e66795fe3f168",
+      "to": "f_b6ebb30773b27f7f",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/NotificationsApplication.java",
+          "line": 7,
+          "symbol": "NotificationsApplication"
+        },
+        {
+          "path": "notifications/src/main/resources/application.properties",
+          "line": 3,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "why": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration."
+    },
+    {
       "id": "l_83115f2ca0f19616",
       "kind": "depends",
       "from": "f_5c3c0fe99bd66d70",
@@ -2212,6 +2329,28 @@
           "symbol": "ChargeService#charge"
         }
       ]
+    },
+    {
+      "id": "l_87d0d11249e0ab30",
+      "kind": "depends",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_b6ebb30773b27f7f",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments-service/src/main/resources/application.properties",
+          "line": 10,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "why": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration."
     },
     {
       "id": "l_888c135f5f78c3b7",
@@ -2555,6 +2694,28 @@
           "symbol": "OrderEmails#confirm"
         }
       ]
+    },
+    {
+      "id": "l_f389925d87ddaf50",
+      "kind": "depends",
+      "from": "f_2475729487ac1be0",
+      "to": "f_b6ebb30773b27f7f",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "line": 11,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "orders-api/src/main/resources/application.yml",
+          "line": 9,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "why": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration."
     },
     {
       "id": "l_f4bca1f3839586fa",

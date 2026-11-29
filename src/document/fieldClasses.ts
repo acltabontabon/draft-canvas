@@ -107,6 +107,8 @@ const EDGE_FIELDS = {
   semanticsOrigin: 'property',
   attachments: 'property',
   evidence: 'property',
+  // A person's reading of two references, kept with them: what the connector means is unchanged.
+  confirmed: 'property',
   deliveryAttempts: 'relationship',
 } as const satisfies Record<keyof DraftEdge, FieldClass>;
 

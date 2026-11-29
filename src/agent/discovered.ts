@@ -23,9 +23,10 @@
  * (`trustEvidence`): an agent's own `update_diagram` cannot, whatever it sends.
  */
 
-import { canCreateInside, roomsOf } from '../depth/tree';
-import { EVIDENCE_LIMIT, isEvidence } from '../document/evidence';
+import { canCreateInside, mapRooms, roomsOf } from '../depth/tree';
+import { confirmedHolds, EVIDENCE_LIMIT, isEvidence } from '../document/evidence';
 import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../document/types';
+import type { Candidate } from '../discovery/across';
 import { READ_STATES, shortHash, type Fact, type FactKind, type Link, type LinkKind, type Snapshot } from '../discovery/contract';
 import { evidenceKey } from '../model/model';
 import { AGENT_LIMITS, trustEvidence } from './input';
@@ -472,6 +473,211 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
     for (let at = 0; at < ops.length; at += AGENT_LIMITS.opsPerRequest) requests.push({ view, ops: trustEvidence(ops.slice(at, at + AGENT_LIMITS.opsPerRequest)) });
   }
   return { requests, skipped, ...(notes.length > 0 ? { notes } : {}) };
+}
+
+/* ----------------------------------------------------- across sources -- */
+
+/** What confirming a candidate across two sources is to write. */
+export interface AcrossChoice {
+  /** The candidate, as `discovery/across.ts` offered it. */
+  candidate: Candidate;
+  /** "Pick another": the fact of the other source the person named in place of the candidate's `to`. */
+  to?: string;
+  /** The view a shape that is not drawn yet goes into. The top view when absent. */
+  view?: readonly string[];
+}
+
+export interface AcrossProjection extends Projection {
+  /**
+   * The connector the person's join is marked on (`DraftEdge.confirmed`), once the requests have
+   * run: one drawn by them, or one that was there. Absent for a `same-thing`, which draws no
+   * connector, and when nothing can be joined.
+   */
+  confirm?: { view: string[]; edge: string };
+}
+
+/** The semantic a confirmed candidate's connector is drawn with, and its words. */
+const ACROSS_SEMANTIC = { calls: 'calls', 'publishes-consumes': 'event' } as const;
+
+/** The semantics that say the same kind of thing as each candidate: a request and its answer, or a message sent and taken. */
+const ACROSS_FAMILY: Readonly<Record<'calls' | 'publishes-consumes', ReadonlySet<string>>> = {
+  calls: new Set(['calls', 'http', 'grpc', 'query', 'command']),
+  'publishes-consumes': new Set(['event', 'publishes', 'consumes', 'fansOut', 'deliversTo']),
+};
+
+/**
+ * Whether a connector the person already has between the two shapes may carry a confirmed
+ * candidate: it says nothing of what it is (no semantic, or one inference gave it), or it says the
+ * same kind of thing. Anything else is the person's own reading, and is left exactly as it is.
+ */
+function joinsAs(edge: DraftEdge, kind: 'calls' | 'publishes-consumes'): boolean {
+  return edge.semantic === undefined || edge.semanticsOrigin === 'inferred' || ACROSS_FAMILY[kind].has(edge.semantic);
+}
+
+/** Where a fact is drawn: the one shape that cites it from that source, the one under its own id first. */
+function shapeCiting(file: DraftDocument, snapshot: Snapshot, fact: Fact): { id: string; path: readonly string[] } | 'many' | undefined {
+  const own = shapeIdFor(snapshot.source.id, fact.id);
+  let found: { id: string; path: readonly string[] } | undefined;
+  let count = 0;
+  for (const room of roomsOf(file)) {
+    for (const node of room.graph.nodes) {
+      if (!cites(node, snapshot.source.id, fact)) continue;
+      if (node.id === own) return { id: node.id, path: room.path };
+      found = { id: node.id, path: room.path };
+      count += 1;
+    }
+  }
+  return count > 1 ? 'many' : found;
+}
+
+/**
+ * Confirming a candidate across two sources, as `update_diagram` requests, the way a choice from
+ * one snapshot is (`projectDiscovery`): each end is the shape that already cites it from its own
+ * source, or is drawn first, as a choice of that fact would draw it. Then ONE connector between
+ * the two, carrying the references of both sides as each reader wrote them, and nothing more; a
+ * connector already joining the two, the same way round, is cited instead of drawing a second one.
+ * A `same-thing` draws no connector: the specification's references go on the shape that draws
+ * the application it describes.
+ *
+ * The person's join is not in the requests: `confirm` says which connector it goes on, and only
+ * the code that applies a projection marks it (`withConfirmed`). Nothing an agent sends can.
+ */
+export function projectAcross(file: DraftDocument, from: Snapshot, to: Snapshot, choice: AcrossChoice): AcrossProjection {
+  const { candidate } = choice;
+  const listed = new Set((file.sources ?? []).map((source) => source.id));
+  if (!listed.has(from.source.id) || !listed.has(to.source.id) || from.source.id === to.source.id) return { requests: [], skipped: [{ id: candidate.id, reason: 'The diagram is not connected to both sources.' }] };
+  if (candidate.from.source !== from.source.id || candidate.to.source !== to.source.id) return { requests: [], skipped: [{ id: candidate.id, reason: 'These are not the sources the candidate is between.' }] };
+  const fromFact = from.facts.find((fact) => fact.id === candidate.from.fact);
+  const toFact = to.facts.find((fact) => fact.id === (choice.to ?? candidate.to.fact));
+  const fromCites = from.facts.find((fact) => fact.id === candidate.cites.from);
+  // Another end the person chose cites itself: it is their pick, and what it is is all there is to say of it.
+  const toCites = choice.to === undefined ? to.facts.find((fact) => fact.id === candidate.cites.to) : toFact;
+  if (!fromFact || !toFact || !fromCites || !toCites) return { requests: [], skipped: [{ id: candidate.id, reason: 'What it was read from is not in the latest read of both sources.' }] };
+  if (!drawnAsShape(toFact, to) || !drawnAsShape(fromFact, from)) return { requests: [], skipped: [{ id: candidate.id, reason: 'A fact of this kind is not drawn as a shape.' }] };
+
+  const view = [...(choice.view ?? [])];
+  const requests: ProjectedRequest[] = [];
+  const skipped: Projection['skipped'] = [];
+  const notes: NonNullable<Projection['notes']> = [];
+  /** The shape an end is, drawn now when it is not there: its id and its view. */
+  const endShape = (snapshot: Snapshot, fact: Fact): { id: string; path: readonly string[] } | undefined => {
+    const there = shapeCiting(file, snapshot, fact);
+    if (there === 'many') {
+      skipped.push({ id: fact.id, reason: 'More than one shape cites it. Draw the connector between the one you mean.' });
+      return undefined;
+    }
+    if (there) return there;
+    const drawn = projectDiscovery(file, snapshot, { facts: [fact.id], view });
+    skipped.push(...drawn.skipped);
+    notes.push(...(drawn.notes ?? []));
+    const id = shapeIdFor(snapshot.source.id, fact.id);
+    const at = drawn.requests.find((request) => request.ops.some((op) => op.op === 'add' && Array.isArray(op.nodes) && (op.nodes as { id?: unknown }[]).some((node) => node.id === id)));
+    if (!at) return undefined;
+    requests.push(...drawn.requests);
+    return { id, path: at.view };
+  };
+
+  if (candidate.kind === 'same-thing') {
+    const shape = endShape(to, toFact);
+    if (!shape) return { requests: [], skipped, ...(notes.length ? { notes } : {}) };
+    const node = roomsOf(file).find((room) => samePath(room.path, shape.path))?.graph.nodes.find((entry) => entry.id === shape.id);
+    const evidence = joinedEvidence(node?.evidence ?? addedEvidence(requests, shape.id), evidenceOf(from, fromCites), []);
+    requests.push({ view: [...shape.path], ops: trustEvidence([{ op: 'update', id: shape.id, set: { evidence } }]) });
+    return { requests, skipped, ...(notes.length ? { notes } : {}) };
+  }
+
+  const a = endShape(from, fromFact);
+  const b = endShape(to, toFact);
+  if (!a || !b) return { requests: [], skipped, ...(notes.length ? { notes } : {}) };
+  // A connector joins two shapes of one view: in different views, the outermost shapes holding
+  // each end in the deepest view both are under, as a choice from one source is drawn.
+  let common = 0;
+  while (common < a.path.length && common < b.path.length && a.path[common] === b.path[common]) common += 1;
+  const path = a.path.slice(0, common);
+  const source = a.path.length > common ? a.path[common]! : a.id;
+  const target = b.path.length > common ? b.path[common]! : b.id;
+  if (source === target) return { requests: [], skipped: [...skipped, { id: candidate.id, reason: 'One of its ends is inside the other: there is no connector to draw between them.' }], ...(notes.length ? { notes } : {}) };
+  const fromEvidence = evidenceOf(from, fromCites);
+  const toEvidence = evidenceOf(to, toCites);
+  const room = roomsOf(file).find((entry) => samePath(entry.path, path));
+  const already = room?.graph.edges.find((edge) => edge.source === source && edge.target === target);
+  if (already && !joinsAs(already, candidate.kind)) {
+    // What the person drew says something else: it is never relabelled or cited for this. A second
+    // ordinary connector the same way round is not one a diagram takes (`update_diagram`, Connect),
+    // so nothing is drawn, and the reason is the person's to read.
+    const named = (id: string): string => room?.graph.nodes.find((node) => node.id === id)?.text?.trim() || id;
+    return { requests: [], skipped: [...skipped, { id: candidate.id, reason: `${named(source)} and ${named(target)} are already joined by "${already.semantic}"; it is left as it is, so nothing is drawn.` }], ...(notes.length ? { notes } : {}) };
+  }
+  if (already) {
+    requests.push({ view: [...path], ops: trustEvidence([{ op: 'update', id: already.id, set: { evidence: joinedEvidence(already.evidence, fromEvidence, toEvidence) } }]) });
+    return { requests, skipped, ...(notes.length ? { notes } : {}), confirm: { view: [...path], edge: already.id } };
+  }
+  const id = `r_${shortHash('across', candidate.id, toFact.id)}`;
+  const relationship = {
+    id,
+    from: source,
+    to: target,
+    semantic: ACROSS_SEMANTIC[candidate.kind],
+    ...(candidate.kind === 'publishes-consumes' ? { label: candidate.key.value.slice(0, AGENT_LIMITS.relationshipLabelLength) } : {}),
+    evidence: joinedEvidence(undefined, fromEvidence, toEvidence),
+  };
+  requests.push({ view: [...path], ops: trustEvidence([{ op: 'add', relationships: [relationship] }]) });
+  return { requests, skipped, ...(notes.length ? { notes } : {}), confirm: { view: [...path], edge: id } };
+}
+
+/** The references a request in `requests` gives a new shape, for one whose references are added to before it is there. */
+function addedEvidence(requests: readonly ProjectedRequest[], id: string): SourceEvidence[] | undefined {
+  for (const request of requests) {
+    for (const op of request.ops) {
+      const node = op.op === 'add' && Array.isArray(op.nodes) ? (op.nodes as { id?: unknown; evidence?: SourceEvidence[] }[]).find((entry) => entry.id === id) : undefined;
+      if (node) return node.evidence;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * What an element cites with both sides' references beside it: each side's as its reader wrote
+ * them, none merged with another, at least one of each when both have any, and no more than an
+ * element holds. The same place of the same source read again takes the earlier one's place.
+ */
+function joinedEvidence(held: readonly SourceEvidence[] | undefined, one: readonly SourceEvidence[], other: readonly SourceEvidence[]): SourceEvidence[] {
+  const out = [...(held ?? [])];
+  const room = Math.max(0, EVIDENCE_LIMIT - out.length);
+  // Shared fairly: half each, and what one side does not use the other may.
+  const firstShare = Math.min(one.length, Math.max(Math.ceil(room / 2), room - other.length));
+  const add = (entries: readonly SourceEvidence[], most: number): void => {
+    let added = 0;
+    for (const entry of entries) {
+      if (added >= most) break;
+      const keyOf = evidenceKey(entry);
+      if (out.some((existing) => evidenceKey(existing) === keyOf)) continue;
+      const earlier = out.findIndex((existing) => samePlace(existing, entry));
+      if (earlier !== -1) out[earlier] = entry;
+      else if (out.length < EVIDENCE_LIMIT) out.push(entry);
+      else break;
+      added += 1;
+    }
+  };
+  add(one, firstShare);
+  add(other, EVIDENCE_LIMIT);
+  return out;
+}
+
+/**
+ * `file` with the connector a projection named marked as one a person confirmed: for the code that
+ * applies an `AcrossProjection`, after its requests ran, and for nothing else. The same file when
+ * there is no such connector, or its references do not name two sources (`confirmedHolds`).
+ */
+export function withConfirmed(file: DraftDocument, confirm: { view: readonly string[]; edge: string }): DraftDocument {
+  return mapRooms(file, (graph, path) => {
+    if (!samePath(path, confirm.view)) return graph;
+    const index = graph.edges.findIndex((edge) => edge.id === confirm.edge);
+    if (index === -1 || graph.edges[index]!.confirmed || !confirmedHolds(graph.edges[index]!.evidence)) return graph;
+    const edges = graph.edges.slice();
+    edges[index] = { ...edges[index]!, confirmed: true };
+    return { ...graph, edges };
+  });
 }
 
 /** A view's path as a map key. Shape ids hold no control character, so this one never sits inside one. */

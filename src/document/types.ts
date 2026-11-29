@@ -11,7 +11,7 @@ import type { DocumentStyle } from './style';
 export const DRAFT_FORMAT = 'draft-canvas' as const;
 
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 37;
+export const CURRENT_VERSION = 38;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -904,6 +904,15 @@ export interface DraftEdge {
    */
   attachments?: Attachment[];
   evidence?: SourceEvidence[];
+  /**
+   * A person joined two references: this connector was offered between things read from two
+   * connected sources (`discovery/across.ts`), and the person confirmed it. It records their
+   * reading of the two references, never stronger evidence: each reference says only what it
+   * said. Kept only while `evidence` names at least two sources (`confirmedHolds`), and travels
+   * with the references wherever they do and do not (`withoutSourceReferences`). Absent means
+   * nobody said so.
+   */
+  confirmed?: true;
   /**
    * How many delivery attempts occur before this edge's failure route is taken — only meaningful
    * alongside `semantic: 'deadLetters'`, same convention as `response` being only meaningful

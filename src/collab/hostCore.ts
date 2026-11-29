@@ -88,6 +88,8 @@ interface KeptReferences {
   /** A shape's type, or a connector's two ends: references are about one thing, not about an id. */
   about: string;
   evidence: SourceEvidence[];
+  /** A connector's join of two of them, by a person: it comes back with them. */
+  confirmed?: true;
   bytes: number;
 }
 
@@ -212,7 +214,7 @@ export class HostCore {
       const now = change.kind === 'node' ? index.nodes.get(change.id)?.value : index.edges.get(change.id)?.value;
       if (!now || now.evidence !== undefined) continue;
       const about = change.kind === 'node' ? aboutNode(now as DraftNode) : aboutEdge(now as DraftEdge);
-      if (about === held.about) back.push({ kind: 'fields', target: change.kind, id: change.id, set: { evidence: held.evidence } });
+      if (about === held.about) back.push({ kind: 'fields', target: change.kind, id: change.id, set: { evidence: held.evidence, ...(held.confirmed ? { confirmed: true } : {}) } });
     }
     return back.length > 0 ? applyChanges(after, back) : after;
   }
@@ -224,10 +226,10 @@ export class HostCore {
     const now = indexOf(after);
     // Everything that left, with what was inside it: a removed shape takes its rooms along.
     for (const [id, { value }] of was.nodes) if (value.evidence?.length && !now.nodes.has(id)) this.hold(`node:${id}`, aboutNode(value), value.evidence);
-    for (const [id, { value }] of was.edges) if (value.evidence?.length && !now.edges.has(id)) this.hold(`edge:${id}`, aboutEdge(value), value.evidence);
+    for (const [id, { value }] of was.edges) if (value.evidence?.length && !now.edges.has(id)) this.hold(`edge:${id}`, aboutEdge(value), value.evidence, value.confirmed);
   }
 
-  private hold(key: string, about: string, evidence: SourceEvidence[]): void {
+  private hold(key: string, about: string, evidence: SourceEvidence[], confirmed?: true): void {
     const earlier = this.kept.get(key);
     if (earlier) {
       this.kept.delete(key);
@@ -236,7 +238,7 @@ export class HostCore {
     const bytes = utf8Bytes(JSON.stringify(evidence));
     // Too much for one element to hold is not held at all, and costs nothing else its place.
     if (bytes > this.keptLimit.bytes || this.keptLimit.count < 1) return;
-    this.kept.set(key, { about, evidence, bytes });
+    this.kept.set(key, { about, evidence, ...(confirmed ? { confirmed } : {}), bytes });
     this.keptBytes += bytes;
     for (const [oldest, entry] of this.kept) {
       if (this.kept.size <= this.keptLimit.count && this.keptBytes <= this.keptLimit.bytes) break;

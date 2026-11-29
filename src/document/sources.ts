@@ -17,6 +17,7 @@
  */
 
 import { isRecord } from '../lib/isRecord';
+import { confirmedHolds } from './evidence';
 import { LIMITS } from './limits';
 import { CONTROL_CHARS } from './sanitize';
 import type { DocumentSource, DraftDocument, DraftEdge, DraftNode, SourceEvidence } from './types';
@@ -104,12 +105,19 @@ export function withSources(file: DraftDocument, sources: readonly DocumentSourc
   return { ...file, sources: next };
 }
 
-/** An element as a copy without source references carries it. The same object when it cites nothing. */
-export function withoutEvidence<T extends { evidence?: unknown }>(element: T): T {
-  if (element.evidence === undefined) return element;
-  const { evidence: _evidence, ...rest } = element;
+/**
+ * An element as a copy without source references carries it: no `evidence`, and no `confirmed`,
+ * which is a person's join of two of those references and means nothing without them. The same
+ * object when it cites nothing.
+ */
+export function withoutEvidence<T extends { evidence?: unknown; confirmed?: unknown }>(element: T): T {
+  if (element.evidence === undefined && element.confirmed === undefined) return element;
+  const { evidence: _evidence, confirmed: _confirmed, ...rest } = element;
   return rest as T;
 }
+
+/** The fields of a shape or a connector that are its source references, and travel only with them. */
+export const SOURCE_FIELDS: readonly string[] = ['evidence', 'confirmed'];
 
 function nodesWithout(nodes: DraftNode[]): DraftNode[] {
   let out: DraftNode[] | undefined;
@@ -194,7 +202,10 @@ function edgesCitingOnly(edges: DraftEdge[], known: ReadonlySet<string>): DraftE
   let out: DraftEdge[] | undefined;
   for (let index = 0; index < edges.length; index += 1) {
     const evidence = citingOnly(edges[index]!.evidence, known);
-    if (evidence !== edges[index]!.evidence) (out ??= edges.slice())[index] = { ...edges[index]!, evidence: evidence! };
+    if (evidence === edges[index]!.evidence) continue;
+    const { confirmed, ...edge } = edges[index]!;
+    // What a person joined is kept only while the two sources it joined are this diagram's too.
+    (out ??= edges.slice())[index] = { ...edge, evidence: evidence!, ...(confirmed && confirmedHolds(evidence) ? { confirmed } : {}) };
   }
   return out ?? edges;
 }

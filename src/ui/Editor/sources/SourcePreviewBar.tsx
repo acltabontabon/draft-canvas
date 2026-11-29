@@ -115,7 +115,14 @@ export function SourcePreviewBar() {
     <Fragment>
       <div className="dc-tidy-bar dc-sources-bar" role="region" aria-label="Add from source preview">
         <span className="dc-tidy-bar-text" role="status">
-          <strong>{previewWords(preview)}</strong>
+          {preview.title ? (
+            <>
+              <strong>{preview.title}</strong>
+              <span className="dc-tidy-bar-summary">{previewWords(preview)}</span>
+            </>
+          ) : (
+            <strong>{previewWords(preview)}</strong>
+          )}
           {/* The view on screen shows only its own part. A view inside a shape that is there can be
               looked into now; one inside a shape that is itself new has nowhere to look yet. */}
           {preview.within && <span className="dc-tidy-bar-summary">{preview.within.unseen ? 'Look inside after adding' : 'Look inside to see them'}</span>}

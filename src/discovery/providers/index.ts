@@ -4,12 +4,16 @@
  */
 
 import type { Provider } from '../run';
+import { asyncapiProvider } from './asyncapi';
 import { composeProvider } from './compose';
 import { manifestProvider } from './manifest';
+import { openapiProvider } from './openapi';
 import { springProvider } from './spring';
 
+export { asyncapiProvider } from './asyncapi';
 export { composeProvider } from './compose';
 export { manifestProvider } from './manifest';
+export { openapiProvider } from './openapi';
 export { springProvider } from './spring';
 
-export const PROVIDERS: readonly Provider[] = [composeProvider, manifestProvider, springProvider];
+export const PROVIDERS: readonly Provider[] = [asyncapiProvider, composeProvider, manifestProvider, openapiProvider, springProvider];

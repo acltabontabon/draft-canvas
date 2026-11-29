@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { SequenceEdit, SequenceFocus } from '../sequence/focus';
+import type { AcrossChoice } from '../agent/discovered';
 import type { CommandStage } from '../commands/types';
 import type { ArrangeFix } from '../lib/arrangeFixes';
 import type { Preset } from '../lib/presets';
@@ -320,6 +321,13 @@ export interface SourcePreview {
   committing?: boolean;
   /** The choice itself, handed to `addFromSnapshot` on Add. */
   selection: { facts?: readonly string[]; links?: readonly string[]; drawnAs?: Readonly<Record<string, string>>; attach?: readonly string[]; view?: readonly string[]; inside?: string };
+  /**
+   * A candidate across two sources being confirmed, handed to `addAcross` on Add in place of
+   * `selection`: Add draws it and keeps the decision; Cancel decides nothing.
+   */
+  across?: AcrossChoice;
+  /** What the bar says it is, when it is about one thing: the candidate's own sentence. */
+  title?: string;
 }
 
 export interface ContinuationOffer extends MaterializedContinuation {

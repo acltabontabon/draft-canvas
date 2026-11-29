@@ -965,6 +965,10 @@ const MIGRATIONS: Record<number, Migration> = {
   // The version moves so an older build refuses the file: it would drop every reference that names
   // its source, and the list of sources with them, on save.
   36: (document) => document,
+  // Optional `confirmed` on connectors: a person joined two references read from two connected
+  // sources. A diagram without it means what it always did. The version moves so an older build
+  // refuses the file rather than dropping what the person confirmed on save.
+  37: (document) => document,
 };
 
 export class UnsupportedVersionError extends Error {

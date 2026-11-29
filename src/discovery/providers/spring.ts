@@ -27,6 +27,7 @@
  * (`spring/config.ts`).
  */
 
+import { hostIsKey } from '../across';
 import type { Resolution } from '../contract';
 import type { FoundFact, FoundLink, FoundRef, FoundUnit, Provider, ProviderContext, ProviderResult } from '../run';
 import { own, type Kept } from '../sanitize';
@@ -145,6 +146,9 @@ const WORD = {
   flyway: own('flyway'),
   liquibase: own('liquibase'),
 } as const;
+
+/** The product a broker is, by the settings that set it. From this list, never from the file. */
+const TECHNOLOGY = { kafka: own('Kafka'), rabbit: own('RabbitMQ') } as const;
 
 /** The product a JDBC or R2DBC address is for, by its scheme. From this list, never from the file. */
 const PRODUCTS: Readonly<Record<string, Kept>> = {
@@ -634,12 +638,17 @@ export const springProvider: Provider = {
       const memo = `${app.key}\u0000${family}`;
       const held = brokers.get(memo);
       if (held !== undefined) return held;
+      const set: Broker['set'] = [];
       /** What a setting is settled to: `undefined` when the files do not set it, `null` when they do and it is not settled. */
       const settledTo = (key: string): string | null | undefined => {
         const found = app.table.lookup(key);
         if (!found) return undefined;
         const resolved = found.status === 'set' ? resolvePlaceholders(found.value, app.table) : null;
-        return resolved && 'text' in resolved ? resolved.text : null;
+        if (resolved && 'text' in resolved) {
+          set.push({ key, path: found.path, line: found.line });
+          return resolved.text;
+        }
+        return null;
       };
       const hostsOf = (list: string): Broker | null => {
         const hosts = list.split(',').slice(0, 16).map((entry) => sanitize.host(entry.trim()));
@@ -649,7 +658,7 @@ export const springProvider: Provider = {
           ids.push(`${host.host}:${host.port ?? ''}`);
         }
         const first = [...hosts].sort((a, b) => compare(a!.host, b!.host))[0];
-        return first ? { id: ids.sort().join(','), host: first.host } : null;
+        return first ? { id: [...new Set(ids)].sort().join(','), host: first.host, hosts: new Set(ids).size, set } : null;
       };
       let found: Broker | null = null;
       if (family === 'kafka') {
@@ -657,8 +666,8 @@ export const springProvider: Provider = {
         if (servers) found = hostsOf(servers);
       } else {
         const addresses = settledTo('spring.rabbitmq.addresses');
-        const host = settledTo('spring.rabbitmq.host');
-        const port = settledTo('spring.rabbitmq.port');
+        const host = addresses ? undefined : settledTo('spring.rabbitmq.host');
+        const port = addresses ? undefined : settledTo('spring.rabbitmq.port');
         if (addresses) found = hostsOf(addresses);
         else if (addresses === undefined && host && port !== null) found = hostsOf(port ? `${host}:${port}` : host);
       }
@@ -680,6 +689,35 @@ export const springProvider: Provider = {
       const broker = brokerOf(app, word);
       return broker && (sharedBrokers.get(`${word === 'kafka' ? 'kafka' : 'rabbit'}\u0000${broker.id}`) ?? 0) > 1 ? broker : null;
     };
+
+    // The brokers each application is set against, when its files settle them: one fact for one set
+    // of hosts, whoever is set against it, named for the first of them. What tells one set from
+    // another is the set itself, so its fact is the same for the same hosts in any source: that is
+    // all a reading across sources compares (`discovery/across.ts`), and only when both are settled.
+    for (const app of apps) {
+      for (const family of ['kafka', 'rabbit'] as const) {
+        const broker = brokerOf(app, family);
+        const first = broker?.set[0];
+        const setting = first ? sanitize.key(first.key) : null;
+        if (!broker || !first || setting === null) continue;
+        const key = `broker:${family}:${broker.id}`;
+        // Where the application is declared, and where its configuration sets the brokers: what
+        // it says rests on both, so a read that did not reach the one says nothing of the other.
+        const at = [ref(app.known.source.path, app.known.type.line, app.known.type.name), ...broker.set.map((entry) => ref(entry.path, entry.line, entry.key))];
+        facts.push({
+          kind: 'broker',
+          key,
+          name: broker.host,
+          origin: 'found',
+          refs: at,
+          // Whether every one of its hosts names one machine whoever reads it (`hostIsKey`): only
+          // then can a reading across sources say two sources are set against the same brokers.
+          attrs: { via: WORD[family], technology: family === 'kafka' ? TECHNOLOGY.kafka : TECHNOLOGY.rabbit, ...(broker.hosts > 1 ? { hosts: broker.hosts } : {}), hostsAreKeys: broker.id.split(',').every((entry) => hostIsKey(entry.slice(0, entry.lastIndexOf(':')))) },
+          why: because('storeFromSetting', setting),
+        });
+        links.push({ kind: 'depends', from: app.id, to: context.factId('broker', key), origin: 'inferred', refs: at, why: because('setAgainst', setting) });
+      }
+    }
 
     /**
      * The channel a producer or a consumer names. One fact for one name on one set of brokers,
@@ -1138,10 +1176,16 @@ export const springProvider: Provider = {
           const whole = !part.feign && entry ? textIn(entry, args!.get('value')) : null;
           const where = url ?? (whole && 'text' in whole && whole.text.includes('://') ? whole : null);
           const target = where === null || ('text' in where && where.text === '') ? undefined : address(path, settled(where));
+          // A Feign client given a name and no address is reached by that name, through whatever the
+          // application uses to find services: the name is then what it asks for. Only when the
+          // name is written and settled, and nothing read gives that client an address.
+          const literal = declaredName && 'text' in declaredName ? sanitize.name(declaredName.text) : null;
+          const configuredUrl = literal !== null && (app.table.lookup(`spring.cloud.openfeign.client.config.${literal}.url`) !== undefined || app.table.lookup(`feign.client.config.${literal}.url`) !== undefined);
+          const serviceName = part.feign && literal !== null && where === null && !configuredUrl ? literal : undefined;
           if (name !== null) {
             const key = `${app.key}/client:${known.fqn}`;
             const id = context.factId('client', key);
-            clients.set(known, { key, id, name, via: part.feign ? WORD.feign : WORD.httpExchange, at, within, ...(target ? { reached: target } : {}), ...(condition ? { condition } : {}) });
+            clients.set(known, { key, id, name, via: part.feign ? WORD.feign : WORD.httpExchange, at, within, ...(target ? { reached: target } : {}), ...(condition ? { condition } : {}), ...(serviceName ? { serviceName } : {}) });
             register(beanOf(id));
           }
         }
@@ -1332,7 +1376,7 @@ export const springProvider: Provider = {
       for (const [known, client] of clients) {
         const reached: Address | undefined = client.reached ?? factoryAddress.get(known);
         const resolution: Resolution = reached?.resolution === 'unresolved' ? 'unresolved' : client.condition ? 'conditional' : 'resolved';
-        facts.push({ kind: 'client', key: client.key, name: client.name, origin: 'found', resolution, within: client.within, refs: [client.at, ...(reached?.read ? [reached.read] : [])], attrs: { via: client.via, ...(reached?.host ? { host: reached.host } : {}), ...(reached?.port === undefined ? {} : { port: reached.port }), ...(reached?.fallback ? { default: reached.fallback } : {}), ...client.condition }, ...explained(reached?.why) });
+        facts.push({ kind: 'client', key: client.key, name: client.name, origin: 'found', resolution, within: client.within, refs: [client.at, ...(reached?.read ? [reached.read] : [])], attrs: { via: client.via, ...(reached?.host ? { host: reached.host } : {}), ...(reached?.port === undefined ? {} : { port: reached.port }), ...(reached?.fallback ? { default: reached.fallback } : {}), ...(client.serviceName && !reached ? { serviceName: client.serviceName } : {}), ...client.condition }, ...explained(reached?.why) });
         links.push({ kind: 'calls', from: app.id, to: client.id, origin: 'inferred', resolution, refs: [client.at], why: because('declaredClient') });
       }
 
@@ -1570,6 +1614,10 @@ interface Way {
 interface Broker {
   id: string;
   host: Kept;
+  /** How many hosts the set holds. */
+  hosts: number;
+  /** The settings that set it, and where: what its fact is read from. */
+  set: { key: string; path: string; line: number }[];
 }
 
 interface Client {
@@ -1581,6 +1629,8 @@ interface Client {
   within: string;
   reached?: Address;
   condition?: Record<string, Kept>;
+  /** The service a Feign client asks for by name, when nothing read gives it an address. */
+  serviceName?: Kept;
 }
 
 interface Address {

@@ -29,3 +29,18 @@ export function parseEvidence(value: unknown): SourceEvidence[] | undefined {
   const entries = value.filter(isEvidence).slice(0, EVIDENCE_LIMIT).map((entry) => ({ ...entry }));
   return entries.length ? entries : undefined;
 }
+
+/**
+ * Whether a connector's references can carry a person's join of two of them (`DraftEdge.confirmed`):
+ * they name at least two different connected sources. Without that there are not two references
+ * to have joined, and the mark is not kept.
+ */
+export function confirmedHolds(evidence: readonly SourceEvidence[] | undefined): boolean {
+  let first: string | undefined;
+  for (const entry of evidence ?? []) {
+    if (entry.source === undefined) continue;
+    if (first === undefined) first = entry.source;
+    else if (entry.source !== first) return true;
+  }
+  return false;
+}

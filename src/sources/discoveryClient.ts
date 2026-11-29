@@ -31,7 +31,7 @@
 import { parseSnapshot, type Snapshot } from '../discovery/contract';
 import type { FromWorker, RunProgress, RunRequest, ToWorker } from '../discovery/protocol';
 import { normalizeScope, type RepoReader } from '../discovery/reader';
-import { KNOWN_READERS } from '../discovery/sentences';
+import { CURRENT_READERS } from '../discovery/sentences';
 import { cleanSourceName } from '../document/sources';
 
 /** How long a cancelled run has to say what it had before its worker is ended. */
@@ -50,7 +50,7 @@ const MAX_LISTS = 8;
  * How many files a run may ask for, for a listing of `files`: each reader may read each file, with
  * room for the few a run looks at twice. Past it the worker is not doing what a run does.
  */
-const asksFor = (files: number): number => files * (KNOWN_READERS.length + 2) + 256;
+const asksFor = (files: number): number => files * (CURRENT_READERS.length + 2) + 256;
 
 export type RunOutcome =
   | { status: 'done'; snapshot: Snapshot }
@@ -104,7 +104,7 @@ const HUNG = 'Reading the source did not finish and was stopped.';
  * folder of it, read by the readers there are, at the commit and with the key it was asked with.
  */
 function answers(snapshot: Snapshot, request: RunRequest): boolean {
-  const readers = KNOWN_READERS.map(({ id, version }) => `${id}@${version}`).sort();
+  const readers = CURRENT_READERS.map(({ id, version }) => `${id}@${version}`).sort();
   const said = snapshot.providers.map(({ id, version }) => `${id}@${version}`).sort();
   return (
     snapshot.source.id === request.source.id &&

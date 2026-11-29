@@ -7295,6 +7295,145 @@ button.dc-status-sources[aria-expanded='true'] {
   padding-bottom: 10px;
 }
 
+/* Across sources: one line until it is opened, at the top of the panel and set off from the
+   sources below it by the same hairline that sets one source off from the next. */
+.dc-sources-across {
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--dc-border);
+}
+
+.dc-sources-across-head {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dc-sources-across-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  margin: 0 -4px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dc-sources-across-toggle:hover,
+.dc-sources-across-toggle:focus-visible {
+  background: var(--dc-surface-hover);
+}
+
+.dc-sources-across-twist {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--dc-text-faint);
+  transform: translateY(-1px);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-sources-across-twist[data-open] {
+  transform: translateY(-1px) rotate(90deg);
+}
+
+.dc-sources-across-count {
+  margin-left: auto;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.dc-sources-across-body {
+  padding: 2px 0 0 13px;
+}
+
+.dc-sources-across-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-sources-across-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 0;
+}
+
+.dc-sources-across-row + .dc-sources-across-row {
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-sources-across-sentence,
+.dc-sources-across-sentence-text {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.dc-sources-across-sentence {
+  cursor: pointer;
+}
+
+.dc-sources-across-sentence:hover,
+.dc-sources-across-sentence:focus-visible {
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 3px;
+}
+
+.dc-sources-across-key {
+  color: var(--dc-text-faint);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dc-sources-across-row .dc-sources-row-more {
+  margin: 3px 0 2px;
+}
+
+.dc-sources-across-actions,
+.dc-sources-across-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 3px;
+}
+
+.dc-sources-across-pick {
+  padding-left: 10px;
+  border-left: 1px solid var(--dc-border);
+}
+
+.dc-sources-across-row[data-gone] .dc-sources-across-sentence-text {
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-across-decided {
+  margin-top: 6px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}
+
+.dc-sources-across-decided summary {
+  padding: 2px 0;
+  cursor: pointer;
+}
+
 /* One source. Whitespace and a hairline set one apart from the next; nothing is boxed. */
 .dc-sources-block {
   padding: 6px 0 10px;

@@ -167,8 +167,14 @@ export const MANIFEST_READER = declareReader('manifest', 1, {
   folderName: 'The name of its folder was not kept.',
 });
 
-/** The Spring Boot reader (`providers/spring.ts`). A bean is declared, never created or running; an injection is a declared dependency, never a call. */
-export const SPRING_READER = declareReader('spring', 1, {
+/**
+ * The Spring Boot reader (`providers/spring.ts`). A bean is declared, never created or running; an
+ * injection is a declared dependency, never a call.
+ *
+ * Version 2 says which brokers each application is set against, as a fact of its own, and the
+ * service a Feign client names when no address is given for it: the same sentences, and one more.
+ */
+const SPRING_SENTENCES = {
   tooLong: 'It is longer than a file this reader reads.',
   otherLanguage: 'Kotlin, Groovy and Scala sources are not read.',
   notBuildFile: 'Not read as the build file its name says.',
@@ -230,10 +236,76 @@ export const SPRING_READER = declareReader('spring', 1, {
   notAllRead: 'Not every file it could come from was read.',
   genericsNotCompared: 'Its type arguments could not be compared with what is declared.',
   sameEvent: 'Listens for the event type {name}, which this publishes, in the same application.',
+} as const;
+
+/** The Spring Boot reader as it was first released: kept, so the snapshots it wrote still open. */
+export const SPRING_READER_V1 = declareReader('spring', 1, SPRING_SENTENCES);
+
+export const SPRING_READER = declareReader('spring', 2, {
+  ...SPRING_SENTENCES,
+  setAgainst: 'Set against these brokers by {key} in its default configuration.',
+});
+
+/**
+ * The OpenAPI reader (`providers/openapi.ts`). A specification says what an API is meant to offer
+ * and where it is served; it never says that anything answers there.
+ */
+export const OPENAPI_READER = declareReader('openapi', 1, {
+  notSpecification: 'Not read as an OpenAPI or Swagger specification.',
+  tooLong: 'It is longer than a specification this reader reads.',
+  titleWithDashes: 'Named from its info.title, written with dashes for spaces.',
+  namedForFolder: 'Named for its folder; its info.title is not kept.',
+  namedForSource: 'Named for the source; its info.title is not kept.',
+  elsewhere: 'Its operations are in {key}, another file; it was not followed.',
+  serverVariables: 'A server address is written with variables; it was not read as a host.',
+  oneUnkept: '1 name was not kept.',
+  someUnkept: '{count} names were not kept.',
+  notFollowed: 'A reference to another file was not followed.',
+  firstOperations: 'Only the first {count} operations were read.',
+});
+
+/**
+ * The AsyncAPI reader (`providers/asyncapi.ts`). A document says what an application is meant to
+ * send and receive, and on which servers; it never says that anything was sent.
+ */
+export const ASYNCAPI_READER = declareReader('asyncapi', 1, {
+  notSpecification: 'Not read as an AsyncAPI specification.',
+  tooLong: 'It is longer than a specification this reader reads.',
+  titleWithDashes: 'Named from its info.title, written with dashes for spaces.',
+  namedForFolder: 'Named for its folder; its info.title is not kept.',
+  namedForSource: 'Named for the source; its info.title is not kept.',
+  sends2: 'Read as AsyncAPI 2, where subscribe means the application sends.',
+  receives2: 'Read as AsyncAPI 2, where publish means the application receives.',
+  sends3: 'Read as AsyncAPI 3: the operation sends.',
+  receives3: 'Read as AsyncAPI 3: the operation receives.',
+  elsewhere: 'Its channel is in {key}, another file; it was not followed.',
+  addressUnknown: 'Its address is not given in the document, so the channel is not known by one.',
+  serverVariables: 'A server address is written with variables; it was not read as a host.',
+  oneUnkept: '1 name was not kept.',
+  someUnkept: '{count} names were not kept.',
+  notFollowed: 'A reference to another file was not followed.',
+  firstChannels: 'Only the first {count} channels were read.',
 });
 
 /**
  * Every reader, and every version of one, this build can hold a snapshot to. A reader whose version
  * is raised keeps the declaration of the version before it here, or snapshots it wrote stop opening.
  */
-export const KNOWN_READERS: readonly ReaderDeclaration[] = [COMPOSE_READER, MANIFEST_READER, SPRING_READER];
+export const KNOWN_READERS: readonly ReaderDeclaration[] = [ASYNCAPI_READER, COMPOSE_READER, MANIFEST_READER, OPENAPI_READER, SPRING_READER_V1, SPRING_READER];
+
+/** The readers this build runs, one version of each: what a run of it names (`PROVIDERS`). */
+export const CURRENT_READERS: readonly ReaderDeclaration[] = [ASYNCAPI_READER, COMPOSE_READER, MANIFEST_READER, OPENAPI_READER, SPRING_READER];
+
+/**
+ * What is said of a candidate across sources (`discovery/across.ts`): why the two ends were put
+ * side by side, in words about what each source declares. Never in a snapshot, so never in
+ * `KNOWN_READERS`; held to the same rules all the same, so nothing but these words is ever shown.
+ */
+export const ACROSS_SENTENCES = declareReader('across', 1, {
+  sameHost: 'A declared client is set to the host {host}, and a specification in the other source lists that host among its servers.',
+  serviceName: 'A Feign client names the service {name} and no address, and spring.application.name sets {name} in the other source.',
+  sameChannel: 'Both name the channel {channel} on the same brokers, {host} among them, as each default configuration sets them.',
+  sameServer: 'Both specifications list the server host {host}.',
+  sharedHost: '{host} is listed by {count} specifications, so it does not say which one is which.',
+  sharedName: '{name} is the name of {count} applications, so it does not say which one is which.',
+});

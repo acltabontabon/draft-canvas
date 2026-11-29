@@ -16,6 +16,7 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { checkDiagram, builtinFindings, countBySeverity, impactOf, parseConfig, reaches, sortFindings, SEVERITIES, type CheckConfig, type CheckReport, type Finding, type RepoReader, type Severity } from '../src/checks';
 import { viewOf } from '../src/depth/tree';
+import { candidatesAcross, candidateWords, keyWords } from '../src/discovery/across';
 import { compareSnapshots, comparisonText, discover as runDiscovery, DiscoveryError, DISCOVERY_LIMITS, normalizeScope, parseSnapshot, PROVIDERS, REPO_LIMITS, shortHash, snapshotText, type Snapshot } from '../src/discovery';
 import { LIMITS } from '../src/document/limits';
 import { CURRENT_VERSION, type DraftDocument } from '../src/document/types';
@@ -482,6 +483,7 @@ function snapshotFrom(path: string | undefined, what: string): Snapshot {
 }
 
 async function discoverCommand(args: Args, version: string): Promise<Outcome> {
+  if (args.flags.across !== undefined) return acrossCommand(args, version);
   if (args.flags.compare !== undefined) {
     only(args, ['compare', 'json']);
     const before = snapshotFrom(text(args, 'compare'), 'the earlier snapshot');
@@ -532,6 +534,48 @@ async function discoverCommand(args: Args, version: string): Promise<Outcome> {
     ...(states.get('absent') ? [`${plural(states.get('absent')!, 'file')} read last time ${states.get('absent') === 1 ? 'is' : 'are'} no longer there.`] : []),
   ];
   return { ...written, stdout: `${lines.map(printable).join('\n')}\n` };
+}
+
+/**
+ * `discover --across a.json b.json …`: the candidates between snapshots of two sources or more, in
+ * the words the Sources panel uses. There are no decisions here: the terminal keeps none, so every
+ * candidate is one to look at. Nothing is joined, and this exits 0 whatever it found.
+ */
+function acrossCommand(args: Args, version: string): Outcome {
+  only(args, ['across', 'json']);
+  const paths = [text(args, 'across'), ...args.positional].filter((path): path is string => typeof path === 'string');
+  if (paths.length < 2) throw new UsageError('Name two snapshots or more: --across <a.json> <b.json> […].');
+  const snapshots = paths.map((path) => snapshotFrom(path, 'a snapshot'));
+  const ids = new Set(snapshots.map((snapshot) => snapshot.source.id));
+  // Two connections are two sources, and two snapshots of one source are not two.
+  if (ids.size !== snapshots.length) throw new UsageError('Two of these snapshots are of the same source. Name one snapshot for each source.');
+  const reading = candidatesAcross(snapshots);
+  if (args.flags.json) {
+    return out(
+      JSON.stringify(
+        {
+          tool: { name: 'draftcanvas', version },
+          schema: 'draftcanvas.discovery-across/1',
+          sources: [...snapshots].sort((a, b) => (a.source.id < b.source.id ? -1 : 1)).map((snapshot) => ({ id: snapshot.source.id, name: snapshot.source.name })),
+          partial: reading.partial,
+          notes: reading.notes,
+          candidates: reading.candidates,
+        },
+        null,
+        2,
+      ),
+    );
+  }
+  const lines = [`Across ${plural(snapshots.length, 'source')}: ${reading.candidates.length === 0 ? 'nothing to look at.' : `${plural(reading.candidates.length, 'candidate')} to look at.`}`];
+  for (const candidate of reading.candidates) {
+    lines.push('', candidateWords(candidate), `  ${keyWords(candidate.key)}`);
+    for (const ref of candidate.evidence.from.slice(0, 2)) lines.push(`  ${candidate.from.sourceName}: ${ref.path}${ref.line ? `:${ref.line}` : ''}`);
+    for (const ref of candidate.evidence.to.slice(0, 2)) lines.push(`  ${candidate.to.sourceName}: ${ref.path}${ref.line ? `:${ref.line}` : ''}`);
+    lines.push(`  ${candidate.why}`);
+  }
+  for (const said of reading.notes) lines.push('', said);
+  if (reading.partial) lines.push('', 'Only part of what was read was compared: there was more of it than one comparison takes.');
+  return out(lines.map(printable).join('\n'));
 }
 
 /**

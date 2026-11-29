@@ -21,8 +21,9 @@
 import { create } from 'zustand';
 import { validateToolInput } from '../agent/contract';
 import { AgentError } from '../agent/errors';
-import { projectDiscovery, type DiscoverySelection, type Projection } from '../agent/discovered';
+import { projectAcross, projectDiscovery, withConfirmed, type AcrossChoice, type DiscoverySelection, type ProjectedRequest, type Projection } from '../agent/discovered';
 import { runOffThread } from '../agent/offThread';
+import { decisionFor, type AcrossDecision, type Candidate } from '../discovery/across';
 import type { Snapshot } from '../discovery/contract';
 import type { RunProgress } from '../discovery/protocol';
 import { createId } from '../document/ids';
@@ -32,7 +33,7 @@ import type { DocumentSource, DraftDocument } from '../document/types';
 import type { CommitHint, OpenedSource, Unavailable } from '../sources/access';
 import { runDiscovery as runOnWorker, type RunOutcome } from '../sources/discoveryClient';
 import { setSourceAccess, setSourceDocumentKey, sourceAccess, sourceDocumentKey } from '../sources/reach';
-import { exportSnapshot, importSnapshot, readSnapshots, readSource, removeSource, saveSnapshot, sourceKey, writeRevision, type SourceRecord } from '../sources/storage';
+import { exportSnapshot, importSnapshot, readSnapshots, readSource, removeSource, saveSnapshot, sourceKey, writeDecision, writeRevision, type Decision, type SourceRecord } from '../sources/storage';
 import { fileOf, isInteracting, useEditorStore } from './editorStore';
 import { useUiStore } from './uiStore';
 
@@ -479,24 +480,34 @@ async function workOut(sourceId: string, selection: DiscoverySelection): Promise
   if (!snapshot || !sourceOf(before, sourceId)) return nothing('There is nothing read from that source yet.');
   if (isInteracting()) return nothing('Something is being dragged on the canvas.');
   const projection = projectDiscovery(before, snapshot, selection);
-  let file = before;
+  let file: DraftDocument;
   try {
-    for (const [index, request] of projection.requests.entries()) {
-      validateToolInput(
-        'update_diagram',
-        { requestId: `discovered-${index}`, diagramId: before.metadata.id, expectedRevision: 'f:1', ops: request.ops, ...(request.view.length ? { view: { inside: request.view } } : {}) },
-        { deferUpdateSet: true },
-      );
-      // `projected`: these ops are the projection's own, so their references may say which source
-      // they were read from. Nothing built from a tool's arguments carries it.
-      const result = await runOffThread({ kind: 'update', file, path: request.view, ops: request.ops, layout: undefined, projected: true });
-      if (result.kind !== 'update') throw new Error('unexpected');
-      file = result.file;
-    }
+    file = await applyProjected(before, projection.requests);
   } catch (error) {
     return nothing(error instanceof AgentError ? error.message : 'What was chosen could not be added.', projection.skipped);
   }
   return { before, revision, file, skipped: projection.skipped, notes: projection.notes ?? [] };
+}
+
+/**
+ * A projection's requests run in order over `before`, each held to the published schema and run
+ * by the agent's engine on its worker, as an agent's change is.
+ */
+async function applyProjected(before: DraftDocument, requests: readonly ProjectedRequest[]): Promise<DraftDocument> {
+  let file = before;
+  for (const [index, request] of requests.entries()) {
+    validateToolInput(
+      'update_diagram',
+      { requestId: `discovered-${index}`, diagramId: before.metadata.id, expectedRevision: 'f:1', ops: request.ops, ...(request.view.length ? { view: { inside: request.view } } : {}) },
+      { deferUpdateSet: true },
+    );
+    // `projected`: these ops are the projection's own, so their references may say which source
+    // they were read from. Nothing built from a tool's arguments carries it.
+    const result = await runOffThread({ kind: 'update', file, path: request.view, ops: request.ops, layout: undefined, projected: true });
+    if (result.kind !== 'update') throw new Error('unexpected');
+    file = result.file;
+  }
+  return file;
 }
 
 export interface PreviewedFromSnapshot {
@@ -532,6 +543,80 @@ export async function addFromSnapshot(sourceId: string, selection: DiscoverySele
   // worked is never written over.
   const added = useEditorStore.getState().applyToFile('Add from source', () => file, revision, { asGiven: true });
   return added ? { added, skipped } : { added, skipped, refused: 'The diagram changed while this was being worked out. Nothing was added.' };
+}
+
+/* ----------------------------------------------------- across sources -- */
+
+/**
+ * What confirming a candidate across two sources would make of the diagram, from the latest
+ * snapshot of each: the ends drawn where they are not, one connector between them with both
+ * sides' references, and that connector marked as one the person joined (`withConfirmed`). The
+ * same engine an agent's change goes through; nothing is written.
+ */
+async function workOutAcross(choice: AcrossChoice): Promise<WorkedOut> {
+  settle();
+  const { candidate } = choice;
+  const held = useSourcesStore.getState().snapshots;
+  const from = held[candidate.from.source]?.latest;
+  const to = held[candidate.to.source]?.latest;
+  const editor = useEditorStore.getState();
+  const before = fileOf(editor);
+  const revision = editor.revision;
+  const nothing = (refused: string, skipped: Projection['skipped'] = []): WorkedOut => ({ before, revision, file: before, skipped, notes: [], refused });
+  if (!from || !to || !sourceOf(before, candidate.from.source) || !sourceOf(before, candidate.to.source)) return nothing('Both sources need a read on this device first.');
+  if (isInteracting()) return nothing('Something is being dragged on the canvas.');
+  const projection = projectAcross(before, from, to, choice);
+  if (projection.requests.length === 0) return nothing(projection.skipped[0]?.reason ?? 'Nothing can be joined for this.', projection.skipped);
+  let file: DraftDocument;
+  try {
+    file = await applyProjected(before, projection.requests);
+  } catch (error) {
+    return nothing(error instanceof AgentError ? error.message : 'This could not be joined.', projection.skipped);
+  }
+  // The person's join, marked by the code that applies the projection and by nothing an agent sends.
+  if (projection.confirm) file = withConfirmed(file, projection.confirm);
+  return { before, revision, file, skipped: projection.skipped, notes: projection.notes ?? [] };
+}
+
+/** What confirming would do, worked out and not applied: for a preview. */
+export async function previewAcross(choice: AcrossChoice): Promise<PreviewedFromSnapshot> {
+  const { before, revision, file, skipped, notes, refused } = await workOutAcross(choice);
+  return { before, revision, skipped, notes, ...(file === before ? {} : { file }), ...(refused === undefined ? {} : { refused }) };
+}
+
+/**
+ * Confirms a candidate: what `previewAcross` showed, put in as one undo step on the revision it was
+ * worked out on, and the decision kept on this device (`confirmed`, or `chosen` with the other end
+ * the person named). A later read of either source never edits the connector it drew.
+ */
+export async function addAcross(choice: AcrossChoice): Promise<AddedFromSnapshot> {
+  const { before, revision, file, skipped, refused } = await workOutAcross(choice);
+  if (refused !== undefined) return { added: false, skipped, refused };
+  const added = file !== before && useEditorStore.getState().applyToFile('Join across sources', () => file, revision, { asGiven: true });
+  if (file !== before && !added) return { added: false, skipped, refused: 'The diagram changed while this was being worked out. Nothing was added.' };
+  const to = choice.to === undefined ? undefined : useSourcesStore.getState().snapshots[choice.candidate.to.source]?.latest?.facts.find((fact) => fact.id === choice.to);
+  // Already drawn as asked: nothing to add, and the decision is still the person's to keep.
+  await decideAcross(choice.candidate, to ? 'chosen' : 'confirmed', to ? { fact: to.id, name: to.name } : undefined);
+  return { added, skipped };
+}
+
+/** Keeps what the person decided about a candidate, under the source its first end is in. Changes nothing in the diagram. */
+export async function decideAcross(candidate: Candidate, decided: AcrossDecision['decided'], chosen?: { fact: string; name: string }, now = Date.now()): Promise<boolean> {
+  const diagramId = settle();
+  const kept = await writeDecision(diagramId, candidate.from.source, candidate.id, decisionFor(candidate, decided, now, chosen) as unknown as Decision, now);
+  await loadSource(candidate.from.source);
+  return kept;
+}
+
+/**
+ * Withdraws a decision: the candidate is offered again, if it still is. Whatever confirming drew
+ * stays in the diagram as it is; taking it out is the person's own edit.
+ */
+export async function reconsiderAcross(id: string, sourceId: string): Promise<boolean> {
+  const diagramId = settle();
+  const kept = await writeDecision(diagramId, sourceId, id, undefined);
+  await loadSource(sourceId);
+  return kept;
 }
 
 /** Test seam: forget everything held, as a new page would. */

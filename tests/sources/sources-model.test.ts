@@ -203,8 +203,8 @@ describe('what a Spring Boot read found', () => {
     // Nothing is left over in a flat heap: every row is under a heading or under its parent.
     expect(rows.roots.other).toEqual([]);
     // A channel more than one application may use stays under its own heading.
-    expect(rows.roots.channels.map((row) => row.fact.name)).toEqual(['orders.cancelled.v1', 'orders.created.v1', 'payments.settled']);
-    expect(rows.rows.filter((row) => !row.parent)).toHaveLength(9);
+    expect(rows.roots.channels.map((row) => row.fact.name)).toEqual(['kafka-1.internal', 'orders.cancelled.v1', 'orders.created.v1', 'payments.settled', 'rabbit.internal']);
+    expect(rows.rows.filter((row) => !row.parent)).toHaveLength(11);
   });
 
   it('opens on the overview: what holds something of it is open, and its detail waits to be asked for', () => {

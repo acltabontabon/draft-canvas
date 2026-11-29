@@ -772,6 +772,8 @@ export function relationshipOf(edge: DraftEdge, byId: Map<string, DraftNode>, wi
     from: edge.source,
     to: edge.target,
     ...(edge.evidence?.length ? { evidence: edge.evidence } : {}),
+    // A person joined two of its references: their reading, never stronger evidence than the references themselves.
+    ...(edge.confirmed ? { confirmed: true } : {}),
     ...(edge.label ? { label: edge.label } : {}),
     ...(caption ? { caption } : {}),
     ...(edge.semantic ? { semantic: edge.semantic } : {}),

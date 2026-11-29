@@ -79,7 +79,7 @@ describe('the fuller project: three applications in a multi-module Gradle build'
 
   it('reads an outline of it: applications, how each is organised, entry points, clients, channels, stores', async () => {
     const snapshot = await read(files);
-    expect(snapshot.providers).toEqual([{ id: 'spring', version: 1 }]);
+    expect(snapshot.providers).toEqual([{ id: 'spring', version: 2 }]);
     expect(unread(snapshot)).toEqual([]);
     expect(outline(snapshot)).toEqual([
       'application notifications',
@@ -153,6 +153,9 @@ describe('the fuller project: three applications in a multi-module Gradle build'
       '    client Reconciliation (unresolved)',
       '    component Reconciliation',
       '    schedule Reconciliation.run',
+      // The brokers the applications are set against, one for each set of hosts.
+      'broker kafka-1.internal',
+      'broker rabbit.internal',
       'channel orders.cancelled.v1',
       'channel orders.created.v1',
       'channel payments.settled',
@@ -295,8 +298,13 @@ describe('the fuller project: three applications in a multi-module Gradle build'
       ['RemotePaymentGateway', 'depends', 'fraud-check', 'resolved'],
       ['RemotePaymentGateway', 'depends', 'payments-service', 'resolved'],
       ['auditTrail', 'depends', 'clock', 'resolved'],
+      // Set against these brokers by their configuration: the same set of hosts is one broker.
+      ['notifications', 'depends', 'kafka-1.internal', 'resolved'],
+      ['orders-api', 'depends', 'kafka-1.internal', 'resolved'],
       ['orders-api', 'depends', 'spring.datasource.url', 'resolved'],
+      ['payments-service', 'depends', 'kafka-1.internal', 'resolved'],
       ['payments-service', 'depends', 'payments-mongo.internal', 'resolved'],
+      ['payments-service', 'depends', 'rabbit.internal', 'resolved'],
     ]);
     const why = (from: string, to: string): [string, string | undefined] => {
       const link = snapshot.links.find((entry) => entry.kind === 'depends' && springFacts(snapshot).find((fact) => fact.id === entry.from)?.name === from && typeof entry.to === 'string' && springFacts(snapshot).find((fact) => fact.id === entry.to)?.name === to)!;
@@ -327,7 +335,8 @@ describe('the fuller project: three applications in a multi-module Gradle build'
     }
     expect(values.size).toBeGreaterThan(15);
     // The values that are names: an application's, a topic's, a host on its own.
-    const allowed = new Set(['orders-api', 'payments-service', 'orders.cancelled.v1']);
+    // And a broker's host, set on its own.
+    const allowed = new Set(['orders-api', 'payments-service', 'orders.cancelled.v1', 'rabbit.internal']);
     const held: (string | number)[] = [];
     const walk = (value: unknown, key = ''): void => {
       if (typeof value === 'string' || typeof value === 'number') {
@@ -376,9 +385,9 @@ describe('the fuller project: three applications in a multi-module Gradle build'
   });
 
   it('runs beside the other readers, each accounting for its own files', async () => {
-    expect(PROVIDERS.map((provider) => provider.id)).toEqual(['compose', 'manifest', 'spring']);
+    expect(PROVIDERS.map((provider) => provider.id)).toEqual(['asyncapi', 'compose', 'manifest', 'openapi', 'spring']);
     const snapshot = await run(memoryReader(files), PROVIDERS);
-    expect(snapshot.providers.map((provider) => provider.id)).toEqual(['compose', 'manifest', 'spring']);
+    expect(snapshot.providers.map((provider) => provider.id)).toEqual(['asyncapi', 'compose', 'manifest', 'openapi', 'spring']);
     expect(stateOf(snapshot, 'settings.gradle.kts', 'manifest')).toBe('scanned');
     expect(stateOf(snapshot, 'settings.gradle.kts', 'spring')).toBe('scanned');
     expect(parseSnapshot(JSON.parse(snapshotText(snapshot))).ok).toBe(true);
@@ -495,7 +504,8 @@ describe('entry points, clients and channels, each way they are written', () => 
       ['StockClient', 'unresolved', { via: 'web-client' }, 'Its address is set by stock.base-url, whose value depends on how the application is started.'],
       ['WarehouseApi', 'resolved', { via: 'http-exchange', host: 'warehouse.internal' }, ''],
       // No address at all: it is declared by the name it calls.
-      ['couriers', 'resolved', { via: 'feign' }, ''],
+      // Asked for by that name, through whatever finds services: the name is what it is set to reach.
+      ['couriers', 'resolved', { via: 'feign', serviceName: 'couriers' }, ''],
     ]);
     expect(springFacts(snapshot).filter((fact) => fact.kind === 'channel').map((fact) => [fact.name, fact.attrs?.via, fact.resolution]).sort()).toEqual([
       ['carts.abandoned', 'kafka', 'resolved'],
@@ -738,7 +748,7 @@ describe('from the overview to a diagram', () => {
     const overview = new Set(overviewOf(snapshot));
     const kinds = new Map<string, number>();
     for (const fact of snapshot.facts) if (overview.has(fact.id)) kinds.set(fact.kind, (kinds.get(fact.kind) ?? 0) + 1);
-    expect(Object.fromEntries(kinds)).toEqual({ application: 3, module: 17, 'entry-point': 3, client: 5, channel: 5, store: 2 });
+    expect(Object.fromEntries(kinds)).toEqual({ application: 3, module: 17, 'entry-point': 3, client: 5, channel: 5, broker: 2, store: 2 });
     // A component, a producer, a consumer, a schedule and a single endpoint are detail.
     for (const fact of snapshot.facts) if (['component', 'producer', 'consumer', 'schedule'].includes(fact.kind) || fact.name.includes('/')) expect(overview.has(fact.id), fact.name).toBe(false);
     expect(overview.has(factOf(snapshot, 'entry-point', 'CatalogPaths.FEATURED').id)).toBe(false);
@@ -756,10 +766,10 @@ describe('from the overview to a diagram', () => {
     expect(rows.roots.applications.map((row) => row.fact.name)).toEqual(['notifications', 'orders-api', 'payments-service']);
     expect(rows.roots.stores.map((row) => row.fact.name)).toEqual(['payments-mongo.internal', 'spring.datasource.url']);
     // A channel on brokers more than one application is set against is part of nothing; one only its application names is under that application.
-    expect(rows.roots.channels.map((row) => row.fact.name)).toEqual(['orders.cancelled.v1', 'orders.created.v1', 'payments.settled']);
+    expect(rows.roots.channels.map((row) => row.fact.name)).toEqual(['kafka-1.internal', 'orders.cancelled.v1', 'orders.created.v1', 'payments.settled', 'rabbit.internal']);
     expect(rows.roots.projects.map((row) => row.fact.name)).toEqual(['shop']);
     expect(rows.roots.other).toEqual([]);
-    expect(rows.rows.filter((row) => row.parent)).toHaveLength(snapshot.facts.length - 9);
+    expect(rows.rows.filter((row) => row.parent)).toHaveLength(snapshot.facts.length - 11);
     expect(rows.byId.get(factOf(snapshot, 'application', 'orders-api').id)!.children.filter((row) => row.fact.kind === 'module').map((row) => `${row.fact.kind} ${row.fact.name}`)).toEqual(['module config', 'module domain', 'module messaging', 'module payments', 'module service', 'module web']);
     // It opens on the overview, and only what draws a shape of its own can be chosen.
     expect(rows.rows.filter((row) => row.overview).map((row) => row.id).sort()).toEqual([...overview].sort());
@@ -798,7 +808,7 @@ describe('from the overview to a diagram', () => {
     const named = (nodes: readonly { text?: string; type: string }[]): string[] => nodes.map((node) => `${node.type} ${node.text}`).sort();
     const shape = (fact: Fact) => roomsOf(next).flatMap((room) => room.graph.nodes).find((node) => node.id === shapeIdFor(SOURCE.id, fact.id))!;
     // At the level of the view: the application, the channels its brokers share with others, and its store.
-    expect(named(next.nodes)).toEqual(['database spring.datasource.url', 'queue orders.cancelled.v1', 'queue orders.created.v1', 'queue payments.settled', 'service Storefront', 'service orders-api']);
+    expect(named(next.nodes)).toEqual(['database spring.datasource.url', 'queue orders.cancelled.v1', 'queue orders.created.v1', 'queue payments.settled', 'service Storefront', 'service kafka-1.internal', 'service orders-api']);
     // Inside the application: its modules, and the channel that is its own.
     const inside = shape(app).inside!;
     expect(named(inside.nodes)).toEqual(['component config', 'component domain', 'component messaging', 'component payments', 'component service', 'component web', 'queue shop.topics.refunds']);
@@ -811,14 +821,14 @@ describe('from the overview to a diagram', () => {
     expect(named(room('config').nodes)).toEqual(['component ClockConfig', 'component auditTrail', 'component clock']);
     // Each shape cites where it was read, and an inferred module says it is inferred where a person reads it.
     expect(shape(app).evidence).toEqual([
-      { path: 'orders-api/src/main/java/com/shop/orders/OrdersApplication.java', basis: 'observed', symbol: 'OrdersApplication', commit: 'a1b2c3d4', line: 11, explanation: 'Named by spring.application.name in its default configuration.', source: 'src_shop', via: 'spring/1' },
-      { path: 'orders-api/src/main/resources/application.yml', basis: 'observed', symbol: 'spring.application.name', commit: 'a1b2c3d4', line: 3, explanation: 'Named by spring.application.name in its default configuration.', source: 'src_shop', via: 'spring/1' },
+      { path: 'orders-api/src/main/java/com/shop/orders/OrdersApplication.java', basis: 'observed', symbol: 'OrdersApplication', commit: 'a1b2c3d4', line: 11, explanation: 'Named by spring.application.name in its default configuration.', source: 'src_shop', via: 'spring/2' },
+      { path: 'orders-api/src/main/resources/application.yml', basis: 'observed', symbol: 'spring.application.name', commit: 'a1b2c3d4', line: 3, explanation: 'Named by spring.application.name in its default configuration.', source: 'src_shop', via: 'spring/2' },
     ]);
     expect(shape(factOf(snapshot, 'module', 'web', 'orders-api')).evidence![0]).toMatchObject({ basis: 'inferred', explanation: "A package directly under the application's base package; a naming convention, not a declared boundary." });
 
     const joins = (graph: { nodes: readonly { id: string; text?: string }[]; edges: readonly { source: string; target: string; semantic?: string }[] }): string[] => graph.edges.map((edge) => `${graph.nodes.find((node) => node.id === edge.source)!.text} ${edge.semantic} ${graph.nodes.find((node) => node.id === edge.target)!.text}`).sort();
     // Connectors at the level of the view: what the application publishes, consumes and stores in.
-    expect(joins(next)).toEqual(['orders-api consumes payments.settled', 'orders-api dependsOn spring.datasource.url', 'orders-api publishes orders.cancelled.v1', 'orders-api publishes orders.created.v1']);
+    expect(joins(next)).toEqual(['orders-api consumes payments.settled', 'orders-api dependsOn kafka-1.internal', 'orders-api dependsOn spring.datasource.url', 'orders-api publishes orders.cancelled.v1', 'orders-api publishes orders.created.v1']);
     // A dependency between parts in two modules is one connector between the modules, in the view
     // they share: never across views, and once for a pair however many dependencies come to it.
     expect(joins(inside)).toEqual(['messaging dependsOn service', 'service dependsOn config', 'service dependsOn domain', 'service dependsOn messaging', 'service dependsOn payments', 'web dependsOn service']);

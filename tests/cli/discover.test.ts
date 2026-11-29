@@ -82,7 +82,7 @@ describe('draftcanvas discover', () => {
 
     const snapshot = read(output);
     expect(snapshot.source).toEqual({ id: cliSourceId('shop'), name: 'shop' });
-    expect(snapshot.providers).toEqual([{ id: 'compose', version: 1 }, { id: 'manifest', version: 1 }, { id: 'spring', version: 1 }]);
+    expect(snapshot.providers).toEqual([{ id: 'asyncapi', version: 1 }, { id: 'compose', version: 1 }, { id: 'manifest', version: 1 }, { id: 'openapi', version: 1 }, { id: 'spring', version: 2 }]);
     expect(snapshot.listing).toEqual({ complete: true, files: 5 });
     expect(snapshot.revision).toEqual({ content: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(snapshot.units.map((unit) => [unit.path, unit.provider, unit.state])).toEqual([
@@ -309,10 +309,10 @@ describe('draftcanvas check prints what it did before discovery read Compose fil
     const result = await main(['check', file, '--repo', pinned, '--today', '2026-01-01', '--json']);
     expect(result.code).toBe(1);
     const json = scrub(result.stdout);
-    expect(json.match(/"format": \d+/g)).toEqual(['"format": 37']);
+    expect(json.match(/"format": \d+/g)).toEqual(['"format": 38']);
     // The hash of the report the commit before printed, which said `"format": 36` and was otherwise this.
     expect(json.length).toBe(2480);
-    expect(fingerprint(json.replace('"format": 37', '"format": 36'))).toBe('130ef9aa24452da1');
+    expect(fingerprint(json.replace('"format": 38', '"format": 36'))).toBe('130ef9aa24452da1');
   });
 });
 

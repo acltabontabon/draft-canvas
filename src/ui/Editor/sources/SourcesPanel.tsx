@@ -34,6 +34,7 @@ import {
 import { useUiStore } from '../../../store/uiStore';
 import { Button } from '../../common/Button';
 import { MenuButton } from '../history/MenuButton';
+import { AcrossSection } from './AcrossSection';
 import { attachToShape, previewAdd } from './actions';
 import { useShowBesidePanel } from './showBeside';
 import { FactGroups } from './FactRows';
@@ -204,6 +205,7 @@ function SourcesBody({ buildCommandContext }: { buildCommandContext: () => Comma
   return (
     <>
       <div className="dc-points-scroll dc-sources-scroll">
+        {sources.length >= 2 && <AcrossSection sources={sources} readOnly={readOnly} />}
         {sources.map((entry) => (
           <SourceBlock
             key={entry.id}
@@ -522,6 +524,8 @@ function SourceBlock({
         </p>
       )}
 
+      {/* The file input the menu's and the line's "Import a snapshot…" open: without it there was nothing for them to open. */}
+      {picker.input}
       {form === 'scope' && <ScopeForm source={source} current={record?.scope ?? ''} folders={foldersOf(latest)} onDone={(said) => (setForm(null), setNote(said))} />}
       {form === 'remove' && <RemoveForm source={source} onDone={() => setForm(null)} />}
       {form === 'disconnect' && <DisconnectForm source={source} onDone={() => setForm(null)} />}

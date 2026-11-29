@@ -160,6 +160,7 @@ const EDGE_KEYS = [
   'semanticsOrigin',
   'attachments',
   'evidence',
+  'confirmed',
   'deliveryAttempts',
 ] as const satisfies KeysOf<DraftEdge>;
 const STEP_KEYS = ['id', 'edgeId', 'extraEdgeIds', 'extraNodeIds', 'viewport', 'frame', 'enter', 'caption', 'note'] as const satisfies KeysOf<DraftFlowStep>;

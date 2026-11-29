@@ -1,0 +1,406 @@
+{
+  "schema": "draftcanvas.discovery/1",
+  "source": {
+    "id": "cli_744130226d7ddb1b",
+    "name": "orders"
+  },
+  "scope": "",
+  "providers": [
+    {
+      "id": "asyncapi",
+      "version": 1
+    },
+    {
+      "id": "compose",
+      "version": 1
+    },
+    {
+      "id": "manifest",
+      "version": 1
+    },
+    {
+      "id": "openapi",
+      "version": 1
+    },
+    {
+      "id": "spring",
+      "version": 2
+    }
+  ],
+  "revision": {
+    "content": "97a80ce500a93571b0d93a34b9e0240765f1f48941ace6b1d0602b12ee319a9a"
+  },
+  "listing": {
+    "complete": true,
+    "files": 7
+  },
+  "units": [
+    {
+      "path": "build.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "settings.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "settings.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/java/com/shop/orders/OrdersApplication.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/java/com/shop/orders/events/OrderEvents.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/java/com/shop/orders/inventory/InventoryClient.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/java/com/shop/orders/payments/PaymentsClient.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/resources/application.yml",
+      "provider": "spring",
+      "state": "scanned"
+    }
+  ],
+  "facts": [
+    {
+      "id": "f_271eedc3e5c6a16f",
+      "kind": "client",
+      "name": "payments",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_d7ad84479b3bcb7b",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/payments/PaymentsClient.java",
+          "line": 8,
+          "symbol": "PaymentsClient"
+        },
+        {
+          "path": "src/main/resources/application.yml",
+          "line": 8,
+          "symbol": "payments.base-url"
+        }
+      ],
+      "attrs": {
+        "host": "payments.internal",
+        "port": 8080,
+        "via": "feign"
+      },
+      "why": "Its address is set by payments.base-url in the default configuration."
+    },
+    {
+      "id": "f_30c6a6a806943470",
+      "kind": "module",
+      "name": "inventory",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_c9f285e24fb55705",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/inventory/InventoryClient.java",
+          "line": 1,
+          "symbol": "com.shop.orders.inventory"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_79931de492302068",
+      "kind": "component",
+      "name": "OrderEvents",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_8aea54a10b625bba",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/events/OrderEvents.java",
+          "line": 7,
+          "symbol": "OrderEvents"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_8aea54a10b625bba",
+      "kind": "module",
+      "name": "events",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_c9f285e24fb55705",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/events/OrderEvents.java",
+          "line": 1,
+          "symbol": "com.shop.orders.events"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_935a34ae09cc1ab2",
+      "kind": "module",
+      "name": "orders",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "manifest",
+      "refs": [
+        {
+          "path": "build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts"
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_aea9212bbcb76387",
+      "kind": "client",
+      "name": "inventory",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_30c6a6a806943470",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/inventory/InventoryClient.java",
+          "line": 9,
+          "symbol": "InventoryClient"
+        }
+      ],
+      "attrs": {
+        "serviceName": "inventory",
+        "via": "feign"
+      }
+    },
+    {
+      "id": "f_b6ebb30773b27f7f",
+      "kind": "broker",
+      "name": "kafka-1.internal",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/OrdersApplication.java",
+          "line": 9,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "src/main/resources/application.yml",
+          "line": 5,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "attrs": {
+        "hosts": 2,
+        "hostsAreKeys": true,
+        "technology": "Kafka",
+        "via": "kafka"
+      },
+      "why": "Declared by spring.kafka.bootstrap-servers in the default configuration."
+    },
+    {
+      "id": "f_c9f285e24fb55705",
+      "kind": "application",
+      "name": "orders-api",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/OrdersApplication.java",
+          "line": 9,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "src/main/resources/application.yml",
+          "line": 3,
+          "symbol": "spring.application.name"
+        }
+      ],
+      "attrs": {
+        "basePackage": "com.shop.orders"
+      },
+      "why": "Named by spring.application.name in its default configuration."
+    },
+    {
+      "id": "f_caf98265a904d3c9",
+      "kind": "producer",
+      "name": "OrderEvents.created",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_8aea54a10b625bba",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/events/OrderEvents.java",
+          "line": 16,
+          "symbol": "OrderEvents#created"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_d7ad84479b3bcb7b",
+      "kind": "module",
+      "name": "payments",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_c9f285e24fb55705",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/payments/PaymentsClient.java",
+          "line": 1,
+          "symbol": "com.shop.orders.payments"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_fadff872b5de0e66",
+      "kind": "channel",
+      "name": "orders.created.v1",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_c9f285e24fb55705",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/events/OrderEvents.java",
+          "line": 16,
+          "symbol": "OrderEvents#created"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_16ab4a401893be04",
+      "kind": "calls",
+      "from": "f_c9f285e24fb55705",
+      "to": "f_271eedc3e5c6a16f",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/payments/PaymentsClient.java",
+          "line": 8,
+          "symbol": "PaymentsClient"
+        }
+      ],
+      "why": "Declared as a client within this application's reach; a declaration, not an observed call."
+    },
+    {
+      "id": "l_214b675f9197d2e8",
+      "kind": "publishes",
+      "from": "f_caf98265a904d3c9",
+      "to": "f_fadff872b5de0e66",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/events/OrderEvents.java",
+          "line": 16,
+          "symbol": "OrderEvents#created"
+        }
+      ]
+    },
+    {
+      "id": "l_2ac215ed7acef618",
+      "kind": "depends",
+      "from": "f_c9f285e24fb55705",
+      "to": "f_b6ebb30773b27f7f",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/OrdersApplication.java",
+          "line": 9,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "src/main/resources/application.yml",
+          "line": 5,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "why": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration."
+    },
+    {
+      "id": "l_4f2e41cb5d529c31",
+      "kind": "calls",
+      "from": "f_c9f285e24fb55705",
+      "to": "f_aea9212bbcb76387",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/inventory/InventoryClient.java",
+          "line": 9,
+          "symbol": "InventoryClient"
+        }
+      ],
+      "why": "Declared as a client within this application's reach; a declaration, not an observed call."
+    },
+    {
+      "id": "l_a5e60e5ed61fe4e8",
+      "kind": "publishes",
+      "from": "f_c9f285e24fb55705",
+      "to": "f_fadff872b5de0e66",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/orders/events/OrderEvents.java",
+          "line": 16,
+          "symbol": "OrderEvents#created"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    }
+  ],
+  "taken": {
+    "at": "2026-11-29T01:42:22.014Z",
+    "ms": 13
+  }
+}

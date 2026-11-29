@@ -53,8 +53,10 @@ export interface DiffOptions {
   sources?: boolean;
 }
 
-/** The one field of a shape or a connector that is a source reference. */
+/** The field of a shape or a connector that is a source reference. */
 export const SOURCE_FIELD = 'evidence';
+/** A connector's mark that a person joined two of its references: it goes where they go. */
+export const CONFIRMED_FIELD = 'confirmed';
 
 const own = (value: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
 
@@ -69,18 +71,18 @@ export interface FieldsPatch {
  * Compared as `sameValue` compares, so a field holding `undefined` is a field that is not there.
  * Never names `id`, which says which element it is, nor `inside`, which is a room of its own.
  */
-export function fieldsBetween(before: object, after: object, skipped?: string): FieldsPatch | null {
+export function fieldsBetween(before: object, after: object, skipped?: string, also?: string): FieldsPatch | null {
   const was = before as Record<string, unknown>;
   const now = after as Record<string, unknown>;
   let set: Record<string, unknown> | undefined;
   let unset: string[] | undefined;
   for (const key in now) {
-    if (key === 'id' || key === 'inside' || key === skipped || !own(now, key) || now[key] === undefined) continue;
+    if (key === 'id' || key === 'inside' || key === skipped || key === also || !own(now, key) || now[key] === undefined) continue;
     if (own(was, key) && sameValue(was[key], now[key])) continue;
     (set ??= {})[key] = now[key];
   }
   for (const key in was) {
-    if (key === 'id' || key === 'inside' || key === skipped || !own(was, key) || was[key] === undefined) continue;
+    if (key === 'id' || key === 'inside' || key === skipped || key === also || !own(was, key) || was[key] === undefined) continue;
     if (!own(now, key) || now[key] === undefined) (unset ??= []).push(key);
   }
   if (!set && !unset) return null;
@@ -119,7 +121,7 @@ function sameElement(kind: ElementKind, a: { id: string }, b: { id: string }, ci
   const left = a as unknown as Record<string, unknown>;
   const right = b as unknown as Record<string, unknown>;
   if (kind === 'node') return sameExcept(left, right, 'inside', cited ? undefined : SOURCE_FIELD);
-  return cited || kind !== 'edge' ? sameValue(a, b) : sameExcept(left, right, SOURCE_FIELD);
+  return cited || kind !== 'edge' ? sameValue(a, b) : sameExcept(left, right, SOURCE_FIELD, CONFIRMED_FIELD);
 }
 
 function diffElements(before: FileIndex, after: FileIndex, kind: ElementKind, out: Change[], implied: boolean, whole: boolean, cited: boolean): void {
@@ -134,7 +136,7 @@ function diffElements(before: FileIndex, after: FileIndex, kind: ElementKind, ou
     }
     if (old.room !== located.room) out.push({ kind: 'move', target: kind, id, room: located.room });
     if (sameElement(kind, old.value, located.value, cited)) continue;
-    const fields = whole || (kind !== 'node' && kind !== 'edge') ? null : fieldsBetween(old.value, located.value, cited ? undefined : SOURCE_FIELD);
+    const fields = whole || (kind !== 'node' && kind !== 'edge') ? null : fieldsBetween(old.value, located.value, cited ? undefined : SOURCE_FIELD, cited ? undefined : CONFIRMED_FIELD);
     if (fields) out.push({ kind: 'fields', target: kind, id, ...fields } as Change);
     else out.push(changeOf(kind, id, located.room, located.value, cited));
   }

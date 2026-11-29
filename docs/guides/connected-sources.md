@@ -209,6 +209,8 @@ merges them.
 | `compose` | Docker Compose files (`compose.yml`, `docker-compose.*.yaml`), the 12 nearest the top | Each service as an application; a service whose image is a well-known database or cache as a store, and one whose image is a well-known message broker as a broker, both marked as inferred; each `depends_on` as a link |
 | `manifest` | `pom.xml`, `build.gradle(.kts)`, `settings.gradle(.kts)`, `package.json`, `go.mod`, `Cargo.toml`, `openapi.{yaml,yml,json}`, up to 400 | A module for each folder that holds one, and which kind of project it is |
 | `spring` | Maven and Gradle build files, `src/main/resources/application*.{properties,yml,yaml}` and `src/main/java/**/*.java`, up to 4,000 | What a Spring Boot project declares: see [Spring Boot](#spring-boot) |
+| `openapi` | `openapi*.{yaml,yml,json}` anywhere, and `openapi.*` and `swagger.*` at the top or under `api/`, `docs/`, `spec/`, `specs/` or `contracts/`, up to 32 | An application for each document, the hosts its servers list, and its operations: see [Specifications](#specifications) |
+| `asyncapi` | `asyncapi.{yaml,yml,json}` at the top or under `api/`, `docs/`, `spec/`, `specs/` or `contracts/`, up to 32 | An application for each document, its channels, and what it sends and receives on each: see [Specifications](#specifications) |
 
 A broker (Kafka, RabbitMQ, NATS) is the service that carries topics and queues, not one of them.
 A Compose file names no topic or queue, so none is found there. Redis is listed as a store: an
@@ -216,6 +218,9 @@ image does not say how it is used.
 
 A module is named for its folder. The one at the top of the source has no folder to be named for,
 and is called what you call the source.
+
+No reader takes a file under `node_modules`, a build's output folder or a test folder for a
+specification: those are fixtures and dependencies, not the source's own.
 
 The `manifest` reader reads a build file as text, to see that it is the kind of file its name
 says. It takes no name, dependency or setting from it, and nothing in it is run or resolved.
@@ -262,7 +267,11 @@ What is read:
   (`spring.kafka.bootstrap-servers`, `spring.rabbitmq.host`) in a way the files settle; otherwise
   each application has its own channel of that name, listed under it. A RabbitMQ exchange that is
   published to is not the queue of the same name, and a binding between the two is not read.
-  Nothing is matched between two sources.
+  The brokers an application is set against are listed too, once the files settle them: one broker
+  for one set of hosts, named for the first of them, whichever order they are written in. A Feign
+  client given a name and no address (none in the annotation, none in
+  `spring.cloud.openfeign.client.config.<name>.url`) says that name as the service it asks for.
+  Nothing is matched between two sources here: see [Across sources](#across-sources).
 - **What it stores.** One store for an application whose configuration sets an address
   (`spring.datasource.url`, `spring.data.mongodb.uri` and the like) or whose build names a
   `spring-boot-starter-data-*` dependency the application runs with (a test's dependency and an
@@ -355,6 +364,35 @@ a file stops making sense it stops, keeps what it read before, and marks the fil
 the end with the line. A file that reaches one of the reader's own limits (10,000 of the calls it
 looks for, 64 values in one annotation) is marked the same way. A block under `if (false)` is
 stepped over.
+
+### Specifications
+
+The `openapi` and `asyncapi` readers read a specification as data, with nothing printed and
+nothing run. No `$ref` is followed, whether it points into the same file or another one, and
+nothing is fetched: what a reference points at is listed under the name of where it points
+(`orders.yaml`), not resolved, and the file is marked as not read to the end. A specification says
+what an API or an application is meant to offer, send and receive; it never says that anything
+answers or was sent.
+
+- **The document.** One application for each document, named by its `info.title`. A title with
+  spaces is named with dashes for them, and says so; with no title that can be kept, the document
+  is named for its folder.
+- **Where it is served.** The host and the port of each of an OpenAPI document's `servers` (a
+  Swagger document's `host`), up to four. The scheme, the path, the query and the fragment are
+  dropped unread, and an address that says who to sign in as is refused whole, its host with it. An
+  address written with server variables (`https://{region}.payments.internal`) is not read as a
+  host, and says so.
+- **Its operations.** Each `METHOD /path` of an OpenAPI document, with its `operationId`, as a
+  detail of the application.
+- **Channels and operations.** Each channel of an AsyncAPI document by its address, and each
+  operation as what the application sends (a producer) or receives (a consumer). AsyncAPI 3 says
+  so with `send` and `receive`. AsyncAPI 2 says it the other way round, as its specification
+  defines: a channel's `subscribe` is what the application sends, and `publish` what it receives;
+  each operation says which version it was read as. A channel with no address, or with a
+  parameter in it (`orders.{id}`), is listed under its key, not resolved. The protocol and the host
+  of the servers are listed with the application.
+
+A specification longer than 512,000 characters is not parsed, and is listed as skipped.
 
 ## What is never read or stored
 
@@ -468,6 +506,116 @@ how long it took.
 A snapshot file is read back only by a version that has the readers it names, at the versions it
 names: the sentences in it are held to what those readers write. One written by a reader this
 version does not have is refused, and says so.
+
+## Across sources
+
+A system is often more than one repository. When a diagram is connected to two sources or more
+and each has been read, **Across sources** sits at the top of the Sources panel, closed until you
+open it. Its heading says how many candidates there are to look at, and nothing else.
+
+A candidate puts two things from two sources side by side, with the key both declare:
+
+```text
+orders-api calls payments-service
+  same host payments.internal:8080
+```
+
+Open a row to see where each side says it (`orders: PaymentsClient.java:8`,
+`payments: openapi.yaml:3`) and why the two were put side by side.
+
+### When a candidate is offered
+
+Only from a key both sources state explicitly, and only when every file under each side was read
+to its end:
+
+| Candidate | Offered when |
+| --- | --- |
+| **calls**, by host | A declared client in one source (a Feign client, an `@HttpExchange` interface, a `RestClient`, a `WebClient`) whose address the files settle to a host, and an OpenAPI document in another source that lists that host among its servers. The ports must be the same, or both unsaid. The document must not be in a source that holds only specifications |
+| **calls**, by service name | A Feign client given a name and no address, and an application in another source whose `spring.application.name` the files settle to that name |
+| **publishes, consumes** | A producer in one source and a consumer in another on the same topic or queue name, carried the same way (Kafka, RabbitMQ), on brokers both sources' files settle to the same set of hosts. An exchange is never a queue |
+| **describes** | A specification in a source that holds specifications and nothing built from code (no application, no build file), whose server host an OpenAPI document of another source lists too |
+
+And only when the key points at exactly one thing on the other side. A host that more than one
+specification lists is a gateway or a shared front, and a service name more than one application
+carries is no one's: nothing is offered for it, and the section says so once:
+
+```text
+payments.internal is listed by 2 specifications, so it does not say which one is which.
+```
+
+### When it never is
+
+- From names alone: two applications called `orders` in two repositories are two applications,
+  and a specification titled `orders-api` says nothing about an application named `orders-api`.
+- From a topic name on brokers that are not set, not settled, or not the same set of hosts.
+- From the same endpoint path on two hosts, or on one host and another port.
+- From a host that is a different machine wherever it is read: `localhost`, `127.0.0.1`,
+  `host.docker.internal`, or a name of one label (`kafka:9092`, `payments`), which a Compose
+  network, a cluster's namespace or a search domain resolves differently in every place.
+- From a setting the files do not settle (`${PAYMENTS_URL}`), or one set only for a profile: what
+  holds in one environment is never a key.
+- From a library: a source with no application in it has no end. A client a library declares is
+  not one an application is built with.
+- From a Compose service name: no snapshot says which network a Compose file puts a service on,
+  and without that the same name in two files says nothing.
+- From an endpoint path matched to a document: nothing read says which document a client's
+  configuration names.
+- From a file that was not read to its end, or from a snapshot of a source this diagram does not
+  list.
+
+### Deciding
+
+- **Confirm** shows what it would add before anything is written: the two shapes where they are
+  not drawn yet, and one connector between them. **Add** puts it in as one undo step. A connector
+  that already joins the two shapes the same way round is used instead of drawing a second, when
+  it says nothing of what it is, says what inference made of it, or says the same kind of thing (a
+  call for a call; an event, a publish or a consume for a message). A connector you drew saying
+  something else (`reads`) is never relabelled or cited: it is left as it is, and since a diagram
+  takes one ordinary connector each way between two shapes, nothing is drawn and the row says so.
+- **Not the same** sets the candidate aside. Nothing in the diagram changes.
+- **Pick another…** lists the other source's applications, for when the other end is something
+  else than the one offered. What you pick is shown first, like a confirmation.
+- Decided rows move under **Decided**, each saying what was decided and when. **Reconsider** takes
+  a decision back and offers the candidate again. It never removes what confirming drew: delete
+  the connector yourself if you want it gone.
+
+### What confirming means, and what it does not
+
+A confirmed connector carries the references of both sides, each exactly as its reader wrote it,
+and is marked as one you confirmed (`confirmed` in the [file](../reference/schema.md)). That mark
+records your reading of two references. It does not make either of them stronger: each still
+says only what its source declares, and a client is still a declaration, not an observed call. A
+later read of either source never changes the connector. The mark travels only with the
+references: wherever they are left out (a share link, a picture, a session that does not share
+them) it is left out too, and a file whose connector no longer cites two sources does not keep it.
+
+### Where decisions live
+
+On this device, with everything else kept for the diagram's sources, under the source of the
+first end and the candidate's id. Never in the diagram, so a copy of it, a collaborator or an
+agent sees none of them. Reading a source again keeps every decision. A decision whose candidate
+is no longer offered (the topic was renamed, the host moved) stays under **Decided**, marked
+**no longer offered**, until you clear it. It is never dropped and never applied by itself.
+
+### From the command line
+
+```bash
+draftcanvas discover --across orders.json payments.json notifications.json
+```
+
+```text
+Across 3 sources: 2 candidates to look at.
+
+orders-api calls payments-service
+  same host payments.internal:8080
+  orders: src/main/java/com/shop/orders/payments/PaymentsClient.java:8
+  payments: openapi.yaml:3
+  A declared client is set to the host payments.internal, and a specification in the other source lists that host among its servers.
+```
+
+It takes snapshots written by `draftcanvas discover --repo`, one for each source (two snapshots of
+one source are refused). The terminal keeps no decisions, so every candidate is listed. `--json`
+prints them as `draftcanvas.discovery-across/1`. It exits `0` whatever it found.
 
 ## Compare two snapshots
 

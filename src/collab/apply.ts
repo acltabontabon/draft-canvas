@@ -32,7 +32,7 @@ import type { DocumentSource, DraftDocument, DraftEdge, DraftFlow, DraftInk, Dra
 import type { DocumentStyle } from '../document/style';
 import { CAN_HOLD_INSIDE } from '../document/validate';
 import type { Change, Collection, NodeValue, RoomId } from './changes';
-import { SOURCE_FIELD, type FieldsPatch } from './diff';
+import { CONFIRMED_FIELD, SOURCE_FIELD, type FieldsPatch } from './diff';
 import { sameValue } from './equal';
 import { COLLECTION_OF, elementsOf, indexOf, itemsOf, pathOf, type FileIndex } from './fileIndex';
 
@@ -63,20 +63,20 @@ export function withoutSourceChanges<T extends readonly Change[]>(changes: T): T
       named = true;
       continue;
     }
-    if ((change.kind === 'node' || change.kind === 'edge') && change.value !== null && change.value.evidence !== undefined) {
+    if ((change.kind === 'node' || change.kind === 'edge') && change.value !== null && (change.value.evidence !== undefined || (change.value as { confirmed?: unknown }).confirmed !== undefined)) {
       named = true;
       out.push({ ...change, value: withoutEvidence(change.value) } as Change);
       continue;
     }
     if (change.kind === 'fields') {
-      const names = Object.prototype.hasOwnProperty.call(change.set, SOURCE_FIELD) || (change.unset as string[] | undefined)?.includes(SOURCE_FIELD);
+      const names = [SOURCE_FIELD, CONFIRMED_FIELD].some((field) => Object.prototype.hasOwnProperty.call(change.set, field) || (change.unset as string[] | undefined)?.includes(field));
       if (!names) {
         out.push(change);
         continue;
       }
       named = true;
-      const { [SOURCE_FIELD]: _evidence, ...set } = change.set as Record<string, unknown>;
-      const unset = (change.unset as string[] | undefined)?.filter((key) => key !== SOURCE_FIELD) ?? [];
+      const { [SOURCE_FIELD]: _evidence, [CONFIRMED_FIELD]: _confirmed, ...set } = change.set as Record<string, unknown>;
+      const unset = (change.unset as string[] | undefined)?.filter((key) => key !== SOURCE_FIELD && key !== CONFIRMED_FIELD) ?? [];
       if (Object.keys(set).length === 0 && unset.length === 0) continue;
       out.push({ kind: 'fields', target: change.target, id: change.id, set, ...(unset.length > 0 ? { unset } : {}) } as Change);
       continue;
@@ -325,11 +325,13 @@ function laidOver(earlier: FieldsPatch, later: FieldsPatch): FieldsPatch {
 }
 
 /**
- * `value` in place of `current`, with the evidence `current` cites: a whole value from someone the
- * references are not shared with says nothing about them (`withoutSourceChanges`).
+ * `value` in place of `current`, with the evidence `current` cites and the join a person made of
+ * it: a whole value from someone the references are not shared with says nothing about them
+ * (`withoutSourceChanges`).
  */
-function citing<T extends { evidence?: unknown }>(current: T, value: T, kept: boolean): T {
-  return kept && current.evidence !== undefined ? { ...value, evidence: current.evidence } : value;
+function citing<T extends { evidence?: unknown; confirmed?: unknown }>(current: T, value: T, kept: boolean): T {
+  if (!kept || (current.evidence === undefined && current.confirmed === undefined)) return value;
+  return { ...value, ...(current.evidence === undefined ? {} : { evidence: current.evidence }), ...(current.confirmed === undefined ? {} : { confirmed: current.confirmed }) };
 }
 
 function applyRoomPlan(view: DraftDocument, plan: RoomPlan, index: FileIndex, kept: boolean): DraftDocument {

@@ -197,7 +197,11 @@ async function scanSources(page: Page, title: string, where: string) {
   // A second source, read by the Spring Boot reader: a tree four levels deep, opened to a module's
   // component candidates and a controller's endpoints, with a row telling where it was read.
   await panel.getByRole('button', { name: 'Connect another source…' }).click();
-  await panel.locator('input[type="file"]').first().setInputFiles({ name: 'shop.discovery.json', mimeType: 'application/json', buffer: readFileSync('tests/fixtures/sources/spring/shop.discovery.json') });
+  // The panel's own input, not one of a source's: each source has one of its own for a later snapshot.
+  await panel.locator('.dc-sources-scroll > input[type="file"]').setInputFiles({ name: 'shop.discovery.json', mimeType: 'application/json', buffer: readFileSync('tests/fixtures/sources/spring/shop.discovery.json') });
+  // Two sources: Across sources heads the panel, opened for the scan.
+  await panel.getByRole('button', { name: /Across sources/ }).click();
+  await expect(panel.locator('.dc-sources-across-body')).toBeVisible();
   const controller = panel.getByRole('treeitem', { name: /^OrdersController,/ });
   await expect(controller).toHaveAttribute('aria-level', '3');
   await controller.focus();

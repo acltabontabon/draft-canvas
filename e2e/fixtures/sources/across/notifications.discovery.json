@@ -1,0 +1,281 @@
+{
+  "schema": "draftcanvas.discovery/1",
+  "source": {
+    "id": "cli_2d2f7e9ba6cf2b09",
+    "name": "notifications"
+  },
+  "scope": "",
+  "providers": [
+    {
+      "id": "asyncapi",
+      "version": 1
+    },
+    {
+      "id": "compose",
+      "version": 1
+    },
+    {
+      "id": "manifest",
+      "version": 1
+    },
+    {
+      "id": "openapi",
+      "version": 1
+    },
+    {
+      "id": "spring",
+      "version": 2
+    }
+  ],
+  "revision": {
+    "content": "90ab2fc9f81a46137ed6a400e1c242e9706b9f85f5224d7fde1d6ed64529d846"
+  },
+  "listing": {
+    "complete": true,
+    "files": 5
+  },
+  "units": [
+    {
+      "path": "build.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "settings.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "settings.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/java/com/shop/notifications/NotificationsApplication.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/java/com/shop/notifications/email/OrderEmails.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/resources/application.properties",
+      "provider": "spring",
+      "state": "scanned"
+    }
+  ],
+  "facts": [
+    {
+      "id": "f_2b6cb3d7fa5a75e7",
+      "kind": "consumer",
+      "name": "OrderEmails.confirm",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_d67ad0e5f27dd7e8",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_929fb207496bb0a9",
+      "kind": "channel",
+      "name": "orders.created.v1",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_be74d674a02ef5f1",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_935a34ae09cc1ab2",
+      "kind": "module",
+      "name": "notifications",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "manifest",
+      "refs": [
+        {
+          "path": "build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts"
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_b6ebb30773b27f7f",
+      "kind": "broker",
+      "name": "kafka-1.internal",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/notifications/NotificationsApplication.java",
+          "line": 7,
+          "symbol": "NotificationsApplication"
+        },
+        {
+          "path": "src/main/resources/application.properties",
+          "line": 3,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "attrs": {
+        "hosts": 2,
+        "hostsAreKeys": true,
+        "technology": "Kafka",
+        "via": "kafka"
+      },
+      "why": "Declared by spring.kafka.bootstrap-servers in the default configuration."
+    },
+    {
+      "id": "f_b9c3698181660f55",
+      "kind": "component",
+      "name": "OrderEmails",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_d67ad0e5f27dd7e8",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 7,
+          "symbol": "OrderEmails"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_be74d674a02ef5f1",
+      "kind": "application",
+      "name": "notifications",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/notifications/NotificationsApplication.java",
+          "line": 7,
+          "symbol": "NotificationsApplication"
+        },
+        {
+          "path": "src/main/resources/application.properties",
+          "line": 1,
+          "symbol": "spring.application.name"
+        }
+      ],
+      "attrs": {
+        "basePackage": "com.shop.notifications"
+      },
+      "why": "Named by spring.application.name in its default configuration."
+    },
+    {
+      "id": "f_d67ad0e5f27dd7e8",
+      "kind": "module",
+      "name": "email",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_be74d674a02ef5f1",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 1,
+          "symbol": "com.shop.notifications.email"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    }
+  ],
+  "links": [
+    {
+      "id": "l_0d16e10fb595bf35",
+      "kind": "consumes",
+      "from": "f_be74d674a02ef5f1",
+      "to": "f_929fb207496bb0a9",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_94003e4963883a83",
+      "kind": "consumes",
+      "from": "f_2b6cb3d7fa5a75e7",
+      "to": "f_929fb207496bb0a9",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        }
+      ]
+    },
+    {
+      "id": "l_cdd5e98be3ed5bac",
+      "kind": "depends",
+      "from": "f_be74d674a02ef5f1",
+      "to": "f_b6ebb30773b27f7f",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/notifications/NotificationsApplication.java",
+          "line": 7,
+          "symbol": "NotificationsApplication"
+        },
+        {
+          "path": "src/main/resources/application.properties",
+          "line": 3,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "why": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration."
+    }
+  ],
+  "taken": {
+    "at": "2026-11-29T01:42:23.357Z",
+    "ms": 12
+  }
+}

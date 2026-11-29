@@ -980,3 +980,42 @@ describe('with evidence present, every copy still converges', () => {
     );
   });
 });
+
+describe('a connector a person confirmed across two sources', () => {
+  /** The connector of `owned`, citing both sources, and joined by the owner. */
+  const joined = (): DraftDocument => {
+    const file = owned();
+    return { ...file, edges: file.edges.map((edge) => ({ ...edge, evidence: [...edge.evidence!, seen('deploy/compose.yml', { source: 'src_ops' })], confirmed: true as const })) };
+  };
+
+  it('travels with the references: told where they are shared, never where they are not', () => {
+    const file = joined();
+    const shared = diffFile(createDocument('Owned'), file);
+    expect(JSON.stringify(shared)).toContain('"confirmed":true');
+    const unshared = diffFile(createDocument('Owned'), file, { sources: false });
+    expect(JSON.stringify(unshared)).not.toContain('confirmed');
+    expect(withoutSourceReferences(file).edges[0]).not.toHaveProperty('confirmed');
+    // A change to it alone is a change to the references: not told to whoever is not shown them.
+    const unjoined = { ...file, edges: file.edges.map(({ confirmed: _confirmed, ...edge }) => edge) };
+    expect(diffFile(unjoined, file, { sources: false })).toEqual([]);
+  });
+
+  it('is kept by the owner whatever someone the references are not shared with sends', () => {
+    const file = joined();
+    const edge = file.edges[0]!;
+    const relabelled = applyChanges(file, [{ kind: 'edge', id: edge.id, room: 'root', value: { ...withoutSourceReferences(file).edges[0]!, label: 'reads' } } as Change], { sources: false });
+    expect(relabelled.edges[0]).toMatchObject({ label: 'reads', confirmed: true, evidence: edge.evidence });
+    const cleared = applyChanges(file, [{ kind: 'fields', target: 'edge', id: edge.id, set: {}, unset: ['confirmed'] } as Change], { sources: false });
+    expect(cleared.edges[0]!.confirmed).toBe(true);
+  });
+
+  it('is held to naming two sources whenever a file is read', () => {
+    const file = joined();
+    const reopened = parseDocument(JSON.stringify(file));
+    expect(reopened.ok && reopened.document.edges[0]!.confirmed).toBe(true);
+    const oneSource = parseDocument(JSON.stringify({ ...file, edges: file.edges.map((edge) => ({ ...edge, evidence: [seen('src/orders/Repo.java', { source: 'src_shop' })] })) }));
+    expect(oneSource.ok && oneSource.document.edges[0]!.confirmed).toBeUndefined();
+    const notTrue = parseDocument(JSON.stringify({ ...file, edges: file.edges.map((edge) => ({ ...edge, confirmed: 'yes' })) }));
+    expect(notTrue.ok && notTrue.document.edges[0]!.confirmed).toBeUndefined();
+  });
+});

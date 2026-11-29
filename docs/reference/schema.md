@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **37** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **38** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -71,6 +71,12 @@ the same shape.
   independent reference and is never merged with another: a relation supported from two
   repositories carries two. `source` is read on its own: an id the document does not list is kept.
   These came with v37.
+- A connector may carry `confirmed: true`: a person joined two references read from two connected
+  sources, confirming a candidate [across sources](../guides/connected-sources.md#across-sources).
+  It records their reading of the two references and makes neither stronger. It is kept only while
+  the connector's `evidence` names at least two different sources, and only as `true`; anything
+  else is dropped on load. It goes wherever references go and is left out wherever they are
+  (`withoutSourceReferences`). Nothing an agent sends can set it. It came with v38.
 - `sources` (`DocumentSource`, `src/document/sources.ts`) holds an `id` and a `name` for each
   connected source and nothing else. The id is minted when the connection is made and is the only
   authority on which source is which; the name is the person's and may change. Any other field

@@ -37,13 +37,17 @@ Usage
   draftcanvas discover --compare <earlier.json> <later.json> [--json]
       What two snapshots of one repository say differently: new, no longer found, changed, or not
       read this time.
+  draftcanvas discover --across <a.json> <b.json> [more.json …] [--json]
+      What in one source may talk to what in another, where both declare the same explicit key (a
+      host, a service name, a channel on the same brokers, a specification's title). Candidates
+      only: nothing is joined.
 
 Exit codes
   0 done   1 findings at or above --fail-on   2 wrong input   3 could not finish
 `;
 
 /** Options that take the next argument as their value. */
-const VALUED = new Set(['repo', 'fail-on', 'output', 'theme', 'view', 'config', 'today', 'base', 'scope', 'name', 'previous', 'compare', 'source']);
+const VALUED = new Set(['repo', 'fail-on', 'output', 'theme', 'view', 'config', 'today', 'base', 'scope', 'name', 'previous', 'compare', 'across', 'source']);
 const SHORT: Record<string, string> = { o: 'output', h: 'help', v: 'version' };
 
 export function parseArgs(argv: readonly string[]): { command?: string; args: Args; error?: string } {

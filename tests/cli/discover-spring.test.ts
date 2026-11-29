@@ -25,9 +25,9 @@ describe('draftcanvas discover, over a Spring Boot project', () => {
     const result = await main(['discover', '--repo', repo, '--name', 'shop', '--output', output]);
     // Every file a reader chose was read to its end: nothing is said to be unread. The two
     // migrations are listed and never opened.
-    expect(result).toEqual({ code: 0, stdout: 'shop: 86 facts, 47 links from 47 files read, of 49 listed.\n', stderr: '' });
+    expect(result).toEqual({ code: 0, stdout: 'shop: 88 facts, 51 links from 47 files read, of 49 listed.\n', stderr: '' });
     const snapshot = read(output);
-    expect(snapshot.providers.map((provider) => provider.id)).toEqual(['compose', 'manifest', 'spring']);
+    expect(snapshot.providers.map((provider) => provider.id)).toEqual(['asyncapi', 'compose', 'manifest', 'openapi', 'spring']);
     expect(snapshot.units.filter((unit) => unit.path.includes('/db/migration/'))).toEqual([]);
     expect(outline(snapshot)).toEqual(outline(await run(memoryReader(fixture('shop')), [springProvider])));
     const text = readFileSync(output, 'utf8');
@@ -45,13 +45,13 @@ describe('draftcanvas discover, over a Spring Boot project', () => {
     const second = join(dir, 'second.json');
     expect((await main(['discover', '--repo', repo, '--name', 'shop', '--output', first])).code).toBe(0);
     const again = await main(['discover', '--repo', changed, '--name', 'shop', '--previous', first, '--output', second]);
-    expect(again.stdout).toBe('shop: 84 facts, 46 links from 46 files read, of 48 listed.\n1 file read last time is no longer there.\n');
+    expect(again.stdout).toBe('shop: 86 facts, 50 links from 46 files read, of 48 listed.\n1 file read last time is no longer there.\n');
 
     const words = await main(['discover', '--compare', first, second]);
     expect(words.code).toBe(0);
     expect(words.stdout.split('\n').slice(1).filter((line) => line !== '')).toEqual([
-      'Facts: 1 new, 3 no longer found, 1 changed, 82 the same, 0 not read this time.',
-      'Links: 0 new, 1 no longer found, 0 changed, 46 the same, 0 not read this time.',
+      'Facts: 1 new, 3 no longer found, 1 changed, 84 the same, 0 not read this time.',
+      'Links: 0 new, 1 no longer found, 0 changed, 50 the same, 0 not read this time.',
       'new               entry-point "GET /api/v1/orders/{id}/history"  orders-api/src/main/java/com/shop/orders/web/OrdersController.java:38',
       'no longer found   component "LoyaltyPoints"  orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java:8',
       'no longer found   consumer "LoyaltyPoints.on"  orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java:11',

@@ -268,7 +268,9 @@ checked. An entry Draft Canvas read from a [connected source](../guides/connecte
 carries `source`, `dirty` and `via`. Send such an entry back exactly as it was read and they are
 kept; on a new entry, or one changed in any field, they are left off and the receipt's advisories
 say so. `read_diagram` lists the diagram's connected sources as `sources`, an `id` and a `name`
-each, when it has any.
+each, when it has any. A relationship whose references a person joined across two sources says
+`confirmed: true`: their reading of the two references, never stronger evidence than the references
+themselves. No tool can set it.
 
 ### Exact-label rename
 

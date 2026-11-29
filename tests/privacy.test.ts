@@ -133,12 +133,12 @@ describe('discovery reads through its reader and nothing else', () => {
     expect(files.filter((file) => pattern.test(code(file))).map((file) => relative(ROOT, file))).toEqual([]);
   });
 
-  it('imports one package, the parser, and only where a Compose file is read', () => {
+  it('imports one package, the parser, and only where a YAML or JSON document is read', () => {
     const packages = new Map<string, string[]>();
     for (const file of files) {
       for (const [, specifier] of code(file).matchAll(/\bfrom\s+['"]([^'".][^'"]*)['"]/g)) packages.set(specifier!, [...(packages.get(specifier!) ?? []), relative(ROOT, file).split(sep).join('/')]);
     }
-    expect([...packages]).toEqual([['yaml', ['src/discovery/providers/compose.ts']]]);
+    expect([...packages]).toEqual([['yaml', ['src/discovery/providers/data.ts']]]);
   });
 
   it('never builds a reader over a folder: it is handed one', () => {

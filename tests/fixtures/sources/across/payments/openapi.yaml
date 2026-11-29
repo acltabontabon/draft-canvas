@@ -1,0 +1,19 @@
+openapi: 3.0.3
+info:
+  title: payments-service
+  version: 1.4.0
+servers:
+  - url: http://payments.internal:8080
+paths:
+  /payments/{orderId}:
+    post:
+      operationId: chargeOrder
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Charged
