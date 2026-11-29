@@ -28,6 +28,22 @@
   --dc-edge-label-bg: #12151a;
   --dc-code-bg: #12151a;
   --dc-shadow: rgba(0, 0, 0, 0.45);
+  /* The overlays' own surfaces (`overlayTokens` in `render/theme/tokens.ts`, written beside the rest
+     by ThemeProvider and by a dressed editor, by tone alone). */
+  --dc-overlay-surface: #232832;
+  --dc-overlay-well: #1a1e25;
+  --dc-overlay-surface-hover: #2c323e;
+  --dc-overlay-border: #353c49;
+  --dc-overlay-border-strong: #47505f;
+  --dc-overlay-text: #eceef2;
+  --dc-overlay-text-muted: #a3acba;
+  --dc-overlay-text-faint: #949dab;
+  --dc-overlay-accent: #6cb3aa;
+  --dc-overlay-accent-soft: rgba(108, 179, 170, 0.16);
+  --dc-overlay-danger: #ef8296;
+  --dc-overlay-caution: #e9ae4f;
+  --dc-overlay-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 14px 36px -12px rgba(0, 0, 0, 0.7), 0 3px 8px -3px rgba(0, 0, 0, 0.45);
+  --dc-overlay-radius: 12px;
 
   /* Both themes' danger text holds 4.5:1 on its own hover tint (`.dc-button-danger:hover` mixes 16% of it
      into the surface): #e2687f was 4.34:1 there in dark and #c2455f 3.89:1 in light. */
@@ -149,8 +165,58 @@
     --dc-danger: #b0334d;
     --dc-caution: #9a6412;
     --dc-shadow-panel: 0 8px 28px -10px rgba(19, 24, 32, 0.22), 0 1px 2px rgba(19, 24, 32, 0.08);
+    --dc-overlay-surface: #ffffff;
+    --dc-overlay-well: #f4f5f7;
+    --dc-overlay-surface-hover: #eef0f3;
+    --dc-overlay-border: #e1e4e9;
+    --dc-overlay-border-strong: #bfc5ce;
+    --dc-overlay-text: #1a1d23;
+    --dc-overlay-text-muted: #555c69;
+    --dc-overlay-text-faint: #626a78;
+    --dc-overlay-accent: #2c6f68;
+    --dc-overlay-accent-soft: rgba(44, 111, 104, 0.12);
+    --dc-overlay-danger: #b0334d;
+    --dc-overlay-caution: #9a6412;
+    --dc-overlay-shadow: 0 0 0 1px rgba(19, 24, 32, 0.07), 0 14px 36px -14px rgba(19, 24, 32, 0.3), 0 3px 8px -3px rgba(19, 24, 32, 0.12);
     color-scheme: light;
   }
+}
+
+/*
+ * Everything that floats over the canvas to edit it — the selected element's popovers and their
+ * companion, menus, flyouts, suggestions, tooltips — is the app's, never the diagram's: it reads its
+ * colours from the overlay set (above, by tone), whatever a diagram's style did to the canvas and the
+ * editor around it. Re-mapping the generic tokens here means every control inside — buttons, segmented
+ * controls, selects — takes the overlay's look with no rule of its own. `tests/overlay-tokens.test.ts`
+ * keeps this list of tokens complete.
+ */
+.dc-overlay,
+.dc-popover,
+.dc-context-menu,
+.dc-quick-connect,
+.dc-ink-suggestion,
+.dc-palette,
+.dc-inspector-select-menu,
+.dc-technology-suggestions,
+.dc-recovery-connect-prompt,
+.dc-tooltip {
+  --dc-canvas: var(--dc-overlay-well);
+  --dc-surface: var(--dc-overlay-surface);
+  --dc-surface-raised: var(--dc-overlay-surface);
+  --dc-surface-hover: var(--dc-overlay-surface-hover);
+  --dc-border: var(--dc-overlay-border);
+  --dc-border-strong: var(--dc-overlay-border-strong);
+  --dc-text: var(--dc-overlay-text);
+  --dc-text-muted: var(--dc-overlay-text-muted);
+  --dc-text-faint: var(--dc-overlay-text-faint);
+  --dc-selection: var(--dc-overlay-accent);
+  --dc-selection-soft: var(--dc-overlay-accent-soft);
+  --dc-selection-mark: var(--dc-overlay-accent);
+  --dc-danger: var(--dc-overlay-danger);
+  --dc-caution: var(--dc-overlay-caution);
+  --dc-shadow-panel: var(--dc-overlay-shadow);
+  color: var(--dc-text);
+  font-family: var(--dc-font);
 }
 
 * {

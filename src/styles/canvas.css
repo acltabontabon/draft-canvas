@@ -263,33 +263,20 @@
   transition: opacity 90ms ease, visibility 90ms, width 90ms ease, height 90ms ease;
 }
 
-/* What the hit rings of handles and bends are built from. A ring is drawn inside the zoomed layer,
-   so a size on screen is divided by `--dc-zoom` (published by `Canvas.tsx`) into the flow units it
-   is drawn in. */
+/* Hit rings are sized in `canvas/hitRings.ts`, the one definition the canvas and the popover
+   placement share: it publishes `--dc-hit-*` (flow units, for the published zoom) beside `--dc-zoom`
+   on React Flow's root. The fallbacks are the values at 100%. */
 .dc-canvas {
   /* The 9px dot a handle is drawn as, in flow units: no ring is smaller than it. */
   --dc-handle-dot: 9px;
-  /* How big a ring is on screen, while the canvas is zoomed out as far as the cap allows. */
-  --dc-ring: 18px;
-  /* The most flow units a ring grows to while zooming out, so neighbouring anchors (44 units apart on
-     an ordinary shape) never swallow one another. Past it a ring shrinks with the zoom... */
-  --dc-ring-cap: 36px;
-  /* ...but only to this on screen. Capped alone, the ring was 3.6px at the furthest zoom out
-     (`minZoom` 0.1 in `Canvas.tsx`): a target nobody could hit. A connector end's ring
-     (`.dc-edge-endpoint`) holds its size on screen the same way. */
-  --dc-ring-floor: 9px;
 }
 
 /* An invisible hit ring that stays a comfortable size on screen as the canvas zooms out — the
    9px dot itself is drawn in flow units and shrinks to a 2px target at 25%. The extra reach is
-   pushed outward, off the node, so it never covers the body a node drag starts from; capped so
-   neighbouring anchors never overlap, and never below the floor on screen. */
+   pushed outward, off the node, so it never covers the body a node drag starts from. */
 .dc-handle,
 .dc-resize-handle {
-  --dc-hit: max(
-    clamp(var(--dc-handle-dot), calc(var(--dc-ring) / var(--dc-zoom, 1)), var(--dc-ring-cap)),
-    calc(var(--dc-ring-floor) / var(--dc-zoom, 1))
-  );
+  --dc-hit: var(--dc-hit-handle, 18px);
 }
 
 .dc-handle::before,
@@ -342,10 +329,9 @@
   translate: calc(-50% + var(--dc-out)) calc(-50% + var(--dc-out));
 }
 
-/* A repoint endpoint stays centred. Keep its hit ring in screen pixels even at minimum zoom;
-   a cap in flow units made it smaller than 8px when viewing a whole diagram. */
+/* A repoint endpoint stays centred, its ring held in screen pixels even at minimum zoom. */
 .dc-edge-endpoint {
-  --dc-hit: max(9px, calc(20px / var(--dc-zoom, 1)));
+  --dc-hit: var(--dc-hit-endpoint, 20px);
 }
 
 /* A finger is wider than a pointer: on a touch screen every hit ring is at least 32 screen pixels
@@ -355,13 +341,12 @@
    nearest-handle pick decides between them, as it already does mid-connection. */
 @media (pointer: coarse) {
   .dc-handle,
-  .dc-resize-handle,
-  .dc-edge-endpoint {
-    --dc-hit: clamp(32px, calc(32px / var(--dc-zoom, 1)), 64px);
+  .dc-resize-handle {
+    --dc-hit: var(--dc-hit-coarse, 32px);
   }
 
   .dc-edge-endpoint {
-    --dc-hit: max(32px, calc(32px / var(--dc-zoom, 1)));
+    --dc-hit: var(--dc-hit-endpoint-coarse, 32px);
   }
 }
 
@@ -691,10 +676,7 @@
  * points adds a bend. All of them keep a hit ring wider than they are drawn.
  */
 .dc-edge-bend {
-  --dc-hit: max(
-    clamp(12px, calc(var(--dc-ring) / var(--dc-zoom, 1)), 28px),
-    calc(var(--dc-ring-floor) / var(--dc-zoom, 1))
-  );
+  --dc-hit: var(--dc-hit-bend, 18px);
   position: absolute;
   width: 8px;
   height: 8px;
@@ -759,7 +741,7 @@
 
 @media (pointer: coarse) {
   .dc-edge-bend {
-    --dc-hit: clamp(32px, calc(32px / var(--dc-zoom, 1)), 64px);
+    --dc-hit: var(--dc-hit-coarse, 32px);
   }
 }
 
@@ -1863,7 +1845,8 @@
   width: max-content;
   max-width: 320px;
   border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
+  /* Rounder than any shape's corner (8): one of the things that says "the app's", not "the drawing's". */
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
   font-size: var(--dc-popover-font);
@@ -1919,11 +1902,149 @@
 
 .dc-popover[data-moved='true'] .dc-popover-caret { display: none; }
 
-/* Keep a selected recovery route exposed while its bend or endpoint is being dragged. The
- * inspector stays mounted so the captured handle is never lost midway through the gesture. */
-.dc-edge-inspector[data-reshaping='true'] {
+/*
+ * The connector editor is placed by `overlayPlacement.ts` clear of the connector's own controls, and
+ * tells the panel how through data attributes: which edge its caret sits on and how far along
+ * (`data-caret`, `--dc-caret-offset`), how tall its body may be (`--dc-overlay-max-height`), and
+ * which of its presentations is showing (`data-presentation`).
+ */
+.dc-popover.dc-edge-inspector .dc-popover-caret {
+  display: none;
+}
+
+.dc-popover.dc-edge-inspector[data-caret] .dc-popover-caret {
+  display: block;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='bottom'] .dc-popover-caret,
+.dc-popover.dc-edge-inspector[data-caret='top'] .dc-popover-caret {
+  left: var(--dc-caret-offset);
+  right: auto;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='bottom'] .dc-popover-caret {
+  top: auto;
+  bottom: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateX(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-top-color: transparent;
+  border-left-color: transparent;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='top'] .dc-popover-caret {
+  bottom: auto;
+  top: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateX(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-bottom-color: transparent;
+  border-right-color: transparent;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='left'] .dc-popover-caret,
+.dc-popover.dc-edge-inspector[data-caret='right'] .dc-popover-caret {
+  top: var(--dc-caret-offset);
+  bottom: auto;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='left'] .dc-popover-caret {
+  right: auto;
+  left: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateY(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-top-color: transparent;
+  border-right-color: transparent;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='right'] .dc-popover-caret {
+  left: auto;
+  right: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateY(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+}
+
+/* What is left of the editor while a drag has the canvas or the canvas has no room clear of the
+   connector's controls: its header, then just a tab. The rest of the panel keeps its size and its
+   state, unseen, unfocusable (`inert`, set with the placement) and passed through by the pointer. */
+.dc-overlay-header {
+  display: none;
+}
+
+.dc-edge-inspector[data-presentation='retracted'],
+.dc-edge-inspector[data-presentation='tucked'] {
   visibility: hidden;
   pointer-events: none;
+}
+
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-header,
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-header {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 196px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-overlay-radius, var(--dc-radius-lg));
+  background: var(--dc-surface);
+  box-shadow: var(--dc-overlay-elevation, var(--dc-shadow-panel));
+  color: var(--dc-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  visibility: visible;
+  pointer-events: all;
+  animation: dc-popover-fade-in var(--dc-dur-fast) ease;
+}
+
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-header {
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+}
+
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-header-title,
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-header-open {
+  display: none;
+}
+
+.dc-edge-inspector[data-hidden='true'] .dc-overlay-header {
+  visibility: hidden;
+}
+
+.dc-overlay-header:hover,
+.dc-overlay-header:focus-visible {
+  color: var(--dc-text);
+}
+
+.dc-overlay-header-title {
+  overflow: hidden;
+  flex: 1;
+  color: var(--dc-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dc-overlay-header-open {
+  flex: none;
+  color: var(--dc-text-faint);
+}
+
+/* Opened by hand over the connector's controls: it says so, so covering them reads as chosen. */
+.dc-edge-inspector[data-overriding='true'] {
+  outline: 1px dashed var(--dc-border-strong);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-overlay-header {
+    animation: none !important;
+  }
 }
 
 /*
@@ -2562,14 +2683,13 @@
 }
 
 .dc-edge-inspector .dc-popover-inner {
-  max-height: var(--dc-edge-popover-max-height, calc(100vh - 116px));
+  /* `none` (a body that fits whole) makes this invalid at computed time, which leaves it unset: no cap. */
+  max-height: calc(var(--dc-overlay-max-height, calc(100vh - 116px)) - 2px);
   overflow-y: auto;
 }
 
-/* Recovery is a companion sketch beside the connector, so opening it does not turn the
- * inspector into a tall form or make the person scroll past the operation they are editing. An
- * open dropdown is the same: it hangs past the panel's edge rather than growing a scroll area. */
-.dc-edge-inspector:has(.dc-recovery-action[data-open='true'], .dc-connector-flyout, .dc-inspector-select-menu) .dc-popover-inner {
+/* An open dropdown hangs past the panel's edge rather than growing a scroll area. */
+.dc-edge-inspector:has(.dc-connector-flyout, .dc-inspector-select-menu) .dc-popover-inner {
   max-height: none;
   overflow: visible;
 }
@@ -2669,11 +2789,79 @@
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  height: 25px;
+  height: 26px;
   padding: 2px;
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius-sm);
-  background: var(--dc-surface-raised);
+  background: var(--dc-overlay-well);
+}
+
+/* Between the route and how it is drawn, in the one row of tools. */
+.dc-connector-tools-divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 1px;
+  background: var(--dc-border);
+}
+
+/* Details: what is wanted less often, one quiet row until asked for. */
+.dc-connector-details {
+  margin-top: -3px;
+  padding-top: 3px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-connector-details-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dc-connector-details-toggle:hover {
+  color: var(--dc-text);
+}
+
+.dc-connector-details-toggle .dc-inspector-disclosure-chevron {
+  margin: -3px 4px 0 auto;
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-connector-details-toggle[aria-expanded='true'] .dc-inspector-disclosure-chevron {
+  margin-top: 3px;
+  transform: rotate(-135deg);
+}
+
+.dc-connector-details-count {
+  color: var(--dc-text-faint);
+  font-size: 11px;
+}
+
+.dc-connector-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 2px;
+}
+
+.dc-connector-details-body .dc-part-proposed {
+  padding-top: 0;
+  border-top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-connector-details-toggle .dc-inspector-disclosure-chevron {
+    transition: none;
+  }
 }
 
 .dc-connector-route-option {
@@ -2764,7 +2952,7 @@
   border: 1px solid var(--dc-border-strong);
   border-radius: var(--dc-radius);
   background: var(--dc-surface-raised);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+  box-shadow: var(--dc-shadow-panel);
 }
 
 .dc-connector-condition-flyout {
@@ -2828,14 +3016,23 @@
   position: relative;
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius);
-  background: var(--dc-surface-raised);
+  background: var(--dc-overlay-well);
   transition: border-color var(--dc-dur-fast) ease, box-shadow var(--dc-dur-fast) ease;
 }
 
+/* The row whose fields the companion holds: selected, with a tick on the edge facing the companion. */
 .dc-recovery-action[data-open='true'] {
-  position: static;
-  border-color: color-mix(in srgb, var(--dc-selection) 38%, var(--dc-border));
-  box-shadow: inset 2px 0 color-mix(in srgb, var(--dc-selection) 55%, transparent);
+  border-color: var(--dc-border-strong);
+  background: var(--dc-surface-hover);
+  box-shadow: inset -2px 0 var(--dc-selection);
+}
+
+.dc-edge-inspector[data-companion='left'] .dc-recovery-action[data-open='true'] {
+  box-shadow: inset 2px 0 var(--dc-selection);
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-recovery-action[data-open='true'] {
+  box-shadow: inset 0 -2px var(--dc-selection);
 }
 
 .dc-recovery-action-heading {
@@ -2844,10 +3041,6 @@
   gap: 6px;
   min-height: 42px;
   padding: 5px 7px 5px 9px;
-}
-
-.dc-recovery-action[data-open='true'] .dc-recovery-action-heading {
-  border-bottom: 1px solid var(--dc-border);
 }
 
 .dc-recovery-action-symbol {
@@ -2980,41 +3173,60 @@
 }
 
 .dc-recovery-action-fields {
-  position: absolute;
-  z-index: 2;
-  top: 0;
-  left: var(--dc-recovery-sidecar-left, calc(100% + 56px));
   display: flex;
   flex-direction: column;
   gap: 7px;
-  width: 310px;
-  padding: 9px 10px 8px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 38%, var(--dc-border));
-  border-radius: var(--dc-radius);
-  background: var(--dc-surface);
-  box-shadow: var(--dc-shadow-panel);
+  padding: 10px 11px 9px;
 }
 
-.dc-recovery-thread {
+/*
+ * The editor's companion: the open recovery action's fields, beside the panel (or folded under it
+ * when the canvas has no room beside) — placed with the panel by `overlayPlacement.ts`, top-aligned
+ * to the row it belongs to. The same surface as the panel, a hand's width away: one editor in two
+ * parts, not a second card. No line joins them; the open row says which one it belongs to.
+ */
+.dc-overlay-companion {
   position: absolute;
-  z-index: 1;
-  overflow: visible;
-  pointer-events: none;
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--dc-selection) 22%, transparent));
+  z-index: 2;
+  top: var(--dc-companion-top, 0);
+  left: calc(100% + 6px);
+  width: 310px;
+  max-height: var(--dc-companion-max-height, none);
+  overflow-y: auto;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-overlay-radius, var(--dc-radius-lg));
+  background: var(--dc-surface);
+  box-shadow: var(--dc-overlay-elevation, var(--dc-shadow-panel));
+  animation: dc-companion-in var(--dc-dur-fast) var(--dc-ease-out);
 }
 
-.dc-recovery-thread-path {
-  fill: none;
-  stroke: var(--dc-selection);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.86;
+.dc-overlay-companion[hidden] {
+  display: none;
 }
 
-.dc-recovery-thread-end {
-  fill: var(--dc-selection);
-  opacity: 0.78;
+.dc-edge-inspector[data-companion='left'] .dc-overlay-companion {
+  left: auto;
+  right: calc(100% + 6px);
+  --dc-companion-from: 4px;
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-overlay-companion {
+  left: 0;
+  width: 100%;
+  --dc-companion-from: 0;
+}
+
+@keyframes dc-companion-in {
+  from {
+    opacity: 0;
+    translate: var(--dc-companion-from, -4px) 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-overlay-companion {
+    animation: none;
+  }
 }
 
 .dc-recovery-operation-header,
@@ -3228,7 +3440,7 @@
   width: max-content;
   max-width: 230px;
   padding: 5px 9px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 48%, var(--dc-border));
+  border: 1px solid var(--dc-border-strong);
   border-radius: var(--dc-radius-pill);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
@@ -3755,7 +3967,7 @@
   overscroll-behavior: contain;
   padding: 6px;
   border: 1px solid var(--dc-border);
-  border-radius: 12px;
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface-raised);
   box-shadow: var(--dc-shadow-panel);
 }
@@ -3828,7 +4040,7 @@
   overscroll-behavior: contain;
   padding: 4px;
   border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
   outline: none;

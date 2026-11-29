@@ -115,7 +115,8 @@ ring.
 | An end dragged to the centre of a shape | Automatic |
 | **Pin ends here** (right-click) | Pinned where it is drawn |
 
-**Attachment** in the connector's panel switches both ends between **Auto** and **Pinned**.
+**Attachment** in the connector's panel switches both ends between **Auto** and **Pinned**: under
+**Details** while both ends are automatic, and in view once either is pinned.
 Right-click offers **Auto attach start**, **Auto attach end** and **Auto attach both ends**, and
 **Auto attach all connectors** in `⌘K` frees every end in the view. When pinned ends leave no clear
 route, the line is drawn anyway and its toolbar offers **Auto attach**.
@@ -133,6 +134,11 @@ Select a connector, then:
 connectors** in `⌘K` resets every route. Switching a bent connector between Stepped and Straight or
 Curved starts its route afresh.
 
+The connector's panel keeps clear of its ends, bends and words while it is open, so you can drag
+them without closing it. Drag toward the panel and it folds to a header until you let go. Move the
+panel by its top edge to keep it somewhere else beside the connector. When the window has no room
+beside the connector, **Connector options** in the status bar opens it.
+
 ## Sync, async and the reply
 
 Between two services, choose **HTTP** or **Generic Call** and **Sync** or **Async** in the
@@ -140,13 +146,14 @@ connector's panel, then describe the request (for HTTP, a method and path). **Ad
 editable return path with a suggested response; an async call has no reply. The colour wheel means
 automatic colour; click it to choose one.
 
-![A connector's panel: Generic Call and Sync, the operation and its reply, Recovery, then Route, Style and Attachment.](../media/inspectors/connector-panel.png)
+![A connector's panel: Generic Call and Sync, the operation and its reply, Recovery, then its route and style, and Details.](../media/inspectors/connector-panel.png)
 
 ### Recovery (compensation)
 
 To show how a successful step is counteracted later in a workflow, select its connector, choose
 **+ Add** in **Recovery**, then click the shape that receives the recovery action (`Esc` cancels).
-Click the new dashed arrow to name the business action.
+Click the new dashed arrow to name the business action. Its operation and route open beside the
+panel, level with the action they belong to.
 
 A step can have several recoveries. Each is a business operation, not an automatic HTTP retry or a
 promise that the earlier state is restored exactly.

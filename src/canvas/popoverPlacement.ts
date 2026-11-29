@@ -1,13 +1,12 @@
 /**
- * Shared collision-aware placement math for a flow-anchored contextual popover — the algorithm
- * `ElementInspectorPopover.tsx` originally had inline, pulled out so a second consumer (an
- * element's attachment popover) doesn't have to reimplement it a third time (`EdgeInspectorPopover`
- * and `InspectorSelect` each already have their own independent, simpler variant of this same idea).
+ * Four-sided placement for a popover or menu that belongs to a shape or a point: the side of its
+ * anchor it opens on, kept while it still fits (`ElementInspectorPopover`, the attachment, open
+ * point and Junction popovers, the context and quick-connect menus).
  *
- * Deliberately algorithm-only: each consumer still declares its own clearance constants rather than
- * importing shared numbers, so tuning one popover's fit can never silently regress another's — the
- * same isolation `EdgeInspectorPopover.tsx`'s own clearance comment already establishes as house
- * style for this codebase.
+ * A selected connector's editor is placed by `overlayPlacement.ts` instead: a connector has controls
+ * of its own outside any box — its ends, its bends, its words — that an editor must keep clear of,
+ * which four sides of a rect cannot express. Each consumer here declares its own clearances, so
+ * tuning one popover's fit never silently regresses another's.
  */
 import { clamp } from '../lib/math';
 

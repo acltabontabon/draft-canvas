@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useOptionsStore, useReactFlowStoreApi } from '@xyflow/react';
 
 export interface OverlayPoint {
@@ -16,8 +16,12 @@ export interface OverlayFrame {
   flowToScreenPosition: (point: OverlayPoint) => OverlayPoint;
   /** A page (client) point → a position inside the overlay the popover is portaled into. */
   screenToOverlay: (point: OverlayPoint) => OverlayPoint;
-  /** The popover's own rendered size, in whole pixels (0×0 until first laid out). */
+  /** The popover's own rendered size, in whole pixels (0×0 until first laid out). With a `content`
+   *  element given, its natural size: as tall as its content, never the height a placement capped it to. */
   size: OverlaySize;
+  /** The companion beside it, when one is open: its natural size, and the top of the row it belongs
+   *  to, measured from the panel's top. */
+  companion: (OverlaySize & { top: number }) | null;
   /** The overlay's own page rect — the canvas a popover has to fit inside. */
   root: DOMRect;
 }
@@ -31,6 +35,24 @@ export interface OverlayPlacement<P extends string> {
   /** CSS custom properties for anything inside the panel that follows the anchor too (a leader
    *  line) — written alongside `transform`, so it tracks pan and zoom without a render either. */
   vars?: Record<string, string>;
+  /** `data-*` attributes for the panel, written alongside (undefined removes one). */
+  data?: Record<string, string | undefined>;
+  /** Take the body (`[data-overlay-body]`) out of reach of the keyboard and assistive tech — for a
+   *  panel retracted to its header while a drag has the canvas. */
+  inert?: boolean;
+  /** Place once more on the next frame, with no event to prompt it: a fallback asking to confirm. */
+  again?: boolean;
+}
+
+export interface OverlayOptions {
+  /** Skip placing entirely — for a panel mid-gesture. The render that unfreezes it places it again. */
+  frozen?: boolean;
+  /** The element holding the panel's content, inside whatever scrolls: what its natural size is read from. */
+  contentRef?: RefObject<HTMLElement | null>;
+  /** The companion panel beside it, and the row inside the panel it belongs to (`[data-companion-row]`). */
+  companionRef?: RefObject<HTMLElement | null>;
+  /** Other things that move the panel without a render here: each is subscribed, and re-places it. */
+  sources?: readonly ((notify: () => void) => () => void)[];
 }
 
 /**
@@ -49,10 +71,10 @@ export function useOverlayPosition<P extends string>(
   panelRef: RefObject<HTMLElement | null>,
   initial: P,
   place: (frame: OverlayFrame, current: P) => OverlayPlacement<P> | null,
-  /** Skip placing entirely — for a panel hidden while its element is mid-gesture. The render that
-   *  unfreezes it places it again. */
-  frozen = false,
-): { target: HTMLDivElement | null; placement: P } {
+  /** Skip placing entirely (a boolean, for a panel hidden while its element is mid-gesture), or options. */
+  options: boolean | OverlayOptions = false,
+): { target: HTMLDivElement | null; placement: P; place: () => void } {
+  const { frozen = false, contentRef, companionRef, sources } = typeof options === 'boolean' ? { frozen: options } : options;
   const target = useOptionsStore((state) => state.domNode);
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const [placement, setPlacement] = useState<P>(initial);
@@ -61,37 +83,54 @@ export function useOverlayPosition<P extends string>(
   const sizeRef = useRef<OverlaySize>({ width: 0, height: 0 });
   const applyRef = useRef<() => void>(() => {});
   const rootRef = useRef<{ node: HTMLElement; rect: DOMRect } | null>(null);
-  const observerRef = useRef<{ panel: HTMLElement; observer: ResizeObserver } | null>(null);
+  const observerRef = useRef<{ panel: HTMLElement; content: HTMLElement | null; companion: HTMLElement | null; observer: ResizeObserver } | null>(null);
+  const companionSizeRef = useRef<(OverlaySize & { top: number }) | null>(null);
+  const againRef = useRef<number | undefined>(undefined);
 
   useLayoutEffect(() => {
     placeRef.current = place;
     // The panel element only exists once the caller renders it, and can be swapped — (re)observe
     // whichever one is current. Content size re-places it: a section opening, a longer label.
     const current = panelRef.current;
-    if (observerRef.current?.panel !== current) {
+    const content = contentRef?.current ?? null;
+    const companion = companionRef?.current ?? null;
+    if (observerRef.current?.panel !== current || observerRef.current.content !== content || observerRef.current.companion !== companion) {
       observerRef.current?.observer.disconnect();
       observerRef.current = null;
       sizeRef.current = { width: 0, height: 0 };
+      companionSizeRef.current = null;
       if (current && typeof ResizeObserver !== 'undefined') {
-        const observer = new ResizeObserver(([entry]) => {
-          const box = entry?.borderBoxSize?.[0];
-          const width = Math.round(box ? box.inlineSize : current.offsetWidth);
-          const height = Math.round(box ? box.blockSize : current.offsetHeight);
-          if (width === sizeRef.current.width && height === sizeRef.current.height) return;
-          sizeRef.current = { width, height };
+        // Read only when something actually changed size: a section opening, a longer label. The
+        // natural height is the panel's, less what its scroller shows, plus all its scroller holds —
+        // so a body a placement capped still reports what it would take to show it whole, and the
+        // next placement can't undo the last one by measuring its effect.
+        const observer = new ResizeObserver(() => {
+          const next = measure(current, content);
+          const nextCompanion = measureCompanion(current, companion);
+          const same = next.width === sizeRef.current.width && next.height === sizeRef.current.height &&
+            sameCompanion(nextCompanion, companionSizeRef.current);
+          if (same) return;
+          sizeRef.current = next;
+          companionSizeRef.current = nextCompanion;
           applyRef.current();
         });
         observer.observe(current);
-        observerRef.current = { panel: current, observer };
+        if (content) observer.observe(content);
+        if (companion) {
+          observer.observe(companion);
+          const inner = companion.firstElementChild;
+          if (inner) observer.observe(inner);
+        }
+        observerRef.current = { panel: current, content, companion, observer };
       }
     }
+    // The companion opening or switching rows is a render: its row may have moved.
+    if (companion) companionSizeRef.current = measureCompanion(current, companion);
     applyRef.current = () => {
       const panel = panelRef.current;
       const root = optionsStore.getState().domNode;
       if (!panel || !root || frozen) return;
-      if (sizeRef.current.width === 0) {
-        sizeRef.current = { width: Math.round(panel.offsetWidth), height: Math.round(panel.offsetHeight) };
-      }
+      if (sizeRef.current.width === 0) sizeRef.current = measure(panel, contentRef?.current ?? null);
       // Selection changes mutate many canvas elements. Reading layout here forced the browser to
       // restyle them synchronously on every click. The canvas observer keeps its bounds current;
       // pan/zoom only changes the transform, so conversion needs no further DOM reads.
@@ -103,6 +142,7 @@ export function useOverlayPosition<P extends string>(
           flowToScreenPosition: (point) => ({ x: point.x * zoom + panX + rootRect.left, y: point.y * zoom + panY + rootRect.top }),
           screenToOverlay: (point) => ({ x: point.x - rootRect.left, y: point.y - rootRect.top }),
           size: sizeRef.current,
+          companion: companionSizeRef.current,
           root: rootRect,
         },
         placementRef.current,
@@ -115,6 +155,22 @@ export function useOverlayPosition<P extends string>(
         if (panel.style.getPropertyValue(name) !== value) panel.style.setProperty(name, value);
       }
       if (panel.dataset.placement !== result.placement) panel.dataset.placement = result.placement;
+      for (const [name, value] of Object.entries(result.data ?? {})) {
+        if (value === undefined) delete panel.dataset[name];
+        else if (panel.dataset[name] !== value) panel.dataset[name] = value;
+      }
+      if (result.inert !== undefined) {
+        for (const body of panel.querySelectorAll<HTMLElement>('[data-overlay-body]')) {
+          if (body.inert !== result.inert) body.inert = result.inert;
+        }
+      }
+      if (againRef.current !== undefined) window.cancelAnimationFrame(againRef.current);
+      againRef.current = result.again
+        ? window.requestAnimationFrame(() => {
+            againRef.current = undefined;
+            applyRef.current();
+          })
+        : undefined;
       if (result.placement !== placementRef.current) {
         placementRef.current = result.placement;
         setPlacement(result.placement);
@@ -132,6 +188,14 @@ export function useOverlayPosition<P extends string>(
       applyRef.current();
     });
   }, [viewportStore]);
+
+  // Whatever else moves the panel without a render here — a connector's geometry, a drag.
+  useEffect(() => {
+    const offs = (sources ?? []).map((subscribe) => subscribe(() => applyRef.current()));
+    return () => {
+      for (const off of offs) off();
+    };
+  }, [sources]);
 
   // The canvas itself changing size — a panel docking beside it, or leaving — moves where its edges
   // are without moving the viewport or re-rendering anything here.
@@ -170,9 +234,40 @@ export function useOverlayPosition<P extends string>(
     () => () => {
       observerRef.current?.observer.disconnect();
       observerRef.current = null;
+      if (againRef.current !== undefined) window.cancelAnimationFrame(againRef.current);
     },
     [],
   );
 
-  return { target, placement };
+  // Measured again and placed at once — for a change no render here sees (a companion opening, a
+  // panel dropped where the person moved it), so it lands in the same frame, not the next.
+  const placeNow = useCallback(() => {
+    const panel = panelRef.current;
+    const observed = observerRef.current;
+    if (panel) {
+      sizeRef.current = measure(panel, observed?.content ?? null);
+      companionSizeRef.current = measureCompanion(panel, observed?.companion ?? null);
+    }
+    applyRef.current();
+  }, [panelRef]);
+  return { target, placement, place: placeNow };
 }
+
+/** A panel's natural size: its own, or — given its content element — as tall as that content. */
+function measure(panel: HTMLElement, content: HTMLElement | null): OverlaySize {
+  const width = Math.round(panel.offsetWidth);
+  const scroller = content?.parentElement;
+  if (!content || !scroller) return { width, height: Math.round(panel.offsetHeight) };
+  return { width, height: Math.round(panel.offsetHeight - scroller.clientHeight + scroller.scrollHeight) };
+}
+
+/** The open companion's natural size, and where its row sits in the panel. */
+function measureCompanion(panel: HTMLElement | null, companion: HTMLElement | null): (OverlaySize & { top: number }) | null {
+  if (!panel || !companion || companion.hidden) return null;
+  const row = panel.querySelector<HTMLElement>('[data-companion-row]');
+  const top = row ? Math.round(row.getBoundingClientRect().top - panel.getBoundingClientRect().top) : 0;
+  return { width: Math.round(companion.offsetWidth), height: Math.round(companion.scrollHeight), top };
+}
+
+const sameCompanion = (a: (OverlaySize & { top: number }) | null, b: (OverlaySize & { top: number }) | null) =>
+  a === b || (a !== null && b !== null && a.width === b.width && a.height === b.height && a.top === b.top);

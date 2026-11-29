@@ -123,3 +123,58 @@ describe('canvas overlay positioning', () => {
     expect(query).not.toHaveBeenCalled();
   });
 });
+
+describe('canvas overlay positioning with options', () => {
+  it('re-places when a source says so, with no render; writes data attributes and makes the body inert', () => {
+    const body = document.createElement('div');
+    body.setAttribute('data-overlay-body', '');
+    panel.appendChild(body);
+    let notify = () => {};
+    const source = (fn: () => void) => {
+      notify = fn;
+      return () => {};
+    };
+    let x = 20;
+    let retracted = false;
+    let renders = 0;
+    const sources = [source];
+    renderHook(() => {
+      renders += 1;
+      return useOverlayPosition({ current: panel }, 'above', (frame) => {
+        const local = frame.screenToOverlay(frame.flowToScreenPosition({ x, y: 30 }));
+        return {
+          placement: 'above',
+          transform: `translate(${local.x}px, ${local.y}px)`,
+          data: { presentation: retracted ? 'retracted' : 'full' },
+          inert: retracted,
+        };
+      }, { sources });
+    });
+    const rendersBefore = renders;
+    expect(panel.dataset.presentation).toBe('full');
+    expect(body.inert).toBe(false);
+    x = 80;
+    retracted = true;
+    act(() => notify());
+    expect(panel.style.transform).toBe('translate(170px, 80px)');
+    expect(panel.dataset.presentation).toBe('retracted');
+    expect(body.inert).toBe(true);
+    expect(renders).toBe(rendersBefore);
+  });
+
+  it('measures a panel at its natural height, not the height its scroller was capped to', () => {
+    const scroller = document.createElement('div');
+    const content = document.createElement('div');
+    scroller.appendChild(content);
+    panel.appendChild(scroller);
+    // Capped: the panel (50 tall) shows 40 of a scroller that holds 500.
+    Object.defineProperties(scroller, { clientHeight: { value: 40 }, scrollHeight: { value: 500 } });
+    let seen = 0;
+    renderHook(() => useOverlayPosition({ current: panel }, 'above', (frame) => {
+      seen = frame.size.height;
+      return { placement: 'above', transform: 'none' };
+    }, { contentRef: { current: content } }));
+    act(() => resize(content));
+    expect(seen).toBe(510);
+  });
+});

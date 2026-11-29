@@ -100,6 +100,10 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 
 ### Canvas and performance
 
+- A selected connector's editor is placed by `canvas/overlayPlacement.ts` and never covers the
+  connector's ends, bends or words (`canvas/connectorOverlay.ts`, sized by `canvas/hitRings.ts`, the
+  one definition of a hit ring). Where it sits, how it gives way to a drag and whether it is moved
+  are never saved, undone, shared or exported.
 - Keep `nodeTypes` and `edgeTypes` at module scope.
 - Store selectors must return stable references. Wrap selectors that create arrays, objects or sets
   in `useShallow`, including filters that return a new collection only for some inputs.
@@ -191,8 +195,12 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   resolved (`render/style/scheme.ts`), not in `document/`.
 - A style that names a canvas colour dresses the whole editor: `schemeTheme` works the panels' and
   hairlines' colours out from the canvas, and `canvas/useEditorDress.ts` puts the theme on
-  `.dc-editor`. Dialogs, menus and Home are outside it and stay the app's. CSS that reads the theme
+  `.dc-editor`. Dialogs and Home are outside it and stay the app's. CSS that reads the theme
   by attribute inside the editor must ask the editor's (`.dc-editor[data-theme]`), not the root's.
+- What floats over the canvas to edit it (popovers, their companion, menus, tooltips) is the app's,
+  never the diagram's: `.dc-overlay` (`styles/tokens.css`) maps every colour it reads to
+  `overlayTokens` (`render/theme/tokens.ts`), chosen by tone alone, so a style decides only light or
+  dark. `tests/overlay-tokens.test.ts` holds the list. Its radius stays rounder than any shape's.
 - A style's backdrop (`DocumentStyle.backdrop`) is one drawing repeated behind the diagram: paint only,
   never selected, routed round or measured. `render/style/backdrop.ts` makes the one tile the canvas
   (`canvas/StyleBackdrop.tsx`), every export and every preview repeat; do not draw it a second way.

@@ -13,6 +13,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { PrimitiveTooltipContent } from '../../lib/presets';
 import { clamp } from '../../lib/math';
+import { overlayVariables, type ThemeName } from '../../render/theme/tokens';
 
 /** Hover must clear this before the tooltip appears — long enough that a pointer merely
  *  travelling across the toolbar never triggers it. */
@@ -131,6 +132,8 @@ interface Position {
   top: number;
   left: number;
   placement: 'below' | 'above';
+  /** The tone of what it explains: a tooltip over a dark-dressed diagram is dark, whatever the app is. */
+  tone: ThemeName | undefined;
 }
 
 /**
@@ -264,10 +267,14 @@ export function Tooltip({ content, body, showOnClick = false, children }: Toolti
     const left = Math.round(
       clamp(centered, VIEWPORT_MARGIN, window.innerWidth - bubbleRect.width - VIEWPORT_MARGIN),
     );
+    // Portaled to the page, a tooltip would wear the app's tone even over an editor dressed in the
+    // other one: it takes the tone of the nearest themed thing around what it explains instead.
+    const themed = anchor.closest<HTMLElement>('[data-theme]')?.dataset.theme;
+    const tone = themed === 'dark' || themed === 'light' ? themed : undefined;
     setPosition((current) =>
-      current && current.top === top && current.left === left && current.placement === placement
+      current && current.top === top && current.left === left && current.placement === placement && current.tone === tone
         ? current
-        : { top, left, placement },
+        : { top, left, placement, tone },
     );
   });
 
@@ -325,7 +332,7 @@ export function Tooltip({ content, body, showOnClick = false, children }: Toolti
             ref={bubbleRef}
             id={id}
             role="tooltip"
-            className="dc-tooltip"
+            className="dc-tooltip dc-overlay"
             data-density={content.description ? 'rich' : 'compact'}
             data-placement={position?.placement ?? 'below'}
             // Reachable: a long description can be read with the pointer resting on it (WCAG 1.4.13),
@@ -336,6 +343,7 @@ export function Tooltip({ content, body, showOnClick = false, children }: Toolti
             }}
             onMouseLeave={scheduleHide}
             style={{
+              ...(position?.tone ? overlayVariables(position.tone) : {}),
               position: 'fixed',
               top: position?.top ?? -9999,
               left: position?.left ?? -9999,

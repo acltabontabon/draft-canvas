@@ -1,8 +1,8 @@
 import { SourceEvidenceDetails } from './SourceEvidenceDetails';
 import { autoSwatch } from './autoSwatch';
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useInternalNode, useNodesStore } from '@xyflow/react';
+import { useNodesStore, useReactFlowStoreApi } from '@xyflow/react';
 import {
   ACCENTS,
   CONNECTOR_KINDS,
@@ -15,7 +15,7 @@ import {
   type EdgeRouting,
 } from '../document/types';
 import { stepIndexOf } from '../document/flow';
-import { normalizeCompensationHttpLabel } from '../document/compensation';
+import { compensationDisplayLabel, normalizeCompensationHttpLabel } from '../document/compensation';
 import { LIMITS } from '../document/limits';
 import {
   capabilityFor,
@@ -27,8 +27,6 @@ import {
   type ConnectionCapability,
 } from '../document/connectorSemantics';
 import { relationLabel } from '../document/edgeSemantics';
-import type { Rect } from '../edges/routing';
-import { connectorRoutes } from '../edges/connectorRoutes';
 import type { EdgeEnd } from '../document/operations';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
@@ -37,18 +35,13 @@ import { useThemeValue } from '../theme/useTheme';
 import { Button } from '../ui/common/Button';
 import { Icon } from '../ui/common/Icon';
 import { Tooltip, TooltipGroup } from '../ui/common/Tooltip';
-import {
-  attachmentRowBelowsSourceOrTarget,
-  clampPopoverCenterX,
-  edgeLabelPoint,
-  rectOfInternal,
-  type ScreenRect,
-} from './edgeGeometry';
 import { useToolbarHeight } from './useToolbarHeight';
 import { useOverlayPosition } from './useOverlayPosition';
 import { usePopoverDrag } from './usePopoverDrag';
-import { rightClearance } from './canvasFrame';
-import { clampCenterX } from './popoverPlacement';
+import { overlayBounds } from './canvasFrame';
+import { placeOverlay, type OverlayName, type OverlayPlacementResult } from './overlayPlacement';
+import { connectorOverlayInput, connectorOverlayOf, gestureNear, shapesNear } from './connectorOverlay';
+import { useCanvasChrome } from './useCanvasChrome';
 import { useLastPresent, usePopoverPresence } from './usePopoverPresence';
 import { usePopoverKeyboard } from './usePopoverKeyboard';
 import { useCanvasFocusReturn } from './canvasFocus';
@@ -121,21 +114,18 @@ const CONNECTOR_KIND_LABELS: Record<ConnectorKind, string> = {
 /** Must match this component's own `dc-edge-inspector-*` CSS animation duration. */
 const POPOVER_EXIT_MS = 120;
 
-/**
- * Gap between the connector's own label point and the popover. Deliberately larger than
- * the attachment chip row's 12px: that row sits right at the label point because nothing else lives
- * there, but this popover's anchor point is also where the request label itself now renders
- * (tight to its line, by design) — a 12px gap put the two directly on top of each other. 28px
- * clears a typical single-line label chip's own height plus its line clearance.
- */
-const POPOVER_GAP = 28;
-
-/** The toolbar's own height (`--dc-bar-height` in `tokens.css`) plus a small margin — sitting
- *  above the connector must never mean sitting *behind* the toolbar. */
-const TOOLBAR_CLEARANCE = 56;
-
-/** The least room kept between the popover and either side edge of the visible canvas. */
-const SCREEN_MARGIN = 12;
+/** Between the connector's words and the editor: clear of a label chip's own line clearance. */
+const POPOVER_GAP = 14;
+/** Between the editor and its companion: close enough to read as one surface. */
+const COMPANION_GAP = 6;
+/** The least a scrolling body is cut to and still worth showing. */
+const MIN_BODY_HEIGHT = 180;
+/** What is left of the editor when it gives the canvas to a drag: its header, then a tab. Must match
+ *  `.dc-overlay-header` in `canvas.css`. */
+const HEADER_SIZE = { width: 196, height: 34 };
+const TAB_SIZE = { width: 34, height: 34 };
+/** Screen pixels round the anchor within which another shape may end up under the editor. */
+const AROUND_REACH = 720;
 
 /**
  * The contextual control for a single selected connector — anchored at its
@@ -176,16 +166,25 @@ export function EdgeInspectorPopover() {
 function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boolean }) {
   const document = useEditorStore((state) => state.document);
   const interactionActive = useUiStore((state) => state.interactionActive);
-  const movingNodeIds = useUiStore((state) => state.movingNodeIds);
+  const expanded = useUiStore((state) => state.connectorOptions?.edgeId === edgeId && state.connectorOptions.state === 'expanded');
   const theme = useThemeValue();
+  const { optionsStore } = useReactFlowStoreApi();
+  const overlay = connectorOverlayOf(optionsStore);
+  const chrome = useCanvasChrome();
 
   const liveEdge = edgeIndex(document.edges).get(edgeId);
-  const liveSource = useInternalNode(liveEdge?.source ?? '');
-  const liveTarget = useInternalNode(liveEdge?.target ?? '');
 
   const [membershipOpen, setMembershipOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
-  const dragControl = usePopoverDrag(panelRef, edgeId);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const companionRef = useRef<HTMLDivElement>(null);
+  const [companionSlot, setCompanionSlot] = useState<HTMLDivElement | null>(null);
+  // Where the editor is now, and where the person moved it to (an offset from its anchor), if they did.
+  const held = useRef<OverlayPlacementResult | null>(null);
+  const preferred = useRef<{ dx: number; dy: number } | null>(null);
+  const anchorCentre = useRef<{ x: number; y: number } | null>(null);
+  // Given the canvas for a drag that came near: until that drag ends.
+  const yielding = useRef(false);
   usePopoverKeyboard(panelRef);
   useCanvasFocusReturn(panelRef, closing);
 
@@ -194,9 +193,14 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
 
   // Cached so the popover keeps rendering the connector it was showing while
   // it fades out, instead of going blank the instant it's deleted.
-  const shown = useLastPresent(
-    liveEdge && liveSource && liveTarget ? { edge: liveEdge, source: liveSource, target: liveTarget } : null,
-  );
+  const displayEdge = useLastPresent(liveEdge ?? null) ?? undefined;
+
+  // Whether the line is drawn clear of the shapes — from the routes the canvas just drew. Not asked
+  // while a gesture reshapes it: those frames are never checked.
+  const routeStatus = useSyncExternalStore(overlay.subscribe, () => {
+    const rest = overlay.rest();
+    return rest?.edgeId === edgeId ? rest.status : undefined;
+  });
 
   // Selecting a *different* connector while the membership checklist is open must close it —
   // otherwise it keeps showing the connector it was opened for. So must the popover starting to
@@ -239,133 +243,230 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
     };
   }, [membershipOpen]);
 
-  const displayEdge = shown?.edge;
-  const displaySource = shown?.source;
-  const displayTarget = shown?.target;
+  // Opened by hand over the connector's controls (there was no room clear of them): Escape takes
+  // that back first, before it deselects anything. Leaving the connector forgets it either way.
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || window.document.querySelector('.dc-inspector-select-menu') || overlayAboveCanvasIsOpen()) return;
+      event.stopPropagation();
+      useUiStore.getState().setConnectorOptions(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [expanded]);
+  useEffect(() => () => {
+    if (useUiStore.getState().connectorOptions?.edgeId === edgeId) useUiStore.getState().setConnectorOptions(null);
+  }, [edgeId]);
+  // A window losing focus mid-drag gets no pointer-up: end the drag's hold on the editor too.
+  useEffect(() => {
+    const onBlur = () => overlay.endGesture(edgeId);
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, [overlay, edgeId]);
+
+  const sources = useMemo(() => [overlay.subscribe, chrome.subscribe], [overlay, chrome]);
+
+  const { target, placement, place } = useOverlayPosition<OverlayName>(panelRef, 'above', (frame) => {
+    const rest = overlay.rest();
+    // Only the snapshot of this connector, in this document: anything else is stale.
+    if (!rest || rest.edgeId !== edgeId || rest.doc !== useEditorStore.getState().document) return null;
+    const origin = frame.flowToScreenPosition({ x: 0, y: 0 });
+    const zoom = frame.flowToScreenPosition({ x: 1, y: 0 }).x - origin.x;
+    const screen = { toScreen: frame.flowToScreenPosition, zoom };
+    const gesture = overlay.gesture();
+    const live = gesture?.edgeId === edgeId ? gesture : null;
+    const ui = useUiStore.getState();
+    const byHand = ui.connectorOptions?.edgeId === edgeId && ui.connectorOptions.state === 'expanded';
+    if (live) {
+      // A drag takes back anything opened by hand over the controls.
+      if (byHand) ui.setConnectorOptions(null);
+      // Held still while the drag runs, unless it comes near: then the editor gives it the canvas,
+      // retracting to its header, until the drag ends.
+      if (!yielding.current) {
+        if (!held.current || !gestureNear(live, screen, held.current.footprint, overlay.zoom())) return null;
+        yielding.current = true;
+      }
+    } else {
+      yielding.current = false;
+    }
+    // Other shapes within an editor's reach of the anchor: the diagram it should cover least of.
+    const reach = AROUND_REACH / Math.max(zoom, 0.05);
+    const words = rest.anchor;
+    const around = shapesNear(useEditorStore.getState().document.nodes, {
+      x: words.x - reach,
+      y: words.y - reach,
+      width: words.width + reach * 2,
+      height: words.height + reach * 2,
+    });
+    const parts = connectorOverlayInput(rest, live, screen, overlay.zoom(), around);
+    anchorCentre.current = { x: parts.anchor.x + parts.anchor.width / 2, y: parts.anchor.y + parts.anchor.height / 2 };
+    const input = {
+      ...parts,
+      size: frame.size,
+      header: HEADER_SIZE,
+      tab: TAB_SIZE,
+      minHeight: MIN_BODY_HEIGHT,
+      companion: frame.companion ? { ...frame.companion, gap: COMPANION_GAP } : null,
+      exclusions: chrome.rects(),
+      bounds: overlayBounds(frame.root, toolbarHeight ?? null),
+      gap: POPOVER_GAP,
+      current: held.current,
+      preferred: preferred.current,
+      retract: yielding.current,
+    };
+    // Opened by hand: wherever it fits, controls or not — the person's choice, shown as such — and
+    // on a canvas too small even for that, from its top corner with its body scrolling.
+    const byHandResult = byHand && !live ? placeOverlay({ ...input, protected: [], current: null, preferred: null }) : null;
+    const result = !byHandResult
+      ? placeOverlay(input)
+      : byHandResult.presentation === 'full' || byHandResult.presentation === 'compact'
+        ? byHandResult
+        : openedAnyway(input.bounds, frame.size);
+    held.current = result;
+    const away = result.presentation === 'away';
+    if (away && !byHand) ui.setConnectorOptions({ edgeId, state: 'away' });
+    else if (!away && ui.connectorOptions?.edgeId === edgeId && ui.connectorOptions.state === 'away') ui.setConnectorOptions(null);
+    const at = frame.screenToOverlay({ x: result.x, y: result.y });
+    return {
+      placement: result.name,
+      hidden: result.hidden || away,
+      transform: `translate(${at.x}px, ${at.y}px)`,
+      inert: result.presentation === 'retracted' || result.presentation === 'tucked' || away,
+      again: result.confirm !== undefined,
+      data: {
+        presentation: result.presentation,
+        caret: result.caret?.edge,
+        companion: result.companionSide,
+        overriding: byHand ? 'true' : undefined,
+        hidden: result.hidden || away ? 'true' : undefined,
+      },
+      vars: {
+        '--dc-overlay-max-height': result.maxHeight !== undefined ? `${result.maxHeight}px` : 'none',
+        '--dc-caret-offset': `${result.caret?.offset ?? 0}px`,
+        '--dc-companion-top': `${result.companionTop}px`,
+        '--dc-companion-max-height': result.companionMaxHeight !== undefined ? `${result.companionMaxHeight}px` : 'none',
+      },
+    };
+  }, { contentRef, companionRef, sources });
+  // Moved by hand: kept as where the person wants it, relative to its connector, and placed there
+  // at once — unless that covers one of the connector's controls (`placeOverlay`'s `preferred`).
+  const dragControl = usePopoverDrag(panelRef, edgeId, (offset) => {
+    const at = held.current;
+    const anchor = anchorCentre.current;
+    if (!at || !anchor) return;
+    preferred.current = { dx: at.x + offset.x - anchor.x, dy: at.y + offset.y - anchor.y };
+    place();
+  });
+  const companion = useMemo<CompanionSlot | null>(
+    () => companionSlot && {
+      slot: companionSlot,
+      show: (open, id) => {
+        const host = companionRef.current;
+        if (!host) return;
+        if (host.hidden === !open) return;
+        host.hidden = !open;
+        host.id = id;
+        place();
+      },
+    },
+    [companionSlot, place],
+  );
+
+  if (!displayEdge || !target) return null;
 
   const draftNodes = nodeIndex(document.nodes);
-  const sourceRect =
-    displayEdge && displaySource ? rectOfInternal(displaySource, draftNodes.get(displayEdge.source)) : null;
-  const targetRect =
-    displayEdge && displayTarget ? rectOfInternal(displayTarget, draftNodes.get(displayEdge.target)) : null;
-
-  // Routed the same way the live edge component draws it, or the panel anchors to a point the
-  // line never passes through — see `edgeLabelPoint`.
-  const labelPoint =
-    displayEdge && sourceRect && targetRect
-      ? edgeLabelPoint(document, displayEdge, sourceRect, targetRect, { interactionActive, moving: movingNodeIds })
-      : null;
-  // Whether the line is drawn clear of the shapes — from the routes the canvas draws. Not asked while
-  // a gesture reshapes it: those frames are never checked.
-  const routeStatus = displayEdge && !interactionActive ? connectorRoutes(displayEdge, document, 'transient')?.request.status : undefined;
-
-  const { target, placement } = useOverlayPosition<'above' | 'below'>(panelRef, 'above', (frame) => {
-    if (!labelPoint || !sourceRect || !targetRect) return null;
-    const { flowToScreenPosition, size } = frame;
-    // Two independent reasons to prefer sitting below the connector instead of above it: the
-    // node-overlap heuristic every popover/attachment row already shares (a short connector whose
-    // label point sits close to its own source/target), and not enough screen room above the
-    // label point before the toolbar — the expanded editor is tall enough to matter.
-    const screenLabelPoint = flowToScreenPosition(labelPoint);
-    // Measured, not guessed: the toolbar wraps to two rows below 720px (the later `@media (max-width: 720px)`
-    // block in app.css, the one with `.dc-toolbar`'s grid areas — not the Library's), and a long diagram title can force that wrap even above
-    // it — a static constant can't account for either. `TOOLBAR_CLEARANCE` stays as the fallback
-    // for the (rare) frame where `.dc-toolbar` isn't in the DOM yet.
-    const toolbarClearance = toolbarHeight ? toolbarHeight + 10 : TOOLBAR_CLEARANCE;
-    const aboveSpace = Math.max(0, screenLabelPoint.y - POPOVER_GAP - Math.max(frame.root.top + SCREEN_MARGIN, toolbarClearance));
-    const belowSpace = Math.max(0, frame.root.bottom - SCREEN_MARGIN - screenLabelPoint.y - POPOVER_GAP);
-    const nearNode = attachmentRowBelowsSourceOrTarget(labelPoint.x, labelPoint.y, sourceRect, targetRect);
-    const flipBelow = belowSpace >= size.height
-      ? nearNode || aboveSpace < size.height
-      : aboveSpace < size.height && belowSpace > aboveSpace;
-
-    // Horizontal collision guard: `attachmentRowBelowsSourceOrTarget` above only checks a single
-    // point at the label's own x, so it can't see the popover's actual *width* reaching sideways
-    // into a neighbour — exactly what happens on a short connector between two nearby nodes (the
-    // label point itself sits in open canvas, but the panel is several times wider than the gap).
-    // Computed in screen space, since that's what both the node rects and the panel's own measured
-    // size are naturally in, then mapped into the overlay the popover is positioned in.
-    const toScreenRect = (rect: Rect): ScreenRect => {
-      const topLeft = flowToScreenPosition({ x: rect.x, y: rect.y });
-      const bottomRight = flowToScreenPosition({ x: rect.x + rect.width, y: rect.y + rect.height });
-      return { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y };
-    };
-    const popoverScreenTop = flipBelow ? screenLabelPoint.y + POPOVER_GAP : screenLabelPoint.y - POPOVER_GAP - size.height;
-    const popoverScreenBottom = flipBelow ? screenLabelPoint.y + POPOVER_GAP + size.height : screenLabelPoint.y - POPOVER_GAP;
-    const clampedScreenX = clampPopoverCenterX(
-      screenLabelPoint.x,
-      size.width / 2,
-      POPOVER_GAP,
-      popoverScreenTop,
-      popoverScreenBottom,
-      [toScreenRect(sourceRect), toScreenRect(targetRect)],
-    );
-    // …and never past the canvas's own edges: React Flow's root clips, and a docked panel or the
-    // Flows panel can end the visible canvas well short of the window's right edge.
-    const onCanvasX = clampCenterX(
-      clampedScreenX,
-      size.width / 2,
-      SCREEN_MARGIN,
-      rightClearance(useUiStore.getState().flowPanelOpen, SCREEN_MARGIN, frame.root.right),
-    );
-    const sidecarWidth = 310;
-    const roomRight = frame.root.right - SCREEN_MARGIN - (onCanvasX + size.width / 2);
-    const roomLeft = onCanvasX - size.width / 2 - frame.root.left - SCREEN_MARGIN;
-    const sidecarGap = Math.max(10, Math.min(56, Math.max(roomRight, roomLeft) - sidecarWidth));
-    const sidecarLeft = roomRight >= sidecarWidth + sidecarGap || roomRight >= roomLeft
-      ? `calc(100% + ${sidecarGap}px)`
-      : `calc(-${sidecarWidth + sidecarGap}px)`;
-    const labelAt = frame.screenToOverlay({ x: onCanvasX, y: screenLabelPoint.y });
-    return {
-      placement: flipBelow ? 'below' : 'above',
-      vars: {
-        '--dc-edge-popover-max-height': `${Math.max(100, flipBelow ? belowSpace : aboveSpace)}px`,
-        '--dc-recovery-sidecar-left': sidecarLeft,
-      },
-      transform: flipBelow
-        ? `translate(-50%, 0) translate(${labelAt.x}px, ${labelAt.y + POPOVER_GAP}px)`
-        : `translate(-50%, -100%) translate(${labelAt.x}px, ${labelAt.y - POPOVER_GAP}px)`,
-    };
-  }, dragControl.moved);
-
-  if (!displayEdge || !labelPoint || !target) return null;
-
   const sourceDraftNode = draftNodes.get(displayEdge.source);
   const targetDraftNode = draftNodes.get(displayEdge.target);
 
   return createPortal(
       <div
         ref={panelRef}
-        className="dc-popover dc-edge-inspector"
+        className="dc-popover dc-overlay dc-edge-inspector"
         role="toolbar"
         aria-label="Connector options"
         data-closing={closing ? 'true' : undefined}
-        data-reshaping={interactionActive && displayEdge.compensationFor ? 'true' : undefined}
         data-placement={placement}
-        data-moved={dragControl.moved ? 'true' : undefined}
         onPointerDown={(event) => event.stopPropagation()}
       >
         <span className="dc-popover-caret" aria-hidden="true" />
         <button type="button" className="dc-popover-drag-zone" aria-label="Move connector popup" tabIndex={-1} data-pointer-only {...dragControl.handle} />
-        <div className="dc-popover-inner">
-          {/* Keyed on the edge id: the editor below is now always mounted (no more "⋯" to
-              unmount it on collapse), so switching to a different connector must remount this
-              subtree fresh — otherwise `ExpandedPanel`'s own local state (the colour palette,
-              "show all behaviours") would leak from the previously-selected connector. */}
-          <EdgeInspectorRow
-            key={displayEdge.id}
-            edge={displayEdge}
-            sourceNode={sourceDraftNode}
-            targetNode={targetDraftNode}
-            membershipOpen={membershipOpen}
-            setMembershipOpen={setMembershipOpen}
-            theme={theme}
-          />
-          {(routeStatus === 'blocked' || routeStatus === 'budget') && <RouteBlockedNotice edge={displayEdge} status={routeStatus} />}
+        {/* What is left of the editor while a drag has the canvas, or the canvas has no room clear of
+            the connector's controls: a header that opens the rest by hand. */}
+        <button
+          type="button"
+          className="dc-overlay-header"
+          aria-label="Show connector options"
+          title="Show connector options"
+          onClick={() => useUiStore.getState().setConnectorOptions({ edgeId, state: 'expanded' })}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+            <path d="M3 12.5 13 3.5M9.5 3.5H13v3.5" />
+          </svg>
+          <span className="dc-overlay-header-title">{headerTitle(displayEdge, sourceDraftNode, targetDraftNode)}</span>
+          <svg className="dc-overlay-header-open" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 4.5 6 7.5 9 4.5" />
+          </svg>
+        </button>
+        <div className="dc-popover-inner" data-overlay-body>
+          <div className="dc-overlay-content" ref={contentRef}>
+            {(routeStatus === 'blocked' || routeStatus === 'budget') && !interactionActive && <RouteBlockedNotice edge={displayEdge} status={routeStatus} />}
+            {/* Keyed on the edge id: switching to a different connector must remount this subtree
+                fresh — otherwise `ExpandedPanel`'s own local state (the colour palette, "show all
+                behaviours") would leak from the previously-selected connector. */}
+            <CompanionSlotContext.Provider value={companion}>
+              <EdgeInspectorRow
+                key={displayEdge.id}
+                edge={displayEdge}
+                sourceNode={sourceDraftNode}
+                targetNode={targetDraftNode}
+                membershipOpen={membershipOpen}
+                setMembershipOpen={setMembershipOpen}
+                theme={theme}
+              />
+            </CompanionSlotContext.Provider>
+          </div>
+        </div>
+        {/* The companion editor — one element, beside the panel or under it, never remounted when
+            it moves: what is half-typed in it stays. `RecoverySection` portals the open action into it. */}
+        <div className="dc-overlay-companion" ref={companionRef} data-overlay-body hidden>
+          <div className="dc-overlay-companion-content" ref={setCompanionSlot} />
         </div>
       </div>,
     target,
   );
+}
+
+/** The editor opened by hand on a canvas too small for it anywhere: its top corner, body scrolling. */
+function openedAnyway(bounds: { x: number; y: number; width: number; height: number }, size: { width: number; height: number }): OverlayPlacementResult {
+  const maxHeight = Math.max(120, Math.floor(bounds.height));
+  return {
+    name: 'docked',
+    presentation: 'compact',
+    tier: 4,
+    x: Math.round(bounds.x),
+    y: Math.round(bounds.y),
+    maxHeight,
+    companionSide: 'inline',
+    companionTop: Math.min(size.height, maxHeight) + COMPANION_GAP,
+    caret: null,
+    footprint: { x: bounds.x, y: bounds.y, width: size.width, height: Math.min(size.height, maxHeight) },
+    hidden: false,
+  };
+}
+
+/** Where the open recovery action's fields go: the editor's companion, beside or under the panel. */
+interface CompanionSlot {
+  slot: HTMLElement;
+  /** Shows or hides the companion — the placement measures and places it only while shown. */
+  show: (open: boolean, id: string) => void;
+}
+const CompanionSlotContext = createContext<CompanionSlot | null>(null);
+
+/** The few words the header keeps while the editor gives the canvas to a drag: what the connector says. */
+function headerTitle(edge: DraftEdge, source: DraftNode | undefined, target: DraftNode | undefined): string {
+  const relation = edge.semantic ? relationLabel(edge.semantic, source && categoryOf(source), target && categoryOf(target)) : undefined;
+  return compensationDisplayLabel(edge) ?? (edge.label || relation || 'Connector');
 }
 
 /**
@@ -973,36 +1074,6 @@ const COMPENSATION_PROTOCOL_OPTIONS: InspectorSelectOption[] = [
   { value: 'grpc', label: 'gRPC' },
 ];
 
-interface RecoveryThreadPoints {
-  actionId: string;
-  from: { x: number; y: number };
-  to: { x: number; y: number };
-}
-
-function RecoveryThread({ points }: { points: RecoveryThreadPoints }) {
-  const left = Math.min(points.from.x, points.to.x) - 6;
-  const top = Math.min(points.from.y, points.to.y) - 6;
-  const width = Math.max(points.from.x, points.to.x) - left + 6;
-  const height = Math.max(points.from.y, points.to.y) - top + 6;
-  const fx = points.from.x - left;
-  const fy = points.from.y - top;
-  const tx = points.to.x - left;
-  const ty = points.to.y - top;
-  const dx = tx - fx;
-  const dy = ty - fy;
-  const mx = (fx + tx) / 2;
-  // A tiny, repeatable wobble reads like a pencil thread between two pieces of UI, while
-  // the smoothstep/dashed connectors behind it keep their own distinct canvas vocabulary.
-  const ink = `M ${fx} ${fy} C ${fx + dx * 0.19} ${fy - 3}, ${mx - dx * 0.12} ${fy + dy * 0.12 + 5}, ${mx - dx * 0.04} ${fy + dy * 0.27} C ${mx + dx * 0.04} ${fy + dy * 0.42 - 5}, ${mx - dx * 0.05} ${fy + dy * 0.63 + 4}, ${mx + dx * 0.02} ${fy + dy * 0.75} C ${mx + dx * 0.13} ${fy + dy * 0.93 - 3}, ${tx - dx * 0.17} ${ty + 3}, ${tx} ${ty}`;
-  return (
-    <svg className="dc-recovery-thread" viewBox={`0 0 ${width} ${height}`} style={{ left, top, width, height }} aria-hidden="true">
-      <path className="dc-recovery-thread-path" d={ink} />
-      <circle className="dc-recovery-thread-end" cx={fx} cy={fy} r="2" />
-      <circle className="dc-recovery-thread-end" cx={tx} cy={ty} r="2" />
-    </svg>
-  );
-}
-
 /** Linked recovery actions are ordinary edges underneath, but edited in the context of the
  * interaction they counteract. Nothing here guesses the business action for the user. */
 function RecoverySection({
@@ -1019,49 +1090,41 @@ function RecoverySection({
   singleAction?: boolean;
 }) {
   const [openId, setOpenId] = useState<string | null>(singleAction ? actions[0]?.id ?? null : null);
-  const threadRowRef = useRef<HTMLDivElement>(null);
-  const threadCardRef = useRef<HTMLDivElement>(null);
-  const [threadPoints, setThreadPoints] = useState<RecoveryThreadPoints | null>(null);
+  // The open action's fields live in the editor's companion, beside the panel (or under it): one
+  // element the placement moves, never remounted, so what is half-typed there stays.
+  const companion = useContext(CompanionSlotContext);
+  const companionId = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const titleRefs = useRef(new Map<string, HTMLButtonElement>());
+  const focusName = useRef(false);
+  const open = openId !== null && actions.some((action) => action.id === openId);
   useLayoutEffect(() => {
-    const row = threadRowRef.current;
-    const card = threadCardRef.current;
-    const host = row?.closest<HTMLElement>('.dc-edge-inspector');
-    if (!openId || !row || !card || !host) return;
-    const measure = () => {
-      const hostRect = host.getBoundingClientRect();
-      const rowRect = row.getBoundingClientRect();
-      const cardRect = card.getBoundingClientRect();
-      const scale = host.offsetWidth ? hostRect.width / host.offsetWidth : 1;
-      if (!scale) return;
-      const side = cardRect.left >= rowRect.right ? 'right' : 'left';
-      const from = {
-        x: ((side === 'right' ? rowRect.right : rowRect.left) - hostRect.left) / scale,
-        y: (rowRect.top + rowRect.height / 2 - hostRect.top) / scale,
-      };
-      const rowCenterY = rowRect.top + rowRect.height / 2;
-      const cardAttachmentY = Math.max(cardRect.top + 20, Math.min(rowCenterY, cardRect.bottom - 20));
-      const to = {
-        x: ((side === 'right' ? cardRect.left : cardRect.right) - hostRect.left) / scale,
-        y: (cardAttachmentY - hostRect.top) / scale,
-      };
-      setThreadPoints((previous) => previous && previous.actionId === openId && previous.from.x === from.x && previous.from.y === from.y && previous.to.x === to.x && previous.to.y === to.y
-        ? previous : { actionId: openId, from, to });
+    if (!companion) return;
+    companion.show(open, companionId);
+    return () => companion.show(false, companionId);
+  }, [companion, open, companionId]);
+  // Opened from its row: straight to its name, the first thing a new action needs.
+  useLayoutEffect(() => {
+    if (!open || !focusName.current) return;
+    focusName.current = false;
+    nameRef.current?.focus({ preventScroll: true });
+  }, [open, openId]);
+  // Escape closes the open action first, back to its row — before it deselects anything.
+  useEffect(() => {
+    if (!openId || singleAction) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || window.document.querySelector('.dc-inspector-select-menu') || overlayAboveCanvasIsOpen()) return;
+      const active = window.document.activeElement;
+      const row = nameRef.current?.closest('.dc-recovery-action');
+      if (!active || !(companion?.slot.contains(active) || row?.contains(active))) return;
+      event.stopPropagation();
+      const closing = openId;
+      setOpenId(null);
+      window.requestAnimationFrame(() => titleRefs.current.get(closing)?.focus({ preventScroll: true }));
     };
-    const frame = window.requestAnimationFrame(measure);
-    const resize = new ResizeObserver(measure);
-    resize.observe(host);
-    resize.observe(row);
-    resize.observe(card);
-    const movement = new MutationObserver(measure);
-    movement.observe(host, { attributes: true, attributeFilter: ['style'] });
-    window.addEventListener('resize', measure);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      resize.disconnect();
-      movement.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, [openId]);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [openId, singleAction, companion]);
   const recoveryRequestId = useUiStore((state) => state.recoveryRequestEdgeId);
   const recoveryRequestActionId = useUiStore((state) => state.recoveryRequestActionId);
   useEffect(() => {
@@ -1122,10 +1185,11 @@ function RecoverySection({
         const targets = participants.filter((option) => option.value === action.target || supportsCompensation(action.source, option.value));
         return (
           <div className="dc-recovery-action" data-open={open ? 'true' : undefined} key={action.id}>
-            <div className="dc-recovery-action-heading" ref={open ? threadRowRef : undefined}>
+            <div className="dc-recovery-action-heading" data-companion-row={open ? '' : undefined}>
               <span className="dc-recovery-action-symbol" aria-hidden="true">↶<small>{index + 1}</small></span>
               {open ? (
                 <input
+                  ref={nameRef}
                   className="dc-recovery-action-name"
                   aria-label="Compensating action name"
                   key={action.compensationName ?? ''}
@@ -1141,9 +1205,17 @@ function RecoverySection({
               ) : (
                 <button
                   type="button"
+                  ref={(element) => {
+                    if (element) titleRefs.current.set(action.id, element);
+                    else titleRefs.current.delete(action.id);
+                  }}
                   className="dc-recovery-action-title"
                   aria-expanded={false}
-                  onClick={() => setOpenId(action.id)}
+                  aria-controls={companionId}
+                  onClick={() => {
+                    focusName.current = true;
+                    setOpenId(action.id);
+                  }}
                 >
                   <span className="dc-recovery-action-summary">
                     <span className={action.compensationName ? undefined : 'dc-recovery-action-unnamed'}>{action.compensationName || 'Name recovery action'}</span>
@@ -1162,8 +1234,8 @@ function RecoverySection({
                 </button>
               )}
             </div>
-            {open && (
-              <div className="dc-recovery-action-fields" ref={threadCardRef}>
+            {open && companion && createPortal(
+              <div className="dc-recovery-action-fields" role="group" aria-label={`Counteraction${action.compensationName ? `: ${action.compensationName}` : ''}`}>
                 <div className="dc-recovery-operation-header">
                   <span className="dc-recovery-operation-title">
                     <span className="dc-inspector-section-label">Counteraction</span>
@@ -1230,12 +1302,12 @@ function RecoverySection({
                     Remove
                   </Button>
                 </div>
-              </div>
+              </div>,
+              companion.slot,
             )}
           </div>
         );
       })}
-      {openId && threadPoints?.actionId === openId && <RecoveryThread points={threadPoints} />}
       {actions.length === 0 && <p className="dc-inspector-help">Counteract this step later.</p>}
     </section>
   );
@@ -1422,10 +1494,41 @@ function ExpandedPanel({
         ...EDGE_SEMANTICS.map((semantic) => ({ value: semantic, label: EDGE_SEMANTIC_LABELS[semantic] })),
       ];
 
+  const pinned = Boolean(edge.sourceAnchor || edge.targetAnchor);
+  const [showEnds, setShowEnds] = useState(pinned);
+  if (pinned && !showEnds) setShowEnds(true);
+  const detailsOpen = useUiStore((state) => state.connectorMoreOpen);
+  const detailsId = useId();
+  const evidence = edge.evidence?.length ?? 0;
+  const ends = (
+    <div className="dc-connector-attachment-mode">
+            <span className="dc-inspector-section-label">Attachment</span>
+            <div className="dc-connector-route-picker dc-connector-attachment-picker" role="group" aria-label="Attachment">
+              <button
+                type="button"
+                className="dc-connector-route-option"
+                aria-pressed={!edge.sourceAnchor && !edge.targetAnchor}
+                onClick={() => useEditorStore.getState().autoAttachEnds([edge.id], 'both')}
+              >
+                Auto
+              </button>
+              <button
+                type="button"
+                className="dc-connector-route-option"
+                aria-pressed={Boolean(edge.sourceAnchor || edge.targetAnchor)}
+                onClick={() => {
+                  if (!edge.sourceAnchor && !edge.targetAnchor) useEditorStore.getState().pinEnds([edge.id], 'both');
+                }}
+              >
+                Pinned
+              </button>
+            </div>
+          </div>
+  );
+
   return (
     <div className="dc-edge-inspector-panel dc-edge-inspector-expanded">
       <RelationshipGuidance edge={edge} capability={capability} />
-      <SourceEvidenceDetails sources={edge.evidence} />
       {linkedParent ? (
         <RecoverySection parent={linkedParent} actions={[edge]} nodes={nodes} singleAction />
       ) : isServiceToService ? (
@@ -1548,22 +1651,10 @@ function ExpandedPanel({
         </section>
       )}
 
-      {/* What exists, or a change someone proposes: a fact about this drawing (`document/proposed.ts`). */}
-      <div className="dc-part-proposed dc-connector-proposed">
-        <Button
-          variant="quiet"
-          className="dc-part-proposed-toggle"
-          // Its words name what it does, so it is no toggle: a pressed "Mark as existing" read as both.
-          onClick={() => useEditorStore.getState().markProposed({ edges: [edge.id] }, !edge.proposed)}
-        >
-          {edge.proposed ? 'Mark as existing' : 'Mark as proposed'}
-        </Button>
-      </div>
-
       <section className="dc-connector-drawing-tools" aria-label="Route and style">
         <TooltipGroup>
-          <div className="dc-connector-drawing-row">
-            <span className="dc-inspector-section-label">Route</span>
+          {/* One row of tools, each named for the ear and in its tooltip: the route, then how it is drawn. */}
+          <div className="dc-connector-drawing-row dc-connector-tools" role="group" aria-label="Route and style">
             <div className="dc-connector-route-picker" role="group" aria-label="Connector shape">
               {ROUTE_PREVIEWS.map((route) => (
                 <Tooltip key={route.value} content={{ title: `${route.label} route` }}>
@@ -1600,9 +1691,7 @@ function ExpandedPanel({
                 )}
               </Tooltip>
             )}
-          </div>
-          <div className="dc-connector-drawing-row">
-            <span className="dc-inspector-section-label">Style</span>
+            <span className="dc-connector-tools-divider" aria-hidden="true" />
             <Tooltip content={{ title: edge.directed ? 'Remove arrowhead' : 'Add arrowhead', description: 'Choose whether this connector points to its target.' }}>
               {(tip) => (
                 <Button
@@ -1675,29 +1764,10 @@ function ExpandedPanel({
             </div>
           )}
         </TooltipGroup>
-        <div className="dc-connector-attachment-mode">
-          <span className="dc-inspector-section-label">Attachment</span>
-          <div className="dc-connector-route-picker dc-connector-attachment-picker" role="group" aria-label="Attachment">
-            <button
-              type="button"
-              className="dc-connector-route-option"
-              aria-pressed={!edge.sourceAnchor && !edge.targetAnchor}
-              onClick={() => useEditorStore.getState().autoAttachEnds([edge.id], 'both')}
-            >
-              Auto
-            </button>
-            <button
-              type="button"
-              className="dc-connector-route-option"
-              aria-pressed={Boolean(edge.sourceAnchor || edge.targetAnchor)}
-              onClick={() => {
-                if (!edge.sourceAnchor && !edge.targetAnchor) useEditorStore.getState().pinEnds([edge.id], 'both');
-              }}
-            >
-              Pinned
-            </button>
-          </div>
-        </div>
+        {/* How its ends attach — in view while either end is pinned (and from then on, for this
+            connector), under Details while both find their own side, as most do. Dragging an end to
+            a side pins it there, so the panel is rarely where pinning starts. */}
+        {showEnds && ends}
         {conditionOpen && showCondition && (
           <div className="dc-connector-flyout dc-connector-condition-flyout">
             <input
@@ -1751,6 +1821,40 @@ function ExpandedPanel({
           </div>
         )}
       </section>
+
+      {/* What is wanted less often: how the ends attach (while both are automatic), whether this
+          connector exists or is proposed, and what it was read from — the same Details a shape's
+          editor keeps them under. Open or shut, that stays as the person left it while they edit. */}
+      <div className="dc-connector-details">
+        <button
+          type="button"
+          className="dc-connector-details-toggle"
+          aria-expanded={detailsOpen}
+          aria-controls={detailsId}
+          onClick={() => useUiStore.getState().setConnectorMoreOpen(!detailsOpen)}
+        >
+          <span>Details</span>
+          {evidence > 0 && <span className="dc-connector-details-count">{evidence === 1 ? '1 source' : `${evidence} sources`}</span>}
+          <span className="dc-inspector-disclosure-chevron" aria-hidden="true" />
+        </button>
+        {detailsOpen && (
+          <div className="dc-connector-details-body" id={detailsId}>
+            {!showEnds && ends}
+            {/* What exists, or a change someone proposes: a fact about this drawing (`document/proposed.ts`). */}
+            <div className="dc-part-proposed dc-connector-proposed">
+              <Button
+                variant="quiet"
+                className="dc-part-proposed-toggle"
+                // Its words name what it does, so it is no toggle: a pressed "Mark as existing" read as both.
+                onClick={() => useEditorStore.getState().markProposed({ edges: [edge.id] }, !edge.proposed)}
+              >
+                {edge.proposed ? 'Mark as existing' : 'Mark as proposed'}
+              </Button>
+            </div>
+            <SourceEvidenceDetails sources={edge.evidence} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
