@@ -20,7 +20,7 @@
  * A room change and its landing are one move: where the camera stops is worked out from the file
  * before anything moves (`presentation/landing.ts`) and handed over as the room's arrival.
  */
-import { SCOPE_MS } from '../camera/moves';
+import { SCOPE_HANG_MS, SCOPE_MS } from '../camera/moves';
 import { cameraNow } from '../canvas/liveCamera';
 import { prefersReducedMotion } from '../lib/motion';
 import type { View } from '../camera/view';
@@ -139,8 +139,11 @@ function landed(): void {
   const stop = useUiStore.subscribe((state) => {
     if (!state.depthTransition) done();
   });
-  // A move that never reports its end must not leave the presenter with no words at all.
-  const backstop = globalThis.setTimeout(done, SCOPE_MS * 2);
+  // A move that never reports its end must not leave the presenter with no words at all. Longer
+  // than the flight's own guard (`SCOPE_HANG_MS`, which ends it where it lands): a slow flight is
+  // still a flight, and its words wait for it. At twice a move, WebKit on a slow machine showed
+  // the caption of the room gone into while the picture was still on its way.
+  const backstop = globalThis.setTimeout(done, SCOPE_HANG_MS + SCOPE_MS);
 }
 
 /** One crossing at a time: a second press while a room is changing would be decided against the room being left. */

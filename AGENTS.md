@@ -167,7 +167,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   the way in only, at `drawInMs`, then its target appears; it never suggests traffic or timing. The
   picture a room change flies shows the room as the audience was seeing it (`presentation/shown.ts`).
 - Words wait for the picture: while a room change is in flight no caption or card is shown, and
-  the new one arrives with the room.
+  the new one arrives with the room. A flight that never ends is ended where it lands after
+  `SCOPE_HANG_MS` (`camera/moves.ts`, not a move), and the words' own backstop is longer than that.
 - A presenter's note is part of the diagram: anyone who has the file can read it in the Flows
   panel. While presenting it shows only in the bar's own strip, only when
   `uiStore.presentation.notes` is on, and never to a follower. No wording may call it private.

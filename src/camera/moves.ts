@@ -65,6 +65,13 @@ export const FLIGHT_MAX_MS = 850;
 
 /** Scope: entering a shape's inside or leaving it. One length, flown or not. */
 export const SCOPE_MS = 640;
+/**
+ * Not a move: the longest a room change is waited for before it is ended where it lands. A flight
+ * waits for its pictures and for every shape to be measured before it moves, which on a slow
+ * machine takes a while; one that never reports its end must not leave the old room's picture
+ * over the canvas, or a walkthrough with no words.
+ */
+export const SCOPE_HANG_MS = 4000;
 
 /**
  * Choreography: motion that tells something over more than one beat, a step's request and then its

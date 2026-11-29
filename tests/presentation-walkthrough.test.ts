@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideCamera, settle } from '../src/canvas/liveCamera';
 import { backOut, lookInside } from '../src/commands/depthNavigation';
+import { SCOPE_HANG_MS, SCOPE_MS } from '../src/camera/moves';
 import { cross, crossed, crossingFor } from '../src/commands/presentation';
 import { EMPTY_PLACES } from '../src/depth/history';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
@@ -179,6 +180,38 @@ describe('playing through a step that goes inside', () => {
     // One room change, one landing: where the camera stops was asked for before anything moved.
     expect(landings).toHaveLength(1);
     expect(landings[0]).toMatchObject({ path: ['shop'] });
+  });
+
+  it('the words wait for a room change however slow, and come in when it lands', async () => {
+    // Found in WebKit on a slow CI machine: the flight there took longer than the words' backstop,
+    // and the caption of the room gone into showed while the picture was still on its way.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // A flight on its way, as the canvas would be flying one: nothing here ends it.
+      useUiStore.getState().setDepthTransition({ id: 1, direction: 'in', nodeId: 'shop', from: null });
+      await press('next');
+      const crossing = () => useUiStore.getState().presentation.crossing;
+      expect(crossing()).toBe(true);
+      vi.advanceTimersByTime(SCOPE_MS * 2 + 50);
+      expect(crossing()).toBe(true);
+      useUiStore.getState().setDepthTransition(null);
+      expect(crossing()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a room change that never reports its end still lets the words come in', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      useUiStore.getState().setDepthTransition({ id: 1, direction: 'in', nodeId: 'shop', from: null });
+      await press('next');
+      expect(useUiStore.getState().presentation.crossing).toBe(true);
+      vi.advanceTimersByTime(SCOPE_HANG_MS + SCOPE_MS + 50);
+      expect(useUiStore.getState().presentation.crossing).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('Next past the end comes back out to the step after, and the walkthrough carries on', async () => {

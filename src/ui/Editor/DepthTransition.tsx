@@ -5,6 +5,7 @@ import { settle as cameraSettled } from '../../canvas/liveCamera';
 import { cameraEntering, cameraLeaving, DEPTH_MOVE_MS, depthEase, landingCamera, type PaneRect } from '../../canvas/depthCamera';
 import { boundsOf, type Bounds } from '../../document/geometry';
 import { motionMs } from '../../lib/motion';
+import { SCOPE_HANG_MS } from '../../camera/moves';
 import { useEditorStore } from '../../store/editorStore';
 import { proposedSetOf } from '../../store/proposed';
 import { useUiStore } from '../../store/uiStore';
@@ -191,9 +192,14 @@ export function DepthTransition() {
     });
 
     let over = false;
+    // A flight that never reports its end (pictures that never decode, a shape never measured, an
+    // animation that never finishes) is ended where it lands: the camera is there already, and the
+    // room left must not stay over the canvas. Found as a second viewport left on WebKit's canvas.
+    let hang: ReturnType<typeof globalThis.setTimeout> | undefined;
     const settle = () => {
       if (over) return;
       over = true;
+      globalThis.clearTimeout(hang);
       cancelAnimationFrame(readyFrame);
       for (const animation of animations) animation.cancel();
       arrival?.remove();
@@ -215,6 +221,7 @@ export function DepthTransition() {
     const interrupted = () => finish();
     root.addEventListener('wheel', interrupted, { capture: true, passive: true });
     root.addEventListener('pointerdown', interrupted, true);
+    hang = globalThis.setTimeout(finish, SCOPE_HANG_MS);
     return settle;
   }, [transition, setViewport, getInternalNode]);
 
