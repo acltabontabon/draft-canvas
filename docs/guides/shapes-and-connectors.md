@@ -40,11 +40,58 @@ in its toolbar.
   run **Fit shapes to text** from `⌘K`.
 - Technology: click **Details** on the selected shape and enter a product or language, such as
   `Postgres` or `Rust 1.90`, and the shape shows its icon. A known product also sets the kind unless
-  you chose one (Redis makes a Data Store a Cache). **Details** also holds the description.
+  you chose one (Redis makes a Data Store a Cache). **Details** also holds why it exists (the
+  description drawn small under the name), who looks after it and its links: see
+  [Context](#context).
 - Instances: type `×3` (or `x3`) after a Service's name, or use **− ×1 +** in its toolbar. It draws
   as a stack, and an [outage](outage.md#instances) loses one instance before all of them.
 
 ![Typing Postgres in a Data Store's Technology field suggests PostgreSQL.](../media/guides/technology-suggestions.png)
+
+## Context
+
+**Details** on a part holds a sentence of context. Every field is optional, and nothing asks for
+it or marks a part that has none.
+
+- **Why it exists**: what the part is responsible for, in a sentence. It is the C4 description,
+  drawn small under the name.
+- **Looked after by**: a team or a person, in a few words. It is text: nothing checks it against an
+  account.
+- **Links**: up to five web addresses, such as a runbook or a design note. Only `http` and `https`
+  addresses are kept. A link is opened in your browser only when you click it; nothing is fetched
+  or previewed.
+
+Who looks after a part and its links belong to the part, so they are the same in every view it is
+drawn in. They show in **Details**, in a presentation's callout when that shape's notes are shown,
+and to [agents](../reference/agent-integration.md); never on the canvas or in an exported picture.
+
+## Proposed changes
+
+Sketch a change in the diagram it would change, and say which parts of the drawing are proposed.
+Select shapes or connectors and choose **Mark as proposed**: from **Details** on a shape, from a
+connector's toolbar, or from `⌘K` for everything selected. **Mark as existing** takes it back. Each
+is one undo step.
+
+A proposed shape is drawn as an outline over a hatched fill, with the word **PROPOSED** above it. A
+proposed connector is drawn as two thin lines with nothing between them, so a boundary or a
+backdrop shows through, keeping its arrowhead and, for an asynchronous one, its dashes. Nothing
+moves and nothing changes size: the marks show in every style, in light and dark, while presenting
+and in exported images.
+
+![Pricing and Tax rules drawn hatched under PROPOSED, their connectors as two thin lines, and the Checks list saying the proposed parts and relations are not read.](../media/guides/proposed-change.png)
+
+- A connector to a proposed shape is proposed too, marked or not. So is a Junction that only led
+  to or from what is proposed, with its other connectors.
+- The mark is the drawing's own. A part drawn in several views is proposed only where it is marked,
+  and it exists if any view draws it as existing; its proposed drawing says **Exists elsewhere**.
+- [Checks](checking-a-diagram.md#what-is-proposed), impact, outage walks, the command line and
+  agents read what exists, and list what is proposed on its own. Each can read the design as it
+  would be when you ask.
+- A walkthrough can show the design
+  [as it is, then as proposed](flows-and-presentation.md#as-it-is-and-as-proposed).
+- History's [alternatives](history.md#alternatives) are whole other versions of a diagram. A
+  proposed mark shows the change and what it changes in one picture. Merging an alternative brings
+  its marks with it as they are; it never marks or clears anything by itself.
 
 ## Connect shapes
 
@@ -138,8 +185,9 @@ exports include it. The setting is kept on this device, not in the file.
 ### Large diagrams
 
 Hold `Shift` and rest the pointer on a shape to light up everything its data comes from and feeds.
-**Show lineage** (right-click a shape, or `⌘K`) keeps it lit until you press `Esc`. Zoomed out below
-about 55%, connector captions hide; below about 28%, labels do too.
+**Show lineage** (right-click a shape, or `⌘K`) keeps it lit until you press `Esc`. For every kind
+of connector, not data alone, [ask the shape what it reaches](checking-a-diagram.md#ask-about-one-shape).
+Zoomed out below about 55%, connector captions hide; below about 28%, labels do too.
 
 ## Linked junctions
 
@@ -195,6 +243,8 @@ ends it.
 - While presenting, click a marker to read it.
 - PNG and SVG exports show markers and a key; untick **Open point markers** to leave them out.
 - Deleting a shape or connector detaches it from a shared point. A copy gets its own point.
+- Anyone can [reply](collaborating.md#replies) under a point to talk it over, alone or in a live
+  session. Replies are saved with the diagram.
 
 ## Write rich text
 

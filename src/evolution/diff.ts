@@ -68,7 +68,7 @@ export interface ElementChange {
 }
 
 export interface FileLevelChange {
-  kind: 'title' | 'settings' | 'style' | 'level' | 'order';
+  kind: 'title' | 'settings' | 'style' | 'sources' | 'level' | 'order';
   room?: RoomId;
   categories: Category[];
 }
@@ -154,7 +154,8 @@ function addedCategories(kind: ElementKind): Category[] {
  */
 export function semanticDiff(before: DraftDocument | null, after: DraftDocument): SemanticDiff {
   const prev = before ?? { ...after, nodes: [], edges: [], flows: [], ink: [], openPoints: [], style: undefined, metadata: { ...after.metadata, title: '' } };
-  const changes = diffFile(prev, after);
+  // Each changed element whole: what is compared here is the element, not what would be sent.
+  const changes = diffFile(prev, after, { whole: true });
   const a = indexOf(prev);
   const b = indexOf(after);
   const byKey = new Map<string, ElementChange>();
@@ -214,6 +215,10 @@ export function semanticDiff(before: DraftDocument | null, after: DraftDocument)
         break;
       case 'style':
         file.push({ kind: 'style', categories: ['style'] });
+        break;
+      // Which sources the diagram is connected to: about the file, like its title.
+      case 'sources':
+        file.push({ kind: 'sources', categories: ['metadata'] });
         break;
       case 'level':
         file.push({ kind: 'level', room: change.room, categories: ['properties'] });

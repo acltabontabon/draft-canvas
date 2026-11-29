@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDocument, createNode } from '../src/document/factory';
 import type { DraftDocument, DraftNode } from '../src/document/types';
 import { counterpartsOf, junctionOf, membersOf } from '../src/junctions/groups';
-import { EMPTY_TRAIL, travel } from '../src/junctions/trail';
+import { EMPTY_PLACES, travel } from '../src/depth/history';
 import { __resetInteraction, fileOf, useEditorStore } from '../src/store/editorStore';
 import { junctionPeerCount } from '../src/store/junctions';
 import { useUiStore } from '../src/store/uiStore';
@@ -25,7 +25,7 @@ function open(nodes: DraftNode[] = []) {
     focus: { active: false, nodeIds: [], edgeIds: [] },
     selectedFlowId: null,
   });
-  useUiStore.setState({ readOnly: null, junctionPeek: null, junctionPlacing: null, junctionTrail: EMPTY_TRAIL, armed: null, pencil: null });
+  useUiStore.setState({ readOnly: null, junctionPeek: null, junctionPlacing: null, places: EMPTY_PLACES, armed: null, pencil: null });
 }
 
 const file = (): DraftDocument => fileOf(store.getState());
@@ -187,7 +187,7 @@ describe('what is not an edit', () => {
     const ui = useUiStore.getState();
     ui.setJunctionPeek({ id: a.id, by: 'hover' });
     ui.setJunctionPlacing({ sourceId: a.id });
-    ui.setJunctionTrail(travel(EMPTY_TRAIL, before.document.metadata.id, { path: [], camera: { x: 0, y: 0, zoom: 1 }, label: 'A' }, { path: [], camera: { x: -900, y: 0, zoom: 1 }, label: 'A' }));
+    ui.setPlaces(travel(EMPTY_PLACES, before.document.metadata.id, { path: [], camera: { x: 0, y: 0, zoom: 1 }, kind: 'jump', label: 'A' }, { path: [], camera: { x: -900, y: 0, zoom: 1 }, kind: 'jump', label: 'A' }));
     ui.setJunctionPeerLink('whatever');
     const after = store.getState();
     expect(after.document).toBe(before.document);
@@ -195,7 +195,7 @@ describe('what is not an edit', () => {
     expect(after.revision).toBe(before.revision);
     // And undo knows nothing of where the camera has been.
     store.getState().undo();
-    expect(useUiStore.getState().junctionTrail.stops).toHaveLength(2);
+    expect(useUiStore.getState().places.stops).toHaveLength(2);
   });
 
   it('holds one tool at a time: a counterpart in hand puts down the shape tool, and picking one up puts it down', () => {

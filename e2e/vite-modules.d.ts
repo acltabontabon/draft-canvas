@@ -13,6 +13,13 @@ declare module '/src/*' {
   export const fileOf: (state: any) => any;
   /* Enough of the document factory and operations to build a diagram a spec needs to assert on,
      rather than drawing it by hand through the UI when the drawing is not what is under test. */
+  /** Where a view lands by itself (`canvas/depthCamera.ts`), for a spec to hold the camera on screen against. */
+  export const landingCamera: (
+    nodes: unknown[],
+    pane: { width: number; height: number },
+    asked?: null,
+    room?: boolean,
+  ) => { x: number; y: number; zoom: number } | null;
   // oxlint-disable-next-line typescript/no-explicit-any
   export const createDocument: (title: string) => any;
   // oxlint-disable-next-line typescript/no-explicit-any

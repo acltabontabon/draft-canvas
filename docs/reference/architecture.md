@@ -41,6 +41,16 @@ editor are two states of `src/App.tsx` with no router, so the build works from a
 - The store owns content; React Flow is a controlled view. The document is not written during a drag.
 - One gesture is one undo entry; continuous edits such as typing coalesce.
 - Camera moves are saved but are never content edits or undo steps.
+- The camera has one vocabulary. `camera/view.ts` is what a camera shows, as rectangle arithmetic;
+  `camera/moves.ts` names every move and how long it takes: a nudge, a cut, an overview, a glide or a
+  flight by distance, and the scope move into a shape's inside or out of it. `styles/tokens.css`
+  names the same tiers for what CSS animates.
+- Moving about leaves one history (`depth/history.ts`): stepping into a shape and out, and every
+  jump to somewhere else in the file. It holds a place's room and the camera it was left with, so
+  coming back restores the view. It is navigation: never saved, undone, shared or exported.
+- A room change and its landing are one move. Whoever changes rooms works out where the camera
+  stops first and asks for it (`uiStore.arrival`); what lands the room uses that camera only while
+  it still shows what it is for, and Fit to view otherwise. Nothing flies a second move afterwards.
 
 ## One renderer
 
@@ -93,6 +103,8 @@ pairing stays free; an unusual one gets guidance, not rejection.
 - A selected flow acts as a lighter lens, except during presentation or focus, or when empty.
 - Playback, emphasis and camera guidance are never saved, undone or exported. A presenter's pan takes
   the camera until guidance is requested again.
+- A flow is told in its own room. Leaving the room while presenting keeps the telling with the place
+  left (`commands/telling.ts`), and coming back to that place carries it on from the same step.
 - A flow reads as a sequence through one model (`sequence/build.ts`); **Draw the flow as a sequence**
   turns that reading into a native sequence.
 - Nothing writes a diagram in another tool's format. The native file is the interchange format; PNG

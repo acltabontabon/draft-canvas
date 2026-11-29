@@ -14,7 +14,7 @@
 
 import { createId } from './ids';
 import { LIMITS } from './limits';
-import type { DraftDocument, OpenPoint, OpenPointKind, OpenPointTarget } from './types';
+import type { DraftDocument, OpenPoint, OpenPointKind, OpenPointReply, OpenPointTarget } from './types';
 
 /** The id prefix open points use, kept here so `validate.ts` and the operations agree. */
 export const OPEN_POINT_ID_PREFIX = 'op';
@@ -36,7 +36,7 @@ export const OPEN_POINT_HINTS: Record<OpenPointKind, string> = {
   parked: 'Deliberately put off for now',
 };
 
-function withOpenPoints(doc: DraftDocument, openPoints: OpenPoint[]): DraftDocument {
+export function withOpenPoints(doc: DraftDocument, openPoints: OpenPoint[]): DraftDocument {
   return openPoints === doc.openPoints ? doc : { ...doc, openPoints };
 }
 
@@ -238,6 +238,130 @@ export function reopenOpenPoint(doc: DraftDocument, pointId: string): DraftDocum
   return mapPoint(doc, pointId, (point) => {
     if (!point.resolved) return point;
     const { resolved: _dropped, ...rest } = point;
+    return rest;
+  });
+}
+
+// --- Replies --------------------------------------------------------------------------------
+
+/** The id prefix replies use: `rp_<device tag>_<random>` (`replyId`). */
+export const REPLY_ID_PREFIX = 'rp';
+
+/** The earliest a reply can have been written: before Draft Canvas existed is a broken clock or a forged file. */
+const EARLIEST_REPLY = Date.UTC(2020, 0, 1);
+/**
+ * Past the latest a reply can have been written. Far off on purpose: a reply from a device whose
+ * clock runs fast is still a reply, and dropping it lost someone's words on every copy that read
+ * it. Order stays deterministic whatever the dates say (`replyOrder`: by date, then by id).
+ */
+const LATEST_REPLY = Date.UTC(2200, 0, 1);
+
+/**
+ * A reply's text as kept: the same rules as a point's context, at a reply's length. Empty for
+ * nothing, which is never kept: a reply that says nothing is not a reply.
+ */
+export function normalizeReplyText(raw: string): string {
+  return normalizeOpenPointText(raw).slice(0, LIMITS.maxOpenPointReplyLength).trim();
+}
+
+/** The name a reply is signed with: one line, or `undefined`. */
+export function normalizeReplyBy(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const name = normalizeOpenPointText(raw.slice(0, LIMITS.maxReplyByLength * 4)).replace(/\s+/g, ' ').slice(0, LIMITS.maxReplyByLength).trim();
+  return name || undefined;
+}
+
+/** Whether `at` can be when a reply was written: a whole number of milliseconds, from 2020 and before 2200. */
+export function isReplyDate(at: unknown): at is number {
+  return typeof at === 'number' && Number.isInteger(at) && at >= EARLIEST_REPLY && at < LATEST_REPLY;
+}
+
+/**
+ * A new reply's id. `tag` says which device wrote it (`replyTag`), so that device can offer to
+ * edit or delete it. It is a convenience, not a lock: anyone with the file can change any reply.
+ */
+export function replyId(tag: string): string {
+  return createId(`${REPLY_ID_PREFIX}_${tag}`);
+}
+
+/** Whether `reply` was written on the device whose tag is `tag`. */
+export function replyIsFrom(reply: OpenPointReply, tag: string | null): boolean {
+  return tag !== null && reply.id.startsWith(`${REPLY_ID_PREFIX}_${tag}_`);
+}
+
+/**
+ * The one order a point's replies are kept in: as they were written (`at`), then by id. Every copy
+ * of a shared file merges replies into it (`collab/apply.ts`), so it is the order of the file too.
+ */
+export function replyOrder(a: OpenPointReply, b: OpenPointReply): number {
+  return a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/**
+ * A point's replies as kept: each with an id, text, a real date and an optional name; the same id
+ * once; at most `LIMITS.maxOpenPointReplies`, in `replyOrder`. `undefined` for none.
+ */
+export function parseReplies(raw: unknown): OpenPointReply[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: OpenPointReply[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw.slice(0, LIMITS.maxOpenPointReplies * 2)) {
+    if (out.length >= LIMITS.maxOpenPointReplies) break;
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    const id = typeof record.id === 'string' ? record.id.trim() : '';
+    if (!id || id.length > LIMITS.maxIdLength || seen.has(id)) continue;
+    if (!isReplyDate(record.at)) continue;
+    const text = typeof record.text === 'string' ? normalizeReplyText(record.text.slice(0, LIMITS.maxOpenPointReplyLength * 4)) : '';
+    if (!text) continue;
+    seen.add(id);
+    const by = normalizeReplyBy(record.by);
+    out.push({ id, ...(by ? { by } : {}), text, at: record.at });
+  }
+  return out.length > 0 ? out.sort(replyOrder) : undefined;
+}
+
+/** A new reply, or `null` for words that say nothing. */
+export function createReply(text: string, options: { tag: string; by?: string; at?: number }): OpenPointReply | null {
+  const words = normalizeReplyText(text);
+  if (!words) return null;
+  const by = normalizeReplyBy(options.by);
+  return { id: replyId(options.tag), ...(by ? { by } : {}), text: words, at: options.at ?? Date.now() };
+}
+
+/**
+ * `reply` added among the point's others, in `replyOrder`: after them, unless a clock put it
+ * earlier. The same document when the point is full or not there.
+ */
+export function addOpenPointReply(doc: DraftDocument, pointId: string, reply: OpenPointReply): DraftDocument {
+  return mapPoint(doc, pointId, (point) => {
+    const replies = point.replies ?? [];
+    if (replies.length >= LIMITS.maxOpenPointReplies || replies.some((existing) => existing.id === reply.id)) return point;
+    return { ...point, replies: [...replies, reply].sort(replyOrder) };
+  });
+}
+
+/** A reply's words changed; an edit down to nothing removes it. */
+export function editOpenPointReply(doc: DraftDocument, pointId: string, replyId: string, text: string): DraftDocument {
+  const words = normalizeReplyText(text);
+  if (!words) return removeOpenPointReply(doc, pointId, replyId);
+  return mapPoint(doc, pointId, (point) => {
+    const replies = point.replies;
+    const index = replies?.findIndex((reply) => reply.id === replyId) ?? -1;
+    if (!replies || index < 0 || replies[index]!.text === words) return point;
+    const next = replies.slice();
+    next[index] = { ...replies[index]!, text: words };
+    return { ...point, replies: next };
+  });
+}
+
+export function removeOpenPointReply(doc: DraftDocument, pointId: string, replyId: string): DraftDocument {
+  return mapPoint(doc, pointId, (point) => {
+    const replies = point.replies;
+    if (!replies?.some((reply) => reply.id === replyId)) return point;
+    const kept = replies.filter((reply) => reply.id !== replyId);
+    if (kept.length > 0) return { ...point, replies: kept };
+    const { replies: _none, ...rest } = point;
     return rest;
   });
 }

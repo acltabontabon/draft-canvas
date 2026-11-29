@@ -14,6 +14,9 @@ import { MAX_PENDING_BYTES, Replica, applyPatch } from '../../src/collab/replica
 import { sanitizeChanges } from '../../src/collab/sanitize';
 import { randomEdit, rngFrom, seededFile, sharedContent } from './support';
 
+/** Editors that do not hold themselves to what a load keeps: flags off as `false`, text left untrimmed. */
+const UNTIDY = { untidy: true };
+
 function expectSameShared(actual: DraftDocument, expected: DraftDocument) {
   expect(sharedContent(actual)).toEqual(sharedContent(expected));
 }
@@ -195,7 +198,7 @@ describe('a session', () => {
           const message = guest.inbox.shift();
           if (!message) return;
           if (message.ack !== undefined) return guest.replica.acknowledge(message.ack);
-          const changes = sanitizeChanges(message.changes);
+          const changes = sanitizeChanges(message.changes, guest.replica.confirmed);
           expect(changes.ok).toBe(true);
           if (!changes.ok) return;
           const own = message.origin === guest.id ? message.clientSeq : undefined;
@@ -206,13 +209,14 @@ describe('a session', () => {
           const roll = rng();
           const guest = guests[Math.floor(rng() * guests.length)]!;
           if (roll < 0.15) {
-            const next = randomEdit(hostFile, rng);
+            const next = randomEdit(hostFile, rng, UNTIDY);
             const commit = host.commitLocal(next);
-            hostFile = next;
+            // The owner's canvas takes the edit as it was sent: as a load keeps it.
+            hostFile = host.file;
             if (commit) broadcast(JSON.parse(JSON.stringify(commit)));
           } else if (roll < 0.5) {
             const before = guest.replica.local;
-            const edited = randomEdit(before, rng);
+            const edited = randomEdit(before, rng, UNTIDY);
             const patch = guest.replica.propose(diffFile(before, edited));
             // What the person sees right after their edit is exactly what they made.
             expectSameShared(guest.replica.local, edited);
@@ -244,6 +248,43 @@ describe('a session', () => {
       }),
       { seed: 20261022, numRuns: 150 },
     );
+  });
+});
+
+describe('the owner’s own edits', () => {
+  it('reach every collaborator as the owner’s file has them, whatever the editor wrote', () => {
+    const seen = { untidy: 0, commits: 0 };
+    fc.assert(
+      fc.property(fc.integer(), fc.integer({ min: 10, max: 60 }), (seed, steps) => {
+        const rng = rngFrom(seed);
+        const start = seededFile(rng, 14);
+        const host = new HostCore(start);
+        const guests = [new Replica(start, 0), new Replica(start, 0)];
+        for (let step = 0; step < steps; step += 1) {
+          const next = randomEdit(host.file, rng, UNTIDY);
+          const commit = host.commitLocal(next);
+          if (host.file !== next) seen.untidy += 1;
+          if (!commit) continue;
+          seen.commits += 1;
+          const wire = JSON.parse(JSON.stringify(commit.changes));
+          for (const guest of guests) {
+            // Read as strictly as a collaborator reads anything, and found to need no reading.
+            const read = sanitizeChanges(wire, guest.confirmed);
+            expect(read.ok && read.changes).toEqual(wire);
+            expect(read.ok && guest.receiveCommit(commit.seq, read.changes)).toBe('applied');
+            expectSameShared(guest.confirmed, host.file);
+          }
+        }
+        // And the owner's file is the one it would reopen as.
+        const parsed = parseDocument(JSON.parse(JSON.stringify(host.file)));
+        expect(parsed.ok && parsed.repairs).toEqual([]);
+        if (parsed.ok) expectSameShared(parsed.document, host.file);
+      }),
+      { seed: 20261128, numRuns: 200 },
+    );
+    // Often enough to mean something: edits the owner's file took in a tidier form than written.
+    expect(seen.commits).toBeGreaterThan(500);
+    expect(seen.untidy).toBeGreaterThan(100);
   });
 });
 

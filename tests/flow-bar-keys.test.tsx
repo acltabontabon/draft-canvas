@@ -1,5 +1,11 @@
-import { fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
+import { ReactFlowProvider } from '@xyflow/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createDocument, createNode } from '../src/document/factory';
+import { LIMITS } from '../src/document/limits';
+import type { DraftFlow, DraftNode } from '../src/document/types';
+import { resolveFlowSteps } from '../src/presentation/steps';
+import { useEditorStore } from '../src/store/editorStore';
 import { FlowBar } from '../src/ui/Editor/FlowBar';
 import { useUiStore } from '../src/store/uiStore';
 import { stubPlayback } from './commandStubs';
@@ -58,7 +64,7 @@ describe('FlowBar presentation keys', () => {
   });
 
   it('jumps with Home, End and a digit, and steers the camera and pointer with O, R and P', () => {
-    const steps = [1, 2, 3].map((step) => ({ edges: [], extraNodes: [], index: step - 1, step }));
+    const steps = [1, 2, 3].map((step) => ({ edges: [], extraNodes: [], index: step - 1, step, scene: false }));
     const playback = stubPlayback({ active: true, steps });
     render(<FlowBar playback={playback} />);
 
@@ -105,5 +111,61 @@ describe('FlowBar presentation keys', () => {
     fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true });
     expect(playback.next).not.toHaveBeenCalled();
     expect(playback.nextFlow).not.toHaveBeenCalled();
+  });
+
+  it('⇧F between rooms opens nothing, then or once the room has landed', () => {
+    const flow: DraftFlow = { id: 'f', title: 'A visit', steps: [{ id: 's1', extraNodeIds: ['shop'] }] };
+    const shop = createNode({ id: 'shop', type: 'service', x: 0, y: 0, text: 'Shop' });
+    useEditorStore.setState({ document: { ...createDocument('Keys'), nodes: [shop], flows: [flow] }, path: [], outer: null, mode: 'present' });
+    const steps = resolveFlowSteps(flow, [], [shop]);
+    const playback = stubPlayback({ active: true, flow, flows: [flow], flowIndex: 0, steps, step: 1, current: steps[0]!, stage: 'step' });
+    render(
+      <ReactFlowProvider>
+        <FlowBar playback={playback} />
+      </ReactFlowProvider>,
+    );
+    act(() => useUiStore.getState().setPresentation({ crossing: true }));
+    fireEvent.keyDown(window, { key: 'F', shiftKey: true });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    // The strip is held as it was while the room is on its way; a picker asked for then used to
+    // open over the room arrived in, for a flow of the room left.
+    act(() => useUiStore.getState().setPresentation({ crossing: false }));
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    fireEvent.keyDown(window, { key: 'F', shiftKey: true });
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+  });
+});
+
+describe('the Next control on a step that goes inside a shape', () => {
+  const inner = createNode({ id: 'ledger', type: 'service', x: 0, y: 0, text: 'Ledger' });
+  const billing: DraftNode = {
+    ...createNode({ id: 'billing', type: 'service', x: 0, y: 0, text: 'Billing' }),
+    inside: { nodes: [inner], edges: [], flows: [], viewport: { x: 0, y: 0, zoom: 1 } },
+  };
+  const flow: DraftFlow = { id: 'f', title: 'A visit', steps: [{ id: 's1', extraNodeIds: ['billing'], enter: { nodeId: 'billing' } }] };
+
+  function mount(path: string[]) {
+    useEditorStore.setState({ document: { ...createDocument('Deep'), nodes: [billing], flows: [flow] }, path, outer: null, mode: 'present' });
+    const steps = resolveFlowSteps(flow, [], [billing]);
+    const playback = stubPlayback({ active: true, flow, flows: [flow], flowIndex: 0, steps, step: 1, current: steps[0]!, stage: 'step' });
+    return render(
+      <ReactFlowProvider>
+        <FlowBar playback={playback} />
+      </ReactFlowProvider>,
+    );
+  }
+
+  it('says so where stepping on will go inside', () => {
+    const { getByRole } = mount([]);
+    expect(getByRole('button', { name: 'Next step: inside Billing' })).toBeTruthy();
+    expect(getByRole('status').textContent).toContain('The next step goes inside Billing');
+  });
+
+  it('and promises nothing as deep as a file goes, where the step is told as any other', () => {
+    // `crossingFor` does not go inside from here; the control used to wear the mark all the same.
+    const { getByRole, queryByRole } = mount(Array.from({ length: LIMITS.maxInsideDepth }, (_, level) => `level-${level}`));
+    expect(queryByRole('button', { name: 'Next step: inside Billing' })).toBeNull();
+    expect(getByRole('button', { name: 'Next step' })).toBeTruthy();
+    expect(getByRole('status').textContent).not.toContain('goes inside');
   });
 });

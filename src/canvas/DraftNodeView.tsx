@@ -3,7 +3,11 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { NodeResizer, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { displayNameFor, maxSizeFor } from '../document/factory';
 import { lensNodeTier, nodeTierInPlayback, type ExplainTier } from '../document/flow';
+import { REVEAL_MOST_MS } from '../camera/moves';
+import { motionMs, prefersReducedMotion } from '../lib/motion';
+import { nodeBuildUp, nodeRevealWait, type RevealWait } from '../presentation/buildUp';
 import { stepContextOf } from '../presentation/stepContext';
+import { useHeldForLanding } from './buildUpArrival';
 import { normalizeNoteText } from '../document/noteText';
 import { anchorBandOf, bandSpan, bandWords } from '../document/queueGeometry';
 import type { DraftNode } from '../document/types';
@@ -12,6 +16,7 @@ import {
   NOTE_ACCENTS,
   NOTE_AUTO_MAX_HEIGHT,
   TEXT_AUTO_MAX_HEIGHT,
+  actorFigureBox,
   boundaryTitleX,
   describeContext,
   describeNode,
@@ -38,6 +43,9 @@ import { isNodeFocused, lensFlow, useEditorStore, type EditorStore } from '../st
 import { accentOf, type Theme } from '../render/theme/tokens';
 import { selectNode } from '../store/selectors';
 import { junctionPeerCount } from '../store/junctions';
+import { drawingPeerCount } from '../store/appearances';
+import { sameMarkPlace } from './sameMark';
+import '../styles/appearances.css';
 import { useUiStore } from '../store/uiStore';
 import { useDiagramStyle } from './useDiagramStyle';
 import { useThemeValue } from '../theme/useTheme';
@@ -77,6 +85,27 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // A string, not an object: the selector runs for every node on every store
   // change, and only the nodes whose tier actually flips re-render.
   const explainTier = useEditorStore((state) => explainTierFor(state, id));
+  // A flow built up as it is told: not in the picture yet, or just come into it (`presentation/buildUp.ts`).
+  const toldBuildUp = useEditorStore((state) => nodeBuildUp(state, id));
+  // A shape an arriving connector points at appears as the line reaches it, not ahead of it. Only
+  // on the way in (unseen, then arriving), and let go of once the reveal is over, so nothing the
+  // step does afterwards is held back by it.
+  const revealWait = useEditorStore((state) => nodeRevealWait(state, id));
+  // The step a walkthrough lands on in a new room mounts this shape already arriving. One that
+  // waits for a line is kept out of the picture until the room has landed and then comes in as
+  // below (`buildUpArrival.ts`); one that waits for nothing is simply there with the room.
+  const buildUp = useHeldForLanding('node', id, toldBuildUp === 'arriving' && revealWait !== null) ? 'unseen' : toldBuildUp;
+  const [buildUpBefore, setBuildUpBefore] = useState(buildUp);
+  const [waitingFor, setWaitingFor] = useState<RevealWait | null>(null);
+  if (buildUpBefore !== buildUp) {
+    setBuildUpBefore(buildUp);
+    setWaitingFor(buildUpBefore === 'unseen' && buildUp === 'arriving' && !prefersReducedMotion() ? revealWait : null);
+  }
+  useEffect(() => {
+    if (!waitingFor) return;
+    const timer = window.setTimeout(() => setWaitingFor(null), motionMs(REVEAL_MOST_MS));
+    return () => window.clearTimeout(timer);
+  }, [waitingFor]);
   // Its part in the step being explained (where the signal leaves from, where it arrives, or the
   // boundary it crosses) — a string, for the same reason as the tier; `null` everywhere else.
   const explainRole = useEditorStore((state) => explainRoleFor(state, id));
@@ -129,6 +158,10 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // (`store/junctions.ts`). Canvas chrome only: an export draws the Junction and its label.
   const linkPeers = useEditorStore((state) => junctionPeerCount(state, node?.link));
   const linkPointed = useUiStore((state) => state.junctionPeerLink !== null && state.junctionPeerLink === node?.link);
+  // A part drawn in more than one view (`DraftNode.same`): how many other drawings it has. One
+  // comparison for a shape that is its own thing, two lookups for one that is not
+  // (`store/appearances.ts`). Canvas chrome only, like the ring: no export draws the mark.
+  const samePeers = useEditorStore((state) => drawingPeerCount(state, node?.same));
 
   const [editing, setEditing] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
@@ -343,6 +376,15 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     [participants],
   );
   const participantIcons = useTechnologyRevision(participantTechnologies);
+  // Where the mark of a part drawn in more than one view stands on this shape: on what is drawn,
+  // from the geometry its handles use (`sameMark.ts`). Worked out only for a drawing that has
+  // others, and only when the shape itself changes; handed to the stylesheet as two variables.
+  const drawnAgain = samePeers > 0;
+  const sameMark = useMemo(
+    () => (drawnAgain && liveNode ? sameMarkPlace(liveNode, () => actorFigureBox(liveNode, describeContext(theme, diagramStyle))) : null),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- see the comment on `liveNode` above.
+    [drawnAgain, liveNode, theme, diagramStyle],
+  );
   const shapes = useMemo(() => {
     if (!liveNode) return [];
     beginClipScope(liveNode.id);
@@ -515,12 +557,17 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       // chip and the text field inside stay reachable.
       role="group"
       aria-label={nodeReading(node)}
+      // Not in a built-up picture yet, so not in the tree either: the stylesheet hides it once its
+      // fade has run (`canvas.css`, "build-up"), and this says so from the first moment.
+      aria-hidden={buildUp === 'unseen' ? true : undefined}
       data-type={node.type}
       data-selected={selected ? 'true' : undefined}
       data-explain-active={explainTier === 'active' ? 'true' : undefined}
       data-explain-shown={explainTier === 'shown' ? 'true' : undefined}
       data-explain-role={explainRole === 'crossed' ? undefined : (explainRole ?? undefined)}
       data-explain-crossed={explainRole === 'crossed' ? 'true' : undefined}
+      data-buildup={buildUp ?? undefined}
+      data-reveal={waitingFor ?? undefined}
       data-focused={focused ? 'true' : undefined}
       data-lens-member={lensMember ? 'true' : undefined}
       data-outage={outageReading ?? undefined}
@@ -533,6 +580,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       data-held={node.held ? 'true' : undefined}
       data-link={node.link ? (linkPeers > 0 ? 'linked' : 'waiting') : undefined}
       data-link-pointed={node.link && linkPointed ? 'true' : undefined}
+      data-same={samePeers > 0 ? 'true' : undefined}
       data-settle={settling ? 'true' : undefined}
       data-arriving={arriving && !settling ? 'true' : undefined}
       data-changed={changed ? 'true' : undefined}
@@ -544,6 +592,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           width: effectiveWidth,
           height: effectiveHeight,
           ...(lensAccent ? { ['--dc-lens-accent']: lensAccent } : {}),
+          ...(sameMark ? { ['--dc-same-x']: `${sameMark.x}px`, ['--dc-same-y']: `${sameMark.y}px` } : {}),
         } as CSSProperties
       }
       onDoubleClick={beginEditing}
@@ -578,6 +627,14 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
               {linkPeers}
             </span>
           )}
+        </>
+      )}
+      {samePeers > 0 && (
+        <>
+          <span className="dc-sr-only">{`, also drawn in ${count(samePeers, 'other view')}`}</span>
+          {/* The same thing as one drawn in another view: an equals sign in the corner
+              (`styles/appearances.css`). Nothing at all for a thing drawn once. */}
+          <span className="dc-same-mark" aria-hidden="true" />
         </>
       )}
       {!readOnly && (
@@ -663,7 +720,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           aria-label={count(attachmentCount, 'attachment')}
           aria-expanded={popoverOpen}
           // Presenting clears the selection, so the badge is reachable there the way edge chips are.
-          tabIndex={selected || mode === 'present' ? 0 : -1}
+          // Never on a shape a built-up telling has not reached: nothing unseen is a Tab stop.
+          tabIndex={(selected || mode === 'present') && buildUp !== 'unseen' ? 0 : -1}
           onPointerDown={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -694,7 +752,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
             variant="node"
             // Reachable while presenting for the same reason the attachment badge is: nothing is
             // selected then, and the presenter still has to be able to ask what is open here.
-            tabbable={Boolean(selected) || mode === 'present'}
+            tabbable={(Boolean(selected) || mode === 'present') && buildUp !== 'unseen'}
             x={origin.x}
             y={origin.y}
           />

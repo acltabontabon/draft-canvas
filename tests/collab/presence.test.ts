@@ -218,6 +218,10 @@ describe('following the presenter', () => {
     const camera = { x: 0, y: 0, zoom: 1 };
     expect(followMotion(camera, { x: 0.2, y: 0, zoom: 1 }, view)).toBeNull();
     expect(followMotion(camera, { x: 40, y: 10, zoom: 1.1 }, view)).toMatchObject({ interpolate: 'linear', easeOut: true });
+    // One length whatever the distance: updates arrive ten a second, and a glide that shortened with a
+    // small move ran out before a late update arrived, leaving the follower's camera standing.
+    expect(followMotion(camera, { x: 4, y: 0, zoom: 1 }, view)!.duration).toBe(220);
+    expect(followMotion(camera, { x: 400, y: 300, zoom: 1 }, view)!.duration).toBe(220);
     expect(followMotion(camera, { x: 2000, y: 0, zoom: 1 }, view)).toMatchObject({ interpolate: 'smooth' });
     expect(followMotion(camera, { x: 0, y: 0, zoom: 2 }, view)).toMatchObject({ interpolate: 'smooth' });
   });

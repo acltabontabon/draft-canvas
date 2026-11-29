@@ -11,6 +11,7 @@
 
 import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../../document/types';
 import { roomsOf } from '../../depth/tree';
+import { evidenceKey, labelOf, modelOf } from '../../model/model';
 import { finding, type Finding, type Severity } from '../finding';
 import { normalizeRepoPath, REPO_LIMITS, type ReadResult, type RepoListing, type RepoReader } from './reader';
 
@@ -25,6 +26,12 @@ interface Cited {
   room: readonly string[];
   evidence: SourceEvidence;
   index: number;
+  /**
+   * For evidence on a drawing of a part drawn in more than one view: what the part is known by,
+   * and what tells this entry from the part's others. The entry is the part's, whichever drawing
+   * carries it, so the finding about it is known by these and not by the drawing.
+   */
+  part?: { id: string; selector: string };
 }
 
 export interface AnchorReport {
@@ -33,12 +40,35 @@ export interface AnchorReport {
   checked: number;
   /** Entries whose file, line and name were all found. */
   intact: number;
+  /** Entries that are another source's to hold, so were not held against this one. Absent when there are none. */
+  notChecked?: number;
 }
 
-export async function checkAnchors(file: DraftDocument, reader: RepoReader, listing?: RepoListing): Promise<AnchorReport> {
-  const cited = citedIn(file);
+export interface AnchorOptions {
+  /**
+   * The connected source the reader reads (an id in the document's `sources`). With it, only
+   * references that name this source are checked. Without it, only references that name none are.
+   */
+  source?: string;
+}
+
+/**
+ * Whether a reference is this run's to check: one read from a connected source is held against
+ * that source and no other, and one that names no source is held against a folder nobody said was
+ * a source. A reference checked against another repository's files would be found intact, or gone,
+ * by accident of what that repository happens to hold.
+ */
+export function inRun(evidence: SourceEvidence, options: AnchorOptions = {}): boolean {
+  return options.source === undefined ? evidence.source === undefined : evidence.source === options.source;
+}
+
+export async function checkAnchors(file: DraftDocument, reader: RepoReader, listing?: RepoListing, options: AnchorOptions = {}): Promise<AnchorReport> {
+  const all = citedIn(file);
+  const cited = all.filter((entry) => inRun(entry.evidence, options));
   const findings: Finding[] = [];
-  if (cited.length === 0) return { findings, checked: 0, intact: 0 };
+  const left = all.length - cited.length;
+  if (left > 0) findings.push(notChecked(file, all.filter((entry) => !inRun(entry.evidence, options)), options));
+  if (cited.length === 0) return { findings, checked: 0, intact: 0, ...(left > 0 ? { notChecked: left } : {}) };
 
   const files = listing ?? (await reader.list());
   const byName = new Map<string, string[]>();
@@ -57,7 +87,9 @@ export async function checkAnchors(file: DraftDocument, reader: RepoReader, list
   for (const entry of cited) {
     const where = entry.room.length ? { room: [...entry.room] } : {};
     const path = normalizeRepoPath(entry.evidence.path);
-    const base = { subjects: [entry.id], selector: `${entry.index}:${entry.evidence.path}`, ...where };
+    const base = entry.part
+      ? { subjects: [entry.id], identity: [entry.part.id], selector: entry.part.selector, ...where }
+      : { subjects: [entry.id], selector: `${entry.index}:${entry.evidence.path}`, ...where };
     const ref = (at?: number) => [{ path: path ?? entry.evidence.path, ...(entry.evidence.symbol ? { symbol: entry.evidence.symbol } : {}), ...(at ? { line: at } : entry.evidence.line ? { line: entry.evidence.line } : {}) }];
     // An inference a person never confirmed is not grounds for failing a build.
     const strong: Severity = entry.evidence.basis === 'observed' ? 'error' : 'warning';
@@ -129,22 +161,77 @@ export async function checkAnchors(file: DraftDocument, reader: RepoReader, list
   if (outOfBudget > 0) {
     findings.push(finding({ rule: 'evidence/incomplete', class: 'tool-error', severity: 'warning', subjects: [], message: `${outOfBudget} evidence ${outOfBudget === 1 ? 'entry was' : 'entries were'} not checked: more than ${REPO_LIMITS.maxReads} files would have had to be read.` }));
   }
-  return { findings, checked: cited.length, intact };
+  return { findings, checked: cited.length, intact, ...(left > 0 ? { notChecked: left } : {}) };
 }
 
-/** Every evidence entry in the file, room by room, shapes before connectors. */
+/**
+ * Every evidence entry in the file, room by room, shapes before connectors.
+ *
+ * A part drawn in more than one view cites what any of its drawings cites, each entry once: one
+ * that is exactly another on the same part is checked where the lowest shape id carries it, and not
+ * again for each view it was copied to.
+ */
 function citedIn(file: DraftDocument): Cited[] {
   const out: Cited[] = [];
+  // `file` is already the reading asked for (what exists, or with what is proposed): its parts are
+  // all to be read, so the model is asked for everything in it.
+  const model = modelOf(file, { proposed: true });
+  // For each part drawn more than once, the drawing and position that speaks for each of its entries.
+  const speakers = new Map<string, Map<string, { shape: string; index: number; selector: string }>>();
+  if (model.aliases.size > 0) {
+    const cited = new Map<string, readonly SourceEvidence[]>();
+    for (const room of roomsOf(file)) for (const node of room.graph.nodes) if (node.evidence?.length && model.aliases.has(node.id)) cited.set(node.id, node.evidence);
+    const places = new Map<string, number>();
+    for (const [shape, entries] of [...cited].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      const part = model.aliases.get(shape)!;
+      const known = speakers.get(part) ?? new Map<string, { shape: string; index: number; selector: string }>();
+      speakers.set(part, known);
+      entries.forEach((evidence, index) => {
+        const key = evidenceKey(evidence);
+        if (known.has(key)) return;
+        // Two entries that cite the same place and differ in something else are told apart by their order.
+        const place = `${evidence.path}#${evidence.symbol ?? ''}:${evidence.line ?? ''}`;
+        const nth = (places.get(`${part}\u0000${place}`) ?? 0) + 1;
+        places.set(`${part}\u0000${place}`, nth);
+        known.set(key, { shape, index, selector: nth > 1 ? `${place}~${nth}` : place });
+      });
+    }
+  }
   for (const room of roomsOf(file)) {
     const byId = new Map(room.graph.nodes.map((node) => [node.id, node]));
     for (const node of room.graph.nodes) {
-      node.evidence?.forEach((evidence, index) => out.push({ id: node.id, label: nodeLabel(node), room: room.path, evidence, index }));
+      const part = model.aliases.get(node.id);
+      const entity = part === undefined ? undefined : model.entities.get(part);
+      node.evidence?.forEach((evidence, index) => {
+        if (!entity) return void out.push({ id: node.id, label: nodeLabel(node), room: room.path, evidence, index });
+        const speaker = speakers.get(entity.id)?.get(evidenceKey(evidence));
+        if (!speaker || speaker.shape !== node.id || speaker.index !== index) return;
+        out.push({ id: node.id, label: entity.name ? `"${clip(entity.name)}"` : labelOf(entity), room: room.path, evidence, index, part: { id: entity.id, selector: speaker.selector } });
+      });
     }
     for (const edge of room.graph.edges) {
       edge.evidence?.forEach((evidence, index) => out.push({ id: edge.id, label: edgeLabel(edge, byId), room: room.path, evidence, index }));
     }
   }
   return out;
+}
+
+/**
+ * One finding for every reference that was another run's to check: how many, whose they are, and
+ * how to check them. It is a statement of what this run covered, never a failure of the diagram.
+ */
+function notChecked(file: DraftDocument, entries: readonly Cited[], options: AnchorOptions): Finding {
+  const named = new Map((file.sources ?? []).map((source) => [source.id, source.name]));
+  const ids = [...new Set(entries.map((entry) => entry.evidence.source).filter((id): id is string => id !== undefined))];
+  const names = ids.map((id) => clip(named.get(id) ?? id)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const sourced = entries.filter((entry) => entry.evidence.source !== undefined).length;
+  const plain = entries.length - sourced;
+  const count = (n: number) => `${n} evidence ${n === 1 ? 'entry' : 'entries'}`;
+  const message =
+    options.source === undefined
+      ? `${count(sourced)} ${sourced === 1 ? 'cites' : 'cite'} a connected source (${names.join(', ')}) and ${sourced === 1 ? 'was' : 'were'} not checked against this folder. Check each source against its own: --repo <its folder> --source <its name>.`
+      : `${count(entries.length)} ${entries.length === 1 ? 'was' : 'were'} not checked in this run: ${[sourced > 0 ? `${sourced} ${sourced === 1 ? 'cites' : 'cite'} another connected source (${names.join(', ')})` : '', plain > 0 ? `${plain} ${plain === 1 ? 'names' : 'name'} no source` : ''].filter(Boolean).join(', ')}. Check each source against its own folder, and the ones that name none without --source.`;
+  return finding({ rule: 'evidence/not-checked', class: 'unsupported', severity: 'info', subjects: [], selector: options.source ?? '', message });
 }
 
 function nodeLabel(node: DraftNode | undefined): string {

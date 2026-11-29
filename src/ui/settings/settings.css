@@ -964,7 +964,7 @@
   font-size: 12px;
   color: var(--dc-text-muted);
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  transition: border-color var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease, color var(--dc-dur-fast) ease;
 }
 
 .dc-look-tile:hover {
@@ -1031,7 +1031,7 @@
   font-size: 12px;
   text-align: center;
   cursor: pointer;
-  transition: border-color 120ms ease, color 120ms ease;
+  transition: border-color var(--dc-dur-fast) ease, color var(--dc-dur-fast) ease;
 }
 
 .dc-look-palette:hover,
@@ -1184,7 +1184,7 @@
   font-size: 12px;
   color: var(--dc-text-muted);
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  transition: border-color var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease, color var(--dc-dur-fast) ease;
 }
 
 .dc-prefs-shape .dc-shape-preview {
@@ -1449,7 +1449,7 @@
   color: var(--dc-text-faint);
   vertical-align: -3px;
   cursor: help;
-  transition: color 120ms ease, background-color 120ms ease;
+  transition: color var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease;
 }
 
 .dc-look-hint:hover,
@@ -1581,7 +1581,7 @@
   width: var(--dc-style-panel-width);
   min-height: 0;
   /* The canvas gives up the room over the same moment the sheet takes to arrive, and gets it back as it leaves. */
-  animation: dc-style-panel-room 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dc-style-panel-room 300ms var(--dc-ease-out);
   /* Its own words in the editor's colours, which may be a style's and not the app's. */
   color: var(--dc-text);
 }
@@ -1604,7 +1604,7 @@
   border-left: 1px solid var(--dc-border);
   background: var(--dc-surface-raised);
   box-shadow: -24px 0 48px -36px var(--dc-shadow);
-  animation: dc-style-panel-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dc-style-panel-in 300ms var(--dc-ease-out);
 }
 
 @keyframes dc-style-panel-room {
@@ -1773,8 +1773,8 @@
 .dc-toolbar > :not(.dc-toolbar-lead),
 .dc-depth {
   transition:
-    opacity 220ms ease,
-    transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity var(--dc-dur-slow) ease,
+    transform 260ms var(--dc-ease-out),
     visibility 0s;
 }
 
@@ -1786,7 +1786,7 @@
   transform: translateY(-6px);
   transition:
     opacity 180ms ease,
-    transform 220ms ease,
+    transform var(--dc-dur-slow) ease,
     visibility 0s 220ms;
 }
 
@@ -1795,11 +1795,11 @@
 .dc-status {
   max-height: 72px;
   transition:
-    max-height 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    min-height 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    padding 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 220ms ease 60ms,
-    border-color 220ms ease,
+    max-height 280ms var(--dc-ease-out),
+    min-height 280ms var(--dc-ease-out),
+    padding 280ms var(--dc-ease-out),
+    opacity var(--dc-dur-slow) ease 60ms,
+    border-color var(--dc-dur-slow) ease,
     background-color 320ms ease,
     color 320ms ease,
     visibility 0s;
@@ -1817,8 +1817,8 @@
     max-height 260ms cubic-bezier(0.4, 0, 0.6, 1),
     min-height 260ms cubic-bezier(0.4, 0, 0.6, 1),
     padding 260ms cubic-bezier(0.4, 0, 0.6, 1),
-    opacity 160ms ease,
-    border-color 160ms ease,
+    opacity var(--dc-dur) ease,
+    border-color var(--dc-dur) ease,
     visibility 0s 260ms;
 }
 
@@ -1837,12 +1837,12 @@
 
 .dc-editor[data-restyled='a'] .react-flow__viewport,
 .dc-editor[data-restyled='a'] .dc-canvas-backdrop {
-  animation: dc-restyle-a 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dc-restyle-a 420ms var(--dc-ease-out);
 }
 
 .dc-editor[data-restyled='b'] .react-flow__viewport,
 .dc-editor[data-restyled='b'] .dc-canvas-backdrop {
-  animation: dc-restyle-b 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dc-restyle-b 420ms var(--dc-ease-out);
 }
 
 @keyframes dc-restyle-a {
@@ -1922,8 +1922,8 @@
   opacity: 0;
   transform: scaleX(0.4);
   transition:
-    opacity 160ms ease,
-    transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    opacity var(--dc-dur) ease,
+    transform 200ms var(--dc-ease-out);
 }
 
 .dc-look-tab:hover {
@@ -1950,7 +1950,7 @@
   flex-direction: column;
   gap: 26px;
   min-width: 0;
-  animation: dc-look-page 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dc-look-page 240ms var(--dc-ease-out);
 }
 
 @keyframes dc-look-page {

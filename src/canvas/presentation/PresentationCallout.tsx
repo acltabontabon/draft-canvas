@@ -1,4 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type AnimationEvent, type CSSProperties } from 'react';
+import { LinkHost } from '../LinkHost';
+import { linkLabel, webAddress } from '../../document/partContext';
+import { openLink } from '../../host/openLink';
 import { createPortal } from 'react-dom';
 import { useInternalNode, useReactFlowStoreApi } from '@xyflow/react';
 import { displayNameFor } from '../../document/factory';
@@ -377,9 +380,41 @@ export function PresentationCallout({
             <CalloutLeaf key={attachment.id} attachment={attachment} index={index} />
           ))}
         </ol>
+        {/* What the part's Details say about who looks after it and where to read more: told with the
+            shape's own callout, under the same rules, and never a reason for one on its own. */}
+        {hostNode && !edge && (hostNode.owner || hostNode.links?.length) ? <CalloutContext node={hostNode} /> : null}
       </div>
     </div>,
     portalTarget,
+  );
+}
+
+/** A part's context in the callout: who looks after it, and its links, each opened only when clicked. */
+function CalloutContext({ node }: { node: DraftNode }) {
+  return (
+    <div className="dc-callout-context">
+      {node.owner && <p className="dc-callout-owner">Looked after by {node.owner}</p>}
+      {node.links && node.links.length > 0 && (
+        <ul className="dc-callout-links">
+          {node.links.map((link) => (
+            <li key={link.url}>
+              <button
+                type="button"
+                className="dc-part-link"
+                title={link.url}
+                onClick={() => {
+                  const url = webAddress(link.url);
+                  if (url) openLink(url);
+                }}
+              >
+                <span className="dc-part-link-title">{linkLabel(link)}</span>
+                <LinkHost link={link} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

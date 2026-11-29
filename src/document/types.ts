@@ -10,12 +10,8 @@ import type { DocumentStyle } from './style';
 
 export const DRAFT_FORMAT = 'draft-canvas' as const;
 
-/**
- * The 1.x document format, frozen at v34 for good (#271). Draft Canvas 2.x continues from v35, so a
- * number above 34 always means a 2.x file, which this line refuses as "made with a newer version".
- * A 1.x fix must never change the on-disk shape; `tests/format-freeze.test.ts` holds that.
- */
-export const CURRENT_VERSION = 34;
+/** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
+export const CURRENT_VERSION = 39;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -378,14 +374,44 @@ export interface DraftInside {
   level?: ViewLevel;
 }
 
-/** Local source references are evidence supplied by an author, never fetched or treated as instructions. */
+/**
+ * Local source references are evidence supplied by an author, never fetched or treated as instructions.
+ *
+ * One entry is one independent reference. Entries are never merged with each other: a relation
+ * supported from two repositories carries two entries, each naming its own `source`.
+ */
 export interface SourceEvidence {
   path: string;
+  /**
+   * `observed`: read directly in source text. `inferred`: worked out from it (a store named for the
+   * image a Compose service runs). Both are about source as written. Evidence from a running system,
+   * if it is ever added, will be a new value here and never a second meaning of `observed`.
+   */
   basis: 'observed' | 'inferred';
   symbol?: string;
   commit?: string;
   line?: number;
   explanation?: string;
+  /** The connected source it was read from: an id in `DraftDocument.sources`, and nothing about where that is. */
+  source?: string;
+  /** It was read from a working tree that differed from `commit`. Absent means it did not, or nobody said. */
+  dirty?: true;
+  /** What read it: a provider's id and version, as `compose/1`. Absent on a reference a person or an agent wrote. */
+  via?: string;
+}
+
+/**
+ * A source the person connected this diagram to: a repository folder on their own machine, later an
+ * API specification. The document holds this and nothing else about it. `id` is minted when the
+ * connection is made and is the only authority on which source is which; `name` is what the person
+ * calls it and may change. Where the source is, what may be read from it, what was found there and
+ * what the person decided about it are kept beside the device, never in the file: no path, URL,
+ * remote, commit or fingerprint belongs here. Two connections are two sources, whatever they are
+ * named and wherever they lead.
+ */
+export interface DocumentSource {
+  id: string;
+  name: string;
 }
 
 export interface DraftNode {
@@ -523,6 +549,53 @@ export interface DraftNode {
    * for its counterpart, never an error.
    */
   link?: string;
+  /**
+   * Architecture shapes only (`C4_TEXT_TYPES`). The thing this shape is a drawing of, when the same
+   * thing is drawn more than once: every shape in the file carrying the same value, in any room, is
+   * one part of the architecture drawn again (`src/appearances/`). The shape's `id` stays the id of
+   * the drawing; this is the id of what is drawn. An opaque id, never the name: two things may
+   * both read "Orders" and stay apart.
+   *
+   * The first time a shape is drawn again the group takes that shape's own id, so what the part is
+   * known by does not change. Read on its own, never against other shapes: a value no other shape
+   * shares is a thing drawn once, never an error. Absent is a shape that is its own thing, which is
+   * every shape saved before v35.
+   */
+  same?: string;
+  /**
+   * Only beside `same`. This drawing keeps its own words: a rename of the thing does not reach its
+   * `text`, and its `text` is not written on the other drawings. Everything else the drawings share
+   * (what the thing is, what it is built with) still follows. Absent means the name is shared.
+   */
+  ownName?: true;
+  /**
+   * Architecture shapes only. This drawing shows a part someone proposes, not one that exists: a
+   * change sketched in the diagram it would change. A fact about the drawing, local to it: a part
+   * proposed in one view is not proposed in another, and a part drawn as existing anywhere exists
+   * (`document/proposed.ts`). What the architecture is read as leaves a part with only proposed
+   * drawings out unless the proposed design is asked for. Absent means it exists, which is every
+   * shape saved before v39.
+   */
+  proposed?: true;
+  /**
+   * Architecture shapes only. Who looks after the thing, in a few words ("Payments team"). Free
+   * text, never an identity: nothing resolves it to a person or an account. Shared by every drawing
+   * of one thing (`appearances/groups.ts`). Never inferred from source.
+   */
+  owner?: string;
+  /**
+   * Architecture shapes only. At most `LIMITS.maxNodeLinks` web addresses about the thing (a runbook,
+   * a design note). `http:` and `https:` only; never fetched, never previewed, opened only when a
+   * person asks. Shared by every drawing of one thing.
+   */
+  links?: NodeLink[];
+}
+
+/** One web address on a shape — see `DraftNode.links`. */
+export interface NodeLink {
+  /** What to call it; the address is shown where there is none. */
+  title?: string;
+  url: string;
 }
 
 /**
@@ -860,6 +933,21 @@ export interface DraftEdge {
   attachments?: Attachment[];
   evidence?: SourceEvidence[];
   /**
+   * A person joined two references: this connector was offered between things read from two
+   * connected sources (`discovery/across.ts`), and the person confirmed it. It records their
+   * reading of the two references, never stronger evidence: each reference says only what it
+   * said. Kept only while `evidence` names at least two sources (`confirmedHolds`), and travels
+   * with the references wherever they do and do not (`withoutSourceReferences`). Absent means
+   * nobody said so.
+   */
+  confirmed?: true;
+  /**
+   * This connector shows a relation someone proposes, not one that exists. A fact about the drawing,
+   * like `DraftNode.proposed`. A connector with a proposed part at either end is read as proposed
+   * whether or not it carries this (`document/proposed.ts`). Absent means it exists.
+   */
+  proposed?: true;
+  /**
    * How many delivery attempts occur before this edge's failure route is taken — only meaningful
    * alongside `semantic: 'deadLetters'`, same convention as `response` being only meaningful
    * alongside `hasResponse`. Deliberately not called `retryAttempts`: the actual mechanism behind
@@ -894,9 +982,59 @@ export interface DraftFlowStep {
   /** Additional nodes this step highlights, beyond the primary connector's own endpoints. */
   extraNodeIds?: string[];
   /** An explicit viewport this step shows verbatim — auto-fit-to-bounds is
-   *  skipped entirely when present. */
+   *  skipped entirely when present. Read as it always was when a step has it and no `frame`;
+   *  nothing writes it any more (a view pinned from now on is a `frame`). */
   viewport?: DraftViewport;
+  /**
+   * The part of the room this step shows: a rectangle in the room's own space, fitted into
+   * whatever window it is presented in (`presentation/framing.ts`'s `fitFrame`). Where `viewport`
+   * is one window's camera, kept verbatim, this is the picture itself, so it reads the same on a
+   * laptop and a projector. A step with only this (and perhaps a caption) is a scene: the diagram
+   * shown as it is, with nothing singled out.
+   */
+  frame?: DraftStepFrame;
+  /**
+   * The step goes inside this shape of its own room: stepping on from it enters the shape's inside,
+   * and stepping on from there comes back out to the step after this one. `flowId` names a flow of
+   * that inner room to tell there; without it the inner room is shown as a whole.
+   *
+   * `flowId` is a reference into another room, so nothing here validates or repairs it: it is
+   * resolved when the step is played (`commands/presentation.ts`), and a flow that is gone by then
+   * shows the room instead.
+   */
+  enter?: DraftStepEnter;
   caption?: string;
+  /**
+   * What the presenter wants to remember to say at this step. Part of the diagram, saved and shared
+   * like the rest of the flow: anyone who has the file or a link to it and opens the Flows panel can
+   * read it. While presenting it shows only when the presenter turns notes on (`N`), on the
+   * presenter's screen. It is not private, and nothing should treat it as if it were.
+   */
+  note?: string;
+  /**
+   * What of a proposed change this step shows while presenting: `'existing'` the design as it is
+   * (proposed drawings unseen), `'proposed'` the design with the change. Absent shows everything as
+   * drawn. Presentation only (`presentation/proposedShown.ts`): the editor and every export always
+   * show the whole diagram.
+   */
+  show?: StepShow;
+}
+
+export const STEP_SHOWS = ['existing', 'proposed'] as const;
+export type StepShow = (typeof STEP_SHOWS)[number];
+
+/** A rectangle of a room, in the room's own coordinates — see `DraftFlowStep.frame`. */
+export interface DraftStepFrame {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Where a step goes inside — see `DraftFlowStep.enter`. */
+export interface DraftStepEnter {
+  nodeId: string;
+  flowId?: string;
 }
 
 /**
@@ -931,6 +1069,14 @@ export interface DraftFlow {
    * step (by shared `edgeId`) instead of always resetting to the first one.
    */
   variantOf?: string;
+  /**
+   * The picture is built up as the flow is told: whatever a later step names (its connector and
+   * the two shapes it joins, the extra shapes and connectors it lights, the shape it goes inside)
+   * stays unseen until the telling reaches it, and everything no step names is there from the start
+   * as context. Presentation only (`presentation/buildUp.ts`): the editor, an export and a
+   * thumbnail always show the whole diagram.
+   */
+  buildUp?: true;
 }
 
 export interface DraftViewport {
@@ -1019,6 +1165,24 @@ export interface OpenPoint {
   resolved?: true;
   /** How it was settled, when somebody wrote that down. Plain text; kept when a point is reopened. */
   resolution?: string;
+  /**
+   * What people said about it since, in the order it was said: at most `LIMITS.maxOpenPointReplies`.
+   * Each reply is its own record, so two people replying at once both keep theirs (`collab/diff.ts`).
+   */
+  replies?: OpenPointReply[];
+}
+
+/**
+ * One reply on an open point. `by` is a name somebody typed (a collaborator's display name in a
+ * session), never an identity: nothing checks it, and any copy of the file may change it.
+ */
+export interface OpenPointReply {
+  id: string;
+  by?: string;
+  /** Plain text, exactly as typed, newlines kept. */
+  text: string;
+  /** When it was written, in milliseconds since the epoch. */
+  at: number;
 }
 
 export interface DraftDocument {
@@ -1058,6 +1222,12 @@ export interface DraftDocument {
    * it, exactly as before.
    */
   style?: DocumentStyle;
+  /**
+   * The sources this diagram is connected to (`DocumentSource`, `document/sources.ts`), in id order.
+   * Root-only like `openPoints`: a source is the file's, not a room's. Absent, never an empty list,
+   * when there are none, which is every file written before v37.
+   */
+  sources?: DocumentSource[];
 }
 
 /** Bump when `libraryShapeOf` changes what it records — the only lever for

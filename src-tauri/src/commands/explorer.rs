@@ -197,6 +197,9 @@ struct ExplorerSaveMeta {
     handle: String,
     name: String,
     expected_stamp: Option<String>,
+    /// The draft this save is of, when it is one (`documents::SaveAsMeta::draft`).
+    #[serde(default)]
+    draft: Option<String>,
 }
 
 /// A name is joined only to an explorer-issued folder. Writes are exclusive until the person
@@ -254,6 +257,9 @@ fn save_file(
         }
     };
     let saved = complete_save_as(state, &target, stamp)?;
+    if let Some(draft) = meta.draft.as_deref() {
+        crate::sources::draft_saved(state, draft, &state.file(&saved.handle)?.path);
+    }
     Ok(ExplorerSaveResult::Saved { saved })
 }
 
@@ -292,7 +298,62 @@ mod tests {
             handle: opened.directory.location.handle,
             name: name.into(),
             expected_stamp: None,
+            draft: None,
         }
+    }
+
+    /// Saving a draft is where its connected sources become the file's: in the command that makes
+    /// the file, which knows both. There is no other way to move them.
+    #[test]
+    fn saving_a_draft_carries_what_it_was_connected_to_into_the_file() {
+        use crate::sources::{connect, resolve, DocRef};
+        let (dir, state) = test_state();
+        let draft = "q_00000000-0000-4000-8000-000000000001";
+        state
+            .recovery
+            .write(
+                draft,
+                crate::recovery::StoredOrigin::Quick,
+                "Quick Draft",
+                b"{}",
+                1,
+            )
+            .unwrap();
+        // Named as a source can be: the default name begins with a dot, which no source does.
+        let source = tempfile::Builder::new()
+            .prefix("source-")
+            .tempdir()
+            .unwrap();
+        std::fs::write(source.path().join("pom.xml"), "<project/>").unwrap();
+        let before = DocRef::Draft(draft.to_string());
+        let connected = connect(&state, &before, "src_a", source.path()).unwrap();
+
+        let diagram = br#"{"format":"draft-canvas","version":15,"metadata":{"id":"d_shop","title":"x"},"nodes":[],"edges":[]}"#;
+        // A save that says nothing of a draft carries nothing.
+        let plain = save_meta(&state, dir.path(), "Other");
+        let ExplorerSaveResult::Saved { saved: other } =
+            save_file(&state, &plain, diagram).unwrap()
+        else {
+            panic!("saved")
+        };
+        assert_eq!(
+            resolve(&state, &DocRef::Handle(other.handle), "src_a").unwrap(),
+            None
+        );
+        assert!(resolve(&state, &before, "src_a").unwrap().is_some());
+
+        let mut meta = save_meta(&state, dir.path(), "Shop");
+        meta.draft = Some(draft.to_string());
+        let ExplorerSaveResult::Saved { saved } = save_file(&state, &meta, diagram).unwrap() else {
+            panic!("saved")
+        };
+        let after = DocRef::Handle(saved.handle);
+        assert_eq!(
+            resolve(&state, &after, "src_a").unwrap().unwrap().handle,
+            connected.handle
+        );
+        assert_eq!(resolve(&state, &before, "src_a").unwrap(), None);
+        assert_eq!(state.settings.get().sources.len(), 1);
     }
 
     #[test]

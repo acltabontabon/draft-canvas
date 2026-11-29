@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { commandsFor, isReadSafe } from '../src/commands/registry';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import type { DraftDocument } from '../src/document/types';
-import { checksOf } from '../src/store/checks';
+import { checksOf, useChecksReading } from '../src/store/checks';
+import { useEditorStore } from '../src/store/editorStore';
 import { useUiStore } from '../src/store/uiStore';
 import { stubContext } from './commandStubs';
 
@@ -41,6 +42,37 @@ describe('the editor\'s checks', () => {
     expect(checksOf(renamed).findings[0]!.message).toContain('"Orders"');
     const inside = { ...file, nodes: file.nodes.map((node) => (node.id === 'a' ? { ...node, inside: { nodes: [service('x', 'X')], edges: [], flows: [], viewport: { x: 0, y: 0, zoom: 1 } } } : node)) };
     expect(checksOf(inside)).not.toBe(checksOf(file));
+  });
+});
+
+describe('the editor\'s checks, with a change someone proposes', () => {
+  // A loop closed only by a proposed connector: it is not drawn as existing.
+  const proposing = (): DraftDocument => {
+    const file = looped();
+    return { ...file, edges: file.edges.map((edge) => (edge.id === 'ca' ? { ...edge, proposed: true as const } : edge)) };
+  };
+
+  it('reads what exists unless the proposed design is asked for', () => {
+    expect(checksOf(proposing()).findings).toEqual([]);
+    expect(checksOf(proposing(), { proposed: true }).findings.map((entry) => entry.rule)).toEqual(['model/dependency-cycle']);
+  });
+
+  it('keeps each reading across a drag, and reads again when the mark changes', () => {
+    const file = proposing();
+    const existing = checksOf(file);
+    const whole = checksOf(file, { proposed: true });
+    const dragged = { ...file, nodes: file.nodes.map((node) => ({ ...node, x: node.x + 40 })) };
+    expect(checksOf(dragged)).toBe(existing);
+    expect(checksOf(dragged, { proposed: true })).toBe(whole);
+    const marked = { ...dragged, edges: dragged.edges.map((edge) => (edge.id === 'ca' ? { ...edge, proposed: undefined } : edge)) };
+    expect(checksOf(marked)).not.toBe(existing);
+    expect(checksOf(marked).findings.map((entry) => entry.rule)).toEqual(['model/dependency-cycle']);
+  });
+
+  it('starts every diagram reading what exists', () => {
+    useChecksReading.getState().setWithProposed(true);
+    useEditorStore.getState().setDocument({ ...createDocument('Another'), metadata: { ...createDocument('Another').metadata, id: 'another-diagram' } });
+    expect(useChecksReading.getState().withProposed).toBe(false);
   });
 });
 

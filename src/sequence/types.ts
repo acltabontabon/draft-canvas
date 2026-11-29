@@ -6,7 +6,7 @@
  * one coherent reading (see `docs/reference/architecture.md`). `fromFlow.ts` is its consumer: it
  * turns one Flow's group into a native sequence and must never re-derive semantics of its own.
  */
-import type { Accent, CodeLanguage, NoteKind } from '../document/types';
+import type { CodeLanguage, NoteKind } from '../document/types';
 import type { NodeCategory } from '../document/connectorSemantics';
 
 /** The three message shapes V1 represents — a deliberately small, closed set. Draft Canvas's Flow
@@ -62,15 +62,12 @@ export interface SequenceMessage {
   interaction: InteractionKind;
   /** True for the synthesized reply leg of an edge with `hasResponse: true`. */
   isResponse?: boolean;
-  accent?: Accent;
   /** Which flow (by id) this message belongs to — every message lives in exactly one
    *  `SequenceGroup`; kept here too for cheap traceability without walking back up the tree. */
   sourceFlowId: string;
   /** Every `DraftEdge` id this message was flattened from, in order — length 1 outside junction
    *  flattening. Preserves traceability so metadata is never silently dropped. */
   sourceEdgeIds: string[];
-  /** The `DraftFlowStep` id(s) this message came from, in the same order as `sourceEdgeIds`. */
-  sourceStepIds: string[];
 }
 
 /**
@@ -94,7 +91,6 @@ export interface SequenceNote {
   sourceFlowId: string;
   sourceNodeId?: string;
   sourceEdgeId?: string;
-  sourceAttachmentId?: string;
 }
 
 /**

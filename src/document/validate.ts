@@ -1,6 +1,8 @@
 import { finite, oneOf, oneOfOptional, safeId, text } from './validationValues';
 import { parseAttachments, validateAttachableFields } from './validateAttachments';
-import { parseEvidence } from './evidence';
+import { confirmedHolds, parseEvidence } from './evidence';
+import { heldJoins, normalizeSources } from './sources';
+import { isArchitecture } from './architectureShapes';
 /**
  * The untrusted-input boundary.
  *
@@ -11,6 +13,7 @@ import { parseEvidence } from './evidence';
  * recognise at all, or one written by a newer format, is refused outright.
  */
 import { createId } from './ids';
+import { cleanStepFrame } from './flow';
 import { LIMITS } from './limits';
 import { cleanDescription, cleanEdgeLabel, cleanTechnology, cleanTitle, DEFAULT_TITLE } from './sanitize';
 import { repairCompensationLinks } from './compensation';
@@ -59,6 +62,7 @@ import {
   type DraftEdge,
   type DraftFlow,
   type DraftFlowStep,
+  type DraftStepEnter,
   type DraftNode,
   type DraftNodeType,
   type EdgeAnchor,
@@ -76,12 +80,15 @@ import {
   type OpenPointKind,
   type OpenPointTarget,
   OPEN_POINT_KINDS,
+  STEP_SHOWS,
+  type StepShow,
   type ViewLevel,
   type DraftOrigin,
 } from './types';
 import { clamp } from '../lib/math';
 import { isRecord } from '../lib/isRecord';
-import { normalizeOpenPointText, normalizeTargets, OPEN_POINT_ID_PREFIX } from './openPoints';
+import { normalizeOpenPointText, normalizeTargets, OPEN_POINT_ID_PREFIX, parseReplies } from './openPoints';
+import { cleanOwner, parseLinks } from './partContext';
 import { normalizeSequence } from './validateSequence';
 import { INK_ID_PREFIX, parseInkStroke } from './ink';
 import { normalizeStyle } from './style';
@@ -523,6 +530,24 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       const link = safeId(candidate.link);
       if (link) node.link = link;
     }
+    if (isArchitecture(node)) {
+      // The thing this shape is a drawing of. Read on its own for the same reason a Junction's
+      // link is: a shared session checks one shape at a time, and a thing drawn once is no error.
+      // Held to what a node id is, because the first group a shape founds is named by its own id.
+      const same = safeNodeId(candidate.same);
+      if (same) {
+        node.same = same;
+        // Only beside `same`: a shape that is its own thing has no other drawings to differ from.
+        if (candidate.ownName === true) node.ownName = true;
+      }
+      // A fact about this drawing, read on its own: whether the part exists is the file's to say
+      // (`document/proposed.ts`), never one shape's against another's.
+      if (candidate.proposed === true) node.proposed = true;
+      const owner = cleanOwner(candidate.owner);
+      if (owner) node.owner = owner;
+      const links = parseLinks(candidate.links);
+      if (links) node.links = links;
+    }
     if (type === 'text') {
       const textRole = oneOfOptional<TextRole>(candidate.textRole, TEXT_ROLES);
       if (textRole !== undefined) node.textRole = textRole;
@@ -758,6 +783,9 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
 
     const edgeEvidence = parseEvidence(candidate.evidence);
     if (edgeEvidence) edge.evidence = edgeEvidence;
+    // A person's join of two references stands only while the references it joined are there.
+    if (candidate.confirmed === true && confirmedHolds(edge.evidence)) edge.confirmed = true;
+    if (candidate.proposed === true) edge.proposed = true;
     edges.push(edge);
   }
 
@@ -882,9 +910,24 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
           }
         : undefined;
 
+      // The picture a step shows, fitted to whatever window presents it. Unreadable, it is dropped
+      // rather than guessed at: the step then frames itself, as one without it always has.
+      const frame = isRecord(candidateStep.frame) ? cleanStepFrame(candidateStep.frame) : undefined;
+
+      // The shape a step goes inside must be one of this room that can hold an inside. The flow it
+      // names is in that shape's room, not this one, and is kept as given: it is looked up when the
+      // step is played, and one that is not there by then shows the room instead.
+      const rawEnter = isRecord(candidateStep.enter) ? candidateStep.enter : undefined;
+      const enterNodeId = typeof rawEnter?.nodeId === 'string' ? nodeIdRemap.get(rawEnter.nodeId) : undefined;
+      const enterNode = enterNodeId ? byId.get(enterNodeId) : undefined;
+      const enter: DraftStepEnter | undefined =
+        enterNode && CAN_HOLD_INSIDE.includes(enterNode.type)
+          ? { nodeId: enterNode.id, ...(safeId(rawEnter?.flowId) ? { flowId: safeId(rawEnter?.flowId)! } : {}) }
+          : undefined;
+
       // A step with nothing left to show at all — no primary, no extras, no
-      // explicit view — is the only case actually dropped.
-      if (!edgeId && extraEdgeIds.length === 0 && extraNodeIds.length === 0 && !viewport) {
+      // view of its own, no shape to go inside — is the only case actually dropped.
+      if (!edgeId && extraEdgeIds.length === 0 && extraNodeIds.length === 0 && !viewport && !frame && !enter) {
         droppedFlowSteps += 1;
         continue;
       }
@@ -900,14 +943,23 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       if (edgeId) step.edgeId = edgeId;
       if (extraEdgeIds.length > 0) step.extraEdgeIds = extraEdgeIds;
       if (extraNodeIds.length > 0) step.extraNodeIds = extraNodeIds;
-      if (viewport) step.viewport = viewport;
+      // One view of its own, never two: a frame is what is shown, and the older camera beside it
+      // would only be something to disagree with.
+      if (frame) step.frame = frame;
+      else if (viewport) step.viewport = viewport;
+      if (enter) step.enter = enter;
       const caption = text(candidateStep.caption, LIMITS.maxLabelLength)?.trim();
       if (caption) step.caption = caption;
+      const note = text(candidateStep.note, LIMITS.maxStepNoteLength)?.trim();
+      if (note) step.note = note;
+      const show = oneOfOptional<StepShow>(candidateStep.show, STEP_SHOWS);
+      if (show) step.show = show;
       steps.push(step);
     }
 
     const flow: DraftFlow = { id, title, steps };
     if (flowAccent !== undefined) flow.accent = flowAccent;
+    if (candidateFlow.buildUp === true) flow.buildUp = true;
     flows.push(flow);
   }
 
@@ -1015,6 +1067,8 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       const resolution = text(candidate.resolution, LIMITS.maxOpenPointContextLength);
       const normalizedResolution = resolution === undefined ? '' : normalizeOpenPointText(resolution);
       if (normalizedResolution) point.resolution = normalizedResolution;
+      const replies = parseReplies(candidate.replies);
+      if (replies) point.replies = replies;
       openPoints.push(point);
     }
     if (droppedPoints > 0) {
@@ -1066,6 +1120,14 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       repairs.push(...styleRepairs);
       return style === undefined ? {} : { style };
     })(),
+    // The sources the file is connected to, read at the root only and rebuilt from an id and a name
+    // each: nothing else written beside them is kept. Absent stays absent.
+    ...(() => {
+      if (!isRoot) return {};
+      const { sources, repairs: sourceRepairs } = normalizeSources(raw.sources);
+      repairs.push(...sourceRepairs);
+      return sources === undefined ? {} : { sources };
+    })(),
   };
 
   // What this room kept comes off the file's allowance before any room inside it is looked at.
@@ -1075,6 +1137,10 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
   ctx.budget.ink -= ink.length;
   if (isRoot) {
     drainInsides(ctx, repairs);
+    // Every room is read: a join stands only on references of two sources this file lists.
+    const held = heldJoins(document);
+    document.nodes = held.nodes;
+    document.edges = held.edges;
     // Only now does `ctx` know every id in the file, rooms included, so only now can a target be told
     // from a dangling one. An open point is *about* its targets: an attachment to a shape that is gone
     // is dropped, and a point with none left is dropped with it

@@ -2,6 +2,10 @@ import { playbackFlowOf } from '../document/sequenceFlow';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useReactFlow, useReactFlowStoreApi, useViewportStore } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
+import { CAMERA_MS } from '../camera/moves';
+import { landingCamera } from '../canvas/depthCamera';
+import { headingTo, settled } from '../canvas/liveCamera';
+import { betweenRooms, cross } from '../commands/presentation';
 import { flowIsPlayable } from '../document/flow';
 import { boundsOf, type Bounds } from '../document/operations';
 import type { DraftEdge, DraftFlow, DraftNode, DraftViewport } from '../document/types';
@@ -11,10 +15,12 @@ import { nodeIndex } from '../store/selectors';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import { flowOverviewBounds, stepComposition } from './composition';
-import { captionCornerFor, composeStep, frameManualStep, frameOverview, frameStep, screenRectOf, type Insets } from './framing';
+import { captionCornerFor, composeStep, fitFrame, frameManualStep, frameOverview, frameStep, screenRectOf } from './framing';
+import { CAPTION_SIZE, PRESENTATION_INSETS, READER_INSETS, overviewInsets } from './insets';
 import { RESPONSE_PHASE_DELAY_MS } from './responsePhase';
 import { motionMs } from '../lib/motion';
 
+import { captionFootprint } from './landing';
 import { resolveFlowStep, resolveFlowSteps, type FlowPlaybackStep } from './steps';
 
 // Re-exported for the editor's own callers: the resolver itself lives in `steps.ts`, free of React.
@@ -41,6 +47,15 @@ export interface FlowPlaybackController {
   derived: boolean;
   /** Playback is active but no flow has been chosen yet — show the picker. */
   picking: boolean;
+  /**
+   * How many steps that went inside a shape are waiting to be come back to (`commands/presentation.ts`):
+   * `0` for a flow told in the room presenting began in.
+   */
+  depth: number;
+  /** Inside a shape a step went into, with no flow of that room being told: the room is shown as a whole. */
+  wholeRoom: boolean;
+  /** The flow a step meant to tell in here and could not — see `FlowPlaybackState.unplayed`. */
+  unplayed: { flowId: string; title?: string } | null;
   /** The opening (title and overview, before step 1), a step, or the closing overview after the last. */
   stage: PlaybackStage;
   /** The closing of the last flow: nothing follows, and the strip says so. */
@@ -62,7 +77,10 @@ export interface FlowPlaybackController {
   replay: () => void;
   /** Pull the camera back to the whole flow, keeping the step. `resumeFraming` returns to it. */
   overview: () => void;
-  /** Hand the camera back to the flow after a manual pan or zoom, or an overview. */
+  /**
+   * Hand the camera back to the flow after a manual pan or zoom, or an overview. In a room a step
+   * went inside, shown as a whole, there is no flow to hand it to: the room is landed again.
+   */
   resumeFraming: () => void;
   /** The next/previous flow in document order, started at its own opening. Never wraps: running
    *  off the end of the last flow is the end of the walkthrough, and silently looping back to the
@@ -71,38 +89,13 @@ export interface FlowPlaybackController {
   previousFlow: () => void;
 }
 
-/**
- * The room presentation chrome takes from the view, in screen pixels — the exit control above,
- * the control strip and a caption row below, a margin either side — so a framed interaction never
- * lands under any of it. `PresentationCallout` keeps off the same chrome by measuring it; the
- * camera is decided before that chrome has necessarily laid out, so it reserves the room up front.
- */
-export const PRESENTATION_INSETS: Insets = { top: 64, right: 40, bottom: 128, left: 40 };
-const READER_INSETS: Insets = { top: 32, right: 32, bottom: 32, left: 32 };
-/** The step caption's footprint the corner choice keeps clear (`.dc-present-caption`). The card is
- *  sized to its content, so this is an ordinary step's: a headline over two lines, a caption of a
- *  line or two and a row of chips. At 132 it was the card's height cap too, and cut its chips off. */
-export const CAPTION_SIZE = { width: 360, height: 224 };
-/** The opening and closing card's footprint (`.dc-present-card`): its column, or its row. */
-const CARD_COLUMN = 500;
-const CARD_ROW = 200;
-/** Wide enough for the card to take a column beside the diagram, like a plate's caption; narrower
- *  views give it a row underneath instead. */
-const CARD_COLUMN_MIN_VIEW = 1100;
+// The insets and card footprints live apart from the hook (`insets.ts`), for whoever frames without
+// React; named here as they always were for the editor's own callers.
+export { CAPTION_SIZE, PRESENTATION_INSETS, overviewInsets };
 
-/** The room an overview leaves for its card — it sits bottom-left, so the diagram is composed to
- *  its right on a wide view and above it on a narrow one, never underneath it. */
-export function overviewInsets(view: { width: number; height: number }): Insets {
-  return view.width >= CARD_COLUMN_MIN_VIEW
-    ? { ...PRESENTATION_INSETS, left: CARD_COLUMN }
-    : { ...PRESENTATION_INSETS, bottom: PRESENTATION_INSETS.bottom + CARD_ROW };
-}
-
-/** How long each camera move takes — a slide is quicker than a cut, and an overview settles slowest. */
-const NUDGE_MS = 320;
-const CUT_MS = 440;
-const OVERVIEW_MS = 520;
-const RESIZE_MS = 240;
+/** How long each camera move takes — a slide is quicker than a cut, and an overview settles slowest.
+ *  The camera's own named moves (`camera/moves.ts`), shared with every other way it travels. */
+const { nudge: NUDGE_MS, cut: CUT_MS, overview: OVERVIEW_MS, resize: RESIZE_MS } = CAMERA_MS;
 
 /**
  * Presentation Mode: walking someone through a flow, one connection at a time.
@@ -130,6 +123,8 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
       walk: state.flowPlayback.walk,
       step: state.flowPlayback.step,
       stage: state.flowPlayback.stage,
+      depth: state.flowPlayback.outer?.length ?? 0,
+      unplayed: state.flowPlayback.unplayed,
     })),
   );
   const setFlowPlayback = useEditorStore((state) => state.setFlowPlayback);
@@ -174,12 +169,17 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
     if (pending && useUiStore.getState().presentation.framing !== 'manual' && performance.now() < pending.until) {
       return pending.camera;
     }
-    return getViewport();
+    // A room this presentation has just come into is still being landed: where that move ends is
+    // where the camera is (`canvas/liveCamera.ts`), unless a hand has taken it since.
+    return useUiStore.getState().presentation.framing === 'manual' ? getViewport() : settled(getViewport());
   }, [getViewport]);
   const moveTo = useCallback(
     (camera: DraftViewport, ms: number, framing: 'guided' | 'overview' = 'guided') => {
       const duration = motionMs(ms);
       intended.current = { camera, until: performance.now() + duration + 40 };
+      // The same for anything outside the presentation that asks where the camera is: a room left
+      // mid-move is remembered as the frame the move was going to (`canvas/liveCamera.ts`).
+      headingTo(camera, duration);
       useUiStore.getState().setPresentation({ framing });
       void setViewport(camera, { duration });
     },
@@ -217,6 +217,16 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
   const frameStepFor = useCallback(
     (target: FlowPlaybackStep, { resize = false, settle = false, fresh = false } = {}) => {
       const ui = useUiStore.getState();
+      // A step with a picture of its own shows that picture, fitted to this window and clear of
+      // its caption (`fitFrame`): what its author framed, on whatever screen it is told.
+      if (target.frame) {
+        const pane = { width: viewWidth, height: viewHeight };
+        if (pane.width <= 0 || pane.height <= 0) return;
+        const lit = stepComposition(target, nodeIndex(useEditorStore.getState().document.nodes), routeBoxesFor(target));
+        moveTo(fitFrame(target.frame, pane, insets, captionFootprint(target)), resize ? RESIZE_MS : CUT_MS);
+        ui.setPresentation({ focus: lit?.bounds ?? null, captionCorner: 'bottom-left' });
+        return;
+      }
       // An explicit per-step viewport is shown verbatim — no bounds, no fit.
       if (target.viewport) {
         moveTo(target.viewport, resize ? RESIZE_MS : CUT_MS);
@@ -254,7 +264,7 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
 
   /** Frame the whole flow, for the opening, the closing and the Overview action. */
   const frameFlow = useCallback(
-    (target: DraftFlow, framing: 'guided' | 'overview', ms = OVERVIEW_MS) => {
+    (target: DraftFlow, framing: 'guided' | 'overview', ms: number = OVERVIEW_MS) => {
       const { document } = useEditorStore.getState();
       const bounds = flowOverviewBounds(document.nodes, document.edges, target);
       const ui = useUiStore.getState();
@@ -270,8 +280,15 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
     [insets, moveTo, reader, viewHeight, viewWidth],
   );
 
+  // Between rooms (a step went inside a shape, or the telling is on its way back out) the camera is
+  // the landing's, and the room on screen is on its way out. Everything below that moves the camera
+  // or changes what is told asks `betweenRooms` first and drops the press: stepping and jumping,
+  // another flow (the picker, ⇧←/⇧→, the palette), Overview and Re-centre. Dropped, not kept for
+  // when the room has landed: it was aimed at a step or a flow of the room being left. Only Next
+  // and Previous used to ask, and any of the others flew the camera against the landing.
   const goTo = useCallback(
     (target: number) => {
+      if (betweenRooms()) return;
       if (steps.length === 0) return;
       const clamped = clamp(target, 1, steps.length);
       const settle = useEditorStore.getState().flowPlayback.stage !== undefined;
@@ -284,6 +301,7 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
 
   const pickFlow = useCallback(
     (flowId: string, sequenceNodeId?: string) => {
+      if (betweenRooms()) return;
       const { document } = useEditorStore.getState();
       const chosen = playbackFlowOf(document, flowId, sequenceNodeId);
       if (!chosen || !flowIsPlayable(document, chosen)) return;
@@ -299,7 +317,7 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
       // a sequence telling itself is not one of them, and the lens has nothing to show for it.
       if (sequenceNodeId === undefined) useEditorStore.getState().setSelectedFlowId(flowId);
       if (matchedIndex < 0) {
-        setFlowPlayback({ active: true, flowId, sequenceNodeId, walk: undefined, step: 0, stage: 'opening' });
+        setFlowPlayback({ active: true, flowId, sequenceNodeId, walk: undefined, step: 0, stage: 'opening', unplayed: undefined });
         frameFlow(chosen, 'guided');
         return;
       }
@@ -389,42 +407,69 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
     frameFlow(flow, 'guided');
   }, [flow, frameFlow, setFlowPlayback]);
 
+  // Stepping on or back across a room (a step that goes inside a shape, and the way back out of
+  // it) is decided and made in `commands/presentation.ts`; everything else is a step within the flow.
   const next = useCallback(() => {
+    if (betweenRooms()) return;
+    if (!reader && cross('next')) return;
     if (stage === 'opening') goTo(1);
     else if (stage === 'closing') nextFlow();
     else if (flowPlayback.step >= steps.length) close();
     else goTo(flowPlayback.step + 1);
-  }, [close, flowPlayback.step, goTo, nextFlow, stage, steps.length]);
+  }, [close, flowPlayback.step, goTo, nextFlow, reader, stage, steps.length]);
 
   const previous = useCallback(() => {
+    if (betweenRooms()) return;
+    if (!reader && cross('previous')) return;
     if (stage === 'closing') goTo(steps.length);
     else if (stage === 'opening') return;
     else if (flowPlayback.step <= 1) open();
     else goTo(flowPlayback.step - 1);
-  }, [flowPlayback.step, goTo, open, stage, steps.length]);
+  }, [flowPlayback.step, goTo, open, reader, stage, steps.length]);
 
   const first = useCallback(() => goTo(1), [goTo]);
   const last = useCallback(() => goTo(steps.length), [goTo, steps.length]);
   const replay = first;
 
   const overview = useCallback(() => {
+    if (betweenRooms()) return;
     if (!flow) return;
     frameFlow(flow, stage === 'step' ? 'overview' : 'guided');
   }, [flow, frameFlow, stage]);
 
   const resumeFraming = useCallback(() => {
-    if (!flow) return;
+    if (betweenRooms()) return;
+    if (!flow) {
+      // The room a step went inside, shown as a whole, has no flow to hand the camera back to: it
+      // is landed again as it was on arrival, by the room's own rule (`landingCamera`). `R` used to
+      // do nothing here, and a presenter who had panned away had no way back to the picture.
+      const editor = useEditorStore.getState();
+      const { active, flowId, outer } = editor.flowPlayback;
+      if (!active || flowId !== null || !outer?.length) return;
+      const room = landingCamera(editor.document.nodes, { width: viewWidth, height: viewHeight }, null, editor.path.length > 0);
+      if (!room) return;
+      intended.current = null;
+      // Back to the whole of something, as a flow's own overview is.
+      moveTo(room, OVERVIEW_MS);
+      return;
+    }
     // Nothing in flight is the presenter's any more: judge against the live camera.
     intended.current = null;
     useUiStore.getState().setPresentation({ framing: 'guided' });
     if (current) frameStepFor(current, { fresh: true });
     else frameFlow(flow, 'guided');
-  }, [current, flow, frameFlow, frameStepFor]);
+  }, [current, flow, frameFlow, frameStepFor, moveTo, viewHeight, viewWidth]);
 
   // Deleting the connection you are standing on, or the flow itself, should
   // not strand playback in a broken state.
   useEffect(() => {
     if (!flowPlayback.active || flowPlayback.flowId === null) return; // Picker showing — nothing to reconcile yet.
+    if (steps.length === 0 && flowPlayback.depth > 0) {
+      // Inside a shape a step went into, the walkthrough is still under way: the room is shown as a
+      // whole (as it is when the step names a flow that is not there) and stepping on comes back out.
+      setFlowPlayback({ flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined, unplayed: { flowId: flowPlayback.flowId } });
+      return;
+    }
     if (steps.length === 0) {
       // Losing the flow you were on is not a reason to lose the presentation. With other flows
       // still worth showing, fall back to the picker — the presenter picks up on another story
@@ -439,7 +484,7 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
       return;
     }
     if (flowPlayback.step > steps.length) setFlowPlayback({ step: steps.length });
-  }, [flowPlayback.active, flowPlayback.flowId, flowPlayback.step, playableFlows.length, setFlowPlayback, steps.length]);
+  }, [flowPlayback.active, flowPlayback.depth, flowPlayback.flowId, flowPlayback.step, playableFlows.length, setFlowPlayback, steps.length]);
 
   // A step's own two-phase request/response pulse (see `DraftEdge.hasResponse`, `FlowPlaybackState.phase`).
   // Reset happens here, in exactly one place, keyed only on what actually identifies "a new step to
@@ -468,6 +513,8 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
     const moment = momentRef.current;
     if (!moment.active || !moment.flow || viewWidth === 0 || viewHeight === 0) return;
     if (useUiStore.getState().presentation.framing !== 'guided') return;
+    // Between rooms the camera is the landing's, like every other move here.
+    if (betweenRooms()) return;
     if (moment.current) moment.frameStepFor(moment.current, { resize: true });
     else moment.frameFlow(moment.flow, 'guided', RESIZE_MS);
   }, [viewWidth, viewHeight]);
@@ -475,9 +522,17 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
   // A walk reshaped under the presenter (`editorStore.tellWalkNext`: a connector clicked to be
   // told next) lands on a step nobody framed, since the store has no camera. Keyed on the walk
   // alone: starting one frames its own opening, where there is no step to frame here.
+  //
+  // Reshaped means a walk took a walk's place. A walk appearing where there was none is one being
+  // picked up again after the presenter looked inside a shape (`commands/telling.ts`), and the
+  // room they came back to has already landed on the view it was told in: framing it here moved
+  // the camera a second time, under that room's flight.
+  const walkBefore = useRef(flowPlayback.walk);
   useEffect(() => {
+    const reshaped = walkBefore.current !== undefined && flowPlayback.walk !== undefined;
+    walkBefore.current = flowPlayback.walk;
     const moment = momentRef.current;
-    if (!moment.active || !flowPlayback.walk || !moment.current) return;
+    if (!reshaped || !moment.active || !moment.current) return;
     moment.frameStepFor(moment.current);
   }, [flowPlayback.walk]);
 
@@ -493,9 +548,15 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
       current,
       active: flowPlayback.active,
       derived: flow !== null && flow === flowPlayback.walk,
-      picking: flowPlayback.active && flowPlayback.flowId === null,
+      picking: flowPlayback.active && flowPlayback.flowId === null && flowPlayback.depth === 0,
+      depth: flowPlayback.depth,
+      wholeRoom: flowPlayback.active && flowPlayback.flowId === null && flowPlayback.depth > 0,
+      unplayed: flowPlayback.unplayed ?? null,
       stage,
-      atEnd: stage === 'closing' && !upcoming,
+      // Inside a shape a step went into, the end of what is told here is the way back out. Not for
+      // a walk or a sequence told in there, which the walkthrough leaves alone (`crossingFor`):
+      // nothing follows its closing, and the strip must not offer a Next that does nothing.
+      atEnd: stage === 'closing' && !upcoming && (flowPlayback.depth === 0 || flowIndex < 0),
       canStart: playableFlows.length > 0,
       start,
       pickFlow,
@@ -521,6 +582,8 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
       flowPlayback.active,
       flowPlayback.flowId,
       flowPlayback.walk,
+      flowPlayback.depth,
+      flowPlayback.unplayed,
       current,
       stage,
       upcoming,

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { proposedSetOf } from '../../store/proposed';
 import {
   collectLevels,
   copyImage,
@@ -51,6 +52,7 @@ import { resolveStyle } from '../../render/style/resolve';
 import { fittedScale } from '../../render/png/rasterize';
 import { count } from '../../lib/plural';
 import { hasUnresolvedIn } from '../../openPoints/collect';
+import { hasSourceReferences, withoutSourceReferences } from '../../document/sources';
 
 const EXPORT_MODE_PREFERENCE = 'export-mode';
 const EXPORT_DOCUMENT_FORMAT_PREFERENCE = 'export-document-format';
@@ -151,6 +153,15 @@ export function ExportDialog() {
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [shareCopyFailed, setShareCopyFailed] = useState(false);
   const [shareStage, setShareStage] = useState<ShareStage | null>(null);
+  // Source references (file paths and names from the person's own source) go out only when asked
+  // for, for this link, picture or download: off every time the dialog opens, on any diagram.
+  const [includeSources, setIncludeSources] = useState(false);
+  // The file is the person's own copy, so it is whole unless they say otherwise: a copy made as a
+  // backup never loses its references silently, and someone sending it can untick the box. On
+  // every time the dialog opens.
+  const [fileKeepsSources, setFileKeepsSources] = useState(true);
+  // Asked only of a diagram that cites or lists a source: read once per open, not per frame.
+  const [citesSources, setCitesSources] = useState(false);
   const shareAttempt = useRef(0);
   const shareAbort = useRef<AbortController | null>(null);
   const running = useRef(false);
@@ -171,6 +182,9 @@ export function ExportDialog() {
     setShareCopyFailed(false);
     setShareChoice(null);
     setProtectedLink(true);
+    setIncludeSources(false);
+    setFileKeepsSources(true);
+    setCitesSources(open && hasSourceReferences(fileOf(useEditorStore.getState())));
   }, [open, shareSessionId]);
   /* oxlint-enable react/set-state-in-effect */
   useEffect(() => () => { shareAttempt.current += 1; shareAbort.current?.abort(); }, []);
@@ -204,6 +218,7 @@ export function ExportDialog() {
     preset,
     notify,
     onFinished: () => close(),
+    bundleSources: citesSources && includeSources,
   });
 
   // The notice belongs to one wait: once nothing is running it is dropped, so the next export does
@@ -223,6 +238,8 @@ export function ExportDialog() {
     setProtectedLink(true);
     setShareChoice(null);
     setShareLink(null);
+    setIncludeSources(false);
+    setFileKeepsSources(true);
     setOpen(false);
   };
 
@@ -257,6 +274,15 @@ export function ExportDialog() {
   // The whole file goes inside an editable image, every room, the way a `.draftcanvas` carries it —
   // whatever room the picture itself shows.
   const embedded = () => (editable ? fileWithLiveViewport(useEditorStore.getState()) : undefined);
+  const sharesSources = citesSources && includeSources;
+  const sourcesOption = citesSources ? { checked: includeSources, onChange: setIncludeSources } : undefined;
+  const fileOption = citesSources ? { checked: fileKeepsSources, onChange: setFileKeepsSources } : undefined;
+  // An exported file: everything the diagram holds, unless the person unticked its references for
+  // this copy. The diagram itself, wherever it is kept, is never changed by exporting it.
+  const copyToExport = () => {
+    const file = fileWithLiveViewport(useEditorStore.getState());
+    return fileKeepsSources ? file : withoutSourceReferences(file);
+  };
 
   // "Every level" is only a question when there is a level below this one; a flat canvas has one
   // picture. A selection belongs to one room, so the two cannot combine.
@@ -280,6 +306,8 @@ export function ExportDialog() {
     openPoints: hasOpenPoints ? includeOpenPoints : false,
     // What the canvas shows is what the image carries: the legend follows the canvas's own switch.
     legend: legendShown,
+    // Drawn as proposed as the canvas draws it: what the whole file leaves out of what exists.
+    proposedEdges: proposedSetOf(useEditorStore.getState()).edges,
   };
 
   const title = document.metadata.title;
@@ -380,7 +408,7 @@ export function ExportDialog() {
       setShareCopyFailed(false);
       const copied = await copyShareLink(fileWithLiveViewport(useEditorStore.getState()), notify, chosenShare.start, protectedLink ? passphrase : undefined, (url) => {
         if (attempt === shareAttempt.current) setShareLink(url);
-      }, { signal: controller.signal, onProgress: (stage) => { if (attempt === shareAttempt.current) setShareStage(stage); } });
+      }, { signal: controller.signal, sources: sharesSources, onProgress: (stage) => { if (attempt === shareAttempt.current) setShareStage(stage); } });
       if (attempt === shareAttempt.current) setShareCopyFailed(!copied);
     } finally {
       if (attempt === shareAttempt.current) {
@@ -425,7 +453,7 @@ export function ExportDialog() {
         ? {
             label: 'Export file',
             disabled: busy,
-            onClick: () => void run(() => exportProjectFile(fileWithLiveViewport(useEditorStore.getState())), 'File export'),
+            onClick: () => void run(() => exportProjectFile(copyToExport()), 'File export'),
           }
         : { label: 'Export securely…', disabled: busy, onClick: () => setSecurePromptOpen(true) }
       : levelsOn
@@ -443,12 +471,12 @@ export function ExportDialog() {
             label: 'Export PNG',
             disabled: busy,
             onClick: () =>
-              void run(() => exportPngFile(document, { ...options, scale: Number(pngScale), editable: embedded() }), 'PNG export'),
+              void run(() => exportPngFile(document, { ...options, scale: Number(pngScale), editable: embedded(), editableSources: sharesSources }), 'PNG export'),
           }
         : {
             label: 'Export SVG',
             disabled: busy,
-            onClick: () => void run(() => exportSvgFile(document, { ...options, editable: embedded() }), 'SVG export'),
+            onClick: () => void run(() => exportSvgFile(document, { ...options, editable: embedded(), editableSources: sharesSources }), 'SVG export'),
           };
 
   // The same export, pointed at the clipboard. The dialog stays open: a copy is often the first of
@@ -466,8 +494,8 @@ export function ExportDialog() {
           disabled: busy,
           task: () =>
             imageFormat === 'png'
-              ? copyImage(document, { ...options, scale: Number(pngScale), editable: embedded() })
-              : copySvg(document, { ...options, editable: embedded() }),
+              ? copyImage(document, { ...options, scale: Number(pngScale), editable: embedded(), editableSources: sharesSources })
+              : copySvg(document, { ...options, editable: embedded(), editableSources: sharesSources }),
         }
       : null;
   const runCopy = async () => {
@@ -539,10 +567,10 @@ export function ExportDialog() {
             ? <ExportShareProgress stage={shareStage} onCancel={cancelShare} />
             : shareLink
             ? <ExportShareResult url={shareLink} protectedLink={protectedLink} copyFailed={shareCopyFailed} busy={busy} onEdit={() => { setShareLink(null); setShareCopyFailed(false); }} />
-            : <ExportSharePanel choices={shareChoices} choice={chosenShare.key} onChoice={setShareChoice} protectedLink={protectedLink} onProtectedLink={(value) => { setProtectedLink(value); setPassphrase(''); setConfirmation(''); }} passphrase={passphrase} onPassphrase={setPassphrase} confirmation={confirmation} onConfirmation={setConfirmation} busy={busy} onSubmit={() => { if (!cta.disabled) cta.onClick(); }} />)}
-          {effectiveMode === 'document' && <ExportDocumentPanel format={documentFormat} onChange={setDocumentFormat} />}
+            : <ExportSharePanel choices={shareChoices} choice={chosenShare.key} onChoice={setShareChoice} protectedLink={protectedLink} onProtectedLink={(value) => { setProtectedLink(value); setPassphrase(''); setConfirmation(''); }} passphrase={passphrase} onPassphrase={setPassphrase} confirmation={confirmation} onConfirmation={setConfirmation} busy={busy} onSubmit={() => { if (!cta.disabled) cta.onClick(); }} sources={sourcesOption} />)}
+          {effectiveMode === 'document' && <ExportDocumentPanel format={documentFormat} onChange={setDocumentFormat} sources={fileOption} />}
 
-          {effectiveMode === 'docs' && docs && <ExportDocsPanel docs={docs} />}
+          {effectiveMode === 'docs' && docs && <ExportDocsPanel docs={docs} sources={sourcesOption} />}
 
           {inRoom && effectiveMode === 'image' && (
             <ExportScope whole={wholeCanvas} roomName={roomName} onChange={setWholeCanvas} />
@@ -573,6 +601,7 @@ export function ExportDialog() {
               onEveryLevelChange={setEveryLevel}
               editable={editable}
               onEditableChange={setEditable}
+              sources={sourcesOption}
             />
           )}
         </div>
@@ -589,7 +618,7 @@ export function ExportDialog() {
           onCancel={() => setSecurePromptOpen(false)}
           onConfirm={(passphrase) =>
             void run(async () => {
-              await exportSecureProjectFile(fileWithLiveViewport(useEditorStore.getState()), passphrase);
+              await exportSecureProjectFile(copyToExport(), passphrase);
               setSecurePromptOpen(false);
             }, 'Secure export')
           }

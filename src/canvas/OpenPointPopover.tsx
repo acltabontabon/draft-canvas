@@ -15,6 +15,7 @@ import { Icon } from '../ui/common/Icon';
 import { rightClearance } from './canvasFrame';
 import { edgeLabelPoint, rectOfInternal } from './edgeGeometry';
 import { OpenPointGlyph } from './OpenPointGlyph';
+import { OpenPointReplies } from './OpenPointReplies';
 import {
   anchorsForRect,
   placementTransform,
@@ -47,8 +48,10 @@ const LEFT_CLEARANCE = 12;
  * While presenting the same popover is read-only: a presenter can show what is open without any
  * editing surface appearing over the story.
  *
- * Enter in the context field commits and closes (Shift+Enter for a new line); Escape closes and
- * hands focus back to the marker it came from. Typing writes straight to the document, coalesced
+ * Under each point, the replies to it in the order they were written, and a line to add one
+ * (`OpenPointReplies`). Enter in the context field commits and closes (Shift+Enter for a new line);
+ * Enter in the reply field sends and keeps it open for the next. Escape closes and hands focus back
+ * to the marker it came from. Typing writes straight to the document, coalesced
  * into one undo step per point (`setOpenPointContext`), the way an action's text is.
  */
 export function OpenPointPopover() {
@@ -436,6 +439,7 @@ function OpenPointRow({
           </span>
           {point.context ? <p className="dc-open-point-text">{point.context}</p> : <p className="dc-open-point-text dc-open-point-text-empty">No context was added.</p>}
           {sharedLine && <span className="dc-open-point-shared">{sharedLine}</span>}
+          <OpenPointReplies point={point} readOnly field="open" />
         </>
       ) : (
         <>
@@ -476,6 +480,7 @@ function OpenPointRow({
               onClick={() => useEditorStore.getState().removeOpenPoint(point.id)}
             />
           </div>
+          <OpenPointReplies point={point} readOnly={false} field="open" />
         </>
       )}
     </li>
@@ -519,6 +524,7 @@ function ResolvedRow({
       ) : point.resolution ? (
         <p className="dc-open-point-text dc-open-point-resolution">{point.resolution}</p>
       ) : null}
+      <OpenPointReplies point={point} readOnly={readOnly} field="asked" />
       {!readOnly && (
         <div className="dc-open-point-actions">
           {!editing && (

@@ -84,7 +84,10 @@ export function handleAgentRequest(request: AgentEditorRequest): AgentEditorRepl
   if (busy) return { kind: 'refused', code: 'BUSY', revision, reason: busy };
   // Not busy: no retry makes a read-only copy writable, so the agent is told not to try.
   if (useUiStore.getState().readOnly) return { kind: 'refused', code: 'READ_ONLY', revision, reason: 'The diagram is open read-only.' };
-  const applied = state.applyToFile(request.label, () => request.file);
+  // As given: the agent's side settled what it changed about a part drawn in several views
+  // (`agent/patch.ts`). The file arrives as a copy, so settled again every group in it would look
+  // edited, and ones the agent never touched would be rewritten.
+  const applied = state.applyToFile(request.label, () => request.file, undefined, { asGiven: true });
   if (applied) {
     // History records an agent's reviewed changes as one revision per batch, not one per write.
     noteAgentCommit('Coding agent');

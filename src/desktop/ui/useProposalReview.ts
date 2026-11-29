@@ -61,14 +61,6 @@ async function dryRunOf(base: DraftDocument, proposal: Proposal): Promise<Omit<D
   }
 }
 
-export function countsLabel(counts: Proposal['counts']): string {
-  const parts: string[] = [];
-  if (counts.added) parts.push(`${counts.added} added`);
-  if (counts.updated) parts.push(`${counts.updated} modified`);
-  if (counts.removed) parts.push(`${counts.removed} removed`);
-  return parts.length ? parts.join(' · ') : 'No changes';
-}
-
 /**
  * Everything it takes to review one proposal in the review panel:
  * a dry run against the live diagram, its canvas ghost, and Accept, Reject, Dismiss and Mark as
@@ -267,7 +259,7 @@ export function useProposalReview(proposal: Proposal, onChanged: ProposalChanged
         // revision `ready` was worked out at lets `applyToFile` refuse atomically, inside the same
         // synchronous pass that would otherwise commit.
         const file = ready.file;
-        const applied = useEditorStore.getState().applyToFile(`Applied proposal: ${proposal.summary}`, () => file, ready.revision);
+        const applied = useEditorStore.getState().applyToFile(`Applied proposal: ${proposal.summary}`, () => file, ready.revision, { asGiven: true });
         if (!applied) {
           setError('The diagram changed while this was being accepted. Nothing was committed; accept it again.');
           return begun.proposal;

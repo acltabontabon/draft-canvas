@@ -3,8 +3,8 @@
  * queue with consumers and no dead-letter path, a dead-letter queue fed by something other than the
  * queue whose messages it parks, a cache nothing fills, a database two services write.
  * The same findings serve the agent (`read_diagram`'s `review`, the receipts' advisories) and the
- * person (the desktop companion can say them in its own voice), so they are plain data: a code, the
- * ids involved, and a factual sentence naming the parts by label.
+ * person (the editor's Checks, the command line), so they are plain data: a code, the ids
+ * involved, and a factual sentence naming the parts by label.
  *
  * Silence over guesses. A finding is only made when the model says it: a connector's semantic counts
  * when the author chose it, or when it is the inferred default *and* nothing else is written on the
@@ -173,7 +173,7 @@ export function reviewView(nodes: readonly DraftNode[], edges: readonly DraftEdg
           found.push({
             code: 'no-dead-letter',
             ids: [node.id, ...consumers],
-            message: `${titled('queue', node.id)} has ${consumers.size === 1 ? 'a consumer' : 'consumers'} (${list([...consumers].map(name))}) but no dead-letter path: a message that keeps failing has nowhere to go.`,
+            message: `${titled('queue', node.id)} has ${consumers.size === 1 ? 'a consumer' : 'consumers'} (${list([...consumers].map(name))}) but no dead-letter path is drawn for a message that keeps failing.`,
           });
         }
         if (c === 'stream') {
@@ -230,7 +230,7 @@ export function reviewView(nodes: readonly DraftNode[], edges: readonly DraftEdg
         found.push({
           code: 'shared-database',
           ids: [node.id, ...writers],
-          message: `${titled('database', node.id)} has no single owner: ${list([...writers].map(name))} ${writers.size === 2 ? 'both' : 'all'} write to it.`,
+          message: `${list([...writers].map(name))} ${writers.size === 2 ? 'both' : 'all'} write to ${node.text?.trim() ? `database ${name(node.id)}` : name(node.id)}.`,
         });
       }
     }
@@ -327,7 +327,7 @@ export function reviewView(nodes: readonly DraftNode[], edges: readonly DraftEdg
     found.push({
       code: 'call-cycle',
       ids: [there.source, there.target, there.id, back.id],
-      message: `${name(there.source)} and ${name(there.target)} call each other: a call cycle, so neither can change or fail on its own.`,
+      message: `${name(there.source)} and ${name(there.target)} call each other, as drawn.`,
     });
   }
 

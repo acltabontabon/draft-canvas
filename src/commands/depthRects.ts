@@ -1,5 +1,5 @@
 import type { DraftDocument } from '../document/types';
-import { createRoomImage } from './depthImage';
+import { createRoomImage, type RoomImageOptions } from './depthImage';
 
 /** A rectangle in viewport pixels, as `getBoundingClientRect` gives it. */
 export type ScreenRect = { x: number; y: number; width: number; height: number };
@@ -60,7 +60,7 @@ let taken: RoomPicture | null = null;
  * that finds a shape, a handle or the room on screen (`rectOfEntrance`, `rectOfRoom`, a test) finds
  * the copy instead of the real one.
  */
-export function pictureRoom({ grid, room, selectedFlowId }: { grid: boolean; room: DraftDocument; selectedFlowId?: string | null }): void {
+export function pictureRoom({ grid, room, selectedFlowId, shown, proposedEdges }: { grid: boolean; room: DraftDocument; selectedFlowId?: string | null; shown?: RoomImageOptions['shown']; proposedEdges?: ReadonlySet<string> }): void {
   taken = null;
   const viewport = document.querySelector<HTMLElement>('.react-flow__viewport');
   if (!viewport) return;
@@ -134,7 +134,7 @@ export function pictureRoom({ grid, room, selectedFlowId }: { grid: boolean; roo
   let image: Promise<HTMLImageElement | null> = Promise.resolve(null);
   if (box && box.width > 0 && box.height > 0) {
     const camera = new DOMMatrix(layer.style.transform || 'none');
-    image = createRoomImage(room, { x: camera.m41, y: camera.m42, zoom: camera.m22 }, box, { selectedFlowId: selectedFlowId ?? undefined }).then((image) => {
+    image = createRoomImage(room, { x: camera.m41, y: camera.m42, zoom: camera.m22 }, box, { selectedFlowId: selectedFlowId ?? undefined, shown, ...(proposedEdges ? { proposedEdges } : {}) }).then((image) => {
       image.style.opacity = layer.style.opacity;
       return image;
     }, () => null);

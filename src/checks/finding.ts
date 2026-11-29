@@ -41,7 +41,10 @@ export interface Finding {
   rule: string;
   class: FindingClass;
   severity: Severity;
-  /** Shape and connector ids, the one the finding is about first. */
+  /**
+   * Shape and connector ids, the one the finding is about first: what a person, or the editor, goes
+   * to. A part drawn in more than one view is named by the drawing that stands for it.
+   */
   subjects: string[];
   /** The view it is in: owner ids from the document inward. Absent at the top. */
   room?: string[];
@@ -56,12 +59,23 @@ export interface Finding {
 export interface FindingInput extends Omit<Finding, 'id'> {
   /** What tells this finding apart from another by the same rule about the same subjects. */
   selector?: string;
+  /**
+   * What the finding is about, when that is not the shapes in `subjects`: a part drawn in more than
+   * one view is known by an id its drawings share (`Entity.id`), and which drawing stands for it,
+   * and in which view, changes as drawings are added and deleted. Given, the id is worked out from
+   * these in place of `subjects` and `room`, so a waiver or a baseline that names the finding still
+   * does after the drawing it pointed at is gone. Left out for a finding about shapes that are each
+   * their own part, whose id is then exactly what it has always been.
+   */
+  identity?: string[];
 }
 
 /** A finding with its id worked out from what it is about. */
 export function finding(input: FindingInput): Finding {
-  const { selector, ...rest } = input;
-  const key = [rest.rule, (rest.room ?? []).join('/'), rest.subjects.join(','), selector ?? ''].join('\u0000');
+  const { selector, identity, ...rest } = input;
+  const key = identity
+    ? [rest.rule, '', identity.join(','), selector ?? ''].join('\u0000')
+    : [rest.rule, (rest.room ?? []).join('/'), rest.subjects.join(','), selector ?? ''].join('\u0000');
   return { id: fingerprint(key), ...rest };
 }
 

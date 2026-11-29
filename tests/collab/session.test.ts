@@ -161,6 +161,70 @@ describe('hosting from the editor', () => {
     expect(store.getState().document.nodes.find((node) => node.id === 'n_b')!.text).toBe('Theirs');
   });
 
+  it('holds the owner’s own edit as it was sent, and still undoes it', () => {
+    store.getState().apply('Connect', (doc) => addEdges(doc, [createEdge({ id: 'e_1', source: 'n_a', target: 'n_b', condition: 'when new' })]));
+    settle(pump);
+    const steps = store.getState().history.past.length;
+    // An editor that does not hold itself to what a load keeps: a space after the words, a flag off as `false`.
+    store.getState().apply('Condition', (doc) => ({ ...doc, edges: doc.edges.map((edge) => ({ ...edge, condition: 'when paid ', async: false })) }));
+    settle(pump);
+    const edge = () => store.getState().document.edges[0]!;
+    // The owner's canvas takes it the way everyone was sent it, with no undo step of its own.
+    expect(edge().condition).toBe('when paid');
+    expect('async' in edge()).toBe(false);
+    expect(store.getState().history.past).toHaveLength(steps + 1);
+    expect(guest.state.rejected).toEqual([]);
+    expect(sharedContent(guest.session.local!)).toEqual(sharedContent(fileOf(store.getState())));
+    // Undo knows its own edit under the tidier form it now has.
+    store.getState().undo();
+    settle(pump);
+    expect(edge().condition).toBe('when new');
+    expect(guest.state.file!.edges[0]!.condition).toBe('when new');
+  });
+
+  it('does not redo over a collaborator what its undo left alone', () => {
+    const named = () => store.getState().document.nodes.find((node) => node.id === 'n_a')!;
+    store.getState().updateNodeById('n_a', { text: 'Y' }, 'Rename');
+    settle(pump);
+    // Ada puts the old name back and moves the shape: the name is hers now, though it reads as it did.
+    guest.edit((file) => updateNode(file, 'n_a', { text: 'A', x: 80 }));
+    settle(pump);
+
+    store.getState().undo();
+    settle(pump);
+    expect(named()).toMatchObject({ text: 'A', x: 80 });
+    // Nothing was taken back, so there is nothing to put back.
+    store.getState().redo();
+    settle(pump);
+    expect(named()).toMatchObject({ text: 'A', x: 80 });
+    expect(guest.state.file!.nodes.find((node) => node.id === 'n_a')).toMatchObject({ text: 'A', x: 80 });
+  });
+
+  it('redoes only what its undo took back', () => {
+    const named = () => store.getState().document.nodes.find((node) => node.id === 'n_a')!;
+    store.getState().updateNodeById('n_a', { text: 'Y', accent: 'rose' }, 'Restyle');
+    settle(pump);
+    guest.edit((file) => updateNode(file, 'n_a', { text: 'Ada’s' }));
+    settle(pump);
+    // The colour goes back; the name is Ada's and stays.
+    store.getState().undo();
+    settle(pump);
+    expect(named().text).toBe('Ada’s');
+    expect(named().accent).toBeUndefined();
+    // Ada renames it to what it was called before any of this.
+    guest.edit((file) => updateNode(file, 'n_a', { text: 'A' }));
+    settle(pump);
+    // Redo puts the colour back, which is all the undo took: never the owner's name over Ada's.
+    store.getState().redo();
+    settle(pump);
+    expect(named()).toMatchObject({ text: 'A', accent: 'rose' });
+    // And undone again, it is the colour that goes.
+    store.getState().undo();
+    settle(pump);
+    expect(named().text).toBe('A');
+    expect(named().accent).toBeUndefined();
+  });
+
   it('refuses to undo something a collaborator has built on', () => {
     const added = store.getState().addNode({ type: 'service', x: 0, y: 200, text: 'New' });
     settle(pump);

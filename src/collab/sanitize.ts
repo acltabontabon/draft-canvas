@@ -10,22 +10,59 @@
  *
  * References between elements are shape-checked here and settled by `repairReferences` once the
  * changes are applied, against the file as it is then, not as the sender last saw it.
+ *
+ * A `fields` change names part of an element, and part of an element cannot be checked on its own:
+ * whether a kind, a size or a number of instances may stand depends on what the element is. So it
+ * is read against the file it is about to be applied to: laid over the element as it is there, the
+ * result put through the same validation, and what comes out is the change. The check is for that
+ * one file, which is why `sanitizeChanges` is handed it.
  */
 import { LIMITS } from '../document/limits';
 import { cleanTitle } from '../document/sanitize';
-import { CURRENT_VERSION, DRAFT_FORMAT, VIEW_LEVELS, type DraftEdge, type DraftFlow, type DraftSettings, type OpenPoint, type ViewLevel } from '../document/types';
+import { CURRENT_VERSION, DRAFT_FORMAT, VIEW_LEVELS, type DocumentSource, type DraftDocument, type DraftEdge, type DraftFlow, type DraftSettings, type OpenPoint, type SourceEvidence, type ViewLevel } from '../document/types';
+import { normalizeSources } from '../document/sources';
+import { confirmedHolds, provenanceAsHeld } from '../document/evidence';
 import { normalizeStyle } from '../document/style';
 import { normalizeDocument } from '../document/validate';
 import { parseInkStroke } from '../document/ink';
+import { parseReplies } from '../document/openPoints';
 import { isRecord } from '../lib/isRecord';
-import { ROOT_ROOM, type Change, type Collection, type NodeValue } from './changes';
+import { replyKey, ROOT_ROOM, type Change, type Collection, type NodeValue } from './changes';
+import { fieldsBetween, nodeValue, pointOwn } from './diff';
+import { elementsOf, indexOf } from './fileIndex';
 
 /** More changes than this in one patch is not an edit anybody made by hand or by command. */
-export const MAX_CHANGES_PER_PATCH = LIMITS.maxNodes + LIMITS.maxEdges + LIMITS.maxOpenPoints + LIMITS.maxFlows + LIMITS.maxInkStrokes + 64;
+export const MAX_CHANGES_PER_PATCH = LIMITS.maxNodes + LIMITS.maxEdges + LIMITS.maxOpenPoints * (1 + LIMITS.maxOpenPointReplies) + LIMITS.maxFlows + LIMITS.maxInkStrokes + 64;
 
 export type SanitizeResult = { ok: true; changes: Change[] } | { ok: false; reason: string };
 
-export function sanitizeChanges(raw: unknown): SanitizeResult {
+export interface SanitizeOptions {
+  /**
+   * The owner's own edit, about to be sent (`HostCore.commitLocal`). Nothing in it is refused for
+   * being something a load would change: the owner's file is the authority, and what matters is
+   * that every copy is sent it the way a load keeps it. From anybody else, such a field is refused.
+   */
+  own?: boolean;
+  /**
+   * The owner's commit, read by a collaborator (`GuestSession`). The owner's file is the authority,
+   * so what its references say about how they were read stands. Anything else (a collaborator's
+   * patch, read by the owner) is held to `provenanceAsHeld`: a reference says a reader of a connected
+   * source found it only where the element already held it so.
+   */
+  fromOwner?: boolean;
+  /**
+   * What an element that is no longer in `file` cited, for one that comes back under its id
+   * (`HostCore`, where references are shared): a collaborator's undo of their own deletion hands
+   * back what the element held, and that keeps how it was read.
+   */
+  held?: (kind: 'node' | 'edge', value: NodeValue | DraftEdge) => readonly SourceEvidence[] | undefined;
+}
+
+/**
+ * `raw` as changes that may be applied to `file`, and to no other: the file the owner holds when a
+ * collaborator's patch arrives, the confirmed copy a collaborator holds when the owner's commit does.
+ */
+export function sanitizeChanges(raw: unknown, file: DraftDocument, options: SanitizeOptions = {}): SanitizeResult {
   if (!Array.isArray(raw)) return refuse('changes must be a list');
   if (raw.length > MAX_CHANGES_PER_PATCH) return refuse('too many changes');
   const changes: Change[] = [];
@@ -33,16 +70,39 @@ export function sanitizeChanges(raw: unknown): SanitizeResult {
   // names one twice is not an edit anybody made, and is how one id could be put in two rooms.
   const named = new Set<string>();
   for (const candidate of raw) {
-    const change = sanitizeChange(candidate);
-    if (typeof change === 'string') return refuse(change);
-    if (change.kind === 'node' || change.kind === 'edge' || change.kind === 'flow' || change.kind === 'ink' || change.kind === 'point' || change.kind === 'move') {
-      const key = change.kind === 'move' ? `move:${change.target}:${change.id}` : `${change.kind}:${change.id}`;
+    // Named before it is read: a change to fields of something that is gone reads as nothing, and
+    // a second naming of the same element is still not an edit anybody made.
+    const key = namedBy(candidate);
+    if (key) {
       if (named.has(key)) return refuse('the same element twice');
       named.add(key);
     }
-    changes.push(change);
+    const change = sanitizeChange(candidate, file, options.own === true, options.own === true || options.fromOwner === true ? null : (options.held ?? (() => undefined)));
+    if (typeof change === 'string') return refuse(change);
+    if (change) changes.push(change);
   }
   return { ok: true, changes };
+}
+
+/** What a change names, when it names one element: a value and a `fields` change share the name. */
+function namedBy(candidate: unknown): string | null {
+  if (!isRecord(candidate) || typeof candidate.id !== 'string') return null;
+  switch (candidate.kind) {
+    case 'node':
+    case 'edge':
+    case 'flow':
+    case 'ink':
+    case 'point':
+      return `${candidate.kind}:${candidate.id}`;
+    case 'reply':
+      return typeof candidate.point === 'string' ? replyKey(candidate.point, candidate.id) : null;
+    case 'fields':
+      return `${String(candidate.target)}:${candidate.id}`;
+    case 'move':
+      return `move:${String(candidate.target)}:${candidate.id}`;
+    default:
+      return null;
+  }
 }
 
 function refuse(reason: string): SanitizeResult {
@@ -65,24 +125,34 @@ function roomOf(value: unknown): string | null {
   return value === ROOT_ROOM ? ROOT_ROOM : safeId(value, true);
 }
 
-function sanitizeChange(candidate: unknown): Change | string {
+/** What a removed element held, by kind and value (`SanitizeOptions.held`). */
+type Held = NonNullable<SanitizeOptions['held']>;
+
+/**
+ * A change, a reason it is refused, or `null` for one that is read and changes nothing. `held`:
+ * `null` from the owner, whose references keep what they say about how they were read
+ * (`fromOwner`); for anybody else, what removed elements held (`provenanceOf`).
+ */
+function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean, held: Held | null): Change | string | null {
   if (!isRecord(candidate)) return 'unreadable change';
   switch (candidate.kind) {
+    case 'fields':
+      return sanitizeFields(candidate, file, own, held === null);
     case 'node': {
       const id = safeId(candidate.id, true);
       const room = roomOf(candidate.room);
       if (!id || room === null) return 'unreadable node change';
       if (candidate.value === null) return { kind: 'node', id, room, value: null };
       const value = sanitizeNode(candidate.value, id);
-      return value ? { kind: 'node', id, room, value } : `unreadable node ${id}`;
+      return value ? { kind: 'node', id, room, value: held === null ? value : provenanceOf(value, file, 'node', held) } : `unreadable node ${id}`;
     }
     case 'edge': {
       const id = safeId(candidate.id);
       const room = roomOf(candidate.room);
       if (!id || room === null) return 'unreadable connector change';
       if (candidate.value === null) return { kind: 'edge', id, room, value: null };
-      const value = sanitizeEdge(candidate.value, id);
-      return value ? { kind: 'edge', id, room, value } : `unreadable connector ${id}`;
+      const value = sanitizeEdge(candidate.value, id, file.sources ?? []);
+      return value ? { kind: 'edge', id, room, value: own ? value : joinOnlyAsHeld(held === null ? value : provenanceOf(value, file, 'edge', held), file) } : `unreadable connector ${id}`;
     }
     case 'flow': {
       const id = safeId(candidate.id);
@@ -106,7 +176,17 @@ function sanitizeChange(candidate: unknown): Change | string {
       if (!id) return 'unreadable open point change';
       if (candidate.value === null) return { kind: 'point', id, value: null };
       const value = sanitizePoint(candidate.value, id);
-      return value ? { kind: 'point', id, value } : `unreadable open point ${id}`;
+      // A point travels without its replies, whatever it was sent with: they change only one by one
+      // (`reply`), so nobody's change to a point's words can take away a reply somebody else wrote.
+      return value ? { kind: 'point', id, value: pointOwn(value), apart: true } : `unreadable open point ${id}`;
+    }
+    case 'reply': {
+      const point = safeId(candidate.point);
+      const id = safeId(candidate.id);
+      if (!point || !id) return 'unreadable reply change';
+      if (candidate.value === null) return { kind: 'reply', point, id, value: null };
+      const value = isRecord(candidate.value) && candidate.value.id === id ? parseReplies([candidate.value])?.[0] : undefined;
+      return value && value.id === id ? { kind: 'reply', point, id, value } : `unreadable reply ${id}`;
     }
     case 'move': {
       const target = candidate.target;
@@ -129,6 +209,13 @@ function sanitizeChange(candidate: unknown): Change | string {
       // The same check a style in a file gets: rebuilt from a whitelist, drawings kept only whole.
       const value = normalizeStyle(candidate.value).style;
       return value ? { kind: 'style', value } : 'unreadable style';
+    }
+    case 'sources': {
+      if (!Array.isArray(candidate.value) || candidate.value.length > LIMITS.maxSources) return 'unreadable sources';
+      // The same check the list in a file gets: an id and a name each, and nothing else kept. An
+      // entry a load would drop is refused, so no copy holds a list the others do not.
+      const value = normalizeSources(candidate.value).sources ?? [];
+      return value.length === candidate.value.length ? { kind: 'sources', value } : 'unreadable sources';
     }
     case 'level': {
       const room = roomOf(candidate.room);
@@ -168,10 +255,132 @@ function isCollection(value: unknown): value is Collection {
   return value === 'nodes' || value === 'edges' || value === 'flows' || value === 'ink' || value === 'points';
 }
 
+/* ------------------------------------------------------ fields changes -- */
+
+/** More names than an element has fields is not a change to one. */
+const MAX_FIELDS = 96;
+
+/**
+ * A `fields` change as it may be applied to `file`.
+ *
+ * The change is laid over the element as `file` has it and the whole result validated, the way a
+ * whole value is. What comes back is the difference between the element and that validated result,
+ * so applying it is a plain overlay and still leaves an element a load would not alter. Along the way:
+ *
+ * - It can never name `id` or `inside`: refused outright.
+ * - A field validation would replace with something else is refused: a type that is no type, a
+ *   kind there is no such kind of, a word where a number goes. What a load only tidies is taken as
+ *   tidied, as it is in a whole value: a number (rounded, held within its limits), text (trimmed,
+ *   cut to its length: editors do send a condition with a space after it), and what is inside a
+ *   list or a record (a shape's notes, a sequence, an anchor), which has rules of its own.
+ * - A field validation leaves off the element altogether is a field the element does not have
+ *   afterwards. For a name the schema does not have, or a kind chosen for a shape somebody has
+ *   since turned into something else, that changes nothing, and refusing it would refuse a whole
+ *   patch for one field that lost a race. For a field the element did have, it is the field taken
+ *   away: `textBold: false` is how an editor says "not bold", a load keeps `textBold` only while it
+ *   is true, and keeping the old value there left the two ends disagreeing about a toggle.
+ * - Fields of an element `file` does not have change nothing: `null`.
+ *
+ * `own` is the owner's own edit, sent as a load keeps it and never refused for needing that.
+ */
+function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument, own: boolean, trusted: boolean): Change | string | null {
+  const target = candidate.target;
+  if (target !== 'node' && target !== 'edge') return 'unreadable fields change';
+  const id = safeId(candidate.id, target === 'node');
+  if (!id || !isRecord(candidate.set)) return 'unreadable fields change';
+  const set = candidate.set;
+  const unset = candidate.unset === undefined ? [] : candidate.unset;
+  if (!Array.isArray(unset) || unset.some((key) => typeof key !== 'string')) return 'unreadable fields change';
+  const keys = Object.keys(set).filter((key) => set[key] !== undefined);
+  if (keys.length + unset.length > MAX_FIELDS) return 'too many fields';
+  for (const key of [...keys, ...(unset as string[])]) {
+    if (key === 'id' || key === 'inside' || key === '__proto__') return `a fields change cannot name ${key}`;
+  }
+  // The ends of a connector are references, read as one before anything is built on them.
+  if (target === 'edge') {
+    if ((set.source !== undefined && !safeId(set.source, true)) || (set.target !== undefined && !safeId(set.target, true))) return `unreadable connector ${id}`;
+    if ((unset as string[]).some((key) => key === 'source' || key === 'target')) return `a connector cannot lose an end: ${id}`;
+  }
+
+  const located = elementsOf(indexOf(file), target).get(id);
+  if (!located) return null;
+  const current = (target === 'node' ? nodeValue(located.value as Parameters<typeof nodeValue>[0]) : located.value) as Record<string, unknown>;
+  const merged: Record<string, unknown> = { ...current };
+  // A join is the owner's to make or take back: a collaborator's word on it is not read.
+  const theirs = (key: string): boolean => own || target !== 'edge' || key !== 'confirmed';
+  for (const key of keys) if (theirs(key)) merged[key] = set[key];
+  for (const key of unset as string[]) if (theirs(key)) delete merged[key];
+  // Their change to what it joins (its ends, its references) leaves nothing joined.
+  if (!own && target === 'edge' && merged.confirmed !== undefined && ['source', 'target', 'evidence'].some((key) => keys.includes(key) || (unset as string[]).includes(key))) delete merged.confirmed;
+  const result = (target === 'node' ? sanitizeNode(merged, id) : sanitizeEdge(merged, id, file.sources ?? [])) as Record<string, unknown> | null;
+  // Unreadable as this element now (a connector whose two ends became one shape): not applied.
+  if (!result) return null;
+  if (!trusted && Array.isArray(result.evidence)) result.evidence = provenanceAsHeld(result.evidence as SourceEvidence[], current.evidence as SourceEvidence[] | undefined).entries;
+  if (!own) {
+    // A field the result does not have is the field taken away, never a reason to refuse.
+    for (const key of keys) if (theirs(key) && result[key] !== undefined && !keptAs(set[key], result[key])) return `unreadable ${key} on ${id}`;
+    // A field every element of its kind has (its type, its position) cannot be taken away.
+    for (const key of unset as string[]) if (theirs(key) && result[key] !== undefined) return `${key} cannot be removed from ${id}`;
+  }
+  const fields = fieldsBetween(current, result);
+  return fields ? ({ kind: 'fields', target, id, ...fields } as Change) : null;
+}
+
+/**
+ * A collaborator's whole shape or connector with its references held to `provenanceAsHeld`, against
+ * what the element under that id cites in `file`, wherever it is (a cut and paste is a removal and a
+ * value under the same id), or held when it left (`SanitizeOptions.held`). A new element holds nothing, so nothing it cites says a reader found it:
+ * a shape sent under the id a source's fact would be drawn under is not taken for that fact
+ * (`agent/discovered.ts`'s `cites`).
+ */
+function provenanceOf<T extends NodeValue | DraftEdge>(value: T, file: DraftDocument, kind: 'node' | 'edge', removed: Held): T {
+  if (!value.evidence) return value;
+  const located = elementsOf(indexOf(file), kind).get(value.id)?.value as { evidence?: SourceEvidence[] } | undefined;
+  const read = provenanceAsHeld(value.evidence, located ? located.evidence : removed(kind, value));
+  return read.dropped ? { ...value, evidence: read.entries } : value;
+}
+
+/** Whether validation kept a field as it was sent, give or take what it may tidy (`sanitizeFields`). */
+function keptAs(sent: unknown, kept: unknown): boolean {
+  if (typeof sent === 'number') return typeof kept === 'number';
+  // Trimmed or cut, what is kept is still part of what was sent; a default put in its place is not.
+  if (typeof sent === 'string') return typeof kept === 'string' && (kept === sent || (kept.length > 0 && sent.includes(kept)));
+  if (sent === null || typeof sent !== 'object') return sent === kept;
+  return kept !== null && typeof kept === 'object' && Array.isArray(sent) === Array.isArray(kept);
+}
+
+/**
+ * Whether a shape or a connector is one a load would keep exactly as it is. What selective undo
+ * asks of an element it has put together from two people's fields, before it lets it stand.
+ */
+export function keptByLoad(kind: 'node' | 'edge', value: Record<string, unknown>): boolean {
+  const read = asLoadKeeps(kind, value);
+  return read !== null && fieldsBetween(value, read) === null;
+}
+
+/**
+ * A collaborator's whole connector, with the owner's join where it stands: on the same connector,
+ * between the same ends, citing the same references. They never make one, and never keep one on
+ * something else.
+ */
+function joinOnlyAsHeld(value: DraftEdge, file: DraftDocument): DraftEdge {
+  const current = elementsOf(indexOf(file), 'edge').get(value.id)?.value as DraftEdge | undefined;
+  const same = current?.confirmed === true && current.source === value.source && current.target === value.target && JSON.stringify(current.evidence ?? []) === JSON.stringify(value.evidence ?? []);
+  const { confirmed: _confirmed, ...rest } = value;
+  return same ? { ...rest, confirmed: true } : rest;
+}
+
+/** A shape or a connector as a load would keep it, or `null` for one it would not keep at all. */
+export function asLoadKeeps(kind: 'node' | 'edge', value: Record<string, unknown>): Record<string, unknown> | null {
+  if (typeof value.id !== 'string') return null;
+  return (kind === 'node' ? sanitizeNode(value, value.id) : sanitizeEdge(value, value.id)) as Record<string, unknown> | null;
+}
+
 /* --------------------------------------------- one-element documents -- */
 
-function documentOf(parts: { nodes?: unknown[]; edges?: unknown[]; flows?: unknown[]; openPoints?: unknown[]; settings?: unknown }) {
+function documentOf(parts: { nodes?: unknown[]; edges?: unknown[]; flows?: unknown[]; openPoints?: unknown[]; settings?: unknown; sources?: unknown[] }) {
   return normalizeDocument({
+    ...(parts.sources ? { sources: parts.sources } : {}),
     format: DRAFT_FORMAT,
     version: CURRENT_VERSION,
     metadata: { id: 'collab', title: 'collab', createdAt: 0, updatedAt: 0 },
@@ -218,7 +427,12 @@ function sanitizeNode(raw: unknown, id: string): NodeValue | null {
   return node;
 }
 
-function sanitizeEdge(raw: unknown, id: string): DraftEdge | null {
+/**
+ * A connector as a load keeps it. A person's join of its references (`confirmed`) is held to the
+ * sources `sources` lists, as a load holds it to the file's; with none given (a value read on its
+ * own) to its references naming two sources.
+ */
+function sanitizeEdge(raw: unknown, id: string, sources?: readonly DocumentSource[]): DraftEdge | null {
   if (!isRecord(raw) || raw.id !== id) return null;
   const source = safeId(raw.source, true);
   const target = safeId(raw.target, true);
@@ -226,9 +440,10 @@ function sanitizeEdge(raw: unknown, id: string): DraftEdge | null {
   // The connector a compensation undoes is not in this one-edge document, so validation would drop
   // the link and every collaborator's edit would unlink the owner's compensating actions.
   const { compensationFor, compensationVisible, ...rest } = raw;
-  const result = documentOf({ nodes: [stubNode(source), stubNode(target)], edges: [rest] });
+  const result = documentOf({ nodes: [stubNode(source), stubNode(target)], edges: [rest], ...(sources ? { sources: [...sources] } : {}) });
   if (!result.ok || result.document.edges.length !== 1) return null;
   const edge = result.document.edges[0]!;
+  if (!sources && rest.confirmed === true && confirmedHolds(edge.evidence)) edge.confirmed = true;
   if (edge.id !== id || edge.source !== source || edge.target !== target) return null;
   // Whether the parent exists and can be compensated is `repairReferences`'s question, asked of the real room.
   const parent = safeId(compensationFor);
@@ -250,6 +465,12 @@ function sanitizeFlow(raw: unknown, id: string): DraftFlow | null {
     if (primary) edgeIds.add(primary);
     for (const ref of strings(step.extraEdgeIds).slice(0, LIMITS.maxExtraMembersPerStep)) if (safeId(ref)) edgeIds.add(ref);
     for (const ref of strings(step.extraNodeIds).slice(0, LIMITS.maxExtraMembersPerStep)) if (safeId(ref, true)) nodeIds.add(ref);
+    // The shape a step goes inside needs a stand-in too, or validation drops `enter` as dangling.
+    // Whether the real shape is there, and is one that can hold an inside (a stand-in always is),
+    // is `repairReferences`'s question; the flow it names is in another room and is nobody's to
+    // check here.
+    const entered = isRecord(step.enter) ? step.enter.nodeId : undefined;
+    if (typeof entered === 'string' && safeId(entered, true)) nodeIds.add(entered);
   }
   // Reuse spotlighted shapes for the stand-in connectors. Two extra stubs would push a valid flow
   // covering every allowed shape past maxNodes, silently trimming its last two references.

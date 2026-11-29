@@ -18,7 +18,7 @@ test('web saving uses local autosave and portable export/import even when native
   await expect(page.getByRole('button', { name: 'File', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel('Diagram title')).toHaveValue('Portable export');
-  await expect(page.locator('.dc-node')).toHaveCount(4);
+  await expect(page.locator('.dc-node')).toHaveCount(6);
 
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Export/ }).click();
@@ -30,7 +30,7 @@ test('web saving uses local autosave and portable export/import even when native
   expect(file.suggestedFilename()).toBe('portable-export.draftcanvas');
   const bytes = readFileSync((await file.path())!);
   const saved = JSON.parse(bytes.toString('utf8'));
-  expect(saved.nodes).toHaveLength(4);
+  expect(saved.nodes).toHaveLength(6);
   expect(saved.flows).toHaveLength(1);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
@@ -39,6 +39,6 @@ test('web saving uses local autosave and portable export/import even when native
   // The original is still in the library, so the import is a second diagram with the same id: it comes in
   // as a copy and says so in its title (a clash used to keep the identical title).
   await expect(page.getByLabel('Diagram title')).toHaveValue('Portable export copy');
-  await expect(page.locator('.dc-node')).toHaveCount(4);
+  await expect(page.locator('.dc-node')).toHaveCount(6);
   await expect(page.getByRole('button', { name: 'File', exact: true })).toHaveCount(0);
 });

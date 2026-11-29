@@ -71,6 +71,12 @@ gix-pack = { version = "0.78", default-features = false, features = ["streaming-
 # already in the tree through Tauri.
 flate2 = "1.1"
 
+# A connected source's folder (`sources/fsys.rs`): each folder and file is opened by name from its
+# parent's descriptor without following a link, and the real path of what was opened is read back.
+# Safe wrappers over `openat`, `fstatat` and `F_GETPATH`; already in the tree, under tempfile.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
 

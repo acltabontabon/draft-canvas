@@ -520,7 +520,7 @@
 }
 
 .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-meta, .dc-edge-response-label, .dc-attachment-chip-row, .dc-edge-label, .dc-edge-step) {
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 /* A route easing into place (`canvas/routeMorph.ts`): the stand-in for the line while it moves. */
@@ -807,7 +807,7 @@
   translucent chip behind the text already does most of the separating. */
   text-shadow: 0 0 3px var(--dc-canvas);
   transition:
-  background 120ms ease,
+  background var(--dc-dur-fast) ease,
   opacity 180ms ease;
   /* Same Safari flicker note as `.dc-edge` above — `.dc-edge-label-input` (the actual editable
   text once double-clicked open) opts back in. */
@@ -993,7 +993,7 @@
   -webkit-user-select: none;
   user-select: none;
   transition:
-  border-color 120ms ease,
+  border-color var(--dc-dur-fast) ease,
   opacity 180ms ease;
 }
 
@@ -1032,7 +1032,7 @@
   clearly softer than the 0.85 revealed state while staying perceptible
   against either theme's background. */
   opacity: 0.5;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 .dc-edge-response-label {
@@ -1046,7 +1046,7 @@
   white-space: nowrap;
   pointer-events: none;
   opacity: 0.5;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
   text-shadow:
     0 0 3px var(--dc-canvas),
     0 0 3px var(--dc-canvas),
@@ -1249,7 +1249,7 @@
   background: var(--dc-chip-fill);
   box-shadow: var(--dc-shadow-panel);
   overflow: hidden;
-  animation: dc-attachment-card-in 120ms ease;
+  animation: dc-attachment-card-in var(--dc-dur-fast) ease;
 }
 
 /* The note card's own left colour bar, shown at full size once the chip expands into its card. */
@@ -1260,7 +1260,7 @@
 /* Mirrors `dc-attachment-card-in` for hiding — `data-closing` is set by `DraftEdgeView.tsx`,
    which keeps the card mounted for the animation's duration instead of unmounting it instantly. */
 .dc-attachment-card[data-closing='true'] .dc-attachment-card-inner {
-  animation: dc-attachment-card-out 120ms ease forwards;
+  animation: dc-attachment-card-out var(--dc-dur-fast) ease forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1291,7 +1291,7 @@
   background: var(--dc-surface-raised);
   box-shadow: var(--dc-shadow-panel);
   pointer-events: none;
-  animation: dc-attachment-card-in 120ms ease;
+  animation: dc-attachment-card-in var(--dc-dur-fast) ease;
 }
 
 /* A description is worth reading with the pointer on it; a one-line name isn't, and stays out of
@@ -1651,7 +1651,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .dc-edge-landing {
-  animation: dc-landing-in 120ms var(--dc-ease-out) 1;
+  animation: dc-landing-in var(--dc-dur-fast) var(--dc-ease-out) 1;
   }
 }
 
@@ -1758,7 +1758,7 @@
   transform: translate(5px, 5px);
   transition:
   transform 200ms var(--dc-ease-out),
-  opacity 160ms var(--dc-ease-out);
+  opacity var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-node:hover .dc-inside-mark,
@@ -1808,11 +1808,11 @@
    `.dc-attachment-card-inner`, and for the same reason: a CSS `animation` touching `transform`
    would otherwise clobber the outer div's own inline positioning `transform`. */
 .dc-attachment-popover-inner {
-  animation: dc-attachment-card-in 120ms ease;
+  animation: dc-attachment-card-in var(--dc-dur-fast) ease;
 }
 
 .dc-attachment-popover[data-closing='true'] .dc-attachment-popover-inner {
-  animation: dc-attachment-card-out 120ms ease forwards;
+  animation: dc-attachment-card-out var(--dc-dur-fast) ease forwards;
 }
 
 .dc-attachment-editor {
@@ -1873,7 +1873,7 @@
 .dc-popover-inner {
   display: flex;
   flex-direction: column;
-  animation: dc-popover-in 120ms ease;
+  animation: dc-popover-in var(--dc-dur-fast) ease;
   transform-origin: 50% 100%;
 }
 
@@ -1890,7 +1890,7 @@
 }
 
 .dc-popover[data-closing='true'] .dc-popover-inner {
-  animation: dc-popover-out 120ms ease forwards;
+  animation: dc-popover-out var(--dc-dur-fast) ease forwards;
 }
 
 /* While fading out, this is a ghost of the previous selection — never clickable, and hidden from
@@ -1940,11 +1940,11 @@
   border: 1px solid var(--dc-border);
   background: var(--dc-surface);
   pointer-events: none;
-  animation: dc-popover-fade-in 120ms ease;
+  animation: dc-popover-fade-in var(--dc-dur-fast) ease;
 }
 
 .dc-popover[data-closing='true'] .dc-popover-caret {
-  animation: dc-popover-fade-out 120ms ease forwards;
+  animation: dc-popover-fade-out var(--dc-dur-fast) ease forwards;
 }
 
 .dc-popover[data-placement='above'] .dc-popover-caret {
@@ -2194,6 +2194,79 @@
   min-height: 52px;
   font: inherit;
   color: var(--dc-text);
+}
+
+.dc-c4-field input {
+  flex: none;
+  font: inherit;
+  color: var(--dc-text);
+}
+
+/* A part's links: each opened only when clicked, never previewed. */
+.dc-part-links-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-part-links-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dc-part-link {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--dc-accent-text, var(--dc-text));
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dc-part-link-title {
+  min-width: 0;
+  overflow: hidden;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-overflow: ellipsis;
+}
+
+/* The host beside a titled link, quieter than the title and never cut short by it, so a title
+   written to look like an address cannot pass for the one it opens. */
+.dc-part-link-host {
+  flex: none;
+  margin-inline-start: 6px;
+  color: var(--dc-text-muted);
+  font-size: 0.92em;
+}
+
+.dc-part-link-remove {
+  flex: none;
+}
+
+.dc-part-links-problem,
+.dc-part-proposed-note {
+  margin: 0;
+  font-size: var(--dc-popover-font);
+  color: var(--dc-text-muted);
+}
+
+.dc-part-proposed {
+  display: flex;
+  border-top: 1px solid var(--dc-border);
+  padding-top: 6px;
 }
 
 .dc-technology-input {
@@ -2756,7 +2829,7 @@
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius);
   background: var(--dc-surface-raised);
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color var(--dc-dur-fast) ease, box-shadow var(--dc-dur-fast) ease;
 }
 
 .dc-recovery-action[data-open='true'] {
@@ -4229,7 +4302,7 @@
    by the time anyone is two rooms deep they have already used. */
 .dc-empty-room-note {
   text-align: center;
-  animation: dc-empty-note-in 220ms var(--dc-ease-out) both;
+  animation: dc-empty-note-in var(--dc-dur-slow) var(--dc-ease-out) both;
 }
 
 @keyframes dc-empty-note-in {
@@ -4408,13 +4481,13 @@
   border-radius: 9px;
   background: transparent;
   pointer-events: auto;
-  transition: background 160ms ease, border-color 160ms ease, transform 200ms var(--dc-ease-out);
+  transition: background var(--dc-dur) ease, border-color var(--dc-dur) ease, transform 200ms var(--dc-ease-out);
 }
 
 .dc-empty .dc-starter-swatch,
 .dc-empty .dc-starter-name {
   opacity: 0.62;
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 .dc-empty .dc-starter:hover,
@@ -4524,7 +4597,7 @@
   border: 1px solid currentColor;
   border-radius: 2px;
   background: var(--dc-canvas);
-  transition: transform 220ms var(--dc-ease-out);
+  transition: transform var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 .dc-empty-gallery-art span:nth-child(1) {
@@ -4558,23 +4631,6 @@
   color: var(--dc-text-faint);
   font-size: 11.5px;
   line-height: 20px;
-}
-
-.dc-starter-picker-section + .dc-starter-picker-section {
-  margin-top: 24px;
-}
-
-.dc-starter-picker-section h3 {
-  margin: 0 0 12px;
-  color: var(--dc-text-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.dc-starter-picker-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
-  gap: 12px;
 }
 
 .dc-starter-picker .dc-starter {
@@ -4627,7 +4683,7 @@
  */
 .dc-empty[data-leaving='true'] {
   opacity: 0;
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 .dc-empty[data-leaving='true'],
@@ -4934,13 +4990,13 @@
    Reduced motion holds the steady state from the first frame. */
 @media (prefers-reduced-motion: no-preference) {
   .dc-emphasis {
-  animation: dc-emphasis-in 220ms var(--dc-ease-out) both;
+  animation: dc-emphasis-in var(--dc-dur-slow) var(--dc-ease-out) both;
   }
 
   .dc-emphasis[data-role='target'],
   .dc-emphasis[data-role='both'] {
   animation:
-  dc-emphasis-in 220ms var(--dc-ease-out) both,
+  dc-emphasis-in var(--dc-dur-slow) var(--dc-ease-out) both,
   dc-emphasis-arrive 520ms var(--dc-ease-out) calc(var(--dc-signal-ms) * 0.82) both;
   }
 
@@ -4980,6 +5036,48 @@
 @media (prefers-reduced-motion: no-preference) {
   .dc-node[data-explain-crossed='true']::before {
   animation: dc-fade-in 420ms var(--dc-ease-out) both;
+  }
+}
+
+/* ---------------------------------------------------------- build-up --- */
+
+/* A flow built up as it is told has its rules in `buildUp.css`, which is in the page only while one
+   is being presented (`canvas/BuildUpStyles.tsx`): they are `:has` rules over every shape and
+   connector, and here they slowed ordinary editing with nothing presented. Do not add a rule that
+   names `data-buildup`, `data-reveal` or `data-drawing` to this file. */
+
+/* The part of the room a flow's step shows (`canvas/FramePreview.tsx`), outlined while its row in
+   Flows is looked at: one thin line in the flow's accent, the same weight on screen at any zoom.
+   Just taken by `Add this view`, it shows itself and goes (900ms, as long as the eye needs to find
+   it and no longer). Canvas chrome: never part of the picture. */
+.dc-frame-preview {
+  position: absolute;
+  box-sizing: border-box;
+  border: calc(1.5px / var(--dc-zoom, 1)) solid var(--dc-frame-accent, var(--dc-selection));
+  border-radius: calc(4px / var(--dc-zoom, 1));
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dc-frame-preview {
+    animation: dc-fade-in var(--dc-dur) var(--dc-ease-out) both;
+  }
+
+  .dc-frame-preview[data-flash='true'] {
+    animation: dc-frame-flash 900ms var(--dc-ease-out) both;
+  }
+
+  @keyframes dc-frame-flash {
+    0% {
+      opacity: 0;
+    }
+    15%,
+    75% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
   }
 }
 
@@ -5039,6 +5137,30 @@
   box-shadow:
     0 0 0 4px color-mix(in srgb, var(--dc-callout-accent) 6%, transparent),
   var(--dc-shadow-panel);
+}
+
+/* Who looks after the part and where to read more, under what it says: quieter than the thread. */
+.dc-callout-context {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 16px 10px 13px;
+  border-top: 1px solid color-mix(in srgb, var(--dc-callout-line) 50%, var(--dc-border));
+  font-size: 12px;
+  color: var(--dc-text-muted);
+}
+
+.dc-callout-owner {
+  margin: 0;
+}
+
+.dc-callout-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* The thread: one hairline runs down the leaves, each attachment knotted onto it in its own accent —
@@ -5231,7 +5353,7 @@
   }
 
   .dc-callout-leaf {
-  animation: dc-callout-leaf-in 220ms var(--dc-ease-out) calc(170ms + var(--i, 0) * 45ms) both;
+  animation: dc-callout-leaf-in var(--dc-dur-slow) var(--dc-ease-out) calc(170ms + var(--i, 0) * 45ms) both;
   }
 
   .dc-callout[data-leaving='true'] {
@@ -5363,7 +5485,7 @@
   white-space: nowrap;
   pointer-events: all;
   cursor: pointer;
-  transition: color 120ms ease, opacity 160ms ease;
+  transition: color var(--dc-dur-fast) ease, opacity var(--dc-dur) ease;
 }
 
 .dc-edge-portal-label:hover,
@@ -5400,7 +5522,7 @@
   box-shadow: 0 0 0 2px var(--dc-canvas, var(--dc-bg));
   opacity: 0.7;
   pointer-events: none;
-  transition: opacity 120ms ease, background-color 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease;
 }
 
 .react-flow__node:hover .dc-node[data-held='true']::before,
@@ -5421,13 +5543,13 @@
 .dc-canvas[data-trace='on'] .react-flow__node:not(:has(.dc-node[data-traced='true'])) {
   opacity: 0.28;
   filter: grayscale(0.5);
-  transition: opacity 160ms ease, filter 160ms ease;
+  transition: opacity var(--dc-dur) ease, filter var(--dc-dur) ease;
 }
 
 .dc-canvas[data-trace='on'] .dc-edge:not([data-traced='true']),
 .dc-canvas[data-trace='on'] .dc-edge-overlay:not([data-traced='true']) > * {
   opacity: 0.18;
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 /* ---------------------------------------------------------------- lens --- */
@@ -5669,7 +5791,7 @@
 .dc-outage-sketches[data-moving],
 .dc-outage-notes[data-moving] {
   opacity: 0.15;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 .dc-outage-notes {
@@ -6195,7 +6317,7 @@
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--dc-explain-accent, var(--dc-selection)) 10%, transparent);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
   will-change: transform;
 }
 
@@ -6338,7 +6460,7 @@
 .react-flow:has(.dc-agent-preview[data-source='proposal']:not([data-mode='sheet'])) .react-flow__edges,
 .react-flow:has(.dc-agent-preview[data-source='proposal']:not([data-mode='sheet'])) .react-flow__edgelabel-renderer {
   opacity: 0.4;
-  transition: opacity 220ms var(--dc-ease-out);
+  transition: opacity var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 .dc-agent-preview[data-source='proposal']:not([data-mode='sheet']) .dc-ghost-node-body {
@@ -6382,7 +6504,7 @@
 .react-flow:has(.dc-agent-preview[data-mode='sheet']) .react-flow__edges,
 .react-flow:has(.dc-agent-preview[data-mode='sheet']) .react-flow__edgelabel-renderer {
   opacity: 0;
-  transition: opacity 220ms var(--dc-ease-out);
+  transition: opacity var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 .dc-preview-sheet {
@@ -6536,7 +6658,7 @@
   width: 100%;
   height: 100%;
   opacity: 0.42;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 .dc-ghost-node-body::after {
@@ -6732,20 +6854,20 @@
    ghost is simply replaced by the node, which is already the right end state. */
 @media (prefers-reduced-motion: no-preference) {
   .dc-ghost-node-body {
-  animation: dc-attachment-card-in 120ms ease;
+  animation: dc-attachment-card-in var(--dc-dur-fast) ease;
   }
 
   /* Opacity only: `dc-attachment-card-in` animates `transform` too, and a running animation replaces
      the pill's inline `transform` (its position and its zoom scale) — it sat at the layer's origin for
      the 120 ms of the fade, then jumped. A cycle moves the pill by gliding, as a same-identity ghost does. */
   .dc-ghost-pill {
-  animation: dc-ghost-pill-in 120ms ease;
+  animation: dc-ghost-pill-in var(--dc-dur-fast) ease;
   transition: transform 140ms ease;
   }
 
   /* A cycle swaps the words under the pill's key hint; they fade in as the ghost they name does. */
   .dc-ghost-pill-main {
-  animation: dc-ghost-pill-in 120ms ease;
+  animation: dc-ghost-pill-in var(--dc-dur-fast) ease;
   }
 
   .dc-node[data-settle='true'] {
@@ -6980,7 +7102,7 @@
 .dc-open-point-glyph {
   display: block;
   overflow: visible;
-  transition: transform 120ms var(--dc-ease-out);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 .dc-open-point-marker:hover .dc-open-point-glyph,
@@ -7039,8 +7161,8 @@
   visibility: hidden;
   opacity: 0;
   transition:
-  opacity 120ms ease,
-  visibility 0s linear 120ms;
+  opacity var(--dc-dur-fast) ease,
+  visibility 0s linear var(--dc-dur-fast);
 }
 
 .dc-open-point-marker[data-variant='edge'] .dc-open-point-preview {
@@ -7054,7 +7176,7 @@
   visibility: visible;
   opacity: 1;
   transition:
-  opacity 120ms ease 260ms,
+  opacity var(--dc-dur-fast) ease 260ms,
   visibility 0s linear 260ms;
 }
 
@@ -7307,6 +7429,67 @@
   margin-top: 2px;
 }
 
+/* What was said about a point since, under it: a thread, set in from the point by a hairline. */
+.dc-open-point-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dc-open-point-reply-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0 0 0 9px;
+  border-left: 2px solid var(--dc-border);
+  list-style: none;
+}
+
+.dc-open-point-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dc-open-point-reply-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--dc-text-faint);
+  font-size: 10.5px;
+}
+
+.dc-open-point-reply-by {
+  color: var(--dc-text-muted);
+  font-weight: 600;
+}
+
+.dc-open-point-reply-own {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.dc-open-point-reply-own .dc-open-point-link {
+  font-size: 10.5px;
+}
+
+.dc-open-point-reply-field {
+  min-height: 28px;
+  resize: none;
+  overflow-y: auto;
+}
+
+.dc-open-point-reply-ask {
+  align-self: flex-start;
+}
+
+.dc-open-points-row .dc-open-point-replies {
+  margin: 4px 0 2px 22px;
+}
+
 .dc-open-point-kind-chip {
   display: inline-flex;
   align-items: center;
@@ -7415,6 +7598,42 @@
 .dc-source-evidence li { margin-bottom: 8px; }
 .dc-source-evidence li > * { display: block; overflow-wrap: anywhere; }
 .dc-source-evidence p { opacity: 0.7; margin: 8px 0 0; }
+/* One reference: where, then which source and how it is known, each on its own quiet line. */
+.dc-source-evidence .dc-source-evidence-place,
+.dc-source-evidence .dc-source-evidence-about,
+.dc-source-evidence .dc-source-evidence-standing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+.dc-source-evidence .dc-source-evidence-about > * + *::before {
+  content: '·';
+  margin-right: 8px;
+  opacity: 0.6;
+}
+.dc-source-evidence .dc-source-evidence-about,
+.dc-source-evidence .dc-source-evidence-via { opacity: 0.75; }
+.dc-source-evidence .dc-source-evidence-via { font-size: 10.5px; }
+.dc-source-evidence .dc-source-evidence-result { font-weight: 600; }
+.dc-source-evidence .dc-source-evidence-standing { opacity: 1; }
+.dc-source-evidence .dc-source-evidence-when { opacity: 0.7; }
+.dc-source-evidence-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.dc-source-evidence-action:hover,
+.dc-source-evidence-action:focus-visible { text-decoration-color: currentColor; }
+.dc-source-evidence-action:disabled { opacity: 0.55; cursor: default; }
+/* A collaborator, where references would be: the owner keeps them, said once and quietly. */
+.dc-source-evidence-note { max-width: 320px; margin: 0; font-size: 11px; line-height: 1.5; opacity: 0.7; }
 
 .dc-proposal-diff-before, .dc-proposal-diff-after { white-space: pre-wrap; }
 
@@ -7464,6 +7683,7 @@
   .dc-edge[data-arriving='true'] .dc-edge-line,
   .dc-edge[data-arriving='true'] .dc-edge-response-line,
   .dc-edge[data-arriving='true'] .dc-edge-arrow,
+  .dc-edge[data-arriving='true'] .dc-edge-proposed,
   .dc-edge[data-arriving='true'] .dc-edge-async-marker,
   .dc-edge-caption[data-arriving='true'],
   .dc-edge-label[data-arriving='true'] {

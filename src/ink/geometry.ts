@@ -40,21 +40,6 @@ export function boxOf(points: readonly Pt[]): Box {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
-export function unionBox(boxes: readonly Box[]): Box {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const b of boxes) {
-    minX = Math.min(minX, b.x);
-    minY = Math.min(minY, b.y);
-    maxX = Math.max(maxX, b.x + b.width);
-    maxY = Math.max(maxY, b.y + b.height);
-  }
-  if (!Number.isFinite(minX)) return { x: 0, y: 0, width: 0, height: 0 };
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-}
-
 /** The shortest distance between two boxes; 0 when they touch or overlap. */
 export function boxGap(a: Box, b: Box): number {
   const dx = Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.width, b.x + b.width));
@@ -107,13 +92,6 @@ export function distToLine(p: Pt, a: Pt, b: Pt): number {
   const length = dist(a, b);
   if (length === 0) return dist(p, a);
   return Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / length;
-}
-
-export function distToPolyline(p: Pt, points: readonly Pt[]): number {
-  if (points.length === 1) return dist(p, points[0]!);
-  let best = Infinity;
-  for (let i = 1; i < points.length; i += 1) best = Math.min(best, distToSegment(p, points[i - 1]!, points[i]!));
-  return best;
 }
 
 /** Whether two segments cross or touch. */

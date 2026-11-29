@@ -94,6 +94,8 @@ export async function buildBackup(repository: DraftRepository): Promise<BackupRe
     // the escaped name and its index is unique; the component budget leaves room for it.
     if (names.has(key(name))) name = `${name.slice(0, -DOCUMENT_EXTENSION.length)}~copy-${entries.length}${DOCUMENT_EXTENSION}`;
     names.add(key(name));
+    // A backup is the person's own store: each diagram whole, its source references and its list
+    // of connected sources included, so restoring one loses nothing.
     entries.push({ name, data: serializeDocument(document) });
     if (document.metadata.projectId) membership[document.metadata.id] = document.metadata.projectId;
   }

@@ -6,6 +6,7 @@ import { canvasBounds } from '../../canvas/canvasFrame';
 import { focusCanvas } from '../../canvas/canvasFocus';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { centerOf } from '../../lib/math';
+import { CAMERA_MS } from '../../camera/moves';
 import { motionMs } from '../../lib/motion';
 import { useEditorStore } from '../../store/editorStore';
 import { selectEdge, selectNode } from '../../store/selectors';
@@ -167,7 +168,7 @@ function OutlineTree({ buildCommandContext }: { buildCommandContext: () => Comma
       const { right, bottom } = canvasBounds();
       const left = document.querySelector('.dc-editor-canvas')?.getBoundingClientRect().left ?? 0;
       const onScreen = screen.x > left + margin && screen.x < right - margin && screen.y > margin && screen.y < bottom - margin;
-      if (!onScreen) void setCenter(center.x, center.y, { zoom: getZoom(), duration: motionMs(200) });
+      if (!onScreen) void setCenter(center.x, center.y, { zoom: getZoom(), duration: motionMs(CAMERA_MS.reveal) });
     },
     [flowToScreenPosition, getZoom, setCenter],
   );

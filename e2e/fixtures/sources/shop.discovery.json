@@ -1,0 +1,264 @@
+{
+  "schema": "draftcanvas.discovery/1",
+  "source": {
+    "id": "cli_6ec9b8fb1ce2d3f7",
+    "name": "shop"
+  },
+  "scope": "",
+  "providers": [
+    {
+      "id": "compose",
+      "version": 1
+    },
+    {
+      "id": "manifest",
+      "version": 1
+    }
+  ],
+  "revision": {
+    "content": "d5d647f231985568cc45ee2d82ff3130f76f5f7d12f179dd981b10394d13294d"
+  },
+  "listing": {
+    "complete": true,
+    "files": 3
+  },
+  "units": [
+    {
+      "path": "docker-compose.yml",
+      "provider": "compose",
+      "state": "scanned"
+    },
+    {
+      "path": "orders/package.json",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "storefront/package.json",
+      "provider": "manifest",
+      "state": "scanned"
+    }
+  ],
+  "facts": [
+    {
+      "id": "f_0abf3af3d992c15e",
+      "kind": "store",
+      "name": "orders-db",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 11,
+          "symbol": "orders-db"
+        }
+      ],
+      "attrs": {
+        "technology": "PostgreSQL"
+      },
+      "why": "Declared as a service whose image is a PostgreSQL image."
+    },
+    {
+      "id": "f_1180d1dc7fcd5ac8",
+      "kind": "module",
+      "name": "orders",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "manifest",
+      "refs": [
+        {
+          "path": "orders/package.json"
+        }
+      ],
+      "attrs": {
+        "project": "node"
+      }
+    },
+    {
+      "id": "f_225ff0d530490710",
+      "kind": "broker",
+      "name": "events",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 15,
+          "symbol": "events"
+        }
+      ],
+      "attrs": {
+        "technology": "Kafka"
+      },
+      "why": "Declared as a service whose image is a Kafka image."
+    },
+    {
+      "id": "f_2d3e7cb3a90faa7b",
+      "kind": "application",
+      "name": "orders",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 5,
+          "symbol": "orders"
+        }
+      ]
+    },
+    {
+      "id": "f_36d509e9190c0ba8",
+      "kind": "store",
+      "name": "catalog-cache",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 13,
+          "symbol": "catalog-cache"
+        }
+      ],
+      "attrs": {
+        "technology": "Redis"
+      },
+      "why": "Declared as a service whose image is a Redis image."
+    },
+    {
+      "id": "f_6045b66d139550e3",
+      "kind": "application",
+      "name": "catalog",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 8,
+          "symbol": "catalog"
+        }
+      ]
+    },
+    {
+      "id": "f_a681e0e0c5cf4167",
+      "kind": "module",
+      "name": "storefront",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "manifest",
+      "refs": [
+        {
+          "path": "storefront/package.json"
+        }
+      ],
+      "attrs": {
+        "project": "node"
+      }
+    },
+    {
+      "id": "f_e79c2f6b18f32be4",
+      "kind": "application",
+      "name": "storefront",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2,
+          "symbol": "storefront"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "l_1a5cacd74ca42eb2",
+      "kind": "depends",
+      "from": "f_e79c2f6b18f32be4",
+      "to": "f_6045b66d139550e3",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2,
+          "symbol": "storefront"
+        }
+      ]
+    },
+    {
+      "id": "l_4164701c89c90390",
+      "kind": "depends",
+      "from": "f_2d3e7cb3a90faa7b",
+      "to": "f_225ff0d530490710",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 5,
+          "symbol": "orders"
+        }
+      ]
+    },
+    {
+      "id": "l_70ec6a96ca835cd7",
+      "kind": "depends",
+      "from": "f_6045b66d139550e3",
+      "to": "f_36d509e9190c0ba8",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 8,
+          "symbol": "catalog"
+        }
+      ]
+    },
+    {
+      "id": "l_95f624183ce8fd74",
+      "kind": "depends",
+      "from": "f_2d3e7cb3a90faa7b",
+      "to": "f_0abf3af3d992c15e",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 5,
+          "symbol": "orders"
+        }
+      ]
+    },
+    {
+      "id": "l_b0f37e5382af817a",
+      "kind": "depends",
+      "from": "f_e79c2f6b18f32be4",
+      "to": "f_2d3e7cb3a90faa7b",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "compose",
+      "refs": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2,
+          "symbol": "storefront"
+        }
+      ]
+    }
+  ],
+  "taken": {
+    "at": "2026-11-28T21:13:13.828Z",
+    "ms": 8
+  }
+}

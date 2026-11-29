@@ -1,6 +1,6 @@
 import { MAX_MESSAGE_BYTES } from './chunk';
 import { utf8Bytes } from '../bytes';
-import { hmacSha256Hex } from './sha256';
+import { hmacSha256Hex } from '../../lib/sha256';
 import type { CollabTransport, SendPriority, TransportState } from './types';
 
 /**

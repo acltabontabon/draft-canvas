@@ -3,6 +3,7 @@ import { Panel, useReactFlow } from '@xyflow/react';
 import { applyOutageFix, keepAsOpenPoint, keptAsOpenPoint, outageFixLabel } from '../commands/outage';
 import { displayNameFor } from '../document/factory';
 import type { DraftNode } from '../document/types';
+import { CAMERA_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
 import { familyOf } from '../render/text/fonts';
 import { layoutText } from '../render/text/layout';
@@ -595,7 +596,7 @@ function useFrameNotes(extent: Bounds | null, key: string, besideList = false) {
           y: TOP_CLEARANCE + (pane.height - TOP_CLEARANCE - BOTTOM_CLEARANCE - (maxY - minY) * next) / 2 - minY * next,
           zoom: next,
         },
-        { duration: motionMs(420) },
+        { duration: motionMs(CAMERA_MS.seek) },
       );
     });
     return () => cancelAnimationFrame(frame);

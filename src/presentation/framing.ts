@@ -18,20 +18,15 @@
  * in screen pixels or React Flow's own `{ x, y, zoom }` camera, and the headless caller is free to
  * pass any view size.
  */
+import { centredIn, inView, inside, onScreen, usableArea, type Insets, type View } from '../camera/view';
 import type { Bounds } from '../document/geometry';
 import type { DraftViewport } from '../document/types';
 
-export interface View {
-  width: number;
-  height: number;
-}
-
-export interface Insets {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
+// The view, its insets and the rectangle arithmetic are the camera's own (`camera/view.ts`), shared
+// with every other move; named here as they always were for what frames a presentation.
+export type { Insets, View };
+/** A flow-space box on screen under `camera`. */
+export const screenRectOf = onScreen;
 
 /** Never closer than this on one interaction — two adjacent shapes must not fill the screen. */
 export const STEP_MAX_ZOOM = 1.15;
@@ -62,44 +57,6 @@ export interface Frame {
   kind: FrameKind;
 }
 
-/** A flow-space box on screen under `camera`. */
-export function screenRectOf(box: Bounds, camera: DraftViewport): Bounds {
-  return {
-    x: box.x * camera.zoom + camera.x,
-    y: box.y * camera.zoom + camera.y,
-    width: box.width * camera.zoom,
-    height: box.height * camera.zoom,
-  };
-}
-
-/** The part of the view a framed interaction may use. */
-function safeAreaOf(view: View, insets: Insets): Bounds {
-  return {
-    x: insets.left,
-    y: insets.top,
-    width: Math.max(0, view.width - insets.left - insets.right),
-    height: Math.max(0, view.height - insets.top - insets.bottom),
-  };
-}
-
-function within(inner: Bounds, outer: Bounds, margin: number): boolean {
-  return (
-    inner.x >= outer.x + margin &&
-    inner.y >= outer.y + margin &&
-    inner.x + inner.width <= outer.x + outer.width - margin &&
-    inner.y + inner.height <= outer.y + outer.height - margin
-  );
-}
-
-/** The camera that centres `box` in `area` at `zoom`. */
-function centred(box: Bounds, area: Bounds, zoom: number): DraftViewport {
-  return {
-    x: area.x + area.width / 2 - (box.x + box.width / 2) * zoom,
-    y: area.y + area.height / 2 - (box.y + box.height / 2) * zoom,
-    zoom,
-  };
-}
-
 /** The zoom at which `box` fills `area` less `padding` on every side, capped at `maxZoom`. */
 function fittingZoom(box: Bounds, area: Bounds, padding: number, maxZoom: number): number {
   const room = { width: Math.max(1, area.width - padding * 2), height: Math.max(1, area.height - padding * 2) };
@@ -114,12 +71,12 @@ function fittingZoom(box: Bounds, area: Bounds, padding: number, maxZoom: number
  * waiting for the next measurement.
  */
 export function frameStep(box: Bounds, camera: DraftViewport, view: View, insets: Insets): Frame {
-  const safe = safeAreaOf(view, insets);
+  const safe = usableArea(view, insets);
   if (safe.width <= COMFORT_MARGIN * 2 || safe.height <= COMFORT_MARGIN * 2) return { camera, kind: 'stay' };
 
   const rect = screenRectOf(box, camera);
   const readable = camera.zoom >= READABLE_ZOOM;
-  if (readable && within(rect, safe, COMFORT_MARGIN)) return { camera, kind: 'stay' };
+  if (readable && inside(rect, safe, COMFORT_MARGIN)) return { camera, kind: 'stay' };
 
   const fitsAtThisZoom =
     rect.width <= safe.width - COMFORT_MARGIN * 2 && rect.height <= safe.height - COMFORT_MARGIN * 2;
@@ -152,7 +109,7 @@ export function frameStep(box: Bounds, camera: DraftViewport, view: View, insets
     Math.abs(camera.zoom - ideal) / ideal <= ZOOM_TOLERANCE &&
     box.width * camera.zoom <= safe.width - STEP_PADDING &&
     box.height * camera.zoom <= safe.height - STEP_PADDING;
-  return { camera: centred(box, safe, keepZoom ? camera.zoom : ideal), kind: 'fit' };
+  return { camera: centredIn(box, safe, keepZoom ? camera.zoom : ideal), kind: 'fit' };
 }
 
 /**
@@ -164,10 +121,7 @@ export function frameStep(box: Bounds, camera: DraftViewport, view: View, insets
  * the chrome, stays where the presenter put it.
  */
 export function frameManualStep(box: Bounds, camera: DraftViewport, view: View, insets: Insets): Frame {
-  const rect = screenRectOf(box, camera);
-  const onScreen =
-    rect.x < view.width && rect.x + rect.width > 0 && rect.y < view.height && rect.y + rect.height > 0;
-  return onScreen ? { camera, kind: 'stay' } : frameStep(box, camera, view, insets);
+  return inView(box, camera, view) ? { camera, kind: 'stay' } : frameStep(box, camera, view, insets);
 }
 
 /**
@@ -176,8 +130,8 @@ export function frameManualStep(box: Bounds, camera: DraftViewport, view: View, 
  * one will do.
  */
 export function composeStep(box: Bounds, view: View, insets: Insets): DraftViewport {
-  const safe = safeAreaOf(view, insets);
-  return centred(box, safe, fittingZoom(box, safe, STEP_PADDING, STEP_MAX_ZOOM));
+  const safe = usableArea(view, insets);
+  return centredIn(box, safe, fittingZoom(box, safe, STEP_PADDING, STEP_MAX_ZOOM));
 }
 
 /**
@@ -185,9 +139,88 @@ export function composeStep(box: Bounds, view: View, insets: Insets): DraftViewp
  * members with their boundaries, centred in the safe area, never closer than `OVERVIEW_MAX_ZOOM`.
  */
 export function frameOverview(box: Bounds, view: View, insets: Insets, maxZoom = OVERVIEW_MAX_ZOOM): DraftViewport {
-  const safe = safeAreaOf(view, insets);
+  const safe = usableArea(view, insets);
   const zoom = fittingZoom(box, safe, OVERVIEW_PADDING, maxZoom);
-  return centred(box, safe, zoom);
+  return centredIn(box, safe, zoom);
+}
+
+/** The canvas's own limits (`minZoom`/`maxZoom` in `Canvas.tsx`): a frame never asks for more. */
+const CANVAS_MAX_ZOOM = 4;
+/** The gap a caption keeps from the picture it sits beside. */
+const CAPTION_GAP = 16;
+
+/**
+ * The camera that shows a step's own `frame`: the rectangle of the room its author chose, as large
+ * as the window allows and centred in the room presentation chrome leaves, never past the canvas's
+ * own zoom limits. A frame is a picture, not a camera, so the same step reads the same on a laptop
+ * and on a projector: a wide window shows more beside it, a narrow one more above and below, and
+ * all of the frame is in view in both (down to the canvas's widest, where a very large one is
+ * centred instead).
+ *
+ * `caption` is the footprint of the step's caption card, when it has one. The card sits in the
+ * bottom-left corner, so the frame is fitted beside it or above it, whichever leaves the picture
+ * larger: an authored view must never end up under the words about it.
+ */
+export function fitFrame(frame: Bounds, view: View, insets: Insets, caption?: View): DraftViewport {
+  const fit = (area: Bounds): DraftViewport =>
+    centredIn(frame, area, Math.min(CANVAS_MAX_ZOOM, fittingZoom(frame, area, 0, CANVAS_MAX_ZOOM)));
+  const safe = usableArea(view, insets);
+  if (!caption) return fit(safe);
+  const beside = usableArea(view, { ...insets, left: insets.left + caption.width + CAPTION_GAP });
+  const above = usableArea(view, { ...insets, bottom: insets.bottom + caption.height + CAPTION_GAP });
+  const roomy = (area: Bounds) => area.width > 1 && area.height > 1;
+  if (!roomy(beside) && !roomy(above)) return fit(safe);
+  if (!roomy(beside)) return fit(above);
+  if (!roomy(above)) return fit(beside);
+  const [a, b] = [fit(beside), fit(above)];
+  return a.zoom >= b.zoom ? a : b;
+}
+
+/**
+ * The part of the room on screen under `camera`, less what covers the view (`insets`: a panel
+ * docked over the canvas): what "Add this view" keeps as a step's frame. The inverse of `fitFrame`
+ * with nothing in the way.
+ */
+export function shownRect(camera: DraftViewport, view: View, insets: Insets): Bounds {
+  const area = usableArea(view, insets);
+  return {
+    x: (area.x - camera.x) / camera.zoom,
+    y: (area.y - camera.y) / camera.zoom,
+    width: area.width / camera.zoom,
+    height: area.height / camera.zoom,
+  };
+}
+
+/**
+ * The narrowest strip beside a panel that still counts as the view, in screen pixels: about one
+ * shape and the air round it. In a window too narrow to leave that much (a phone held upright, a
+ * split screen), what is beside the panel is a sliver nobody composed, and a step that kept it
+ * would present a tall slice of the diagram on every other screen.
+ */
+export const NARROWEST_VIEW_BESIDE = 200;
+
+/**
+ * What a panel lying over the view takes from it: the strip between the panel and the nearest side
+ * it reaches, so the part of the canvas a person can actually see is what is measured. A panel
+ * that does not touch the view, or sits in the middle of it, takes nothing; so does one that
+ * leaves less than `NARROWEST_VIEW_BESIDE` beside it, where the whole view is the better answer.
+ */
+export function coveredBy(view: Bounds, cover: Bounds | null): Insets {
+  const none = { top: 0, right: 0, bottom: 0, left: 0 };
+  if (!cover) return none;
+  const left = Math.max(view.x, cover.x);
+  const right = Math.min(view.x + view.width, cover.x + cover.width);
+  const top = Math.max(view.y, cover.y);
+  const bottom = Math.min(view.y + view.height, cover.y + cover.height);
+  if (right <= left || bottom <= top) return none;
+  // The side it reaches from is the side it takes, out to its far edge.
+  const fromLeft = right - view.x;
+  const fromRight = view.x + view.width - left;
+  // Over all of it, or all but a sliver: nothing worth measuring is left, so the whole view is
+  // what is on screen. It used to stop only at nothing, and a window 400px wide kept a step 88px
+  // wide and as tall as the canvas.
+  if (view.width - Math.min(fromLeft, fromRight) < NARROWEST_VIEW_BESIDE) return none;
+  return fromRight <= fromLeft ? { ...none, right: fromRight } : { ...none, left: fromLeft };
 }
 
 /** Which corner of the canvas the step caption sits in — chosen to keep off the interaction. */
@@ -197,7 +230,7 @@ const CORNERS: readonly CaptionCorner[] = ['bottom-left', 'bottom-right', 'top-l
 
 /** Where a caption of `size` sits for each corner, inside the safe area. */
 function captionBoxAt(corner: CaptionCorner, view: View, insets: Insets, size: View): Bounds {
-  const safe = safeAreaOf(view, insets);
+  const safe = usableArea(view, insets);
   const x = corner.endsWith('left') ? safe.x : safe.x + safe.width - size.width;
   const y = corner.startsWith('top') ? safe.y : safe.y + safe.height - size.height;
   return { x, y, width: size.width, height: size.height };

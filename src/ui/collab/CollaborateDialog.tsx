@@ -1,7 +1,9 @@
-import { lazy, Suspense, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useId, useMemo, useRef, useState } from 'react';
 import { DEFAULT_STUN, peerConnectionsAvailable } from '../../collab/connect';
 import { MAX_COLLABORATORS, readName, type PeerView, type Role } from '../../collab/protocol';
-import { leaveSessionKeepingView, setCollaboratorRole, startHosting, stopHosting } from '../../store/collabBridge';
+import { hasSourceReferences } from '../../document/sources';
+import { leaveSessionKeepingView, setCollaboratorRole, setSessionSharesSources, startHosting, stopHosting } from '../../store/collabBridge';
+import { fileOf, useEditorStore } from '../../store/editorStore';
 import { removePerson, undoPersonChanges } from './peerActions';
 import { useShallow } from 'zustand/react/shallow';
 import { useCollabStore } from '../../store/collabStore';
@@ -9,6 +11,7 @@ import { useUiStore } from '../../store/uiStore';
 import { Button } from '../common/Button';
 import { Icon, type IconName } from '../common/Icon';
 import { Modal } from '../common/Modal';
+import { ShareSourcesOption } from '../common/ShareSourcesOption';
 import { canShareLink, copyText, looksLikeCode, pasteText, shareLink } from './clipboard';
 import { END_MESSAGES, isLookalike, LINK_LABELS, LOOKALIKE_WARNING, readConnectionPreferences, readDisplayName, returningNote, ROLE_LABELS, writeConnectionPreferences, writeDisplayName } from './collabCopy';
 import { useInviteStore } from './inviteStore';
@@ -48,6 +51,9 @@ function Start() {
   const serverId = useId();
   // The desktop app can always host: its local network link needs no peer connections.
   const available = peerConnectionsAvailable() || onDesktop();
+  // Asked only of a diagram that cites or lists a source, and off every time a session is started.
+  const [citesSources] = useState(() => hasSourceReferences(fileOf(useEditorStore.getState())));
+  const [shareSources, setShareSources] = useState(false);
 
   const start = () => {
     // As every collaborator will read it: the greeting is signed over this exact name, and one they
@@ -56,7 +62,7 @@ function Start() {
     if (!trimmed) return;
     writeDisplayName(trimmed);
     writeConnectionPreferences(ownServer ? network : { ...network, server: '' });
-    startHosting({ name: trimmed });
+    startHosting({ name: trimmed, shareSources: citesSources && shareSources });
     // The waiting room opens with the session: one link, and people knock to come in — through the
     // relay, so only when the owner chose "Anyone with the link". On "Only my network" nothing
     // outside the network is contacted: people come in by direct invite, or the desktop's local link.
@@ -141,6 +147,7 @@ function Start() {
             onSelect={() => setNetwork({ ...network, localOnly: true })}
           />
         </fieldset>
+        {citesSources && <ShareSourcesOption checked={shareSources} onChange={setShareSources} />}
         <Button type="submit" variant="solid" icon="people" className="dc-collab-go" disabled={!available || !readName(name)}>
           Start session
         </Button>
@@ -236,6 +243,7 @@ function Hosting({ onClose }: { onClose: () => void }) {
           <LanShare />
         </Suspense>
       )}
+      <SessionSources />
       <div className="dc-collab-footer">
         <Button
           variant="danger"
@@ -252,6 +260,26 @@ function Hosting({ onClose }: { onClose: () => void }) {
         </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The owner's one control over source references while a session runs. Shown for a diagram that
+ * cites or lists a source, or while they are being shared, and nowhere else. Turning it on sends
+ * them from then on; turning it off recalls nothing.
+ */
+function SessionSources() {
+  const shared = useCollabStore((state) => state.sharesSources);
+  const revision = useEditorStore((state) => state.revision);
+  const cites = useMemo(() => {
+    void revision;
+    return hasSourceReferences(fileOf(useEditorStore.getState()));
+  }, [revision]);
+  if (!cites && !shared) return null;
+  return (
+    <section className="dc-collab-section" aria-label="Source references">
+      <ShareSourcesOption checked={shared} onChange={setSessionSharesSources} more="From now on. What was already sent stays sent." />
+    </section>
   );
 }
 

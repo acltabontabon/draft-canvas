@@ -1,0 +1,16 @@
+services:
+  storefront:
+    image: shop/storefront
+    depends_on: [orders, catalog]
+  orders:
+    image: shop/orders
+    depends_on: [orders-db, events]
+  catalog:
+    image: shop/catalog
+    depends_on: [catalog-cache]
+  orders-db:
+    image: postgres:16
+  catalog-cache:
+    image: redis:7
+  events:
+    image: apache/kafka:3.7

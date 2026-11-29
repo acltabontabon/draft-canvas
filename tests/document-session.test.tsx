@@ -960,8 +960,8 @@ describe('useDocumentSession — newDocument', () => {
       await session().newDocument();
     });
 
-    expect(saved[0]!.metadata.title).toBe('Order processing');
-    expect(saved[0]!.nodes).toHaveLength(4);
+    expect(saved[0]!.metadata.title).toBe('Online store');
+    expect(saved[0]!.nodes).toHaveLength(6);
     expect(saved[0]!.flows).toHaveLength(1);
     expect(useUiStore.getState().exampleDocumentId).toBe(saved[0]!.metadata.id);
     expect(saved[1]!.metadata.title).toBe('Untitled diagram');

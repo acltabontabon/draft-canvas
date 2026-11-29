@@ -1064,6 +1064,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "proptest",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

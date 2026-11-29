@@ -5,9 +5,10 @@
  */
 import { totals } from '../depth/tree';
 import { LIMITS } from '../document/limits';
+import { withoutEvidence } from '../document/sources';
 import type { DraftDocument, DraftNode } from '../document/types';
 import type { Change } from './changes';
-import { nodeValue } from './diff';
+import { nodeValue, pointOwn } from './diff';
 import { elementsOf, indexOf } from './fileIndex';
 import { MAX_MESSAGE_BYTES } from './protocol';
 
@@ -61,10 +62,19 @@ const SEPARATOR_BYTES = 2;
  * How much `changes` grow `before` by, as written (`MAX_SHARED_FILE_BYTES`), counted element by element
  * so it never costs a whole-file serialisation. Close, not exact — a shape and what is inside it
  * moved and edited together can be counted a little off — so near the cap `HostCore` measures.
+ *
+ * `sources: false` weighs every shape and connector as a session that does not share source
+ * references shares it: without what it cites. The count is of the shared file, so it must be made
+ * of what is in the shared file. Weighed as the owner holds them, a cited shape a collaborator
+ * deleted took its references off a count that had never held them, and deleting and restoring it
+ * walked the count down without end: the cap stopped binding, and how far the count moved told a
+ * collaborator which shapes cite something.
  */
-export function growthOf(before: DraftDocument, after: DraftDocument, changes: readonly Change[]): { bytes: number } {
+export function growthOf(before: DraftDocument, after: DraftDocument, changes: readonly Change[], options: { sources?: boolean } = {}): { bytes: number } {
   const index = indexOf(before);
   const next = indexOf(after);
+  /** A shape or a connector as it is weighed: as it is shared. */
+  const asShared = <T,>(value: T): T => (options.sources === false && value !== null && typeof value === 'object' ? (withoutEvidence(value as { evidence?: unknown }) as T) : value);
   // How deep a room's list items sit: the document's own lists are two levels in, and each room in
   // (the shape, its `inside`, that room's list) is three more.
   const depth = (of: typeof index, room: string) => 2 + 3 * (of.rooms.get(room)?.path.length ?? 0);
@@ -77,13 +87,18 @@ export function growthOf(before: DraftDocument, after: DraftDocument, changes: r
   if (removed.size > 0) {
     const inRemoved = (room: string) => index.rooms.get(room)?.path.some((id) => removed.has(id)) ?? false;
     const gone = (value: unknown, room: string) => written(value, depth(index, room)).bytes + SEPARATOR_BYTES;
-    for (const [id, located] of index.nodes) if (inRemoved(located.room) && !next.nodes.has(id)) bytes -= gone(nodeValue(located.value), located.room);
-    for (const [id, located] of index.edges) if (inRemoved(located.room) && !next.edges.has(id)) bytes -= gone(located.value, located.room);
+    for (const [id, located] of index.nodes) if (inRemoved(located.room) && !next.nodes.has(id)) bytes -= gone(asShared(nodeValue(located.value)), located.room);
+    for (const [id, located] of index.edges) if (inRemoved(located.room) && !next.edges.has(id)) bytes -= gone(asShared(located.value), located.room);
     for (const [id, located] of index.flows) if (inRemoved(located.room) && !next.flows.has(id)) bytes -= gone(located.value, located.room);
     for (const [id, located] of index.ink) if (inRemoved(located.room) && !next.ink.has(id)) bytes -= gone(located.value, located.room);
   }
   // Elements whose value this edit also sets: that change counts them at their new depth already.
-  const valued = new Set(changes.filter((change) => (change.kind === 'node' || change.kind === 'edge' || change.kind === 'flow' || change.kind === 'ink') && change.value !== null).map((change) => `${change.kind}:${(change as { id: string }).id}`));
+  const valued = new Set(
+    changes
+      .filter((change) => change.kind === 'fields' || ((change.kind === 'node' || change.kind === 'edge' || change.kind === 'flow' || change.kind === 'ink') && change.value !== null))
+      .map((change) => `${change.kind === 'fields' ? change.target : change.kind}:${(change as { id: string }).id}`),
+  );
+  const removedPoints = new Set(changes.filter((change) => change.kind === 'point' && change.value === null).map((change) => (change as { id: string }).id));
   for (const change of changes) {
     switch (change.kind) {
       case 'node':
@@ -92,14 +107,35 @@ export function growthOf(before: DraftDocument, after: DraftDocument, changes: r
       case 'ink': {
         const was = elementsOf(index, change.kind).get(change.id);
         const room = elementsOf(next, change.kind).get(change.id)?.room ?? change.room;
-        const own = (value: unknown) => (change.kind === 'node' ? nodeValue(value as DraftNode) : value);
-        if (change.value) bytes += written(change.value, depth(next, room)).bytes + (was ? 0 : SEPARATOR_BYTES);
+        const own = (value: unknown) => asShared(change.kind === 'node' ? nodeValue(value as DraftNode) : value);
+        if (change.value) bytes += written(asShared(change.value), depth(next, room)).bytes + (was ? 0 : SEPARATOR_BYTES);
         if (was) bytes -= written(own(was.value), depth(index, was.room)).bytes + (change.value ? 0 : SEPARATOR_BYTES);
         break;
       }
+      // Some of its fields: the element as it is now, less the element as it was. Each at its own
+      // depth, as a whole value is counted, so a move in the same edit is not counted twice.
+      case 'fields': {
+        const was = elementsOf(index, change.target).get(change.id);
+        const now = elementsOf(next, change.target).get(change.id);
+        if (!was || !now) break;
+        const own = (value: unknown) => asShared(change.target === 'node' ? nodeValue(value as DraftNode) : value);
+        bytes += written(own(now.value), depth(next, now.room)).bytes - written(own(was.value), depth(index, was.room)).bytes;
+        break;
+      }
       case 'point': {
-        const was = before.openPoints.find((point) => point.id === change.id);
+        const found = before.openPoints.find((point) => point.id === change.id);
+        // A point told apart from its replies is its own fields; a removed one takes its replies along.
+        const was = found && change.apart ? pointOwn(found) : found;
         bytes += (change.value ? written(change.value, 2).bytes : 0) - (was ? written(was, 2).bytes : 0) + (!was && change.value ? SEPARATOR_BYTES : 0);
+        break;
+      }
+      case 'reply': {
+        // A point this patch removes took its replies with it, counted there already.
+        if (removedPoints.has(change.point)) break;
+        const point = before.openPoints.find((entry) => entry.id === change.point);
+        if (!point) break;
+        const was = point.replies?.find((reply) => reply.id === change.id);
+        bytes += (change.value ? written(change.value, 4).bytes : 0) - (was ? written(was, 4).bytes : 0) + (!was && change.value ? SEPARATOR_BYTES : 0) - (was && !change.value ? SEPARATOR_BYTES : 0);
         break;
       }
       case 'title':
@@ -110,6 +146,9 @@ export function growthOf(before: DraftDocument, after: DraftDocument, changes: r
         break;
       case 'style':
         bytes += (change.value ? written(change.value, 1).bytes : 0) - (before.style ? written(before.style, 1).bytes : 0);
+        break;
+      case 'sources':
+        bytes += (change.value.length ? written(change.value, 1).bytes : 0) - (before.sources?.length ? written(before.sources, 1).bytes : 0);
         break;
       // The same bytes elsewhere — but at another depth, every line of it indented more or less (a
       // shape takes its rooms along).

@@ -220,10 +220,3 @@ export function sessionSummary(before: Oid | null, last: Oid): Promise<string> {
   }
   return known;
 }
-
-/** The revisions newer than `oid` up to live, oldest first, for playback from there. */
-export function revisionsAfter(oid: Oid): Revision[] {
-  const list = useEvolutionStore.getState().timeline.revisions;
-  const index = list.findIndex((revision) => revision.oid === oid);
-  return index <= 0 ? [] : list.slice(0, index).reverse();
-}

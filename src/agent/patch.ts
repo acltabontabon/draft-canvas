@@ -16,7 +16,9 @@
 
 import {
   addOpenPoint,
+  addOpenPointReply,
   createOpenPoint,
+  createReply,
   findOpenPoint,
   removeOpenPoint,
   reopenOpenPoint,
@@ -27,6 +29,7 @@ import {
 } from '../document/openPoints';
 import { OPEN_POINT_KINDS } from '../document/types';
 import { capabilityFor, categoryOf, inferRelationship, isEligibleForReinference, isSyncPairing, resolveTransparentCategory } from '../document/connectorSemantics';
+import { withoutJoin } from '../document/evidence';
 import { createAttachment } from '../document/factory';
 import { deleteFlow, setFlowVariantOf } from '../document/flow';
 import {
@@ -60,8 +63,8 @@ import { sameValue } from '../collab/equal';
 import { classOfField } from '../document/fieldClasses';
 import { DEFAULTS, LIMITS } from '../document/limits';
 import type { Accent, AttachableType, Attachment, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftInside, DraftNode, DraftSequence } from '../document/types';
-import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS } from '../document/types';
-import { embed, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
+import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, STEP_SHOWS } from '../document/types';
+import { canCreateInside, embed, hasInside, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
 import { effectiveLevel, inheritedLevel } from '../depth/level';
 import { assignAnchors } from '../layout/anchors';
 import { naturalCodeSize, naturalTextSize } from '../nodes/describe';
@@ -72,7 +75,12 @@ import {
   extrasOf,
   readDeliveryAttempts,
   readLink, readReplicas,
+  readLinks,
+  readOwner,
+  readProposed,
   readEvidence,
+  evidenceTrusted,
+  EVIDENCE_ORIGIN_DROPPED,
   readHighlight,
   readLabelStyle,
   readLayout,
@@ -94,6 +102,7 @@ import { moveInside, moveOutside } from './restructure';
 import { newFindings, REVIEW_LIMIT, reviewView } from './review';
 import { technologyAdvice } from './advice';
 import { OP_FIELDS, SET_FIELDS, suggestedField } from './fields';
+import { settleSame } from '../appearances/groups';
 import { settleJunctionLabels } from '../junctions/groups';
 import { isRecord } from '../lib/isRecord';
 
@@ -259,6 +268,9 @@ function laterAdd(ops: readonly unknown[]): (problem: { path: string; message: s
 export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknown, rawLayout: unknown, rawScope: unknown = undefined): PatchResult {
   const problems = new Problems();
   const r = new Reader(problems);
+  // Only a list of operations Draft Canvas made itself, from its own reading of a connected source,
+  // may say where a reference was read from. Tool input is never such a list.
+  r.trustedEvidence = evidenceTrusted(rawOps);
   const ops = r.array(rawOps, '/ops', AGENT_LIMITS.opsPerRequest);
   if (!Array.isArray(rawOps) || ops.length === 0) {
     problems.add('INVALID_INPUT', '/ops', 'is required: a list of changes');
@@ -673,10 +685,53 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
       advisories.push(`Junction "${id}" joined group "${link}" and reads "${label}", the group's label, not "${was}". To rename the group, update any of its junctions with set.label.`);
     }
   }
+  // A part drawn in more than one view is one part (`appearances/groups.ts`): what an op changed
+  // about what one drawing is (its name, kind, technology) is written on the others, in every view,
+  // as it is when a person edits one. Settled once, after every op, like the junction labels above.
+  const same = settleSame(file, nextFile);
+  if (same.file !== nextFile) {
+    nextFile = same.file;
+    // A drawing given a longer name grows to show it, as the one that was renamed did: never smaller,
+    // and nothing else in its view moves.
+    for (const { id, path: at } of same.changed) {
+      const room = viewOf(nextFile, at);
+      const node = room?.nodes.find((candidate) => candidate.id === id);
+      if (!room || !node) continue;
+      const sized = sizeToFit(node, ctx);
+      if (sized.width > node.width || sized.height > node.height) {
+        nextFile = embed(nextFile, at, updateNode(room, id, grownInPlace(room, node, Math.max(sized.width, node.width), Math.max(sized.height, node.height))));
+      }
+      touched.add(id);
+    }
+    view = viewOf(nextFile, path) ?? view;
+    // Said by part, each drawing with its view, so the agent and the person reviewing it see what
+    // changed where they were not looking. A group the settling renamed is said as that.
+    const was = new Map<string, DraftNode>();
+    walkGraphs(file, (graph) => {
+      for (const node of graph.nodes) if (node.same) was.set(node.id, node);
+    });
+    const parts = new Map<string, { places: string[]; renamed: boolean }>();
+    for (const { id, path: at } of same.changed) {
+      const node = viewOf(nextFile, at)?.nodes.find((candidate) => candidate.id === id);
+      if (!node?.same) continue;
+      const part = parts.get(node.same) ?? { places: [], renamed: false };
+      parts.set(node.same, part);
+      if (was.get(id)?.same !== node.same) part.renamed = true;
+      part.places.push(`"${id}" (${samePath(at, path) ? 'in this view' : at.length ? `inside ${at.join(' ▸ ')}` : 'in the top view'})`);
+    }
+    for (const [part, { places, renamed }] of parts) {
+      advisories.push(
+        renamed
+          ? `The drawings ${places.join(', ')} were left naming a part by the id of a shape that is no longer one of them; they are known as "${part}" from here on.`
+          : `Part "${part}" is drawn in more than one view and says the same in each: ${places.length} other drawing${places.length === 1 ? '' : 's'} changed with it: ${places.join(', ')}.`,
+      );
+    }
+  }
   // Checked once every cascade has run, in every room: each op was checked on the ids it names, but
   // what it carries along (a connector re-inferred for a retyped shape, a linked junction renamed with
-  // its group, a sequence participant with its shape, connectors and flow steps of a removed shape)
-  // reached past the scope unchecked when it was settled after the op's own check.
+  // its group, a drawing of a part with the one that was edited, a sequence participant with its
+  // shape, connectors and flow steps of a removed shape) reached past the scope unchecked when it
+  // was settled after the op's own check.
   if (scope) {
     const reached = reachedOutside(file, nextFile, scope);
     if (reached.shapes.length) {
@@ -720,6 +775,7 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
     const was = new Map(original.nodes.map((n) => [n.id, n.technology]));
     advisories.push(...technologyAdvice(view.nodes.filter((n) => touched.has(n.id) && n.technology && n.technology !== was.get(n.id))));
   }
+  if (r.evidenceDropped) advisories.push(EVIDENCE_ORIGIN_DROPPED);
   return { file: nextFile, touched, counts, advisories, quality };
 }
 
@@ -807,7 +863,7 @@ function readEnds(r: Reader, view: DraftDocument, edge: DraftEdge, set: Json, at
  */
 function repoint(view: DraftDocument, edge: DraftEdge, ends: { source: string; target: string }, direction: LayoutSpec['direction'], ctx: ReturnType<typeof measureContext>): DraftDocument {
   const reversed = ends.source === edge.target && ends.target === edge.source;
-  const moved: DraftEdge = { ...edge, source: ends.source, target: ends.target };
+  const moved: DraftEdge = withoutJoin({ ...edge, source: ends.source, target: ends.target });
   delete moved.sourceAnchor;
   delete moved.targetAnchor;
   delete moved.waypoints;
@@ -1002,7 +1058,7 @@ function updateOne(
     if (!r.problems.empty) return undefined;
     const card = isCard(node);
     const patch: Partial<DraftNode> = {};
-    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`);
+    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`, node.evidence);
     const clear = (field: string) => set[field] === null;
     // A note's or a label's words come as text (or label); an element's or a boundary's name as label.
     const textField = set.text !== undefined ? 'text' : set.label !== undefined ? 'label' : undefined;
@@ -1037,6 +1093,21 @@ function updateOne(
       const link = readLink(r, set.link, `${at}/link`, node.type);
       if (link === null) patch.link = undefined;
       else if (link !== undefined) patch.link = link;
+    }
+    if (set.proposed !== undefined) {
+      const proposed = readProposed(r, set.proposed, `${at}/proposed`, node.type);
+      if (proposed === null) patch.proposed = undefined;
+      else if (proposed) patch.proposed = proposed;
+    }
+    if (set.owner !== undefined) {
+      const owner = readOwner(r, set.owner, `${at}/owner`, node.type);
+      if (owner === null) patch.owner = undefined;
+      else if (owner !== undefined) patch.owner = owner;
+    }
+    if (set.links !== undefined) {
+      const links = readLinks(r, set.links, `${at}/links`, node.type);
+      if (links === null) patch.links = undefined;
+      else if (links !== undefined) patch.links = links;
     }
     if (clear('color')) patch.accent = undefined;
     else if (set.color !== undefined) {
@@ -1171,7 +1242,12 @@ function updateOne(
     refuseOutOfScope(r, at, outOfScope(scope, [id], 'edges'));
     if (!r.problems.empty) return undefined;
     const patch: Partial<DraftEdge> = {};
-    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`);
+    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`, edge.evidence);
+    if (set.proposed !== undefined) {
+      const proposed = readProposed(r, set.proposed, `${at}/proposed`);
+      if (proposed === null) patch.proposed = undefined;
+      else if (proposed) patch.proposed = proposed;
+    }
     if (set.label === null) patch.label = undefined;
     else if (set.label !== undefined) patch.label = r.text(set.label, `${at}/label`, AGENT_LIMITS.relationshipLabelLength, { singleLine: true });
     if (set.semantic !== undefined) {
@@ -1292,8 +1368,13 @@ function updateOne(
     }
     // Steps are only rebuilt when given — and even then each keeps its id, its extra highlights and
     // its camera when its relationship is still there, so a small edit never resets a flow's details.
+    if (set.buildUp !== undefined) {
+      const buildUp = r.bool(set.buildUp, `${at}/buildUp`);
+      if (buildUp) flow.buildUp = true;
+      else if (buildUp === false) delete flow.buildUp;
+    }
     if (set.steps !== undefined) {
-      const steps = flowStepsFor(r, set.steps, `${at}/steps`, existing, lightableIn(view));
+      const steps = flowStepsFor(r, set.steps, `${at}/steps`, existing, lightableIn(view), view.nodes);
       if (steps) flow.steps = steps;
     }
     if (set.variantOf === null) delete flow.variantOf;
@@ -1520,7 +1601,7 @@ function addToView(
 
   // Flows (they may use new and existing connectors alike). variantOf is linked in a second pass,
   // once every flow in this batch has been added — its target may be another flow added right here.
-  next = { ...next, flows: [...next.flows, ...room.flows.map(flowFromSpec)] };
+  next = { ...next, flows: [...next.flows, ...room.flows.map((spec) => settleInside(flowFromSpec(spec), next.nodes, advisories))] };
   for (const f of room.flows) {
     if (!f.variantOf) continue;
     next = setFlowVariantOf(next, f.id, f.variantOf);
@@ -1555,6 +1636,20 @@ function updateOpenPointOp(r: Reader, view: DraftDocument, id: string, set: Json
   if (set.resolution !== undefined) {
     const resolution = set.resolution === null ? '' : r.text(set.resolution, `${at}/resolution`, AGENT_LIMITS.openPointContextLength);
     if (resolution !== undefined) next = setOpenPointResolution(next, id, resolution);
+  }
+  if (set.reply !== undefined) {
+    // A reply goes after the others, unsigned: the agent is not a person in the discussion, and the
+    // proposal's review is where it is said whose change it is. Its id marks it as written by no
+    // device, so no device offers to edit it as its own.
+    const text = r.text(set.reply, `${at}/reply`, LIMITS.maxOpenPointReplyLength, { required: true });
+    const point = next.openPoints.find((p) => p.id === id);
+    if (text !== undefined && point) {
+      if ((point.replies?.length ?? 0) >= LIMITS.maxOpenPointReplies) r.problems.add('LIMIT_EXCEEDED', `${at}/reply`, `an open point holds at most ${LIMITS.maxOpenPointReplies} replies`);
+      else {
+        const reply = createReply(text, { tag: 'agent' });
+        if (reply) next = addOpenPointReply(next, id, reply);
+      }
+    }
   }
   if (set.about !== undefined) {
     const raw = typeof set.about === 'string' ? [set.about] : r.array(set.about, `${at}/about`, AGENT_LIMITS.openPointTargets);
@@ -1699,6 +1794,31 @@ function updateAttachmentOp(
 }
 
 /**
+ * A new flow's steps that go inside an element, held to what the view is now that it is placed: an
+ * element that cannot hold an inside keeps the step and loses the way in, said as an advisory (the
+ * rest of the flow is good); a flow named that its inside view has not got is kept and said too,
+ * since the presentation shows the whole inside view until there is one.
+ */
+function settleInside(flow: DraftFlow, nodes: readonly DraftNode[], advisories: string[]): DraftFlow {
+  if (!flow.steps.some((step) => step.enter)) return flow;
+  const steps = flow.steps.map((step, index) => {
+    if (!step.enter) return step;
+    const node = nodes.find((candidate) => candidate.id === step.enter!.nodeId);
+    if (!node || !(hasInside(node) || canCreateInside(node))) {
+      advisories.push(`Step ${index + 1} of flow "${flow.id}" does not go inside "${step.enter.nodeId}": only a service or a component has an inside view.`);
+      const { enter: _dropped, ...rest } = step;
+      return rest;
+    }
+    const flowId = step.enter.flowId;
+    if (flowId && !node.inside?.flows.some((inner) => inner.id === flowId)) {
+      advisories.push(`Step ${index + 1} of flow "${flow.id}" names flow "${flowId}", which is not inside "${node.id}" yet: presenting shows that inside view as a whole until it is.`);
+    }
+    return step;
+  });
+  return { ...flow, steps };
+}
+
+/**
  * A flow's new step list, read against the steps it has, in the forms `read_diagram` writes:
  *
  * - a relationship id, or `{relationship, caption?, highlight?, pinnedView?}`: a step whose
@@ -1709,10 +1829,18 @@ function updateAttachmentOp(
  *   the same field rules (`spotlight` is that step's extras);
  * - `{spotlight: [ids], caption?}`: a new step with no relationship, lighting just those.
  *
- * `pinnedView: false` drops a camera a person pinned on the step (the Flows panel's Pin view), so the
- * presentation frames what it lights again; `true` only keeps one — a view is pinned in the app.
+ * `pinnedView: false` drops a view a person pinned on the step (the Flows panel's Pin this view,
+ * held as a `frame`, or as a `viewport` by an older build), so the presentation frames what it
+ * lights again; `true` only keeps one — a view is pinned in the app.
+ *
+ * `note` is what the presenter wants to remember to say (`null` clears it): part of the diagram,
+ * read by anyone who has it, and listed in full in the review. `inside: {shape, flow?}` sends the
+ * step inside an element of this view (`null` keeps it outside): the element must be able to hold
+ * an inside, and a flow named must be one of its inside view's — except sent back as it was read,
+ * which is kept as it is: a flow deleted since is the app's to show for what it is, not an agent's
+ * to repair.
  */
-function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, known: Lightable): DraftFlowStep[] | undefined {
+function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, known: Lightable, nodes: readonly DraftNode[]): DraftFlowStep[] | undefined {
   const items = r.array(raw, at, AGENT_LIMITS.stepsPerFlow);
   if (!Array.isArray(raw)) return undefined;
   const unused = [...flow.steps];
@@ -1744,10 +1872,50 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       delete base.extraEdgeIds;
       Object.assign(base, extrasOf(lit));
     }
+    if (step.note === null) delete base.note;
+    else if (step.note !== undefined) {
+      const note = r.text(step.note, `${stepAt}/note`, AGENT_LIMITS.stepNoteLength);
+      if (note) base.note = note;
+    }
+    if (step.inside === null) delete base.enter;
+    else if (step.inside !== undefined) {
+      const inside = r.object(step.inside, `${stepAt}/inside`, ['shape', 'flow']);
+      if (!inside) return false;
+      const shape = typeof inside.shape === 'string' ? inside.shape : undefined;
+      const flowId = typeof inside.flow === 'string' ? inside.flow : undefined;
+      if (inside.flow !== undefined && flowId === undefined) {
+        r.problems.add('INVALID_INPUT', `${stepAt}/inside/flow`, 'must be the id of a flow of that element\'s inside view');
+        return false;
+      }
+      // As it was read: kept as it is, whatever has become of the flow it names.
+      const unchanged = base.enter !== undefined && base.enter.nodeId === shape && base.enter.flowId === flowId;
+      if (!unchanged) {
+        const node = shape ? nodes.find((candidate) => candidate.id === shape) : undefined;
+        if (!node || !(hasInside(node) || canCreateInside(node))) {
+          r.problems.add('INVALID_REFERENCE', `${stepAt}/inside/shape`, node ? `"${shape}" has no inside view: only a service or a component does` : shape ? `no element "${shape}" in this view` : 'must be an element id');
+          return false;
+        }
+        const flows = node.inside?.flows ?? [];
+        if (flowId !== undefined && !flows.some((inner) => inner.id === flowId)) {
+          const has = flows.length ? `its flows are ${flows.slice(0, 6).map((inner) => `"${inner.id}"`).join(', ')}${flows.length > 6 ? ', …' : ''}` : 'it has no flows yet';
+          r.problems.add('INVALID_REFERENCE', `${stepAt}/inside/flow`, `no flow "${flowId}" inside "${shape}" (${has}); leave flow out to show the inside view as a whole`);
+          return false;
+        }
+        base.enter = { nodeId: node.id, ...(flowId ? { flowId } : {}) };
+      }
+    }
+    if (step.show === null) delete base.show;
+    else if (step.show !== undefined) {
+      const show = r.oneOf(step.show, `${stepAt}/show`, STEP_SHOWS);
+      if (!show) return false;
+      base.show = show;
+    }
     if (step.pinnedView !== undefined) {
       const pinned = r.bool(step.pinnedView, `${stepAt}/pinnedView`);
-      if (pinned === false) delete base.viewport;
-      else if (pinned && !base.viewport) {
+      if (pinned === false) {
+        delete base.viewport;
+        delete base.frame;
+      } else if (pinned && !base.viewport && !base.frame) {
         r.problems.add('INVALID_INPUT', `${stepAt}/pinnedView`, 'only a person pins a camera view, in the app; leave pinnedView out (the presentation frames what the step lights)');
         return false;
       }
@@ -1759,7 +1927,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
     const step = typeof item === 'string' ? { relationship: item } : r.object(item, stepAt);
     if (!step) return;
     if (step.frame !== undefined || step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'pinnedView']);
+      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'show', 'pinnedView']);
       let base: DraftFlowStep;
       if (step.frame !== undefined) {
         const frame = typeof step.frame === 'string' ? unused.find((s) => s.id === step.frame && !s.edgeId) : undefined;
@@ -1785,14 +1953,14 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       }
       if (!details(step, stepAt, base, 'spotlight')) return;
       // A step that lights nothing is skipped by the presentation; refuse it rather than store it.
-      if (!base.extraNodeIds?.length && !base.extraEdgeIds?.length && !base.viewport) {
+      if (!base.extraNodeIds?.length && !base.extraEdgeIds?.length && !base.viewport && !base.frame && !base.enter) {
         r.problems.add('INVALID_INPUT', `${stepAt}/spotlight`, 'a step without a relationship needs at least one id to light');
         return;
       }
       out.push(base);
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'pinnedView']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'show', 'pinnedView']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');

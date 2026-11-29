@@ -7,7 +7,9 @@
  * A client that ignores discovery still receives the same field-by-field validation errors.
  */
 
-import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, OPEN_POINT_KINDS, SIDES, TEXT_ALIGNS, TEXT_BACKGROUNDS, TEXT_FONTS, TEXT_ROLES } from '../document/types';
+import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, OPEN_POINT_KINDS, SIDES, STEP_SHOWS, TEXT_ALIGNS, TEXT_BACKGROUNDS, TEXT_FONTS, TEXT_ROLES } from '../document/types';
+import { EVIDENCE_VIA } from '../document/evidence';
+import { LIMITS } from '../document/limits';
 import { AGENT_LIMITS, NEW_ID } from './input';
 import { OP_FIELDS, SET_FIELDS } from './fields';
 import { INTENT_SCHEMA } from './intent';
@@ -44,6 +46,8 @@ const evidence: Schema = {
       path: text(500, 'Repository-relative source path; a reference, never read by Draft Canvas.'),
       basis: { enum: ['observed', 'inferred'] }, symbol: text(200), commit: text(80),
       line: { type: 'integer', minimum: 1 }, explanation: text(300),
+      // Set when a reference was read from a connected source; kept as read.
+      source: text(LIMITS.maxIdLength), dirty: { const: true }, via: { type: 'string', pattern: EVIDENCE_VIA.source },
     }, required: ['path', 'basis'], additionalProperties: false,
   },
 };
@@ -91,6 +95,19 @@ const replicasSchema: Schema = { type: 'integer', minimum: AGENT_LIMITS.replicas
  *  in `get_capabilities`' field notes. */
 const linkSchema: Schema = { type: 'string', minLength: 1, maxLength: AGENT_LIMITS.linkLength };
 
+/** A change someone proposes, drawn in the diagram it would change; not what exists. Explained once, in field notes. */
+const proposedSchema: Schema = { type: 'boolean' };
+/** Who looks after an element, in a few words. Explained once, in field notes. */
+const ownerSchema: Schema = { type: 'string', maxLength: LIMITS.maxOwnerLength };
+/** Web addresses about an element (http/https), never fetched. Explained once, in field notes. */
+const linksSchema: Schema = {
+  type: 'array',
+  maxItems: LIMITS.maxNodeLinks,
+  items: { type: 'object', properties: { title: { type: 'string', maxLength: LIMITS.maxLinkTitleLength }, url: { type: 'string', maxLength: LIMITS.maxLinkUrlLength } }, required: ['url'], additionalProperties: false },
+};
+/** What of a proposed change a step shows while presenting. */
+const stepShow = { anyOf: [{ enum: [...STEP_SHOWS] }, { type: 'null' }], description: 'existing: the design as it is (proposed drawings unseen); proposed: with the change. null shows everything as drawn.' };
+
 /** An element `depth` rooms below the top; with an `inside` while a room may still nest there. */
 const element = (depth: number): Schema => ({
   type: 'object',
@@ -102,6 +119,9 @@ const element = (depth: number): Schema => ({
     technology: text(AGENT_LIMITS.technologyLength, 'One product, as named, e.g. "Spring Boot 3": shows its logo.'),
     replicas: replicasSchema,
     link: linkSchema,
+    proposed: proposedSchema,
+    owner: ownerSchema,
+    links: linksSchema,
     group: { type: 'string', description: 'Id of the group/boundary it sits in.' },
     color: ref('accent'),
     evidence: ref('evidence'),
@@ -146,6 +166,7 @@ const relationship: Schema = {
     evidence: ref('evidence'),
     attachments: { type: 'array', maxItems: AGENT_LIMITS.attachmentsPerElement, items: ref('attachment') },
     route: ref('route'),
+    proposed: proposedSchema,
   },
   required: ['id', 'from', 'to'],
   additionalProperties: false,
@@ -166,7 +187,23 @@ const group: Schema = {
 
 const caption = { anyOf: [text(AGENT_LIMITS.captionLength), { type: 'null' }], description: 'What happens at this step, shown while presenting. null clears it.' };
 const lit = (description: string): Schema => ({ anyOf: [{ type: 'array', minItems: 1, maxItems: AGENT_LIMITS.highlightsPerStep * 2, items: { type: 'string' } }, { type: 'null' }], description });
-const pinnedView = { type: 'boolean', description: 'false drops a camera a person pinned on the step, so the presentation frames what it lights again.' };
+const pinnedView = { type: 'boolean', description: 'false drops a view a person pinned on the step, so the presentation frames what it lights again.' };
+const stepNote = { anyOf: [text(AGENT_LIMITS.stepNoteLength), { type: 'null' }], description: 'What the presenter wants to remember to say at this step. Part of the diagram: anyone who has the file or a link to it and opens the Flows panel can read it. While presenting it shows only when the presenter turns notes on, on the presenter\'s screen. null clears it.' };
+const inside = {
+  anyOf: [
+    {
+      type: 'object',
+      properties: {
+        shape: { type: 'string', description: 'Id of an element of this view that has an inside view (a service or a component).' },
+        flow: { type: 'string', maxLength: LIMITS.maxIdLength, description: 'Id of a flow of that inside view to play there. Without it the inside view is shown as a whole.' },
+      },
+      required: ['shape'],
+      additionalProperties: false,
+    },
+    { type: 'null' },
+  ],
+  description: 'The step goes inside this element: presenting steps on from it into the element\'s inside view, and comes back out to the next step. null clears it.',
+};
 
 /** A flow's steps: one definition, referenced from a new flow and from an update's `set.steps`. */
 const steps: Schema = {
@@ -178,14 +215,14 @@ const steps: Schema = {
           { type: 'string' },
           {
             type: 'object',
-            properties: { relationship: { type: 'string' }, caption, highlight: lit('More element, boundary or relationship ids lit with this step. null clears them.'), pinnedView },
+            properties: { relationship: { type: 'string' }, caption, note: stepNote, highlight: lit('More element, boundary or relationship ids lit with this step. null clears them.'), inside, show: stepShow, pinnedView },
             required: ['relationship'],
             additionalProperties: false,
           },
-          { type: 'object', properties: { spotlight: lit('The element, boundary or relationship ids this step lights, with no relationship of its own.'), caption }, required: ['spotlight'], additionalProperties: false },
+          { type: 'object', properties: { spotlight: lit('The element, boundary or relationship ids this step lights, with no relationship of its own.'), caption, note: stepNote, inside, show: stepShow }, required: ['spotlight'], additionalProperties: false },
           {
             type: 'object',
-            properties: { frame: { type: 'string', description: 'Keeps an existing step with no relationship (as read_diagram returns it).' }, spotlight: lit('Replaces what it lights.'), caption, pinnedView },
+            properties: { frame: { type: 'string', description: 'Keeps an existing step with no relationship (as read_diagram returns it).' }, spotlight: lit('Replaces what it lights.'), caption, note: stepNote, inside, show: stepShow, pinnedView },
             required: ['frame'],
             additionalProperties: false,
           },
@@ -200,6 +237,7 @@ const flow: Schema = {
     title: text(AGENT_LIMITS.flowTitleLength),
     color: ref('accent'),
     variantOf: { type: 'string', description: 'Id of the flow this is a named alternative telling of (e.g. a failure path) — that flow itself must not also be a variant.' },
+    buildUp: { type: 'boolean', description: 'While presenting, what each step names stays unseen until the telling reaches it; everything no step names is there from the start.' },
     steps: ref('steps'),
   },
   required: ['id', 'title', 'steps'],
@@ -403,12 +441,15 @@ const setProperties: Record<string, Schema> = {
   compensationDescription: nullable(text(280)),
   from: { type: 'string', description: 'Re-points a relationship (swap with to to reverse it), keeping its id and flows.' },
   to: { type: 'string' },
-  steps: ref('steps'), variantOf: nullable({ type: 'string' }),
+  steps: ref('steps'), variantOf: nullable({ type: 'string' }), buildUp: { type: 'boolean' },
   code: text(4000), language: ref('codeLanguage'),
-  mermaid: text(AGENT_LIMITS.sequenceSourceLength), links: nullable(sequenceLinks),
+  // A sequence's participant links (an object), or an element's web links (a list): one name, by target.
+  mermaid: text(AGENT_LIMITS.sequenceSourceLength), links: { anyOf: [sequenceLinks, linksSchema, { type: 'null' }] },
   style: nullable(ref('labelStyle')),
   about: { anyOf: [{ type: 'string' }, { type: 'array', minItems: 1, maxItems: 40, items: { type: 'string' } }] },
   near: { type: 'string' }, place: ref('place'), route: nullable(ref('route')), context: nullable(text(500)), resolved: { type: 'boolean' }, resolution: nullable(text(500)), evidence: nullable(ref('evidence')),
+  proposed: nullable(proposedSchema), owner: nullable(ownerSchema),
+  reply: { ...text(LIMITS.maxOpenPointReplyLength), description: 'Open point only: adds a reply after the others.' },
 };
 const setSchema: Schema = {
   type: 'object', minProperties: 1, additionalProperties: false,
@@ -556,7 +597,7 @@ const TOOL_INPUTS = [
         query: { anyOf: [text(200), { type: 'array', minItems: 1, maxItems: 8, items: text(200) }], description: 'Name substring across rooms. format:edit also accepts an array to find ALL targets in one read, includes connection endpoints and patch syntax; cursor pages results. Do not combine with view/focus/include. Without edit, only one string is accepted. Refine if ambiguous or truncated.' },
         view: { type: 'object', properties: { inside: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'Element ids from the top view down to the view to read.' } }, additionalProperties: false },
         focus: { type: 'object', properties: { nodes: { type: 'array', items: { type: 'string' }, maxItems: 200 }, group: { type: 'string' }, flow: { type: 'string' } }, additionalProperties: false },
-        include: { type: 'array', items: { enum: ['geometry', 'attachments', 'suggestions', 'fullText', 'views', 'checks'] }, description: 'views: an outline of every inside view in the file (path, owner, level, size) — the Depth map. checks: what the checks find in every view.' },
+        include: { type: 'array', items: { enum: ['geometry', 'attachments', 'suggestions', 'fullText', 'views', 'checks', 'proposed'] }, description: 'views: an outline of every inside view in the file (path, owner, level, size) — the Depth map. checks: what the checks find in every view. proposed: read the design as it would be — proposed elements and relationships in the main lists (proposed: true), and review, checks, outage and impact reading them; without it they are listed apart under proposed and every reading is of what exists.' },
         // {element, allInstances?}: checked by `read.ts`, described above and in get_capabilities. Left
         // open here because the published catalog has a byte budget (`tests/agent/schema.test.ts`).
         outage: {},

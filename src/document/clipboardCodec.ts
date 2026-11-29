@@ -13,6 +13,12 @@
  *
  * Kept out of `operations.ts` on purpose: that module is pure document
  * transforms with no JSON/serialization dependency, and stays that way.
+ *
+ * What a fragment carries of source references is what its shapes and connectors cite, as a
+ * copy of them always has. The diagram's list of connected sources is never part of a fragment
+ * (the envelope is a new, empty document, and nothing is read back from it but the elements), and
+ * a reference pasted into a diagram that is not connected to its source loses the source's id
+ * there (`pasteFragment`, `citingKnownSources`).
  */
 import { createDocument } from './factory';
 import { parseDocument } from './validate';

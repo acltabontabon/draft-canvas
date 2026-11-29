@@ -60,6 +60,12 @@ export interface CollabState {
    * taken back. Kept after they leave: closing the tab is no way out of having your changes undone.
    */
   authors: Readonly<Record<string, string>>;
+  /**
+   * Whether this session carries the diagram's source references (file paths and names from the
+   * owner's source). The owner's choice, off unless they said so for this session; a collaborator
+   * is told it. Changing it never changes the owner's file.
+   */
+  sharesSources: boolean;
 }
 
 export interface KnockView {
@@ -92,6 +98,7 @@ export const COLLAB_AT_REST: CollabState = {
   sessionLink: null,
   rendezvous: 'off',
   authors: {},
+  sharesSources: false,
 };
 
 export const useCollabStore = create<CollabState>(() => COLLAB_AT_REST);

@@ -1,3 +1,4 @@
+import { proposedIn } from '../../document/proposed';
 import { LIMITS } from '../../document/limits';
 import { describeEdge } from '../../edges/describe';
 import { obstaclesForEdge } from '../../edges/obstacles';
@@ -36,6 +37,11 @@ import { inkPaint } from '../ink';
 
 export interface ExportOptions {
   theme?: ThemeName;
+  /**
+   * The connectors drawn as proposed (`proposedIn(file).edges`), when `document` is one room of a
+   * file: whether one is proposed can depend on another room. Absent, the room is asked of itself.
+   */
+  proposedEdges?: ReadonlySet<string>;
   /** Blank margin around the content, in canvas units. */
   padding?: number;
   transparent?: boolean;
@@ -74,6 +80,13 @@ export interface ExportOptions {
   legend?: boolean;
   /** Preserve element ids in SVG data attributes for an interactive embedding. */
   identifyElements?: boolean;
+  /**
+   * The strength each shape and connector is drawn at, for a transient picture of the canvas as it
+   * is being shown (a room flown between views while presenting, `presentation/shown.ts`). Never
+   * passed by an export of a diagram: left out, the picture is the plain one.
+   */
+  decorateNode?: SceneOptions['decorateNode'];
+  decorateEdge?: SceneOptions['decorateEdge'];
   /**
    * Whether the picture keeps the room's handwritten sketches, drawn over everything as on the
    * canvas. Defaults to `true`. A selection-only export (`only`) leaves them out: a sketch belongs
@@ -233,6 +246,8 @@ export function buildScene(
     showSequence: boolean;
     style?: ResolvedStyle;
     preset?: PersonalityPreset;
+    /** The file's connectors drawn as proposed, when `document` is one room of it. */
+    proposedEdges?: ReadonlySet<string>;
   },
   options: SceneOptions = {},
 ): Scene {
@@ -253,6 +268,9 @@ export function buildScene(
 
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
   const lanes = laneIndex(edges);
+  // What is drawn as proposed is what the file leaves out of what exists. A room drawn on its own
+  // is asked of itself; a caller with the whole file passes its answer.
+  const proposedEdges = edgeCtx.proposedEdges ?? proposedIn(document).edges;
   // Planned over the *filtered* arrays on purpose. A "selection only" export
   // that leaves out part of a fan-out should route what remains as the smaller
   // group it now is — re-expanding to independent lines if it drops below a
@@ -298,6 +316,7 @@ export function buildScene(
     const inputs = connectorRouteInputs(edge, { nodes, edges }, 'transient', nodeMap);
     const described = describeEdge(edge, nodeMap, {
       ...edgeCtx,
+      proposedEdges,
       stepIndex,
       lane,
       ...(edgePoints.length ? { openPoints: edgePoints } : {}),
@@ -421,12 +440,13 @@ export function renderDocumentSvg(
   // their own shadows and arrowheads, and the same export is still the same bytes.
   beginIdScope(`${options.idScope ?? 'export'}-${document.metadata.id}`);
   const nodeCtx = describeContext(theme, style);
-  const edgeCtx = { theme, measurer, showSequence: document.settings.showSequence, style };
+  const edgeCtx = { theme, measurer, showSequence: document.settings.showSequence, style, ...(options.proposedEdges ? { proposedEdges: options.proposedEdges } : {}) };
   const selectedFlow = options.selectedFlowId ? findFlow(document, options.selectedFlowId) : undefined;
 
   const openPoints = options.openPoints === false ? [] : unresolvedOpenPoints(document);
   const scene = buildScene(document, nodeCtx, edgeCtx, {
     only: options.only, selectedFlow, openPoints, identifyElements: options.identifyElements,
+    decorateNode: options.decorateNode, decorateEdge: options.decorateEdge,
   });
   const withInk = options.ink !== false && !options.only;
   const inkEls = withInk ? inkSvgEls(document, theme.name) : [];

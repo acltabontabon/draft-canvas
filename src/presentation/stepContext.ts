@@ -22,6 +22,8 @@ export interface StepContext {
   crossed: ReadonlySet<string>;
   /** Enclosing boundaries of every active endpoint and explicitly highlighted shape. */
   containing: ReadonlySet<string>;
+  /** The step lights nothing (a view and perhaps a caption): the diagram is shown undimmed. */
+  scene: boolean;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -76,7 +78,21 @@ function compute(document: DraftDocument, playback: FlowPlaybackState): StepCont
       targets: targets.size > 0 ? targets : NONE,
       crossed: crossed.size > 0 ? crossed : NONE,
       containing: containing.size > 0 ? containing : NONE,
+      scene: resolved.scene,
     };
   }
   return null;
+}
+
+/**
+ * Whether the presentation is singling something out, and so quieting the rest of the diagram.
+ * Not at a scene (a step that lights nothing shows the diagram as it is), and not while a room is
+ * shown as a whole from a step that went inside it. Every reader of "is the canvas dimmed for
+ * playback" asks this, so a scene is undimmed in the shapes, the connectors and their labels alike.
+ */
+export function explaining(state: { document: DraftDocument; flowPlayback: FlowPlaybackState }): boolean {
+  const { flowPlayback } = state;
+  if (!flowPlayback.active) return false;
+  if (flowPlayback.flowId === null && (flowPlayback.outer?.length ?? 0) > 0) return false;
+  return !stepContextOf(state)?.scene;
 }

@@ -30,6 +30,7 @@ import {
   type Side,
 } from './routing';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from './kindStyle';
+import { maskBounds, proposedStrokes } from './proposed';
 import { badgeCrowds, badgePoint } from './badgePoint';
 import { describeAttachmentChips } from './attachmentChips';
 import { connectorMarkRow, markRowAttachmentsWidth } from './connectorMarks';
@@ -54,6 +55,12 @@ export interface EdgeDescribeContext {
   measurer: TextMeasurer;
   /** Step badges can be hidden document-wide. */
   showSequence: boolean;
+  /**
+   * The connectors of the file this one is drawn in that are drawn as proposed: what the file
+   * leaves out of what exists (`document/proposed.ts`'s `proposedIn`). `buildScene` always passes
+   * it. Absent, only the connector's own mark is known.
+   */
+  proposedEdges?: ReadonlySet<string>;
   /** This edge's 1-based position within the flow currently selected for overlay, if any. */
   stepIndex?: number;
   /** This edge's parallel-lane slot — see `laneIndex` in `edges/routing.ts`. */
@@ -352,17 +359,26 @@ export function describeEdge(
   const crossings = ctx.crossings ?? [];
   const drawn = (suffix: string) =>
     bridgePath(connectorStrokePath(styledPath, `${seed}:${suffix}`, profile, true, crossings.length > 0), crossings);
+  // A proposed connector is two thin lines: its own path stroked wide in its colour with a gap cut
+  // out of its middle, see-through, and the markers on the path as they are (`edges/proposed.ts`).
+  // Mirrors `DraftEdgeView.tsx`.
+  const proposed = ctx.proposedEdges ? ctx.proposedEdges.has(edge.id) : edge.proposed === true;
+  const strokes = proposed ? proposedStrokes(lineWidth) : undefined;
+  const mainD = drawn('0');
   const line: Shape[] = [
     {
       t: 'path',
-      d: drawn('0'),
+      d: mainD,
       fill: 'none',
-      stroke: strokeBase,
-      markerEnd,
-      // Where a directed line leaves its shape: the origin dot. Mirrors `DraftEdgeView.tsx`.
-      markerStart: markerEnd ? originRef(color) : undefined,
+      stroke: strokes ? { ...strokeBase, width: strokes.casing } : strokeBase,
+      ...(strokes ? { hollow: { width: strokes.hollow, reach: strokes.reach, bounds: maskBounds(mainD, strokes.reach) } } : { markerEnd, markerStart: markerEnd ? originRef(color) : undefined }),
     },
-    ...(profile.strokes === 2
+    // The markers of a proposed line, on the same path outside the mask: the arrowhead and the
+    // origin dot stay exactly the connector's own. Where a directed line leaves its shape: the
+    // origin dot. Mirrors `DraftEdgeView.tsx`.
+    ...(strokes && markerEnd ? ([{ t: 'path', d: mainD, fill: 'none', markerEnd, markerStart: originRef(color) }] as Shape[]) : []),
+    // A second, lighter pass of a hand-drawn line would fill in the gap between the two.
+    ...(profile.strokes === 2 && !proposed
       ? ([
           {
             t: 'path',

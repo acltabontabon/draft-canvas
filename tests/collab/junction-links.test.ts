@@ -22,7 +22,7 @@ function shared(): DraftDocument {
 
 /** What a collaborator's edit is on the wire, and what the owner makes of it. */
 const sent = (before: DraftDocument, after: DraftDocument) => {
-  const result = sanitizeChanges(JSON.parse(JSON.stringify(diffFile(before, after))));
+  const result = sanitizeChanges(JSON.parse(JSON.stringify(diffFile(before, after))), before);
   if (!result.ok) throw new Error(result.reason);
   return result.changes;
 };
@@ -56,7 +56,7 @@ describe('linked junctions in a shared session', () => {
     const forged = diffFile(base, addNodes(base, [createNode({ id: 'svc', type: 'service', x: 0, y: 900, text: 'Billing' })]));
     const raw = JSON.parse(JSON.stringify(forged)) as Array<{ kind: string; value: Record<string, unknown> }>;
     raw.find((change) => change.kind === 'node')!.value.link = 'pay';
-    const result = sanitizeChanges(raw);
+    const result = sanitizeChanges(raw, base);
     if (!result.ok) throw new Error(result.reason);
     const received = applyChanges(base, result.changes);
     expect('link' in received.nodes.find((node) => node.id === 'svc')!).toBe(false);
@@ -64,7 +64,7 @@ describe('linked junctions in a shared session', () => {
 
     const bad = JSON.parse(JSON.stringify(diffFile(base, addNodes(base, [junction('c', 1800, { link: 'pay' })])))) as Array<{ kind: string; value: Record<string, unknown> }>;
     bad.find((change) => change.kind === 'node')!.value.link = { nested: 'pay' };
-    const cleaned = sanitizeChanges(bad);
+    const cleaned = sanitizeChanges(bad, base);
     if (!cleaned.ok) throw new Error(cleaned.reason);
     expect('link' in applyChanges(base, cleaned.changes).nodes.find((node) => node.id === 'c')!).toBe(false);
   });

@@ -11,7 +11,7 @@ import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 import { Tooltip, TooltipGroup } from '../common/Tooltip';
 import { toolbarLabel, toolbarTooltip } from './toolbar/toolbarTooltips';
-import { motionMs } from '../../lib/motion';
+import { motionMs, prefersReducedMotion } from '../../lib/motion';
 import { DesktopStatus } from '../../desktop/ui/DesktopStatus';
 import { hostKind } from '../../host/hostInfo';
 import { useUiStore } from '../../store/uiStore';
@@ -20,6 +20,7 @@ import { checksOf } from '../../store/checks';
 import { roomMayHaveOutage } from '../../store/outage';
 import { toggleOutage } from '../../commands/outage';
 import type { SaveFailure } from '../../storage/saveFailure';
+import { CAMERA_MS } from '../../camera/moves';
 import { HistoryStatus } from './history/HistoryStatus';
 
 /**
@@ -72,7 +73,7 @@ function SaveMark({ save, durable }: { save: { status: string; message?: string;
   const [recede, setRecede] = useState<'shown' | 'fading' | 'hidden'>('hidden');
   const quiet = durable && (save.status === 'saved' || save.status === 'idle' || save.status === 'dirty' || save.status === 'saving');
   useEffect(() => {
-    if (save.status !== 'saved' || motionMs(1) === 0) return;
+    if (save.status !== 'saved' || prefersReducedMotion()) return;
     const show = window.setTimeout(() => setRecede('shown'), 0);
     const fade = window.setTimeout(() => setRecede('fading'), SAVED_SHOWN_MS);
     const hide = window.setTimeout(() => setRecede('hidden'), SAVED_SHOWN_MS + SAVED_FADE_MS);
@@ -281,6 +282,7 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
       <div className="dc-status-right">
         <OutageChip />
         <ChecksChip />
+        <SourcesChip />
         <OpenPointsChip />
         <LevelChip />
         <ZoomControls />
@@ -325,7 +327,7 @@ function OutageChip() {
 }
 
 /**
- * What the drawing itself says is unfinished or tangled, counted, and the way to the list
+ * What the drawing itself says is unfinished or loops back, counted, and the way to the list
  * (`ChecksPanel.tsx`). Absent while there is nothing to say: a diagram with no findings never
  * grows a chip that reads "0". Counted once per edit, and `checksOf` keeps its answer across a
  * move or a restyle, so a drag costs nothing here.
@@ -339,8 +341,9 @@ function ChecksChip() {
   const panelOpen = useUiStore((state) => state.checksPanelOpen);
   const total = checks.findings.length;
   if (total === 0 && !panelOpen) return null;
-  const pressing = checks.counts.error + checks.counts.warning;
-  const label = pressing > 0 ? `${pressing} to check` : count(total, 'note');
+  // Always a count of notes, never a call to act: what the drawing says is a fact to look at, and
+  // the list's own words tell a loop from a loose end.
+  const label = count(total, 'note');
   return (
     <>
       <Tooltip content={{ title: 'Checks', description: total === 0 ? 'Nothing found in the drawing.' : `${count(total, 'finding')} in the drawing. Open the list to go to each one.` }}>
@@ -348,15 +351,41 @@ function ChecksChip() {
           <button
             type="button"
             className="dc-status-checks"
-            data-quiet={pressing === 0 || undefined}
             // The name a screen reader or a voice command uses holds the words on the chip itself.
-            aria-label={total === 0 ? 'Checks, nothing found' : `Checks: ${label}, review`}
+            aria-label={total === 0 ? 'Checks, nothing found' : `Checks: ${label}`}
             aria-expanded={panelOpen}
             onClick={() => useUiStore.getState().setChecksPanelOpen(!panelOpen)}
             {...tip}
           >
             <span className="dc-status-checks-glyph" aria-hidden="true" />
             {total === 0 ? 'checks' : label}
+          </button>
+        )}
+      </Tooltip>
+      <span className="dc-inspector-divider" />
+    </>
+  );
+}
+
+/**
+ * The sources this diagram is connected to, counted, and the way to the panel
+ * (`sources/SourcesPanel.tsx`). Absent for a diagram that lists none: connecting one is never asked
+ * for, and a drawing with no source grows no chip. The count is of the diagram's own list, read by
+ * identity; nothing about a source is loaded until the panel is opened.
+ */
+function SourcesChip() {
+  // Root-only and carried into every view, so the view on screen already holds the whole list.
+  const total = useEditorStore((state) => state.document.sources?.length ?? 0);
+  const panelOpen = useUiStore((state) => total > 0 && state.sourcesPanelOpen);
+  if (total === 0) return null;
+  const label = count(total, 'source');
+  return (
+    <>
+      <Tooltip content={{ title: 'Sources', description: 'What this diagram is connected to, and what was read from it.' }}>
+        {(tip) => (
+          <button type="button" className="dc-status-sources" aria-label={`Sources: ${label}`} aria-expanded={panelOpen} onClick={() => useUiStore.getState().setSourcesPanelOpen(!panelOpen)} {...tip}>
+            <span className="dc-status-sources-glyph" aria-hidden="true" />
+            {label}
           </button>
         )}
       </Tooltip>
@@ -446,12 +475,12 @@ function ZoomControls() {
   useEffect(() => {
     if (fitRequestId === 0) return;
     const state = useEditorStore.getState();
-    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(320), nodes: flowFitViewNodes(state) });
+    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
     useUiStore.getState().clearFitRequest(fitRequestId);
   }, [fitRequestId, fitView]);
   const fitNow = () => {
     const state = useEditorStore.getState();
-    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(300), nodes: flowFitViewNodes(state) });
+    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
   };
   return (
     <TooltipGroup>

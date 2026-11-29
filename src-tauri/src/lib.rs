@@ -20,6 +20,7 @@ mod quit;
 mod recents;
 mod recovery;
 mod settings;
+mod sources;
 mod state;
 mod tray;
 mod updater;
@@ -160,6 +161,15 @@ pub fn run() {
             commands::collab::collab_lan_stop,
             commands::collab::collab_lan_send,
             commands::collab::collab_lan_close,
+            commands::sources::source_connect,
+            commands::sources::source_reconnect,
+            commands::sources::source_resolve,
+            commands::sources::source_set_scope,
+            commands::sources::source_list,
+            commands::sources::source_read,
+            commands::sources::source_revision,
+            commands::sources::source_forget,
+            commands::sources::source_open_in_editor,
         ])
         .setup(lifecycle::setup)
         .build(tauri::generate_context!())
@@ -173,7 +183,11 @@ pub fn run() {
         eprintln!("Draft Canvas couldn't find its settings folder");
         std::process::exit(1);
     };
-    app.manage(AppState::new(&config_dir, &data_dir));
+    let state = AppState::new(&config_dir, &data_dir);
+    // Connections of documents that are gone do not wait to be found by a document that takes
+    // their place.
+    sources::drop_orphans(&state);
+    app.manage(state);
     app.manage(std::sync::Arc::new(agent::Agent::new(&data_dir)));
     app.manage(collab::Relay::for_app(app.handle()));
 

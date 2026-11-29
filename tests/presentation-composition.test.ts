@@ -24,7 +24,7 @@ function edge(id: string, source: string, target: string): DraftEdge {
 }
 
 function step(edges: DraftEdge[], extraNodes: DraftNode[] = []): FlowPlaybackStep {
-  return { edge: edges[0], edges, extraNodes, index: 0, step: 1 };
+  return { edge: edges[0], edges, extraNodes, index: 0, step: 1, scene: edges.length === 0 && extraNodes.length === 0 };
 }
 
 const byId = (nodes: DraftNode[]) => new Map(nodes.map((n) => [n.id, n]));
@@ -90,7 +90,7 @@ describe('stepComposition', () => {
   });
 
   it('is nothing for a step with nothing on stage', () => {
-    expect(stepComposition({ edges: [], extraNodes: [], index: 0, step: 1, viewport: { x: 0, y: 0, zoom: 1 } }, byId([]))).toBeNull();
+    expect(stepComposition({ edges: [], extraNodes: [], index: 0, step: 1, scene: true, viewport: { x: 0, y: 0, zoom: 1 } }, byId([]))).toBeNull();
   });
 });
 

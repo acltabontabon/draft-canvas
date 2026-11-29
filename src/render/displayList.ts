@@ -68,6 +68,13 @@ export interface PathShape {
   /** How overlapping parts of one path fill. Absent is the usual rule; a drawing with a hole cut
    *  through it (a style's own artwork) says `evenodd`. */
   fillRule?: 'evenodd';
+  /**
+   * A gap `width` wide cut along the middle of the stroke, see-through, so the stroke reads as two
+   * parallel lines (a proposed connector, `edges/proposed.ts`). `reach` is how wide the cut-out
+   * region keeps what is drawn around the line, and `bounds` holds the whole path in its own
+   * coordinates.
+   */
+  hollow?: { width: number; reach: number; bounds: { x: number; y: number; width: number; height: number } };
 }
 
 export interface TextShape {
@@ -132,7 +139,8 @@ export interface GroupShape {
   children: Shape[];
   /** Native SVG description, for a visual whose identifying text is intentionally not drawn. */
   title?: string;
-  clip?: { x: number; y: number; w: number; h: number; r?: number };
+  /** A rectangle, or the outlines of the shapes a drawing's fill covers (`paths`, their union). */
+  clip?: { x: number; y: number; w: number; h: number; r?: number } | { paths: string[] };
   opacity?: number;
   /** Applied after `scale`: a point `p` in the group lands at `scale * p + translate`. */
   translate?: { x: number; y: number };

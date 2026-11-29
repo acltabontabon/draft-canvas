@@ -146,7 +146,6 @@ function noteFromAttachment(
     participantIds,
     text,
     sourceFlowId,
-    sourceAttachmentId: attachment.id,
   };
   if (sourceEdgeId) note.sourceEdgeId = sourceEdgeId;
   if (isCode) note.language = attachment.language;
@@ -267,10 +266,8 @@ function buildFlowGroup(
       to: to.id,
       label,
       interaction,
-      accent: flow.accent,
       sourceFlowId: flow.id,
       sourceEdgeIds,
-      sourceStepIds: chain.stepIds,
     };
     children.push(message);
     for (const stepId of chain.stepIds) messageByStepId.set(stepId, message);
@@ -295,10 +292,8 @@ function buildFlowGroup(
         label: resolveResponseLabel(rep.response),
         interaction: 'response',
         isResponse: true,
-        accent: flow.accent,
         sourceFlowId: flow.id,
         sourceEdgeIds,
-        sourceStepIds: chain.stepIds,
       });
     }
   }
