@@ -16,6 +16,10 @@ async function importDocument(page: Page, document: unknown, fileName: string) {
   await input.waitFor({ state: 'attached' });
   await input.setInputFiles({ name: fileName, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
   await expect(page.locator('.dc-editor')).toBeVisible();
+  // The editor arrives 4px low and settles (`dc-screen-in`), and is visible on the way in: a box
+  // read then is not where the shape stays. Found in CI, which read one 4px below its place. Its
+  // own animation only, which ends; some inside it never do.
+  await page.locator('.dc-editor').evaluate((editor) => Promise.all(editor.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
 }
 
 const shape = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
