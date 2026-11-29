@@ -28,7 +28,9 @@ import { serveStarterGallery } from './gallery';
  * Windows, in most runs, and with axe run inside the page too). No single rule or part of the panel
  * brings it on alone, and nothing in the app throws. So in Firefox that panel sits out its own scan
  * (`skip`) while the rest of the page is scanned; Chromium and WebKit scan the panel, whose markup
- * is the same in every engine.
+ * is the same in every engine. The Sources panel brings on the same crash in Firefox, in every run
+ * (found when 2.0's CI first reached Firefox), and sits out the same way; the Sources journeys in
+ * `v2-journeys.spec.ts` run it in Firefox and it works there.
  */
 const ENFORCED = new Set(['serious', 'critical']);
 
@@ -171,8 +173,8 @@ test.describe('accessibility (axe)', () => {
     await scan(page, 'export dialog');
   });
 
-  test('the Sources panel', async ({ page }) => {
-    await scanSources(page, 'axe sources', 'Sources panel');
+  test('the Sources panel', async ({ page, browserName }) => {
+    await scanSources(page, 'axe sources', 'Sources panel', browserName);
   });
 
   test('a proposed change: Details, Checks with what is proposed, and an open point with replies', async ({ page }) => {
@@ -195,7 +197,10 @@ test.describe('accessibility (axe)', () => {
     await expect(flows.getByRole('button', { name: 'Note…' })).toBeFocused();
     // A choice that goes when made leaves the keyboard in the same row.
     await flows.getByRole('button', { name: 'More for step 1' }).click();
-    await flows.getByRole('button', { name: 'Show everything', exact: true }).click();
+    // By keyboard: WebKit does not move focus to a button that is clicked, so a click would not
+    // say where the keyboard is left.
+    await flows.getByRole('button', { name: 'Show everything', exact: true }).focus();
+    await page.keyboard.press('Enter');
     await expect(page.locator('.dc-flow-step-tools button:focus')).toHaveCount(1);
     await scan(page, 'a walkthrough being written', { targetSize: true });
 
@@ -307,20 +312,21 @@ async function scanProposed(page: Page, where: string) {
  * found, with rows ticked and its foot up: the panel's densest state. The snapshot is the store's,
  * read from the command line (`e2e/fixtures/sources/`).
  */
-async function scanSources(page: Page, title: string, where: string) {
+async function scanSources(page: Page, title: string, where: string, browserName: string) {
+  const skip = browserName === 'firefox' ? ['.dc-sources'] : [];
   await newCanvas(page, title);
   await page.keyboard.press('ControlOrMeta+k');
   await page.keyboard.type('Connect a source');
   await page.keyboard.press('Enter');
   const panel = page.getByRole('complementary', { name: 'Sources' });
   await expect(panel).toBeVisible();
-  await scan(page, `${where}, nothing connected`, { targetSize: true });
+  await scan(page, `${where}, nothing connected`, { targetSize: true, skip });
   await panel.locator('input[type="file"]').setInputFiles({ name: 'shop.discovery.json', mimeType: 'application/json', buffer: readFileSync('e2e/fixtures/sources/shop.discovery.json') });
   const stores = panel.getByRole('region', { name: 'Stores' });
   await stores.getByRole('checkbox', { name: 'orders-db', exact: true }).check();
   await panel.getByRole('button', { name: 'Where orders-db was read' }).click();
   await expect(panel.getByRole('button', { name: 'Add to the diagram' })).toBeVisible();
-  await scan(page, `${where}, with what was found`, { targetSize: true });
+  await scan(page, `${where}, with what was found`, { targetSize: true, skip });
   // A second source, read by the Spring Boot reader: a tree four levels deep, opened to a module's
   // component candidates and a controller's endpoints, with a row telling where it was read.
   await panel.getByRole('button', { name: 'Connect another source…' }).click();
@@ -338,7 +344,7 @@ async function scanSources(page: Page, title: string, where: string) {
   await page.keyboard.press('Enter');
   await expect(panel.getByText('Drawn as part of OrdersController.')).toBeVisible();
   await panel.getByRole('treeitem', { name: 'Show more (3 left)' }).first().click();
-  await scan(page, `${where}, a Spring Boot source as a tree`, { targetSize: true });
+  await scan(page, `${where}, a Spring Boot source as a tree`, { targetSize: true, skip });
   // Escape closes it and hands the keyboard back to the canvas.
   await panel.getByRole('button', { name: 'Close sources' }).focus();
   await page.keyboard.press('Escape');
@@ -349,8 +355,8 @@ async function scanSources(page: Page, title: string, where: string) {
 test.describe('accessibility (axe), dark theme', () => {
   test.use({ colorScheme: 'dark' });
 
-  test('the Sources panel', async ({ page }) => {
-    await scanSources(page, 'axe sources dark', 'Sources panel, dark');
+  test('the Sources panel', async ({ page, browserName }) => {
+    await scanSources(page, 'axe sources dark', 'Sources panel, dark', browserName);
   });
 
   test('a proposed change: Details, Checks and an open point with replies', async ({ page }) => {

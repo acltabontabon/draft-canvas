@@ -4522,6 +4522,8 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 /* The caption, written where it is read: a button that becomes a field. */
 .dc-flow-step-caption {
   margin-left: 2px;
+  /* A target 24px high at least (WCAG 2.5.8): at 11px the words alone left it at 20px in WebKit. */
+  min-height: 24px;
   padding: 2px 4px;
   border: 0;
   border-radius: var(--dc-radius-xs);

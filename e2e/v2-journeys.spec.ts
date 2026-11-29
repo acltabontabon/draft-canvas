@@ -24,12 +24,17 @@ const bar = (page: Page) => page.locator('.dc-junction-placing');
 const popover = (page: Page) => page.locator('.dc-element-inspector:not([data-closing="true"])');
 const checksChip = (page: Page) => page.locator('button.dc-status-checks');
 
-const cameraStyle = (page: Page) => page.locator('.react-flow__viewport').getAttribute('style');
+/**
+ * The live canvas's camera. While a room change flies, the room left is shown as a picture
+ * (`.dc-depth-ghost`) that may hold a copy of the viewport for a moment: never read that one.
+ */
+const LIVE_VIEWPORT = '.react-flow__renderer .react-flow__viewport';
+const cameraStyle = (page: Page) => page.locator(LIVE_VIEWPORT).getAttribute('style');
 
 /** Every camera transform the canvas shows over the next `ms`, one entry per change. */
 async function cameraChangesWithin(page: Page, ms: number): Promise<string[]> {
-  return page.evaluate(async (duration) => {
-    const viewport = document.querySelector<HTMLElement>('.react-flow__viewport')!;
+  return page.evaluate(async ({ duration, selector }) => {
+    const viewport = document.querySelector<HTMLElement>(selector)!;
     const start = performance.now();
     const first = viewport.style.transform;
     const changes: string[] = [];
@@ -39,7 +44,7 @@ async function cameraChangesWithin(page: Page, ms: number): Promise<string[]> {
       if (now !== first && changes.at(-1) !== now) changes.push(now);
     }
     return changes;
-  }, ms);
+  }, { duration: ms, selector: LIVE_VIEWPORT });
 }
 
 async function runCommand(page: Page, words: string) {
@@ -665,7 +670,10 @@ test.describe('journeys', () => {
     await popover(page).getByRole('button', { name: 'Details' }).click();
     await popover(page).getByRole('button', { name: 'Mark as proposed' }).click();
     await expect(page.locator('.react-flow__node[data-id="pricing"] .dc-node')).toContainText('PROPOSED');
-    expect(await pricing.boundingBox()).toEqual(before);
+    // The same box, to within half a pixel: WebKit and Firefox report it a fraction apart from one
+    // paint to the next.
+    const marked = (await pricing.boundingBox())!;
+    for (const key of ['x', 'y', 'width', 'height'] as const) expect(marked[key]).toBeCloseTo(before![key], 0);
     await page.keyboard.press('Escape');
     // Tax rules, from ⌘K.
     await shape(page, 'tax').click();
