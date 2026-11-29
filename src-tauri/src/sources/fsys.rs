@@ -96,7 +96,9 @@ pub(crate) enum ReadBack {
     Real,
     /// It cannot say this time (macOS past 1,024 bytes).
     Fails,
-    /// A platform that never says.
+    /// A platform that never says. Only the Unix reader is asked to behave as one; on Windows the
+    /// variant would never be built, which `-D warnings` refuses.
+    #[cfg(unix)]
     Absent,
 }
 
