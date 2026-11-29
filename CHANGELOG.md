@@ -122,6 +122,13 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **Editing a connector** — The connector's panel opens clear of its ends, bends and label, in open
+  canvas near it, so you can drag them without closing or moving it. Drag toward the panel and it
+  folds to its header until you let go. Shape and connector panels share one header: drag it to move
+  the panel, and **×** or `Esc` closes it. A recovery action opens beside the panel from its row, and
+  less-used options, including **Existing** or **Proposed**, are under **Details**.
+- **Panels and menus over the canvas** — They keep the app's own colours and look over any diagram
+  style, so they never read as part of the drawing.
 - **Finding your way back** — Coming back out of a shape returns you to the view you left, panned
   and zoomed as it was, where it used to refit the whole view. `⇧G` and `⌥G` now go back and forward
   through every room you stepped into and every place you jumped to, and going to a search result,

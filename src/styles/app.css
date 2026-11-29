@@ -2379,6 +2379,23 @@ button.dc-status-level:focus-visible {
   color: var(--dc-text);
 }
 
+/* The selected connector's options, waiting here because the canvas has no room for them clear of
+   its controls — most often on a small window, so this one stays when the narrow bar sheds the rest. */
+button.dc-status-connector-options {
+  padding: 3px 9px;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: var(--dc-radius-pill);
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+button.dc-status-connector-options:hover,
+button.dc-status-connector-options:focus-visible {
+  background: var(--dc-surface-hover);
+}
+
 /* The room being left, carried off as a picture while the camera zooms through the shape (see
    `DepthTransition`). Inside the canvas, above the room arriving and below every control; inert,
    and only ever on screen for a fraction of a second. */
@@ -8359,7 +8376,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   gap: 1px;
   padding: 3px;
   border: 1px solid var(--dc-border);
-  border-radius: 12px;
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
   pointer-events: all;
@@ -8444,7 +8461,8 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   .dc-status button.dc-status-checks,
   .dc-status button.dc-status-sources,
   .dc-status button.dc-status-open-points,
-  .dc-status button.dc-status-level {
+  .dc-status button.dc-status-level,
+  .dc-status button.dc-status-connector-options {
     min-height: 40px;
   }
 

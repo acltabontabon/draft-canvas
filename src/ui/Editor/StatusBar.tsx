@@ -282,6 +282,7 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
       )}
 
       <div className="dc-status-right">
+        <ConnectorOptionsChip />
         <OutageChip />
         <ChecksChip />
         <SourcesChip />
@@ -292,6 +293,29 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
         <HelpMenu />
       </div>
     </footer>
+  );
+}
+
+/**
+ * The selected connector's editor, when the canvas has no room for it clear of the connector's own
+ * ends, bends and words (`overlayPlacement.ts`): it waits here instead of covering them. Opening it
+ * from here puts it over the canvas anyway — the person's choice — until their next drag or Escape.
+ */
+function ConnectorOptionsChip() {
+  const away = useUiStore((state) => (state.connectorOptions?.state === 'away' ? state.connectorOptions.edgeId : null));
+  if (!away) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="dc-status-connector-options"
+        onClick={() => useUiStore.getState().setConnectorOptions({ edgeId: away, state: 'expanded' })}
+      >
+        Connector options
+      </button>
+      <span className="dc-sr-only" role="status">No room beside the connector. Its options are in the status bar.</span>
+      <span className="dc-inspector-divider" />
+    </>
   );
 }
 

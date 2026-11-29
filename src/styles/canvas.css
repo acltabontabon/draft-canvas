@@ -263,33 +263,20 @@
   transition: opacity 90ms ease, visibility 90ms, width 90ms ease, height 90ms ease;
 }
 
-/* What the hit rings of handles and bends are built from. A ring is drawn inside the zoomed layer,
-   so a size on screen is divided by `--dc-zoom` (published by `Canvas.tsx`) into the flow units it
-   is drawn in. */
+/* Hit rings are sized in `canvas/hitRings.ts`, the one definition the canvas and the popover
+   placement share: it publishes `--dc-hit-*` (flow units, for the published zoom) beside `--dc-zoom`
+   on React Flow's root. The fallbacks are the values at 100%. */
 .dc-canvas {
   /* The 9px dot a handle is drawn as, in flow units: no ring is smaller than it. */
   --dc-handle-dot: 9px;
-  /* How big a ring is on screen, while the canvas is zoomed out as far as the cap allows. */
-  --dc-ring: 18px;
-  /* The most flow units a ring grows to while zooming out, so neighbouring anchors (44 units apart on
-     an ordinary shape) never swallow one another. Past it a ring shrinks with the zoom... */
-  --dc-ring-cap: 36px;
-  /* ...but only to this on screen. Capped alone, the ring was 3.6px at the furthest zoom out
-     (`minZoom` 0.1 in `Canvas.tsx`): a target nobody could hit. A connector end's ring
-     (`.dc-edge-endpoint`) holds its size on screen the same way. */
-  --dc-ring-floor: 9px;
 }
 
 /* An invisible hit ring that stays a comfortable size on screen as the canvas zooms out — the
    9px dot itself is drawn in flow units and shrinks to a 2px target at 25%. The extra reach is
-   pushed outward, off the node, so it never covers the body a node drag starts from; capped so
-   neighbouring anchors never overlap, and never below the floor on screen. */
+   pushed outward, off the node, so it never covers the body a node drag starts from. */
 .dc-handle,
 .dc-resize-handle {
-  --dc-hit: max(
-    clamp(var(--dc-handle-dot), calc(var(--dc-ring) / var(--dc-zoom, 1)), var(--dc-ring-cap)),
-    calc(var(--dc-ring-floor) / var(--dc-zoom, 1))
-  );
+  --dc-hit: var(--dc-hit-handle, 18px);
 }
 
 .dc-handle::before,
@@ -342,10 +329,9 @@
   translate: calc(-50% + var(--dc-out)) calc(-50% + var(--dc-out));
 }
 
-/* A repoint endpoint stays centred. Keep its hit ring in screen pixels even at minimum zoom;
-   a cap in flow units made it smaller than 8px when viewing a whole diagram. */
+/* A repoint endpoint stays centred, its ring held in screen pixels even at minimum zoom. */
 .dc-edge-endpoint {
-  --dc-hit: max(9px, calc(20px / var(--dc-zoom, 1)));
+  --dc-hit: var(--dc-hit-endpoint, 20px);
 }
 
 /* A finger is wider than a pointer: on a touch screen every hit ring is at least 32 screen pixels
@@ -355,13 +341,12 @@
    nearest-handle pick decides between them, as it already does mid-connection. */
 @media (pointer: coarse) {
   .dc-handle,
-  .dc-resize-handle,
-  .dc-edge-endpoint {
-    --dc-hit: clamp(32px, calc(32px / var(--dc-zoom, 1)), 64px);
+  .dc-resize-handle {
+    --dc-hit: var(--dc-hit-coarse, 32px);
   }
 
   .dc-edge-endpoint {
-    --dc-hit: max(32px, calc(32px / var(--dc-zoom, 1)));
+    --dc-hit: var(--dc-hit-endpoint-coarse, 32px);
   }
 }
 
@@ -691,10 +676,7 @@
  * points adds a bend. All of them keep a hit ring wider than they are drawn.
  */
 .dc-edge-bend {
-  --dc-hit: max(
-    clamp(12px, calc(var(--dc-ring) / var(--dc-zoom, 1)), 28px),
-    calc(var(--dc-ring-floor) / var(--dc-zoom, 1))
-  );
+  --dc-hit: var(--dc-hit-bend, 18px);
   position: absolute;
   width: 8px;
   height: 8px;
@@ -759,7 +741,7 @@
 
 @media (pointer: coarse) {
   .dc-edge-bend {
-    --dc-hit: clamp(32px, calc(32px / var(--dc-zoom, 1)), 64px);
+    --dc-hit: var(--dc-hit-coarse, 32px);
   }
 }
 
@@ -1863,7 +1845,8 @@
   width: max-content;
   max-width: 320px;
   border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
+  /* Rounder than any shape's corner (8): one of the things that says "the app's", not "the drawing's". */
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
   font-size: var(--dc-popover-font);
@@ -1900,30 +1883,236 @@
   pointer-events: none;
 }
 
-.dc-popover-drag-zone {
-  position: absolute;
-  z-index: 3;
-  top: -5px;
-  left: 8px;
-  width: calc(100% - 16px);
-  height: 12px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: grab;
+.dc-popover[data-moved='true'] .dc-popover-caret { display: none; }
+
+/*
+ * The connector editor is placed by `overlayPlacement.ts` clear of the connector's own controls, and
+ * tells the panel how through data attributes: which edge its caret sits on and how far along
+ * (`data-caret`, `--dc-caret-offset`), how tall its body may be (`--dc-overlay-max-height`), and
+ * which of its presentations is showing (`data-presentation`).
+ */
+.dc-popover.dc-edge-inspector .dc-popover-caret {
+  display: none;
+}
+
+.dc-popover.dc-edge-inspector[data-caret] .dc-popover-caret {
+  display: block;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='bottom'] .dc-popover-caret,
+.dc-popover.dc-edge-inspector[data-caret='top'] .dc-popover-caret {
+  left: var(--dc-caret-offset);
+  right: auto;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='bottom'] .dc-popover-caret {
+  top: auto;
+  bottom: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateX(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-top-color: transparent;
+  border-left-color: transparent;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='top'] .dc-popover-caret {
+  bottom: auto;
+  top: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateX(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-bottom-color: transparent;
+  border-right-color: transparent;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='left'] .dc-popover-caret,
+.dc-popover.dc-edge-inspector[data-caret='right'] .dc-popover-caret {
+  top: var(--dc-caret-offset);
+  bottom: auto;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='left'] .dc-popover-caret {
+  right: auto;
+  left: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateY(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-top-color: transparent;
+  border-right-color: transparent;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='right'] .dc-popover-caret {
+  left: auto;
+  right: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateY(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+}
+
+/*
+ * The header every contextual editor wears (`OverlayHeader`): what it edits, a grip, and a way to put
+ * it away. A shape never has one: it is the plainest sign that this is the app's, not the drawing's.
+ * The whole strip moves the panel; its buttons stay buttons.
+ */
+.dc-overlay-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 6px 0 9px;
+  border-bottom: 1px solid var(--dc-border);
+  color: var(--dc-text);
+  user-select: none;
+  -webkit-user-select: none;
   touch-action: none;
 }
 
-.dc-popover-drag-zone:active { cursor: grabbing; }
-.dc-popover-drag-zone:focus-visible { outline: 2px solid var(--dc-selection); outline-offset: -1px; }
+.dc-overlay-head[data-draggable='true'] {
+  cursor: grab;
+}
 
-.dc-popover[data-moved='true'] .dc-popover-caret { display: none; }
+.dc-overlay-head[data-draggable='true']:active {
+  cursor: grabbing;
+}
 
-/* Keep a selected recovery route exposed while its bend or endpoint is being dragged. The
- * inspector stays mounted so the captured handle is never lost midway through the gesture. */
-.dc-edge-inspector[data-reshaping='true'] {
+.dc-overlay-head-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--dc-overlay-well);
+  color: var(--dc-text-muted);
+}
+
+.dc-overlay-head-title {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.dc-overlay-head-meta {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--dc-text-faint);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dc-overlay-head-grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 26px;
+  margin-left: auto;
+  color: var(--dc-text-faint);
+  opacity: 0.55;
+  transition: opacity var(--dc-dur-fast) ease;
+}
+
+.dc-overlay-head:hover .dc-overlay-head-grip {
+  opacity: 1;
+}
+
+.dc-overlay-head-close,
+.dc-overlay-head-expand {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: var(--dc-text-muted);
+  cursor: pointer;
+}
+
+.dc-overlay-head-close:hover,
+.dc-overlay-head-close:focus-visible,
+.dc-overlay-head-expand:hover,
+.dc-overlay-head-expand:focus-visible {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-overlay-head-expand {
+  display: none;
+}
+
+/* A header with no grip still keeps its close button at the far end. */
+.dc-overlay-head-meta + .dc-overlay-head-close,
+.dc-overlay-head-title + .dc-overlay-head-close {
+  margin-left: auto;
+}
+
+/* What is left of the editor while a drag has the canvas or the canvas has no room clear of the
+   connector's controls: its header, then just a tab. The rest of the panel keeps its size and its
+   state, unseen, unfocusable (`inert`, set with the placement) and passed through by the pointer. */
+.dc-edge-inspector[data-presentation='retracted'],
+.dc-edge-inspector[data-presentation='tucked'] {
   visibility: hidden;
   pointer-events: none;
+}
+
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head,
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-head {
+  position: relative;
+  z-index: 4;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-overlay-radius);
+  background: var(--dc-surface);
+  box-shadow: var(--dc-shadow-panel);
+  cursor: pointer;
+  visibility: visible;
+  pointer-events: all;
+  animation: dc-popover-fade-in var(--dc-dur-fast) ease;
+}
+
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-expand {
+  display: grid;
+}
+
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-grip {
+  display: none;
+}
+
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-expand {
+  margin-left: auto;
+}
+
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-head {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-head > :not(.dc-overlay-head-icon) {
+  display: none;
+}
+
+.dc-edge-inspector[data-hidden='true'] .dc-overlay-head {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-overlay-head,
+  .dc-overlay-head-grip {
+    animation: none !important;
+    transition: none;
+  }
+}
+
+/* Opened by hand over the connector's controls: it says so, so covering them reads as chosen. */
+.dc-edge-inspector[data-overriding='true'] {
+  outline: 1px dashed var(--dc-border-strong);
+  outline-offset: 3px;
 }
 
 /*
@@ -2146,9 +2335,9 @@
   min-height: 32px;
   justify-content: flex-start;
   padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 21%, var(--dc-border));
+  border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius-sm);
-  background: color-mix(in srgb, var(--dc-selection) 7%, var(--dc-surface-raised));
+  background: var(--dc-overlay-well);
   color: var(--dc-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2157,8 +2346,8 @@
 
 .dc-element-action-tile:hover,
 .dc-element-action-tile:focus-visible {
-  border-color: var(--dc-selection);
-  background: color-mix(in srgb, var(--dc-selection) 14%, var(--dc-surface-raised));
+  border-color: color-mix(in srgb, var(--dc-selection) 55%, var(--dc-border));
+  background: color-mix(in srgb, var(--dc-selection) 10%, var(--dc-overlay-well));
 }
 
 .dc-popover-panel {
@@ -2556,25 +2745,26 @@
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: stretch;
-  gap: 9px;
-  padding: 11px 12px;
+  gap: 12px;
+  padding: 12px 12px 6px;
   width: 310px;
 }
 
 .dc-edge-inspector .dc-popover-inner {
-  max-height: var(--dc-edge-popover-max-height, calc(100vh - 116px));
+  /* `none` (a body that fits whole) makes this invalid at computed time, which leaves it unset: no cap. */
+  max-height: calc(var(--dc-overlay-max-height, calc(100vh - 116px)) - 2px);
   overflow-y: auto;
 }
 
-/* Recovery is a companion sketch beside the connector, so opening it does not turn the
- * inspector into a tall form or make the person scroll past the operation they are editing. An
- * open dropdown is the same: it hangs past the panel's edge rather than growing a scroll area. */
-.dc-edge-inspector:has(.dc-recovery-action[data-open='true'], .dc-connector-flyout, .dc-inspector-select-menu) .dc-popover-inner {
+/* An open dropdown hangs past the panel's edge rather than growing a scroll area. */
+.dc-edge-inspector:has(.dc-connector-flyout, .dc-inspector-select-menu) .dc-popover-inner {
   max-height: none;
   overflow: visible;
 }
 
-.dc-popover-inner > .dc-edge-inspector-expanded:first-child {
+.dc-popover-inner > .dc-edge-inspector-expanded:first-child,
+.dc-overlay-content > .dc-edge-inspector-expanded:first-child,
+.dc-overlay-content > .dc-popover-row:first-child {
   border-top: 0;
 }
 
@@ -2635,7 +2825,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--dc-border);
 }
 
@@ -2651,29 +2841,90 @@
   gap: 6px;
 }
 
+/* One label column down the whole editor: sentence case, comfortably sized, never wrapped. */
 .dc-connector-drawing-row > .dc-inspector-section-label,
 .dc-connector-attachment-mode > .dc-inspector-section-label,
 .dc-inspector-operation-row > .dc-inspector-section-label,
 .dc-inspector-reply-line > .dc-inspector-reply-label,
 .dc-recovery-section-heading > .dc-inspector-section-label {
-  flex: 0 0 70px;
+  flex: 0 0 76px;
   margin: 0;
   color: var(--dc-text-muted);
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 450;
   letter-spacing: 0;
   text-transform: none;
+  white-space: nowrap;
 }
 
 .dc-connector-route-picker {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  height: 25px;
+  height: 26px;
   padding: 2px;
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius-sm);
-  background: var(--dc-surface-raised);
+  background: var(--dc-overlay-well);
+}
+
+/* Details: what is wanted less often, one quiet row until asked for. */
+.dc-connector-details {
+  margin: 0 -12px;
+  padding: 2px 6px 0;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-connector-details-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dc-connector-details-toggle:hover {
+  color: var(--dc-text);
+}
+
+.dc-connector-details-toggle .dc-inspector-disclosure-chevron {
+  margin: -3px 4px 0 auto;
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-connector-details-toggle[aria-expanded='true'] .dc-inspector-disclosure-chevron {
+  margin-top: 3px;
+  transform: rotate(-135deg);
+}
+
+.dc-connector-details-count {
+  color: var(--dc-text-faint);
+  font-size: 11px;
+}
+
+.dc-connector-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 6px 8px;
+}
+
+.dc-connector-details-body .dc-part-proposed {
+  padding-top: 0;
+  border-top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-connector-details-toggle .dc-inspector-disclosure-chevron {
+    transition: none;
+  }
 }
 
 .dc-connector-route-option {
@@ -2764,7 +3015,7 @@
   border: 1px solid var(--dc-border-strong);
   border-radius: var(--dc-radius);
   background: var(--dc-surface-raised);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+  box-shadow: var(--dc-shadow-panel);
 }
 
 .dc-connector-condition-flyout {
@@ -2803,7 +3054,7 @@
 }
 
 .dc-recovery-section {
-  padding-top: 9px;
+  padding-top: 12px;
   border-top: 1px solid var(--dc-border);
 }
 
@@ -2819,35 +3070,82 @@
   min-height: 25px;
 }
 
-.dc-recovery-section > .dc-inspector-help {
-  margin-left: 76px;
-  font-size: 11px;
+.dc-recovery-section[data-single-action='true'] .dc-recovery-section-heading > .dc-inspector-section-label {
+  flex: 1 1 auto;
 }
 
 .dc-recovery-action {
   position: relative;
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius);
-  background: var(--dc-surface-raised);
-  transition: border-color var(--dc-dur-fast) ease, box-shadow var(--dc-dur-fast) ease;
+  background: var(--dc-overlay-well);
+  transition: border-color var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease;
+}
+
+/* The row whose fields the companion holds: selected — tinted, with a bar on the edge facing the
+   companion and a chevron pointing at it — so the two read as one thing opened from the other. */
+.dc-recovery-action:hover {
+  border-color: var(--dc-border-strong);
 }
 
 .dc-recovery-action[data-open='true'] {
-  position: static;
-  border-color: color-mix(in srgb, var(--dc-selection) 38%, var(--dc-border));
-  box-shadow: inset 2px 0 color-mix(in srgb, var(--dc-selection) 55%, transparent);
+  border-color: color-mix(in srgb, var(--dc-selection) 45%, var(--dc-border));
+  background: color-mix(in srgb, var(--dc-selection) 9%, var(--dc-overlay-well));
+}
+
+.dc-recovery-action[data-open='true']::after {
+  position: absolute;
+  top: 9px;
+  right: 4px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-selection);
+  content: '';
+}
+
+.dc-edge-inspector[data-companion='left'] .dc-recovery-action[data-open='true']::after {
+  right: auto;
+  left: 4px;
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-recovery-action[data-open='true']::after {
+  top: auto;
+  right: 12px;
+  bottom: 3px;
+  left: 12px;
+  width: auto;
+  height: 3px;
+}
+
+.dc-recovery-action-chevron {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 8px 0 4px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  color: var(--dc-text-faint);
+  transform: rotate(45deg);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out), color var(--dc-dur-fast) ease;
+}
+
+.dc-recovery-action[data-open='true'] .dc-recovery-action-chevron {
+  color: var(--dc-selection);
+}
+
+.dc-edge-inspector[data-companion='left'] .dc-recovery-action-chevron {
+  transform: rotate(-135deg);
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-recovery-action[data-open='true'] .dc-recovery-action-chevron {
+  transform: rotate(135deg);
 }
 
 .dc-recovery-action-heading {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 42px;
-  padding: 5px 7px 5px 9px;
-}
-
-.dc-recovery-action[data-open='true'] .dc-recovery-action-heading {
-  border-bottom: 1px solid var(--dc-border);
 }
 
 .dc-recovery-action-symbol {
@@ -2855,20 +3153,21 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 38%, var(--dc-border));
-  border-radius: 50%;
-  background: var(--dc-selection-soft);
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--dc-surface);
+  color: var(--dc-text-muted);
+}
+
+.dc-recovery-action[data-open='true'] .dc-recovery-action-symbol {
   color: var(--dc-selection);
-  font-size: 16px;
-  line-height: 1;
 }
 
 .dc-recovery-action-symbol small {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
+  right: -4px;
+  bottom: -4px;
   min-width: 11px;
   border-radius: var(--dc-radius-pill);
   background: var(--dc-surface-raised);
@@ -2879,37 +3178,20 @@
 }
 
 .dc-recovery-action-name {
-  flex: 1;
+  width: 100%;
   min-width: 0;
-  padding: 4px 0;
-  border: 0;
-  border-bottom: 1px solid transparent;
-  background: transparent;
-  color: var(--dc-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  outline: none;
-}
-
-.dc-recovery-action-name::placeholder {
-  color: var(--dc-text-muted);
-}
-
-.dc-recovery-action-name:hover,
-.dc-recovery-action-name:focus-visible {
-  border-bottom-color: var(--dc-selection);
 }
 
 .dc-recovery-action-title {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
   min-width: 0;
-  min-height: 30px;
-  padding: 1px 0;
+  min-height: 46px;
+  padding: 6px 6px 6px 9px;
   border: 0;
+  border-radius: inherit;
   background: transparent;
   color: var(--dc-text);
   font: inherit;
@@ -2925,6 +3207,11 @@
   min-width: 0;
 }
 
+.dc-recovery-action-summary > span:first-child {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 .dc-recovery-action-summary > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2937,34 +3224,10 @@
 }
 
 .dc-recovery-action-operation {
-  font-size: 10px;
+  font-size: 11px;
 }
 
-.dc-recovery-collapse {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 25px;
-  height: 25px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--dc-radius-sm);
-  background: transparent;
-  color: var(--dc-text-muted);
-  cursor: pointer;
-}
-
-.dc-recovery-collapse .dc-inspector-disclosure-chevron {
-  transform: rotate(225deg);
-}
-
-.dc-recovery-collapse:hover,
-.dc-recovery-collapse:focus-visible {
-  background: var(--dc-selection-soft);
-  color: var(--dc-selection);
-}
-
-.dc-recovery-collapse:focus-visible {
+.dc-recovery-action-title:focus-visible {
   outline: 2px solid var(--dc-selection);
   outline-offset: -2px;
 }
@@ -2980,86 +3243,156 @@
 }
 
 .dc-recovery-action-fields {
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * The editor's companion: the open recovery action's fields, beside the panel (or folded under it
+ * when the canvas has no room beside) — placed with the panel by `overlayPlacement.ts`, top-aligned
+ * to the row it belongs to. The same surface as the panel, a hand's width away: one editor in two
+ * parts, not a second card. No line joins them; the open row says which one it belongs to.
+ */
+.dc-overlay-companion {
   position: absolute;
   z-index: 2;
-  top: 0;
-  left: var(--dc-recovery-sidecar-left, calc(100% + 56px));
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  width: 310px;
-  padding: 9px 10px 8px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 38%, var(--dc-border));
-  border-radius: var(--dc-radius);
+  top: var(--dc-companion-top, 0);
+  left: calc(100% + 10px);
+  width: 300px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-overlay-radius, var(--dc-radius-lg));
   background: var(--dc-surface);
-  box-shadow: var(--dc-shadow-panel);
+  box-shadow: var(--dc-overlay-elevation, var(--dc-shadow-panel));
+  animation: dc-companion-in var(--dc-dur-fast) var(--dc-ease-out);
 }
 
-.dc-recovery-thread {
+.dc-overlay-companion[hidden] {
+  display: none;
+}
+
+.dc-overlay-companion-content {
+  max-height: var(--dc-companion-max-height, none);
+  overflow-y: auto;
+  border-radius: inherit;
+}
+
+/* The companion's pointer, level with the row it opened from: across the narrow gap, the one line
+   between the two is the app's own caret, never a drawn connector. */
+.dc-overlay-companion::before {
   position: absolute;
   z-index: 1;
-  overflow: visible;
-  pointer-events: none;
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--dc-selection) 22%, transparent));
+  top: var(--dc-companion-caret, 22px);
+  left: -6px;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--dc-border);
+  border-top-color: transparent;
+  border-right-color: transparent;
+  background: var(--dc-surface);
+  content: '';
+  transform: translateY(-50%) rotate(45deg);
 }
 
-.dc-recovery-thread-path {
-  fill: none;
-  stroke: var(--dc-selection);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.86;
+.dc-edge-inspector[data-companion='left'] .dc-overlay-companion::before {
+  right: -6px;
+  left: auto;
+  border: 1px solid var(--dc-border);
+  border-bottom-color: transparent;
+  border-left-color: transparent;
 }
 
-.dc-recovery-thread-end {
-  fill: var(--dc-selection);
-  opacity: 0.78;
+.dc-edge-inspector[data-companion='inline'] .dc-overlay-companion::before {
+  display: none;
 }
 
-.dc-recovery-operation-header,
-.dc-recovery-action-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.dc-edge-inspector[data-companion='left'] .dc-overlay-companion {
+  left: auto;
+  right: calc(100% + 10px);
+  --dc-companion-from: 4px;
 }
 
-.dc-recovery-operation-title {
+/* Folded under the panel, the companion is the panel's own lower part — one surface, the panel's
+   bottom edge its divider, one shadow — not a second card stacked under the first. */
+.dc-edge-inspector[data-companion='inline'] .dc-overlay-companion {
+  top: 100%;
+  left: -1px;
+  width: calc(100% + 2px);
+  border-radius: 0 0 var(--dc-overlay-radius) var(--dc-overlay-radius);
+  box-shadow: 0 18px 32px -18px rgba(0, 0, 0, 0.55);
+  --dc-companion-from: 0;
+}
+
+.dc-edge-inspector[data-companion='inline']:has(> .dc-overlay-companion:not([hidden])) {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-overlay-companion .dc-overlay-head {
+  height: 34px;
+}
+
+@keyframes dc-companion-in {
+  from {
+    opacity: 0;
+    translate: var(--dc-companion-from, -4px) 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-overlay-companion {
+    animation: none;
+  }
+}
+
+.dc-recovery-companion-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+  gap: 12px;
+  padding: 12px 12px 8px;
 }
 
-.dc-recovery-operation-name {
-  max-width: 135px;
-  overflow: hidden;
-  color: var(--dc-text);
-  font-size: 12px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dc-recovery-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* A selected recovery arrow: its fields are the panel's own body, laid out like the companion's. */
+.dc-recovery-single .dc-recovery-companion-body {
+  padding: 0;
+}
+
+.dc-recovery-field > .dc-inspector-control {
+  flex: none;
+}
+
+.dc-recovery-field-label {
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+}
+
+.dc-recovery-companion-body .dc-recovery-operation-input {
+  margin-top: -6px;
 }
 
 .dc-recovery-protocols {
-  display: inline-flex;
-  flex: none;
+  display: flex;
   gap: 2px;
+  height: 28px;
   padding: 2px;
   border: 1px solid var(--dc-border);
-  border-radius: 8px;
-  background: var(--dc-surface-raised);
+  border-radius: var(--dc-radius-sm);
+  background: var(--dc-overlay-well);
 }
 
 .dc-recovery-protocol-button {
-  min-height: 22px;
-  padding: 2px 7px;
+  flex: 1 1 0;
+  padding: 0 7px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   color: var(--dc-text-muted);
-  font: 600 10px/1 var(--dc-font);
+  font: 500 11.5px/1 var(--dc-font);
   cursor: pointer;
 }
 
@@ -3122,23 +3455,10 @@
 }
 
 .dc-recovery-route {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr) 28px;
   align-items: center;
   gap: 4px;
-  padding: 7px 0 1px;
-  border-top: 1px dashed color-mix(in srgb, var(--dc-selection) 40%, var(--dc-border));
-}
-
-.dc-recovery-route::before {
-  position: absolute;
-  top: calc(50% + 3px);
-  right: 16%;
-  left: 16%;
-  border-top: 1px dashed color-mix(in srgb, var(--dc-selection) 55%, transparent);
-  content: '';
-  pointer-events: none;
 }
 
 .dc-recovery-route .dc-inspector-select {
@@ -3152,35 +3472,26 @@
 }
 
 .dc-recovery-route-arrow {
-  position: relative;
-  z-index: 1;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  margin: auto;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 45%, var(--dc-border));
-  border-radius: 50%;
-  background: var(--dc-surface-raised);
-  color: var(--dc-selection);
+  color: var(--dc-text-faint);
   font-size: 13px;
 }
 
-.dc-recovery-action-footer {
-  justify-content: flex-end;
-  padding-top: 2px;
-}
-
 .dc-recovery-add {
-  min-height: 22px;
-  padding: 2px 4px;
+  min-height: 26px;
+  padding: 2px 8px;
+  margin-left: auto;
   color: var(--dc-selection);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .dc-recovery-remove {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
   color: var(--dc-text-muted);
-  font-size: 11px;
 }
 
 .dc-recovery-remove:hover {
@@ -3228,7 +3539,7 @@
   width: max-content;
   max-width: 230px;
   padding: 5px 9px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 48%, var(--dc-border));
+  border: 1px solid var(--dc-border-strong);
   border-radius: var(--dc-radius-pill);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
@@ -3755,7 +4066,7 @@
   overscroll-behavior: contain;
   padding: 6px;
   border: 1px solid var(--dc-border);
-  border-radius: 12px;
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface-raised);
   box-shadow: var(--dc-shadow-panel);
 }
@@ -3828,7 +4139,7 @@
   overscroll-behavior: contain;
   padding: 4px;
   border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
   outline: none;

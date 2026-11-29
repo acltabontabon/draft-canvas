@@ -1297,16 +1297,17 @@ mod tests {
         };
         let none: Vec<String> = Vec::new();
         let (paths, whole) = plan(&[(&a, &none), (&b, &none)], false);
-        let shown: Vec<(String, bool)> = paths
+        // Compared as paths: Windows joins with its own separator.
+        let shown: Vec<(PathBuf, bool)> = paths
             .iter()
-            .map(|(p, m, _)| (p.display().to_string(), *m == RecursiveMode::Recursive))
+            .map(|(p, m, _)| (p.clone(), *m == RecursiveMode::Recursive))
             .collect();
         assert_eq!(
             shown,
             vec![
-                ("/w/a".into(), true),
-                ("/w/b/svc".into(), true),
-                ("/w/b/.git".into(), false)
+                (PathBuf::from("/w/a"), true),
+                (Path::new("/w/b").join("svc"), true),
+                (Path::new("/w/b").join(".git"), false)
             ]
         );
         assert_eq!(whole, vec![true, true]);

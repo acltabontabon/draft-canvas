@@ -93,6 +93,8 @@ import { useMakeRoom } from './useMakeRoom';
 import { makeRoomBand, viewAcross, type MakeRoomLine as MakeRoomBandLine } from './makeRoomBand';
 import { useHoverTrace } from './useHoverTrace';
 import { zoomBand } from './zoomBand';
+import { hitRingVariables } from './hitRings';
+import { connectorOverlayOf } from './connectorOverlay';
 import { snapBypassed, trackSnapBypass } from './snapBypass';
 import { useIdSet } from './useIdSet';
 import { DRAG_THRESHOLD_PX, LONG_PRESS_DRIFT_PX, LONG_PRESS_MS } from './gestureThresholds';
@@ -355,6 +357,10 @@ function useZoomVariable() {
       const zoom = quantized(transform);
       if (!domNode || (written?.node === domNode && written.zoom === zoom)) return;
       domNode.style.setProperty('--dc-zoom', String(zoom));
+      // The hit rings' sizes for this zoom, from their one definition (`hitRings.ts`) — written in
+      // the same moment as `--dc-zoom`, so they cost no restyle of their own.
+      for (const [name, value] of Object.entries(hitRingVariables(zoom))) domNode.style.setProperty(name, value);
+      connectorOverlayOf(optionsStore).setZoom(zoom);
       // Semantic zoom (`zoomBand.ts`): one attribute on the root, restyled by `canvas.css`, so no
       // shape or connector subscribes to the camera to know how far out it is.
       const band = zoomBand(zoom);
