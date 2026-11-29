@@ -739,19 +739,23 @@ mod tests {
     #[test]
     fn a_hand_edited_file_keeps_its_projects_and_only_plausible_connections() {
         let dir = tempdir().unwrap();
-        let good = json!({"doc": {"file": "/d/shop.draftcanvas"}, "source": "src_a", "path": "/work/shop", "scope": "orders"});
+        // An absolute path on this platform: Windows wants a drive before the slash (found when
+        // this test first ran on Windows CI).
+        let abs = |path: &str| format!("{}{path}", if cfg!(windows) { "C:" } else { "" });
+        let (shop, d) = (abs("/work/shop"), abs("/d/"));
+        let good = json!({"doc": {"file": abs("/d/shop.draftcanvas")}, "source": "src_a", "path": shop, "scope": "orders"});
         let mut sources = vec![
             good.clone(),
-            json!({"doc": {"file": "/d/a.draftcanvas"}, "source": "src_a", "path": "work/relative"}),
-            json!({"doc": {"file": "relative.draftcanvas"}, "source": "src_a", "path": "/work/shop"}),
-            json!({"doc": {"file": "/d/b.draftcanvas"}, "source": "src_a", "path": "/work/shop", "scope": "../.."}),
-            json!({"doc": {"file": "/d/c.draftcanvas"}, "source": "src_a", "path": "/work/shop", "scope": "/etc"}),
-            json!({"doc": {"file": "/d/d.draftcanvas"}, "source": "src_a", "path": "/work/shop", "scope": ".git"}),
-            json!({"doc": {"url": "https://example.invalid/x"}, "source": "src_a", "path": "/work/shop"}),
-            json!({"doc": {"draft": "../../etc/passwd"}, "source": "src_a", "path": "/work/shop"}),
-            json!({"doc": {"file": "/d/e.draftcanvas"}, "source": "", "path": "/work/shop"}),
-            json!({"doc": {"file": "/d/f.draftcanvas"}, "source": "src\na", "path": "/work/shop"}),
-            json!({"diagram": "d_one", "source": "src_a", "path": "/work/shop"}),
+            json!({"doc": {"file": abs("/d/a.draftcanvas")}, "source": "src_a", "path": "work/relative"}),
+            json!({"doc": {"file": "relative.draftcanvas"}, "source": "src_a", "path": shop}),
+            json!({"doc": {"file": abs("/d/b.draftcanvas")}, "source": "src_a", "path": shop, "scope": "../.."}),
+            json!({"doc": {"file": abs("/d/c.draftcanvas")}, "source": "src_a", "path": shop, "scope": "/etc"}),
+            json!({"doc": {"file": abs("/d/d.draftcanvas")}, "source": "src_a", "path": shop, "scope": ".git"}),
+            json!({"doc": {"url": "https://example.invalid/x"}, "source": "src_a", "path": shop}),
+            json!({"doc": {"draft": "../../etc/passwd"}, "source": "src_a", "path": shop}),
+            json!({"doc": {"file": abs("/d/e.draftcanvas")}, "source": "", "path": shop}),
+            json!({"doc": {"file": abs("/d/f.draftcanvas")}, "source": "src\na", "path": shop}),
+            json!({"diagram": "d_one", "source": "src_a", "path": shop}),
             json!("not an entry"),
             json!(null),
             json!(7),
@@ -759,13 +763,13 @@ mod tests {
         ];
         // And far more of them than are ever kept.
         for n in 0..100_000 {
-            sources.push(json!({"doc": {"file": format!("/d/many-{n}.draftcanvas")}, "source": "src_a", "path": "/work/shop"}));
+            sources.push(json!({"doc": {"file": abs(&format!("/d/many-{n}.draftcanvas"))}, "source": "src_a", "path": shop}));
         }
         let file = json!({
             "v": 1,
             "closeBehavior": "tray",
             "agentAccess": true,
-            "projects": [{"path": "/work/payments", "name": "payments", "agent": true}],
+            "projects": [{"path": abs("/work/payments"), "name": "payments", "agent": true}],
             "sources": sources,
         });
         fs::write(
@@ -790,7 +794,7 @@ mod tests {
                 "{}",
                 grant.scope
             );
-            assert!(matches!(&grant.doc, DocKey::File(path) if path.starts_with("/d/")));
+            assert!(matches!(&grant.doc, DocKey::File(path) if path.starts_with(&d)));
         }
         // `sources` that is not a list at all is no connections, and still not a broken file.
         for odd in [json!("x"), json!({"a": 1}), json!(null), json!(3)] {
