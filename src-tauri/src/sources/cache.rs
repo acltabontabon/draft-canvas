@@ -551,8 +551,16 @@ mod tests {
     fn notes_are_kept_moved_and_let_go_and_thrown_away_whole_when_off() {
         // A document is known by an absolute path, and `/work` is not one on Windows. Forward
         // slashes keep the stored text free of escapes there too.
-        const A: &str = if cfg!(windows) { "C:/work/a.draftcanvas" } else { "/work/a.draftcanvas" };
-        const B: &str = if cfg!(windows) { "C:/work/b.draftcanvas" } else { "/work/b.draftcanvas" };
+        const A: &str = if cfg!(windows) {
+            "C:/work/a.draftcanvas"
+        } else {
+            "/work/a.draftcanvas"
+        };
+        const B: &str = if cfg!(windows) {
+            "C:/work/b.draftcanvas"
+        } else {
+            "/work/b.draftcanvas"
+        };
         let dir = tempdir().unwrap();
         let a = DocKey::File(A.into());
         let b = DocKey::File(B.into());
