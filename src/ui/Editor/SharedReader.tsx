@@ -44,7 +44,7 @@ export function SharedReader({ session, playback, children }: {
   // All traversal still goes through the depth helpers used by collectRooms.
   const rooms = useMemo(() => collectRooms(outer ?? document), [outer, document]);
   const attachments = useMemo(() => readerAttachments(outer ?? document), [outer, document]);
-  const { fitView, zoomIn, zoomOut } = useReactFlow();
+  const { fitView, zoomIn, zoomOut, getViewport } = useReactFlow();
   const zoom = useViewportStore((state) => Math.round(state.transform[2] * 100));
   const viewWidth = useViewportStore((state) => state.width);
   const viewHeight = useViewportStore((state) => state.height);
@@ -91,8 +91,17 @@ export function SharedReader({ session, playback, children }: {
     if (useUiStore.getState().presentation.framing === 'manual') return;
     // A level that was landed is shown no closer than it is drawn, and stays so when the pane
     // changes size under it; the reader's own Fit diagram goes as close as the pane allows.
+    if (landedAtFullSize.current) {
+      // The landing was already fitted for the pane the level lands in (`visit`'s `refit`), with
+      // these inputs. When the pane settles after it (the heading laying out), fitting again
+      // changed nothing a reader could see and was a second camera move: found in Firefox, as a
+      // move of 0.008px.
+      const fit = fitCamera(useEditorStore.getState().document.nodes, { width: viewWidth, height: viewHeight }, readerPadding, LANDING_MAX_ZOOM);
+      const now = getViewport();
+      if (fit && Math.abs(fit.x - now.x) < 0.5 && Math.abs(fit.y - now.y) < 0.5 && Math.abs(fit.zoom - now.zoom) < 1e-3) return;
+    }
     void fitView({ padding: readerPadding, duration: 0, ...(landedAtFullSize.current ? { maxZoom: LANDING_MAX_ZOOM } : {}) });
-  }, [playbackActive, viewWidth, viewHeight, path, readerPadding, fitView]);
+  }, [playbackActive, viewWidth, viewHeight, path, readerPadding, fitView, getViewport]);
 
   useEffect(() => {
     const pending = pendingStep.current;
