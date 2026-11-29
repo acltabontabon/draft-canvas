@@ -18,6 +18,7 @@
 
 import { isRecord } from '../lib/isRecord';
 import { confirmedHolds, withoutJoin } from './evidence';
+import { parseLeftOut } from './intent';
 import { LIMITS } from './limits';
 import { CONTROL_CHARS } from './sanitize';
 import type { DocumentSource, DraftDocument, DraftEdge, DraftNode, SourceEvidence } from './types';
@@ -78,7 +79,8 @@ export function normalizeSources(raw: unknown): { sources?: DocumentSource[]; re
       continue;
     }
     seen.add(id);
-    sources.push({ id, name: cleanSourceName((candidate as Record<string, unknown>).name) });
+    const leftOut = parseLeftOut((candidate as Record<string, unknown>).leftOut);
+    sources.push({ id, name: cleanSourceName((candidate as Record<string, unknown>).name), ...(leftOut ? { leftOut } : {}) });
   }
   dropped += Math.max(0, raw.length - LIMITS.maxSources * 4);
   if (dropped > 0) repairs.push(`Dropped ${dropped} connected source(s) that were unreadable, listed twice or past the limit.`);
@@ -86,11 +88,14 @@ export function normalizeSources(raw: unknown): { sources?: DocumentSource[]; re
   return sources.length > 0 ? { sources, repairs } : { repairs };
 }
 
-/** A list of sources as it is written: `id` then `name`, in id order. `undefined` for none. */
+/** A list of sources as it is written: `id`, `name`, then `leftOut` where there is one, in id order. `undefined` for none. */
 export function canonicalSources(sources: readonly DocumentSource[] | undefined): DocumentSource[] | undefined {
   if (!sources || sources.length === 0) return undefined;
-  return sources.map(({ id, name }) => ({ id, name })).sort(byId);
+  return sources.map(({ id, name, leftOut }) => ({ id, name, ...(leftOut && leftOut.length > 0 ? { leftOut: [...leftOut] } : {}) })).sort(byId);
 }
+
+const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean =>
+  (a?.length ?? 0) === (b?.length ?? 0) && (a ?? []).every((entry, index) => entry === b![index]);
 
 /** `file` listing exactly `sources` (checked as a load checks them), or none. The same file when that is what it lists. */
 export function withSources(file: DraftDocument, sources: readonly DocumentSource[] | undefined): DraftDocument {
@@ -101,7 +106,7 @@ export function withSources(file: DraftDocument, sources: readonly DocumentSourc
     const { sources: _sources, ...rest } = file;
     return heldJoins(rest);
   }
-  if (now && now.length === next.length && now.every((entry, index) => entry.id === next[index]!.id && entry.name === next[index]!.name)) return file;
+  if (now && now.length === next.length && now.every((entry, index) => entry.id === next[index]!.id && entry.name === next[index]!.name && sameList(entry.leftOut, next[index]!.leftOut))) return file;
   // A source taken off the list takes with it every join that needed it.
   return heldJoins({ ...file, sources: next });
 }

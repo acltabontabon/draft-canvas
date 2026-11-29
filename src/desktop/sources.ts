@@ -12,9 +12,9 @@
  * wording, a field this version does not know) travels on into a run.
  */
 
-import { normalizeScope, scopedReader, type ReadResult, type RepoListing, type RepoReader } from '../discovery/reader';
+import { listingTokens, normalizeScope, scopedReader, type ReadResult, type RepoListing, type RepoReader } from '../discovery/reader';
 import { plainPath } from '../discovery/refusals';
-import type { CommitHint, SourceAccess } from '../sources/access';
+import type { CommitHint, ObservedSource, SourceAccess } from '../sources/access';
 import { setSourceAccess, setSourceDocumentKey } from '../sources/reach';
 import { removeSource, writeScope } from '../sources/storage';
 import { copyIdOf, type CopyKey } from '../evolution/identity';
@@ -72,7 +72,34 @@ export function desktopRepoReader(api: Pick<DesktopApi, 'sourceList' | 'sourceRe
 
 const HINTS: readonly string[] = ['contains', 'absent', 'unknown'];
 
-type SourceApi = Pick<DesktopApi, 'sourceConnect' | 'sourceReconnect' | 'sourceResolve' | 'sourceSetScope' | 'sourceList' | 'sourceRead' | 'sourceRevision' | 'sourceForget'>;
+type SourceApi = Pick<DesktopApi, 'sourceConnect' | 'sourceReconnect' | 'sourceResolve' | 'sourceSetScope' | 'sourceList' | 'sourceRead' | 'sourceRevision' | 'sourceForget'> &
+  Partial<Pick<DesktopApi, 'sourceWatch' | 'sourceObserve' | 'sourceNote'>>;
+
+const TOKEN = /^[0-9a-f]{32}$/;
+const COMMIT_ID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+const WATCH_STATES: readonly string[] = ['watching', 'partial', 'off'];
+const CONTEXT_KINDS: readonly string[] = ['branch', 'detached', 'none', 'busy'];
+
+/**
+ * An observation as the page takes it from the shell: every field held to its shape, a listing
+ * whose tokens do not line up dropped to a listing without them, and anything else (a folder
+ * gone, an answer that is not one) `null`. Never a path outside the listing, never the shell's words.
+ */
+export function observationOf(value: unknown): Omit<ObservedSource, 'reader' | 'revision'> & { commit?: string; listing?: RepoListing } | null {
+  const raw = value as Record<string, unknown> | null;
+  if (!raw || typeof raw !== 'object' || typeof raw.state !== 'string' || !WATCH_STATES.includes(raw.state)) return null;
+  if (typeof raw.root !== 'string' || !TOKEN.test(raw.root) || typeof raw.tree !== 'string' || !TOKEN.test(raw.tree)) return null;
+  const context = raw.context as { kind?: unknown; token?: unknown } | null;
+  if (!context || typeof context !== 'object' || typeof context.kind !== 'string' || !CONTEXT_KINDS.includes(context.kind)) return null;
+  const token = typeof context.token === 'string' && (TOKEN.test(context.token) || (context.token === '' && (context.kind === 'busy' || context.kind === 'none'))) ? context.token : null;
+  if (token === null) return null;
+  const commit = typeof raw.commit === 'string' && COMMIT_ID.test(raw.commit) ? raw.commit : undefined;
+  const base = { state: raw.state as ObservedSource['state'], root: raw.root, tree: raw.tree, context: { kind: context.kind as ObservedSource['context']['kind'], token }, ...(commit ? { commit } : {}) };
+  if (raw.unchanged === true) return { ...base, unchanged: true };
+  const listing = listingOf(raw.listing);
+  const tokens = listingTokens(listing.paths, (raw.listing as { tokens?: unknown } | undefined)?.tokens);
+  return { ...base, unchanged: false, listing: tokens ? { ...listing, tokens } : listing, ...(tokens ? { files: listing.paths.map((path, index) => [path, tokens[index]!] as [string, string]).filter(([, held]) => held !== '') } : {}) };
+}
 
 /**
  * What this device keeps a working copy's sources under (`sources/storage.ts`): the copy, as
@@ -157,6 +184,43 @@ export function desktopSourceAccess(api: SourceApi, open: () => OpenSourceDocume
       }
       return writeScope(key, sourceId, normal);
     },
+    ...(api.sourceObserve
+      ? {
+          observe: async (key: string, sourceId: string, scope: string, known?: string, fresh?: readonly string[]) => {
+            const normal = normalizeScope(scope);
+            const doc = docOf(key);
+            const resolved = doc ? await api.sourceResolve(doc, sourceId).catch(() => null) : null;
+            if (!doc || !resolved) return { unavailable: 'not-connected' as const };
+            if (!resolved.reachable || normal === null) return { unavailable: 'unreachable' as const };
+            const seen = observationOf(await api.sourceObserve!(doc, resolved.handle, known, fresh ? [...fresh].filter((path) => plainPath(path)) : undefined).catch(() => null));
+            if (!seen) return { unavailable: 'unreachable' as const };
+            const { listing, commit, ...rest } = seen;
+            if (rest.unchanged || !listing) return { ...rest, ...(commit ? { revision: { commit } } : {}) };
+            // The observation is the listing: its reader lists exactly that, and reads what it listed.
+            const reads = desktopRepoReader(api, doc, resolved.handle, normal);
+            const scoped = scopedReader({ list: async () => listing, read: reads.read }, normal);
+            return { ...rest, ...(commit ? { revision: { commit } } : {}), reader: { list: scoped.list, read: reads.read } };
+          },
+        }
+      : {}),
+    ...(api.sourceWatch
+      ? {
+          watch: async (key: string, sourceId: string, on: boolean) => {
+            const doc = docOf(key);
+            const resolved = doc ? await api.sourceResolve(doc, sourceId).catch(() => null) : null;
+            if (doc && resolved) await api.sourceWatch!(doc, resolved.handle, on).catch(() => undefined);
+          },
+        }
+      : {}),
+    ...(api.sourceNote
+      ? {
+          note: async (key: string, sourceId: string, note: { tree: string; pending: number; uncertain: number }) => {
+            const doc = docOf(key);
+            const resolved = doc ? await api.sourceResolve(doc, sourceId).catch(() => null) : null;
+            if (doc && resolved && TOKEN.test(note.tree)) await api.sourceNote!(doc, resolved.handle, note).catch(() => undefined);
+          },
+        }
+      : {}),
     forget: async (key, sourceId) => {
       const doc = docOf(key);
       const resolved = doc ? await api.sourceResolve(doc, sourceId).catch(() => null) : null;

@@ -27,6 +27,7 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     app.set_menu(realize(app, &app_menu(Platform::current()))?)?;
     create_window(app)?;
     crate::watch::start(app.handle());
+    crate::sources::watch::start(app.handle());
 
     let handle = app.handle().clone();
     let state = handle.state::<AppState>();
@@ -155,6 +156,8 @@ pub fn on_run_event(app: &AppHandle, event: RunEvent) {
             if let Some(relay) = app.try_state::<crate::collab::Relay>() {
                 relay.shutdown_now();
             }
+            // Connected folders stop being watched, and what was kept of them is written.
+            app.state::<AppState>().living.shutdown();
         }
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {

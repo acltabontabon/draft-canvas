@@ -95,6 +95,7 @@ const NODE_KEYS = [
   'same',
   'ownName',
   'proposed',
+  'kept',
   'owner',
   'links',
 ] as const satisfies KeysOf<DraftNode>;
@@ -168,6 +169,7 @@ const EDGE_KEYS = [
   'evidence',
   'confirmed',
   'proposed',
+  'kept',
   'deliveryAttempts',
 ] as const satisfies KeysOf<DraftEdge>;
 const STEP_KEYS = ['id', 'edgeId', 'extraEdgeIds', 'extraNodeIds', 'viewport', 'frame', 'enter', 'caption', 'note', 'show'] as const satisfies KeysOf<DraftFlowStep>;

@@ -200,5 +200,9 @@ export function createTauriApi(): DesktopApi {
     sourceRevision: (doc, handle) => call('source_revision', { doc, handle }),
     sourceForget: (doc, handle) => call('source_forget', { doc, handle }),
     sourceOpenInEditor: (doc, handle, path, line) => call('source_open_in_editor', { doc, handle, path, line: line ?? null }),
+    sourceWatch: (doc, handle, on) => call('source_watch', { doc, handle, on }),
+    sourceObserve: (doc, handle, known, fresh) => call('source_observe', { doc, handle, known: known ?? null, fresh: fresh ?? [] }),
+    sourceNote: (doc, handle, note) => call('source_note', { doc, handle, note }),
+    sourcePending: (limit) => call('source_pending', { limit }),
   };
 }

@@ -330,6 +330,34 @@ export interface SourcePreview {
   title?: string;
 }
 
+/** How a change read from a source is shown while it is reviewed: the drawing, the ghosts over it, or the result. */
+export type LivingShow = 'existing' | 'proposed' | 'result';
+
+/**
+ * The change from a connected source being reviewed on the canvas (Living Architecture). Transient:
+ * never saved, undone, shared or exported, and cleared when another diagram opens, when presenting
+ * starts and when the bar is closed. Set only by the person entering review.
+ */
+export interface LivingReview {
+  sourceId: string;
+  recordId: string;
+  show: LivingShow;
+}
+
+/** What the reviewed change would make of the view it is in, worked out and not applied. */
+export interface LivingPreview {
+  recordId: string;
+  path: readonly string[];
+  nodes: readonly DraftNode[];
+  edges: readonly DraftEdge[];
+  /** `editorStore.revision` it was worked out on: any edit since makes it stale. */
+  revision: number;
+  /** Shapes whose label it changes, as drawn now and as it would be. */
+  renames: readonly { id: string; before: string; after: string }[];
+  /** The change is potential: drawn with a dotted outline and a question mark. */
+  uncertain: boolean;
+}
+
 export interface ContinuationOffer extends MaterializedContinuation {
   trigger: 'select' | 'drop';
   /**
@@ -863,6 +891,8 @@ export interface UiStore {
   arrangePreview: ArrangePreview | null;
   /** What adding from a connected source would put in the view on screen, while the person decides — see `SourcePreview`. */
   sourcePreview: SourcePreview | null;
+  livingReview: LivingReview | null;
+  livingPreview: LivingPreview | null;
   /** Arrange or Tidy up is being worked out, off the page's thread: what `LayoutBusyBar` says, and the
    *  Cancel that stops it. Transient like the previews it leads to. */
   layoutBusy: LayoutBusy | null;
@@ -1059,6 +1089,8 @@ export interface UiStore {
   /** Replaces the whole proposal ghost — a proposalId change never merges onto the previous one. */
   setProposalPreview: (preview: ProposalPreview | null) => void;
   setSourcePreview: (preview: SourcePreview | null) => void;
+  setLivingReview: (review: LivingReview | null) => void;
+  setLivingPreview: (preview: LivingPreview | null) => void;
   setTidyPreview: (preview: TidyPreview | null) => void;
   setArrangePreview: (preview: ArrangePreview | null) => void;
   /** Flips the review panel's "Show on canvas" toggle without recomputing or dropping the ghost data. */
@@ -1257,6 +1289,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
   tidyPreview: null,
   arrangePreview: null,
   sourcePreview: null,
+  livingReview: null,
+  livingPreview: null,
   layoutBusy: null,
   setLayoutBusy: (layoutBusy) => set({ layoutBusy }),
   continuationDismissals: new Set<DismissalKey>(),
@@ -1499,6 +1533,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setAgentPreview: (agentPreview) => set({ agentPreview }),
   setProposalPreview: (proposalPreview) => set({ proposalPreview }),
   setSourcePreview: (sourcePreview) => set({ sourcePreview }),
+  setLivingReview: (livingReview) => set(livingReview ? { livingReview } : { livingReview: null, livingPreview: null }),
+  setLivingPreview: (livingPreview) => set({ livingPreview }),
   // One cleanup decided at a time: opening either preview closes the other.
   setTidyPreview: (tidyPreview) => set(tidyPreview ? { tidyPreview, arrangePreview: null } : { tidyPreview }),
   setArrangePreview: (arrangePreview) => set(arrangePreview ? { arrangePreview, tidyPreview: null } : { arrangePreview }),

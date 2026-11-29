@@ -24,14 +24,15 @@
  */
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import { checkedPath, checkedSourceId, COMMIT, DISCOVERY_LIMITS, parseSnapshot, snapshotText, type ParseResult, type Snapshot } from '../discovery/contract';
-import { normalizeScope } from '../discovery/reader';
+import { checkedPath, checkedSourceId, COMMIT, DISCOVERY_LIMITS, parseSnapshot, snapshotText, type ParseResult, type Ref, type Snapshot } from '../discovery/contract';
+import { LISTING_TOKEN, normalizeScope } from '../discovery/reader';
 import { utf8Length } from '../discovery/refusals';
 import { LIMITS } from '../document/limits';
 import { isRecord } from '../lib/isRecord';
+import type { Awareness, Freshness, IdentitySignal, Relocated, Subject } from '../living/contract';
 
 const SOURCES_DB_NAME = 'draft-canvas-sources';
-const SOURCES_DB_VERSION = 2;
+const SOURCES_DB_VERSION = 3;
 
 /** The latest snapshot of a source, and the one before it. */
 export const SNAPSHOTS_KEPT = 2;
@@ -43,6 +44,49 @@ export const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 export const MAX_DECISIONS = 2_000;
 export const MAX_DECISION_KEY = 128;
 export const MAX_DECISION_BYTES = 4 * 1024;
+
+/**
+ * Baselines a source keeps, one for each line of work its folder has been compared on (a branch,
+ * a detached commit, no repository): returning to a branch finds what was reviewed there as it was.
+ * The least recently kept goes first.
+ */
+export const BASELINE_CONTEXTS = 4;
+/** The most all baselines on this device may be together; the oldest kept go first. */
+export const MAX_BASELINE_BYTES = 64 * 1024 * 1024;
+/** Quiet resolutions one baseline carries. */
+export const MAX_MOVES = 2_000;
+
+/**
+ * Which line of work a baseline was kept for: a context token from the shell, `none` for a folder
+ * with no repository, `unknown` where nobody can tell (a browser, a snapshot brought in).
+ */
+export const CONTEXT = /^(?:[0-9a-f]{32}|none|unknown)$/;
+
+/**
+ * What a source was last reviewed as, on one line of work. The comparison's earlier side: records
+ * are what the current reading says differently from this. Never advanced by a reading alone.
+ *
+ * - `first-read`: the first complete reading, after every reference was checked against it.
+ * - `held`: a snapshot this device already held when Living Architecture first looked.
+ * - `carried`: carried over from another line of work at the same commit, or by "Compare on this
+ *   branch"; `settled` once this branch has been compared with nothing waiting.
+ * - `reviewed`: the person's own review left nothing waiting.
+ */
+export interface Baseline {
+  context: string;
+  origin: 'first-read' | 'held' | 'carried' | 'reviewed';
+  settled?: true;
+  /** When it was kept (ms since the epoch). */
+  at: number;
+  snapshot: Snapshot;
+  /** The tokens the reader gave the files that were read, by path: how a file that moved unchanged is known. */
+  files: readonly (readonly [string, string])[];
+  /** References this device resolved quietly against it, which the file still cites the old way. */
+  moves: readonly Relocated[];
+}
+
+/** A baseline without its snapshot: what choosing one needs. */
+export type BaselineInfo = Omit<Baseline, 'snapshot' | 'files' | 'moves'> & { commit?: string };
 
 /** What a person decided about something a snapshot found. The shape is the next slice's; here it is a value kept under a key. */
 export type Decision = string | number | boolean | null | { readonly [key: string]: Decision } | readonly Decision[];
@@ -62,6 +106,8 @@ export interface SourceRecord {
   /** The revision the last run saw. */
   revision?: { commit?: string };
   decisions: Record<string, Decision>;
+  /** What the last reading said of this source for this diagram, for a library tile. */
+  awareness?: Awareness;
   updatedAt: number;
 }
 
@@ -84,8 +130,26 @@ interface SnapshotRow {
   savedAt: number;
 }
 
+interface BaselineRow {
+  diagramId: string;
+  sourceId: string;
+  context: string;
+  origin: Baseline['origin'];
+  settled?: true;
+  at: number;
+  /** The snapshot's own commit, kept beside it so choosing a baseline does not parse every one. */
+  commit?: string;
+  /** `snapshotText` of the baseline's snapshot. */
+  text: string;
+  bytes: number;
+  files: unknown;
+  moves: unknown;
+}
+
 interface SourcesDb extends DBSchema {
   sources: { key: [string, string]; value: StoredRecord };
+  /** One row a source and line of work (`Baseline`). */
+  baselines: { key: [string, string, string]; value: BaselineRow };
   snapshots: { key: [string, string, number]; value: SnapshotRow };
   /** The browser's handle to a picked folder (`browserAccess.ts`). Never present on the desktop. */
   folders: { key: [string, string]; value: { diagramId: string; sourceId: string; handle: unknown; name: string } };
@@ -102,6 +166,7 @@ function database(): Promise<IDBPDatabase<SourcesDb> | null> {
       if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', { keyPath: ['diagramId', 'sourceId', 'slot'] });
       if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: ['diagramId', 'sourceId'] });
       if (!db.objectStoreNames.contains('owners')) db.createObjectStore('owners', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('baselines')) db.createObjectStore('baselines', { keyPath: ['diagramId', 'sourceId', 'context'] });
     },
   }).catch(() => {
     opening = null;
@@ -162,8 +227,8 @@ function claimed(key: string): Promise<void> {
 }
 
 async function clearDiagram(db: IDBPDatabase<SourcesDb>, diagram: string): Promise<void> {
-  const tx = db.transaction(['sources', 'snapshots', 'folders', 'owners'], 'readwrite');
-  for (const name of ['sources', 'snapshots', 'folders'] as const) await tx.objectStore(name).delete(ofDiagram(diagram));
+  const tx = db.transaction(['sources', 'snapshots', 'folders', 'baselines', 'owners'], 'readwrite');
+  for (const name of ['sources', 'snapshots', 'folders', 'baselines'] as const) await tx.objectStore(name).delete(ofDiagram(diagram));
   await tx.objectStore('owners').delete(diagram);
   await tx.done;
   for (const held of [...sessionKeys.keys()]) if ((JSON.parse(held) as [string, string])[0] === diagram) sessionKeys.delete(held);
@@ -232,6 +297,7 @@ function recordOf(raw: unknown): SourceRecord | null {
     }
   }
   const commit = isRecord(raw.revision) && typeof raw.revision.commit === 'string' && COMMIT.test(raw.revision.commit) ? raw.revision.commit : undefined;
+  const awareness = awarenessOf(raw.awareness);
   return {
     diagramId: key[0],
     sourceId: key[1],
@@ -239,6 +305,7 @@ function recordOf(raw: unknown): SourceRecord | null {
     ...(scope === null || raw.scopeLost === true ? { scopeLost: true as const } : {}),
     ...(commit === undefined ? {} : { revision: { commit } }),
     decisions,
+    ...(awareness ? { awareness } : {}),
     updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0,
   };
 }
@@ -506,10 +573,11 @@ export async function removeSource(diagramId: string, sourceId: string): Promise
   try {
     const db = await database();
     if (!db) return;
-    const tx = db.transaction(['sources', 'snapshots', 'folders'], 'readwrite');
+    const tx = db.transaction(['sources', 'snapshots', 'folders', 'baselines'], 'readwrite');
     await tx.objectStore('sources').delete(key);
     await tx.objectStore('folders').delete(key);
     await tx.objectStore('snapshots').delete(ofSource(key[0], key[1]));
+    await tx.objectStore('baselines').delete(ofSource(key[0], key[1]));
     await tx.done;
   } catch {
     // Nothing to remove it from.
@@ -550,10 +618,10 @@ export async function moveDiagramSources(from: string, to: string): Promise<void
   try {
     const db = await database();
     if (!db) return;
-    const tx = db.transaction(['sources', 'snapshots', 'folders', 'owners'], 'readwrite');
+    const tx = db.transaction(['sources', 'snapshots', 'folders', 'baselines', 'owners'], 'readwrite');
     const owners = tx.objectStore('owners');
     const owner = await owners.get(before);
-    const names = ['sources', 'snapshots', 'folders'] as const;
+    const names = ['sources', 'snapshots', 'folders', 'baselines'] as const;
     const held = [];
     for (const name of names) held.push(await tx.objectStore(name).getAll(ofDiagram(before)));
     // Nothing was ever kept or claimed under the old key: no document is known to have been
@@ -589,5 +657,248 @@ export async function listSources(diagramId: string): Promise<SourceRecord[]> {
     return rows.map(recordOf).filter((record): record is SourceRecord => record !== null);
   } catch {
     return [];
+  }
+}
+
+const FRESHNESS: readonly Freshness[] = ['checked', 'pending', 'checking', 'partial', 'unavailable'];
+const count = (value: unknown): number | null => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 100_000 ? value : null);
+const time = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0);
+
+/** A stored awareness held to its contract, or `undefined`. */
+function awarenessOf(raw: unknown): Awareness | undefined {
+  if (!isRecord(raw)) return undefined;
+  const pending = count(raw.pending);
+  const uncertain = count(raw.uncertain);
+  if (pending === null || uncertain === null || uncertain > pending || !FRESHNESS.includes(raw.freshness as Freshness)) return undefined;
+  return { pending, uncertain, freshness: raw.freshness as Freshness, at: time(raw.at) };
+}
+
+/** Keeps what the last reading said of a source for a diagram, for the library. */
+export function writeAwareness(diagramId: string, sourceId: string, awareness: Awareness, now = Date.now()): Promise<boolean> {
+  const kept = awarenessOf(awareness);
+  if (!kept) return Promise.resolve(false);
+  return change(diagramId, sourceId, (record) => void (record.awareness = kept), now);
+}
+
+/**
+ * What every diagram's sources said together, by diagram id: the browser's library reads this in
+ * one pass. A diagram with nothing noted is not in it. The freshest reading's time is kept, and
+ * the least fresh standing: one source unreachable makes the whole say so.
+ */
+export async function listAwareness(): Promise<Map<string, Awareness>> {
+  const out = new Map<string, Awareness>();
+  try {
+    const db = await database();
+    if (!db) return out;
+    for (let cursor = await db.transaction('sources').store.openCursor(); cursor; cursor = await cursor.continue()) {
+      const record = recordOf(cursor.value);
+      if (!record?.awareness) continue;
+      const held = out.get(record.diagramId);
+      const next = record.awareness;
+      out.set(
+        record.diagramId,
+        held
+          ? {
+              pending: held.pending + next.pending,
+              uncertain: held.uncertain + next.uncertain,
+              freshness: FRESHNESS.indexOf(next.freshness) > FRESHNESS.indexOf(held.freshness) ? next.freshness : held.freshness,
+              at: Math.max(held.at, next.at),
+            }
+          : next,
+      );
+    }
+  } catch {
+    // Nothing to read: no diagram says anything.
+  }
+  return out;
+}
+
+const SIGNALS: readonly IdentitySignal[] = ['same-symbol', 'file-moved', 'same-relations'];
+const MAX_SYMBOL = 512;
+
+function refOf(raw: unknown): Ref | null {
+  if (!isRecord(raw)) return null;
+  const path = checkedPath(raw.path);
+  if (path === null) return null;
+  const line = typeof raw.line === 'number' && Number.isSafeInteger(raw.line) && raw.line > 0 ? raw.line : undefined;
+  const symbol = typeof raw.symbol === 'string' && raw.symbol.length > 0 && raw.symbol.length <= MAX_SYMBOL ? raw.symbol : undefined;
+  return { path, ...(line === undefined ? {} : { line }), ...(symbol === undefined ? {} : { symbol }) };
+}
+
+function subjectOf(raw: unknown): Subject | null {
+  if (!isRecord(raw) || (raw.kind !== 'node' && raw.kind !== 'edge')) return null;
+  const id = checkedDiagramId(raw.id);
+  if (id === null || !Array.isArray(raw.path) || raw.path.length > LIMITS.maxInsideDepth) return null;
+  const path: string[] = [];
+  for (const step of raw.path) {
+    const checked = checkedDiagramId(step);
+    if (checked === null) return null;
+    path.push(checked);
+  }
+  return { kind: raw.kind, id, path };
+}
+
+/** Stored quiet resolutions, each held to its contract; any that is not one is dropped alone. */
+function movesOf(raw: unknown): Relocated[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Relocated[] = [];
+  for (const entry of raw.slice(0, MAX_MOVES)) {
+    if (!isRecord(entry) || !SIGNALS.includes(entry.because as IdentitySignal)) continue;
+    const subject = subjectOf(entry.subject);
+    const from = refOf(entry.from);
+    const to = refOf(entry.to);
+    if (subject && from && to) out.push({ subject, from, to, because: entry.because as IdentitySignal });
+  }
+  return out;
+}
+
+/** Stored file tokens: pairs of a path and a token, in path order with no repeats, or none at all. */
+function filesOf(raw: unknown, most: number): (readonly [string, string])[] {
+  if (!Array.isArray(raw) || raw.length > most) return [];
+  const out: (readonly [string, string])[] = [];
+  for (const entry of raw) {
+    if (!Array.isArray(entry) || entry.length !== 2) return [];
+    const [path, token] = entry as unknown[];
+    if (checkedPath(path) === null || typeof token !== 'string' || token === '' || !LISTING_TOKEN.test(token)) return [];
+    if (out.length > 0 && !((out[out.length - 1]![0] as string) < (path as string))) return [];
+    out.push([path as string, token]);
+  }
+  return out;
+}
+
+const ORIGINS: readonly Baseline['origin'][] = ['first-read', 'held', 'carried', 'reviewed'];
+
+/** A stored baseline row as far as it can be trusted without parsing its snapshot, or `null`. */
+function baselineRowOf(raw: unknown): BaselineRow | null {
+  if (!isRecord(raw)) return null;
+  const key = pair(raw.diagramId as string, raw.sourceId as string);
+  if (!key || typeof raw.context !== 'string' || !CONTEXT.test(raw.context) || !ORIGINS.includes(raw.origin as Baseline['origin'])) return null;
+  if (typeof raw.text !== 'string' || raw.text.length > MAX_SNAPSHOT_BYTES) return null;
+  const bytes = utf8Length(raw.text);
+  if (bytes > MAX_SNAPSHOT_BYTES) return null;
+  return {
+    diagramId: key[0],
+    sourceId: key[1],
+    context: raw.context,
+    origin: raw.origin as Baseline['origin'],
+    ...(raw.settled === true ? { settled: true as const } : {}),
+    at: time(raw.at),
+    ...(typeof raw.commit === 'string' && COMMIT.test(raw.commit) ? { commit: raw.commit } : {}),
+    text: raw.text,
+    bytes,
+    files: raw.files,
+    moves: raw.moves,
+  };
+}
+
+/** The baseline a source keeps for one line of work, parsed again, or `undefined`. */
+export async function readBaseline(diagramId: string, sourceId: string, context: string): Promise<Baseline | undefined> {
+  const key = pair(diagramId, sourceId);
+  if (!key || !CONTEXT.test(context)) return undefined;
+  await claimed(key[0]);
+  try {
+    const row = baselineRowOf(await (await database())?.get('baselines', [key[0], key[1], context]));
+    if (!row) return undefined;
+    const parsed = importSnapshot(row.text);
+    if (!parsed.ok || parsed.snapshot.source.id !== key[1]) return undefined;
+    return {
+      context: row.context,
+      origin: row.origin,
+      ...(row.settled ? { settled: true as const } : {}),
+      at: row.at,
+      snapshot: parsed.snapshot,
+      files: filesOf(row.files, parsed.snapshot.units.length),
+      moves: movesOf(row.moves),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Every baseline a source keeps, without their snapshots, the most recently kept first. */
+export async function listBaselines(diagramId: string, sourceId: string): Promise<BaselineInfo[]> {
+  const key = pair(diagramId, sourceId);
+  if (!key) return [];
+  await claimed(key[0]);
+  try {
+    const rows = (await (await database())?.getAll('baselines', ofSource(key[0], key[1]))) ?? [];
+    const out: BaselineInfo[] = [];
+    for (const raw of rows) {
+      const row = baselineRowOf(raw);
+      if (!row) continue;
+      out.push({ context: row.context, origin: row.origin, ...(row.settled ? { settled: true as const } : {}), at: row.at, ...(row.commit ? { commit: row.commit } : {}) });
+    }
+    return out.sort((a, b) => b.at - a.at || (a.context < b.context ? -1 : 1));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Keeps a source's baseline for one line of work, in place of the one it had. The source keeps at
+ * most `BASELINE_CONTEXTS` (the least recently kept goes), and the device `MAX_BASELINE_BYTES`
+ * (the oldest kept anywhere goes, never the one just kept). Only a complete reading may be one:
+ * `false` for any other, and for one that does not fit.
+ */
+export async function saveBaseline(diagramId: string, sourceId: string, baseline: Baseline): Promise<boolean> {
+  const key = pair(diagramId, sourceId);
+  if (!key || baseline.snapshot.source.id !== key[1] || !CONTEXT.test(baseline.context) || !ORIGINS.includes(baseline.origin)) return false;
+  // A partial reading proves nothing absent: it never becomes what later readings are compared with.
+  if (!baseline.snapshot.listing.complete) return false;
+  const text = snapshotText(baseline.snapshot);
+  const bytes = byteLength(text);
+  if (bytes > MAX_SNAPSHOT_BYTES) return false;
+  const files = filesOf([...baseline.files], baseline.snapshot.units.length);
+  const moves = movesOf([...baseline.moves].slice(0, MAX_MOVES));
+  await claimed(key[0]);
+  try {
+    const db = await database();
+    if (!db) return false;
+    const tx = db.transaction('baselines', 'readwrite');
+    const row: BaselineRow = {
+      diagramId: key[0],
+      sourceId: key[1],
+      context: baseline.context,
+      origin: baseline.origin,
+      ...(baseline.settled ? { settled: true as const } : {}),
+      at: time(baseline.at),
+      ...(baseline.snapshot.revision.commit ? { commit: baseline.snapshot.revision.commit } : {}),
+      text,
+      bytes,
+      files,
+      moves,
+    };
+    await tx.store.put(row);
+    const mine = [];
+    const others = [];
+    for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) {
+      const held = baselineRowOf(cursor.value);
+      if (!held) {
+        await cursor.delete();
+        continue;
+      }
+      if (held.diagramId === key[0] && held.sourceId === key[1] && held.context === baseline.context) continue;
+      const entry = { key: [held.diagramId, held.sourceId, held.context] as [string, string, string], at: held.at, bytes: held.bytes };
+      if (held.diagramId === key[0] && held.sourceId === key[1]) mine.push(entry);
+      others.push(entry);
+    }
+    mine.sort((a, b) => b.at - a.at);
+    const gone = new Set<string>();
+    for (const entry of mine.slice(BASELINE_CONTEXTS - 1)) {
+      await tx.store.delete(entry.key);
+      gone.add(JSON.stringify(entry.key));
+    }
+    let total = bytes;
+    const left = others.filter((entry) => !gone.has(JSON.stringify(entry.key))).sort((a, b) => a.at - b.at);
+    for (const entry of left) total += entry.bytes;
+    for (const entry of left) {
+      if (total <= MAX_BASELINE_BYTES) break;
+      await tx.store.delete(entry.key);
+      total -= entry.bytes;
+    }
+    await tx.done;
+    return true;
+  } catch {
+    return false;
   }
 }

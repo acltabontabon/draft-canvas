@@ -16,6 +16,7 @@ fn desktop_wire_types_match_rust() {
         crate::commands::projects::ProjectInfo::decl(&config),
         crate::commands::projects::MovedFile::decl(&config),
         crate::project::ProjectFile::decl(&config),
+        crate::project::SourceLiving::decl(&config),
         crate::project::Scan::decl(&config),
         crate::explorer::ExplorerKind::decl(&config),
         crate::explorer::ExplorerLocation::decl(&config),

@@ -25,6 +25,29 @@ export interface RunRequest {
   revision?: { commit?: string; dirty?: boolean };
   /** `DiscoverOptions.key`: the connection's own secret, so the snapshot's digest of what was read is keyed. */
   key?: string;
+  /**
+   * A key the page built from this connection's own observation in this run of the app (the folder,
+   * its tree, the line of work, the commit, the readers, the budget, the source's name). A kept
+   * worker that found something under the same key tells it again under this request's source,
+   * key and earlier snapshot without listing or reading. Never sent with a run that must be sure.
+   */
+  share?: string;
+  /** `DiscoverOptions.root`: the folder the listing's tokens were made for. */
+  root?: string;
+  /** `DiscoverOptions.tokens`: `'ignore'` for a run that must be sure. */
+  tokens?: 'use' | 'ignore';
+}
+
+/** How a run went on the worker, for whoever measures it: no part of the snapshot, and nothing is decided by it. */
+export interface RunCounts {
+  /** `false` when what was found was told again from an earlier run under the same `share`. */
+  discovered: boolean;
+  /** Files the worker asked the page for. */
+  read: number;
+  /** Files whose text a reader parsed. */
+  parsed: number;
+  /** Files answered from what an earlier run parsed of the same text. */
+  cachedParses: number;
 }
 
 export type ToWorker =
@@ -43,7 +66,7 @@ export type FromWorker =
   | { type: 'read'; run: number; ask: number; path: string }
   | { type: 'progress'; run: number; progress: RunProgress }
   /** The run ended, stopped or not: the snapshot says which files it reached. */
-  | { type: 'done'; run: number; snapshot: Snapshot }
+  | { type: 'done'; run: number; snapshot: Snapshot; counts?: RunCounts }
   /** The request itself was wrong. Never a failure of the source: that is a snapshot too. */
   | { type: 'failed'; run: number; reason: string };
 

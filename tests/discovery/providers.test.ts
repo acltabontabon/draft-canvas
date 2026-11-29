@@ -3,7 +3,8 @@ import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { composeProvider, knownImage, manifestProvider, memoryReader, parseSnapshot, PROVIDERS, readCompose, snapshotText, type Fact, type Snapshot } from '../../src/discovery';
 import { composeServices } from '../../src/checks';
-import { run, stateOf, watched } from './support';
+// Every run here is run twice more through one frozen parse cache, once with tokens, and must give the same snapshot.
+import { runTwice as run, stateOf, watched } from './support';
 
 const COMPOSE = [
   'services:',

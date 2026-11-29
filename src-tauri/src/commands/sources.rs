@@ -8,7 +8,11 @@ use super::{last_dir, run_blocking};
 use crate::dialogs;
 use crate::errors::{AppError, ErrorKind};
 use crate::sources::reader::{Listing, ReadResult};
-use crate::sources::{self, Connected, DocRef, Reconnected, Resolved, Revision};
+use crate::sources::watch::WatchState;
+use crate::sources::{
+    self, Connected, DocRef, Observation, PendingDocument, Reconnected, Resolved, Revision,
+    SourceNote,
+};
 use tauri::AppHandle;
 
 /// The person picks the folder for a source, in the system's own dialog. `None` when they close
@@ -115,6 +119,56 @@ pub async fn source_revision(
 #[tauri::command]
 pub async fn source_forget(app: AppHandle, doc: DocRef, handle: String) -> Result<(), AppError> {
     run_blocking(&app, move |_, state| sources::forget(state, &doc, &handle)).await
+}
+
+/// Starts or stops watching a source's folder for this document. Watches are shared by folder.
+#[tauri::command]
+pub async fn source_watch(
+    app: AppHandle,
+    doc: DocRef,
+    handle: String,
+    on: bool,
+) -> Result<WatchState, AppError> {
+    run_blocking(&app, move |_, state| {
+        sources::watch(state, &doc, &handle, on)
+    })
+    .await
+}
+
+/// Observes a source's folder: a listing with a token a file, or `unchanged` when the tree is the
+/// one the page said it `known`. A listing in the sense of `source_list`: reads are counted from it.
+#[tauri::command]
+pub async fn source_observe(
+    app: AppHandle,
+    doc: DocRef,
+    handle: String,
+    known: Option<String>,
+    fresh: Vec<String>,
+) -> Result<Observation, AppError> {
+    run_blocking(&app, move |_, state| {
+        sources::observe(state, &doc, &handle, known.as_deref(), &fresh)
+    })
+    .await
+}
+
+/// Keeps what the page worked out of an observation, for the library.
+#[tauri::command]
+pub async fn source_note(
+    app: AppHandle,
+    doc: DocRef,
+    handle: String,
+    note: SourceNote,
+) -> Result<(), AppError> {
+    run_blocking(&app, move |_, state| {
+        sources::note(state, &doc, &handle, note)
+    })
+    .await
+}
+
+/// Closed diagrams whose sources changed since they were last noted, most recently noted first.
+#[tauri::command]
+pub async fn source_pending(app: AppHandle, limit: u8) -> Result<Vec<PendingDocument>, AppError> {
+    run_blocking(&app, move |_, state| Ok(sources::pending(state, limit))).await
 }
 
 /// Opens one of a source's files in the editor chosen in Settings. The address is made in Rust

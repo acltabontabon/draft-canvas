@@ -26,10 +26,15 @@
  * told there are (`asksFor`), which is a count and so the same on any machine; and a worker that
  * goes silent while nothing is being read for it is ended by a clock (`HANG_MS`), which is only
  * there for the parse that never returns.
+ *
+ * A run may keep its worker for the next (`keep`), so the parse cache and the findings it holds
+ * (`discovery/serve.ts`) serve the runs after it. One worker is kept, for every run that asks to
+ * keep one, and it is ended, and the next run starts cold, whenever anything goes wrong on it: a
+ * hang, a cancel that did not end in time, an error, a failed run or an answer `answers` refuses.
  */
 
 import { parseSnapshot, type Snapshot } from '../discovery/contract';
-import type { FromWorker, RunProgress, RunRequest, ToWorker } from '../discovery/protocol';
+import type { FromWorker, RunCounts, RunProgress, RunRequest, ToWorker } from '../discovery/protocol';
 import { normalizeScope, type RepoReader } from '../discovery/reader';
 import { CURRENT_READERS } from '../discovery/sentences';
 import { cleanSourceName } from '../document/sources';
@@ -53,9 +58,9 @@ const MAX_LISTS = 8;
 const asksFor = (files: number): number => files * (CURRENT_READERS.length + 2) + 256;
 
 export type RunOutcome =
-  | { status: 'done'; snapshot: Snapshot }
+  | { status: 'done'; snapshot: Snapshot; counts?: RunCounts }
   /** Stopped by the person. The snapshot is what was reached, when the run said. */
-  | { status: 'cancelled'; snapshot?: Snapshot }
+  | { status: 'cancelled'; snapshot?: Snapshot; counts?: RunCounts }
   | { status: 'failed'; reason: string };
 
 /** A worker, as much of one as a run needs: the real thing, or a test's stand-in. */
@@ -71,6 +76,11 @@ export interface RunOptions {
   request: RunRequest;
   signal?: AbortSignal;
   progress?: (progress: RunProgress) => void;
+  /**
+   * Keep the worker for the next run that asks to, with what it holds (`discovery/serve.ts`). It is
+   * ended all the same when anything goes wrong, and the next run then starts a cold one.
+   */
+  keep?: boolean;
   /** Test seam: how a worker is started. */
   spawn?: () => DiscoveryWorker | null;
   /** Test seam: `CANCEL_GRACE_MS`. */
@@ -93,6 +103,63 @@ let spawnOverride: (() => DiscoveryWorker | null) | null = null;
 /** Test seam: how every run starts its worker from here on; `null` for the real one. */
 export function __setDiscoveryWorker(spawn: (() => DiscoveryWorker | null) | null): void {
   spawnOverride = spawn;
+  // A worker kept from before was made some other way: the next run makes its own.
+  endKeptWorker();
+}
+
+/** One run's ear on a worker that may be serving others. */
+interface Listener {
+  message(message: FromWorker): void;
+  /** The worker failed or was ended under the run. */
+  lost(): void;
+}
+
+/** A worker and the runs on it. Its messages go to the run they name. */
+interface Hold {
+  worker: DiscoveryWorker;
+  runs: Map<number, Listener>;
+  ended: boolean;
+}
+
+/** The worker kept between runs, when one is. */
+let kept: Hold | null = null;
+
+function holdOf(worker: DiscoveryWorker): Hold {
+  const hold: Hold = { worker, runs: new Map(), ended: false };
+  worker.onmessage = (event) => {
+    const message = event.data;
+    if (!message || typeof message !== 'object' || typeof message.run !== 'number') return;
+    hold.runs.get(message.run)?.message(message);
+  };
+  // A worker that fails to load, or throws, must not leave a run waiting for ever.
+  worker.onerror = () => endHold(hold);
+  return hold;
+}
+
+/** Ends a worker, and every run still on it. */
+function endHold(hold: Hold): void {
+  if (hold.ended) return;
+  hold.ended = true;
+  if (kept === hold) kept = null;
+  hold.worker.onmessage = null;
+  hold.worker.onerror = null;
+  hold.worker.terminate();
+  for (const listener of [...hold.runs.values()]) listener.lost();
+  hold.runs.clear();
+}
+
+/** Ends the kept worker, if there is one, and what it holds with it. The next run starts cold. */
+export function endKeptWorker(): void {
+  if (kept) endHold(kept);
+}
+
+/** Counts from the worker, as numbers it could have counted; anything else is not kept. */
+function countsOf(raw: unknown): RunCounts | undefined {
+  const counts = raw as Partial<RunCounts> | null;
+  if (!counts || typeof counts !== 'object' || typeof counts.discovered !== 'boolean') return undefined;
+  const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  if (!whole(counts.read) || !whole(counts.parsed) || !whole(counts.cachedParses)) return undefined;
+  return { discovered: counts.discovered, read: counts.read, parsed: counts.parsed, cachedParses: counts.cachedParses };
 }
 
 const NO_WORKER = 'This browser cannot read a source in the background.';
@@ -128,8 +195,18 @@ let nextRun = 1;
 export function runDiscovery(options: RunOptions): Promise<RunOutcome> {
   const { reader, request, signal, progress } = options;
   if (signal?.aborted) return Promise.resolve({ status: 'cancelled' });
-  const worker = (options.spawn ?? spawnOverride ?? spawnWorker)();
-  if (!worker) return Promise.resolve({ status: 'failed', reason: NO_WORKER });
+  const keep = options.keep === true;
+  let hold = keep && kept && !kept.ended ? kept : null;
+  if (!hold) {
+    const spawned = (options.spawn ?? spawnOverride ?? spawnWorker)();
+    if (!spawned) return Promise.resolve({ status: 'failed', reason: NO_WORKER });
+    hold = holdOf(spawned);
+    if (keep) {
+      if (kept) endHold(kept);
+      kept = hold;
+    }
+  }
+  const { worker } = hold;
   const run = nextRun++;
 
   return new Promise<RunOutcome>((resolve) => {
@@ -143,15 +220,15 @@ export function runDiscovery(options: RunOptions): Promise<RunOutcome> {
     let reads = 0;
     let allowed = asksFor(0);
 
-    const end = (outcome: RunOutcome) => {
+    /** Ends the run. The worker is kept only when the run asked and it ended with a snapshot it answered. */
+    const end = (outcome: RunOutcome, healthy = false) => {
       if (ended) return;
       ended = true;
       if (grace !== undefined) clearTimeout(grace);
       if (quiet !== undefined) clearTimeout(quiet);
       signal?.removeEventListener('abort', cancel);
-      worker.onmessage = null;
-      worker.onerror = null;
-      worker.terminate();
+      hold!.runs.delete(run);
+      if (!keep || !healthy || hold !== kept) endHold(hold!);
       resolve(outcome);
     };
 
@@ -192,9 +269,7 @@ export function runDiscovery(options: RunOptions): Promise<RunOutcome> {
       }
     };
 
-    worker.onmessage = (event) => {
-      const message = event.data;
-      if (!message || typeof message !== 'object' || message.run !== run) return;
+    const hear = (message: FromWorker) => {
       if (message.type === 'list') {
         if (!live()) return;
         if (++lists > MAX_LISTS) return end({ status: 'failed', reason: BROKEN });
@@ -229,15 +304,20 @@ export function runDiscovery(options: RunOptions): Promise<RunOutcome> {
       } else if (message.type === 'done') {
         const parsed = parseSnapshot(message.snapshot);
         // Held to what was asked as well as to what a snapshot is. A stopped run's snapshot that
-        // is not this request's is not kept either: stopped, with nothing.
+        // is not this request's is not kept either: stopped, with nothing. Nor is the worker that sent it.
         if (!parsed.ok || !answers(parsed.snapshot, request)) end(cancelled ? { status: 'cancelled' } : { status: 'failed', reason: BROKEN });
-        else end({ status: cancelled ? 'cancelled' : 'done', snapshot: parsed.snapshot });
+        else {
+          const counts = countsOf(message.counts);
+          end({ status: cancelled ? 'cancelled' : 'done', snapshot: parsed.snapshot, ...(counts ? { counts } : {}) }, true);
+        }
       } else if (message.type === 'failed') {
         end(cancelled ? { status: 'cancelled' } : { status: 'failed', reason: typeof message.reason === 'string' ? message.reason : BROKEN });
       }
     };
-    // A worker that fails to load, or throws, must not leave the run waiting for ever.
-    worker.onerror = () => end(cancelled ? { status: 'cancelled' } : { status: 'failed', reason: BROKEN });
+    hold!.runs.set(run, {
+      message: hear,
+      lost: () => end(cancelled ? { status: 'cancelled' } : { status: 'failed', reason: BROKEN }),
+    });
 
     signal?.addEventListener('abort', cancel, { once: true });
     try {

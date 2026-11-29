@@ -10,8 +10,13 @@ import type { DocumentStyle } from './style';
 
 export const DRAFT_FORMAT = 'draft-canvas' as const;
 
+/** An aspect of a shape kept as drawn against its source (`DraftNode.kept`, `document/intent.ts`). */
+export type NodeKept = 'kind' | 'name' | 'presence' | 'technology';
+/** An aspect of a connector kept as drawn against its source (`DraftEdge.kept`). */
+export type EdgeKept = 'meaning' | 'presence';
+
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 39;
+export const CURRENT_VERSION = 40;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -412,6 +417,12 @@ export interface SourceEvidence {
 export interface DocumentSource {
   id: string;
   name: string;
+  /**
+   * Facts of this source the person said do not belong on this diagram ("Not relevant here"), by
+   * the fact's id, sorted (`document/intent.ts`). Intent, not knowledge: it changes which changes
+   * read from the source are offered, never what is read or checked. The owner's to set.
+   */
+  leftOut?: string[];
 }
 
 export interface DraftNode {
@@ -577,6 +588,14 @@ export interface DraftNode {
    * shape saved before v39.
    */
   proposed?: true;
+  /**
+   * What the person keeps as drawn against the source this shape cites (`document/intent.ts`): a
+   * name, a kind, a technology, or the shape itself when the source no longer has it. Each silences
+   * only the proposals about itself; nothing else about the shape stops being compared. Sorted,
+   * absent when empty, and the owner's to set. Absent means nothing is kept, which is every shape
+   * saved before v40.
+   */
+  kept?: NodeKept[];
   /**
    * Architecture shapes only. Who looks after the thing, in a few words ("Payments team"). Free
    * text, never an identity: nothing resolves it to a person or an account. Shared by every drawing
@@ -947,6 +966,8 @@ export interface DraftEdge {
    * whether or not it carries this (`document/proposed.ts`). Absent means it exists.
    */
   proposed?: true;
+  /** What the person keeps as drawn against the source: its meaning, or itself (`DraftNode.kept`). */
+  kept?: EdgeKept[];
   /**
    * How many delivery attempts occur before this edge's failure route is taken — only meaningful
    * alongside `semantic: 'deadLetters'`, same convention as `response` being only meaningful

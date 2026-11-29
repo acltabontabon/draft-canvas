@@ -975,6 +975,12 @@ const MIGRATIONS: Record<number, Migration> = {
   // refuses the file rather than reading a proposed part as one that exists and dropping the
   // replies on save.
   38: (document) => document,
+  // Optional `kept` on shapes and connectors (what the person keeps as drawn against the source
+  // they cite) and `leftOut` on a connected source's entry (facts of it that do not belong on this
+  // diagram). A diagram without them means what it always did. The version moves so an older build
+  // refuses the file rather than dropping what the person decided on save, and offering again every
+  // change they had already declined.
+  39: (document) => document,
 };
 
 export class UnsupportedVersionError extends Error {

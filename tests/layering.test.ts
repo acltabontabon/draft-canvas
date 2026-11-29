@@ -109,6 +109,8 @@ const within = (...layers: string[]) => (to: string) => layers.includes(layerOf(
 
 /** What the device side of sources takes from `discovery/`: types and pure rules, never anything that reads or parses. */
 const SOURCES_FROM_DISCOVERY = ['src/discovery/contract.ts', 'src/discovery/reader.ts', 'src/discovery/refusals.ts', 'src/discovery/ignore.ts', 'src/discovery/protocol.ts', 'src/discovery/diff.ts', 'src/discovery/sentences.ts'];
+/** What Living Architecture takes from `discovery/`: a snapshot's contract and the one comparison of two, never a run. */
+const LIVING_FROM_DISCOVERY = ['src/discovery/contract.ts', 'src/discovery/diff.ts', 'src/discovery/sentences.ts'];
 
 /** The files outside `document/` and `depth/` that `evolution/` may read, each pure and worker-safe. */
 const EVOLUTION_FROM_ELSEWHERE = [
@@ -196,7 +198,12 @@ describe('the dependency rules are kept', () => {
     // The device's side of a connected source: readers over a folder, the worker's client and what
     // is kept. It takes discovery's contract, its reader's types, the names a reader refuses and the
     // messages a run is asked with, and never the run or the providers, which are the worker's.
-    ['sources', (to: string) => within('document', 'lib')(to) || SOURCES_FROM_DISCOVERY.includes(to)],
+    // What is kept also holds Living Architecture's baselines, written to its contract's types.
+    ['sources', (to: string) => within('document', 'lib')(to) || SOURCES_FROM_DISCOVERY.includes(to) || to === 'src/living/contract.ts'],
+    // Living Architecture compares two readings of a source with what the file draws and intends:
+    // the file, its rooms and discovery's contract and comparison, with nothing of the editor and no
+    // way to read a source itself.
+    ['living', (to: string) => within('document', 'depth')(to) || LIVING_FROM_DISCOVERY.includes(to) || to === 'src/lib/sha256.ts'],
     ['ink', within('document')],
     // What a camera shows and how long its moves take: arithmetic over the document's own geometry,
     // shared by presentation framing, Junction travel and stepping into a shape.
@@ -233,7 +240,7 @@ describe('the dependency rules are kept', () => {
 
   // The history worker loads `evolution/` alone: nothing of the editor may come with it.
   // The headless CLI and the agent worker load these with no editor around them.
-  it.each(['model', 'checks', 'discovery', 'sources'])('%s/ never reaches the editor', (layer) => {
+  it.each(['model', 'checks', 'discovery', 'sources', 'living'])('%s/ never reaches the editor', (layer) => {
     expect(strays(layer, (to) => !EDITOR.includes(layerOf(to)))).toEqual([]);
   });
 
@@ -281,7 +288,7 @@ describe('the dependency rules are kept', () => {
   // "`src/document/` imports neither React nor React Flow." The same holds for the other layers that
   // are React-free by rule (`collab/`, `ink/`, `agent/`) or by what they are. `edges/` is not
   // listed: `routing.ts` builds its paths with React Flow's own path functions.
-  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera', 'discovery', 'sources'])(
+  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera', 'discovery', 'sources', 'living'])(
     '%s/ imports neither React, React Flow nor the store library',
     (layer) => {
       const packages = IMPORTS.filter((entry) => !entry.relative && layerOf(entry.from) === layer && /^(react|react-dom|@xyflow\/|zustand)/.test(entry.to));

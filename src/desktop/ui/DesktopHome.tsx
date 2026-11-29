@@ -55,6 +55,11 @@ export function DesktopHome() {
   const mac = state.platform !== 'windows' && state.platform !== 'linux';
   const returning = hasWork(state);
   const hasDiagrams = state.recovery.length > 0 || state.recents.some((item) => item.kind === 'file') || state.projects.some((project) => project.files.length > 0);
+  // What each diagram's connected sources last said, for the tiles' lines: asked again whenever Home
+  // is shown with different work on it.
+  useEffect(() => {
+    if (hasDiagrams) controller.refreshAwareness();
+  }, [controller, hasDiagrams, state.recovery, state.recents, state.doc.kind]);
 
   const setAddingProject = (open: boolean) => desktopStore.update({ explorerMode: open ? 'project' : null });
   const [activeId, setActiveId] = useState<string | null>(null);

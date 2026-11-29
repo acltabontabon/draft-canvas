@@ -203,10 +203,13 @@ describe('a connected source is read on the device and never changed', () => {
   it('never sends the shell a path the page made up: a source is a handle and a path inside it', () => {
     const adapter = code(join(SRC, 'desktop', 'tauri', 'api.ts'));
     const calls = [...adapter.matchAll(/call\('source_[a-z_]+', \{([^}]*)\}\)/g)].map((match) => match[1]!.trim());
-    expect(calls).toHaveLength(9);
+    expect(calls).toHaveLength(13);
     // Which document is `doc`: the file's own handle or a draft's id, never an id of a diagram.
     // And no call moves a draft's connections to a file: the save that makes the file does, in the shell.
-    for (const args of calls) expect(args).toMatch(/^(doc, sourceId(, commit: commit \?\? null)?|doc, handle(, (scope|path|path, line: line \?\? null))?)$/);
+    // Watching and observing name a folder by its handle too, and what the shell says changed
+    // (`source_pending`) is asked for by a count alone.
+    for (const args of calls)
+      expect(args).toMatch(/^(doc, sourceId(, commit: commit \?\? null)?|doc, handle(, (scope|path|path, line: line \?\? null|on|note|known: known \?\? null, fresh: fresh \?\? \[\]))?|limit)$/);
     expect(adapter).not.toMatch(/source_follow/);
     expect(adapter).not.toMatch(/source_[a-z_]+', \{[^}]*diagramId/);
   });

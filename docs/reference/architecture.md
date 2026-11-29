@@ -154,6 +154,29 @@ same commands, sometimes with shorter labels. It leaves out any command that ope
   undone or shared.
 - **View levels** change how rooms are shown, not the tree.
 
+## Living Architecture
+
+A diagram connected to a source is compared with it again without being asked, and changes only
+when the person accepts a change. The work is split where it is cheapest and safest:
+
+- **The desktop shell** (`src-tauri/src/sources/watch.rs`, `observe.rs`, `cache.rs`) watches each
+  connected folder once, however many diagrams cite it, and says only that a folder may read
+  differently (`sources-changed`, no paths). An observation lists the folder by the reader's own
+  rules with a token per file, worked out from the bytes only when a file's size or time moved,
+  from a table it can always rebuild. `revision.rs` says which line of work the folder is on, as a
+  token, and whether a checkout or rebase is part way through.
+- **The discovery worker** reads what changed. A kept worker holds parses of Java and build files by
+  their text's hash and what its last runs found, so a second diagram on the same folder, or a
+  warm re-read, skips the reading. The snapshot is the same bytes as a cold run.
+- **`src/living/`** is pure: the file, the reviewed baseline, the current reading and what the device
+  remembers give change records, the same for the same inputs. Relevance, intent (`proposed`,
+  `kept`, a source's `leftOut`) and identity of moved things are decided here, and nowhere else.
+- **The page** (`store/living/`) schedules readings one at a time behind the person's own, keeps a
+  baseline per line of work on the device, and applies an accepted change through
+  `projectChanges` and the agent pipeline as one undo step, after checking the source again.
+
+What is known stays on the device; what the person decided about the drawing is in the file.
+
 ## Persistence and the storage boundary
 
 - The editor sees plain documents; storage owns reading, writing and recovery.

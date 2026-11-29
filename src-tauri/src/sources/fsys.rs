@@ -26,6 +26,10 @@
 //!
 //! A file that lives in a cloud store and is not on the disk (iCloud's dataless files, OneDrive's
 //! placeholders) is not opened: reading one makes the system download it.
+//!
+//! A file's `Meta` (size, times, file number) comes from the look a listing already takes and from
+//! the open's own `fstat`: nothing is asked of the file system for it alone. It decides only
+//! whether a file's bytes are digested again (`observe.rs`), never what a file is.
 
 use std::fs::File;
 use std::path::Path;
@@ -55,16 +59,33 @@ pub enum Kind {
     Other,
 }
 
+/// What the system says of a regular file without reading it: enough to tell that it may have
+/// changed. Times are nanoseconds since 1970. Where a platform does not give a field it is 0 on
+/// every path that makes one (Windows: `ctime_ns` and `dev`), so two `Meta` of one file compare.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Meta {
+    pub len: u64,
+    pub mtime_ns: i64,
+    pub ctime_ns: i64,
+    pub ino: u64,
+    pub dev: u64,
+}
+
 /// A regular file that was opened, and how long it said it was.
 pub struct Opened {
     pub file: File,
     pub len: u64,
+    /// As the opened file says it is: `None` where the system would not say.
+    pub meta: Option<Meta>,
 }
 
 /// A folder's entries, as far as they were read.
 pub struct Entries {
     /// The entries whose names are text.
     pub named: Vec<(String, Kind)>,
+    /// One for each of `named`, in the same order: a file's `Meta` from the look the listing took,
+    /// `None` for anything else, or where the system did not say.
+    pub meta: Vec<Option<Meta>>,
     /// Every entry looked at, whatever it is called: a folder of names that are not text is
     /// still a folder that was walked.
     pub seen: usize,
@@ -109,7 +130,7 @@ thread_local! {
 
 #[cfg(unix)]
 mod imp {
-    use super::{Entries, Kind, Opened, Refusal};
+    use super::{Entries, Kind, Meta, Opened, Refusal};
     use rustix::fs::{fstat, open, openat, statat, AtFlags, FileType, Mode, OFlags, Stat};
     use rustix::io::Errno;
     use std::fs::File;
@@ -212,6 +233,21 @@ mod imp {
         FileType::from_raw_mode(stat.st_mode)
     }
 
+    /// The fields of a `stat` that say a file may have changed. Their types differ between
+    /// platforms and C libraries, which is what the casts are for.
+    #[allow(clippy::unnecessary_cast, clippy::useless_conversion)]
+    fn meta_of(stat: &Stat) -> Meta {
+        let ns =
+            |seconds: i64, nanos: i64| seconds.saturating_mul(1_000_000_000).saturating_add(nanos);
+        Meta {
+            len: u64::try_from(stat.st_size).unwrap_or(u64::MAX),
+            mtime_ns: ns(stat.st_mtime as i64, stat.st_mtime_nsec as i64),
+            ctime_ns: ns(stat.st_ctime as i64, stat.st_ctime_nsec as i64),
+            ino: stat.st_ino as u64,
+            dev: stat.st_dev as u64,
+        }
+    }
+
     pub fn open_root(canonical: &Path) -> Result<Dir, Refusal> {
         let fd = open(canonical, dir_flags(), Mode::empty()).map_err(refusal)?;
         if !is_at(&fd, canonical) {
@@ -306,6 +342,19 @@ mod imp {
             Ok(Opened {
                 file: File::from(fd),
                 len: u64::try_from(stat.st_size).unwrap_or(u64::MAX),
+                meta: Some(meta_of(&stat)),
+            })
+        }
+
+        /// Whether anything at all is called `name` here, looked at and not opened: a link, a
+        /// folder and a file alike. For names that only say something by being there (`.git`'s
+        /// lock files).
+        pub fn has(&self, name: &str) -> bool {
+            super::one_name(name).is_ok_and(|name| {
+                !matches!(
+                    statat(&self.fd, name, AtFlags::SYMLINK_NOFOLLOW),
+                    Err(Errno::NOENT | Errno::NOTDIR)
+                )
             })
         }
 
@@ -314,6 +363,7 @@ mod imp {
         pub fn entries(&self, most: usize) -> Result<Entries, Refusal> {
             let mut found = Entries {
                 named: Vec::new(),
+                meta: Vec::new(),
                 seen: 0,
                 complete: true,
             };
@@ -331,22 +381,23 @@ mod imp {
                 let Ok(name) = String::from_utf8(bytes.to_vec()) else {
                     continue;
                 };
-                let kind = match entry.file_type() {
-                    FileType::Directory => Kind::Dir,
+                let (kind, meta) = match entry.file_type() {
+                    FileType::Directory => (Kind::Dir, None),
                     // Looked at, for how many names it has; and for what it is, on a file system
                     // that does not say while listing.
                     FileType::RegularFile | FileType::Unknown => match self.look(&name) {
-                        Ok(stat) if kind_of(&stat) == FileType::Directory => Kind::Dir,
+                        Ok(stat) if kind_of(&stat) == FileType::Directory => (Kind::Dir, None),
                         Ok(stat)
                             if kind_of(&stat) == FileType::RegularFile && stat.st_nlink == 1 =>
                         {
-                            Kind::File
+                            (Kind::File, Some(meta_of(&stat)))
                         }
-                        _ => Kind::Other,
+                        _ => (Kind::Other, None),
                     },
-                    _ => Kind::Other,
+                    _ => (Kind::Other, None),
                 };
                 found.named.push((name, kind));
+                found.meta.push(meta);
             }
             Ok(found)
         }
@@ -383,9 +434,17 @@ mod imp {
 ///   - the cost of holding a folder without `FILE_SHARE_DELETE` while it is walked: for that
 ///     long it cannot be renamed or removed, and another program that tries (a checkout that
 ///     removes the folder) is refused by Windows and has to try again.
+/// - **A file's `Meta` here is less than elsewhere, and has not been run either.** A listing takes
+///   the size, last write time and file id from the folder's own records and an open takes them
+///   from the handle (`GetFileInformationByHandle`); neither gives a change time the other does,
+///   nor the volume, so `ctime_ns` and `dev` are 0 on both. A file rewritten with the same size and
+///   the same last write time, in place, is therefore not digested again until its time moves or
+///   the page asks for it (`fresh`). That the record's `FileId` equals the handle's file index on
+///   every file system, and that a listing's `EndOfFile` is the size a handle reports, is taken
+///   from the documentation and not shown.
 #[cfg(windows)]
 mod imp {
-    use super::{Entries, Kind, Opened, Refusal};
+    use super::{Entries, Kind, Meta, Opened, Refusal};
     use std::ffi::OsString;
     use std::fs::{File, OpenOptions};
     use std::io;
@@ -483,13 +542,43 @@ mod imp {
         real_path(file).is_some_and(|real| plain(&real) == plain(expected))
     }
 
-    /// How many names a file has. `None` when the system will not say.
-    fn links(file: &File) -> Option<u32> {
+    /// What the system says of an open file's handle. `None` when it will not say.
+    fn info(file: &File) -> Option<BY_HANDLE_FILE_INFORMATION> {
         // SAFETY: an all-zero value is a valid one for this plain structure of integers.
         let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
         // SAFETY: the handle is open for the life of `file`, and `info` is ours to write.
         let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) };
-        (ok != 0).then_some(info.nNumberOfLinks)
+        (ok != 0).then_some(info)
+    }
+
+    /// A time Windows keeps (100-nanosecond steps since 1601) as nanoseconds since 1970.
+    fn unix_ns(ticks: i64) -> i64 {
+        const FROM_1601: i64 = 116_444_736_000_000_000;
+        ticks.saturating_sub(FROM_1601).saturating_mul(100)
+    }
+
+    /// `Meta` from the folder's record of an entry: no change time and no volume, as from a handle.
+    fn record_meta(record: &FILE_ID_BOTH_DIR_INFO) -> Meta {
+        Meta {
+            len: u64::try_from(record.EndOfFile).unwrap_or(0),
+            mtime_ns: unix_ns(record.LastWriteTime),
+            ctime_ns: 0,
+            ino: record.FileId as u64,
+            dev: 0,
+        }
+    }
+
+    /// `Meta` from an open handle's information, laid out as `record_meta` lays a listing's.
+    fn handle_meta(info: &BY_HANDLE_FILE_INFORMATION, len: u64) -> Meta {
+        let written = (u64::from(info.ftLastWriteTime.dwHighDateTime) << 32)
+            | u64::from(info.ftLastWriteTime.dwLowDateTime);
+        Meta {
+            len,
+            mtime_ns: unix_ns(i64::try_from(written).unwrap_or(i64::MAX)),
+            ctime_ns: 0,
+            ino: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+            dev: 0,
+        }
     }
 
     fn open(path: &Path, share: u32) -> io::Result<File> {
@@ -575,15 +664,27 @@ mod imp {
                 return Err(Refusal::Missing);
             }
             // A second name for the file may be anywhere, outside the folder included.
-            if links(&file).is_none_or(|count| count > 1) {
+            let info = info(&file);
+            if info.is_none_or(|info| info.nNumberOfLinks > 1) {
                 return Err(Refusal::Link);
             }
             if !is_at(&file, &path) {
                 return Err(Refusal::Link);
             }
             Ok(Opened {
-                file,
+                meta: info.map(|info| handle_meta(&info, meta.len())),
                 len: meta.len(),
+                file,
+            })
+        }
+
+        /// Whether anything at all is called `name` here, looked at and not opened.
+        pub fn has(&self, name: &str) -> bool {
+            super::one_name(name).is_ok_and(|name| {
+                !matches!(
+                    std::fs::symlink_metadata(self.path.join(name)),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound
+                )
             })
         }
 
@@ -592,6 +693,7 @@ mod imp {
         pub fn entries(&self, most: usize) -> Result<Entries, Refusal> {
             let mut found = Entries {
                 named: Vec::new(),
+                meta: Vec::new(),
                 seen: 0,
                 complete: true,
             };
@@ -649,15 +751,16 @@ mod imp {
                         }
                         found.seen += 1;
                         if let (Ok(name), 0) = (String::from_utf16(wide), attributes & NOT_SHOWN) {
-                            let kind =
+                            let (kind, meta) =
                                 if attributes & (FILE_ATTRIBUTE_REPARSE_POINT | NOT_ON_DISK) != 0 {
-                                    Kind::Other
+                                    (Kind::Other, None)
                                 } else if attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
-                                    Kind::Dir
+                                    (Kind::Dir, None)
                                 } else {
-                                    Kind::File
+                                    (Kind::File, Some(record_meta(record)))
                                 };
                             found.named.push((name, kind));
+                            found.meta.push(meta);
                         }
                     }
                     let next = record.NextEntryOffset as usize;

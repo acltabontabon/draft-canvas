@@ -38,6 +38,8 @@ export interface DocTileProps {
   fileActions?: { label: string; icon: 'pencil' | 'move'; run: () => void }[];
   /** Holds work that isn't in a file yet: marked the way macOS marks a window with unsaved changes. */
   edited?: boolean;
+  /** Its connected sources read differently since it was last reviewed: the meta line says how. */
+  living?: boolean;
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
@@ -46,7 +48,7 @@ export interface DocTileProps {
  * its name under it. The drawing is the diagram's — read once the tile is shown, reduced to a
  * silhouette with no words in it — so "the checkout one" is recognisable before it is opened.
  */
-export function DocTile({ entryKey, name, meta, label, index, gallery = false, shelf = false, description, kind, stack = 0, missing, glyph, thumbnail, onOpen, action, fileActions, edited, onKeyDown }: DocTileProps) {
+export function DocTile({ entryKey, name, meta, label, index, gallery = false, shelf = false, description, kind, stack = 0, missing, glyph, thumbnail, onOpen, action, fileActions, edited, living, onKeyDown }: DocTileProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   // A drawing is read once its tile is on screen or nearly: a project of five hundred reads the few
   // in view, not five hundred.
@@ -96,7 +98,11 @@ export function DocTile({ entryKey, name, meta, label, index, gallery = false, s
           {edited && <span className="dc-desk-edited" aria-hidden="true" />}
           {name}
         </span>
-        {meta && <span className="dc-desk-tile-meta">{meta}</span>}
+        {meta && (
+          <span className="dc-desk-tile-meta" data-living={living ? 'true' : undefined}>
+            {meta}
+          </span>
+        )}
       </button>
       {(action || fileActions?.length) && (
         <span className="dc-desk-tile-actions">

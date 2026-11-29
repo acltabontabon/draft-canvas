@@ -23,6 +23,16 @@
  * Nothing here depends on a clock or on the order a file system lists things in: the same files,
  * providers and budget give the same snapshot, apart from `taken`. The budget counts work (files
  * and their size), never time, so a slow machine reads exactly what a fast one does.
+ *
+ * A run is two halves (`discover` is both, in order). `findingsOf` is everything that depends on
+ * the files: the listing, the reading, the providers, and what the person calls the source, which a
+ * reader may name a fact for. `snapshotFrom` is what depends on the connection: its id, what an
+ * earlier snapshot of it said, the keyed digest of what was read, the stamp. So one reading of a
+ * folder can be told to several connections of it, each in its own words.
+ *
+ * And a reader of a file whose parse is a pure function of its text asks `ProviderContext.parse`,
+ * which may answer from a cache (`cache.ts`) without reading: what it charges, counts and digests
+ * is exactly what a read would have, so a warm run's snapshot is a cold run's byte for byte.
  */
 
 import { cleanSourceName } from '../document/sources';
@@ -52,12 +62,16 @@ import {
   type Unit,
   type UnitState,
 } from './contract';
-import { normalizeRepoPath, normalizeScope, REPO_LIMITS, scopedReader, type ReadResult, type RepoListing, type RepoReader } from './reader';
+import type { ParseCache } from './cache';
+import { listingTokens, normalizeRepoPath, normalizeScope, REPO_LIMITS, scopedReader, type ReadResult, type RepoListing, type RepoReader } from './reader';
 import { HIDDEN_IN_PATH, SANITIZE, type Kept, type Sanitize } from './sanitize';
 import { declareReader, RUN_SENTENCES, type ReaderDeclaration } from './sentences';
 
 /** What a provider is told when it asks for a file: the file, why it was not read, or that the run has stopped. */
 export type ProviderRead = ReadResult | { status: 'stopped'; why: 'budget' | 'cancelled' };
+
+/** What a provider is told when it asks for a file parsed: what the parse made of it, of a text `length` long, or what `read` would have said instead. */
+export type ProviderParse<T> = { status: 'ok'; value: T; length: number } | Exclude<ProviderRead, { status: 'ok' }>;
 
 /** A fact as a provider reports it: the run gives it its id and says who read it. */
 export interface FoundFact {
@@ -120,6 +134,14 @@ export interface ProviderContext {
   source: { name: Kept | null };
   /** Reads one of `files`. Anything else is answered `outside`. */
   read(path: string): Promise<ProviderRead>;
+  /**
+   * Reads one of `files` and hands its text to `parse`, as `read` then `parse(text)` would: the same
+   * gates, the same charge, the same account of what was read. `parse` must be a pure function of
+   * the text (`kind` names which one, for this provider), and what it returns must not be changed:
+   * the run may answer from a cache without reading, with a value an earlier run made. Never for a
+   * file that holds values (configuration, Compose, a specification): those are read with `read`.
+   */
+  parse<T>(path: string, kind: string, parse: (text: string) => T): Promise<ProviderParse<T>>;
   /** Spends work beyond what a read costs. `false` when the budget is gone: stop, and return what there is. */
   charge(units: number): boolean;
   /** Raised when the person stopped the run. `read` checks it; a provider doing long work checks it too. */
@@ -186,6 +208,20 @@ export interface DiscoverOptions {
    * nothing, and whatever it does (throw included) changes nothing about what is found.
    */
   onProgress?: (progress: RunProgress) => void;
+  /** What earlier runs on this thread parsed (`createParseCache`): `ProviderContext.parse` answers from it when it can. */
+  cache?: ParseCache;
+  /**
+   * The folder the listing's `tokens` were made for (the observation's own token for it). Tokens are
+   * used only with it, and only under it: the cache never resolves a token learned for another folder.
+   */
+  root?: string;
+  /** `'ignore'` for a run that must be sure: every file is read, whatever its token says. */
+  tokens?: 'use' | 'ignore';
+  /**
+   * Gives the thread a turn, so a cancel can be heard while files are answered from the cache with
+   * no question to the page. Called every so many such files, a count; it decides nothing.
+   */
+  pause?: () => Promise<void>;
 }
 
 /** How far a run is. `read` and `of` are 0 while the source is being listed. */
@@ -221,25 +257,115 @@ interface Attempt {
   result: ProviderRead['status'];
 }
 
-export async function discover(reader: RepoReader, options: DiscoverOptions): Promise<Snapshot> {
-  const now = options.now ?? Date.now;
-  const started = now();
-  const sourceId = checkedSourceId(options.source.id);
-  if (!sourceId) throw new DiscoveryError('The source has no readable id.');
-  const sourceName = cleanSourceName(options.source.name);
-  const scope = normalizeScope(options.scope ?? '');
-  if (scope === null || (scope !== '' && checkedPath(scope) === null)) throw new DiscoveryError('The scope must be a folder inside the source.');
-  if (options.revision?.commit !== undefined && !COMMIT.test(options.revision.commit)) throw new DiscoveryError('The commit is not one.');
-  const providers = [...options.providers].sort((a, b) => compare(a.id, b.id));
+/** What `findingsOf` is asked: a run's options, less what belongs to one connection. */
+export type FindingsOptions = Omit<DiscoverOptions, 'source' | 'previous' | 'revision' | 'key' | 'now'> & { source: { name: string } };
+
+/** What `snapshotFrom` is asked: what belongs to one connection. */
+export interface SnapshotOptions {
+  /** The connection. Its name, when given, must be the one the findings were read for. */
+  source: { id: string; name?: string };
+  previous?: Snapshot;
+  revision?: { commit?: string; dirty?: boolean };
+  key?: string;
+  now?: () => number;
+  /** When the run began, for `taken`: `now()` when not said. */
+  started?: number;
+}
+
+/**
+ * What one reading of a folder found: everything a snapshot holds that depends on the files, and
+ * nothing of the connection it was read for. Never changed once made, so it can be told to several.
+ * It holds facts, locations and text hashes, never a file's text.
+ */
+export interface Findings {
+  /** What the person calls the source, cleaned: a reader may name a fact for it, so it is part of what was found. */
+  readonly sourceName: string;
+  readonly scope: string;
+  readonly providers: readonly { readonly id: string; readonly version: number }[];
+  readonly budget: number;
+  /** Whether the reader listed at all: a listing that failed found nothing, and proves nothing. */
+  readonly listed: boolean;
+  /** Every path the listing held, sorted. */
+  readonly paths: readonly string[];
+  readonly complete: boolean;
+  readonly refused: number;
+  readonly overflow: number;
+  readonly stopped: 'budget' | 'cancelled' | undefined;
+  readonly units: readonly Unit[];
+  readonly facts: readonly Fact[];
+  readonly links: readonly Link[];
+  /** SHA-256 of every file a provider was really given, by path: what `revision.content` covers. */
+  readonly hashes: ReadonlyMap<string, string>;
+  /** How the reading went, for whoever measures it: no part of a snapshot. */
+  readonly counts: FindingsCounts;
+}
+
+export interface FindingsCounts {
+  /** Files read from the reader. */
+  read: number;
+  /** Texts a provider's `parse` was run on. */
+  parsed: number;
+  /** Files answered from the cache's parses, read or not. */
+  cachedParses: number;
+  /** Whether any read came back unreadable: a reading that may not be the same twice. */
+  unreadable: boolean;
+}
+
+/** Files answered from the cache, with no question to the page, between two turns of the thread (`pause`). */
+const TURN_EVERY = 64;
+
+function checkedProviders(list: readonly Provider[]): Provider[] {
+  const providers = [...list].sort((a, b) => compare(a.id, b.id));
   if (providers.length > DISCOVERY_LIMITS.providers) throw new DiscoveryError('Too many providers.');
   for (const [index, provider] of providers.entries()) {
     if (typeof provider.id !== 'string' || provider.id.length > 32 || !/^[a-z][a-z0-9-]{0,31}$/.test(provider.id) || !Number.isSafeInteger(provider.version) || provider.version < 1) throw new DiscoveryError('A provider has no readable id or version.');
     if (index > 0 && providers[index - 1]!.id === provider.id) throw new DiscoveryError(`Two providers are called "${provider.id}".`);
     if (provider.reader && (provider.reader.id !== provider.id || provider.reader.version !== provider.version)) throw new DiscoveryError(`The reader declared for "${provider.id}" is another reader's.`);
   }
+  return providers;
+}
+
+function checkedScope(raw: string | undefined): string {
+  const scope = normalizeScope(raw ?? '');
+  if (scope === null || (scope !== '' && checkedPath(scope) === null)) throw new DiscoveryError('The scope must be a folder inside the source.');
+  return scope;
+}
+
+/** The connection's own options, held to what they must be: its source id, or a `DiscoveryError`. Asked before anything is read. */
+export function checkedConnection(options: SnapshotOptions): string {
+  const sourceId = checkedSourceId(options.source.id);
+  if (!sourceId) throw new DiscoveryError('The source has no readable id.');
+  if (options.revision?.commit !== undefined && !COMMIT.test(options.revision.commit)) throw new DiscoveryError('The commit is not one.');
   if (options.key !== undefined && (typeof options.key !== 'string' || options.key.length < 16 || options.key.length > 512)) throw new DiscoveryError('The key must be at least 16 characters.');
   // Two connections are two sources. An earlier snapshot of another one says nothing about this one.
   if (options.previous && options.previous.source.id !== sourceId) throw new DiscoveryError('The earlier snapshot is of another source.');
+  return sourceId;
+}
+
+export async function discover(reader: RepoReader, options: DiscoverOptions): Promise<Snapshot> {
+  const now = options.now ?? Date.now;
+  const started = now();
+  checkedConnection(options);
+  const { previous: _previous, revision: _revision, key: _key, now: _now, ...rest } = options;
+  const findings = await findingsOf(reader, rest);
+  return snapshotFrom(findings, {
+    source: options.source,
+    ...(options.previous === undefined ? {} : { previous: options.previous }),
+    ...(options.revision === undefined ? {} : { revision: options.revision }),
+    ...(options.key === undefined ? {} : { key: options.key }),
+    now,
+    started,
+  });
+}
+
+/** The half of a run that depends on the files: listing, reading and every provider. */
+export async function findingsOf(reader: RepoReader, options: FindingsOptions): Promise<Findings> {
+  const sourceName = cleanSourceName(options.source.name);
+  const scope = checkedScope(options.scope);
+  const providers = checkedProviders(options.providers);
+  const budget = Math.max(0, Math.floor(options.budget ?? DEFAULT_BUDGET));
+  const cache = options.cache;
+  const root = typeof options.root === 'string' && options.root !== '' ? options.root : undefined;
 
   const signal = options.signal ?? new AbortController().signal;
   const tell = (progress: RunProgress): void => {
@@ -251,7 +377,7 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
   };
   const scoped = scopedReader(reader, scope);
   const check: CheckContext = { scope, sourceName };
-  let left = Math.max(0, Math.floor(options.budget ?? DEFAULT_BUDGET));
+  let left = budget;
   let stopped: 'budget' | 'cancelled' | undefined;
   const halted = (): 'budget' | 'cancelled' | undefined => (stopped ??= signal.aborted ? 'cancelled' : undefined);
 
@@ -263,17 +389,27 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
   let refused = 0;
   /** Files a reader chose that were left out because a snapshot holds no more units. */
   let overflow = 0;
+  /** The token the reader listed beside each path, where it gave one. Never shown to a provider. */
+  const tokenOf = new Map<string, string>();
   if (!halted()) {
     try {
       tell({ phase: 'listing', read: 0, of: 0 });
       const raw = await scoped.list();
       const paths = new Set<string>();
-      for (const candidate of Array.isArray(raw.paths) ? raw.paths : []) {
+      const tokens = root !== undefined && Array.isArray(raw.paths) ? listingTokens(raw.paths, raw.tokens) : undefined;
+      /** Paths listed twice: which token is theirs is not known, so neither is used. */
+      const twice = new Set<string>();
+      for (const [index, candidate] of (Array.isArray(raw.paths) ? raw.paths : []).entries()) {
         // Kept only as it was listed: a path that has to be rewritten to be one names a file the
         // reader did not list, and one outside the scope is not this run's to read.
         if (checkedPath(candidate, scope) === null) refused += 1;
-        else paths.add(candidate);
+        else {
+          if (paths.has(candidate)) twice.add(candidate);
+          paths.add(candidate);
+          if (tokens && tokens[index] !== '') tokenOf.set(candidate, tokens[index]!);
+        }
       }
+      for (const path of twice) tokenOf.delete(path);
       listing = { paths: [...paths].sort(compare), truncated: raw.truncated === true || !Array.isArray(raw.paths) };
       listed = true;
     } catch {
@@ -282,13 +418,16 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
   }
   halted();
   const known = new Set(listing.paths);
+  /** Whether a file's token may stand in for reading it. */
+  const trusting = cache !== undefined && root !== undefined && options.tokens !== 'ignore';
 
-  /** SHA-256 of every file a provider was really given, by path: what `revision.content` covers. */
   const hashes = new Map<string, string>();
   const facts = new Map<string, Fact>();
   const links = new Map<string, Link>();
   const units: Unit[] = [];
   let reads = 0;
+  const counts: FindingsCounts = { read: 0, parsed: 0, cachedParses: 0, unreadable: false };
+  let unasked = 0;
 
   // What each reader chose, asked once, before any of them reads: the same lists the loop below
   // works through, and how many files that is for whoever is watching.
@@ -317,7 +456,8 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
     /** The sentences this provider made here. None other is taken from it. */
     const spoken = new Set<string>();
 
-    const read = async (path: string): Promise<ProviderRead> => {
+    /** The gates every read passes, and its first unit of work: the path, or why it is not read. */
+    const admit = (path: string): string | Exclude<ProviderRead, { status: 'ok' }> => {
       const normal = normalizeRepoPath(path);
       if (!normal || !mine.has(normal)) return { status: 'outside' };
       const why = halted();
@@ -328,7 +468,12 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
       }
       left -= 1;
       reads += 1;
+      return normal;
+    };
+    /** Asks the reader for the file. */
+    const take = async (normal: string): Promise<ProviderRead> => {
       let result: ReadResult;
+      counts.read += 1;
       try {
         result = await scoped.read(normal);
       } catch {
@@ -339,14 +484,83 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
         stopped = 'cancelled';
         return { status: 'stopped', why: 'cancelled' };
       }
-      if (result.status === 'ok') {
-        left -= Math.ceil(result.text.length / BYTES_PER_UNIT);
-        hashes.set(normal, sha256Hex(result.text));
+      if (result.status === 'unreadable') counts.unreadable = true;
+      return result;
+    };
+    /** Accounts for a file that was answered: the rest of its cost, its hash, the attempt, the tick. */
+    const settle = (normal: string, status: ReadResult['status'], text?: { length: number; hash: string }): void => {
+      if (text) {
+        left -= Math.ceil(text.length / BYTES_PER_UNIT);
+        hashes.set(normal, text.hash);
       }
-      attempts.set(normal, { result: result.status });
+      attempts.set(normal, { result: status });
       done += 1;
       tell({ phase: 'reading', read: done, of });
+    };
+    /** What a file read whole teaches the cache: its token, under this folder, now stands for this text. */
+    const learn = (normal: string, hash: string, length: number): void => {
+      const token = tokenOf.get(normal);
+      if (cache && root !== undefined && token !== undefined) cache.learn(root, token, hash, length);
+    };
+
+    const read = async (path: string): Promise<ProviderRead> => {
+      const normal = admit(path);
+      if (typeof normal !== 'string') return normal;
+      const result = await take(normal);
+      if (result.status === 'stopped') return result;
+      if (result.status === 'ok') {
+        const hash = sha256Hex(result.text);
+        settle(normal, 'ok', { length: result.text.length, hash });
+        learn(normal, hash, result.text.length);
+      } else settle(normal, result.status);
       return result;
+    };
+
+    const parse = async <T>(path: string, kind: string, make: (text: string) => T): Promise<ProviderParse<T>> => {
+      const normal = admit(path);
+      if (typeof normal !== 'string') return normal;
+      // The file's token names a text an earlier run read, and that text's parse is kept: the file
+      // is answered as that text, with exactly what reading it would have cost and said.
+      const token = trusting ? tokenOf.get(normal) : undefined;
+      const seen = token === undefined ? undefined : cache!.known(root!, token);
+      if (seen !== undefined) {
+        const value = cache!.parsed<T>(provider.id, provider.version, kind, seen.hash);
+        if (value !== undefined) {
+          if ((unasked += 1) % TURN_EVERY === 0 && options.pause) {
+            try {
+              await options.pause();
+            } catch {
+              // A turn that failed is a turn not taken.
+            }
+            if (signal.aborted) {
+              stopped = 'cancelled';
+              return { status: 'stopped', why: 'cancelled' };
+            }
+          }
+          counts.cachedParses += 1;
+          settle(normal, 'ok', seen);
+          return { status: 'ok', value, length: seen.length };
+        }
+      }
+      const result = await take(normal);
+      if (result.status === 'stopped') return result;
+      if (result.status !== 'ok') {
+        settle(normal, result.status);
+        return result;
+      }
+      // What was read stands, whatever the token said: a token that named another text is learnt again.
+      const hash = sha256Hex(result.text);
+      const length = result.text.length;
+      settle(normal, 'ok', { length, hash });
+      learn(normal, hash, length);
+      let value = cache?.parsed<T>(provider.id, provider.version, kind, hash);
+      if (value !== undefined) counts.cachedParses += 1;
+      else {
+        value = make(result.text);
+        counts.parsed += 1;
+        cache?.keep(provider.id, provider.version, kind, hash, value, length);
+      }
+      return { status: 'ok', value, length };
     };
 
     const context: ProviderContext = {
@@ -356,6 +570,7 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
       // hidden in it is not kept.
       source: { name: HIDDEN_IN_PATH.test(sourceName) ? null : (sourceName as Kept) },
       read,
+      parse,
       charge: (amount) => {
         if (halted()) return false;
         left -= Math.max(0, Math.ceil(amount));
@@ -407,22 +622,6 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
   }
   const complete = listed && !listing.truncated && refused === 0 && overflow === 0;
 
-  // What an earlier run read and this one did not list. Only a listing that ran to its end may say
-  // a file is not there; any other can only say it was not read this time.
-  if (options.previous) {
-    const ran = new Set(providers.map((provider) => provider.id));
-    const have = new Set(units.map((unit) => `${unit.path}\u0000${unit.provider}`));
-    for (const unit of options.previous.units) {
-      if (units.length >= DISCOVERY_LIMITS.units) break;
-      if (!ran.has(unit.provider) || checkedPath(unit.path, scope) === null || have.has(`${unit.path}\u0000${unit.provider}`) || known.has(unit.path)) continue;
-      // Only a file the earlier run read can be said to be gone, or not to have been read this
-      // time: one it skipped, did not reach or had already found gone was never this run's to miss.
-      if (!WAS_READ.includes(unit.state)) continue;
-      if (complete) units.push({ path: unit.path, provider: unit.provider, state: 'absent' });
-      else units.push({ path: unit.path, provider: unit.provider, state: 'not-scanned', reason: stopped === 'cancelled' ? REASON.stopped : REASON.incomplete });
-    }
-  }
-
   // Dropping a fact can leave another's `within`, or a link's end, pointing at nothing.
   for (const [id, fact] of facts) {
     if (fact.within !== undefined && !facts.has(fact.within)) {
@@ -442,24 +641,73 @@ export async function discover(reader: RepoReader, options: DiscoverOptions): Pr
       seen.add(above);
     }
   }
-  const read = [...hashes.keys()].sort(compare).map((path) => `${path}\u0000${hashes.get(path)}\n`).join('');
+  return {
+    sourceName,
+    scope,
+    providers: providers.map(({ id, version }) => ({ id, version })),
+    budget,
+    listed,
+    paths: listing.paths,
+    complete,
+    refused,
+    overflow,
+    stopped,
+    units,
+    facts: [...facts.values()],
+    links: [...links.values()].filter((link) => facts.has(link.from) && (typeof link.to !== 'string' || facts.has(link.to))),
+    hashes,
+    counts,
+  };
+}
+
+/**
+ * The half of a run that depends on the connection: the findings told as this source's snapshot,
+ * with what its earlier snapshot read that is not there now, and the digest of what was read under
+ * its own key. Changes nothing it is given.
+ */
+export function snapshotFrom(findings: Findings, options: SnapshotOptions): Snapshot {
+  const now = options.now ?? Date.now;
+  const started = options.started ?? now();
+  const sourceId = checkedConnection(options);
+  if (options.source.name !== undefined && cleanSourceName(options.source.name) !== findings.sourceName) throw new DiscoveryError('The findings were read for a source called something else.');
+  const { scope, complete, stopped } = findings;
+  const units: Unit[] = [...findings.units];
+
+  // What an earlier run read and this one did not list. Only a listing that ran to its end may say
+  // a file is not there; any other can only say it was not read this time.
+  if (options.previous) {
+    const known = new Set(findings.paths);
+    const ran = new Set(findings.providers.map((provider) => provider.id));
+    const have = new Set(units.map((unit) => `${unit.path}\u0000${unit.provider}`));
+    for (const unit of options.previous.units) {
+      if (units.length >= DISCOVERY_LIMITS.units) break;
+      if (!ran.has(unit.provider) || checkedPath(unit.path, scope) === null || have.has(`${unit.path}\u0000${unit.provider}`) || known.has(unit.path)) continue;
+      // Only a file the earlier run read can be said to be gone, or not to have been read this
+      // time: one it skipped, did not reach or had already found gone was never this run's to miss.
+      if (!WAS_READ.includes(unit.state)) continue;
+      if (complete) units.push({ path: unit.path, provider: unit.provider, state: 'absent' });
+      else units.push({ path: unit.path, provider: unit.provider, state: 'not-scanned', reason: stopped === 'cancelled' ? REASON.stopped : REASON.incomplete });
+    }
+  }
+
+  const read = [...findings.hashes.keys()].sort(compare).map((path) => `${path}\u0000${findings.hashes.get(path)}\n`).join('');
   const content = options.key === undefined ? sha256Hex(read) : hmacSha256Hex(options.key, read);
   const ended = now();
   return canonicalSnapshot({
     schema: DISCOVERY_SCHEMA,
-    source: { id: sourceId, name: sourceName },
+    source: { id: sourceId, name: findings.sourceName },
     scope,
-    providers: providers.map(({ id, version }) => ({ id, version })),
+    providers: findings.providers.map(({ id, version }) => ({ id, version })),
     revision: {
       ...(options.revision?.commit === undefined ? {} : { commit: options.revision.commit }),
       ...(options.revision?.dirty === undefined ? {} : { dirty: options.revision.dirty }),
       content,
       ...(options.key === undefined ? {} : { keyed: true as const }),
     },
-    listing: { complete, files: listing.paths.length, ...(refused > 0 ? { refused } : {}), ...(overflow > 0 ? { overflow } : {}) },
+    listing: { complete, files: findings.paths.length, ...(findings.refused > 0 ? { refused: findings.refused } : {}), ...(findings.overflow > 0 ? { overflow: findings.overflow } : {}) },
     units,
-    facts: [...facts.values()],
-    links: [...links.values()].filter((link) => facts.has(link.from) && (typeof link.to !== 'string' || facts.has(link.to))),
+    facts: [...findings.facts],
+    links: [...findings.links],
     taken: { at: new Date(started).toISOString(), ms: Math.max(0, Math.round(ended - started)) },
   });
 }

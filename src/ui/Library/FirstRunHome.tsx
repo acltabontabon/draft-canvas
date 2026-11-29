@@ -1,4 +1,7 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import type { Awareness } from '../../living/contract';
+import { awarenessWords } from '../../living/review';
+import { reviewWhenRead } from '../../store/living/review';
 import type { DraftSummary } from '../../document/types';
 import type { DocumentSession } from '../../store/useDocumentSession';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
@@ -38,6 +41,16 @@ export function FirstRunHome({ session, notice, onImport, onBrowse }: {
   const [renaming, setRenaming] = useState<DraftSummary | null>(null);
   const [deleting, setDeleting] = useState<DraftSummary | null>(null);
   const [capacity, setCapacity] = useState(3);
+  // What each diagram's connected sources said when last read here, loaded with the read: what the
+  // device keeps of sources is no part of Home's own code.
+  const [awareness, setAwareness] = useState<ReadonlyMap<string, Awareness>>(() => new Map());
+  useEffect(() => {
+    let live = true;
+    void import('../../sources/storage').then((storage) => storage.listAwareness()).then((read) => live && setAwareness(read));
+    return () => {
+      live = false;
+    };
+  }, [session.library]);
   const hasDiagrams = session.library.length > 0;
   const sources: { id: HomeView; label: string }[] = [
     ...(hasDiagrams ? [{ id: 'drafts' as const, label: 'Drafts' }, { id: 'recent' as const, label: 'Recent' }] : []),
@@ -158,8 +171,20 @@ export function FirstRunHome({ session, notice, onImport, onBrowse }: {
               {/* Named by what it shows, as the Library's cards are: "Open …" left out the "2 days ago"
                   under the name, which someone speaking what they see could not use (WCAG 2.5.3). The
                   spaces keep the parts of that name apart however it is read; the column hides them. */}
-              <button type="button" className="dc-home-draft" onKeyDown={onTileKey} onClick={() => void session.openDocument(entry.id)}>
-                <DocumentPreview shape={entry.shape} paper />{' '}<span className="dc-home-draft-name">{entry.title}</span>{' '}<span className="dc-home-draft-meta">{relativeTime(entry.updatedAt)}</span>
+              <button
+                type="button"
+                className="dc-home-draft"
+                onKeyDown={onTileKey}
+                onClick={() => {
+                  // Changes waiting from its sources: it opens on reviewing them, as the tile said.
+                  if ((awareness.get(entry.id)?.pending ?? 0) > 0) reviewWhenRead();
+                  void session.openDocument(entry.id);
+                }}
+              >
+                <DocumentPreview shape={entry.shape} paper />{' '}<span className="dc-home-draft-name">{entry.title}</span>{' '}
+                <span className="dc-home-draft-meta" data-living={(awareness.get(entry.id)?.pending ?? 0) > 0 ? 'true' : undefined}>
+                  {[relativeTime(entry.updatedAt), awarenessWords(awareness.get(entry.id))].filter(Boolean).join(' · ')}
+                </span>
               </button>
               {/* Tucked into the paper's corner: there on hover or focus, always there on touch. */}
               <div className="dc-home-card-actions">

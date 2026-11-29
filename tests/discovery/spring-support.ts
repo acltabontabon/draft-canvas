@@ -71,3 +71,26 @@ export function lines(snapshot: Snapshot, keep: (line: string) => boolean = () =
 
 /** An application class in `pkg`, for a case that needs one. */
 export const APPLICATION = (pkg = 'com.shop', name = 'App'): string => `package ${pkg};\nimport org.springframework.boot.autoconfigure.SpringBootApplication;\n@SpringBootApplication\npublic class ${name} {}\n`;
+
+/** Two thousand Java files in four applications, made here and never committed: a controller, a service, a repository, a listener and an entity for each of four hundred features. */
+export const generatedSpring = (): Record<string, string> => {
+  const files: Record<string, string> = { 'settings.gradle.kts': `rootProject.name = "generated"\ninclude(${[0, 1, 2, 3].map((app) => `":app${app}"`).join(', ')})\n` };
+  for (let app = 0; app < 4; app += 1) {
+    const base = `app${app}/src/main/java/com/shop/app${app}`;
+    files[`app${app}/build.gradle.kts`] = 'dependencies { implementation("org.springframework.boot:spring-boot-starter-data-jpa") }\n';
+    files[`app${app}/src/main/resources/application.yml`] = `spring:\n  application:\n    name: app${app}\n  datasource:\n    url: jdbc:postgresql://db${app}.internal:5432/app${app}\n  kafka:\n    bootstrap-servers: kafka.internal:9092\n`;
+    files[`${base}/App${app}Application.java`] = `package com.shop.app${app};\n\nimport org.springframework.boot.autoconfigure.SpringBootApplication;\n\n@SpringBootApplication\npublic class App${app}Application {\n}\n`;
+    for (let feature = 0; feature < 100; feature += 1) {
+      const pkg = `com.shop.app${app}.f${feature}`;
+      const name = `F${feature}`;
+      const at = `${base}/f${feature}`;
+      const filler = Array.from({ length: 12 }, (_unused, index) => `    public String helper${index}(String input) {\n        if (input == null || input.isEmpty()) {\n            return "none";\n        }\n        return input.trim().toLowerCase() + ${index};\n    }\n`).join('\n');
+      files[`${at}/${name}Controller.java`] = `package ${pkg};\n\nimport java.util.List;\nimport org.springframework.web.bind.annotation.GetMapping;\nimport org.springframework.web.bind.annotation.PathVariable;\nimport org.springframework.web.bind.annotation.PostMapping;\nimport org.springframework.web.bind.annotation.RequestMapping;\nimport org.springframework.web.bind.annotation.RestController;\n\n@RestController\n@RequestMapping("/api/app${app}/f${feature}")\npublic class ${name}Controller {\n\n    private final ${name}Service service;\n\n    public ${name}Controller(${name}Service service) {\n        this.service = service;\n    }\n\n    @GetMapping\n    public List<${name}> all() {\n        return service.all();\n    }\n\n    @GetMapping("/{id}")\n    public ${name} one(@PathVariable Long id) {\n        return service.one(id);\n    }\n\n    @PostMapping\n    public ${name} add() {\n        return service.add();\n    }\n\n${filler}}\n`;
+      files[`${at}/${name}Service.java`] = `package ${pkg};\n\nimport java.util.List;\nimport org.springframework.kafka.core.KafkaTemplate;\nimport org.springframework.stereotype.Service;\n\n@Service\npublic class ${name}Service {\n\n    private final ${name}Repository repository;\n    private final KafkaTemplate<String, String> kafka;\n\n    public ${name}Service(${name}Repository repository, KafkaTemplate<String, String> kafka) {\n        this.repository = repository;\n        this.kafka = kafka;\n    }\n\n    public List<${name}> all() {\n        return repository.findAll();\n    }\n\n    public ${name} one(Long id) {\n        return repository.findById(id).orElseThrow();\n    }\n\n    public ${name} add() {\n        kafka.send("app${app}.f${feature}.added", "x");\n        return repository.save(new ${name}());\n    }\n\n${filler}}\n`;
+      files[`${at}/${name}Repository.java`] = `package ${pkg};\n\nimport org.springframework.data.jpa.repository.JpaRepository;\n\npublic interface ${name}Repository extends JpaRepository<${name}, Long> {\n}\n`;
+      files[`${at}/${name}Listener.java`] = `package ${pkg};\n\nimport org.springframework.kafka.annotation.KafkaListener;\nimport org.springframework.stereotype.Component;\n\n@Component\npublic class ${name}Listener {\n\n    private final ${name}Service service;\n\n    public ${name}Listener(${name}Service service) {\n        this.service = service;\n    }\n\n    @KafkaListener(topics = "app${(app + 1) % 4}.f${feature}.added")\n    public void on(String message) {\n        service.all();\n    }\n\n${filler}}\n`;
+      files[`${at}/${name}.java`] = `package ${pkg};\n\nimport jakarta.persistence.Entity;\nimport jakarta.persistence.Id;\n\n@Entity\npublic class ${name} {\n\n    @Id\n    private Long id;\n\n    public Long getId() {\n        return id;\n    }\n\n${filler}}\n`;
+    }
+  }
+  return files;
+};

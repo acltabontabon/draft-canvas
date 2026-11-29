@@ -378,6 +378,22 @@ export class DesktopController {
     await Promise.all([update, agent]);
   }
 
+  /**
+   * What connected sources last said for each working copy, for Home's tiles: asked by Home while it
+   * is on screen. Loaded with the read: what the device keeps of sources is no part of Home's own code.
+   */
+  refreshAwareness(): void {
+    void import('../sources/storage')
+      .then((storage) => storage.listAwareness())
+      // Only a change is told: a store update is a render of Home, and nothing to say is no reason for one.
+      .then((awareness) => {
+        const held = this.store.getSnapshot().awareness;
+        const same = held.size === awareness.size && [...awareness].every(([key, value]) => JSON.stringify(held.get(key)) === JSON.stringify(value));
+        if (!same) this.store.update({ awareness });
+      })
+      .catch(() => undefined);
+  }
+
   private async onHostEvent(event: HostEvent): Promise<void> {
     switch (event.type) {
       case 'open':
@@ -385,8 +401,16 @@ export class DesktopController {
       case 'new-quick-draft':
         return this.newQuickDraft();
       case 'disk-changed':
-      case 'window-focused':
         return this.onFocus();
+      case 'window-focused':
+        // Connected sources are looked at again too: a cheap observation when nothing changed.
+        if (this.session.kind !== 'none') void import('../store/living/runs').then((living) => living.windowFocused());
+        return this.onFocus();
+      case 'sources-changed':
+        // A hint, with no paths: what changed is the page's to work out, and only for the open diagram.
+        if (this.session.kind !== 'none' && event.handles.length > 0) void import('../store/living/runs').then((living) => living.sourcesChanged());
+        if (event.others && this.session.kind === 'none') void this.refreshProjects();
+        return;
       case 'recents-changed':
         return this.refreshRecents();
       case 'notice':

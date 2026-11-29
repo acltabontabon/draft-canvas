@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
-import { discover, manifestProvider, memoryReader, PROVIDERS, type RepoReader, type Snapshot } from '../../src/discovery';
-import type { RunProgress } from '../../src/discovery/protocol';
-import { runDiscovery, type DiscoveryWorker } from '../../src/sources/discoveryClient';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createParseCache, discover, manifestProvider, memoryReader, PROVIDERS, type RepoReader, type Snapshot } from '../../src/discovery';
+import type { FromWorker, Port, RunProgress, ToWorker } from '../../src/discovery/protocol';
+import { serveDiscovery } from '../../src/discovery/serve';
+import { endKeptWorker, runDiscovery, type DiscoveryWorker } from '../../src/sources/discoveryClient';
 import { COMPOSE, inlineWorker } from './support';
 
 /**
@@ -317,5 +318,112 @@ describe('a discovery run on its worker', () => {
     const after = await runDiscovery({ reader: memoryReader(rest), request: { source: SOURCE, previous: before.snapshot }, spawn: () => inlineWorker(PROVIDERS) });
     if (after.status !== 'done') throw new Error(after.status);
     expect(stateOf(after.snapshot, 'billing/pom.xml')).toBe('absent');
+  });
+});
+
+/**
+ * The real serving code with a parse cache of its own, as `discovery/worker.ts` starts it, on this
+ * thread. It can be made to go silent (`mute`) or to change what it says (`tamper`).
+ */
+function cachingWorker() {
+  const control: { mute: boolean; tamper?: (message: FromWorker) => FromWorker } = { mute: false };
+  const later = (work: () => void) => void Promise.resolve().then(work);
+  const inside: Port<ToWorker, FromWorker> = { onmessage: null, postMessage: (message) => void later(() => deliver(message)) };
+  const worker = {
+    control,
+    terminated: false,
+    onmessage: null as ((event: { data: FromWorker }) => void) | null,
+    onerror: null as ((event: unknown) => void) | null,
+    postMessage(message: ToWorker) {
+      if (control.mute) return;
+      later(() => !worker.terminated && inside.onmessage?.({ data: structuredClone(message) }));
+    },
+    terminate() {
+      worker.terminated = true;
+    },
+  };
+  const deliver = (message: FromWorker) => {
+    if (worker.terminated) return;
+    worker.onmessage?.({ data: structuredClone(control.tamper ? control.tamper(message) : message) });
+  };
+  serveDiscovery(inside, PROVIDERS, { cache: createParseCache({ freeze: true }) });
+  return worker;
+}
+
+describe('a worker kept between runs', () => {
+  afterEach(() => endKeptWorker());
+
+  it('serves the next run that asks to keep it, with what it found and parsed', async () => {
+    const spawn = vi.fn(() => cachingWorker());
+    const first = await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE, share: 'tree-1' }, keep: true, spawn });
+    if (first.status !== 'done') throw new Error(first.status);
+    expect(first.counts).toMatchObject({ discovered: true });
+    expect(spawn.mock.results[0]!.value.terminated).toBe(false);
+    // Another connection of the same folder, under the same key: told again, nothing read.
+    const asked: string[] = [];
+    const inner = memoryReader(FILES);
+    const counting: RepoReader = { list: () => (asked.push('(list)'), inner.list()), read: (path) => (asked.push(path), inner.read(path)) };
+    const second = await runDiscovery({ reader: counting, request: { source: { id: 'src_other', name: 'shop' }, share: 'tree-1', key: 'k'.repeat(20) }, keep: true, spawn });
+    if (second.status !== 'done') throw new Error(second.status);
+    expect(second.counts).toEqual({ discovered: false, read: 0, parsed: 0, cachedParses: 0 });
+    expect(asked).toEqual([]);
+    const direct = await discover(memoryReader(FILES), { source: { id: 'src_other', name: 'shop' }, key: 'k'.repeat(20), providers: PROVIDERS });
+    expect({ ...second.snapshot, taken: undefined }).toEqual({ ...direct, taken: undefined });
+    // Under another key it reads again, and parses nothing it parsed before.
+    const third = await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE, share: 'tree-2' }, keep: true, spawn });
+    if (third.status !== 'done') throw new Error(third.status);
+    expect(third.counts).toMatchObject({ discovered: true, parsed: 0 });
+    expect(third.counts!.cachedParses).toBeGreaterThan(0);
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves two runs at once, each its own answer', async () => {
+    const spawn = vi.fn(() => cachingWorker());
+    const [a, b] = await Promise.all([
+      runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE }, keep: true, spawn }),
+      runDiscovery({ reader: memoryReader({ 'pom.xml': '<project/>' }), request: { source: { id: 'src_b', name: 'b' } }, keep: true, spawn }),
+    ]);
+    if (a.status !== 'done' || b.status !== 'done') throw new Error('not done');
+    expect(a.snapshot.source.id).toBe(SOURCE.id);
+    expect(b.snapshot.source.id).toBe('src_b');
+    expect(b.snapshot.listing.files).toBe(1);
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('is ended when it hangs, and the next run starts a cold one', async () => {
+    const spawn = vi.fn(() => cachingWorker());
+    expect((await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE, share: 'tree-1' }, keep: true, spawn })).status).toBe('done');
+    const kept = spawn.mock.results[0]!.value;
+    kept.control.mute = true;
+    const hung = await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE, share: 'tree-1' }, keep: true, spawn, hangMs: 5 });
+    expect(hung).toEqual({ status: 'failed', reason: 'Reading the source did not finish and was stopped.' });
+    expect(kept.terminated).toBe(true);
+    const next = await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE, share: 'tree-1' }, keep: true, spawn });
+    if (next.status !== 'done') throw new Error(next.status);
+    // A new worker, holding nothing: it read for itself.
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(next.counts).toMatchObject({ discovered: true });
+  });
+
+  it('is ended when its answer is refused, and the next run starts a cold one', async () => {
+    const spawn = vi.fn(() => cachingWorker());
+    expect((await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE, share: 'tree-1' }, keep: true, spawn })).status).toBe('done');
+    const kept = spawn.mock.results[0]!.value;
+    // A well-formed snapshot of another source: not this request's answer.
+    kept.control.tamper = (message: FromWorker): FromWorker => (message.type === 'done' ? { ...message, snapshot: { ...message.snapshot, source: { id: 'src_else', name: 'shop' } } } : message);
+    expect(await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE, share: 'tree-1' }, keep: true, spawn })).toEqual({ status: 'failed', reason: 'The source could not be read.' });
+    expect(kept.terminated).toBe(true);
+    const next = await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE, share: 'tree-1' }, keep: true, spawn });
+    expect(next.status === 'done' && next.counts?.discovered).toBe(true);
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it('is ended when a run on it fails, and a run that does not ask to keep one ends its own', async () => {
+    const spawn = vi.fn(() => cachingWorker());
+    // A request that is wrong: the worker says so, and is not kept.
+    expect((await runDiscovery({ reader: memoryReader(FILES), request: { source: { id: '', name: 'x' } }, keep: true, spawn })).status).toBe('failed');
+    expect(spawn.mock.results[0]!.value.terminated).toBe(true);
+    expect((await runDiscovery({ reader: memoryReader(FILES), request: { source: SOURCE }, spawn })).status).toBe('done');
+    expect(spawn.mock.results[1]!.value.terminated).toBe(true);
   });
 });

@@ -76,6 +76,8 @@ const NODE_FIELDS = {
   ownName: 'property',
   // Whether the part exists or is proposed decides whether an analysis reads it at all.
   proposed: 'property',
+  // What the person keeps as drawn against its source: which changes are offered, never what it is.
+  kept: 'property',
   // Context a person wrote about the part: what it says, never what it is.
   owner: 'text',
   links: 'text',
@@ -116,6 +118,7 @@ const EDGE_FIELDS = {
   confirmed: 'property',
   // A proposed relation is left out of what exists: what the connector means to an analysis changes.
   proposed: 'relationship',
+  kept: 'property',
   deliveryAttempts: 'relationship',
 } as const satisfies Record<keyof DraftEdge, FieldClass>;
 

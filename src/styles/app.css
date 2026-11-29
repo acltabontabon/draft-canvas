@@ -542,6 +542,11 @@ kbd {
   font-size: 12px;
 }
 
+.dc-home-draft-meta[data-living='true'],
+.dc-library-item-meta[data-living='true'] {
+  color: var(--dc-selection);
+}
+
 /*
  * The fingerprint: each row's topology, in the row's own muted colour, lit
  * to the selection colour with the title on hover. Every mark is
@@ -7272,6 +7277,11 @@ button.dc-status-checks[aria-expanded='true'] {
 
 /* The status bar's count of connected sources: the same chip as the checks and open points beside
    it, and absent for a diagram that lists none. */
+/* What connected sources read differently, waiting: said in the chip's own words, not as a badge. */
+.dc-status-sources-waiting {
+  color: var(--dc-selection);
+}
+
 button.dc-status-sources {
   display: inline-flex;
   align-items: center;

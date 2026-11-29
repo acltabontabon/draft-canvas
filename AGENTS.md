@@ -318,9 +318,12 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 ### Connected sources and discovery
 
 - A person may connect a diagram to source on their own machine and read it. Nothing is executed,
-  built, downloaded or uploaded, and nothing in a diagram changes unless the person adds it.
-- The document holds `sources` (`{ id, name }[]`, root-only, in id order, `document/sources.ts`) and
-  nothing else about a source: no path, URL, remote, commit or fingerprint. The id is the only
+  built, downloaded or uploaded, and nothing in a diagram changes unless the person adds it or
+  accepts a change read from it (Living Architecture, below).
+- The document holds `sources` (`{ id, name, leftOut? }[]`, root-only, in id order,
+  `document/sources.ts`) and nothing else about a source: no path, URL, remote, commit or
+  fingerprint. Besides it the file holds only intent: `kept` on a shape or connector and a
+  source's `leftOut` (`document/intent.ts`). The id is the only
   authority, and means something only inside the diagram that lists it. Two connections are two
   sources: nothing merges or equates them by name, path, remote or history. Grants, scopes,
   snapshots and decisions are device-local, never in the file, and whoever stores them keys them by
@@ -331,7 +334,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   of `observed`.
 - `src/discovery/` imports `document/` and `lib/sha256.ts` only, and is free of React, the store,
   the DOM, Node, clocks that decide a result and any network (`tests/privacy.test.ts`). A provider
-  reaches source only through `ProviderContext.read`: it never makes a reader, never sees an
+  reaches source only through `ProviderContext.read` (or `parse`, the same read with its result
+  cached by the text's hash): it never makes a reader, never sees an
   absolute path, never widens a scope. The editor imports `discovery/contract` and
   `discovery/diff`, never `discovery/index`, `run` or `providers/`, which bring the YAML parser.
 - A snapshot (`draftcanvas.discovery/1`, `discovery/contract.ts`) holds facts and locations, never
@@ -398,7 +402,10 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   (`agent/discovered.ts`), so placement, validation and review are the agent pipeline's. It only
   adds: it never moves, renames, restyles or removes what exists. It refuses a snapshot whose
   source the document does not list, and takes a shape for a fact only when the person named it
-  (`drawnAs`) or it already cites that fact from that source, never by its id. Citing the same
+  (`drawnAs`) or it already cites that fact from that source, never by its id. `projectChanges`
+  is the one exception to "only adds": it renames, changes or removes only the subjects of change
+  records the person accepted, never something `proposed` or kept as drawn, lists every reference
+  it rewrites, and never moves or restyles. Citing the same
   place of the same source again replaces that reference. A shape's id carries the source, so the
   same fact from two sources is two shapes.
 - Only a projection's own requests may write `source`, `via` and `dirty` on a reference
@@ -462,7 +469,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   Which editor is the person's to say to the app itself: `settings_set` changes `sourceEditor`
   only after a dialog Rust raises (`sources::set_editor`), `source_open_in_editor` opens one file
   a second and drops the rest, and it refuses a workspace or project file (`PROJECT_FILES`).
-  `source_read` serves only what the last `source_list` for that handle listed, each file a few
+  `source_observe` is a listing in that sense. `source_read` serves only what the last
+  `source_list` or `source_observe` for that handle listed, each file a few
   times at most (`READS_OF_ONE_FILE`: two readers may read one file), and no more files than it
   listed. `open_external` still opens web and mail links only.
 - A file of a source is opened one name at a time from its folder's own descriptor, never through
@@ -472,12 +480,18 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   (`is_at`, with `listed_exactly` where the platform cannot say or the name is not ASCII). The
   Windows half is open-then-verify, lists through the handle it checked, and says at its top what
   is not proven; its tests compile and have not been run. `.git` is read only
-  by `sources/revision.rs`, for which commit is checked out; no program is run, and whether a tree
-  is clean is never said, so nothing may report `dirty: false` for a source read by the app.
+  by `sources/revision.rs`, for which commit is checked out, a token of the ref `HEAD` names and
+  whether a checkout, merge or rebase is part way through; no program is run, a branch's name never
+  leaves Rust, and whether a tree is clean is never said, so nothing may report `dirty: false` for
+  a source read by the app.
 - Agents get nothing from a connected source: `agent/scope.rs` reads `Settings::projects`, never
   `Settings::sources`, and no agent tool reaches a `source_*` command.
 - A run happens on the discovery worker (`discovery/worker.ts`, started only by
-  `sources/discoveryClient.ts`), which holds no reader: it asks the page for each file by path
+  `sources/discoveryClient.ts`), which holds no reader. It may be kept between runs, holding a
+  parse cache of Java and build files keyed by their text's hash and a memo of what the last runs
+  found, shared only under a key the page built from that connection's own observation in this
+  run of the app; configuration, Compose and specifications are never cached, and it is ended on
+  any failure, hang or refused answer. It asks the page for each file by path
   (`discovery/protocol.ts`). Cancel stops both ends at once, between files, and still returns the
   snapshot of what was reached; one file's parse cannot be interrupted. Where a worker cannot
   start the run fails; it is never done on the page, which would bring the providers into the
@@ -605,6 +619,67 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   The specification readers follow no `$ref` and read AsyncAPI 2's inverted publish/subscribe as the
   specification defines it. `KNOWN_READERS` keeps every released reader version so its snapshots
   open; `CURRENT_READERS` is what a run names.
+
+### Living Architecture
+
+- Connected folders are watched on the desktop by `sources/watch.rs`, a watcher of its own apart
+  from the diagram folders' `watch.rs` (whose "never recursively subscribes" holds for it alone):
+  one watch a folder whatever the number of diagrams on it, recursive where the platform watches a
+  tree as one stream (macOS, Windows), per folder under a budget where it does not (Linux, which
+  then says `partial`). Events are hints: a path is judged by name only, the channel is bounded and
+  an overflow means "look again". A change is said once the folder is quiet, later after `.git`
+  moved, never while a checkout or rebase is part way through, and at most once a gap that grows
+  while nothing is found. No timer runs while nothing happens.
+- `sources/observe.rs` lists a folder by the reader's own rules and gives each file a token
+  (salted per folder, from its bytes, worked out only when its size or time changed). The table
+  behind it (`sources/cache.rs`, under the app's local data) is versioned, bounded, written
+  atomically, read as hostile and thrown away whole when anything in it is off: it can always be
+  made again. It holds paths, sizes, times and tokens, never file text.
+- Time decides when a reading happens, never what it reads or finds. A reading that must be sure
+  (the Read button, the check before Apply) reads or digests every file it rests on.
+- `src/living/` is pure and worker-safe: it imports `document/`, `depth/`, discovery's contract
+  and comparison. It turns the file, the reviewed baseline, the current reading and what the device
+  remembers into change records (`living/contract.ts`), the same bytes for the same inputs. Records
+  are never written into a diagram, history or a session, and are not checks' findings.
+- A record's words are "new in", "no longer found in", "reads differently in", "may now be at",
+  "could not be compared": never removed, deleted, broken, drift, stale, outdated, wrong, should,
+  likely, a score or a percentage (`tests/living/words.test.ts`).
+- Something new is offered only where the diagram already shows that level: beside a drawn sibling
+  under a drawn parent, or joined to something drawn and of a kind the overview shows; a new
+  connector only between drawn ends. Everything else is findable in the Sources panel and raises
+  nothing.
+- A move is paired only with one candidate on each side and a signal (`IdentitySignal`): the same
+  qualified symbol, the file moved with the same bytes, or the same parent and relationships. A
+  paired move is resolved quietly on the device (`Baseline.moves`); it is not a change, and what
+  reads differently after it still is one. Anything less keeps the reference and says "may now be".
+- Intent is the file's and the owner's: `proposed` (planned: raises nothing), `kept` (a fixed list
+  of aspects, each silencing only its own proposals) and a source's `leftOut` (facts that do not
+  belong on this diagram). Only the owner sets or clears them: a collaborator's or an agent's
+  change to one is dropped. Intent changes which proposals are raised and nothing else: a kept or
+  left-out thing is still read, compared and shown in the Evidence lens.
+- What the device knows is the device's (`sources/storage.ts`): a baseline a line of work
+  (`BASELINE_CONTEXTS`), records put off for later, quiet resolutions and awareness for the library.
+- Invariants, each held by a test in `tests/living/` or `tests/sources/`:
+  1. Background work never changes the document, its history or a session.
+  2. A result whose generation, folder tree or line of work is no longer the latest is dropped.
+  3. A partial, cancelled or failed reading proves nothing absent, never becomes a baseline and
+     never replaces a complete one.
+  4. Apply re-derives its records on the file as it is and observes the folder again; anything
+     that moved refuses with nothing changed.
+  5. A baseline moves only at a session's first comparison of that line of work, and only when it
+     leaves nothing waiting, so undoing an accepted change always brings its record back.
+  6. One undo step for each Apply, Keep as drawn, Not relevant here and Update references.
+  7. Potential records, removals and anything that touches more than its subject are applied one
+     at a time, never in bulk.
+  8. Records are each person's own; Living Architecture is off for a guest.
+  9. A folder that cannot be reached, a refusal, a failed reader or an unsupported file is never
+     read as something gone.
+- Another branch at another commit is never compared with a baseline kept for a different one:
+  comparison waits until the person asks ("Compare on this branch"), and a carried baseline makes
+  removals potential until that branch has been reviewed once.
+- Review, the lens (`uiStore.sourceLens`) and ghosts are transient views, never saved, undone,
+  shared or exported. Detection never moves the camera, changes the selection or opens anything;
+  entering review is the person's. Their styles are mounted only while they are on.
 
 ### Linked junctions
 
@@ -790,7 +865,7 @@ and the presence hooks in `ui/collab/`. The theme and personality hooks live in 
 labels and presets in `lib/`.
 Library and editor are states of `src/App.tsx`, with no router. Keep the editor's Vite `base: './'`.
 
-`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `junctions/` imports `document/` and `depth/`. `collab/`
+`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`. `collab/`
 imports `document/`, `depth/` and `lib/`. `history/` imports `document/` and `depth/`, plus `collab/selective`'s
 `changeKeys`, which records what an edit touched while a session is live. `continuation/` also imports
 `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/` types. None of these import UI, canvas or

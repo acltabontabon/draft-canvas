@@ -24,16 +24,24 @@
 //! is reached (`fsys.rs`), how much (`reader.rs`). The one thing read from `.git` is which commit is
 //! checked out (`revision.rs`). Nothing is written, run, built or sent anywhere.
 //!
+//! Living Architecture's half here (`watch.rs`, `observe.rs`, `cache.rs`): a connected folder is
+//! watched while a document asks, observed by the reader's own walk with a token for each file,
+//! and what the page worked out of an observation is noted for the library. A watch, a note and a
+//! table belong to the same connection as everything else here, and go when it goes.
+//!
 //! Agents get nothing from this. Their scope is the project folders a person switched agent
 //! access on for (`agent/scope.rs`), which reads `Settings::projects` and never `Settings::sources`,
 //! and no tool of theirs reaches a command here.
 
+pub mod cache;
 pub mod editor;
 pub mod fsys;
 pub mod ignore;
 pub mod names;
+pub mod observe;
 pub mod reader;
 pub mod revision;
+pub mod watch;
 
 use crate::errors::{AppError, ErrorKind};
 use crate::grants::Handle;
@@ -42,12 +50,13 @@ use crate::settings::{DocKey, SourceGrant};
 use crate::state::AppState;
 use crate::util::lock;
 use reader::{ListError, Listing, ReadResult, LIMITS};
-use revision::Presence;
+use revision::{Context, Presence};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use watch::{Latest, RootKey, WatchState};
 
 /// The longest a source's id may be: `LIMITS.maxIdLength` in `src/document/limits.ts`.
 const MAX_ID_BYTES: usize = 128;
@@ -337,10 +346,19 @@ pub fn connect(
         scope: String::new(),
     };
     state.settings.update(|s| s.grant_source(grant))?;
-    let mut handles = lock(&state.sources);
-    handles.revoke(&key, source);
+    // Another folder, or the same one again: what was watched, noted and kept for the old one
+    // is not this connection's.
+    let handle = {
+        let mut handles = lock(&state.sources);
+        handles.revoke(&key, source);
+        handles.handle_for(&key, source)
+    };
+    let who = (key.clone(), source.to_string());
+    state.living.unsubscribe(|sub| *sub == who);
+    state.living.notes(|notes| ((), notes.remove(&key, source)));
+    prune_tables(state);
     Ok(Connected {
-        handle: handles.handle_for(&key, source),
+        handle,
         name: file_name(&canonical),
     })
 }
@@ -480,6 +498,7 @@ pub fn set_scope(
             "That isn't a folder inside the connected source.",
         ));
     }
+    let changed = scope != grant.scope;
     let scope = scope.to_string();
     state.settings.update(|s| {
         if let Some(stored) = s
@@ -490,6 +509,20 @@ pub fn set_scope(
             stored.scope = scope;
         }
     })?;
+    if changed {
+        // Another scope is another folder to watch, and what was noted was of the old one.
+        let who = (grant.doc.clone(), grant.source.clone());
+        state.living.unsubscribe(|sub| *sub == who);
+        state
+            .living
+            .notes(|notes| match notes.get_mut(&grant.doc, &grant.source) {
+                Some(note) if !note.stale => {
+                    note.stale = true;
+                    ((), true)
+                }
+                _ => ((), false),
+            });
+    }
     Ok(())
 }
 
@@ -512,41 +545,59 @@ pub fn list(
             "That isn't a folder inside the connected source.",
         ));
     }
-    let turn = {
-        let mut handles = lock(&state.sources);
-        let bound = handles.live.get_mut(handle).ok_or_else(gone)?;
-        bound.listing += 1;
-        // Nothing is read on the strength of the listing before this one while this one walks.
-        bound.run = None;
-        bound.listing
-    };
-    let alive = || {
-        lock(&state.sources)
-            .live
-            .get(handle)
-            .is_some_and(|bound| bound.listing == turn)
-    };
+    let turn = begin_listing(state, handle)?;
+    let alive = || listing_is(state, handle, turn);
     match reader::list(&grant.root, scope, &LIMITS, &alive) {
         Ok(listing) if still(state, handle, &grant) => {
-            let mut handles = lock(&state.sources);
-            let bound = handles.live.get_mut(handle).ok_or_else(gone)?;
-            if bound.listing != turn {
-                return Err(gone());
-            }
-            // The reads this listing allows: its own files, and as many reads as it has files.
-            bound.run = Some(Run {
-                reads_left: LIMITS.max_reads.min(listing.paths.len()),
-                listed: Arc::new(listing.paths.iter().cloned().collect()),
-                times: HashMap::new(),
-            });
+            allow(state, handle, turn, &listing.paths)?;
             Ok(listing)
         }
-        Ok(_) | Err(ListError::Revoked) => Err(gone()),
-        Err(ListError::Gone) => Err(unreachable_folder()),
-        Err(ListError::Scope) => Err(AppError::invalid_path(
-            "That isn't a folder inside the connected source.",
-        )),
+        Ok(_) => Err(gone()),
+        Err(why) => Err(list_error(why)),
     }
+}
+
+fn list_error(why: ListError) -> AppError {
+    match why {
+        ListError::Revoked => gone(),
+        ListError::Gone => unreachable_folder(),
+        ListError::Scope => {
+            AppError::invalid_path("That isn't a folder inside the connected source.")
+        }
+    }
+}
+
+/// Begins a listing of `handle`'s source: the one before it stops, and nothing is read on its
+/// strength while this one walks. The listing's turn.
+fn begin_listing(state: &AppState, handle: &str) -> Result<u64, AppError> {
+    let mut handles = lock(&state.sources);
+    let bound = handles.live.get_mut(handle).ok_or_else(gone)?;
+    bound.listing += 1;
+    bound.run = None;
+    Ok(bound.listing)
+}
+
+/// Whether the listing of `turn` is still the current one.
+fn listing_is(state: &AppState, handle: &str, turn: u64) -> bool {
+    lock(&state.sources)
+        .live
+        .get(handle)
+        .is_some_and(|bound| bound.listing == turn)
+}
+
+/// The reads a listing that finished allows: its own files, and as many reads as it has files.
+fn allow(state: &AppState, handle: &str, turn: u64, paths: &[String]) -> Result<(), AppError> {
+    let mut handles = lock(&state.sources);
+    let bound = handles.live.get_mut(handle).ok_or_else(gone)?;
+    if bound.listing != turn {
+        return Err(gone());
+    }
+    bound.run = Some(Run {
+        reads_left: LIMITS.max_reads.min(paths.len()),
+        listed: Arc::new(paths.iter().cloned().collect()),
+        times: HashMap::new(),
+    });
+    Ok(())
 }
 
 /// One read under way, counted until it is dropped, however it ends.
@@ -636,7 +687,25 @@ pub fn forget(state: &AppState, doc: &DocRef, handle: &str) -> Result<(), AppErr
     };
     lock(&state.sources).revoke(&key, &source);
     state.settings.update(|s| s.forget_source(&key, &source))?;
+    let who = (key.clone(), source.clone());
+    state.living.unsubscribe(|sub| *sub == who);
+    state
+        .living
+        .notes(|notes| ((), notes.remove(&key, &source)));
+    prune_tables(state);
     Ok(())
+}
+
+/// Lets go of the tables of folders no connection names any more.
+fn prune_tables(state: &AppState) {
+    let in_use: HashSet<String> = state.settings.read(|settings| {
+        settings
+            .sources
+            .iter()
+            .map(|grant| grant.path.clone())
+            .collect()
+    });
+    state.living.prune(&in_use);
 }
 
 /// A file the app itself renamed or moved (`rename_file`, `project_move_file`): the same document
@@ -671,7 +740,10 @@ pub fn draft_saved(state: &AppState, draft: &str, file: &Path) {
         let _ = state.settings.update(|s| s.forget_document_sources(&to));
     }
     lock(&state.sources).live.retain(|_, bound| bound.doc != to);
+    state.living.unsubscribe(|(doc, _)| *doc == to);
+    state.living.notes(|notes| ((), notes.remove_document(&to)));
     rekey(state, &from, &to);
+    prune_tables(state);
 }
 
 fn rekey(state: &AppState, from: &DocKey, to: &DocKey) {
@@ -702,6 +774,10 @@ fn rekey(state: &AppState, from: &DocKey, to: &DocKey) {
     for bound in handles.live.values_mut().filter(|bound| bound.doc == *from) {
         bound.doc = to.clone();
     }
+    drop(handles);
+    // What it watched and what was noted for it go with it, as the handles do.
+    state.living.rekey(from, to, &moving);
+    state.living.notes(|notes| ((), notes.rekey(from, to)));
 }
 
 /// A draft that was discarded: what it was connected to is let go with it.
@@ -722,6 +798,9 @@ fn forget_document(state: &AppState, key: &DocKey) {
     lock(&state.sources)
         .live
         .retain(|_, bound| bound.doc != *key);
+    state.living.unsubscribe(|(doc, _)| doc == key);
+    state.living.notes(|notes| ((), notes.remove_document(key)));
+    prune_tables(state);
 }
 
 /// Connections whose document is gone, let go as the app starts: a draft with no recovery entry
@@ -747,6 +826,409 @@ pub fn drop_orphans(state: &AppState) {
     for key in orphans {
         forget_document(state, &key);
     }
+    // Notes and tables of connections gone some other way (the settings capped, or edited).
+    let kept: Vec<(DocKey, String)> = state.settings.read(|settings| {
+        settings
+            .sources
+            .iter()
+            .map(|grant| (grant.doc.clone(), grant.source.clone()))
+            .collect()
+    });
+    state.living.notes(|notes| {
+        let changed = notes.retain(|doc, source| kept.iter().any(|(d, s)| d == doc && s == source));
+        ((), changed)
+    });
+    prune_tables(state);
+}
+
+// --- Living Architecture -------------------------------------------------------------------
+
+/// Paths the page may ask to have digested whatever their size and time say, in one observation.
+const MAX_FRESH: usize = 5_000;
+/// Closed documents `pending` names at once at most.
+const MAX_PENDING: usize = 16;
+
+fn root_key(grant: &Granted) -> RootKey {
+    RootKey {
+        root: grant.root.clone(),
+        scope: grant.scope.clone(),
+    }
+}
+
+/// Starts or stops watching a source's folder for a document. One subscription a document's
+/// source; a folder is watched once whoever subscribes to it.
+pub fn watch(
+    state: &AppState,
+    doc: &DocRef,
+    handle: &str,
+    on: bool,
+) -> Result<WatchState, AppError> {
+    let who = bound(state, doc, handle)?;
+    if !on {
+        state.living.unsubscribe(|sub| *sub == who);
+        return Ok(WatchState::Off);
+    }
+    match granted(state, doc, handle) {
+        Ok(grant) => Ok(state.living.subscribe(root_key(&grant), who)),
+        Err(error) if error.kind == ErrorKind::NotFound => {
+            state.living.unsubscribe(|sub| *sub == who);
+            Ok(WatchState::Unreachable)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// `SourceObservation`.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Observation {
+    pub state: WatchState,
+    pub root: String,
+    pub tree: String,
+    pub context: Context,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    pub unchanged: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listing: Option<ObservedListing>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ObservedListing {
+    pub paths: Vec<String>,
+    pub tokens: Vec<String>,
+    pub truncated: bool,
+}
+
+/// Observes a source: a listing in the sense of `list` (it is the handle's run from here on, and
+/// what it lists is what may be read), with a token for each file. `known`: the tree the page
+/// holds, answered with `unchanged` and no listing while it still is. `fresh`: paths the page
+/// wants digested whatever their size and time say; anything not a plain path inside the scope
+/// is passed over.
+pub fn observe(
+    state: &AppState,
+    doc: &DocRef,
+    handle: &str,
+    known: Option<&str>,
+    fresh: &[String],
+) -> Result<Observation, AppError> {
+    let grant = granted(state, doc, handle)?;
+    let fresh: HashSet<String> = fresh
+        .iter()
+        .take(MAX_FRESH)
+        .filter(|path| names::plain_path(path).is_some() && inside(path, &grant.scope))
+        .cloned()
+        .collect();
+    let turn = begin_listing(state, handle)?;
+    let alive = || listing_is(state, handle, turn);
+    let table = state.living.table(&grant.root);
+    let found = {
+        let mut table = lock(&table);
+        let found = observe::observe(
+            &grant.root,
+            &grant.scope,
+            &LIMITS,
+            &mut table,
+            &fresh,
+            &alive,
+        );
+        state.living.save(&mut table);
+        found
+    }
+    .map_err(list_error)?;
+    let context = revision::context(&grant.root);
+    let commit = revision::head_commit(&grant.root);
+    if !still(state, handle, &grant) {
+        return Err(gone());
+    }
+    allow(state, handle, turn, &found.paths)?;
+    let key = root_key(&grant);
+    state.living.observed(
+        &key,
+        Latest {
+            tree: found.tree.clone(),
+            context: context.clone(),
+        },
+        found.folders,
+        true,
+    );
+    state
+        .living
+        .notes(|notes| match notes.get_mut(&grant.doc, &grant.source) {
+            Some(note) if note.stale != (note.tree != found.tree) => {
+                note.stale = note.tree != found.tree;
+                ((), true)
+            }
+            _ => ((), false),
+        });
+    let unchanged = known == Some(found.tree.as_str());
+    Ok(Observation {
+        state: state.living.state_of(&key),
+        root: observe::root_token(state.living.salt(), &grant.root, &grant.scope),
+        tree: found.tree,
+        context,
+        commit,
+        unchanged,
+        listing: (!unchanged).then_some(ObservedListing {
+            paths: found.paths,
+            tokens: found.tokens,
+            truncated: found.truncated,
+        }),
+    })
+}
+
+/// `SourceNote`: what the page worked out of an observation.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SourceNote {
+    pub tree: String,
+    pub pending: u32,
+    pub uncertain: u32,
+}
+
+/// Keeps what the page worked out for a document's source, beside the folder's last observation:
+/// stale at once when the folder was last seen otherwise.
+pub fn note(
+    state: &AppState,
+    doc: &DocRef,
+    handle: &str,
+    note: SourceNote,
+) -> Result<(), AppError> {
+    let grant = granted(state, doc, handle)?;
+    if !cache::plausible_tree(&note.tree) {
+        return Err(AppError::bad_request("a tree"));
+    }
+    let latest = state.living.latest(&root_key(&grant));
+    let kept = watch::note_from(note.tree, note.pending, note.uncertain, latest.as_ref());
+    state.living.notes(|notes| {
+        notes.put(&grant.doc, &grant.source, kept);
+        ((), true)
+    });
+    Ok(())
+}
+
+/// `PendingSourceDocument`.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingDocument {
+    pub doc: Handle,
+    pub display_path: String,
+    pub sources: Vec<PendingSource>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingSource {
+    pub id: String,
+    pub handle: Handle,
+    pub scope: String,
+    /// The tree the page last noted, `""` when it never noted one.
+    pub tree: String,
+}
+
+/// One look by stat at a folder nobody is watching, as the watcher would take it: its tree.
+fn stat_pass(state: &AppState, key: &RootKey) -> Option<String> {
+    let table = state.living.table(&key.root);
+    let found = {
+        let mut table = lock(&table);
+        let found = observe::observe(
+            &key.root,
+            &key.scope,
+            &LIMITS,
+            &mut table,
+            &HashSet::new(),
+            &|| !state.living.closing(),
+        );
+        state.living.save(&mut table);
+        found.ok()?
+    };
+    let latest = Latest {
+        tree: found.tree.clone(),
+        context: revision::context(&key.root),
+    };
+    state.living.observed(key, latest, found.folders, false);
+    Some(found.tree)
+}
+
+/// Saved diagrams that are not watched as they stand, whose sources changed since the page last
+/// noted them or were never noted: the next to look at, most recently noted first, `limit` at most
+/// (and never more than `MAX_PENDING`). A folder no watch vouches for is looked at once, by stat.
+/// Each comes with a handle for its file, made without watching its folder, and a handle for each
+/// source that can be read.
+pub fn pending(state: &AppState, limit: u8) -> Vec<PendingDocument> {
+    let limit = usize::from(limit).min(MAX_PENDING);
+    let grants: Vec<SourceGrant> = state.settings.read(|settings| {
+        settings
+            .sources
+            .iter()
+            .filter(|grant| matches!(grant.doc, DocKey::File(_)))
+            .cloned()
+            .collect()
+    });
+    let notes: Vec<(DocKey, String, cache::Note)> = state.living.notes(|notes| {
+        (
+            notes
+                .iter()
+                .map(|(doc, source, note)| (doc.clone(), source.to_string(), note.clone()))
+                .collect(),
+            false,
+        )
+    });
+    let note_of = |doc: &DocKey, source: &str| {
+        notes
+            .iter()
+            .find(|(d, s, _)| d == doc && s == source)
+            .map(|(_, _, note)| note)
+    };
+    // By document, most recently noted first, then as most recently connected.
+    let mut docs: Vec<(DocKey, Vec<SourceGrant>, u64)> = Vec::new();
+    for grant in grants {
+        let at = note_of(&grant.doc, &grant.source).map_or(0, |note| note.at_ms);
+        match docs.iter_mut().find(|(doc, _, _)| *doc == grant.doc) {
+            Some((_, list, latest)) => {
+                *latest = (*latest).max(at);
+                list.push(grant);
+            }
+            None => docs.push((grant.doc.clone(), vec![grant], at)),
+        }
+    }
+    docs.sort_by_key(|doc| std::cmp::Reverse(doc.2));
+    let home = home();
+    let mut looked: HashMap<RootKey, Option<String>> = HashMap::new();
+    let mut out = Vec::new();
+    for (doc, grants, _) in docs {
+        if out.len() >= limit {
+            break;
+        }
+        let DocKey::File(path) = &doc else {
+            continue;
+        };
+        let file = Path::new(path);
+        if !file.is_file() {
+            continue;
+        }
+        let on_disk = diagram_on_disk(&doc);
+        let mut sources = Vec::new();
+        let mut changed = false;
+        for grant in grants {
+            if grant.diagram.is_some() && on_disk != grant.diagram {
+                continue;
+            }
+            let Some(root) = checked_root(&grant, home.as_deref()) else {
+                continue;
+            };
+            let key = RootKey {
+                root,
+                scope: grant.scope.clone(),
+            };
+            let note = note_of(&doc, &grant.source);
+            changed |= match note {
+                None => true,
+                Some(note) if note.stale => true,
+                // A watch vouches for a folder: what it heard is in the note already.
+                Some(_) if state.living.state_of(&key) == WatchState::Watching => false,
+                Some(note) => {
+                    if !looked.contains_key(&key) && looked.len() >= MAX_PENDING {
+                        false
+                    } else {
+                        let tree = looked
+                            .entry(key.clone())
+                            .or_insert_with(|| stat_pass(state, &key))
+                            .clone();
+                        let differs = tree.is_some_and(|tree| tree != note.tree);
+                        if differs {
+                            state
+                                .living
+                                .notes(|notes| match notes.get_mut(&doc, &grant.source) {
+                                    Some(note) => {
+                                        note.stale = true;
+                                        ((), true)
+                                    }
+                                    None => ((), false),
+                                });
+                        }
+                        differs
+                    }
+                }
+            };
+            sources.push((
+                grant.source,
+                grant.scope,
+                note.map(|note| note.tree.clone()),
+            ));
+        }
+        if !changed || sources.is_empty() {
+            continue;
+        }
+        let Ok(doc_handle) = state.grant_file_unwatched(file) else {
+            continue;
+        };
+        let sources = {
+            let mut handles = lock(&state.sources);
+            sources
+                .into_iter()
+                .map(|(id, scope, tree)| PendingSource {
+                    handle: handles.handle_for(&doc, &id),
+                    id,
+                    scope,
+                    tree: tree.unwrap_or_default(),
+                })
+                .collect()
+        };
+        out.push(PendingDocument {
+            doc: doc_handle,
+            display_path: crate::paths::display_path(file),
+            sources,
+        });
+    }
+    out
+}
+
+/// What a library tile says of the diagrams in `files` (under the project folder `root`) that
+/// have connected sources, from what was noted: summed over a diagram's sources. A diagram with
+/// none says nothing. Whether the file is still the diagram the folder was picked for is not read
+/// here (it would open every one); `resolve` and `pending` ask it.
+pub fn living_of(state: &AppState, root: &Path, files: &mut [crate::project::ProjectFile]) {
+    let grants: Vec<SourceGrant> = state.settings.read(|settings| {
+        settings
+            .sources
+            .iter()
+            .filter(|grant| matches!(grant.doc, DocKey::File(_)))
+            .cloned()
+            .collect()
+    });
+    if grants.is_empty() {
+        return;
+    }
+    let home = home();
+    state.living.notes(|notes| {
+        for file in files.iter_mut() {
+            let path = file
+                .rel_path
+                .split('/')
+                .fold(root.to_path_buf(), |at, name| at.join(name));
+            let Some(path) = path.to_str() else {
+                continue;
+            };
+            let doc = DocKey::File(path.to_string());
+            let mut living: Option<crate::project::SourceLiving> = None;
+            for grant in grants.iter().filter(|grant| grant.doc == doc) {
+                let sum = living.get_or_insert_with(Default::default);
+                match notes.get(&doc, &grant.source) {
+                    Some(note) => {
+                        sum.pending = sum.pending.saturating_add(note.pending);
+                        sum.uncertain = sum.uncertain.saturating_add(note.uncertain);
+                        sum.stale |= note.stale;
+                    }
+                    None => sum.stale = true,
+                }
+                sum.unreachable |= checked_root(grant, home.as_deref()).is_none();
+            }
+            file.living = living;
+        }
+        ((), false)
+    });
 }
 
 /// What the person is asked before a program is named as the editor: `None` when nothing needs
@@ -2182,6 +2664,387 @@ mod tests {
         assert_eq!(
             read(&state, &one, &handle, "orders/pom.xml"),
             ok("<project/>")
+        );
+    }
+
+    // --- Living Architecture ------------------------------------------------------------
+
+    fn table_files(state: &AppState) -> usize {
+        fs::read_dir(state.living.dir_for_tests())
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|e| e.file_name().to_str().is_some_and(cache::is_table_name))
+                    .count()
+            })
+            .unwrap_or(0)
+    }
+
+    fn note_of(state: &AppState, doc: &DocRef, source: &str) -> Option<cache::Note> {
+        let key = key_of(state, doc);
+        state
+            .living
+            .notes(|notes| (notes.get(&key, source).cloned(), false))
+    }
+
+    fn tile(state: &AppState, folder: &Path, rel: &str) -> Option<crate::project::SourceLiving> {
+        let mut files = vec![crate::project::ProjectFile {
+            rel_path: rel.to_string(),
+            name: "x".into(),
+            mtime_ms: 0,
+            size: 0,
+            living: None,
+        }];
+        living_of(state, &dunce::canonicalize(folder).unwrap(), &mut files);
+        files.pop().unwrap().living
+    }
+
+    #[test]
+    fn an_observation_is_a_listing_with_a_token_a_file_and_says_when_nothing_moved() {
+        let (_dir, state) = test_state();
+        let (shop, one) = (shop(), draft(&state, 1));
+        let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
+        let seen = observe(&state, &one, &handle, None, &[]).unwrap();
+        let listing = seen.listing.as_ref().unwrap();
+        assert_eq!(
+            listing.paths,
+            list(&state, &one, &handle, "").unwrap().paths
+        );
+        assert_eq!(listing.tokens.len(), 3);
+        assert!(listing.tokens.iter().all(|t| t.len() == 32));
+        assert!(!seen.unchanged);
+        assert_eq!(seen.context.kind, revision::ContextKind::None);
+        // Spelled as the page reads it: nothing about where the folder is, no commit without one.
+        let told = serde_json::to_value(&seen).unwrap();
+        let mut keys: Vec<&str> = told
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["context", "listing", "root", "state", "tree", "unchanged"]
+        );
+        assert_eq!(told["state"], "off");
+        assert_eq!(
+            told["context"],
+            serde_json::json!({"kind": "none", "token": ""})
+        );
+        let machine = dunce::canonicalize(shop.path()).unwrap();
+        assert!(!told.to_string().contains(machine.to_str().unwrap()));
+
+        // An observation is a listing: what it listed may be read, and nothing else.
+        let seen = observe(&state, &one, &handle, None, &[]).unwrap();
+        assert_eq!(
+            read(&state, &one, &handle, "orders/pom.xml"),
+            ok("<project/>")
+        );
+        assert_eq!(read(&state, &one, &handle, ".env"), ReadResult::REFUSED);
+        // What the page holds, said back: unchanged, and no listing; still a listing for reads.
+        let again = observe(&state, &one, &handle, Some(&seen.tree), &[]).unwrap();
+        assert!(again.unchanged);
+        assert_eq!(again.listing, None);
+        assert_eq!(again.tree, seen.tree);
+        assert!(serde_json::to_value(&again)
+            .unwrap()
+            .get("listing")
+            .is_none());
+        assert_eq!(
+            read(&state, &one, &handle, "orders/pom.xml"),
+            ok("<project/>")
+        );
+        // `fresh` is held to the scope and to plain paths; what is not is passed over.
+        let fresh = vec![
+            "../x".to_string(),
+            "/etc/passwd".into(),
+            "orders/pom.xml".into(),
+        ];
+        assert!(
+            observe(&state, &one, &handle, Some(&seen.tree), &fresh)
+                .unwrap()
+                .unchanged
+        );
+
+        // A handle shown with another document, or one forgotten, observes nothing.
+        let two = draft(&state, 2);
+        assert_eq!(
+            observe(&state, &two, &handle, None, &[])
+                .err()
+                .unwrap()
+                .kind,
+            ErrorKind::InvalidHandle
+        );
+        forget(&state, &one, &handle).unwrap();
+        assert_eq!(
+            observe(&state, &one, &handle, None, &[])
+                .err()
+                .unwrap()
+                .kind,
+            ErrorKind::InvalidHandle
+        );
+        assert_eq!(
+            watch(&state, &one, &handle, true).err().unwrap().kind,
+            ErrorKind::InvalidHandle
+        );
+    }
+
+    #[test]
+    fn two_connections_to_one_folder_share_a_root_a_watch_and_a_table() {
+        let (_dir, state) = test_state();
+        let state = Arc::new(state);
+        assert!(state.living.start(Box::new(watch::Host(state.clone()))));
+        let shop = shop();
+        let machine = dunce::canonicalize(shop.path()).unwrap();
+        let (one, two) = (draft(&state, 1), draft(&state, 2));
+        let a = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
+        let b = connect(&state, &two, "src_b", shop.path()).unwrap().handle;
+        assert_eq!(watch(&state, &one, &a, true).unwrap(), WatchState::Watching);
+        assert_eq!(watch(&state, &two, &b, true).unwrap(), WatchState::Watching);
+        // Asked again, nothing more is watched.
+        assert_eq!(watch(&state, &two, &b, true).unwrap(), WatchState::Watching);
+        assert_eq!(
+            state.living.held_for_tests(),
+            vec![(machine.clone(), !watch_per_folder())]
+        );
+        let (seen_a, seen_b) = (
+            observe(&state, &one, &a, None, &[]).unwrap(),
+            observe(&state, &two, &b, None, &[]).unwrap(),
+        );
+        assert_eq!(seen_a.root, seen_b.root);
+        assert_eq!(seen_a.tree, seen_b.tree);
+        assert_eq!(seen_a.state, WatchState::Watching);
+        assert_eq!(
+            (state.living.tables_for_tests(), table_files(&state)),
+            (1, 1)
+        );
+
+        // Another scope is another root, watched on its own.
+        set_scope(&state, &two, &b, "orders").unwrap();
+        let scoped = observe(&state, &two, &b, None, &[]).unwrap();
+        assert_ne!(scoped.root, seen_a.root);
+        assert_eq!(scoped.state, WatchState::Off, "not watched until asked");
+        assert_eq!(watch(&state, &two, &b, true).unwrap(), WatchState::Watching);
+        assert_eq!(state.living.tables_for_tests(), 1, "one table a folder");
+
+        // Forgetting one leaves the other's watch; the table goes with the last connection.
+        forget(&state, &one, &a).unwrap();
+        assert!(!state
+            .living
+            .held_for_tests()
+            .contains(&(machine.clone(), true)));
+        assert_eq!(table_files(&state), 1);
+        assert_eq!(watch(&state, &two, &b, false).unwrap(), WatchState::Off);
+        assert!(state.living.held_for_tests().is_empty());
+        forget(&state, &two, &b).unwrap();
+        assert_eq!(
+            (state.living.tables_for_tests(), table_files(&state)),
+            (0, 0)
+        );
+        state.living.shutdown();
+    }
+
+    fn watch_per_folder() -> bool {
+        !cfg!(any(target_os = "macos", target_os = "windows"))
+    }
+
+    #[test]
+    fn a_watch_and_a_note_move_with_the_file_and_go_with_the_connection() {
+        let (dir, state) = test_state();
+        let state = Arc::new(state);
+        assert!(state.living.start(Box::new(watch::Host(state.clone()))));
+        let shop = shop();
+        let before = saved(&state, dir.path(), "shop.draftcanvas", "d_shop");
+        let handle = connect(&state, &before, "src_a", shop.path())
+            .unwrap()
+            .handle;
+        assert_eq!(
+            watch(&state, &before, &handle, true).unwrap(),
+            WatchState::Watching
+        );
+        let seen = observe(&state, &before, &handle, None, &[]).unwrap();
+        let noted = SourceNote {
+            tree: seen.tree.clone(),
+            pending: 2,
+            uncertain: 1,
+        };
+        note(&state, &before, &handle, noted.clone()).unwrap();
+        assert!(!note_of(&state, &before, "src_a").unwrap().stale);
+        assert_eq!(
+            tile(&state, dir.path(), "shop.draftcanvas"),
+            Some(crate::project::SourceLiving {
+                pending: 2,
+                uncertain: 1,
+                stale: false,
+                unreachable: false,
+            })
+        );
+        assert_eq!(tile(&state, dir.path(), "other.draftcanvas"), None);
+
+        // Renamed by the app: the same document, so its watch and its note go along.
+        let from = key_path(&state, &before);
+        let to = dir.path().join("store.draftcanvas");
+        fs::rename(&from, &to).unwrap();
+        let DocRef::Handle(old) = &before else {
+            unreachable!()
+        };
+        let new_handle = state.grant_file(&to).unwrap();
+        state.retire_file_handle(old, &new_handle);
+        file_moved(&state, &from, &dunce::canonicalize(&to).unwrap());
+        let after = DocRef::Handle(new_handle);
+        assert_eq!(note_of(&state, &after, "src_a").unwrap().pending, 2);
+        assert_eq!(
+            tile(&state, dir.path(), "store.draftcanvas")
+                .unwrap()
+                .pending,
+            2
+        );
+        assert_eq!(tile(&state, dir.path(), "shop.draftcanvas"), None);
+        let key = RootKey {
+            root: dunce::canonicalize(shop.path()).unwrap(),
+            scope: String::new(),
+        };
+        assert_eq!(
+            state.living.subscribers(&key),
+            vec![(key_of(&state, &after), "src_a".to_string())]
+        );
+
+        // Connected again to the same folder: another connection, nothing noted of it yet.
+        connect(&state, &after, "src_a", shop.path()).unwrap();
+        assert_eq!(note_of(&state, &after, "src_a"), None);
+        assert!(state.living.subscribers(&key).is_empty());
+        assert!(state.living.held_for_tests().is_empty());
+        let handle = resolve(&state, &after, "src_a").unwrap().unwrap().handle;
+        watch(&state, &after, &handle, true).unwrap();
+        note(&state, &after, &handle, noted).unwrap();
+        // Forgotten: no watch, no note, no table.
+        forget(&state, &after, &handle).unwrap();
+        assert!(state.living.held_for_tests().is_empty());
+        assert_eq!(note_of(&state, &after, "src_a"), None);
+        assert_eq!(table_files(&state), 0);
+        state.living.shutdown();
+    }
+
+    #[test]
+    fn a_note_is_stale_once_the_folder_reads_otherwise_and_pending_names_its_diagram() {
+        let (dir, state) = test_state();
+        let shop = shop();
+        let file = saved(&state, dir.path(), "shop.draftcanvas", "d_shop");
+        let handle = connect(&state, &file, "src_a", shop.path()).unwrap().handle;
+        // Never noted: the next to look at.
+        let pending_now = pending(&state, 16);
+        assert_eq!(pending_now.len(), 1);
+        assert_eq!(pending_now[0].sources[0].tree, "");
+        let seen = observe(&state, &file, &handle, None, &[]).unwrap();
+        let noting = |tree: &str| SourceNote {
+            tree: tree.to_string(),
+            pending: 3,
+            uncertain: 0,
+        };
+        note(&state, &file, &handle, noting(&seen.tree)).unwrap();
+        assert!(
+            pending(&state, 16).is_empty(),
+            "noted, and the folder as it was"
+        );
+        assert!(!tile(&state, dir.path(), "shop.draftcanvas").unwrap().stale);
+
+        // The folder changes while nothing watches it: a look by stat finds it.
+        write(
+            shop.path(),
+            "orders/src/App.java",
+            "class App { int changed; }\n",
+        );
+        let named = pending(&state, 16);
+        assert_eq!(named.len(), 1);
+        let doc = &named[0];
+        assert_eq!(state.file(&doc.doc).unwrap().path, key_path(&state, &file));
+        assert!(doc.display_path.ends_with("shop.draftcanvas"));
+        assert_eq!(doc.sources.len(), 1);
+        assert_eq!(
+            (
+                doc.sources[0].id.as_str(),
+                doc.sources[0].handle.as_str(),
+                doc.sources[0].scope.as_str()
+            ),
+            ("src_a", handle.as_str(), "")
+        );
+        assert_eq!(doc.sources[0].tree, seen.tree);
+        let told = serde_json::to_value(doc).unwrap();
+        assert!(told.get("displayPath").is_some());
+        assert!(!told
+            .to_string()
+            .contains(shop.path().file_name().unwrap().to_str().unwrap()));
+        assert!(note_of(&state, &file, "src_a").unwrap().stale);
+        assert!(tile(&state, dir.path(), "shop.draftcanvas").unwrap().stale);
+        assert!(pending(&state, 0).is_empty());
+
+        // The page observes and notes again: nothing waits.
+        let now = observe(&state, &file, &handle, Some(&seen.tree), &[]).unwrap();
+        assert!(!now.unchanged);
+        assert!(note_of(&state, &file, "src_a").unwrap().stale);
+        note(&state, &file, &handle, noting(&now.tree)).unwrap();
+        assert!(!note_of(&state, &file, "src_a").unwrap().stale);
+        assert!(pending(&state, 16).is_empty());
+        // A note of a tree the folder no longer has is stale as it is kept.
+        note(&state, &file, &handle, noting(&seen.tree)).unwrap();
+        assert!(note_of(&state, &file, "src_a").unwrap().stale);
+
+        // A draft is never pending: there is no closed file to look at.
+        let one = draft(&state, 1);
+        connect(&state, &one, "src_a", shop.path()).unwrap();
+        assert!(pending(&state, 16)
+            .iter()
+            .all(|doc| state.file(&doc.doc).is_ok()));
+        // Another diagram saved over the file has none of its connections.
+        write(dir.path(), "shop.draftcanvas", diagram("d_other"));
+        assert!(pending(&state, 16).is_empty());
+    }
+
+    #[test]
+    fn a_note_from_the_page_is_held_to_what_a_note_is() {
+        let (_dir, state) = test_state();
+        let (shop, one) = (shop(), draft(&state, 1));
+        let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
+        for tree in ["zz", "0123456789ABCDEF0123456789ABCDEF", "../../x"] {
+            let bad = SourceNote {
+                tree: tree.into(),
+                pending: 0,
+                uncertain: 0,
+            };
+            assert!(note(&state, &one, &handle, bad).is_err(), "{tree}");
+        }
+        for json in [
+            serde_json::json!({"tree": "", "pending": -1, "uncertain": 0}),
+            serde_json::json!({"tree": "", "pending": 0.5, "uncertain": 0}),
+            serde_json::json!({"tree": "", "pending": 0, "uncertain": 0, "path": "/x"}),
+            serde_json::json!({"tree": "", "pending": 0}),
+        ] {
+            assert!(
+                serde_json::from_value::<SourceNote>(json.clone()).is_err(),
+                "{json}"
+            );
+        }
+        assert!(note_of(&state, &one, "src_a").is_none());
+    }
+
+    #[test]
+    fn watching_a_folder_that_is_not_where_it_was_says_so() {
+        let (_dir, state) = test_state();
+        let one = draft(&state, 1);
+        let shop = shop();
+        let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
+        drop(shop);
+        assert_eq!(
+            watch(&state, &one, &handle, true).unwrap(),
+            WatchState::Unreachable
+        );
+        assert_eq!(
+            observe(&state, &one, &handle, None, &[])
+                .err()
+                .unwrap()
+                .kind,
+            ErrorKind::NotFound
         );
     }
 }

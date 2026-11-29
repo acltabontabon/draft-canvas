@@ -32,9 +32,9 @@ import { baseName, folderOf, type Resolution } from '../contract';
 import type { FoundFact, FoundLink, FoundRef, FoundUnit, Provider, ProviderContext, ProviderResult } from '../run';
 import { own, type Kept } from '../sanitize';
 import { SPRING_READER, type Said } from '../sentences';
-import { MAX_BUILD_LENGTH, readGradleBuild, readGradleSettings, readPom, starterFamily, type Located } from './spring/build';
+import { MAX_BUILD_LENGTH, readGradleBuild, readGradleSettings, readPom, starterFamily, type GradleBuild, type GradleSettings, type Located, type Pom } from './spring/build';
 import { configTable, MAX_CONFIG_LENGTH, readProperties, readYaml, resolvePlaceholders, type ConfigSource, type ConfigTable, type Resolved } from './spring/config';
-import { MAX_JAVA_LENGTH, readJava, type Annotation, type JavaCall, type JavaMethod, type TypeRef, type Value } from './spring/javaDeclarations';
+import { MAX_JAVA_LENGTH, readJava, type Annotation, type JavaCall, type JavaFile, type JavaMethod, type TypeRef, type Value } from './spring/javaDeclarations';
 import { effective, isOneOf, listOf, simpleName, sourceOf, textOf, TypeIndex, TYPES, type Effective, type Known, type Source, type Text } from './spring/model';
 
 /** Files read in one run: build files and configuration first, then Java, then what is only said to be unread. */
@@ -91,6 +91,32 @@ function classify(path: string): Chosen | null {
     return config ? { kind: 'config', module, ...(config[2] === undefined ? {} : { profile: config[2] }), yaml: config[3] !== 'properties', inConfigFolder: config[1] !== undefined } : null;
   }
   return OTHER_LANGUAGE.test(tail) ? { kind: 'other', module } : null;
+}
+
+/** What a file longer than this reader reads parses to: its text is not looked at. */
+const TOO_LONG: unique symbol = Symbol('too long');
+type Parsed = JavaFile | Pom | GradleSettings | GradleBuild | null | true | typeof TOO_LONG;
+type ParseKind = 'java' | 'pom' | 'gradle-settings' | 'gradle-build' | 'other';
+
+/**
+ * How each kind of file other than configuration is parsed: a pure function of its text, its
+ * length cap included, so the run may answer from a parse an earlier run made of the same text
+ * (`ProviderContext.parse`). A source in another language is only said to be there: nothing of its
+ * text is wanted. What these return is never changed by what reads it.
+ */
+const PARSE: Readonly<Record<ParseKind, (text: string) => Parsed>> = {
+  java: (text) => (text.length > MAX_JAVA_LENGTH ? TOO_LONG : readJava(text)),
+  pom: (text) => (text.length > MAX_BUILD_LENGTH ? TOO_LONG : readPom(text)),
+  'gradle-settings': (text) => (text.length > MAX_BUILD_LENGTH ? TOO_LONG : readGradleSettings(text)),
+  'gradle-build': (text) => (text.length > MAX_BUILD_LENGTH ? TOO_LONG : readGradleBuild(text)),
+  other: () => true,
+};
+
+/** Which parse a chosen file that is not configuration takes. */
+function parseKind(path: string, kind: Exclude<Chosen['kind'], 'config'>): ParseKind {
+  if (kind !== 'build') return kind;
+  const file = baseName(path);
+  return file === 'pom.xml' ? 'pom' : file.startsWith('settings.gradle') ? 'gradle-settings' : 'gradle-build';
 }
 
 /** The files this reader means to read, in the order it reads them. */
@@ -318,7 +344,12 @@ export const springProvider: Provider = {
     for (const path of context.files) {
       const chosen = classify(path);
       if (!chosen) continue;
-      const read = await context.read(path);
+      // Java and build files are parsed through the run, which may answer from what an earlier run
+      // parsed of the same text: each parse is a pure function of one file's text, its length cap
+      // included, and nothing below changes what it returns. Configuration holds values, which live
+      // for one run, so it is read and never handed to a cache.
+      const kind = chosen.kind === 'config' ? null : parseKind(path, chosen.kind);
+      const read = kind === null ? await context.read(path) : await context.parse<Parsed>(path, kind, PARSE[kind]);
       if (read.status === 'stopped') {
         stopped = true;
         break;
@@ -328,19 +359,20 @@ export const springProvider: Provider = {
         if (chosen.kind === 'java') unread.push({ module: chosen.module, package: chosen.package });
         continue;
       }
-      const { text } = read;
       if (chosen.kind === 'other') {
         say(path, 'unsupported', because('otherLanguage'));
         continue;
       }
-      if (text.length > (chosen.kind === 'java' ? MAX_JAVA_LENGTH : chosen.kind === 'config' ? MAX_CONFIG_LENGTH : MAX_BUILD_LENGTH)) {
+      const text = 'text' in read ? read.text : '';
+      const parsed = 'value' in read ? read.value : TOO_LONG;
+      if (kind === null ? text.length > MAX_CONFIG_LENGTH : parsed === TOO_LONG) {
         say(path, 'skipped', because('tooLong'));
         if (chosen.kind === 'java') unread.push({ module: chosen.module, package: chosen.package });
         continue;
       }
       say(path, 'scanned');
       if (chosen.kind === 'java') {
-        const source = sourceOf(path, chosen.module, readJava(text));
+        const source = sourceOf(path, chosen.module, parsed as JavaFile);
         sources.push(source);
         index.add(source);
         if (source.file.stoppedAt !== undefined) say(path, 'unresolved', because('stoppedAt', source.file.stoppedAt));
@@ -356,7 +388,7 @@ export const springProvider: Provider = {
         const file = baseName(path);
         const folder = chosen.module;
         if (file === 'pom.xml') {
-          const pom = readPom(text);
+          const pom = parsed as Pom | null;
           if (!pom) {
             say(path, 'unsupported', because('notBuildFile'));
             continue;
@@ -380,7 +412,7 @@ export const springProvider: Provider = {
           if (pom.computed !== undefined) say(path, 'unresolved', because('modulesComputed', pom.computed));
           pomDeps.push({ folder, artifacts: pom.dependencies, path });
         } else if (file.startsWith('settings.gradle')) {
-          const settings = readGradleSettings(text);
+          const settings = parsed as GradleSettings;
           gradleRoots.add(folder);
           const build = buildAt(folder, 'gradle');
           build.refs.push(ref(path, settings.rootName?.line));
@@ -393,7 +425,7 @@ export const springProvider: Provider = {
           }
           if (settings.computed !== undefined) say(path, 'unresolved', because('includesComputed', settings.computed));
         } else {
-          const gradle = readGradleBuild(text);
+          const gradle = parsed as GradleBuild;
           const build = buildAt(folder, 'gradle');
           build.refs.push(ref(path));
           for (const starter of gradle.starters) build.starters.push({ ...starter, path });

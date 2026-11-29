@@ -144,7 +144,9 @@ function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean, h
       if (!id || room === null) return 'unreadable node change';
       if (candidate.value === null) return { kind: 'node', id, room, value: null };
       const value = sanitizeNode(candidate.value, id);
-      return value ? { kind: 'node', id, room, value: held === null ? value : provenanceOf(value, file, 'node', held) } : `unreadable node ${id}`;
+      if (!value) return `unreadable node ${id}`;
+      const read = held === null ? value : provenanceOf(value, file, 'node', held);
+      return { kind: 'node', id, room, value: own || held === null ? read : keptOnlyAsHeld(read, file, 'node') };
     }
     case 'edge': {
       const id = safeId(candidate.id);
@@ -152,7 +154,7 @@ function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean, h
       if (!id || room === null) return 'unreadable connector change';
       if (candidate.value === null) return { kind: 'edge', id, room, value: null };
       const value = sanitizeEdge(candidate.value, id, file.sources ?? []);
-      return value ? { kind: 'edge', id, room, value: own ? value : joinOnlyAsHeld(held === null ? value : provenanceOf(value, file, 'edge', held), file) } : `unreadable connector ${id}`;
+      return value ? { kind: 'edge', id, room, value: own ? value : held === null ? joinOnlyAsHeld(value, file) : keptOnlyAsHeld(joinOnlyAsHeld(provenanceOf(value, file, 'edge', held), file), file, 'edge') } : `unreadable connector ${id}`;
     }
     case 'flow': {
       const id = safeId(candidate.id);
@@ -306,8 +308,10 @@ function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument,
   if (!located) return null;
   const current = (target === 'node' ? nodeValue(located.value as Parameters<typeof nodeValue>[0]) : located.value) as Record<string, unknown>;
   const merged: Record<string, unknown> = { ...current };
-  // A join is the owner's to make or take back: a collaborator's word on it is not read.
-  const theirs = (key: string): boolean => own || target !== 'edge' || key !== 'confirmed';
+  // A join is the owner's to make or take back, and so is what the owner keeps as drawn against a
+  // source: a collaborator's word on either is not read.
+  // `trusted` is the owner's word too (their commit, read by a collaborator), so it keeps `kept`.
+  const theirs = (key: string): boolean => own || (key !== 'kept' && (target !== 'edge' || key !== 'confirmed')) || (trusted && key === 'kept');
   for (const key of keys) if (theirs(key)) merged[key] = set[key];
   for (const key of unset as string[]) if (theirs(key)) delete merged[key];
   // Their change to what it joins (its ends, its references) leaves nothing joined.
@@ -368,6 +372,17 @@ function joinOnlyAsHeld(value: DraftEdge, file: DraftDocument): DraftEdge {
   const same = current?.confirmed === true && current.source === value.source && current.target === value.target && JSON.stringify(current.evidence ?? []) === JSON.stringify(value.evidence ?? []);
   const { confirmed: _confirmed, ...rest } = value;
   return same ? { ...rest, confirmed: true } : rest;
+}
+
+/**
+ * A collaborator's whole shape or connector with what the owner keeps as drawn as the owner has it:
+ * the element under that id in `file` keeps its own `kept`, and a new one keeps none. They never
+ * set it, clear it or carry it onto something else.
+ */
+function keptOnlyAsHeld<T extends { id: string; kept?: unknown }>(value: T, file: DraftDocument, kind: 'node' | 'edge'): T {
+  const current = elementsOf(indexOf(file), kind).get(value.id)?.value as { kept?: unknown } | undefined;
+  const { kept: _kept, ...rest } = value;
+  return (current?.kept === undefined ? rest : { ...rest, kept: current.kept }) as T;
 }
 
 /** A shape or a connector as a load would keep it, or `null` for one it would not keep at all. */

@@ -128,6 +128,13 @@ pub enum HostEvent {
         reason: String,
         token: String,
     },
+    /// Connected folders may read differently (`sources/watch.rs`): a hint, with no paths and no
+    /// names. `handles`: the live handles of the sources on them; `others`: a source with no
+    /// live handle is on one too (a diagram that is not open: `source_pending` says which).
+    SourcesChanged {
+        handles: Vec<Handle>,
+        others: bool,
+    },
 }
 
 struct Bus {
@@ -209,6 +216,8 @@ pub struct AppState {
     pub grants: Mutex<Grants>,
     /// Handles for connected sources (`sources/`): apart from `grants`, whose handles name files.
     pub sources: Mutex<crate::sources::Handles>,
+    /// What is kept and watched of connected folders (`sources/watch.rs`).
+    pub living: crate::sources::watch::Living,
     pub explorer: Mutex<crate::explorer::Explorer>,
     pub recents: Recents,
     pub settings: SettingsStore,
@@ -234,6 +243,7 @@ impl AppState {
             watches: Mutex::new(None),
             grants: Mutex::default(),
             sources: Mutex::default(),
+            living: crate::sources::watch::Living::new(local_data_dir.join("sources-cache")),
             explorer: Mutex::default(),
             recents: Recents::new(config_dir),
             settings: SettingsStore::new(config_dir),
@@ -419,6 +429,13 @@ mod tests {
                     message: "hi".into(),
                 },
                 json!({"type": "notice", "message": "hi"}),
+            ),
+            (
+                HostEvent::SourcesChanged {
+                    handles: vec!["s_1".into()],
+                    others: true,
+                },
+                json!({"type": "sources-changed", "handles": ["s_1"], "others": true}),
             ),
         ];
         for (event, want) in cases {

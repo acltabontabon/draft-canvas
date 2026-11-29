@@ -1,4 +1,7 @@
 import { relativeTime } from '../../lib/relativeTime';
+import { awarenessWords } from '../../living/review';
+import { sourceKeyOf } from '../sources';
+import { reviewWhenRead } from '../../store/living/review';
 import type { ProjectFile, ProjectInfo, RecentItem, RecoveryEntry } from '../api';
 import type { DesktopController } from '../controller';
 import { desktopStore, type DesktopState, type FileTarget, type ProjectState } from '../store';
@@ -10,6 +13,9 @@ export function folderOf(file: ProjectFile): string {
   return file.relPath.includes('/') ? file.relPath.slice(0, file.relPath.lastIndexOf('/')) : '';
 }
 
+/** What a working copy's sources last said here, by the key its sources are kept under. */
+const livingOf = (key: string) => desktopStore.getSnapshot().awareness.get(key);
+
 export function draftTile(entry: RecoveryEntry, controller: DesktopController): BrowseTile {
   const fromFile = entry.origin.kind === 'file';
   const name = entry.origin.kind === 'file' ? entry.origin.name : entry.title;
@@ -19,14 +25,18 @@ export function draftTile(entry: RecoveryEntry, controller: DesktopController): 
     kind: 'document',
     name,
     // Changes to a file were left unsaved when the app closed without asking: that one is a warning.
-    meta: fromFile ? `Unsaved changes · ${when}` : when,
+    meta: [fromFile ? `Unsaved changes · ${when}` : when, awarenessWords(livingOf(sourceKeyOf({ kind: 'draft', recoveryId: entry.id })))].filter(Boolean).join(' · '),
+    ...((livingOf(sourceKeyOf({ kind: 'draft', recoveryId: entry.id }))?.pending ?? 0) > 0 ? { living: true } : {}),
     edited: true,
     when: entry.updatedAt,
     label: fromFile ? `Recover unsaved changes to ${name}` : `Open ${name}, a draft not saved to a file`,
     description: fromFile ? `Changes to ${name} that were never saved · ${when}` : `Saved locally, not to a file · ${when}`,
     haystack: name.toLowerCase(),
     thumbnail: { key: `draft:${entry.id}:${entry.updatedAt}`, load: () => controller.peek({ kind: 'draft', id: entry.id }) },
-    onOpen: () => void controller.recover(entry.id),
+    onOpen: () => {
+      if ((livingOf(sourceKeyOf({ kind: 'draft', recoveryId: entry.id }))?.pending ?? 0) > 0) reviewWhenRead();
+      void controller.recover(entry.id);
+    },
     action: { label: `Discard ${name}`, icon: 'trash', run: () => void controller.discardRecovery(entry.id) },
   };
 }
@@ -36,7 +46,8 @@ export function recentTile(item: RecentItem, controller: DesktopController): Bro
     entryKey: `recent:${item.handle}`,
     kind: 'document',
     name: item.name,
-    meta: relativeTime(item.lastOpenedMs),
+    meta: [relativeTime(item.lastOpenedMs), awarenessWords(livingOf(sourceKeyOf({ kind: 'file', path: item.displayPath })))].filter(Boolean).join(' · '),
+    ...((livingOf(sourceKeyOf({ kind: 'file', path: item.displayPath }))?.pending ?? 0) > 0 ? { living: true } : {}),
     // A file outside every project is only ever known by when it was last opened.
     when: item.lastOpenedMs,
     label: `Open ${item.name}`,
@@ -67,13 +78,18 @@ export function projectTile(file: ProjectFile, project: ProjectInfo, controller:
     entryKey: key,
     kind: 'document',
     name: file.name,
-    meta: folder ? `${folder} · ${relativeTime(file.mtimeMs)}` : relativeTime(file.mtimeMs),
+    meta: [folder, relativeTime(file.mtimeMs), awarenessWords(file.living)].filter(Boolean).join(' · '),
     when: file.mtimeMs,
     label: `Open ${file.name}`,
+    ...(file.living && file.living.pending > 0 ? { living: true } : {}),
     description: `${folder || project.name} · edited ${relativeTime(file.mtimeMs)}`,
     haystack: `${file.relPath} ${project.name}`.toLowerCase(),
     thumbnail: { key: `${key}:${file.mtimeMs}:${file.size}`, load: () => controller.peek({ kind: 'project', project: project.handle, relPath: file.relPath }) },
-    onOpen: () => void controller.openProjectFile(project.handle, file.relPath),
+    onOpen: () => {
+      // Changes waiting from its sources: the diagram opens on reviewing them, as the line said.
+      if (file.living && file.living.pending > 0) reviewWhenRead();
+      void controller.openProjectFile(project.handle, file.relPath);
+    },
     ...fileBacked(file.name, { kind: 'project', project: project.handle, relPath: file.relPath, name: file.name }),
   };
 }

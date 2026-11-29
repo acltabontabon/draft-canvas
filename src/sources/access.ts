@@ -29,6 +29,29 @@ export interface OpenedSource {
   revision?: { commit?: string; dirty?: boolean };
 }
 
+/** Which line of work a folder is on (`SourceContext` on the desktop): a token, never a name. */
+export interface ObservedContext {
+  kind: 'branch' | 'detached' | 'none' | 'busy';
+  token: string;
+}
+
+/**
+ * A folder as the shell observed it (`source_observe`): a listing with a token per file, and a
+ * reader that lists exactly that and reads what it listed. Good for one run, like `open`'s.
+ */
+export interface ObservedSource {
+  state: 'watching' | 'partial' | 'off';
+  /** The folder and scope, as a token for this run of the app: equal roots read the same files. */
+  root: string;
+  tree: string;
+  context: ObservedContext;
+  revision?: { commit?: string };
+  /** `tree` is the one asked about: nothing was listed, and there is no reader. */
+  unchanged: boolean;
+  files?: [string, string][];
+  reader?: RepoReader;
+}
+
 export interface SourceAccess {
   /** The person picks a folder for a source. `null` when they do not. The name is the folder's own, as a suggestion. */
   connect(documentKey: string, sourceId: string): Promise<{ name: string } | null>;
@@ -48,4 +71,14 @@ export interface SourceAccess {
   forget(documentKey: string, sourceId: string): Promise<void>;
   /** Asks the browser to allow reading a folder again. Must be called from the person's own click. */
   allowAgain?(documentKey: string, sourceId: string): Promise<boolean>;
+  /**
+   * Where the shell keeps a table of the folder (the desktop): observes it, cheaply when nothing
+   * changed (`known`). `fresh` names files whose token is worked out from their bytes whatever their
+   * size and time say. Absent where there is no such table (a browser): a run reads every file.
+   */
+  observe?(documentKey: string, sourceId: string, scope: string, known?: string, fresh?: readonly string[]): Promise<ObservedSource | { unavailable: Unavailable }>;
+  /** Starts or stops the shell watching the folder for this document. */
+  watch?(documentKey: string, sourceId: string, on: boolean): Promise<void>;
+  /** Keeps what was worked out of an observation beside it, for the library. */
+  note?(documentKey: string, sourceId: string, note: { tree: string; pending: number; uncertain: number }): Promise<void>;
 }

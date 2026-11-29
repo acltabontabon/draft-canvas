@@ -1,4 +1,6 @@
-import { declareReader, discover, KNOWN_READERS, memoryReader, parseSnapshot, type DiscoverOptions, type ParseResult, type Provider, type ProviderContext, type ReaderDeclaration, type RepoReader, type Snapshot } from '../../src/discovery';
+import { expect } from 'vitest';
+import { createParseCache, declareReader, discover, KNOWN_READERS, memoryReader, parseSnapshot, snapshotText, type DiscoverOptions, type ParseResult, type Provider, type ProviderContext, type ReadResult, type ReaderDeclaration, type RepoListing, type RepoReader, type Snapshot } from '../../src/discovery';
+import { sha256Hex } from '../../src/lib/sha256';
 
 export const SOURCE = { id: 'src_shop', name: 'Shop' };
 
@@ -10,6 +12,74 @@ export function ticking(start = Date.UTC(2026, 0, 1)): () => number {
 
 export function run(reader: RepoReader, providers: readonly Provider[], extra: Partial<DiscoverOptions> = {}): Promise<Snapshot> {
   return discover(reader, { source: SOURCE, providers, now: ticking(), ...extra });
+}
+
+/** The snapshot as written, with `taken` left out: what two runs over the same files must agree on byte for byte. */
+export const textOf = (snapshot: Snapshot): string => snapshotText({ ...snapshot, taken: { at: '', ms: 0 } });
+
+/** A token as an observation lists one: the same while a file's text is, and saying nothing of it. */
+export const tokenFor = (text: string, salt = 'test'): string => sha256Hex(`${salt}\u0000${text}`).slice(0, 32);
+
+/**
+ * `run`, and then the same run twice more through one parse cache whose every value is frozen:
+ * first over the same answers with tokens beside them (the cache learns them), then again (it
+ * answers from them without reading). Both must give the cold run's snapshot byte for byte, and a
+ * provider that changes a parse it was given back throws. Returns the cold run's snapshot, from the
+ * reader as given, so what a test asks of the reader holds as before. A run that is stopped from
+ * outside (`signal`) cannot be replayed, and is run once.
+ */
+export async function runTwice(reader: RepoReader, providers: readonly Provider[], extra: Partial<DiscoverOptions> = {}): Promise<Snapshot> {
+  if (extra.signal || extra.cache) return run(reader, providers, extra);
+  const cache = createParseCache({ freeze: true });
+  let listing: { value?: RepoListing; threw?: unknown } | undefined;
+  const results = new Map<string, { value?: ReadResult; threw?: unknown }>();
+  const recording: RepoReader = {
+    list: async () => {
+      try {
+        const value = await reader.list();
+        listing ??= { value };
+        return value;
+      } catch (error) {
+        listing ??= { threw: error };
+        throw error;
+      }
+    },
+    read: async (path) => {
+      try {
+        const value = await reader.read(path);
+        if (!results.has(path)) results.set(path, { value });
+        return value;
+      } catch (error) {
+        if (!results.has(path)) results.set(path, { threw: error });
+        throw error;
+      }
+    },
+  };
+  const cold = await run(recording, providers, { ...extra, cache });
+  const replay: RepoReader = {
+    list: async () => {
+      if (!listing || listing.threw !== undefined || !listing.value) throw listing?.threw ?? new Error('not listed');
+      const { value } = listing;
+      if (!Array.isArray(value.paths)) return value;
+      const tokens = value.paths.map((path) => {
+        const result = results.get(path)?.value;
+        return result?.status === 'ok' ? tokenFor(result.text) : '';
+      });
+      return { ...value, tokens };
+    },
+    read: async (path) => {
+      const result = results.get(path);
+      if (!result) return { status: 'unreadable' };
+      if (result.threw !== undefined) throw result.threw;
+      return result.value!;
+    },
+  };
+  const { onProgress: _onProgress, ...quiet } = extra;
+  const warm = await run(replay, providers, { ...quiet, cache, root: 'twice' });
+  const hot = await run(replay, providers, { ...quiet, cache, root: 'twice' });
+  expect(textOf(warm)).toBe(textOf(cold));
+  expect(textOf(hot)).toBe(textOf(cold));
+  return cold;
 }
 
 /** A reader that records every path it is asked to read, and can list in any order. */

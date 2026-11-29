@@ -254,6 +254,74 @@ export interface SourceRevision {
   commit?: string;
 }
 
+/**
+ * Whether the shell is watching a source's folder. `partial`: only part of it (a platform whose
+ * watches are per folder ran out of them), so changes elsewhere are found only when the folder is
+ * looked at again. `off`: not watched; `unreachable`: the folder is not where it was.
+ */
+export type SourceWatchState = 'watching' | 'partial' | 'off' | 'unreachable';
+
+/**
+ * Which line of work a source's folder is on, as far as its `.git` says, and never its name: a
+ * token of the ref `HEAD` names (`branch`), of the commit it is detached at (`detached`), of no
+ * repository (`none`), or `busy` while a checkout, merge, rebase or similar is part way through.
+ * The same branch gives the same token for as long as the folder is connected.
+ */
+export interface SourceContext {
+  kind: 'branch' | 'detached' | 'none' | 'busy';
+  /** 32 lowercase hex characters; `''` when `busy`. */
+  token: string;
+}
+
+/**
+ * What the shell observed of a source: the same listing `sourceList` gives, with a token per file
+ * that is the same while the file's bytes are, worked out only for files whose size or time
+ * changed. An observation is a listing in the sense of `sourceList`: reads are counted from it.
+ */
+export interface SourceObservation {
+  state: SourceWatchState;
+  /**
+   * The folder and scope, as a token salted for this run of the app: two connections with the same
+   * `root` read the same files. Means nothing to anyone else, and nothing after a restart.
+   */
+  root: string;
+  /** A token of every listed path and its file token: equal trees are equal files with equal bytes. */
+  tree: string;
+  context: SourceContext;
+  commit?: string;
+  /** `tree` is the one the page said it knew: no listing follows. */
+  unchanged: boolean;
+  /** Absent when `unchanged`. `tokens` is parallel to `paths`, `''` for a file over the size cap. */
+  listing?: { paths: string[]; tokens: string[]; truncated: boolean };
+}
+
+/** What the page worked out for a source, kept by the shell beside its observation for the library. */
+export interface SourceNote {
+  /** The observation it was worked out from. */
+  tree: string;
+  pending: number;
+  uncertain: number;
+}
+
+/**
+ * What a library tile says of a diagram's connected sources together, from what the page last
+ * noted (`sourceNote`): `stale` when something under a folder changed since.
+ */
+export interface SourceLiving {
+  pending: number;
+  uncertain: number;
+  stale: boolean;
+  unreachable: boolean;
+}
+
+/** A closed diagram whose sources changed since the page last noted them: the next to look at. */
+export interface PendingSourceDocument {
+  /** A handle for the diagram's file, as `projectGrantFile` gives. */
+  doc: Handle;
+  displayPath: string;
+  sources: { id: string; handle: Handle; scope: string; tree: string }[];
+}
+
 export interface HostBoot {
   /** The app's version, which is also the installer's. */
   version: string;
@@ -644,4 +712,18 @@ export interface DesktopApi {
   sourceForget(doc: SourceDocument, handle: Handle): Promise<void>;
   /** Opens a file of the source in the editor chosen in Settings (`DesktopSettings.sourceEditor`). */
   sourceOpenInEditor(doc: SourceDocument, handle: Handle, path: string, line?: number): Promise<void>;
+
+  // Living Architecture: the shell watches connected folders and says when one may read
+  // differently (`sources-changed`, a hint with no paths). What changed is the page's to work out.
+  /** Starts or stops watching a source's folder for this document. Watches are shared by folder. */
+  sourceWatch(doc: SourceDocument, handle: Handle, on: boolean): Promise<SourceWatchState>;
+  /**
+   * Observes the folder. `known`: the tree the page holds, answered with `unchanged` when it still
+   * is. `fresh`: paths whose token is worked out from their bytes whatever their size and time say.
+   */
+  sourceObserve(doc: SourceDocument, handle: Handle, known?: string, fresh?: string[]): Promise<SourceObservation>;
+  /** Keeps what the page worked out of an observation, for the library. */
+  sourceNote(doc: SourceDocument, handle: Handle, note: SourceNote): Promise<void>;
+  /** Closed diagrams whose sources changed since they were last noted, most recently used first. */
+  sourcePending(limit: number): Promise<PendingSourceDocument[]>;
 }
