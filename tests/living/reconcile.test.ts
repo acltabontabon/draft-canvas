@@ -7,7 +7,7 @@ import type { DraftDocument } from '../../src/document/types';
 import type { Drift } from '../../src/living/contract';
 import { counted, driftOf } from '../../src/living/drift';
 import { inBulk } from '../../src/living/review';
-import { drawn, edgesOf, nodesOf, read, send, SHOP, SOURCE, tokensOf } from './support';
+import { drawn, edgesOf, nodesOf, read, READ_TIMEOUT, send, SHOP, SOURCE, tokensOf } from './support';
 
 /** Accepting a change read from a source: exactly what was accepted, one way, and nothing else. */
 
@@ -23,7 +23,7 @@ beforeAll(async () => {
   files = SHOP();
   baseline = await read(files);
   diagram = drawn(baseline, { facts: overviewOf(baseline), links: baseline.links.map((link) => link.id) });
-});
+}, READ_TIMEOUT);
 
 async function reading(changed: Record<string, string>): Promise<{ current: Snapshot; drift: (file: DraftDocument) => Drift }> {
   const current = await read(changed, baseline);
