@@ -120,6 +120,10 @@ const COMMANDS: &[&str] = &[
     "source_revision",
     "source_forget",
     "source_open_in_editor",
+    "source_watch",
+    "source_observe",
+    "source_note",
+    "source_pending",
 ];
 
 fn main() {

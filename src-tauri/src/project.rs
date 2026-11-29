@@ -58,6 +58,23 @@ pub struct ProjectFile {
     pub mtime_ms: u64,
     #[ts(type = "number")]
     pub size: u64,
+    /// What the page last worked out of the diagram's connected sources (`sources::living_of`);
+    /// absent for a diagram with none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub living: Option<SourceLiving>,
+}
+
+/// `SourceLiving`: a diagram's connected sources together, as a library tile says them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceLiving {
+    pub pending: u32,
+    pub uncertain: u32,
+    /// Something under a folder changed since the page last noted it, or it never did.
+    pub stale: bool,
+    /// A folder is not where it was.
+    pub unreachable: bool,
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -138,6 +155,7 @@ pub fn scan(root: &Path, limits: &Limits) -> Result<Scan, AppError> {
                         .map(|d| d.as_millis() as u64)
                         .unwrap_or(0),
                     size: meta.len(),
+                    living: None,
                 });
             }
         }
@@ -476,10 +494,24 @@ mod tests {
             name: "b".into(),
             mtime_ms: 5,
             size: 7,
+            living: None,
         };
         assert_eq!(
-            serde_json::to_value(file).unwrap(),
+            serde_json::to_value(&file).unwrap(),
             serde_json::json!({"relPath": "a/b.draftcanvas", "name": "b", "mtimeMs": 5, "size": 7})
+        );
+        let living = ProjectFile {
+            living: Some(SourceLiving {
+                pending: 2,
+                uncertain: 1,
+                stale: true,
+                unreachable: false,
+            }),
+            ..file
+        };
+        assert_eq!(
+            serde_json::to_value(living).unwrap()["living"],
+            serde_json::json!({"pending": 2, "uncertain": 1, "stale": true, "unreachable": false})
         );
     }
 }

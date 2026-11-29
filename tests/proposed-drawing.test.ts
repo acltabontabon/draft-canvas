@@ -77,10 +77,11 @@ describe('the proposed mark, in the file', () => {
   });
 
   it('came with a format the version before opens unchanged into', () => {
-    expect(CURRENT_VERSION).toBe(39);
+    expect(CURRENT_VERSION).toBeGreaterThanOrEqual(39);
     const old = { ...JSON.parse(serializeDocument(store())), version: 38 };
     const { doc, applied } = migrateToCurrent(old);
-    expect(applied).toEqual([38]);
+    // Every step from v38 on changes nothing in a file that does not use what it added.
+    expect(applied).toEqual(Array.from({ length: CURRENT_VERSION - 38 }, (_, index) => 38 + index));
     expect({ ...doc, version: 38 }).toEqual(old);
   });
 

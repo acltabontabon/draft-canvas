@@ -15,6 +15,8 @@ import { motionMs, prefersReducedMotion } from '../../lib/motion';
 import { DesktopStatus } from '../../desktop/ui/DesktopStatus';
 import { hostKind } from '../../host/hostInfo';
 import { useUiStore } from '../../store/uiStore';
+import { useLivingStore } from '../../store/livingStore';
+import { startReview } from '../../store/living/review';
 import { pointsOf } from '../../document/openPoints';
 import { checksOf } from '../../store/checks';
 import { roomMayHaveOutage } from '../../store/outage';
@@ -377,15 +379,30 @@ function SourcesChip() {
   // Root-only and carried into every view, so the view on screen already holds the whole list.
   const total = useEditorStore((state) => state.document.sources?.length ?? 0);
   const panelOpen = useUiStore((state) => total > 0 && state.sourcesPanelOpen);
+  // Two numbers from Living Architecture's small store: what connected sources read differently.
+  const pending = useLivingStore((state) => (total > 0 ? state.pending : 0));
+  const checking = useLivingStore((state) => total > 0 && Object.values(state.bySource).some((source) => source.freshness === 'checking'));
   if (total === 0) return null;
   const label = count(total, 'source');
+  const waiting = pending > 0 ? `${pending} to review` : null;
+  // With something waiting, the chip is the way into reviewing it; otherwise it opens the panel.
+  const onClick = (): void => {
+    if (waiting && startReview()) return;
+    useUiStore.getState().setSourcesPanelOpen(!panelOpen);
+  };
+  const description = waiting
+    ? `${count(pending, 'change')} read differently in source since it was last reviewed. Review them on the canvas.`
+    : checking
+      ? 'Checking sources.'
+      : 'What this diagram is connected to, and what was read from it.';
   return (
     <>
-      <Tooltip content={{ title: 'Sources', description: 'What this diagram is connected to, and what was read from it.' }}>
+      <Tooltip content={{ title: waiting ? 'Changes to review' : 'Sources', description }}>
         {(tip) => (
-          <button type="button" className="dc-status-sources" aria-label={`Sources: ${label}`} aria-expanded={panelOpen} onClick={() => useUiStore.getState().setSourcesPanelOpen(!panelOpen)} {...tip}>
+          <button type="button" className="dc-status-sources" data-waiting={waiting ? 'true' : undefined} aria-label={waiting ? `Sources: ${label}, ${waiting}` : `Sources: ${label}`} aria-expanded={waiting ? undefined : panelOpen} onClick={onClick} {...tip}>
             <span className="dc-status-sources-glyph" aria-hidden="true" />
             {label}
+            {waiting && <span className="dc-status-sources-waiting"> · {waiting}</span>}
           </button>
         )}
       </Tooltip>

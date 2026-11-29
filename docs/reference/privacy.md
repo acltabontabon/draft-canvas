@@ -128,6 +128,12 @@ nothing anywhere. See [Connected sources](../guides/connected-sources.md) for wh
   command line it is a plain hash, which could confirm a guess at a file's exact text, so treat
   such a snapshot as you would those files. A source connected in the app is read under a key kept
   with the connection, and its hash confirms nothing to anyone else.
+- To keep a diagram matched to its source, the desktop app watches a connected folder while a
+  diagram citing it is open, and keeps a table of each file's path, size, times and a salted hash of
+  its bytes in its own data folder (`sources-cache/`), with what each diagram's sources last said
+  for the library. Never file contents. The table is rebuilt whenever it cannot be trusted, and goes
+  with the last connection to the folder. What was reviewed is kept on the device; what you keep as
+  drawn or leave out of a diagram is written in the diagram.
 - A diagram lists a connected source by an id and a name only. Where the source is on your machine
   is never in the diagram.
 - In the desktop app the folder you pick is kept in the app's settings, and belongs to the file the

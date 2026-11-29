@@ -4,7 +4,7 @@ import { asyncapiProvider, discover, memoryReader, openapiProvider, parseSnapsho
 import { MAX_DATA_LENGTH } from '../../src/discovery/providers/data';
 import { MAX_OPERATIONS } from '../../src/discovery/providers/openapi';
 import { ASYNCAPI_READER, OPENAPI_READER } from '../../src/discovery/sentences';
-import { run } from './support';
+import { runTwice } from './support';
 
 /**
  * The two specification readers: an OpenAPI or Swagger document, and an AsyncAPI one, read as data
@@ -13,7 +13,8 @@ import { run } from './support';
  */
 
 const both = [asyncapiProvider, openapiProvider];
-const read = (files: Record<string, string>): Promise<Snapshot> => run(memoryReader(files), both);
+// Read twice more through one frozen parse cache, once with tokens: a specification is never cached, and each case must give the same snapshot.
+const read = (files: Record<string, string>): Promise<Snapshot> => runTwice(memoryReader(files), both);
 /** Every fact as `reader kind "name" origin/resolution in=parent {attrs} why="…"`, sorted. */
 const lines = (snapshot: Snapshot): string[] => {
   const byId = new Map(snapshot.facts.map((fact) => [fact.id, fact]));

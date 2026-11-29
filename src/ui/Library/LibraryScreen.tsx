@@ -1,4 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import type { Awareness } from '../../living/contract';
+import { awarenessWords } from '../../living/review';
+import { reviewWhenRead } from '../../store/living/review';
 import { readSecureProjectFile } from '../../export/secureProject';
 import { IMPORT_ACCEPT, routeImportFile, unsupportedNotice } from '../../import/route';
 import type { DraftSummary } from '../../document/types';
@@ -62,6 +65,16 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   const [confirmDelete, setConfirmDelete] = useState<DraftSummary | null>(null);
   const [renaming, setRenaming] = useState<DraftSummary | null>(null);
   const [securePendingFile, setSecurePendingFile] = useState<File | null>(null);
+  // What each diagram's connected sources said when last read on this device: one pass over what is kept.
+  const [awareness, setAwareness] = useState<ReadonlyMap<string, Awareness>>(() => new Map());
+  useEffect(() => {
+    let live = true;
+    // Loaded with the read: what the device keeps of sources is no part of the library's own code.
+    void import('../../sources/storage').then((storage) => storage.listAwareness()).then((read) => live && setAwareness(read));
+    return () => {
+      live = false;
+    };
+  }, [session.library]);
 
   // A project can vanish out from under the current view (deleted from
   // another tab, or a stale selection after this session's own delete
@@ -390,7 +403,11 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
                       const title = event.currentTarget.querySelector('.dc-library-item-title');
                       event.currentTarget.title = title && title.scrollWidth > title.clientWidth ? entry.title : '';
                     }}
-                    onClick={() => void session.openDocument(entry.id)}
+                    onClick={() => {
+                      // Changes waiting from its sources: it opens on reviewing them, as the card said.
+                      if ((awareness.get(entry.id)?.pending ?? 0) > 0) reviewWhenRead();
+                      void session.openDocument(entry.id);
+                    }}
                   >
                     <DocumentPreview shape={entry.shape} />
                     <span className="dc-library-item-text">
@@ -398,7 +415,9 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
                       {/* Element and connector counts used to live here. They said nothing anyone
                           was deciding between two rows on — the fingerprint already shows how big
                           and how tangled a canvas is, and shows it faster. */}
-                      <span className="dc-library-item-meta">{relativeTime(entry.updatedAt)}</span>
+                      <span className="dc-library-item-meta" data-living={(awareness.get(entry.id)?.pending ?? 0) > 0 ? 'true' : undefined}>
+                        {[relativeTime(entry.updatedAt), awarenessWords(awareness.get(entry.id))].filter(Boolean).join(' · ')}
+                      </span>
                     </span>
                   </button>
                   <div className="dc-library-item-actions">

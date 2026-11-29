@@ -128,7 +128,7 @@ describe('what a device keeps of a source', () => {
     const { openDB } = await import('idb');
     const snapshot = await read();
     await saveSnapshot('d_one', 'src_shop', snapshot);
-    const db = await openDB('draft-canvas-sources', 2);
+    const db = await openDB('draft-canvas-sources', 3);
     await db.put('snapshots', { diagramId: 'd_one', sourceId: 'src_shop', slot: 0, text: snapshotText(snapshot).replace('"shop"', '"/Users/me/work/shop\\u202e"'), bytes: 1, savedAt: 1 });
     await db.put('snapshots', { diagramId: 'd_one', sourceId: 'src_shop', slot: 1, text: '{"schema":"draftcanvas.discovery/1","facts":[{"name":"password=hunter2"}]}', bytes: 1, savedAt: 1 });
     await db.put('sources', { diagramId: 'd_one', sourceId: 'src_shop', scope: '../../etc', revision: { commit: 'not a commit' }, decisions: { ok: 'kept', big: 'x'.repeat(10_000), ['k'.repeat(500)]: 1 }, updatedAt: 'yesterday', path: '/Users/me/work/shop' });
@@ -150,7 +150,7 @@ describe('what a device keeps of a source', () => {
     const { openDB } = await import('idb');
     for (const [index, scope] of ['/etc', '..', 'a/../../b', 7, null, { folder: 'orders' }, 'a\u0000b'].entries()) {
       await writeScope('d_one', `src_${index}`, '');
-      const db = await openDB('draft-canvas-sources', 2);
+      const db = await openDB('draft-canvas-sources', 3);
       await db.put('sources', { diagramId: 'd_one', sourceId: `src_${index}`, scope, decisions: {}, updatedAt: 1 } as never);
       db.close();
       expect(await readSource('d_one', `src_${index}`), String(scope)).toMatchObject({ scope: '', scopeLost: true });
@@ -174,7 +174,7 @@ describe('what a device keeps of a source', () => {
       await saveSnapshot('d_old', 'src_shop', snapshot, 1);
       await saveSnapshot('d_mid', 'src_shop', snapshot, 2);
       // A row that says it is as large as the whole device: nothing is let go on its word.
-      const db = await openDB('draft-canvas-sources', 2);
+      const db = await openDB('draft-canvas-sources', 3);
       for (const row of await db.getAll('snapshots')) await db.put('snapshots', { ...row, bytes: MAX_TOTAL_BYTES * 4 });
       db.close();
       expect(await saveSnapshot('d_new', 'src_shop', snapshot, 3)).toBe(true);
@@ -187,13 +187,13 @@ describe('what a device keeps of a source', () => {
       const { openDB } = await import('idb');
       const snapshot = await read();
       await saveSnapshot('d_old', 'src_shop', snapshot, 1);
-      const db = await openDB('draft-canvas-sources', 2);
+      const db = await openDB('draft-canvas-sources', 3);
       await db.put('snapshots', { diagramId: 'd_bad', sourceId: 'src_shop', slot: 0, text: 7, bytes: -5, savedAt: 1 } as never);
       await db.put('snapshots', { diagramId: 'd_bad', sourceId: 'src_shop', slot: 5, text: '{}', bytes: 2, savedAt: 1 } as never);
       await db.put('snapshots', { diagramId: 'd_big', sourceId: 'src_shop', slot: 0, text: 'x'.repeat(MAX_SNAPSHOT_BYTES + 1), bytes: 1, savedAt: 1 } as never);
       db.close();
       expect(await saveSnapshot('d_new', 'src_shop', snapshot, 2)).toBe(true);
-      const after = await openDB('draft-canvas-sources', 2);
+      const after = await openDB('draft-canvas-sources', 3);
       const kept = (await after.getAllKeys('snapshots')).map((key) => (key as unknown as [string, string, number])[0]).sort();
       after.close();
       expect(kept).toEqual(['d_new', 'd_old']);
@@ -205,7 +205,7 @@ describe('what a device keeps of a source', () => {
       const text = snapshotText(snapshot);
       const size = new TextEncoder().encode(text).length;
       const keys = async (): Promise<string[]> => {
-        const db = await openDB('draft-canvas-sources', 2);
+        const db = await openDB('draft-canvas-sources', 3);
         const kept = (await db.getAllKeys('snapshots')).map((key) => (key as unknown as [string, string, number]).join(' ')).sort();
         db.close();
         return kept;
@@ -214,7 +214,7 @@ describe('what a device keeps of a source', () => {
       // Other diagrams fill the device to exactly what is left beside one snapshot of this size.
       // The padding is in the text itself, so the size is real; these rows are only ever weighed.
       const rows = MAX_TOTAL_BYTES / MAX_SNAPSHOT_BYTES;
-      const db = await openDB('draft-canvas-sources', 2);
+      const db = await openDB('draft-canvas-sources', 3);
       for (let n = 0; n < rows; n += 1) {
         const bytes = MAX_SNAPSHOT_BYTES - (n === rows - 1 ? size : 0);
         await db.put('snapshots', { diagramId: `d_${n}`, sourceId: 'src_shop', slot: 0, text: text + ' '.repeat(bytes - size), bytes: 0, savedAt: 10 + n });
@@ -319,7 +319,7 @@ describe('what a device keeps of a source', () => {
   it('takes nothing for a key that is not one it made', async () => {
     const { openDB } = await import('idb');
     await writeScope('d_one', 'src_shop', '');
-    const db = await openDB('draft-canvas-sources', 2);
+    const db = await openDB('draft-canvas-sources', 3);
     await db.put('sources', { diagramId: 'd_one', sourceId: 'src_shop', scope: '', decisions: {}, updatedAt: 1, key: 'guessable' } as never);
     db.close();
     expect(await sourceKey('d_one', 'src_shop')).toMatch(/^[0-9a-f]{64}$/);

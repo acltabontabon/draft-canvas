@@ -331,10 +331,40 @@ async function scopeOf(diagramId: string, sourceId: string): Promise<string | nu
 
 const running = (run: SourceRun): boolean => run.phase === 'listing' || run.phase === 'reading';
 
+/**
+ * A reading Living Architecture started on its own. One reading at a time all the same: it waits
+ * for the person's, and the person's stops it (`runDiscovery`). It shows no progress in the panel.
+ */
+let background: AbortController | null = null;
+
+/** A signal for a background reading, or `null` while any reading is under way. */
+export function beginBackgroundRead(): AbortController | null {
+  if (running(useSourcesStore.getState().run) || background) return null;
+  background = new AbortController();
+  return background;
+}
+
+export function endBackgroundRead(control: AbortController): void {
+  if (background === control) background = null;
+}
+
+type ReadListener = (diagramId: string, sourceId: string, snapshot: Snapshot) => void;
+const readListeners = new Set<ReadListener>();
+
+/** Told when the person's own reading of a source was kept: what Living Architecture compares next. */
+export function onSourceRead(listener: ReadListener): () => void {
+  readListeners.add(listener);
+  return () => readListeners.delete(listener);
+}
+
 /** Runs whose source was forgotten while they ran: their snapshot is dropped, not kept. */
 const forgotten = new WeakSet<AbortController>();
 
 /** Shows `snapshot` as a source's latest, and keeps it on this device when it can be kept. */
+export async function keepSnapshot(diagramId: string, sourceId: string, snapshot: Snapshot): Promise<boolean> {
+  return hold(diagramId, sourceId, snapshot);
+}
+
 async function hold(diagramId: string, sourceId: string, snapshot: Snapshot): Promise<boolean> {
   const kept = await saveSnapshot(diagramId, sourceId, snapshot);
   // The revision last seen is the kept snapshot's. One that could not be kept is gone with the
@@ -361,6 +391,9 @@ export async function runDiscovery(sourceId: string): Promise<RunOutcome> {
     return { status: 'failed', reason };
   };
   if (running(useSourcesStore.getState().run)) return { status: 'failed', reason: 'Another source is being read.' };
+  // The person's reading comes first: one Living Architecture started on its own gives way.
+  background?.abort();
+  background = null;
   const source = sourceOf(openFile(), sourceId);
   if (!source) return fail('The diagram does not list that source.');
 
@@ -380,9 +413,11 @@ export async function runDiscovery(sourceId: string): Promise<RunOutcome> {
     const progress = (report: RunProgress) => set(report.phase === 'listing' ? { phase: 'listing', sourceId } : { phase: 'reading', sourceId, read: report.read, of: report.of });
     const outcome = await runOnWorker({
       reader: opened.reader,
-      request: { source: { id: source.id, name: source.name }, scope, ...(previous ? { previous } : {}), ...(opened.revision ? { revision: opened.revision } : {}), ...(key ? { key } : {}) },
+      // Read to be sure: every file, whatever a token says. The worker is kept for what comes next.
+      request: { source: { id: source.id, name: source.name }, scope, ...(previous ? { previous } : {}), ...(opened.revision ? { revision: opened.revision } : {}), ...(key ? { key } : {}), tokens: 'ignore' },
       signal: control.signal,
       progress,
+      keep: true,
     });
     // Forgotten while it was being read: nothing of the run is kept, and the store was cleared already.
     if (forgotten.has(control)) return { status: 'cancelled' };
@@ -405,6 +440,7 @@ export async function runDiscovery(sourceId: string): Promise<RunOutcome> {
       return { status: 'cancelled' };
     }
     set({ phase: 'done', sourceId, kept });
+    for (const listener of readListeners) listener(diagramId, sourceId, outcome.snapshot);
     return outcome;
   } finally {
     if (stop === control) stop = null;
@@ -434,6 +470,8 @@ export async function importSnapshotText(sourceId: string, text: string): Promis
   // Two connections are two sources: a snapshot of another one says nothing about this one.
   if (parsed.snapshot.source.id !== sourceId) return { ok: false, error: 'That snapshot is of another source.' };
   await hold(diagramId, sourceId, parsed.snapshot);
+  // A source that comes in as snapshots is compared when a new one is brought in.
+  for (const listener of readListeners) listener(diagramId, sourceId, parsed.snapshot);
   return { ok: true };
 }
 
@@ -493,7 +531,7 @@ async function workOut(sourceId: string, selection: DiscoverySelection): Promise
  * A projection's requests run in order over `before`, each held to the published schema and run
  * by the agent's engine on its worker, as an agent's change is.
  */
-async function applyProjected(before: DraftDocument, requests: readonly ProjectedRequest[]): Promise<DraftDocument> {
+export async function applyProjected(before: DraftDocument, requests: readonly ProjectedRequest[]): Promise<DraftDocument> {
   let file = before;
   for (const [index, request] of requests.entries()) {
     validateToolInput(

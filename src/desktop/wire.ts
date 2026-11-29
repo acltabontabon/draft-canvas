@@ -48,7 +48,21 @@ relPath: string,
 /**
  * The file name without `.draftcanvas`.
  */
-name: string, mtimeMs: number, size: number, };
+name: string, mtimeMs: number, size: number,
+/**
+ * What the page last worked out of the diagram's connected sources (`sources::living_of`);
+ * absent for a diagram with none.
+ */
+living?: SourceLiving, };
+export type SourceLiving = { pending: number, uncertain: number,
+/**
+ * Something under a folder changed since the page last noted it, or it never did.
+ */
+stale: boolean,
+/**
+ * A folder is not where it was.
+ */
+unreachable: boolean, };
 export type Scan = { files: Array<ProjectFile>,
 /**
  * The `rel_path` (project-relative, `/`-separated) of every folder whose contents weren't fully
@@ -92,5 +106,5 @@ export type HostEvent = { "type": "open", handle: string, name: string, displayP
 /**
  * A new diagram (nothing to undo); otherwise a change to an existing one.
  */
-created: boolean, } | { "type": "agent-changed" } | { "type": "collab-lan-open", connId: string, } | { "type": "collab-lan-message", connId: string, text: string, } | { "type": "collab-lan-close", connId: string, reason: string, } | { "type": "collab-lan-stopped", reason: string, token: string, };
+created: boolean, } | { "type": "agent-changed" } | { "type": "collab-lan-open", connId: string, } | { "type": "collab-lan-message", connId: string, text: string, } | { "type": "collab-lan-close", connId: string, reason: string, } | { "type": "collab-lan-stopped", reason: string, token: string, } | { "type": "sources-changed", handles: Array<string>, others: boolean, };
 export type CollabLanStarted = { port: number, addresses: Array<string>, };

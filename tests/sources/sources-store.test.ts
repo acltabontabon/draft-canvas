@@ -199,7 +199,7 @@ describe('reading a source', () => {
     const diagram = file().metadata.id;
     await writeScope(diagram, id, 'orders');
     // What this device kept for the source's folder is no longer one: damaged, or written by something else.
-    const db = await openDB('draft-canvas-sources', 2);
+    const db = await openDB('draft-canvas-sources', 3);
     await db.put('sources', { ...(await db.get('sources', [diagram, id])), scope: '../../etc' });
     db.close();
     vi.mocked(access.open).mockClear();
@@ -256,7 +256,7 @@ describe('reading a source', () => {
     const asked = standing.mock.calls.length;
     expect(await probeSource('src_nope')).toBe('not-connected');
     const { openDB } = await import('idb');
-    const db = await openDB('draft-canvas-sources', 2);
+    const db = await openDB('draft-canvas-sources', 3);
     await db.put('sources', { diagramId: file().metadata.id, sourceId: id, scope: '/etc', decisions: {}, updatedAt: 1 });
     db.close();
     expect(await probeSource(id)).toBe('not-connected');
@@ -403,7 +403,8 @@ describe('reading a source', () => {
     const { id } = (await connectFolder())!;
     await runDiscovery(id);
     await runDiscovery(id);
-    const keys = workers.map((worker) => (worker.sent[0] as { request: { key?: string } }).request.key);
+    // The worker may be kept between runs: every run's request, whichever worker it went to.
+    const keys = workers.flatMap((worker) => worker.sent.filter((message) => (message as { request?: unknown }).request !== undefined)).map((message) => (message as { request: { key?: string } }).request.key);
     expect(keys[0]).toMatch(/^[0-9a-f]{64}$/);
     // One key a source, the same on every run, so what it reads next can be told from what it read.
     expect(keys[1]).toBe(keys[0]);
@@ -420,7 +421,8 @@ describe('reading a source', () => {
     // Another source of the same diagram has another key.
     const other = (await connectFolder())!;
     await runDiscovery(other.id);
-    expect((workers[2]!.sent[0] as { request: { key?: string } }).request.key).not.toBe(key);
+    const requests = workers.flatMap((worker) => worker.sent.filter((message) => (message as { request?: unknown }).request !== undefined));
+    expect((requests[2] as { request: { key?: string } }).request.key).not.toBe(key);
   });
 
   it('on the desktop, keeps a working copy\'s sources under the copy: a file with the same id inside has none', async () => {

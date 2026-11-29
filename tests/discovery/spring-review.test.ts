@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { memoryReader, parseSnapshot, snapshotText, springProvider, type Provider, type Snapshot } from '../../src/discovery';
 import { readJava } from '../../src/discovery/providers/spring/javaDeclarations';
 import { APPLICATION, lines, springFacts } from './spring-support';
-import { run } from './support';
+import { run, runTwice } from './support';
 
 /**
  * What a review of the Spring Boot reader found, each held as a case: places where it said
@@ -12,7 +12,8 @@ import { run } from './support';
  * where the reader cannot be sure, it says less.
  */
 
-const read = (files: Record<string, string>, extra: Parameters<typeof run>[2] = {}): Promise<Snapshot> => run(memoryReader(files), [springProvider], extra);
+// Read twice more through one frozen parse cache, once with tokens: each case must give the same snapshot.
+const read = (files: Record<string, string>, extra: Parameters<typeof run>[2] = {}): Promise<Snapshot> => runTwice(memoryReader(files), [springProvider], extra);
 const APP = { 'src/main/java/com/shop/App.java': APPLICATION() };
 const channels = (snapshot: Snapshot): string[] => lines(snapshot, (line) => line.startsWith('F channel'));
 const depends = (snapshot: Snapshot): string[] => lines(snapshot, (line) => line.includes('-depends->'));

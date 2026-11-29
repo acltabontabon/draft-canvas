@@ -268,6 +268,11 @@
   font-size: 11px;
 }
 
+/* A diagram whose connected sources read differently: its meta line says so, in the accent, quietly. */
+.dc-desk-tile-meta[data-living='true'] {
+  color: var(--dc-selection);
+}
+
 .dc-desk-blank-page {
   display: flex;
   flex-direction: column;

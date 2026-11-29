@@ -170,6 +170,10 @@ pub fn run() {
             commands::sources::source_revision,
             commands::sources::source_forget,
             commands::sources::source_open_in_editor,
+            commands::sources::source_watch,
+            commands::sources::source_observe,
+            commands::sources::source_note,
+            commands::sources::source_pending,
         ])
         .setup(lifecycle::setup)
         .build(tauri::generate_context!())

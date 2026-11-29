@@ -186,6 +186,76 @@ way has no folder here, so it is read again by importing a newer snapshot of it.
 A snapshot belongs to the source it was read as. One made under another name, or of another
 connection, is another source: nothing matches the two.
 
+## Keep a diagram matched to its source
+
+Once a diagram cites a source, Draft Canvas looks at that source again by itself and tells you
+when what you drew and what the source reads have come apart. It never changes the diagram on its
+own: every change waits for you.
+
+### When it looks
+
+- In the desktop app, the folder is watched while the diagram is open. A change is looked at once
+  the folder is quiet, and not while a checkout, merge or rebase is part way through, so switching
+  branches is one look, not hundreds.
+- When a diagram with sources opens, and when you come back to the window.
+- In a browser there is no watcher. It looks when you come back to the tab, at most once a minute,
+  and only while the browser still lets it read the folder. The panel says so.
+
+**Settings → Canvas → Watch connected sources** turns it off on this device.
+
+### What it says
+
+Only what changes something you drew:
+
+- Something **new** is offered only where the diagram already shows that level: a new topic beside
+  the application that consumes it, a new part beside parts already drawn inside the same thing. A
+  diagram of five of a project's two hundred parts is not offered the other hundred and ninety-five.
+- Something **no longer found** is said only of a file that was read to its end. A folder that is
+  gone, a file that could not be read, or a read that stopped early is never taken for a removal:
+  it is **could not be compared**, and is not counted.
+- A label or a technology that **reads differently** is offered only while the drawing still says
+  what the source used to: a name you wrote yourself is never proposed against.
+- A file that **moved** with its contents, or a type that kept its unique name, keeps its
+  reference: the shape still reads as matched. When more than one place could be it, the reference
+  is kept and the change says **may now be at one of 3 places**.
+
+Formatting, comments and code inside a method change nothing a reader reports, so they say
+nothing.
+
+The first complete reading checks every reference the diagram already has. A reference that was
+already off says so then, and goes on saying so until it is fixed or kept.
+
+### Review on the canvas
+
+The Sources chip says **2 sources · 3 to review**. Click it, choose **Review changes from source**
+in `⌘K`, or open the diagram from a library tile that says **3 changes to review**. One change at a
+time, the canvas goes to it:
+
+- **Existing**, **Proposed** and **Result** show the diagram as it is, what the source reads over
+  it (new shapes as ghosts, what is no longer found under a quiet wash, a new label beside the
+  drawn one), and the diagram as it would be.
+- **Apply** makes the change as one undo step. Undo brings the change back to review.
+- **Keep as drawn** keeps that one thing the way you drew it: a name kept as drawn still hears
+  about a new relationship or a new technology.
+- **Not relevant here** leaves something new out of this diagram. It is listed in the Sources panel
+  under **Left out of this diagram**, with **Bring back**.
+- **Later** puts it off on this device until it reads differently.
+
+Something uncertain (a pairing, a reader that changed version, a removal) is marked with **?** and
+applied on its own, never with others. Before Apply, Draft Canvas looks at the source again; if it
+changed in the meantime, nothing is changed and the change is shown as it is now.
+
+**Keep as drawn** and **Not relevant here** are written into the diagram, so whoever has the file
+gets them, and only the diagram's owner can change them in a live session. What was reviewed and
+what was put off for later stay on this device.
+
+### Branches
+
+What was reviewed is kept for each branch the folder has been on. On another branch at another
+commit, nothing is compared until you choose **Compare on this branch**; back on the first branch,
+what was waiting there is waiting again. A branch made where you stand carries over what was
+reviewed, and says nothing.
+
 ## Read a repository
 
 `draftcanvas discover` reads a folder and writes a snapshot of what it found. See

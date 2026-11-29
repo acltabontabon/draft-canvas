@@ -7,7 +7,7 @@
 //! to the same rules a listing holds it to (`names.rs`, `ignore.rs`). A file a listing leaves out
 //! is therefore one a read refuses, by the same code.
 
-use super::fsys::{self, Dir, Kind, Refusal};
+use super::fsys::{self, Dir, Kind, Meta, Refusal};
 use super::ignore::{rules_of, Ignore, Ignores, LIST_MATCH_WORK, MAX_IGNORE_BYTES};
 use super::names::{holds_private_key, plain_name, plain_path, refused, MAX_PATH_BYTES};
 use serde::Serialize;
@@ -104,17 +104,17 @@ fn chars(name: &str) -> Vec<char> {
 /// The one order of names: by UTF-16 code units, which is how the snapshot contract sorts
 /// (`src/discovery/run.ts`) and how the browser's and the command line's readers compare. Where a
 /// limit cuts a listing short, every reader keeps the same files.
-fn by_units(a: &str, b: &str) -> std::cmp::Ordering {
+pub fn by_units(a: &str, b: &str) -> std::cmp::Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
 /// The patterns of every `.gitignore` among `entries` of `dir`: a regular file of that name in
 /// any case (Git reads `.GITIGNORE` on a volume that ignores case; here it is read on all of
 /// them, which can only hide more). A linked one is never a way to read a second folder.
-fn ignore_rules(dir: &Dir, entries: &[(String, Kind)]) -> Vec<Ignore> {
+fn ignore_rules<'a>(dir: &Dir, entries: impl Iterator<Item = (&'a str, Kind)>) -> Vec<Ignore> {
     let mut rules = Vec::new();
     for (name, kind) in entries {
-        if *kind != Kind::File || !name.eq_ignore_ascii_case(".gitignore") {
+        if kind != Kind::File || !name.eq_ignore_ascii_case(".gitignore") {
             continue;
         }
         let Ok(opened) = dir.open_file(name) else {
@@ -171,9 +171,16 @@ fn passing_rules(level: &Level) -> Option<Ignores> {
         return None;
     }
     Some(
-        level
-            .ignores
-            .with(level.names.len(), ignore_rules(&level.dir, &found.named)),
+        level.ignores.with(
+            level.names.len(),
+            ignore_rules(
+                &level.dir,
+                found
+                    .named
+                    .iter()
+                    .map(|(name, kind)| (name.as_str(), *kind)),
+            ),
+        ),
     )
 }
 
@@ -223,6 +230,21 @@ fn descend(root: &Path, scope: &[&str]) -> Result<Level, ListError> {
     Ok(level)
 }
 
+/// What a walk shows whoever walks with it (`walk`), as it goes.
+pub enum Seen<'a> {
+    /// A folder whose entries were read: its path from the connected folder, `""` for that one.
+    Folder(&'a str),
+    /// A file the listing keeps, as it is kept: the folder it is in (already opened, so the file
+    /// is reached by its one name from there), that name, its path, and what the listing's look
+    /// at it said.
+    File {
+        dir: &'a Dir,
+        name: &'a str,
+        path: &'a str,
+        meta: Option<Meta>,
+    },
+}
+
 /// Every regular file under `scope` in the folder at `root`: relative to the folder, forward
 /// slashes, in the one order of names (`by_units`). Links are neither listed nor entered, so a
 /// loop cannot make it wander, and what a `.gitignore` hides, what begins with a dot, what holds
@@ -237,6 +259,19 @@ pub fn list(
     scope: &str,
     limits: &Limits,
     alive: &dyn Fn() -> bool,
+) -> Result<Listing, ListError> {
+    walk(root, scope, limits, alive, &mut |_| {})
+}
+
+/// `list`, telling `visit` of every folder it reads and every file it keeps, in the order it walks
+/// (depth first, names in the one order within a folder; the listing is sorted after). The one
+/// walk: whatever lists a source by other means than this lists it by other rules.
+pub fn walk(
+    root: &Path,
+    scope: &str,
+    limits: &Limits,
+    alive: &dyn Fn() -> bool,
+    visit: &mut dyn FnMut(Seen<'_>),
 ) -> Result<Listing, ListError> {
     let scope = scope_names(scope).ok_or(ListError::Scope)?;
     if scope.len() > limits.max_depth {
@@ -278,19 +313,27 @@ pub fn list(
             continue;
         };
         listing.truncated |= !found.complete;
+        visit(Seen::Folder(&level.rel));
         // Names that are not text were looked at too: a folder of them is not walked for nothing.
         looked += found.seen - found.named.len();
-        let mut entries = found.named;
+        let mut entries: Vec<((String, Kind), Option<Meta>)> =
+            found.named.into_iter().zip(found.meta).collect();
         // The order a file system lists in must not decide which files a limit keeps.
-        entries.sort_by(|a, b| by_units(&a.0, &b.0));
+        entries.sort_by(|a, b| by_units(&a.0 .0, &b.0 .0));
         let here = Rc::new(
-            level
-                .ignores
-                .with(level.names.len(), ignore_rules(&level.dir, &entries)),
+            level.ignores.with(
+                level.names.len(),
+                ignore_rules(
+                    &level.dir,
+                    entries
+                        .iter()
+                        .map(|((name, kind), _)| (name.as_str(), *kind)),
+                ),
+            ),
         );
         let mut folders = Vec::new();
         let parent: Option<String> = level.names.last().map(|name| name.iter().collect());
-        for (name, kind) in entries {
+        for ((name, kind), meta) in entries {
             looked += 1;
             if looked > limits.max_entries || spent > LIST_MATCH_WORK {
                 listing.truncated = true;
@@ -320,7 +363,7 @@ pub fn list(
                 continue;
             }
             let path = if level.rel.is_empty() {
-                name
+                name.clone()
             } else {
                 format!("{}/{name}", level.rel)
             };
@@ -335,6 +378,12 @@ pub fn list(
                 break 'walk;
             }
             bytes += path.len();
+            visit(Seen::File {
+                dir: &level.dir,
+                name: &name,
+                path: &path,
+                meta,
+            });
             listing.paths.push(path);
         }
         // Popped last-in first-out, so reversed to walk them in name order.

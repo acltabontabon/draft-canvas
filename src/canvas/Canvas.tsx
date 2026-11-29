@@ -96,7 +96,7 @@ import { zoomBand } from './zoomBand';
 import { snapBypassed, trackSnapBypass } from './snapBypass';
 import { useIdSet } from './useIdSet';
 import { DRAG_THRESHOLD_PX, LONG_PRESS_DRIFT_PX, LONG_PRESS_MS } from './gestureThresholds';
-import { AgentPreviewLayer, ArrangePreviewLayer, ProposalPreviewLayer, SourcePreviewLayer, TidyPreviewLayer } from './AgentPreviewLayer';
+import { AgentPreviewLayer, ArrangePreviewLayer, LivingPreviewLayer, ProposalPreviewLayer, SourcePreviewLayer, TidyPreviewLayer } from './AgentPreviewLayer';
 import { ContinuationGhost } from './ContinuationGhost';
 import { RecoveryConnectGhost } from './RecoveryConnectGhost';
 import { RoomFrame } from './RoomFrame';
@@ -2570,6 +2570,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
           <ArrangePreviewLayer />
           {/* What adding from a connected source would put here, while the person decides. Never in the document. */}
           <SourcePreviewLayer />
+          <LivingPreviewLayer />
 
           {/* Other people in a live session: their pointers and what they hold. Never exported. */}
           <PresenceLayer />

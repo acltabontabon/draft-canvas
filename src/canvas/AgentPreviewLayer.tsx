@@ -118,7 +118,25 @@ export const SourcePreviewLayer = memo(function SourcePreviewLayer() {
   return <PreviewBody preview={shown} source="proposal" label={`From ${preview.sourceName}`} />;
 });
 
-type PreviewOrigin = 'live' | 'proposal' | 'tidy';
+/**
+ * The change read from a connected source that is being reviewed (`uiStore.livingPreview`, set by
+ * the review bar): in "proposed", what is new as ghosts and what is no longer found under a quiet
+ * wash where it stands, with a renamed label shown beside the one drawn; in "result", the view as
+ * it would be, on the tracing sheet. Only over the revision and the view it was worked out on.
+ */
+export const LivingPreviewLayer = memo(function LivingPreviewLayer() {
+  const preview = useUiStore((state) => state.livingPreview);
+  const show = useUiStore((state) => state.livingReview?.show ?? 'existing');
+  const path = useEditorStore((state) => state.path);
+  const current = useEditorStore((state) => preview !== null && state.revision === preview.revision);
+  const renamed = useMemo(() => new Set((preview?.renames ?? []).map((rename) => rename.id)), [preview]);
+  if (!preview || !current || show === 'existing' || pathKey(preview.path as string[]) !== pathKey(path)) return null;
+  return (
+    <PreviewBody preview={preview} source="living" label="From source" sheet={show === 'result'} marked={renamed} renames={show === 'proposed' ? preview.renames : undefined} uncertain={preview.uncertain} />
+  );
+});
+
+type PreviewOrigin = 'live' | 'proposal' | 'tidy' | 'living';
 
 /** Which moved shapes trail back to where they stand now: every one, or only those picked out. */
 type Trails = 'all' | 'picked';
@@ -130,6 +148,8 @@ function PreviewBody({
   sheet = false,
   trails = 'all',
   marked,
+  renames,
+  uncertain = false,
 }: {
   preview: PreviewSource;
   source: PreviewOrigin;
@@ -138,6 +158,10 @@ function PreviewBody({
   trails?: Trails;
   /** Shapes and connectors to ink as changed whatever the diff says of them. */
   marked?: ReadonlySet<string>;
+  /** Labels the change would rewrite: the drawn one and the one it would read, shown above the shape. */
+  renames?: readonly { id: string; before: string; after: string }[];
+  /** The change rests on a pairing or a reader that changed: drawn so it reads as a question. */
+  uncertain?: boolean;
 }) {
   const theme = useThemeValue();
   const diagramStyle = useDiagramStyle();
@@ -151,7 +175,10 @@ function PreviewBody({
 
   const diff = useMemo(() => agentGhostDiff({ nodes, edges }, { nodes: preview.nodes, edges: preview.edges }), [nodes, edges, preview]);
   const changedGroups = useMemo(() => [...diff.addedGroups, ...diff.modifiedGroups], [diff]);
-  const changedNodes = useMemo(() => [...diff.addedNodes, ...diff.modifiedNodes], [diff]);
+  // A label the change rewrites is told by its before → after tag, not by a ghost of the shape over
+  // the one drawn there, whose two labels would read over each other.
+  const renamed = useMemo(() => new Set((renames ?? []).map((rename) => rename.id)), [renames]);
+  const changedNodes = useMemo(() => [...diff.addedNodes, ...diff.modifiedNodes].filter((node) => !renamed.has(node.id)), [diff, renamed]);
   const changedEdges = useMemo(() => [...diff.addedEdges, ...diff.modifiedEdges], [diff]);
   const removedShapes = useMemo(() => [...diff.removedNodes, ...diff.removedGroups], [diff]);
 
@@ -169,7 +196,19 @@ function PreviewBody({
   }
 
   return (
-    <div className="dc-ghost dc-agent-preview" data-source={source} aria-hidden="true">
+    <div className="dc-ghost dc-agent-preview" data-source={source} data-uncertain={uncertain ? 'true' : undefined} aria-hidden="true">
+      {renames?.map((rename) => {
+        const node = preview.nodes.find((entry) => entry.id === rename.id);
+        return (
+          node && (
+            <div key={`rename-${rename.id}`} className="dc-living-rename" style={{ transform: `translate(${node.x}px, ${node.y - 26}px)` }}>
+              <s>{rename.before}</s>
+              <span aria-hidden="true">→</span>
+              <span>{rename.after}</span>
+            </div>
+          )
+        );
+      })}
       {bounds && (
         <div className="dc-agent-preview-tag" style={{ transform: `translate(${bounds.x}px, ${bounds.y - 28}px)` }}>
           {label}

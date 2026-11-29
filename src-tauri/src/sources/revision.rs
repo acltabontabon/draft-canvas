@@ -10,6 +10,12 @@
 //! Nothing is read above the connected folder either, so a folder inside a repository, connected
 //! on its own, has no commit.
 //!
+//! Besides the commit, `context` says which line of work the folder is on as a token, never a
+//! name: a hash of the ref `HEAD` names, of the commit a detached `HEAD` is at, or `busy` while a
+//! checkout, merge, rebase or the like is part way through, which is told from the names Git puts
+//! in `.git` for as long as it is (`BUSY_MARKERS`), looked at and never read. A branch's name is
+//! read here and nowhere else, and never leaves this file.
+//!
 //! What is not worked out is whether the working tree is clean. That takes comparing every tracked
 //! file with the index, which is Git's own work and not a thing to imitate; and a wrong "clean" is
 //! worse than none. `dirty` is therefore never said.
@@ -17,6 +23,7 @@
 use super::fsys::{self, Dir, Opened, Refusal};
 use super::names::{plain_name, plain_path};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -35,6 +42,100 @@ const REF_HOPS: usize = 4;
 const MAX_PACKS: usize = 512;
 /// A pack index: its magic and version, then how many objects begin with each byte.
 const IDX_HEADER: usize = 8 + 256 * 4;
+
+/// What Git leaves in `.git` while it is part way through changing the working tree or the ref
+/// `HEAD` names, and removes when it is done: the index or `HEAD` locked, a merge, rebase,
+/// cherry-pick, revert or bisect under way. A lock left behind by a Git that was killed reads as
+/// busy until someone removes it; whoever waits on this bounds the wait.
+pub const BUSY_MARKERS: &[&str] = &[
+    "index.lock",
+    "HEAD.lock",
+    "MERGE_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+];
+
+/// Which line of work a folder is on, as far as its own `.git` says (`SourceContext`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextKind {
+    /// `HEAD` names a ref: the token is of that ref's name, the same whatever commit it is at.
+    Branch,
+    /// `HEAD` is a commit: the token is of the commit.
+    Detached,
+    /// No repository Rust reads here (none, a linked worktree, a submodule, a link, refs that
+    /// live elsewhere), or a `HEAD` that says neither.
+    None,
+    /// Git is part way through something (`BUSY_MARKERS`).
+    Busy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Context {
+    pub kind: ContextKind,
+    /// 32 lowercase hex characters; empty for `none` and `busy`.
+    pub token: String,
+}
+
+impl Context {
+    fn bare(kind: ContextKind) -> Self {
+        Self {
+            kind,
+            token: String::new(),
+        }
+    }
+
+    fn of(kind: ContextKind, tag: &str, said: &str) -> Self {
+        let digest = Sha256::new()
+            .chain_update(tag.as_bytes())
+            .chain_update([0])
+            .chain_update(said.as_bytes())
+            .finalize();
+        Self {
+            kind,
+            token: hex32(&digest),
+        }
+    }
+}
+
+/// The first 16 bytes of a digest as 32 lowercase hex characters.
+pub fn hex32(digest: &[u8]) -> String {
+    use std::fmt::Write;
+    digest
+        .iter()
+        .take(16)
+        .fold(String::with_capacity(32), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
+}
+
+/// Which line of work the folder at `root` is on. Never the name of a branch: a token of it.
+pub fn context(root: &Path) -> Context {
+    let Some(git) = git_dir(root) else {
+        return Context::bare(ContextKind::None);
+    };
+    if BUSY_MARKERS.iter().any(|name| git.has(name)) {
+        return Context::bare(ContextKind::Busy);
+    }
+    let Some(head) = small(&git, "HEAD", HEAD_BYTES) else {
+        return Context::bare(ContextKind::None);
+    };
+    if is_oid(&head) {
+        return Context::of(ContextKind::Detached, "commit", &head);
+    }
+    match head.strip_prefix("ref: ").map(str::trim) {
+        Some(name)
+            if name.starts_with("refs/") && name.len() <= 255 && plain_path(name).is_some() =>
+        {
+            Context::of(ContextKind::Branch, "ref", name)
+        }
+        _ => Context::bare(ContextKind::None),
+    }
+}
 
 /// Whether a folder holds a commit, as far as can be told without walking its history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -545,6 +646,101 @@ mod tests {
         wrong[8 + 0x10 * 4..8 + 0x10 * 4 + 4].copy_from_slice(&9u32.to_be_bytes());
         write(&root, ".git/objects/pack/pack-1.idx", wrong);
         assert_eq!(commit_presence(&root, A), Presence::Unknown);
+    }
+
+    #[test]
+    fn the_line_of_work_is_a_token_of_the_branch_or_the_commit_and_never_its_name() {
+        let (_dir, root) = repo();
+        let on_main = context(&root);
+        assert_eq!(on_main.kind, ContextKind::Branch);
+        assert_eq!(on_main.token.len(), 32);
+        assert!(on_main
+            .token
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        // The same branch at another commit, or with no commit yet, is the same line of work.
+        write(&root, ".git/refs/heads/main", A);
+        assert_eq!(context(&root), on_main);
+        write(&root, ".git/refs/heads/main", B);
+        assert_eq!(context(&root), on_main);
+        // Another branch is another token, and no token spells a name.
+        write(
+            &root,
+            ".git/HEAD",
+            "ref: refs/heads/feature/checkout-redesign\n",
+        );
+        let feature = context(&root);
+        assert_eq!(feature.kind, ContextKind::Branch);
+        assert_ne!(feature.token, on_main.token);
+        let told = serde_json::to_string(&feature).unwrap();
+        for word in ["feature", "checkout", "redesign", "refs", "main"] {
+            assert!(!told.contains(word), "{told}");
+        }
+        assert_eq!(
+            serde_json::to_value(&feature).unwrap()["kind"],
+            serde_json::json!("branch")
+        );
+        // Detached: a token of the commit, not of a ref.
+        write(&root, ".git/HEAD", format!("{A}\n"));
+        let detached = context(&root);
+        assert_eq!(detached.kind, ContextKind::Detached);
+        assert!(!detached.token.contains(&A[..8]));
+        write(&root, ".git/HEAD", format!("{B}\n"));
+        assert_ne!(context(&root).token, detached.token);
+        // What is neither is no line of work Rust can name.
+        for head in ["ref: ../../x", "ref: refs/heads/../x", "garbage", ""] {
+            write(&root, ".git/HEAD", head);
+            assert_eq!(context(&root), Context::bare(ContextKind::None), "{head:?}");
+        }
+    }
+
+    #[test]
+    fn a_checkout_merge_or_rebase_part_way_through_is_busy() {
+        for marker in BUSY_MARKERS {
+            let (_dir, root) = repo();
+            write(&root, ".git/refs/heads/main", A);
+            assert_eq!(context(&root).kind, ContextKind::Branch, "before {marker}");
+            if marker.starts_with("rebase-") {
+                fs::create_dir_all(root.join(".git").join(marker)).unwrap();
+            } else {
+                write(&root, &format!(".git/{marker}"), "");
+            }
+            let busy = context(&root);
+            assert_eq!(busy, Context::bare(ContextKind::Busy), "{marker}");
+            assert_eq!(
+                serde_json::to_value(&busy).unwrap(),
+                serde_json::json!({"kind": "busy", "token": ""})
+            );
+        }
+    }
+
+    #[test]
+    fn no_repository_or_one_kept_elsewhere_is_none() {
+        let plain = tempdir().unwrap();
+        let plain = dunce::canonicalize(plain.path()).unwrap();
+        assert_eq!(context(&plain), Context::bare(ContextKind::None));
+        let (_dir, root) = repo();
+        write(&root, ".git/refs/heads/main", A);
+        // A linked worktree's or a submodule's `.git` is a file.
+        let work = root.join("work");
+        write(
+            &work,
+            ".git",
+            format!("gitdir: {}", root.join(".git").display()),
+        );
+        assert_eq!(context(&work).kind, ContextKind::None);
+        // Refs that live in another folder.
+        write(&root, ".git/commondir", "../elsewhere");
+        assert_eq!(context(&root).kind, ContextKind::None);
+        #[cfg(unix)]
+        {
+            let other = tempdir().unwrap();
+            write(other.path(), "real/HEAD", "ref: refs/heads/main");
+            let linked = plain.join("linked");
+            fs::create_dir(&linked).unwrap();
+            std::os::unix::fs::symlink(other.path().join("real"), linked.join(".git")).unwrap();
+            assert_eq!(context(&linked).kind, ContextKind::None);
+        }
     }
 
     #[test]

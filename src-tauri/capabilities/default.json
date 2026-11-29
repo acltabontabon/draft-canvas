@@ -121,6 +121,10 @@
     "allow-source-read",
     "allow-source-revision",
     "allow-source-forget",
-    "allow-source-open-in-editor"
+    "allow-source-open-in-editor",
+    "allow-source-watch",
+    "allow-source-observe",
+    "allow-source-note",
+    "allow-source-pending"
   ]
 }

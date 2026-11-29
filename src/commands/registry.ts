@@ -1,4 +1,6 @@
 import { mayTakeDown } from '../traffic';
+import { useLivingStore } from '../store/livingStore';
+import { startReview } from '../store/living/review';
 import { startOutage } from './outage';
 import { PRODUCT } from '../product';
 import { openLink } from '../host/openLink';
@@ -448,6 +450,18 @@ export function openPointCommands(ctx: CommandContext): Command[] {
       hint: count(listed, 'source'),
       run: (inner) => inner.ui.setSourcesPanelOpen(true),
     });
+    // What connected sources read differently, reviewed on the canvas: listed only while something waits.
+    const waiting = useLivingStore.getState().pending;
+    if (waiting > 0) {
+      commands.push({
+        id: 'sources-review',
+        title: 'Review changes from source',
+        group: 'view',
+        keywords: ['living', 'changes', 'source', 'review', 'reconcile', 'since you last looked'],
+        hint: `${waiting} to review`,
+        run: () => void startReview(),
+      });
+    }
   }
 
   const overview = openPointsOverview(fileOf(ctx.editor));

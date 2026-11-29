@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **39** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **40** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -100,8 +100,15 @@ the same shape.
   at most 60 characters, never an identity; `at` milliseconds since the epoch, from 2020 and before 2200
   (a reply from a device whose clock runs fast is kept). A reply without readable text, id or date is
   dropped, as is one whose id is already listed. They came with v39.
+- A shape may carry `kept` (`name`, `kind`, `technology`, `presence`) and a connector `kept`
+  (`meaning`, `presence`): what the person keeps as drawn against the source it cites
+  (`src/document/intent.ts`). Each aspect silences only the changes read from the source about
+  itself. Only the vocabulary is kept, once each and in that order, and the field is absent when
+  empty. Only the owner sets or clears it in a live session, and nothing an agent sends can. It
+  came with v40.
 - `sources` (`DocumentSource`, `src/document/sources.ts`) holds an `id` and a `name` for each
-  connected source and nothing else. The id is minted when the connection is made and is the only
+  connected source, and `leftOut` where the person left something of it out of this diagram (fact
+  and link ids, sorted, at most 500; since v40), and nothing else. The id is minted when the connection is made and is the only
   authority on which source is which; the name is the person's and may change. Any other field
   written beside them (a path, a remote, a commit) is dropped on load, as is an entry without a
   readable id or with an id already listed. Where a source is, what was read from it and what was

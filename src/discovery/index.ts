@@ -9,6 +9,7 @@
  * out of its bundle.
  */
 
+export * from './cache';
 export * from './contract';
 export * from './diff';
 export * from './reader';

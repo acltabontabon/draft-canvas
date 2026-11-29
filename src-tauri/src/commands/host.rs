@@ -53,6 +53,8 @@ pub async fn host_ready(
     }
     run_blocking(&app, move |app, state| {
         state.attach_page(on_event);
+        // A change to a connected folder that came while no page was there to hear it.
+        state.living.page_attached(state);
         let boot = HostBoot {
             version: app.package_info().version.to_string(),
             platform: Platform::current(),

@@ -1,4 +1,5 @@
 import type { ExplorerSaveRequest } from './saveExplorer';
+import type { Awareness } from '../living/contract';
 import type { AgentSettings, DesktopSettings, Handle, ProjectFile, ProjectInfo, RecentItem, RecoveryEntry, UpdateSnapshot } from './api';
 
 /**
@@ -80,6 +81,12 @@ export interface DesktopState {
   updateOpen: boolean;
   /** Agent access as the shell last described it; null until Settings has asked. */
   agent: AgentSettings | null;
+  /**
+   * What each working copy's connected sources said when last read on this device, by the key its
+   * sources are kept under (`sourceKeyOf`): the line a draft's or a recent file's tile says. Project
+   * files carry theirs from the shell (`ProjectFile.living`).
+   */
+  awareness: ReadonlyMap<string, Awareness>;
 }
 
 const INITIAL: DesktopState = {
@@ -102,6 +109,7 @@ const INITIAL: DesktopState = {
   update: null,
   updateOpen: false,
   agent: null,
+  awareness: new Map(),
 };
 
 /**

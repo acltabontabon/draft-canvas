@@ -33,6 +33,7 @@ import {
   type SourceStanding,
 } from '../../../store/sourcesStore';
 import { useUiStore } from '../../../store/uiStore';
+import { useLivingStore } from '../../../store/livingStore';
 import { Button } from '../../common/Button';
 import { MenuButton } from '../history/MenuButton';
 import { AcrossSection } from './AcrossSection';
@@ -551,6 +552,7 @@ function SourceBlock({
         </p>
       )}
       {note && <p className="dc-sources-note">{note}</p>}
+      <LivingLine sourceId={source.id} readOnly={readOnly} />
 
       {/* The file input the menu's and the line's "Import a snapshot…" open: without it there was nothing for them to open. */}
       {picker.input}
@@ -598,10 +600,67 @@ function SourceBlock({
                 )}
               </details>
             )}
+            <LeftOut source={source} latest={latest} readOnly={readOnly} />
           </>
         )
       )}
     </section>
+  );
+}
+
+/**
+ * What the person said does not belong on this diagram ("Not relevant here"), by the name the latest
+ * reading has for it: written in the diagram, so it is the same for whoever has the file, and each
+ * can be brought back to be offered again where it is relevant.
+ */
+function LeftOut({ source, latest, readOnly }: { source: DocumentSource; latest: Snapshot | undefined; readOnly: boolean }) {
+  const ids = source.leftOut ?? [];
+  const names = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const fact of latest?.facts ?? []) byId.set(fact.id, fact.name);
+    for (const link of latest?.links ?? []) byId.set(link.id, `${byId.get(link.from) ?? 'something'} ${link.kind} ${typeof link.to === 'string' ? (byId.get(link.to) ?? 'something') : link.to.unresolved}`);
+    return byId;
+  }, [latest]);
+  if (ids.length === 0) return null;
+  return (
+    <details className="dc-sources-coverage">
+      <summary>
+        Left out of this diagram: {ids.length} {ids.length === 1 ? 'thing' : 'things'}
+      </summary>
+      <ul>
+        {ids.map((id) => (
+          <li key={id}>
+            <span>{names.get(id) ?? 'Not in the latest reading'}</span>{' '}
+            {!readOnly && (
+              <Button variant="quiet" onClick={() => void import('../../../store/living/actions').then((actions) => actions.bringBack(source.id, id))}>
+                Bring back
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/**
+ * What Living Architecture says of the source as a whole, when there is something to say: another
+ * branch that is not compared (and the way to compare it), a repository part way through a
+ * checkout, a baseline carried from another branch. Nothing for a source that reads as it should.
+ */
+function LivingLine({ sourceId, readOnly }: { sourceId: string; readOnly: boolean }) {
+  const standing = useLivingStore((state) => state.bySource[sourceId]?.standing);
+  const said = useLivingStore((state) => state.bySource[sourceId]?.drift?.notes[0]);
+  if (!said || (standing !== 'other' && standing !== 'busy' && standing !== 'carried')) return null;
+  return (
+    <p className="dc-sources-line">
+      <span>{said}</span>
+      {standing === 'other' && !readOnly && (
+        <button type="button" className="dc-sources-inline" onClick={() => void import('../../../store/living/actions').then((actions) => actions.compareOnThisBranch(sourceId))}>
+          Compare on this branch
+        </button>
+      )}
+    </p>
   );
 }
 

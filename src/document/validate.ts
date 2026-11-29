@@ -1,6 +1,7 @@
 import { finite, oneOf, oneOfOptional, safeId, text } from './validationValues';
 import { parseAttachments, validateAttachableFields } from './validateAttachments';
 import { confirmedHolds, parseEvidence } from './evidence';
+import { parseKept } from './intent';
 import { heldJoins, normalizeSources } from './sources';
 import { isArchitecture } from './architectureShapes';
 /**
@@ -543,6 +544,8 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       // A fact about this drawing, read on its own: whether the part exists is the file's to say
       // (`document/proposed.ts`), never one shape's against another's.
       if (candidate.proposed === true) node.proposed = true;
+      const kept = parseKept(candidate.kept, 'node');
+      if (kept) node.kept = kept;
       const owner = cleanOwner(candidate.owner);
       if (owner) node.owner = owner;
       const links = parseLinks(candidate.links);
@@ -786,6 +789,8 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
     // A person's join of two references stands only while the references it joined are there.
     if (candidate.confirmed === true && confirmedHolds(edge.evidence)) edge.confirmed = true;
     if (candidate.proposed === true) edge.proposed = true;
+    const kept = parseKept(candidate.kept, 'edge');
+    if (kept) edge.kept = kept;
     edges.push(edge);
   }
 

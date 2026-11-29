@@ -106,7 +106,8 @@ pub async fn project_forget(app: AppHandle, handle: String) -> Result<(), AppErr
 pub async fn project_scan(app: AppHandle, handle: String) -> Result<Scan, AppError> {
     run_blocking(&app, move |_, state| {
         let root = state.project(&handle)?.root;
-        let result = scan(&root, &Limits::default())?;
+        let mut result = scan(&root, &Limits::default())?;
+        crate::sources::living_of(state, &root, &mut result.files);
         if let Some(watches) = crate::util::lock(&state.watches).as_mut() {
             let mut folders: Vec<PathBuf> = Vec::new();
             for file in &result.files {

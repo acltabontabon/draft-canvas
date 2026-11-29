@@ -27,10 +27,16 @@ import { canCreateInside, mapRooms, roomsOf, samePath } from '../depth/tree';
 import { confirmedHolds, EVIDENCE_LIMIT, isEvidence } from '../document/evidence';
 import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../document/types';
 import type { Candidate } from '../discovery/across';
-import { READ_STATES, shortHash, type Fact, type FactKind, type Link, type LinkKind, type Snapshot } from '../discovery/contract';
+import { READ_STATES, shortHash, type Fact, type Link, type Ref, type Snapshot } from '../discovery/contract';
+import type { Drift, Relocated, Subject } from '../living/contract';
+import { isKept, type KeptAspect } from '../document/intent';
+import { proposedIn } from '../document/proposed';
+import { cites, drawnAsShape, endpointOf, relationshipIdFor, samePlace, SEMANTIC_OF, SHAPE_OF, shapeIdFor } from '../living/shapes';
 import { evidenceKey } from '../model/model';
 import { AGENT_LIMITS, trustEvidence } from './input';
 import { ELEMENT_TYPES } from './vocabulary';
+
+export { drawnAsShape, overviewOf, relationshipIdFor, shapeIdFor } from '../living/shapes';
 
 export interface DiscoverySelection {
   /** Facts to draw as new shapes. One already drawn (by an earlier selection, or named in `drawnAs`) is not drawn again. */
@@ -66,92 +72,10 @@ export interface Projection {
   notes?: { id: string; note: string }[];
 }
 
-/** The element type a fact is drawn as, at the top of a diagram and inside a shape; `undefined` for a kind that is not a shape. */
-const SHAPE_OF: Readonly<Record<FactKind, { top: string; inside: string } | undefined>> = {
-  application: { top: 'service', inside: 'component' },
-  module: { top: 'service', inside: 'module' },
-  component: { top: 'component', inside: 'component' },
-  store: { top: 'database', inside: 'database' },
-  // A named topic or queue is a Queue. What carries them is a service that runs, drawn as one with
-  // its technology: a broker is never drawn as a Queue.
-  channel: { top: 'queue', inside: 'queue' },
-  broker: { top: 'service', inside: 'service' },
-  external: { top: 'external-system', inside: 'external-system' },
-  // What serves requests (a controller) is a part of its application. One of its endpoints is a
-  // detail of it and never a shape: `endpointOf` decides.
-  'entry-point': { top: 'component', inside: 'component' },
-  // A declared client: beside the application it is what the application talks to, inside it the
-  // part that does the talking.
-  client: { top: 'external-system', inside: 'component' },
-  producer: undefined,
-  consumer: undefined,
-  schedule: undefined,
-};
-
-/**
- * Whether a fact is one endpoint of what serves it (`GET /orders/{id}`): named by a path, or part of
- * another entry point. A detail of that one, listed under it and never drawn as a shape.
- */
-function endpointOf(fact: Fact, facts: ReadonlyMap<string, Fact>): boolean {
-  return fact.kind === 'entry-point' && (fact.name.includes('/') || (fact.within !== undefined && facts.get(fact.within)?.kind === 'entry-point'));
-}
-
-/**
- * Whether choosing `fact` draws a shape: its kind is one, and it is not a single endpoint. For
- * whoever lists facts to choose from, so nothing is offered that would only be skipped.
- */
-export function drawnAsShape(fact: Fact, facts: Snapshot | ReadonlyMap<string, Fact>): boolean {
-  if (SHAPE_OF[fact.kind] === undefined) return false;
-  if (fact.kind !== 'entry-point') return true;
-  // Whoever lists many facts hands over the facts by id, and each answer is one lookup; a snapshot is looked through once.
-  const parent = fact.within === undefined ? undefined : 'get' in facts ? facts.get(fact.within) : facts.facts.find((entry) => entry.id === fact.within);
-  return !endpointOf(fact, new Map(parent ? [[parent.id, parent]] : []));
-}
-
 /** Whether a shape of that element type can hold a view of its own: the rule `canCreateInside` holds a shape to, for one not yet made. */
 function holdsInside(type: string): boolean {
   const native = ELEMENT_TYPES[type];
   return !!native && (native.type === 'service' || (native.type === 'component' && (native.componentKind ?? 'generic') !== 'port'));
-}
-
-/** The kinds a person is shown first: what there is and what it talks to, never the parts inside the parts. */
-const OVERVIEW: readonly FactKind[] = ['application', 'module', 'entry-point', 'client', 'channel', 'broker', 'store', 'external'];
-
-/**
- * The overview of a snapshot: its applications, how each is organised, where requests come in, what
- * it talks to, its channels and its stores, in id order. Components, producers, consumers,
- * schedules and single endpoints are detail: offered under what they are part of, and never part
- * of this. Whoever shows a snapshot starts from here; it chooses nothing by itself.
- */
-export function overviewOf(snapshot: Snapshot): string[] {
-  const facts = new Map(snapshot.facts.map((fact) => [fact.id, fact]));
-  return snapshot.facts
-    .filter((fact) => OVERVIEW.includes(fact.kind) && !endpointOf(fact, facts))
-    .map((fact) => fact.id)
-    .sort();
-}
-
-/** What a link is drawn as. `contains` is where a shape is, never a connector. */
-const SEMANTIC_OF: Readonly<Record<LinkKind, string | undefined>> = {
-  contains: undefined,
-  calls: 'calls',
-  publishes: 'publishes',
-  consumes: 'consumes',
-  reads: 'reads',
-  writes: 'writes',
-  depends: 'dependsOn',
-};
-
-/**
- * The id a fact's shape is given. The source is part of it: the same fact id read from two sources
- * is two shapes, because two connections are two sources whatever they hold.
- */
-export function shapeIdFor(source: string, fact: string): string {
-  return `s_${shortHash('shape', source, fact)}`;
-}
-
-export function relationshipIdFor(source: string, link: string): string {
-  return `r_${shortHash('relationship', source, link)}`;
 }
 
 /** The references a fact or a link becomes: one for each place it was read. */
@@ -189,14 +113,6 @@ interface Placed {
   path: readonly string[];
   node?: DraftNode;
 }
-
-/** Whether `element` already cites `item` from this source: a reference of the source to a place the item was read. */
-function cites(element: { evidence?: SourceEvidence[] } | undefined, source: string, item: Fact | Link): boolean {
-  return (element?.evidence ?? []).some((entry) => entry.source === source && item.refs.some((ref) => ref.path === entry.path && (ref.symbol ?? '') === (entry.symbol ?? '')));
-}
-
-/** The same place of the same source: the file, and the name in it. */
-const samePlace = (a: SourceEvidence, b: SourceEvidence): boolean => a.source !== undefined && a.source === b.source && a.path === b.path && (a.symbol ?? '') === (b.symbol ?? '');
 
 export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, selection: DiscoverySelection): Projection {
   const skipped: Projection['skipped'] = [];
@@ -741,4 +657,158 @@ function existingShape(shapes: ReadonlyMap<string, Placed>, snapshot: Snapshot, 
   const id = shapeIdFor(snapshot.source.id, fact.id);
   const placed = shapes.get(id);
   return placed && cites(placed.node, snapshot.source.id, fact) ? { id, path: placed.path } : undefined;
+}
+
+/* ------------------------------------------------- Living Architecture -- */
+
+/** A reference an accepted change rewrites, said in the change's review before it is applied. */
+export interface Repaired {
+  subject: Subject;
+  from: Ref;
+  to: Ref;
+}
+
+export interface ChangesProjection extends Projection {
+  /** Every reference the requests rewrite, old place to new: nothing is rewritten that is not listed here. */
+  repaired: Repaired[];
+}
+
+/**
+ * The accepted change records of one source as `update_diagram` requests: the one place a reading
+ * of a source may rename, change or remove what is drawn, and only the subjects of what the person
+ * accepted. Something new is drawn by `projectDiscovery`, joining what the record says is already
+ * drawn; a property is set to what the source reads now; something no longer found is removed with
+ * what `removeElements` takes with it (the review lists that before Apply). It never moves or
+ * restyles anything, and refuses a record about something `proposed` or kept as drawn in that
+ * aspect, or one it cannot be sure of (`unknown`).
+ *
+ * References move only as `repairs` says: with `'subjects'`, those of the accepted records'
+ * subjects; with `'all'`, every reference this device resolved quietly ("Update N references").
+ */
+export function projectChanges(file: DraftDocument, current: Snapshot, drift: Drift, accepted: readonly string[], repairs: 'subjects' | 'all' = 'subjects'): ChangesProjection {
+  const skipped: Projection['skipped'] = [];
+  const notes: NonNullable<Projection['notes']> = [];
+  const repaired: Repaired[] = [];
+  if (current.source.id !== drift.source || !(file.sources ?? []).some((source) => source.id === drift.source)) return { requests: [], skipped: [{ id: drift.source, reason: 'The diagram is not connected to this source.' }], repaired };
+  const records = new Map(drift.records.map((record) => [record.id, record]));
+  const proposed = proposedIn(file);
+  const located = new Map<string, { path: readonly string[]; node?: DraftNode; edge?: DraftEdge }>();
+  for (const room of roomsOf(file)) {
+    for (const node of room.graph.nodes) located.set(`node:${node.id}`, { path: room.path, node });
+    for (const edge of room.graph.edges) located.set(`edge:${edge.id}`, { path: room.path, edge });
+  }
+  const factsNow = new Map(current.facts.map((fact) => [fact.id, fact]));
+  const linksNow = new Map(current.links.map((link) => [link.id, link]));
+  const ops = new Map<string, { path: readonly string[]; ops: Record<string, unknown>[] }>();
+  const opIn = (path: readonly string[], op: Record<string, unknown>): void => {
+    const key = keyOf(path);
+    const held = ops.get(key) ?? { path, ops: [] };
+    held.ops.push(op);
+    ops.set(key, held);
+  };
+  const additions: Projection[] = [];
+  const touched = new Set<string>();
+
+  for (const id of [...new Set(accepted)].sort()) {
+    const record = records.get(id);
+    if (!record) {
+      skipped.push({ id, reason: 'It is no longer read so. Look at the changes again.' });
+      continue;
+    }
+    if (record.certainty === 'unknown' || record.kind === 'evidence-unavailable' || record.kind === 'reference-unresolved') {
+      skipped.push({ id, reason: 'Nothing can be applied for it: it is a question about a reference, not a change.' });
+      continue;
+    }
+    const subjects = record.subjects.filter((subject) => {
+      const at = located.get(`${subject.kind}:${subject.id}`);
+      if (!at || !samePath(at.path, subject.path)) return false;
+      if (subject.kind === 'node' ? proposed.nodes.has(subject.id) : proposed.edges.has(subject.id)) return false;
+      return true;
+    });
+    if (record.kind === 'part-new' || record.kind === 'link-new') {
+      const selection: DiscoverySelection = {
+        ...(record.kind === 'part-new' ? { facts: [record.after!] } : {}),
+        links: record.kind === 'link-new' ? [record.after!] : current.links.filter((link) => typeof link.to === 'string' && SEMANTIC_OF[link.kind] !== undefined && ((link.from === record.after && record.drawnAs?.[link.to] !== undefined) || (link.to === record.after && record.drawnAs?.[link.from] !== undefined))).map((link) => link.id),
+        drawnAs: record.drawnAs ?? {},
+        view: [...(record.anchor?.path ?? [])],
+      };
+      const projection = projectDiscovery(file, current, selection);
+      additions.push(projection);
+      continue;
+    }
+    if (subjects.length === 0) {
+      skipped.push({ id, reason: 'What it is about is no longer drawn where it was.' });
+      continue;
+    }
+    for (const subject of subjects) {
+      const at = located.get(`${subject.kind}:${subject.id}`)!;
+      if (record.kind === 'part-gone' || record.kind === 'link-gone') {
+        if (isKept((at.node ?? at.edge)!, 'presence')) {
+          skipped.push({ id, reason: 'It is kept as drawn.' });
+          continue;
+        }
+        opIn(subject.path, { op: 'remove', ids: [subject.id] });
+        continue;
+      }
+      const set: Record<string, unknown> = {};
+      for (const field of record.fields ?? []) {
+        const aspect: KeptAspect = field.field === 'meaning' ? 'meaning' : field.field;
+        if (isKept((at.node ?? at.edge)!, aspect)) continue;
+        if (field.field === 'name') set.label = field.after ?? null;
+        else if (field.field === 'technology') set.technology = field.after ?? null;
+        else if (field.field === 'meaning') set.semantic = field.after ?? null;
+      }
+      if (Object.keys(set).length === 0) {
+        skipped.push({ id, reason: 'It is kept as drawn.' });
+        continue;
+      }
+      opIn(subject.path, { op: 'update', id: subject.id, set });
+      touched.add(`${subject.kind}:${subject.id}`);
+    }
+  }
+
+  // References: rewritten only where said, and every one listed.
+  const byElement = new Map<string, Relocated[]>();
+  for (const move of drift.quiet.relocated) {
+    const key = `${move.subject.kind}:${move.subject.id}`;
+    if (repairs === 'subjects' && !touched.has(key)) continue;
+    byElement.set(key, [...(byElement.get(key) ?? []), move]);
+  }
+  for (const [key, moves] of [...byElement].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const at = located.get(key);
+    const element = at?.node ?? at?.edge;
+    if (!at || !element?.evidence) continue;
+    let changed = false;
+    const evidence = element.evidence.map((entry) => {
+      const move = moves.find((candidate) => entry.source === drift.source && entry.path === candidate.from.path && (entry.symbol ?? '') === (candidate.from.symbol ?? ''));
+      if (!move) return entry;
+      // The place it moved to, as the current reading has it: the line it is on now, and its commit.
+      const item = [...factsNow.values(), ...linksNow.values()].find((candidate) => candidate.refs.some((ref) => ref.path === move.to.path && (ref.symbol ?? '') === (move.to.symbol ?? '')));
+      const ref = item?.refs.find((candidate) => candidate.path === move.to.path && (candidate.symbol ?? '') === (move.to.symbol ?? ''));
+      changed = true;
+      repaired.push({ subject: move.subject, from: move.from, to: move.to });
+      const { line: _line, commit: _commit, ...rest } = entry;
+      return {
+        ...rest,
+        path: move.to.path,
+        ...(move.to.symbol === undefined ? {} : { symbol: move.to.symbol }),
+        ...(ref?.line === undefined ? {} : { line: ref.line }),
+        ...(current.revision.commit === undefined ? {} : { commit: current.revision.commit }),
+      } satisfies SourceEvidence;
+    });
+    if (changed) opIn(at.path, { op: 'update', id: element.id, set: { evidence } });
+  }
+
+  const requests: ProjectedRequest[] = [];
+  for (const projection of additions) {
+    requests.push(...projection.requests);
+    skipped.push(...projection.skipped);
+    notes.push(...(projection.notes ?? []));
+  }
+  for (const { path, ops: list } of [...ops.values()].sort((a, b) => a.path.length - b.path.length || (keyOf(a.path) < keyOf(b.path) ? -1 : 1))) {
+    // Removals last in their view, so an update in the same request never names what is gone.
+    const ordered = [...list.filter((op) => op.op !== 'remove'), ...list.filter((op) => op.op === 'remove')];
+    for (let at = 0; at < ordered.length; at += AGENT_LIMITS.opsPerRequest) requests.push({ view: [...path], ops: trustEvidence(ordered.slice(at, at + AGENT_LIMITS.opsPerRequest)) });
+  }
+  return { requests, skipped, ...(notes.length > 0 ? { notes } : {}), repaired };
 }

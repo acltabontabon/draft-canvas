@@ -439,6 +439,16 @@ export function createHarness() {
     sourceRevision: vi.fn(async (_doc: SourceDocument, _handle: string) => ({})),
     sourceForget: vi.fn(async (_doc: SourceDocument, _handle: string) => {}),
     sourceOpenInEditor: vi.fn(async (_doc: SourceDocument, _handle: string, _path: string, _line?: number) => {}),
+    sourceWatch: vi.fn(async (_doc: SourceDocument, _handle: string, _on: boolean) => 'off' as const),
+    sourceObserve: vi.fn(async (_doc: SourceDocument, _handle: string, _known?: string, _fresh?: string[]) => ({
+      state: 'unreachable' as const,
+      root: '',
+      tree: '',
+      context: { kind: 'none' as const, token: '' },
+      unchanged: false,
+    })),
+    sourceNote: vi.fn(async (_doc: SourceDocument, _handle: string, _note: { tree: string; pending: number; uncertain: number }) => {}),
+    sourcePending: vi.fn(async (_limit: number) => []),
     // No diagram history in this harness: Canvas Evolution's desktop backend has its own Rust tests.
     historyList: vi.fn(async () => []),
     historyCreate: vi.fn(noHistory),

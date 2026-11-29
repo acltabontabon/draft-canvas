@@ -111,6 +111,8 @@ const ExportDialogChunk = retryableLazy(() => import('./ExportDialog').then((mod
 // Connected sources: the panel, its preview bar and everything they read with, loaded the first time
 // the panel is opened. A diagram that never connects a source never loads any of it.
 const SourcesChunk = retryableLazy(() => import('./sources').then((module) => ({ default: module.SourcesSurface })));
+/** Reviewing what a connected source reads differently: loaded the first time a review opens. */
+const LivingChunk = retryableLazy(() => import('./living').then((module) => ({ default: module.ReviewSurface })));
 const ProposalPanelChunk = __DESKTOP__ ? retryableLazy(() => import('../../desktop/ui/ProposalPanel').then((module) => ({ default: module.ProposalPanel }))) : null;
 
 /**
@@ -225,6 +227,21 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   // Mounted for the diagram the panel was opened on, and kept while that one is open, so a preview
   // outlives the panel being closed; another diagram starts with nothing of it mounted.
   const sourcesOpen = useUiStore((state) => state.sourcesPanelOpen);
+  const reviewingSources = useUiStore((state) => state.livingReview !== null);
+  // Living Architecture listens while the editor is up: it reads connected sources on its own and
+  // changes nothing in a diagram (`store/living/runs.ts`).
+  // Loaded after the editor: its reading of sources is no part of what the canvas needs to draw.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let live = true;
+    void import('../../store/living/runs').then((living) => {
+      if (live) stop = living.installLiving();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, []);
   const sourcesDocumentId = useEditorStore((state) => state.document.metadata.id);
   const [sourcesMountedFor, setSourcesMountedFor] = useState<string | null>(null);
   if (sourcesOpen && sourcesMountedFor !== sourcesDocumentId) setSourcesMountedFor(sourcesDocumentId);
@@ -671,6 +688,10 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   );
 
   const presenting = mode === 'present';
+  // A review is the editor's: presenting shows the diagram as it is, never a change being looked at.
+  useEffect(() => {
+    if (presenting && useUiStore.getState().livingReview) useUiStore.getState().setLivingReview(null);
+  }, [presenting]);
   const junctionPlacesOpen = useUiStore((state) => state.junctionPeek?.by === 'ask');
   const chromeReceded = useUiStore((state) => state.presentation.idle);
 
@@ -870,6 +891,13 @@ function EditorScreen({ session }: { session: DocumentSession }) {
           <LayoutBusyBar />
           <TidyBar />
           <ArrangeBar />
+          {!presenting && reviewingSources && (
+            <PanelBoundary onError={() => useUiStore.getState().setLivingReview(null)}>
+              <Suspense fallback={null}>
+                <LivingChunk.Component buildCommandContext={buildCommandContext} />
+              </Suspense>
+            </PanelBoundary>
+          )}
           {!presenting && <Timeline />}
           {!presenting && !tracing && <FlowLensIndicator />}
           <DepthStack />

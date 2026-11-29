@@ -28,6 +28,24 @@ export interface RepoListing {
   paths: string[];
   /** The listing stopped at a limit: a file not in it may still exist. */
   truncated: boolean;
+  /**
+   * Parallel to `paths`, from a reader that keeps a table of what it has seen (the desktop's
+   * `source_observe`): an opaque token per file, 32 lowercase hex characters, the same while the
+   * file's bytes are the same and `''` where the reader gave none. Salted per folder, so a token
+   * says nothing about the text and means nothing under another folder. A hint for skipping work,
+   * never evidence: a run that must be sure reads every file (`RunRequest.tokens: 'ignore'`).
+   */
+  tokens?: string[];
+}
+
+/** A token as a reader gives one: `''`, or 32 lowercase hex characters. */
+export const LISTING_TOKEN = /^(?:[0-9a-f]{32})?$/;
+
+/** `tokens` when it is a list of tokens as long as `paths`, else `undefined`: a list that is not is dropped whole. */
+export function listingTokens(paths: readonly string[], tokens: unknown): string[] | undefined {
+  if (!Array.isArray(tokens) || tokens.length !== paths.length) return undefined;
+  for (const token of tokens) if (typeof token !== 'string' || !LISTING_TOKEN.test(token)) return undefined;
+  return tokens as string[];
 }
 
 export interface RepoReader {
@@ -114,7 +132,16 @@ export function scopedReader(reader: RepoReader, scope: string): RepoReader {
   return {
     list: async () => {
       const listing = await reader.list();
-      return { paths: listing.paths.filter((path) => inScope(path, scope)), truncated: listing.truncated };
+      // Tokens stay beside their paths: a token kept for another file would be a wrong hint.
+      const tokens = listingTokens(listing.paths, listing.tokens);
+      const paths: string[] = [];
+      const kept: string[] = [];
+      for (const [index, path] of listing.paths.entries()) {
+        if (!inScope(path, scope)) continue;
+        paths.push(path);
+        if (tokens) kept.push(tokens[index]!);
+      }
+      return { paths, truncated: listing.truncated, ...(tokens ? { tokens: kept } : {}) };
     },
     read: async (path) => {
       const normal = normalizeRepoPath(path);

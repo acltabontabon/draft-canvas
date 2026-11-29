@@ -10,6 +10,13 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **Keep a diagram matched to its source** — A diagram connected to a source is looked at again
+  by itself, and the Sources chip says when something you drew reads differently there: **3 to
+  review**. Review each change on the canvas, drawn over the diagram, and **Apply** it, **Keep as
+  drawn**, mark it **Not relevant here**, or put it off for **Later**. Formatting and comments say
+  nothing, a file that moved keeps its reference, nothing unread is ever called gone, and switching
+  branches is never taken for a change. See
+  [Keep a diagram matched to its source](docs/guides/connected-sources.md#keep-a-diagram-matched-to-its-source). <!-- highlight -->
 - **One thing in more than one view** — **Draw this in another view…** puts the same Service, Data
   Store or other part in a second view. Rename it or change its kind or technology in one place and
   every drawing follows; each keeps its own position, colour and notes, and one can keep a name of
