@@ -165,21 +165,25 @@ export async function cameraAtRest(page: Page) {
   await expect
     .poll(
       () =>
+        // `'at rest'`, or what was seen instead: a failure says which of the two did not happen.
         page.evaluate(async () => {
-          const viewport = document.querySelector<HTMLElement>('.react-flow__viewport');
+          const viewport = document.querySelector<HTMLElement>('.react-flow__renderer .react-flow__viewport');
           const root = document.querySelector<HTMLElement>('.react-flow');
-          if (!viewport || !root) return false;
+          if (!viewport || !root) return 'no canvas';
           const transform = viewport.style.transform;
           for (let frame = 0; frame < 6; frame += 1) {
             await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-            if (viewport.style.transform !== transform) return false;
+            if (viewport.style.transform !== transform) return `moving: ${transform} -> ${viewport.style.transform}`;
           }
           const zoom = Number(/scale\(([-\d.]+)\)/.exec(transform)?.[1] ?? 1);
-          return root.style.getPropertyValue('--dc-zoom') === String(Math.round(zoom * 20) / 20);
+          const published = root.style.getPropertyValue('--dc-zoom');
+          if (published === String(Math.round(zoom * 20) / 20)) return 'at rest';
+          const flags = ['data-depth-moving', 'data-zooming'].filter((name) => root.hasAttribute(name));
+          return `--dc-zoom ${published} for ${transform}${flags.length > 0 ? ` (${flags.join(', ')})` : ''}`;
         }),
       { message: 'the camera has come to rest and --dc-zoom has followed it' },
     )
-    .toBe(true);
+    .toBe('at rest');
 }
 
 /**
