@@ -18,8 +18,10 @@ Run **Connect a source…** in `⌘K`. The **Sources** panel opens in the corner
 - **Connect a folder…** opens the system's own folder dialog. The diagram lists the folder as a
   source, named after it. Nothing is read yet. A folder that is more than one project, or no
   project's, cannot be a source: a whole disk or drive, a volume mounted on a folder, your home
-  folder or a folder it is in, and a folder whose name begins with a dot (`.ssh`, `.aws`, `.gnupg`)
-  or is never read (`node_modules`, `secrets`).
+  folder or a folder it is in, iCloud Drive's top folder and the Library folder in your home, and
+  a folder whose name begins with a dot (`.ssh`, `.aws`, `.gnupg`) or is never read
+  (`node_modules`, `secrets`). A project inside iCloud Drive can be a source. When a folder is
+  refused, the panel says why.
 - **Import a snapshot…** brings in a snapshot file made [from the command line](#read-a-repository).
   See [Bring in a snapshot](#bring-in-a-snapshot).
 
@@ -115,11 +117,11 @@ folder holds more files than one read lists.
 
 **Read again** compares with the read before, and says so in one line:
 
-**Since the last read: 2 new · 1 no longer found · 3 not read this time**
+**Since the last read: 2 new · 1 no longer found · 3 not compared**
 
 Each part is a filter on the list, and the rows carry the same words. They mean what they mean
 [from the command line](#compare-two-snapshots): **no longer found** is said only when the file was
-read to its end without it, or is gone; **not read this time** is everything that could not be
+read to its end without it, or is gone; **not compared** is everything that could not be
 compared. When the reader itself changed between the two reads, the panel says so, since a
 difference may then come from the reader.
 
@@ -689,8 +691,8 @@ draftcanvas discover --compare before.json after.json
 
 ```text
 shop — before.json and after.json
-Facts: 1 new, 1 no longer found, 0 changed, 4 the same, 0 not read this time.
-Links: 0 new, 0 no longer found, 0 changed, 2 the same, 0 not read this time.
+Facts: 1 new, 1 no longer found, 0 changed, 4 the same, 0 not compared.
+Links: 0 new, 0 no longer found, 0 changed, 2 the same, 0 not compared.
 
 new               application "notifier"  docker-compose.yml:12
 no longer found   application "mailer"  docker-compose.yml:12
@@ -705,9 +707,9 @@ Each fact and each link is compared on its own:
 - **no longer found** means one of two things: the file was read to its end this time and the
   fact is not in it, or the file is gone. A run can say a file is gone only when it was given the
   earlier snapshot with `--previous` and listed every file.
-- **not read this time** is everything else: a file a run did not reach or was not handed, a
-  run that was stopped, a file outside one of the scopes, a reader that ran only once, or two
-  different sources. Each says why. Nothing is guessed.
+- **not compared** is everything else, on either side: a file one of the two runs did not reach
+  or was not handed, a run that was stopped, a file outside one of the scopes, a reader that ran
+  only once, or two different sources. Each says why. Nothing is guessed.
 - A narrower `--scope` or an added reader does not stop the rest from being compared.
 - When a reader's version differs between the two snapshots, the comparison says so, and marks the
   differences in what that reader found: they may come from the reader, not from the source.

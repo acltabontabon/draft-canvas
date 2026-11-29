@@ -57,6 +57,10 @@ const EDITOR_EVERY: Duration = Duration::from_secs(1);
 /// Reads under way at once, over every source. A run asks for one file at a time; this is room
 /// for that and little else, so a page that asks for thousands at once is told to wait.
 const MAX_READS_AT_ONCE: usize = 8;
+/// How many times one listed file may be read under one listing: more than one reader may read
+/// a file (a build file is read by the manifest reader and by Spring's), and a few is all there
+/// are. A file read once more than that is refused, so a listing still bounds what it allows.
+const READS_OF_ONE_FILE: u8 = 4;
 
 /// The document a page means, said with what it holds for that document and nothing it could
 /// make up: the handle of its file, or the id of its draft.
@@ -108,12 +112,16 @@ struct Bound {
     listing: u64,
 }
 
-/// What one listing allows: the files it listed, and no more reads than it listed files (or than
-/// a run may ever make). A listing of one small folder is an allowance for that folder, not a
-/// fresh allowance for the whole source.
+/// What one listing allows: the files it listed, each read a few times at most
+/// (`READS_OF_ONE_FILE`), and no more files than it listed (or than a run may ever read). A
+/// listing of one small folder is an allowance for that folder, not a fresh allowance for the
+/// whole source.
 struct Run {
     listed: Arc<HashSet<String>>,
+    /// Files that may still be read for the first time.
     reads_left: usize,
+    /// How often each file has been read under this listing.
+    times: HashMap<String, u8>,
 }
 
 /// The handles given out since the app started. Bookkeeping only: what a handle may read is asked
@@ -208,7 +216,7 @@ fn too_wide(canonical: &Path, home: Option<&Path>) -> bool {
     let Some(parent) = canonical.parent() else {
         return true;
     };
-    if home.is_some_and(|home| home.starts_with(canonical)) {
+    if home.is_some_and(|home| home.starts_with(canonical) || apps_keep(home, canonical)) {
         return true;
     }
     let Some(name) = canonical.file_name().and_then(|name| name.to_str()) else {
@@ -226,6 +234,16 @@ fn too_wide(canonical: &Path, home: Option<&Path>) -> bool {
             .iter()
             .any(|(folder, _)| *folder == lowered)
         || mount_root(canonical, parent)
+}
+
+/// Whether `canonical` is a folder the person's apps keep everything in, rather than a project:
+/// the home's `Library`, its `Mobile Documents`, and the top folder of each cloud store in there
+/// (iCloud Drive's `com~apple~CloudDocs` is as wide as the home folder). A folder inside one of
+/// those stores is a folder like any other and can be a source.
+fn apps_keep(home: &Path, canonical: &Path) -> bool {
+    let library = home.join("Library");
+    let mobile = library.join("Mobile Documents");
+    canonical == library || canonical == mobile || canonical.parent() == Some(mobile.as_path())
 }
 
 /// Whether `path` is the top of a file system of its own: on another device than the folder it
@@ -519,6 +537,7 @@ pub fn list(
             bound.run = Some(Run {
                 reads_left: LIMITS.max_reads.min(listing.paths.len()),
                 listed: Arc::new(listing.paths.iter().cloned().collect()),
+                times: HashMap::new(),
             });
             Ok(listing)
         }
@@ -578,10 +597,14 @@ pub fn read(state: &AppState, doc: &DocRef, handle: &str, path: &str) -> ReadRes
         if !run.listed.contains(path) {
             return reader::refused_by_name(path, &LIMITS).unwrap_or(ReadResult::Missing);
         }
-        if run.reads_left == 0 {
+        let times = run.times.get(path).copied().unwrap_or(0);
+        if times >= READS_OF_ONE_FILE || (times == 0 && run.reads_left == 0) {
             return ReadResult::LIMIT;
         }
-        run.reads_left -= 1;
+        if times == 0 {
+            run.reads_left -= 1;
+        }
+        run.times.insert(path.to_string(), times + 1);
     }
     let result = reader::read_listed(&grant.root, path, &LIMITS);
     // Forgotten while the file was being read: what was read is dropped.
@@ -852,6 +875,20 @@ mod tests {
         assert!(
             too_wide(home_path.parent().unwrap(), Some(&home_path)),
             "a folder the home folder is in"
+        );
+        // Found in the desktop app: iCloud Drive's own top folder could be connected, and it is
+        // as wide as the home folder. A project inside it still can be.
+        let library = home_path.join("Library");
+        let mobile = library.join("Mobile Documents");
+        let drive = mobile.join("com~apple~CloudDocs");
+        let in_drive = drive.join("shop");
+        fs::create_dir_all(&in_drive).unwrap();
+        assert!(too_wide(&library, Some(&home_path)), "the home's Library");
+        assert!(too_wide(&mobile, Some(&home_path)), "Mobile Documents");
+        assert!(too_wide(&drive, Some(&home_path)), "iCloud Drive's top");
+        assert!(
+            !too_wide(&in_drive, Some(&home_path)),
+            "a project in iCloud Drive"
         );
         let top = project.ancestors().last().unwrap().to_path_buf();
         assert!(too_wide(&top, None), "a whole disk");
@@ -1499,7 +1536,7 @@ mod tests {
     }
 
     #[test]
-    fn a_listing_allows_its_own_files_to_be_read_and_no_more_reads_than_it_has_files() {
+    fn a_listing_allows_its_own_files_to_be_read_each_by_a_few_readers_and_no_more() {
         let (_dir, state) = test_state();
         let (shop, one) = (shop(), draft(&state, 1));
         let handle = connect(&state, &one, "src_a", shop.path()).unwrap().handle;
@@ -1508,8 +1545,10 @@ mod tests {
             read(&state, &one, &handle, "orders/pom.xml"),
             ReadResult::LIMIT
         );
-        // A listing of one folder allows that folder's two files, twice between them, and
-        // nothing of the rest of the source: it is no fresh allowance for all of it.
+        // A listing of one folder allows that folder's two files and nothing of the rest of the
+        // source: it is no fresh allowance for all of it. Two readers may read one file (a build
+        // file is the manifest reader's and Spring's): found in the desktop app, where counting
+        // reads and not files left the last files of a source unread.
         let listing = list(&state, &one, &handle, "orders").unwrap();
         assert_eq!(listing.paths.len(), 2);
         assert_eq!(
@@ -1526,6 +1565,17 @@ mod tests {
         );
         assert_eq!(
             read(&state, &one, &handle, "orders/src/App.java"),
+            ok("class App {}\n")
+        );
+        // Each file a few times at most: the readers there are, and no more.
+        for _ in 2..READS_OF_ONE_FILE {
+            assert_eq!(
+                read(&state, &one, &handle, "orders/pom.xml"),
+                ok("<project/>")
+            );
+        }
+        assert_eq!(
+            read(&state, &one, &handle, "orders/pom.xml"),
             ReadResult::LIMIT
         );
         // Asking for what was never listed costs nothing and touches nothing: it is answered

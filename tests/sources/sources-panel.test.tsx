@@ -128,6 +128,18 @@ describe('before any source is connected', () => {
     expect(everyNode()).toHaveLength(3);
   });
 
+  it('says why the shell refused a folder, instead of looking as if the dialog did nothing', async () => {
+    // Found in the desktop app: a refused pick left the panel as it was, with no word.
+    const user = userEvent.setup();
+    const refusal = Object.assign(new Error('Choose a project’s folder, not a whole disk, your home folder or a folder of settings.'), { name: 'DesktopError' });
+    setSourceAccess(fakeAccess(undefined, { connect: vi.fn(async () => Promise.reject(refusal)) }).access);
+    useUiStore.getState().setSourcesPanelOpen(true, 'connect');
+    mount();
+    await user.click(screen.getByRole('button', { name: 'Connect a folder…' }));
+    expect(await within(panel()).findByText(refusal.message)).toBeVisible();
+    expect(openFile().sources ?? []).toHaveLength(0);
+  });
+
   it('brings a snapshot file in as a source of its own, under the name it carries', async () => {
     setSourceAccess(null);
     useUiStore.getState().setSourcesPanelOpen(true, 'connect');
@@ -285,7 +297,7 @@ describe('after a second read', () => {
     expect(screen.getByText('Since the last read:')).toBeVisible();
     const fresh = screen.getByRole('button', { name: '1 new' });
     const gone = screen.getByRole('button', { name: '1 no longer found' });
-    expect(screen.queryByRole('button', { name: /changed|not read this time/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /changed|not compared/ })).toBeNull();
     // The rows carry the same words.
     expect(within(group('Applications')).getByText('application · new')).toBeVisible();
     expect(within(group('Applications')).getByText('application · no longer found')).toBeVisible();

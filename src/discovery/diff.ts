@@ -15,7 +15,7 @@
  *    only in the later is `new`; only in the earlier is `gone`, said "no longer found". What a fact
  *    is part of (`within`) counts as a difference only when the fact it is part of was itself read
  *    both times: a parent whose file could not be read one time has not gone anywhere.
- * 4. Everything else is `inconclusive`, said "not read this time", with why. It is never guessed.
+ * 4. Everything else is `inconclusive`, said "not compared", with why. It is never guessed.
  *
  * So `gone` needs: found before, and now either its file was read to its end and it is not there
  * (the file changed), or its file is `absent` under a complete listing (the file is gone). A later
@@ -42,7 +42,7 @@ export const STANDING_WORDS: Readonly<Record<Standing, string>> = {
   gone: 'no longer found',
   changed: 'changed',
   same: 'same',
-  inconclusive: 'not read this time',
+  inconclusive: 'not compared',
 };
 
 export interface Compared<T> {
@@ -226,13 +226,13 @@ export function comparisonText(comparison: Comparison): string[] {
     if (item.after) facts.set(item.id, item.after);
   }
   const { facts: f, links: l } = comparison.counts;
-  const total = (counts: Record<Standing, number>) => `${counts.new} new, ${counts.gone} no longer found, ${counts.changed} changed, ${counts.same} the same, ${counts.inconclusive} not read this time`;
+  const total = (counts: Record<Standing, number>) => `${counts.new} new, ${counts.gone} no longer found, ${counts.changed} changed, ${counts.same} the same, ${counts.inconclusive} not compared`;
   lines.push(`Facts: ${total(f)}.`, `Links: ${total(l)}.`);
   for (const note of comparison.notes) lines.push(note);
   // Why each open answer is open, said once for all that share the reason.
   const reasons = new Map<string, number>();
   for (const item of [...comparison.facts, ...comparison.links]) if (item.standing === 'inconclusive' && item.why) reasons.set(item.why, (reasons.get(item.why) ?? 0) + 1);
-  for (const [why, count] of reasons) lines.push(`${count} not read this time: ${why}`);
+  for (const [why, count] of reasons) lines.push(`${count} not compared: ${why}`);
   // In the order a person would look them up: by file, then down the file, a fact before the links from it.
   const at = (item: Compared<Fact | Link>) => (item.after ?? item.before)!.refs[0];
   const listed = [...comparison.facts, ...comparison.links]

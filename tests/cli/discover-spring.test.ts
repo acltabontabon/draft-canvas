@@ -50,8 +50,8 @@ describe('draftcanvas discover, over a Spring Boot project', () => {
     const words = await main(['discover', '--compare', first, second]);
     expect(words.code).toBe(0);
     expect(words.stdout.split('\n').slice(1).filter((line) => line !== '')).toEqual([
-      'Facts: 1 new, 3 no longer found, 1 changed, 84 the same, 0 not read this time.',
-      'Links: 0 new, 1 no longer found, 0 changed, 50 the same, 0 not read this time.',
+      'Facts: 1 new, 3 no longer found, 1 changed, 84 the same, 0 not compared.',
+      'Links: 0 new, 1 no longer found, 0 changed, 50 the same, 0 not compared.',
       'new               entry-point "GET /api/v1/orders/{id}/history"  orders-api/src/main/java/com/shop/orders/web/OrdersController.java:38',
       'no longer found   component "LoyaltyPoints"  orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java:8',
       'no longer found   consumer "LoyaltyPoints.on"  orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java:11',

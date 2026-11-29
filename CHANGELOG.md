@@ -82,7 +82,7 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Add what a source holds** — Tick what you want from the list and see it on the canvas before
   it is added, as one undo step. Shapes you already drew do not move, and **This is…** attaches a
   reference to one of them.
-- **Read again** — A second read says what is new, changed, no longer found or not read this time.
+- **Read again** — A second read says what is new, changed, no longer found or not compared.
 - **Read a Spring Boot project** — A connected source that holds Spring Boot applications is read
   as an outline: its applications and how each is organised, where requests come in, what it
   talks to, what it stores and what it publishes and consumes, each with the file and line it

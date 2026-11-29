@@ -5,7 +5,7 @@
  * The words are facts about a read, never a judgement of what was read. A row says what it is and
  * the one thing that tells it from another of the same name; that it was `inferred`, when it was; a
  * file was read or was not; a difference between two reads is `new`, `changed`, `no longer found`
- * or `not read this time`. Nothing here counts, scores or ranks.
+ * or `not compared`. Nothing here counts, scores or ranks.
  *
  * What a snapshot alone decides (the tree, the words, how two reads differ) is worked out once for
  * a pair of snapshots and kept; only which rows are already drawn is read from the diagram, so an
@@ -273,6 +273,13 @@ const STATE_WORDS: Readonly<Record<Exclude<UnitState, 'scanned' | 'absent'>, str
   unresolved: 'not read to the end',
 };
 
+/**
+ * A reader's reason that says no more than the state's own words: shown beside them it reads
+ * twice ("could not be read  It could not be read."), so it is left out. The sentence is the one
+ * `discovery/sentences.ts` declares for it.
+ */
+const RESTATES: Readonly<Partial<Record<UnitState, string>>> = { failed: 'It could not be read.' };
+
 /** How far from read a state is, for a file more than one reader chose: the least of them is the file's. */
 const FAR: Readonly<Record<UnitState, number>> = { scanned: 0, unresolved: 1, skipped: 2, unsupported: 3, 'not-scanned': 4, budget: 4, cancelled: 4, failed: 5, absent: 6 };
 
@@ -298,7 +305,7 @@ export function coverageOf(snapshot: Snapshot): Coverage | null {
     // A file that is gone was not there to read: its facts say "no longer found", and it is no gap in this read.
     if (state === 'scanned' || state === 'absent') continue;
     const words = STATE_WORDS[state];
-    files.push({ path, words, ...(reason ? { reason } : {}) });
+    files.push({ path, words, ...(reason && reason !== RESTATES[state] ? { reason } : {}) });
     if (state === 'unresolved') {
       partial += 1;
       continue;
@@ -506,7 +513,7 @@ function structureOf(latest: Snapshot, previous?: Snapshot): Structure {
     } else rowOf.set(id, row);
   }
   const rows = [...new Set(rowOf.values())];
-  // What only the read before holds: no longer found, or not read this time. Shown so the line above the list has rows to go to.
+  // What only the read before holds: no longer found, or not compared. Shown so the line above the list has rows to go to.
   const past: FactRow[] = [];
   for (const item of comparison?.facts ?? []) if (!item.after && item.before) past.push(make(item.before, true));
   for (const row of past) rowOf.set(row.id, row);
@@ -576,7 +583,7 @@ export function rowsOf(file: DraftDocument, sourceId: string, latest: Snapshot, 
   return { ...structure, drawn };
 }
 
-/** `Since the last read: 2 new · 1 no longer found · 3 not read this time`, as its parts: only the ones that are not zero. */
+/** `Since the last read: 2 new · 1 no longer found · 3 not compared`, as its parts: only the ones that are not zero. */
 export function differenceParts(differences: Readonly<Record<Difference, number>>): { difference: Difference; label: string }[] {
   return DIFFERENCES.filter((difference) => differences[difference] > 0).map((difference) => ({ difference, label: `${differences[difference]} ${differenceWords(difference)}` }));
 }

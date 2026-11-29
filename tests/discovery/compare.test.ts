@@ -191,15 +191,15 @@ describe('two snapshots held against each other', () => {
     const after = await run(memoryReader({ ...WITHOUT_BILLING, 'refunds.svc': 'refunds\n' }, { truncated: false }), [lineProvider()], { previous: before });
     const partial = await run(memoryReader(SHOP), [lineProvider()], { budget: 2 });
     const text = [...comparisonText(compareSnapshots(before, after)), ...comparisonText(compareSnapshots(before, partial))].join('\n');
-    expect(text).toContain('Facts: 1 new, 1 no longer found, 0 changed, 2 the same, 0 not read this time.');
+    expect(text).toContain('Facts: 1 new, 1 no longer found, 0 changed, 2 the same, 0 not compared.');
     expect(text).toMatch(/^new\s+application "refunds" {2}refunds\.svc:1$/m);
     expect(text).toMatch(/^no longer found\s+application "billing" {2}billing\.svc:1$/m);
-    expect(text).toMatch(/^not read this time\s+application "orders"/m);
+    expect(text).toMatch(/^not compared\s+application "orders"/m);
     // And why, once for all that share the reason.
-    expect(text).toContain('5 not read this time: A file it was read from was not read to its end in one of the reads.');
+    expect(text).toContain('5 not compared: A file it was read from was not read to its end in one of the reads.');
     expect(text).toMatch(/"stock" calls "warehouse" \(not resolved\)/);
     expect(text).not.toMatch(/\b(removed|deleted|violation|regression|broken|missing|error|drift|fail)/i);
-    expect(Object.values(STANDING_WORDS)).toEqual(['new', 'no longer found', 'changed', 'same', 'not read this time']);
+    expect(Object.values(STANDING_WORDS)).toEqual(['new', 'no longer found', 'changed', 'same', 'not compared']);
   });
 
   it('is the same comparison whatever order the snapshots list things in', async () => {

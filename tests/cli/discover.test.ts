@@ -164,8 +164,8 @@ describe('draftcanvas discover', () => {
     expect(compared.stdout).toBe(
       [
         `moving — ${first} and ${second}`,
-        'Facts: 1 new, 2 no longer found, 0 changed, 4 the same, 0 not read this time.',
-        'Links: 1 new, 1 no longer found, 0 changed, 2 the same, 0 not read this time.',
+        'Facts: 1 new, 2 no longer found, 0 changed, 4 the same, 0 not compared.',
+        'Links: 1 new, 1 no longer found, 0 changed, 2 the same, 0 not compared.',
         '',
         'new               application "notifier"  docker-compose.yml:12',
         'new               "notifier" depends "db"  docker-compose.yml:12',
@@ -193,7 +193,7 @@ describe('draftcanvas discover', () => {
     const result = await main(['discover', '--compare', whole, part]);
     expect(result.code).toBe(0);
     // What is inside both scopes is compared; the rest is left open.
-    expect(result.stdout).toContain('Facts: 0 new, 0 no longer found, 0 changed, 1 the same, 5 not read this time.');
+    expect(result.stdout).toContain('Facts: 0 new, 0 no longer found, 0 changed, 1 the same, 5 not compared.');
     expect(result.stdout).toContain('The two reads covered different parts of the source. Only what is inside both is compared.');
     // Two names are two sources: nothing in one is held against the other.
     const other = join(dir, 'open-other.json');

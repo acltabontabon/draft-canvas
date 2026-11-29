@@ -165,7 +165,14 @@ function SourcesBody({ buildCommandContext }: { buildCommandContext: () => Comma
 
   const connect = async () => {
     setNote('');
-    const made = await connectFolder();
+    let made: Awaited<ReturnType<typeof connectFolder>>;
+    try {
+      made = await connectFolder();
+    } catch (error) {
+      // The shell refuses some folders (a whole disk, the home folder, a folder of settings) and
+      // says why: a refusal that is not shown looks like a dialog that did nothing.
+      return setNote(refusalOf(error, 'That folder could not be connected.'));
+    }
     if (!made) return;
     setConnecting(false);
     useUiStore.getState().setSourcesPanelOpen(true, made.id);
@@ -424,7 +431,12 @@ function SourceBlock({
   };
   const reconnect = async () => {
     setNote('');
-    const picked = await reconnectSource(source.id);
+    let picked: Awaited<ReturnType<typeof reconnectSource>>;
+    try {
+      picked = await reconnectSource(source.id);
+    } catch (error) {
+      return setNote(refusalOf(error, 'That folder could not be connected.'));
+    }
     if (!picked) return;
     // Said only when the folder is known not to hold it; `unknown` says nothing.
     setHint(picked.commit === 'absent');
@@ -717,4 +729,9 @@ function DisconnectForm({ source, onDone }: { source: DocumentSource; onDone: ()
       </span>
     </div>
   );
+}
+
+/** What the shell said when it refused, which is already worded for a person; else `fallback`. */
+function refusalOf(error: unknown, fallback: string): string {
+  return error instanceof Error && error.name === 'DesktopError' && error.message ? error.message : fallback;
 }

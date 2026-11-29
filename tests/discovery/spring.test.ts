@@ -668,7 +668,7 @@ describe('a run that does not reach everything', () => {
     expect(settled(snapshot)).toBe(false);
     expect(settled(await read(files))).toBe(true);
     expect(parseSnapshot(JSON.parse(snapshotText(snapshot))).ok).toBe(true);
-    // Against a full read, nothing is said to be gone: what was not reached is not read this time.
+    // Against a full read, nothing is said to be gone: what was not reached is not compared.
     const comparison = compareSnapshots(await read(files), snapshot);
     expect(comparison.counts.facts.gone).toBe(0);
     expect(comparison.counts.links.gone).toBe(0);

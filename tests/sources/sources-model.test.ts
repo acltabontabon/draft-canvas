@@ -300,6 +300,14 @@ describe('what was not read', () => {
     expect(coverageSentences(coverageOf({ ...first, units: [{ path: 'a.yml', provider: 'compose', state: 'failed' }] })!)).toEqual(['1 file was not read: 1 could not be read.']);
   });
 
+  it('does not say a reason that only repeats what the row already says', () => {
+    // Found in the desktop app: "… could not be read  It could not be read."
+    const unreadable = coverageOf({ ...first, units: [{ path: 'a.java', provider: 'spring', state: 'failed', reason: 'It could not be read.' as never }] })!;
+    expect(unreadable.files).toEqual([{ path: 'a.java', words: 'could not be read' }]);
+    const tooLarge = coverageOf({ ...first, units: [{ path: 'b.java', provider: 'spring', state: 'failed', reason: 'It is larger than a file that is read.' as never }] })!;
+    expect(tooLarge.files).toEqual([{ path: 'b.java', words: 'could not be read', reason: 'It is larger than a file that is read.' }]);
+  });
+
   it('counts files, never units: a file two readers chose is one file', () => {
     const twice = (path: string, a: Snapshot['units'][number]['state'], b: Snapshot['units'][number]['state']) => [
       { path, provider: 'manifest', state: a },
@@ -346,11 +354,11 @@ describe('a second read, against the one before', () => {
     expect(rows.readerChanged).toBe(false);
   });
 
-  it('says "not read this time" of what a stopped file leaves open, with why, and nothing else', async () => {
+  it('says "not compared" of what a stopped file leaves open, with why, and nothing else', async () => {
     const second = await snapshotOf(SOURCE, SHOP_FILES, { previous: first });
     const unread: Snapshot = { ...second, units: second.units.map((unit) => (unit.path === 'docker-compose.yml' ? { ...unit, state: 'unresolved' as const } : unit)) };
     const rows = rowsOf(listed(), SOURCE.id, unread, first);
-    expect(differenceParts(rows.differences).map((part) => part.label)).toEqual(['6 not read this time']);
+    expect(differenceParts(rows.differences).map((part) => part.label)).toEqual(['6 not compared']);
     expect(rows.rows.find((row) => row.fact.name === 'orders-db')!.unsure).toBe('A file it was read from was not read to its end in one of the reads.');
   });
 

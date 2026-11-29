@@ -461,8 +461,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   Which editor is the person's to say to the app itself: `settings_set` changes `sourceEditor`
   only after a dialog Rust raises (`sources::set_editor`), `source_open_in_editor` opens one file
   a second and drops the rest, and it refuses a workspace or project file (`PROJECT_FILES`).
-  `source_read` serves only what the last `source_list` for that handle listed, and no more reads
-  than it listed. `open_external` still opens web and mail links only.
+  `source_read` serves only what the last `source_list` for that handle listed, each file a few
+  times at most (`READS_OF_ONE_FILE`: two readers may read one file), and no more files than it
+  listed. `open_external` still opens web and mail links only.
 - A file of a source is opened one name at a time from its folder's own descriptor, never through
   a link, and under the exact spelling its folder lists it by (`sources/fsys.rs`). Nothing under
   `src-tauri/src/sources/` joins a page's string onto a path, and nothing outside `fsys.rs` opens a
