@@ -3958,6 +3958,22 @@
   gap: 8px;
 }
 
+/* A group break inside a toolbar menu (Share's read-only link, after Collaborate). */
+.dc-toolbar-menu-item[data-separated='true'] {
+  position: relative;
+  margin-top: 9px;
+}
+
+.dc-toolbar-menu-item[data-separated='true']::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  right: 8px;
+  left: 8px;
+  height: 1px;
+  background: var(--dc-border);
+}
+
 .dc-toolbar-menu-heading {
   overflow: hidden;
   padding: 8px 10px 6px;

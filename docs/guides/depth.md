@@ -68,7 +68,7 @@ one thing as one part.
 
 ## Set the view level
 
-Run **View level…** from `⌘K`, or click the level chip in the status bar. A level only shapes
+Run **View level…** from `⌘K`, or click the level chip at the bottom left of the canvas. A level only shapes
 suggestions; it never blocks anything.
 
 | Level | Shows |

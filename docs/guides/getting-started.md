@@ -91,7 +91,7 @@ ships with the app.
 
 ## Make it yours
 
-The palette button at the bottom right opens [Appearance](shapes-and-connectors.md#appearance)
+The menu beside the diagram's name opens [Appearance](shapes-and-connectors.md#appearance)
 beside the canvas. Start from **Clean**, **Draft**, **Sketch** or a style pack, then change lines,
 corners, colours, the canvas or how a kind of shape is drawn. The switch for next-shape suggestions
 is on its **Canvas** tab.

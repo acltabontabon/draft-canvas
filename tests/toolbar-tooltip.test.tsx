@@ -123,7 +123,10 @@ describe('Toolbar primitive tooltips', () => {
 describe('Present', () => {
   it('names the flow it will play, as the button shows it', () => {
     // "Present · Place an order" on screen was "Present" to a screen reader (WCAG 2.5.3).
-    const document = { ...createDocument('Present name'), flows: [{ id: 'f1', title: 'Place an order', steps: [] }] };
+    const document = {
+      ...createDocument('Present name'),
+      flows: [{ id: 'f1', title: 'Place an order', steps: [{ id: 's1', frame: { x: 0, y: 0, width: 200, height: 120 } }] }],
+    };
     useEditorStore.setState({ document, selection: { nodes: [], edges: [] }, selectedFlowId: null });
     renderToolbar();
     const flows = screen.getByRole('group', { name: 'Flows and presenting' });

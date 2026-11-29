@@ -14,12 +14,12 @@ test.beforeEach(async ({ page }) => {
 const clock = (page: Page) => page.locator('.dc-history-chip');
 
 async function recorded(page: Page) {
-  await expect(clock(page)).toHaveAttribute('aria-label', /Every change is in this diagram’s history/, { timeout: 20_000 });
+  await expect(page.locator('.dc-history-status')).toHaveAttribute('data-capture', 'up-to-date', { timeout: 20_000 });
 }
 
 async function openTimeline(page: Page) {
   await clock(page).click();
-  await page.getByRole('button', { name: 'Open timeline' }).click();
+  await page.getByRole('button', { name: 'View timeline' }).click();
   await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible();
 }
 
@@ -35,7 +35,7 @@ test('history is recorded in the background, survives a reload, and the past nev
   await recorded(page);
 
   await openTimeline(page);
-  // The status bar steps aside for the timeline.
+  // The timeline takes the foot of the canvas.
   await expect(page.locator('.dc-editor')).toHaveAttribute('data-timeline', '');
   const marks = page.locator('.dc-timeline-mark');
   await expect(marks).not.toHaveCount(0);

@@ -96,7 +96,7 @@ agent changes only what was selected when it read the selection.
 
 ## Watch and undo
 
-- Longer requests show progress above the status bar, with **Show** for a new diagram.
+- Longer requests show progress along the bottom of the canvas, with **Show** for a new diagram.
 - **Cancel** works until the line says *Applying…*. After that, use Undo; each change is one undo
   step.
 - A change saves automatically if you had no unsaved edits. Otherwise you save it.

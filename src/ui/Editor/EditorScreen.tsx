@@ -89,7 +89,12 @@ import { dragCarriesImport, importDroppedFile, insertMermaidText, looksLikeMerma
 import { CommandPalette } from './CommandPalette';
 import { ContinuationAnnouncer } from './ContinuationAnnouncer';
 import { Inspector } from './Inspector';
-import { StatusBar } from './StatusBar';
+import { hostKind } from '../../host/hostInfo';
+import { usePersistence } from './persistence';
+import { CanvasDock, StatusBar } from './StatusBar';
+import { FitRequests, ZoomControl } from './ZoomControl';
+import { HelpMenu } from './HelpMenu';
+import { UpdateChip } from '../../desktop/ui/Updates';
 import { Toolbar } from './Toolbar';
 import { Button } from '../common/Button';
 import { ClipboardPermissionDialog } from '../common/ClipboardPermissionDialog';
@@ -715,6 +720,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
 
   const studio = useUiStore((state) => state.stylePanelOpen) && mode !== 'present';
   const timelineOpen = useEvolutionStore((state) => state.timelineOpen);
+  const persistence = usePersistence(session.durable);
   const restyleBeat = useUiStore((state) => state.restyleBeat);
   // The whole editor wears the open diagram's colours, not the canvas alone.
   const editorRoot = useRef<HTMLDivElement>(null);
@@ -735,6 +741,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       ref={editorRoot}
       className="dc-editor"
       data-mode={mode}
+      data-save={persistence.signal}
       // Appearance is open: the rest of the editor steps back, so the diagram and the panel are all there is.
       data-studio={studio ? '' : undefined}
       data-restyled={restyleBeat ?? undefined}
@@ -756,6 +763,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
           onExport={() => setExportOpen(true)}
           onPlaceShape={createAtPointer}
           readOnly={readOnly !== null}
+          durable={session.durable}
         />
         </div>
       )}
@@ -904,6 +912,16 @@ function EditorScreen({ session }: { session: DocumentSession }) {
           <DepthAnnouncer />
           <DepthTransition />
 
+          {!presenting && (
+            <>
+              <CanvasDock />
+              <div className="dc-canvas-dock dc-canvas-dock-end">
+                <ZoomControl />
+                {__DESKTOP__ && hostKind() === 'desktop' && <UpdateChip placement="status" />}
+                <HelpMenu />
+              </div>
+            </>
+          )}
           {presenting && (
             <div className="dc-present-exit" data-receded={chromeReceded ? 'true' : undefined}>
               {!playback.active && playback.canStart && (
@@ -924,6 +942,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       </div>
 
       <div style={{ display: 'contents' }} inert={sessionOver}>
+      <FitRequests />
       <StatusBar
         durable={session.durable}
         presenting={presenting}

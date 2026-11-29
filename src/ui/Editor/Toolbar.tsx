@@ -3,7 +3,7 @@ import type { Preset } from '../../lib/presets';
 import { Button } from '../common/Button';
 import { Tooltip, TooltipGroup } from '../common/Tooltip';
 import { CreateRail } from './toolbar/CreateRail';
-import { DiagramTitleField } from './toolbar/DiagramTitleField';
+import { TitleCluster } from './toolbar/TitleCluster';
 import { ToolbarActions } from './toolbar/ToolbarActions';
 import { toolbarLabel, toolbarTooltip } from './toolbar/toolbarTooltips';
 
@@ -19,6 +19,8 @@ interface ToolbarProps {
   /** A shared diagram on screen (`uiStore.readOnly`): no renaming, no create tools. The editor
    *  store's own guard is what protects the document; this just stops offering what it refuses. */
   readOnly?: boolean;
+  /** Whether this browser can store the diagram. The title's mark reads it; default is yes. */
+  durable?: boolean;
 }
 
 /**
@@ -35,6 +37,7 @@ export function Toolbar({
   onExport,
   onPlaceShape,
   readOnly = false,
+  durable = true,
 }: ToolbarProps) {
   const headerRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -86,7 +89,7 @@ export function Toolbar({
               )}
             </Tooltip>
           )}
-          <DiagramTitleField title={title} onTitleChange={onTitleChange} readOnly={readOnly} />
+          <TitleCluster title={title} onTitleChange={onTitleChange} readOnly={readOnly} durable={durable} />
         </div>
 
         {readOnly ? <div aria-hidden="true" /> : <CreateRail onPlace={onPlaceShape} />}

@@ -1,4 +1,5 @@
 import { openGallery } from './library';
+import { expectSettled } from './save';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
@@ -14,7 +15,7 @@ test('web saving uses local autosave and portable export/import even when native
   await page.getByRole('button', { name: 'Try an example', exact: true }).click();
   await page.getByLabel('Diagram title').fill('Portable export');
   await page.getByLabel('Diagram title').blur();
-  await expect(page.locator('.dc-save')).toHaveText('Saved locally');
+  await expectSettled(page);
   await expect(page.getByRole('button', { name: 'File', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel('Diagram title')).toHaveValue('Portable export');

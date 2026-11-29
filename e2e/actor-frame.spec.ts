@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectSettled } from './save';
 import { create, newCanvas } from './canvas';
 
 test('new actors are borderless and their frame picker supports keyboard, undo and reload', async ({ page }) => {
@@ -28,7 +29,7 @@ test('new actors are borderless and their frame picker supports keyboard, undo a
   await page.keyboard.press('Enter');
   await expect(picker).toContainText('Framed');
   // Reload only after the saved indicator confirms IndexedDB has the new style.
-  await expect(page.locator('.dc-save')).toHaveText('Saved locally');
+  await expectSettled(page);
   await page.reload();
   await actor.click();
   await expect(picker).toContainText('Framed');

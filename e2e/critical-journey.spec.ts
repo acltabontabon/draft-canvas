@@ -1,4 +1,5 @@
 import { openGallery } from './library';
+import { expectSettled } from './save';
 import { expect, test, type Page } from '@playwright/test';
 import { armTool, cameraAtRest, newCanvas, nextFrames, reopenAfterReload, toggleFlows, presentButton } from './canvas';
 import { readFileSync, existsSync } from 'node:fs';
@@ -194,7 +195,7 @@ test.describe('Draft Canvas', () => {
 
     /* --- autosave, then reload -------------------------------------------- */
 
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
 
     await reopenAfterReload(page, 'Payment Flow');
     await expect(page.locator('.dc-editor')).toBeVisible();
@@ -284,7 +285,7 @@ test.describe('Draft Canvas', () => {
 
     // And it is editable again, not a read-only import.
     await labelNode(page, 0, 'Service A renamed');
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
   });
 
   test('no request carries canvas content', async ({ page }) => {
@@ -296,7 +297,7 @@ test.describe('Draft Canvas', () => {
     await newCanvas(page, 'Private');
     await createNode(page, 'Service', { x: 300, y: 250 });
     await labelNode(page, 0, 'SecretInternalService');
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
 
     // Nothing is POSTed anywhere, and no GET carries the label either.
     expect(requests).toEqual([]);

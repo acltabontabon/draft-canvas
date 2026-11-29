@@ -1766,12 +1766,15 @@
 
 /*
  * The studio: while Appearance is open the editor's other chrome steps back (the tools, Present and
- * Share, the Depth chip, the status bar), so nothing on screen competes with the diagram and the
- * panel that is changing it. The title stays: it is words, not a card. Everything returns when the
- * panel closes. Hidden, not merely faint, so none of it can be pressed or tabbed to meanwhile.
+ * Share, the Depth chip, history and the document menu, the floating docks), so nothing on screen
+ * competes with the diagram and the panel that is changing it. The title stays, and so does a save
+ * that failed: an exception strip is a decision, not chrome. Everything returns when the panel
+ * closes. Hidden, not merely faint, so none of it can be pressed or tabbed to meanwhile.
  */
 .dc-toolbar > :not(.dc-toolbar-lead),
-.dc-depth {
+.dc-depth,
+.dc-title-tools,
+.dc-canvas-dock {
   transition:
     opacity var(--dc-dur-slow) ease,
     transform 260ms var(--dc-ease-out),
@@ -1779,7 +1782,9 @@
 }
 
 .dc-editor[data-studio] .dc-toolbar > :not(.dc-toolbar-lead),
-.dc-editor[data-studio] .dc-depth {
+.dc-editor[data-studio] .dc-depth,
+.dc-editor[data-studio] .dc-title-tools,
+.dc-editor[data-studio] .dc-canvas-dock {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
@@ -1788,38 +1793,6 @@
     opacity 180ms ease,
     transform var(--dc-dur-slow) ease,
     visibility 0s 220ms;
-}
-
-/* The status bar sinks away and gives its height to the canvas, and rises back the same way. A
-   ceiling is what moves: the bar has no height of its own to animate from. */
-.dc-status {
-  max-height: 72px;
-  transition:
-    max-height 280ms var(--dc-ease-out),
-    min-height 280ms var(--dc-ease-out),
-    padding 280ms var(--dc-ease-out),
-    opacity var(--dc-dur-slow) ease 60ms,
-    border-color var(--dc-dur-slow) ease,
-    background-color 320ms ease,
-    color 320ms ease,
-    visibility 0s;
-}
-
-.dc-editor[data-studio] .dc-status {
-  max-height: 0;
-  min-height: 0;
-  padding-block: 0;
-  overflow: hidden;
-  border-color: transparent;
-  visibility: hidden;
-  opacity: 0;
-  transition:
-    max-height 260ms cubic-bezier(0.4, 0, 0.6, 1),
-    min-height 260ms cubic-bezier(0.4, 0, 0.6, 1),
-    padding 260ms cubic-bezier(0.4, 0, 0.6, 1),
-    opacity var(--dc-dur) ease,
-    border-color var(--dc-dur) ease,
-    visibility 0s 260ms;
 }
 
 /*
@@ -1867,10 +1840,12 @@
 @media (prefers-reduced-motion: reduce) {
   .dc-toolbar > :not(.dc-toolbar-lead),
   .dc-depth,
-  .dc-status,
+  .dc-title-tools,
+  .dc-canvas-dock,
   .dc-editor[data-studio] .dc-toolbar > :not(.dc-toolbar-lead),
   .dc-editor[data-studio] .dc-depth,
-  .dc-editor[data-studio] .dc-status {
+  .dc-editor[data-studio] .dc-title-tools,
+  .dc-editor[data-studio] .dc-canvas-dock {
     transition: none;
     transform: none;
   }

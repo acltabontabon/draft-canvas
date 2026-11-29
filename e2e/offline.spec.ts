@@ -1,4 +1,5 @@
 import { openGallery } from './library';
+import { expectSettled } from './save';
 import { expect, test } from '@playwright/test';
 import { siVuedotjs } from 'simple-icons';
 import { create } from './canvas';
@@ -29,7 +30,7 @@ test.describe('offline availability', () => {
     await expect(page.locator('.dc-editor')).toBeVisible();
     await page.getByLabel('Diagram title').fill('Offline Test');
     await page.getByLabel('Diagram title').blur();
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
 
     await context.setOffline(true);
     await page.reload();

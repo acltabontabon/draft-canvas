@@ -1,4 +1,5 @@
 import { openGallery } from './library';
+import { expectSettled } from './save';
 import { expect, test, type Page } from '@playwright/test';
 import { cameraAtRest, newCanvas, connect, create, reopenAfterReload, toggleFlows, presentButton } from './canvas';
 import { walkthroughStore } from './fixtures/twoViews';
@@ -216,7 +217,7 @@ test.describe('Flows', () => {
     // Survives a reload — this is a document edit, not transient UI state.
     // A reload lands back on the library, so re-open the diagram first, and
     // wait for autosave to actually persist before reloading at all.
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
     await reopenAfterReload(page, 'Rename persistence');
     await expect(page.locator('.dc-editor')).toBeVisible();
     await openFlowPanel(page);

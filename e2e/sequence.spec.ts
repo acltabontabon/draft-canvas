@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { connect, create, newCanvas, nextFrames, reopenAfterReload } from './canvas';
 
 /**
@@ -476,7 +477,7 @@ test.describe('Sequence', () => {
     await numbering.click();
     await expect(numbering).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator(SEQUENCE).locator('text').getByText('1', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('Saved locally')).toBeVisible();
+    await expectSettled(page);
 
     await reopenAfterReload(page, 'Kept');
     await expect(page.locator(SEQUENCE)).toHaveCount(1);
@@ -534,7 +535,7 @@ test.describe('Sequence', () => {
     await page.mouse.up();
     await expect(route).not.toHaveAttribute('d', before!);
     await expect(left.locator(MESSAGE)).toHaveCount(0);
-    await expect(page.getByText('Saved locally')).toBeVisible();
+    await expectSettled(page);
     await reopenAfterReload(page, 'Two sequences');
     await expect(edge).toHaveCount(1);
     await page.locator(SEQUENCE).last().hover({ position: { x: 35, y: 13 } });
@@ -620,7 +621,7 @@ test('attaches note and code to a message, saves them, and reads them during pre
   await popover.getByRole('textbox', { name: 'Attached code' }).fill('return paidOrders;');
   await popover.getByRole('combobox', { name: 'Code language' }).selectOption('javascript');
   await page.locator(CANVAS).click({ position: { x: 30, y: 70 } });
-  await expect(page.getByText('Saved locally')).toBeVisible();
+  await expectSettled(page);
   await reopenAfterReload(page, 'Message attachments');
 
   await page.locator(SEQUENCE).hover({ position: { x: 30, y: 12 } });

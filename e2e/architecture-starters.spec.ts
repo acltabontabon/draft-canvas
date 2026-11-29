@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { cameraAtRest, newCanvas as openCanvas, reopenAfterReload } from './canvas';
 import { serveStarterGallery } from './gallery';
 
@@ -186,7 +187,7 @@ test.describe('architecture starters', () => {
     expect(secondBlockLeft).toBeGreaterThan(firstBlockRight);
 
     // A reload lands back in the library, the same way `critical-journey.spec.ts` re-opens.
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
     await reopenAfterReload(page, 'Starter twice');
     await expect(page.locator('.dc-editor')).toBeVisible();
     await expect(page.locator('.dc-node')).toHaveCount(28);

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { newCanvas, create, reopenAfterReload, cameraAtRest, cameraWritesDuring } from './canvas';
 
 /**
@@ -19,7 +20,7 @@ async function select(page: Page, index: number) {
 /** Reloading lands back in the library — a canvas is opened, never restored. */
 async function reloadAndReopen(page: Page, title: string) {
   // Autosave is debounced; reloading before it lands would test the wrong thing.
-  await expect(page.getByText('Saved locally')).toBeVisible();
+  await expectSettled(page);
   await reopenAfterReload(page, title);
   await expect(page.locator('.dc-editor')).toBeVisible();
 }

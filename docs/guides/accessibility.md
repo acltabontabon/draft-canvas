@@ -23,7 +23,7 @@ tree too: arrows move between flows, and `→` and `←` open and close one onto
 ## Touch and pen
 
 Tap to select, press and hold for the context menu, and pinch to zoom. On touch screens, handles,
-buttons, menu rows and status bar controls are at least 40 px. To draw with a pen or a finger, see
+buttons, menu rows and the controls over the canvas are at least 40 px. To draw with a pen or a finger, see
 [Sketch and Smart Ink](sketching.md).
 
 ## Contrast and motion

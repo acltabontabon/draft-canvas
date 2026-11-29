@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { afterDropGuard, create, newCanvas, nextFrames, reopenAfterReload } from './canvas';
 
 /** Node attachments: drag-to-attach arming, the badge opening a connector-style chip row/card
@@ -240,7 +241,7 @@ test.describe('attachments', () => {
     await page.mouse.click(60, 60);
     await expect(card).toHaveCount(0);
 
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
     await reopenAfterReload(page, 'Attachment persistence');
 
     await expect(page.locator('.dc-node')).toHaveCount(1);

@@ -7,7 +7,7 @@ import { HelpMenu } from '../src/ui/Editor/HelpMenu';
 import { Toolbar } from '../src/ui/Editor/Toolbar';
 
 /**
- * The header's ⋯ is gone: help lives behind the "?" in the status bar, and what acts on the diagram
+ * The header's ⋯ is gone: help lives behind the "?" over the canvas, and what acts on the diagram
  * is a right-click on the canvas (`context-menu.test.ts`). Moving things is only acceptable if
  * nothing becomes unreachable — these cover the part that is easy to lose in a redesign: every item
  * still runs its real handler, and the keyboard still gets there without a pointer.

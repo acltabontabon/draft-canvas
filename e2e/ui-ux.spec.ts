@@ -1,4 +1,5 @@
 import { openGallery } from './library';
+import { expectSettled } from './save';
 import { expect, test, type Page } from '@playwright/test';
 import { cameraAtRest, create, newCanvas, nextFrames, presentButton } from './canvas';
 
@@ -15,9 +16,9 @@ test('panning and zooming stay inside the canvas without scrolling the page or c
   await cameraAtRest(page);
 
   const toolbar = page.locator('.dc-toolbar');
-  const status = page.locator('.dc-status');
+  const dock = page.locator('.dc-canvas-dock-end');
   const toolbarBounds = await toolbar.boundingBox();
-  const statusBounds = await status.boundingBox();
+  const dockBounds = await dock.boundingBox();
   const viewport = page.locator('.react-flow__viewport');
   const transform = () => viewport.evaluate((element: HTMLElement) => element.style.transform);
   const pageIsContained = () => page.evaluate(() => {
@@ -37,17 +38,18 @@ test('panning and zooming stay inside the canvas without scrolling the page or c
   await expect.poll(pageIsContained).toBe(true);
 
   const beforeZoom = await transform();
-  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await page.getByRole('button', { name: /^\d+%, zoom$/ }).click();
+  await page.getByRole('menuitem', { name: /^Zoom in/ }).click();
   await expect.poll(transform).not.toBe(beforeZoom);
   await cameraAtRest(page);
   await expect.poll(pageIsContained).toBe(true);
 
-  // Native scrolling and focus must never displace the toolbar or status bar with the drawing.
+  // Native scrolling and focus must never displace the toolbar or the zoom control with the drawing.
   await page.evaluate(() => window.scrollTo(500, 500));
   await nextFrames(page);
   await expect.poll(pageIsContained).toBe(true);
   expect(await toolbar.boundingBox()).toEqual(toolbarBounds);
-  expect(await status.boundingBox()).toEqual(statusBounds);
+  expect(await dock.boundingBox()).toEqual(dockBounds);
 });
 
 test('the library folder trigger toggles its menu closed', async ({ page }) => {
@@ -84,13 +86,14 @@ test('keyboard navigation scrolls the project menu to the highlighted row', asyn
   await expect.poll(() => menu.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(4);
 });
 
-test('Appearance opens beside the canvas from the status bar and the right-click, with no command to type', async ({ page }) => {
+test('Appearance opens beside the canvas from the document menu and the right-click, with no command to type', async ({ page }) => {
   await newCanvas(page, 'Appearance ways in');
-  const button = page.getByRole('button', { name: 'Appearance', exact: true });
+  const button = page.getByRole('button', { name: 'Document menu' });
   const panel = page.getByRole('complementary', { name: 'Appearance', exact: true });
 
-  // The status bar's button: beside the canvas, never a dialog over it, and the keyboard arrives in it.
+  // The menu beside the title: beside the canvas, never a dialog over it, and the keyboard arrives in it.
   await button.click();
+  await page.getByRole('menuitem', { name: 'Appearance', exact: true }).click();
   await expect(panel).toBeVisible();
   await expect(panel).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -101,15 +104,19 @@ test('Appearance opens beside the canvas from the status bar and the right-click
   // The canvas's one setting of its own is a page of the same panel.
   await panel.getByRole('tab', { name: 'Canvas', exact: true }).click();
   await expect(panel.getByRole('switch', { name: 'Suggest the next shape while drawing' })).toBeVisible();
-  // While it is open the rest of the editor steps back: the tools, Present and Share, the footer.
+  // While it is open the rest of the editor steps back: the tools, Present and Share, history and zoom.
   await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeHidden();
-  await expect(page.locator('.dc-status')).toBeHidden();
+  // Two docks share the class. Each is asked on its own: a locator that matches both is strict.
+  await expect(page.locator('.dc-canvas-dock-start')).toBeHidden();
+  await expect(page.locator('.dc-canvas-dock-end')).toBeHidden();
+  await expect(page.locator('.dc-title-tools')).toBeHidden();
   await expect(page.locator('.dc-toolbar-lead')).toBeVisible();
   // Done brings it all back.
   await panel.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(panel).toBeHidden();
   await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
-  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.dc-canvas-dock-end')).toBeVisible();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
 
   // A right-click on the empty canvas offers it too.
   await page.locator('.react-flow__pane').click({ button: 'right', position: { x: 300, y: 300 } });
@@ -137,8 +144,9 @@ test('a scrollable inspector menu keeps its keyboard highlight visible', async (
   await newCanvas(page, 'Inspector scrolling');
   await create(page, 'Boundary', { x: 400, y: 300 });
   await page.locator('.dc-node').first().click();
-  // Leave enough room for the inspector itself, but force its rich menu to scroll.
-  await page.setViewportSize({ width: 1280, height: 450 });
+  // Leave enough room for the inspector itself, but force its rich menu to scroll. The canvas
+  // now fills the old status-bar row, so this window is shorter than the one that used to scroll.
+  await page.setViewportSize({ width: 1280, height: 400 });
   await page.getByRole('button', { name: /^Boundary kind:/ }).click();
   const menu = page.getByRole('listbox', { name: 'Boundary kind', exact: true });
   await expect(menu).toBeVisible();
@@ -216,7 +224,7 @@ test('a long edited shape name grows its box and stays complete after reload', a
   await page.locator('.dc-node-editor').fill(title);
   await page.keyboard.press('ControlOrMeta+Enter');
   await expect(node.locator('.dc-node-surface')).toHaveText(title);
-  await expect(page.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(page);
   await page.reload();
   await expect(page.locator('.dc-editor')).toBeVisible();
   await expect(page.locator('.dc-node-surface')).toHaveText(title);

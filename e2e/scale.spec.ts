@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectSettled } from './save';
 
 /**
  * The brief asks for 100 nodes and 150–200 connections to stay comfortable.
@@ -102,7 +103,7 @@ test('stays workable with 100 nodes and 180 connections', async ({ page }) => {
   const moved = (await node.boundingBox())!;
   expect(moved.x).toBeGreaterThan(before.x + 100 * scale);
   await expect(page.locator('.dc-node')).toHaveCount(100);
-  await expect(page.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(page);
 
   // One drag remains one undo, even in a document this size.
   await page.keyboard.press('Meta+z');

@@ -1,22 +1,12 @@
-/* The timeline (`Timeline.tsx`): history's one surface on the canvas. It docks where the status bar
-   is — the bar sinks away as the strip rises into its place, and comes back when the strip leaves —
-   so opening history adds nothing to the screen, it changes what the foot of the editor shows.
+/* The timeline (`Timeline.tsx`): history's one surface on the canvas. It sits at the foot of the
+   canvas. An exception strip, when one is up, is in normal flow below the canvas, so the timeline
+   already clears it. The floating docks step aside while it is open: the timeline is the foot.
    One compact row; a second, slimmer line only when a revision is chosen or something is compared. */
 
 /* ── The choreography ─────────────────────────────────────────────────────────────────────── */
 
-.dc-status {
-  transition:
-    margin-bottom 300ms var(--dc-ease-in-out),
-    opacity 200ms var(--dc-ease-out),
-    transform 300ms var(--dc-ease-in-out);
-}
-
-.dc-editor[data-timeline] .dc-status {
-  margin-bottom: calc(-1 * var(--dc-status-height) - 1px);
-  opacity: 0;
-  transform: translateY(10px);
-  pointer-events: none;
+.dc-editor[data-timeline] .dc-canvas-dock {
+  display: none;
 }
 
 /*
@@ -40,8 +30,7 @@
   border-radius: 14px;
   box-shadow: var(--dc-shadow-panel);
   color: var(--dc-text);
-  /* Rises once the status bar has started to sink: one movement, not two at once. */
-  animation: dc-timeline-rise 380ms 90ms var(--dc-ease-out) backwards;
+  animation: dc-timeline-rise 380ms var(--dc-ease-out) backwards;
 }
 
 .dc-timeline::before {
@@ -63,9 +52,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dc-status {
-    transition: none;
-  }
   .dc-timeline {
     animation: none;
   }

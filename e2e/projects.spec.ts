@@ -1,4 +1,5 @@
 import { openGallery } from './library';
+import { expectSettled } from './save';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
@@ -14,7 +15,7 @@ async function newCanvas(page: Page, title: string) {
   const titleField = page.getByLabel('Diagram title');
   await titleField.fill(title);
   await titleField.blur();
-  await expect(page.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(page);
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await openGallery(page);
 }

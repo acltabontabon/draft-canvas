@@ -9,6 +9,7 @@ import {
   arrangeSelectionCommands,
   createCommandAt,
   edgeCommands,
+  flowCommands,
   inkCommands,
   multiCommands,
   nodeCommands,
@@ -16,6 +17,8 @@ import {
   pasteAtCommand,
   viewCommands,
 } from './registry';
+import { presentationOffered } from '../presentation/offer';
+import { fileOf } from '../store/editorStore';
 import { SEQUENCE_WRAP_IDS } from './sequence';
 import type { Command, CommandContext } from './types';
 import type { ContextMenuTarget } from '../store/uiStore';
@@ -149,12 +152,15 @@ function paneMenu(ctx: CommandContext, flowPosition: { x: number; y: number }): 
     label: preset.label,
   }));
   const canvas = canvasCommands(ctx);
+  // Present stays in the toolbar once there is something to tell. On a plain canvas the button is
+  // hidden, and this menu is where "Present the canvas" remains one click away. Not both.
+  const present = presentationOffered(fileOf(ctx.editor), ctx.editor.document) ? [] : pick(flowCommands(ctx), ['present']);
   return grouped(null, [
     [pasteAtCommand(flowPosition), ...pick(canvas, ['undo'])],
     { type: 'grid', label: 'Add here', items: shapes },
     [...pick(canvas, ['select-all']), ...pick(viewCommands(ctx), ['fit', 'outage-start', 'outage-end']), ...pick(canvas, ['tidy', 'arrange'])],
     // What acts on the whole diagram lives with the diagram, now that the header has no ⋯ for it.
-    pick(canvas, ['find-replace', 'appearance']),
+    [...pick(canvas, ['find-replace', 'appearance']), ...present],
   ]);
 }
 

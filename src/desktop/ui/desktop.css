@@ -1257,10 +1257,6 @@
   animation: dc-update-arrive 360ms var(--dc-ease-out) both;
 }
 
-.dc-update-chip[data-placement='status'] {
-  margin-left: 10px;
-}
-
 /* A port on a node: news breathes now and then, work in progress holds still. */
 .dc-update-chip-dot {
   position: relative;
@@ -1486,12 +1482,13 @@
 }
 
 /* ─── AI agents at work (`AgentActivity.tsx`) ───────────────────────────────────────────────────
-   One quiet line per request that takes a moment, above the status bar, clear of the toasts at the
-   top; and the generation view — a sheet over the canvas that says plainly it isn't saved yet. */
+   One quiet line per request that takes a moment, above the floating docks and any exception
+   strip, clear of the toasts at the top; and the generation view — a sheet over the canvas that
+   says plainly it isn't saved yet. */
 .dc-agent-activity {
   position: fixed;
   left: 12px;
-  bottom: calc(var(--dc-status-height) + 10px);
+  bottom: calc(var(--dc-status-height) + 52px);
   z-index: var(--dc-z-toast);
   display: flex;
   flex-direction: column;
@@ -1625,20 +1622,6 @@
   place-items: center;
   height: 100%;
   margin: 0;
-}
-
-/* The agent line in the status bar: a quiet button, present only while access is on. */
-.dc-status-agents {
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  cursor: pointer;
-}
-
-.dc-status-agents:hover,
-.dc-status-agents:focus-visible {
-  color: var(--dc-text);
 }
 
 @keyframes dc-agent-spin {

@@ -9,36 +9,10 @@ import { ToolbarMenu, type ToolbarMenuItem } from './toolbar/ToolbarMenu';
 import { toolbarLabel, toolbarTooltip } from './toolbar/toolbarTooltips';
 
 /**
- * Appearance, one click from the corner where the app's other controls are: your style, the canvas
- * and its settings, in the panel beside the diagram. Pressed while that panel is open, and pressing
- * it again closes it. A right-click on the canvas and ⌘K reach it too, but neither is where anyone
- * looks first.
- */
-export function CanvasSettingsButton() {
-  const open = useUiStore((state) => state.stylePanelOpen);
-  return (
-    <Tooltip content={toolbarTooltip('settings')}>
-      {(tip) => (
-        <Button
-          icon="palette"
-          variant="quiet"
-          active={open}
-          aria-pressed={open}
-          onClick={() => useUiStore.getState().setStylePanelOpen(!open)}
-          aria-label={toolbarLabel('settings')}
-          {...tip}
-        />
-      )}
-    </Tooltip>
-  );
-}
-
-/**
  * Help, in the corner where people look for it: the command palette, the shortcut sheet, the guides,
  * and About — which carries the dot when an update is ready or there is something new, so the "?"
- * carries it too. These used to sit behind a ⋯ in the header, beside things that act on the
- * diagram; the canvas's own actions (Arrange, Find and replace) are now a right-click on the canvas
- * away, and in ⌘K, and Appearance has its own button beside this one.
+ * carries it too. Appearance is the document menu, a right-click, ⌘K and Settings; it is not a
+ * second button beside this one.
  */
 export function HelpMenu() {
   const ref = useRef<HTMLButtonElement>(null);

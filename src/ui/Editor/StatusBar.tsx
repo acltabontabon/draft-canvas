@@ -1,106 +1,34 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useReactFlow, useViewportStore } from '@xyflow/react';
-import { fileOf, flowFitViewNodes, hasSomethingToFit, useEditorStore, viewLevel } from '../../store/editorStore';
-import { useShallow } from 'zustand/react/shallow';
-import { CanvasSettingsButton, HelpMenu } from './HelpMenu';
-import { useCollabStore } from '../../store/collabStore';
-import { fitPadding } from '../../lib/fitPadding';
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { fileOf, useEditorStore, viewLevel } from '../../store/editorStore';
+import { checksOf } from '../../store/checks';
 import { count } from '../../lib/plural';
 import { LEVEL_HINTS, LEVEL_LABELS } from '../../depth/level';
 import { Button } from '../common/Button';
-import { Icon } from '../common/Icon';
-import { Tooltip, TooltipGroup } from '../common/Tooltip';
-import { toolbarLabel, toolbarTooltip } from './toolbar/toolbarTooltips';
-import { motionMs, prefersReducedMotion } from '../../lib/motion';
-import { DesktopStatus } from '../../desktop/ui/DesktopStatus';
-import { hostKind } from '../../host/hostInfo';
+import { Tooltip } from '../common/Tooltip';
 import { useUiStore } from '../../store/uiStore';
 import { useLivingStore } from '../../store/livingStore';
 import { startReview } from '../../store/living/review';
 import { pointsOf } from '../../document/openPoints';
-import { checksOf } from '../../store/checks';
 import { roomMayHaveOutage } from '../../store/outage';
 import { toggleOutage } from '../../commands/outage';
+import { reportOutcome as report } from '../../commands/evolution';
+import { getDesktopController } from '../../desktop/useDesktop';
 import type { SaveFailure } from '../../storage/saveFailure';
-import { CAMERA_MS } from '../../camera/moves';
-import { HistoryStatus } from './history/HistoryStatus';
+import { useEvolutionStore } from '../../store/evolution/evolutionStore';
+import { resolveUnfinished } from '../../store/evolution/operations';
+import { unfinishedVerb } from './history/HistoryStatus';
+import { usePersistence, type SaveException } from './persistence';
 
 /**
- * The save indicator is the only place the local-first promise is visible while
- * working, so it says where the data went, not just that something happened.
- *
- * Says what is actually true.
- *
- * "Saved locally" while an edit is still queued would be a small lie, and the
- * whole point of the indicator is that the user can stop thinking about saving.
- * Unsaved work is named as such, briefly, until the write lands.
- *
- * And once it is true, it is said quietly (`.dc-save` in app.css): the saved state is the faintest
- * line in the bar, so the reassurance is there to be read without asking to be. Only what needs
- * something from the user — nothing being stored, a save that failed — is given weight.
+ * The exception strip. It is mounted only while a decision is on screen: a save that failed, a
+ * cross-tab conflict, a file changed or missing on disk, storage the browser is blocking, or a
+ * history operation still to finish. Healthy facts live beside the title and in the floating
+ * corners, not here. While presenting, the same strip stays and nothing else does.
  */
-const FAILURE_LABELS: Record<SaveFailure, string> = {
-  full: 'Storage full — not saved',
-  closed: 'Storage disconnected — not saved',
-  other: 'Couldn’t save',
-};
-
-function saveLabel(save: { status: string; message?: string; failure?: SaveFailure }, durable: boolean) {
-  if (!durable) return 'In memory only';
-  switch (save.status) {
-    case 'saving':
-      return 'Saving…';
-    case 'error':
-      // The reason leads in the bar; the sentence that says what to do about it follows, and is what
-      // a screen reader announces (below).
-      return save.failure ? FAILURE_LABELS[save.failure] : (save.message ?? 'Couldn’t save locally');
-    case 'dirty':
-      return 'Unsaved changes';
-    default:
-      return 'Saved locally';
-  }
-}
-
-/** How long "Saved" is read before it recedes to the lock alone. */
-const SAVED_SHOWN_MS = 1600;
-const SAVED_FADE_MS = 400;
-
-/**
- * Saved is the quiet state, and quieter still now: a small lock, and the word only for a moment
- * after a save lands. Unsaved work is a soft dot; only what asks something of the person — nothing
- * stored, a save that failed — keeps its words. The words never leave the label itself: a screen
- * reader (and anything reading the bar's text) still finds "Saved locally".
- */
-function SaveMark({ save, durable }: { save: { status: string; message?: string; failure?: SaveFailure }; durable: boolean }) {
-  const [recede, setRecede] = useState<'shown' | 'fading' | 'hidden'>('hidden');
-  const quiet = durable && (save.status === 'saved' || save.status === 'idle' || save.status === 'dirty' || save.status === 'saving');
-  useEffect(() => {
-    if (save.status !== 'saved' || prefersReducedMotion()) return;
-    const show = window.setTimeout(() => setRecede('shown'), 0);
-    const fade = window.setTimeout(() => setRecede('fading'), SAVED_SHOWN_MS);
-    const hide = window.setTimeout(() => setRecede('hidden'), SAVED_SHOWN_MS + SAVED_FADE_MS);
-    return () => {
-      window.clearTimeout(show);
-      window.clearTimeout(fade);
-      window.clearTimeout(hide);
-      setRecede('hidden');
-    };
-  }, [save.status]);
-  if (!quiet) return <>{saveLabel(save, durable)}</>;
-  const busy = save.status === 'dirty' || save.status === 'saving';
-  return (
-    <>
-      {busy ? <span className="dc-save-dot" data-busy={save.status === 'saving' ? 'true' : undefined} aria-hidden="true" /> : <Icon name="lock" />}
-      <span className="dc-save-word" data-recede={save.status === 'saved' ? recede : 'hidden'}>
-        {saveLabel(save, durable)}
-      </span>
-    </>
-  );
-}
 
 interface StatusBarProps {
   durable: boolean;
-  /** While presenting, only a conflict (if any) is shown — the rest of the bar stays hidden. */
+  /** While presenting, only an exception (if any) is shown. */
   presenting?: boolean;
   /** See `DocumentSession.resolveConflict`. */
   onResolveConflict?: (choice: 'keep' | 'discard') => void;
@@ -112,6 +40,50 @@ export interface SaveFailureActions {
   retry: () => void;
   exportCopy: () => void;
   leave: () => void;
+}
+
+/** The strip's real height, so the timeline and the toasts clear it. `0` when it is absent.
+ *  Measured from the footer ref in layout, not from state: a setState in the ref callback
+ *  rendered the strip twice and warned in tests. */
+function useStatusHeight(stripRef: RefObject<HTMLElement | null>, show: boolean) {
+  useLayoutEffect(() => {
+    const publish = (px: number) => {
+      const value = `${px}px`;
+      document.documentElement.style.setProperty('--dc-status-height', value);
+      document.querySelector<HTMLElement>('.dc-editor')?.style.setProperty('--dc-status-height', value);
+    };
+    const clear = () => {
+      document.documentElement.style.removeProperty('--dc-status-height');
+      document.querySelector<HTMLElement>('.dc-editor')?.style.removeProperty('--dc-status-height');
+    };
+    const node = show ? stripRef.current : null;
+    if (!node) {
+      publish(0);
+      return clear;
+    }
+    publish(node.offsetHeight);
+    if (typeof ResizeObserver === 'undefined') return clear;
+    const observer = new ResizeObserver(() => publish(node.offsetHeight));
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      clear();
+    };
+  }, [stripRef, show]);
+}
+
+function announcedOf(exception: SaveException | null): string {
+  if (!exception) return '';
+  switch (exception.kind) {
+    case 'conflict':
+      return exception.conflict === 'deleted' ? 'This diagram was deleted in another tab.' : 'This diagram was changed in another tab.';
+    case 'error':
+      return exception.message ?? exception.label;
+    case 'memory':
+      return 'Storage unavailable. Changes are kept in memory only.';
+    case 'disk':
+      return exception.outside === 'changed' ? `${exception.name} was changed on disk.` : `${exception.name} was moved or deleted.`;
+  }
 }
 
 function ConflictChoice({ conflict, onResolveConflict }: { conflict: 'changed' | 'deleted'; onResolveConflict: (choice: 'keep' | 'discard') => void }) {
@@ -136,7 +108,7 @@ function ConflictChoice({ conflict, onResolveConflict }: { conflict: 'changed' |
 function SaveFailureChoice({ failure, actions }: { failure: SaveFailure | undefined; actions: SaveFailureActions }) {
   const [confirming, setConfirming] = useState(false);
   const keepEditing = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (confirming) keepEditing.current?.focus();
   }, [confirming]);
   return (
@@ -170,128 +142,109 @@ function SaveFailureChoice({ failure, actions }: { failure: SaveFailure | undefi
   );
 }
 
-/**
- * A live session changes what is true about saving, and the bar is where that promise is kept: a
- * collaborator's copy is saved nowhere (the owner's is), and an owner's canvas reaches the people in
- * the session — still through no server.
- */
-function LiveStatus({ role }: { role: 'host' | 'guest' }) {
-  const { unconfirmed, status, owner, people } = useCollabStore(
-    useShallow((state) => ({
-      unconfirmed: state.unconfirmed,
-      status: state.status,
-      owner: state.peers.find((peer) => peer.role === 'owner')?.name,
-      people: state.peers.filter((peer) => peer.link !== 'gone').length,
-    })),
-  );
-  if (role === 'guest') {
+function ExceptionBody({
+  exception,
+  onResolveConflict,
+  onSaveFailure,
+}: {
+  exception: SaveException;
+  onResolveConflict?: (choice: 'keep' | 'discard') => void;
+  onSaveFailure?: SaveFailureActions;
+}) {
+  if (exception.kind === 'conflict') {
+    return onResolveConflict ? <ConflictChoice conflict={exception.conflict} onResolveConflict={onResolveConflict} /> : null;
+  }
+  if (exception.kind === 'error') {
     return (
-      <div className="dc-status-left">
-        <span className="dc-save" data-status={unconfirmed > 0 ? 'saving' : 'saved'}>
-          <Icon name="people" /> {status === 'ended' ? 'Not saved' : unconfirmed > 0 ? 'Sending…' : 'Live copy'}
+      <>
+        <span className="dc-save" data-status="error">
+          {exception.label}
         </span>
-        <span className="dc-muted dc-status-hint">
-          {status === 'ended'
-            ? 'This copy isn’t saved anywhere.'
-            : `${owner ? `${owner}’s` : 'The owner’s'} copy is the one that’s saved, with its history. Nothing goes through a server.`}
+        {onSaveFailure && <SaveFailureChoice failure={exception.failure} actions={onSaveFailure} />}
+        {exception.message && <span className="dc-muted dc-status-hint">{exception.message}</span>}
+      </>
+    );
+  }
+  if (exception.kind === 'memory') {
+    return (
+      <>
+        <span className="dc-save" data-status="error" data-durable="false">
+          In memory only
         </span>
-      </div>
+        <span className="dc-muted dc-status-hint">This browser is blocking storage — export to keep your work.</span>
+        {onSaveFailure && (
+          <Button variant="quiet" onClick={onSaveFailure.exportCopy}>
+            Export
+          </Button>
+        )}
+      </>
     );
   }
   return (
-    <span className="dc-muted dc-status-hint">
-      {people === 0
-        ? 'Saved in this browser · live session, nobody else here yet.'
-        : `Saved in this browser · shared live with ${people} ${people === 1 ? 'person' : 'people'}, through no server.`}
-    </span>
+    <>
+      <span className="dc-save" data-status="error">
+        {exception.outside === 'changed' ? 'Changed on disk' : 'Moved or deleted'}
+      </span>
+      <span className="dc-muted dc-status-hint">
+        {exception.outside === 'changed'
+          ? 'Changed on disk since you opened it. Saving will ask before replacing it.'
+          : 'This file was moved or deleted. Save As… keeps your work.'}
+      </span>
+      {exception.outside === 'missing' && (
+        <Button variant="quiet" onClick={() => void getDesktopController().saveAs()}>
+          Save As…
+        </Button>
+      )}
+    </>
   );
 }
 
 export function StatusBar({ durable, presenting = false, onResolveConflict, onSaveFailure }: StatusBarProps) {
-  const collab = useCollabStore((state) => state.role);
-  // A collaborator's copy left on screen after the session: still nobody's file, whatever this tab
-  // last saved before it.
-  const leftCopy = useUiStore((state) => state.readOnly?.collaborative === true);
-  const save = useEditorStore((state) => state.save);
-
-  // A cross-tab conflict (another tab changed or deleted this canvas) can arrive while presenting;
-  // the rest of the status bar stays out of the way, but the conflict itself must still be
-  // resolvable — otherwise it sits invisible until the presenter happens to exit.
-  // The same goes for a save that failed: work that cannot be stored is not something to find out
-  // about after the talk, and the way to export it must not be behind a mode the person is in.
-  const failed = durable && save.status === 'error' && !save.conflict && onSaveFailure !== undefined;
-  if (presenting) {
-    const conflict = save.conflict && onResolveConflict ? save.conflict : null;
-    if (!conflict && !failed) return null;
-    return (
-      <footer className="dc-status">
-        <div className="dc-status-left">
-          {conflict ? (
-            <ConflictChoice conflict={conflict} onResolveConflict={onResolveConflict!} />
-          ) : (
-            <>
-              <span className="dc-save" data-status="error" role="status">
-                {saveLabel(save, durable)}
-              </span>
-              <SaveFailureChoice failure={save.failure} actions={onSaveFailure!} />
-            </>
-          )}
-        </div>
-      </footer>
-    );
-  }
-
+  const persistence = usePersistence(durable);
+  const unfinished = useEvolutionStore((state) => state.unfinished);
+  const exception = persistence.exception;
+  // A guest's live copy and a left-behind copy are said beside the title. The strip is for a
+  // decision. Presenting hides everything that is not one.
+  const show = exception !== null || unfinished !== null;
+  const stripRef = useRef<HTMLElement>(null);
+  useStatusHeight(stripRef, show);
+  if (!show) return null;
+  const announced = announcedOf(exception);
   return (
-    <footer className="dc-status">
-      {collab === 'guest' ? (
-        <LiveStatus role="guest" />
-      ) : leftCopy ? (
-        <div className="dc-status-left">
-          <span className="dc-save" data-status="saved">
-            <Icon name="people" /> Not saved
+    <footer ref={stripRef} className="dc-status" data-presenting={presenting ? 'true' : undefined}>
+      <div className="dc-status-left">
+        {exception && <ExceptionBody exception={exception} onResolveConflict={onResolveConflict} onSaveFailure={onSaveFailure} />}
+        {unfinished && (
+          <span className="dc-save-conflict" role="group" aria-label="Unfinished">
+            <span className="dc-status-hint">{unfinished.reason}</span>
+            <Button variant="quiet" onClick={() => void resolveUnfinished(true).then(report)}>
+              {unfinishedVerb(unfinished.kind)}
+            </Button>
+            <Button variant="quiet" onClick={() => void resolveUnfinished(false).then(report)}>
+              Keep the diagram as it is
+            </Button>
           </span>
-          <span className="dc-muted dc-status-hint">This copy isn’t saved anywhere — keep a copy from the banner above the canvas.</span>
-        </div>
-      ) : __DESKTOP__ && hostKind() === 'desktop' ? (
-        <DesktopStatus />
-      ) : (
-        <div className="dc-status-left">
-          <span
-            className="dc-save"
-            data-status={save.status}
-            data-durable={durable ? undefined : 'false'}
-            title={durable && (save.status === 'saved' || save.status === 'idle') ? 'Saved in this browser. Nothing is uploaded.' : undefined}
-          >
-            <SaveMark save={save} durable={durable} />
-          </span>
-          {durable && <HistoryStatus />}
-          {save.conflict && onResolveConflict && <ConflictChoice conflict={save.conflict} onResolveConflict={onResolveConflict} />}
-          {failed && <SaveFailureChoice failure={save.failure} actions={onSaveFailure!} />}
-          {failed && save.message && <span className="dc-muted dc-status-hint">{save.message}</span>}
-          {/* Announced separately from the label, which cycles Unsaved → Saving… → Saved on every
-              commit and would speak three times per drag. Only a failure is news. */}
+        )}
+        {announced && (
           <span className="dc-sr-only" role="status">
-            {!durable ? 'Storage unavailable. Changes are kept in memory only.' : save.status === 'error' ? (save.message ?? saveLabel(save, durable)) : ''}
+            {announced}
           </span>
-          {collab === 'host' && durable && !save.conflict ? (
-            <LiveStatus role="host" />
-          ) : !durable && !save.conflict ? (
-            <span className="dc-muted dc-status-hint">This browser is blocking storage — export to keep your work.</span>
-          ) : null}
-        </div>
-      )}
-
-      <div className="dc-status-right">
-        <OutageChip />
-        <ChecksChip />
-        <SourcesChip />
-        <OpenPointsChip />
-        <LevelChip />
-        <ZoomControls />
-        <CanvasSettingsButton />
-        <HelpMenu />
+        )}
       </div>
     </footer>
+  );
+}
+
+/** The contextual chips, floating over the canvas's bottom-left. Absent until each has something to say. */
+export function CanvasDock() {
+  return (
+    <div className="dc-canvas-dock dc-canvas-dock-start">
+      <OutageChip />
+      <ChecksChip />
+      <SourcesChip />
+      <OpenPointsChip />
+      <LevelChip />
+    </div>
   );
 }
 
@@ -343,8 +296,6 @@ function ChecksChip() {
   const panelOpen = useUiStore((state) => state.checksPanelOpen);
   const total = checks.findings.length;
   if (total === 0 && !panelOpen) return null;
-  // Always a count of notes, never a call to act: what the drawing says is a fact to look at, and
-  // the list's own words tell a loop from a loose end.
   const label = count(total, 'note');
   return (
     <>
@@ -353,7 +304,6 @@ function ChecksChip() {
           <button
             type="button"
             className="dc-status-checks"
-            // The name a screen reader or a voice command uses holds the words on the chip itself.
             aria-label={total === 0 ? 'Checks, nothing found' : `Checks: ${label}`}
             aria-expanded={panelOpen}
             onClick={() => useUiStore.getState().setChecksPanelOpen(!panelOpen)}
@@ -376,16 +326,13 @@ function ChecksChip() {
  * identity; nothing about a source is loaded until the panel is opened.
  */
 function SourcesChip() {
-  // Root-only and carried into every view, so the view on screen already holds the whole list.
   const total = useEditorStore((state) => state.document.sources?.length ?? 0);
   const panelOpen = useUiStore((state) => total > 0 && state.sourcesPanelOpen);
-  // Two numbers from Living Architecture's small store: what connected sources read differently.
   const pending = useLivingStore((state) => (total > 0 ? state.pending : 0));
   const checking = useLivingStore((state) => total > 0 && Object.values(state.bySource).some((source) => source.freshness === 'checking'));
   if (total === 0) return null;
   const label = count(total, 'source');
   const waiting = pending > 0 ? `${pending} to review` : null;
-  // With something waiting, the chip is the way into reviewing it; otherwise it opens the panel.
   const onClick = (): void => {
     if (waiting && startReview()) return;
     useUiStore.getState().setSourcesPanelOpen(!panelOpen);
@@ -420,8 +367,6 @@ function SourcesChip() {
  * settle. Once everything is resolved the chip stays, quietly, as the way back to what was settled.
  */
 function OpenPointsChip() {
-  // Root-only and carried into every room, so the room's own view already holds the whole list.
-  // The list by identity, filtered once per change of it — not on every store update.
   const points = useEditorStore((state) => pointsOf(state.document));
   const total = points.length;
   const open = useMemo(() => points.filter((point) => !point.resolved).length, [points]);
@@ -464,8 +409,6 @@ function LevelChip() {
   if (!level || level === 'none') return null;
   return (
     <>
-      {/* The thing that says what this view shows is also the way to say something else — a label
-          you cannot act on is the kind of chrome that makes people go looking for a setting. */}
       <Tooltip content={{ title: LEVEL_LABELS[level], description: `${LEVEL_HINTS[level]} Choose another level to change what this view shows.` }}>
         {(tip) => (
           <button type="button" className="dc-status-level" onClick={() => useUiStore.getState().openCommandPaletteAt('View level')} {...tip}>
@@ -475,53 +418,5 @@ function LevelChip() {
       </Tooltip>
       <span className="dc-inspector-divider" />
     </>
-  );
-}
-
-/**
- * Its own component, subscribed to the rounded percentage only: the zoom changes on every frame of a
- * wheel zoom or camera move, and the rest of the status bar — hidden entirely while presenting —
- * shouldn't re-render with it.
- */
-function ZoomControls() {
-  const percent = useViewportStore((state) => Math.round(state.transform[2] * 100));
-  const { zoomIn, zoomOut, fitView } = useReactFlow();
-  // A surface without a camera (the toolbar's Arrange item) asks for a fit through the UI store;
-  // this is the one always-mounted control that holds the React Flow instance, so it answers.
-  const fitRequestId = useUiStore((state) => state.fitRequestId);
-  useEffect(() => {
-    if (fitRequestId === 0) return;
-    const state = useEditorStore.getState();
-    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
-    useUiStore.getState().clearFitRequest(fitRequestId);
-  }, [fitRequestId, fitView]);
-  const fitNow = () => {
-    const state = useEditorStore.getState();
-    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
-  };
-  return (
-    <TooltipGroup>
-      <Tooltip content={toolbarTooltip('zoomOut')}>
-        {(tip) => (
-          <Button variant="quiet" onClick={() => void zoomOut()} aria-label={toolbarLabel('zoomOut')} {...tip}>
-            −
-          </Button>
-        )}
-      </Tooltip>
-      <Tooltip content={toolbarTooltip('zoomFit')}>
-        {(tip) => (
-          <button type="button" className="dc-zoom-value" aria-label={`${percent}%, fit to view`} onClick={fitNow} {...tip}>
-            {percent}%
-          </button>
-        )}
-      </Tooltip>
-      <Tooltip content={toolbarTooltip('zoomIn')}>
-        {(tip) => (
-          <Button variant="quiet" onClick={() => void zoomIn()} aria-label={toolbarLabel('zoomIn')} {...tip}>
-            +
-          </Button>
-        )}
-      </Tooltip>
-    </TooltipGroup>
   );
 }

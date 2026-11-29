@@ -7,7 +7,7 @@ test('the complete example is a desktop Quick Draft with an editable flow', asyn
   await page.goto('/');
   await page.getByRole('button', { name: 'Try an example', exact: true }).click();
   await expect(page.locator('.dc-node')).toHaveCount(6);
-  await expect(page.locator('.dc-status-left')).toContainText('Quick Draft');
+  await expect(page.getByRole('button', { name: 'Save…', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Play explanation', exact: true }).click();
   await expect(page.locator('.dc-editor')).toHaveAttribute('data-mode', 'present');
   await page.keyboard.press('Escape');

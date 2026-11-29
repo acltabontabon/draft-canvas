@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { nextFrames } from './canvas';
 
 /**
@@ -30,14 +31,14 @@ test('looking around in one tab does not make the other tab conflict on its next
     buffer: Buffer.from(JSON.stringify(diagram)),
   });
   await one.waitForSelector('.dc-editor');
-  await expect(one.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(one);
 
   const two = await context.newPage();
   await two.goto('/');
   // Home's card is named by what it shows: the title, then when it was last edited.
   await two.getByRole('button', { name: /^Two tabs\b/ }).click();
   await two.waitForSelector('.dc-editor');
-  await expect(two.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(two);
 
   // Tab one only looks around: no content changes at all.
   await one.bringToFront();
@@ -50,7 +51,7 @@ test('looking around in one tab does not make the other tab conflict on its next
   await expect.poll(async () => sameViewport(await storedViewportOf(one), await liveViewportOf(one)), {
     message: 'the stored copy carries the pan',
   }).toBe(true);
-  await expect(one.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(one);
 
   // Tab two makes a real edit, and is not told the canvas changed underneath it.
   await two.bringToFront();
@@ -67,7 +68,7 @@ test('looking around in one tab does not make the other tab conflict on its next
   }).toBe(true);
 
   await expect(two.locator('.dc-save-conflict')).toHaveCount(0);
-  await expect(two.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(two);
 });
 
 type Viewport = { x: number; y: number; zoom: number };

@@ -1,4 +1,5 @@
 import { openGallery } from './library';
+import { expectSettled } from './save';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { create, newCanvas } from './canvas';
@@ -12,12 +13,12 @@ test('two diagrams survive Back up → fresh storage → Restore', async ({ page
   // Saved before leaving each time: autosave is debounced, and the Library lists what is stored.
   await newCanvas(page, 'Orders');
   await create(page, 'Service', { x: 200, y: 200 });
-  await expect(page.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(page);
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await openGallery(page);
   await newCanvas(page, 'Billing');
   await create(page, 'Data Store', { x: 200, y: 200 });
-  await expect(page.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(page);
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await openGallery(page);
   await expect(page.locator('.dc-library-item-title')).toHaveText(['Billing', 'Orders']);

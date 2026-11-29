@@ -1288,11 +1288,11 @@ kbd {
   }
 }
 
-/* Over the canvas, not in a toast: it stays true until the file is fixed. Above the status bar, clear
-   of the toasts under the toolbar. */
+/* Over the canvas, not in a toast: it stays true until the file is fixed. Above the floating docks
+   and any exception strip, clear of the toasts under the toolbar. */
 .dc-host-invalid {
   position: fixed;
-  bottom: calc(var(--dc-status-height) + 12px);
+  bottom: calc(var(--dc-status-height) + 52px);
   left: 50%;
   z-index: var(--dc-z-toast);
   transform: translateX(-50%);
@@ -1880,6 +1880,19 @@ kbd {
    a hairline, so they read as one thing — play this story, or open the stories. */
 .dc-story {
   gap: 0;
+  animation: dc-story-in var(--dc-dur) var(--dc-ease-out);
+}
+
+@keyframes dc-story-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-story {
+    animation: none;
+  }
 }
 
 .dc-story .dc-toolbar-mode {
@@ -2000,13 +2013,14 @@ kbd {
 
 /* ----------------------------------------------------------- status bar -- */
 
+/* Only while a decision is on screen. Its height is published as `--dc-status-height` (0 otherwise),
+   so this rule does not read that variable — measuring a box that depends on it would stick. */
 .dc-status {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: var(--dc-status-height);
-  padding: 4px 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 6px 12px;
   border-top: 1px solid var(--dc-border);
   background: var(--dc-surface);
   font-size: 12px;
@@ -2081,8 +2095,11 @@ kbd {
 }
 
 .dc-zoom-value {
-  min-width: 46px;
+  min-width: 52px;
+  height: 28px;
+  padding: 0 8px;
   border: 0;
+  border-radius: var(--dc-radius-sm);
   background: none;
   color: var(--dc-text-muted);
   font: inherit;
@@ -2090,8 +2107,122 @@ kbd {
   cursor: pointer;
 }
 
-.dc-zoom-value:hover {
+.dc-zoom-value:hover,
+.dc-zoom-value[aria-expanded='true'] {
+  background: var(--dc-surface-hover);
   color: var(--dc-text);
+}
+
+/* Facts that apply sometimes, over the canvas so showing one does not reflow the diagram.
+   The dock itself ignores the pointer; its controls do not. An empty start dock is no pill. */
+.dc-canvas-dock {
+  position: absolute;
+  z-index: var(--dc-z-bar);
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 2px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dc-canvas) 74%, transparent);
+  pointer-events: none;
+}
+
+.dc-canvas-dock > * {
+  pointer-events: auto;
+}
+
+.dc-canvas-dock-start {
+  left: 10px;
+}
+
+.dc-canvas-dock-start:empty {
+  display: none;
+}
+
+.dc-canvas-dock-end {
+  right: 10px;
+  flex-wrap: nowrap;
+}
+
+.dc-title-cluster {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dc-title-tools {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.dc-save-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--dc-text-muted);
+  font-family: var(--dc-font, inherit);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.dc-save-slot[data-busy='true'] {
+  width: auto;
+  margin-inline: 2px 4px;
+}
+
+.dc-title-aside {
+  margin-inline: 2px 4px;
+  color: var(--dc-text-muted);
+  font-family: var(--dc-font, inherit);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dc-title-save {
+  height: 24px;
+  margin-inline: 2px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.dc-doc-menu,
+.dc-agent-mark {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: var(--dc-text-faint);
+  cursor: pointer;
+}
+
+.dc-agent-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dc-agent-mark:hover,
+.dc-agent-mark:focus-visible,
+.dc-doc-menu:hover {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text-muted);
+}
+
+.dc-agent-mark[data-tone='danger'] {
+  color: var(--dc-danger);
 }
 
 /* --------------------------------------------------------------- focus --- */
@@ -6634,39 +6765,6 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   padding: 6px 10px;
   }
 
-  /* The undo, zoom and help cluster is nearly a phone's whole bar, so a save message that is longer than
-     "Saved locally" — "Storage full — not saved", a choice of copies — would run under Undo. In those
-     states the bar wraps instead: the message keeps a line when it needs one, and the cluster sits at
-     the end of its own. Only in those states: wrapping always cost every narrow window a second row
-     (20px of canvas) for a message that fits beside the cluster. */
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) {
-  flex-wrap: wrap;
-  row-gap: 2px;
-  }
-
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) .dc-status-left {
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  }
-
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) .dc-status-right {
-  margin-left: auto;
-  }
-
-  /* The cluster already fills a phone's bar; the Outage chip pushed it over "Saved locally", and the
-     open-points and level chips would do the same. All three stay reachable from the canvas menu and
-     ⌘K (Outage, Open points, View level…). */
-  .dc-status-hint,
-  .dc-status-right > .dc-muted,
-  .dc-status-right > .dc-inspector-divider,
-  .dc-status-right > button.dc-status-outage,
-  .dc-status-right > button.dc-status-checks,
-  .dc-status-right > button.dc-status-sources,
-  .dc-status-right > button.dc-status-open-points,
-  .dc-status-right > button.dc-status-level {
-  display: none;
-  }
-
   .dc-inspector {
   left: 8px;
   right: 8px;
@@ -8439,13 +8537,18 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   }
 
   .dc-status .dc-button,
-  .dc-status button.dc-zoom-value,
-  .dc-status button.dc-status-outage,
-  .dc-status button.dc-status-checks,
-  .dc-status button.dc-status-sources,
-  .dc-status button.dc-status-open-points,
-  .dc-status button.dc-status-level {
+  .dc-canvas-dock .dc-button,
+  .dc-canvas-dock .dc-zoom-value,
+  .dc-canvas-dock button.dc-status-outage,
+  .dc-canvas-dock button.dc-status-checks,
+  .dc-canvas-dock button.dc-status-sources,
+  .dc-canvas-dock button.dc-status-open-points,
+  .dc-canvas-dock button.dc-status-level,
+  .dc-history-chip,
+  .dc-agent-mark,
+  .dc-doc-menu {
     min-height: 40px;
+    min-width: 40px;
   }
 
   .dc-status button.dc-zoom-value {
@@ -8463,9 +8566,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   }
 }
 
-/* Under a finger the cluster's 40px controls leave no room beside even "Saved locally" on a phone, so
-   the bar wraps there whatever the save says: the message on its own line, the cluster at the end of
-   the next. */
+/* Under a finger an exception strip's actions need a line of their own beside the message. */
 @media (pointer: coarse) and (max-width: 720px) {
   .dc-status {
     flex-wrap: wrap;

@@ -1,4 +1,5 @@
 import { openGallery } from './library';
+import { expectSettled } from './save';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { reopenAfterReload } from './canvas';
@@ -129,7 +130,7 @@ test('a rich diagram survives save, reopen, export and import unchanged', async 
   });
   await page.waitForSelector('.dc-editor');
   await expect(page.locator('.dc-node')).toHaveCount(7);
-  await expect(page.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(page);
 
   const first = await exportDocument(page);
   // The things this test exists to protect are all present in what the app holds.

@@ -275,9 +275,11 @@ test.describe('keyboard focus around the canvas', () => {
     // a key goes down on it, before the page hears the key. A guard asking then took the button for
     // one reached from the keyboard, and Delete did nothing.
     await nodes.first().click();
-    const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
-    await zoomIn.click();
-    if (browserName === 'chromium') await expect(zoomIn).toBeFocused();
+    // The zoom menu takes focus for itself, so it cannot be the control this checks. The create
+    // rail's Data Store is a button a click leaves, and Delete still belongs to the canvas.
+    const dataStore = page.getByRole('toolbar', { name: 'Create' }).getByRole('button', { name: 'Data Store', exact: true });
+    await dataStore.click();
+    if (browserName === 'chromium') await expect(dataStore).toBeFocused();
     await page.keyboard.press('Delete');
     await expect(nodes).toHaveCount(1);
 

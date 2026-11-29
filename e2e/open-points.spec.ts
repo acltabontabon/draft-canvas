@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { newCanvas, create, connect, reopenAfterReload } from './canvas';
 
 /**
@@ -75,7 +76,7 @@ test.describe('Open points', () => {
     await expect(page.locator(`${MARKER}[data-variant="node"] .dc-open-point-preview`)).toContainText('confirm with the settlement team');
 
     // A reload brings the same points back — once autosave has written them.
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
     await reopenAfterReload(page, 'Payments platform');
     await expect(page.locator('.dc-editor')).toBeVisible();
     await expect(page.locator(MARKER)).toHaveCount(2);

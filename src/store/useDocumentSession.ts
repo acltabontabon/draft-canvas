@@ -23,9 +23,9 @@ import { deviceStyle } from './styleStore';
 
 type EditorStoreModule = typeof import('./editorStore');
 
-/** What stays on screen when a failed save keeps the diagram open: the status bar has the way out. */
+/** What stays on screen when a failed save keeps the diagram open: the strip along the bottom has the way out. */
 const UNSAVED_STAYS_OPEN =
-  'Your latest changes couldn’t be saved to this browser. Use the status bar to retry, export a copy, or leave without saving.';
+  'Your latest changes couldn’t be saved to this browser. Retry, export a copy, or leave without saving from the message along the bottom.';
 
 /**
  * The editor store — with the node renderer, routing, and starter builder it pulls in — is most of

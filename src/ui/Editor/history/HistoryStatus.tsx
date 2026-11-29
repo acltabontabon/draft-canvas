@@ -1,40 +1,33 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import {
-  acknowledgeHistoryNote,
-  answerHistoryIdentity,
-  captureRevisionNow,
-  openHistorySettings,
-  setHistoryDetailsOpen,
-  setTimelineOpen,
-} from '../../../commands/evolution';
+import { answerHistoryIdentity, captureRevisionNow, openHistorySettings, setHistoryDetailsOpen, setTimelineOpen } from '../../../commands/evolution';
+import { reportOutcome as report } from '../../../commands/evolution';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../../../lib/isEditableTarget';
-import { relativeTime } from '../../../lib/relativeTime';
 import { useEvolutionStore, type CaptureState, type RemoteState } from '../../../store/evolution/evolutionStore';
+import { addMilestone } from '../../../store/evolution/historyView';
+import { resolveUnfinished } from '../../../store/evolution/operations';
 import { Button } from '../../common/Button';
 import { Icon } from '../../common/Icon';
 import { Tooltip } from '../../common/Tooltip';
-import { resolveUnfinished } from '../../../store/evolution/operations';
-import { addMilestone } from '../../../store/evolution/historyView';
-import { reportOutcome as report } from '../../../commands/evolution';
 import { HistorySettingsDialog } from './HistorySettingsDialog';
 import './history.css';
 
 /**
- * Canvas Evolution's one line in the status bar, right after the save label it extends: a quiet
- * glyph while history is simply being kept, words only when something wants the person — a
- * question, a pause, a failure. No toast for a revision, ever.
+ * History's one control: a timeline icon beside the diagram's name. It grows a short label only
+ * when something wants the person — history paused, a question, an operation still to finish.
+ * Recording, waiting and being up to date say nothing until the icon is clicked.
  *
- * Saving, capturing and publishing stay three different facts. The save label says the first;
- * this says the second; the popover lists all three without ever calling a local capture "synced".
+ * The popover is a menu, not a notice. It does not open itself, and it never asks for a "Got it".
  */
 
-type Tone = 'quiet' | 'pending' | 'attention' | 'danger';
+type Tone = 'quiet' | 'attention' | 'danger';
+
+const HEALTHY = new Set<CaptureState['kind']>(['empty', 'pending', 'capturing', 'up-to-date']);
 
 function summary(capture: CaptureState): { label: string | null; tone: Tone; describe: string } {
   switch (capture.kind) {
     case 'off':
-      return { label: null, tone: 'quiet', describe: capture.reason === 'diagram' ? 'History is paused for this diagram.' : 'History is off.' };
+      return { label: null, tone: 'quiet', describe: 'History is paused for this diagram.' };
     case 'unavailable':
       return { label: 'History unavailable', tone: 'attention', describe: capture.message };
     case 'elsewhere':
@@ -46,13 +39,10 @@ function summary(capture: CaptureState): { label: string | null; tone: Tone; des
         describe: capture.relation === 'moved' ? `This looks like “${capture.title}”, moved.` : `This looks like a copy of “${capture.title}”.`,
       };
     case 'empty':
-      return { label: null, tone: 'quiet', describe: 'No history yet. The next change starts it.' };
     case 'up-to-date':
-      return { label: null, tone: 'quiet', describe: 'Every change is in this diagram’s history.' };
     case 'pending':
-      return { label: null, tone: 'pending', describe: 'Recent changes will be added to history in a moment.' };
     case 'capturing':
-      return { label: null, tone: 'pending', describe: 'Adding recent changes to history…' };
+      return { label: null, tone: 'quiet', describe: 'Earlier versions of this diagram' };
     case 'failed':
       return {
         label: capture.quota ? 'History paused: storage full' : 'History paused',
@@ -62,16 +52,23 @@ function summary(capture: CaptureState): { label: string | null; tone: Tone; des
   }
 }
 
+/** The short label an unfinished operation wears on the icon and on its button. */
+export function unfinishedVerb(kind: string): string {
+  switch (kind) {
+    case 'switch':
+      return 'Finish switching';
+    case 'merge':
+      return 'Finish merging';
+    case 'fast-forward':
+      return 'Finish bringing it in';
+    default:
+      return 'Finish restoring';
+  }
+}
+
+/** Remote facts that belong in the menu. Publishing and "current" are not said here. */
 function remoteLine(remote: RemoteState): string | null {
   switch (remote.kind) {
-    case 'none':
-      return null;
-    case 'not-published':
-      return remote.ahead > 0 ? `Not published · ${remote.ahead} revision${remote.ahead === 1 ? '' : 's'} only on this device` : 'Published copy is current';
-    case 'publishing':
-      return 'Publishing…';
-    case 'published':
-      return 'Published copy is current';
     case 'incoming':
       return `${remote.behind} revision${remote.behind === 1 ? '' : 's'} available from the remote`;
     case 'diverged':
@@ -80,26 +77,30 @@ function remoteLine(remote: RemoteState): string | null {
       return 'Remote unreachable · history is kept here meanwhile';
     case 'failed':
       return remote.message;
+    default:
+      return null;
   }
 }
 
+const PRIVACY = 'History keeps earlier versions of this diagram on this device — including things you later delete. You can pause it, export it or remove it in Settings → History.';
+
 export function HistoryStatus() {
-  const { capture, remote, tipAt, revisions, altName, firstUse, open, repoId, unfinished, suggestion } = useEvolutionStore(
+  const { capture, remote, altName, open, repoId, unfinished, suggestion } = useEvolutionStore(
     useShallow((state) => ({
       unfinished: state.unfinished,
       suggestion: state.milestoneSuggestion,
       capture: state.capture,
       remote: state.remote,
-      tipAt: state.tipAt,
-      revisions: state.revisions,
       altName: state.altName,
-      firstUse: state.firstUse,
       open: state.detailsOpen,
       repoId: state.repoId,
     })),
   );
   const ref = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const [privacy, setPrivacy] = useState(false);
+  // Closing forgets the privacy paragraph on this render, so the next open starts closed.
+  if (!open && privacy) setPrivacy(false);
 
   useEffect(() => {
     if (!open) return;
@@ -128,14 +129,22 @@ export function HistoryStatus() {
   }, [open]);
 
   if (capture.kind === 'off' && capture.reason !== 'diagram') return <HistorySettingsDialog />;
-  const { label, tone, describe } = summary(capture);
-  const when = tipAt ? `Last added ${relativeTime(tipAt)}` : null;
+  const unfinishedLabel = unfinished ? unfinishedVerb(unfinished.kind) : null;
+  const { label: captureLabel, tone: captureTone, describe } = summary(capture);
+  const label = unfinishedLabel ?? captureLabel;
+  const tone: Tone = unfinished ? 'attention' : captureTone;
   const remoteText = remoteLine(remote);
+  const healthy = HEALTHY.has(capture.kind) && !unfinished;
   const announce = tone === 'danger' || tone === 'attention' ? (label ?? '') : '';
 
   return (
     <span className="dc-history-status" data-tone={tone} data-capture={capture.kind}>
-      <Tooltip content={{ title: label ?? 'History', description: describe }}>
+      <Tooltip
+        content={{
+          title: label ?? 'History',
+          description: healthy ? 'Earlier versions of this diagram' : describe,
+        }}
+      >
         {(tip) => (
           <button
             ref={ref}
@@ -143,13 +152,12 @@ export function HistoryStatus() {
             className="dc-history-chip"
             aria-haspopup="dialog"
             aria-expanded={open}
-            aria-label={`History: ${label ?? describe}`}
+            aria-label={label ? `History: ${label}` : 'History'}
             onClick={() => setHistoryDetailsOpen(!open)}
             {...tip}
           >
             <Icon name="timeline" size={14} />
             {label && <span className="dc-history-chip-label">{label}</span>}
-            {(firstUse || unfinished || suggestion || tone === 'pending') && !label && <span className="dc-history-chip-dot" data-attention={unfinished || suggestion ? 'true' : undefined} aria-hidden="true" />}
           </button>
         )}
       </Tooltip>
@@ -157,15 +165,14 @@ export function HistoryStatus() {
         {announce}
       </span>
       {open && (
-        // Its buttons own the bare keys while focus is in it (`data-dc-keyboard-region`): Delete on
-        // "Got it" deleted the canvas selection behind the popover, and a letter dropped a shape.
+        // Its buttons own the bare keys while focus is in it (`data-dc-keyboard-region`): a letter
+        // would otherwise drop a shape, and Delete would delete the canvas selection behind it.
         <div ref={panel} className="dc-history-details" role="dialog" aria-label="History" data-dc-keyboard-region="">
           <div className="dc-history-details-title">
             <Icon name="timeline" size={15} />
             History{altName ? <span className="dc-history-details-alt"> · {altName}</span> : null}
           </div>
-          <p className="dc-history-details-line">{describe}</p>
-          {(when || revisions > 0) && <p className="dc-history-details-meta">{[when, revisions > 0 ? `${revisions} new this session` : null].filter(Boolean).join(' · ')}</p>}
+          {!healthy && <p className="dc-history-details-line">{unfinished?.reason ?? describe}</p>}
           {remoteText && <p className="dc-history-details-meta">{remoteText}</p>}
           {capture.kind === 'identity' && (
             <div className="dc-history-details-actions">
@@ -187,7 +194,7 @@ export function HistoryStatus() {
                   void addMilestone(suggestion.revision, suggestion.name).catch(() => undefined);
                 }}
               >
-                Name it
+                Name this revision
               </Button>
               <Button variant="quiet" onClick={() => useEvolutionStore.setState({ milestoneSuggestion: null })}>
                 Dismiss
@@ -195,42 +202,34 @@ export function HistoryStatus() {
             </div>
           )}
           {unfinished && (
-            <div className="dc-history-note" role="group" aria-label="Unfinished">
-              <p>{unfinished.reason}</p>
+            <div className="dc-history-details-actions">
               <Button variant="solid" onClick={() => void resolveUnfinished(true).then(report)}>
-                {unfinished.kind === 'switch' ? 'Finish switching' : unfinished.kind === 'merge' ? 'Finish merging' : unfinished.kind === 'fast-forward' ? 'Finish bringing it in' : 'Finish restoring'}
+                {unfinishedLabel}
               </Button>
               <Button variant="quiet" onClick={() => void resolveUnfinished(false).then(report)}>
                 Keep the diagram as it is
               </Button>
             </div>
           )}
-          {firstUse && (
-            <div className="dc-history-note">
-              <p>
-                History keeps earlier versions of this diagram on this device — including things you later delete. You can pause it, export it or remove it
-                in Settings → History.
-              </p>
-              <Button variant="quiet" onClick={acknowledgeHistoryNote}>
-                Got it
+          {capture.kind === 'failed' && (
+            <div className="dc-history-details-actions">
+              <Button variant="quiet" onClick={captureRevisionNow}>
+                Try again
               </Button>
             </div>
           )}
           <div className="dc-history-details-actions">
             {repoId && (
               <Button variant="quiet" icon="timeline" onClick={() => setTimelineOpen(true)}>
-                Open timeline
-              </Button>
-            )}
-            {(capture.kind === 'pending' || capture.kind === 'failed') && (
-              <Button variant="quiet" onClick={captureRevisionNow}>
-                {capture.kind === 'failed' ? 'Try again' : 'Add to history now'}
+                View timeline
               </Button>
             )}
             <Button variant="quiet" onClick={() => openHistorySettings(true)}>
-              History settings…
+              History settings
             </Button>
+            <Button variant="quiet" icon="info" aria-expanded={privacy} aria-label="About history" onClick={() => setPrivacy((shown) => !shown)} />
           </div>
+          {privacy && <p className="dc-history-details-line">{PRIVACY}</p>}
         </div>
       )}
       <HistorySettingsDialog />

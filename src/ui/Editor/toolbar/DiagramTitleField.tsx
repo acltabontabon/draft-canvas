@@ -7,6 +7,10 @@ interface DiagramTitleFieldProps {
   onTitleChange: (title: string) => void;
   /** A shared diagram's name is shown, not edited. */
   readOnly?: boolean;
+  /** Parent folder and file name, on a desktop file. The full path lives in the document menu. */
+  pathTip?: string;
+  /** Persistence, read when the title is focused. Not a live region. */
+  describedBy?: string;
 }
 
 /**
@@ -27,7 +31,7 @@ interface DiagramTitleFieldProps {
  * stale title back as a Rename undo step. Until they type, a title that changes underneath the
  * focused field is adopted rather than ignored.
  */
-export function DiagramTitleField({ title, onTitleChange, readOnly = false }: DiagramTitleFieldProps) {
+export function DiagramTitleField({ title, onTitleChange, readOnly = false, pathTip, describedBy }: DiagramTitleFieldProps) {
   const [localTitle, setLocalTitle] = useState(title);
   const localTitleRef = useRef(title);
   const editingTitleRef = useRef(false);
@@ -94,6 +98,8 @@ export function DiagramTitleField({ title, onTitleChange, readOnly = false }: Di
         value={localTitle}
         maxLength={200}
         aria-label="Diagram title"
+        title={pathTip}
+        aria-describedby={describedBy}
         readOnly={readOnly}
         aria-disabled={readOnly || undefined}
         onFocus={() => {

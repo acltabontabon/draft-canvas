@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { cameraAtRest, nextFrames } from './canvas';
 
 test.use({ screenshot: 'only-on-failure' });
@@ -68,7 +69,7 @@ test('an enabled reply label stays paired with its request through movement, und
   await page.keyboard.press('ControlOrMeta+z');
   await nextFrames(page);
   await paired();
-  await expect(page.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(page);
   await page.reload();
   await expect(response).toHaveText('Customer found');
   await cameraAtRest(page);

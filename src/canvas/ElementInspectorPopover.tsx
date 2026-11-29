@@ -338,7 +338,8 @@ const GAP = 14;
  *  Kept as an independent constant rather than imported, so this file can never regress the
  *  connector popover and vice versa. */
 const TOP_CLEARANCE = 56;
-/** `--dc-status-height: 32px` + margin — the status bar shows whenever this popover can. */
+/** The floating dock occupies the bottom of the canvas (~42px). An exception strip, when one is up,
+ *  shortens the canvas in normal flow, so this clearance is the dock, not the strip. */
 const BOTTOM_CLEARANCE = 44;
 /** No left rail exists; just a small screen-edge margin. */
 const LEFT_CLEARANCE = 12;

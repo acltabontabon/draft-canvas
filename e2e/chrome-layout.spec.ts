@@ -2,9 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { create, newCanvas, nextFrames } from './canvas';
 
 /**
- * The editor's chrome, measured rather than looked at: toasts clear of the create rail, the status bar
- * holding together at phone widths, the canvas showing where keyboard focus is, and the blank-canvas
- * hint reaching assistive technology and getting out of the chooser's way.
+ * The editor's chrome, measured rather than looked at: toasts clear of the create rail, the floating
+ * corners holding inside a phone width, the canvas showing where keyboard focus is, and the
+ * blank-canvas hint reaching assistive technology and getting out of the chooser's way.
  */
 
 /** A toast, without a flow of its own to produce one: pasting prose says "Nothing to paste". */
@@ -19,35 +19,14 @@ async function toast(page: Page) {
 
 test.describe('narrow windows', () => {
   for (const width of [360, 375, 720]) {
-    test(`the status bar holds together at ${width}px: nothing overflows or runs under the undo and zoom cluster`, async ({ page }) => {
+    test(`the floating corners stay inside the window at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 700 });
-      await newCanvas(page, `Status bar ${width}`);
-      // The chips that earn no room on a phone: stand-ins carry exactly the classes the real ones do,
-      // so the rule is exercised without drawing a runtime connector, a finding, an open point and a C4 level.
-      await page.locator('.dc-status-right').evaluate((right) => {
-        for (const name of ['dc-status-outage', 'dc-status-checks', 'dc-status-open-points', 'dc-status-level']) {
-          const chip = document.createElement('button');
-          chip.className = name;
-          chip.textContent = name;
-          right.prepend(chip);
-        }
-      });
-      for (const name of ['dc-status-outage', 'dc-status-checks', 'dc-status-open-points', 'dc-status-level']) {
-        await expect(page.locator(`.dc-status-right > button.${name}`)).toBeHidden();
-      }
-      const bar = await page.locator('.dc-status').evaluate((element) => {
-        const left = element.querySelector('.dc-status-left')!.getBoundingClientRect();
-        const right = element.querySelector('.dc-status-right')!.getBoundingClientRect();
-        return {
-          overflows: element.scrollWidth > element.clientWidth,
-          overlap: left.left < right.right && right.left < left.right && left.top < right.bottom && right.top < left.bottom,
-          rightEdge: right.right,
-          width: element.clientWidth,
-        };
-      });
-      expect(bar.overflows).toBe(false);
-      expect(bar.overlap).toBe(false);
-      expect(bar.rightEdge).toBeLessThanOrEqual(bar.width);
+      await newCanvas(page, `Chrome ${width}`);
+      await expect.poll(() => page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
+      const box = (await page.locator('.dc-canvas-dock-end').boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(700);
     });
   }
 
@@ -125,7 +104,7 @@ test.describe('a coarse pointer', () => {
 
   // Emulated, not a real finger: Chromium reports `(pointer: coarse)` for a touch context, which is
   // what the rules key on. What a thumb really hits is for a device to say.
-  test('chrome grows to a 40px target: buttons, status bar, popovers and menu rows', async ({ page, browserName }) => {
+  test('chrome grows to a 40px target: buttons, the corners, popovers and menu rows', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'WebKit and Firefox contexts here do not report a coarse pointer');
     await newCanvas(page, 'Touch targets');
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
@@ -140,9 +119,9 @@ test.describe('a coarse pointer', () => {
       page.locator(selector).evaluateAll((elements) =>
         elements.filter((element) => getComputedStyle(element).display !== 'none').map((element) => Math.round(element.getBoundingClientRect().height)),
       );
-    // The status bar: zoom out / in and the percentage, Appearance, Help.
-    const status = await heights('.dc-status .dc-status-right button');
-    expect(status.length).toBeGreaterThanOrEqual(4);
+    // The corner and the title: zoom, Help, history and the document menu.
+    const status = await heights('.dc-canvas-dock-end .dc-zoom-value, .dc-canvas-dock-end .dc-button, .dc-history-chip, .dc-doc-menu');
+    expect(status.length).toBeGreaterThanOrEqual(3);
     for (const height of status) expect(height).toBeGreaterThanOrEqual(40);
 
     // The selected shape's popover: every control in its row.
@@ -168,8 +147,8 @@ test('a mouse keeps the compact chrome at any width', async ({ page }) => {
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(false);
   await create(page, 'Service', { x: 200, y: 300 });
   await page.locator('.dc-node').first().click();
-  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
-  expect((await zoomIn.boundingBox())!.height).toBeLessThan(36);
+  const zoom = page.getByRole('button', { name: /^\d+%, zoom$/ });
+  expect((await zoom.boundingBox())!.height).toBeLessThan(36);
 });
 
 test('the Add to canvas picker scrolls in a short window, and the keyboard’s row is always in view', async ({ page }) => {

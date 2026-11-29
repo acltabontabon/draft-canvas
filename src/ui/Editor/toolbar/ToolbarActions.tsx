@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { flowIsPlayable } from '../../../document/flow';
 import { count } from '../../../lib/plural';
+import { presentationOffered } from '../../../presentation/offer';
 import { WALK_OF_DIAGRAM, WALK_OF_SELECTION, walkOfDiagram, walkOfSelection } from '../../../presentation/walk';
-import { useEditorStore } from '../../../store/editorStore';
+import { fileOf, useEditorStore } from '../../../store/editorStore';
 import { useUiStore } from '../../../store/uiStore';
 import { Button } from '../../common/Button';
 import { Tooltip } from '../../common/Tooltip';
@@ -24,10 +25,9 @@ interface ToolbarActionsProps {
 /**
  * The header's right side holds only what you reach for while explaining a system: the story
  * (Present, with the Flows panel beside it) and Share, with a live session's faces. Everything else
- * found a better place — undo and redo beside the zoom controls, help (shortcuts, guides, About)
- * behind the "?" in the status bar with Canvas settings beside it, and what acts on the whole
- * diagram (Arrange, Find and replace) a right-click on the canvas away; all of it in ⌘K, and on the
- * desktop in the menu bar.
+ * found a better place — zoom in the corner, help (shortcuts, guides, About) behind the "?" beside
+ * it, Appearance in the menu by the title, and what acts on the whole diagram (Arrange, Find and
+ * replace) a right-click on the canvas away; all of it in ⌘K, and on the desktop in the menu bar.
  */
 export function ToolbarActions({ onPresent, onExport }: ToolbarActionsProps) {
   const readOnly = useUiStore((state) => Boolean(state.readOnly));
@@ -42,6 +42,7 @@ export function ToolbarActions({ onPresent, onExport }: ToolbarActionsProps) {
   // Whether it makes one is a question of which connectors join what, never of where anything
   // sits — so it is asked again when the selection or the connectors change, and not on every
   // frame of a drag, which replaces the shapes but neither of those.
+  const offered = useEditorStore((state) => presentationOffered(fileOf(state), state.document));
   const selection = useEditorStore((state) => state.selection);
   const edges = useEditorStore((state) => state.document.edges);
   const shapeCount = useEditorStore((state) => state.document.nodes.length);
@@ -120,7 +121,7 @@ export function ToolbarActions({ onPresent, onExport }: ToolbarActionsProps) {
           everything else it could walk, with the Flows panel last. A flow glyph used to sit there
           and open the panel alone, which asked a newcomer to know what a flow was before they
           could find one. Present is momentary, so it has no active state to fake. */}
-      <div className="dc-toolbar-modes dc-story" role="group" aria-label="Flows and presenting">
+      {offered && <div className="dc-toolbar-modes dc-story" role="group" aria-label="Flows and presenting">
         <Tooltip content={presentsSelection ? { ...toolbarTooltip('present'), title: 'Present selection' } : toolbarTooltip('present')}>
           {(tip) => (
             <Button
@@ -181,7 +182,7 @@ export function ToolbarActions({ onPresent, onExport }: ToolbarActionsProps) {
             onDismiss={closeMenu}
           />
         )}
-      </div>
+      </div>}
 
       {/* Who is here (a live session's faces), then the one filled button: how the diagram
           reaches anyone else. */}

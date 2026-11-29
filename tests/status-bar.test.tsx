@@ -3,7 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '../src/document/factory';
 import { useEditorStore } from '../src/store/editorStore';
-import { StatusBar, type SaveFailureActions } from '../src/ui/Editor/StatusBar';
+import { INITIAL_EVOLUTION, useEvolutionStore } from '../src/store/evolution/evolutionStore';
+import { CanvasDock, StatusBar, type SaveFailureActions } from '../src/ui/Editor/StatusBar';
 import { saveFailureMessage } from '../src/storage/saveFailure';
 
 // The UI store reads device preferences when it is created; never the real storage, so no test here
@@ -24,6 +25,7 @@ function mount(presenting: boolean, onResolveConflict = vi.fn(), onSaveFailure?:
 
 beforeEach(() => {
   preferences.clear();
+  useEvolutionStore.setState(INITIAL_EVOLUTION);
   useEditorStore.setState({ document: createDocument('Presenting'), save: { status: 'idle' } });
 });
 
@@ -53,17 +55,18 @@ describe('StatusBar while presenting', () => {
 });
 
 describe('StatusBar while editing', () => {
-  it('shows the full bar, including a conflict, when not presenting', () => {
+  it('shows only the conflict when not presenting', () => {
     useEditorStore.setState({ save: { status: 'error', conflict: 'deleted' } });
     mount(false);
     expect(screen.getByText('Keep this diagram')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '100%, fit to view' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /zoom/ })).toBeNull();
     expect(screen.queryByText(/connectors/)).toBeNull();
   });
 
-  it('shows the zoom as a whole percentage that fits to view', () => {
-    mount(false);
-    expect(screen.getByRole('button', { name: '100%, fit to view' })).toHaveTextContent('100%');
+  it('renders nothing while the diagram is simply saved', () => {
+    useEditorStore.setState({ save: { status: 'saved' } });
+    const { container } = mount(false);
+    expect(container).toBeEmptyDOMElement();
   });
 });
 
@@ -122,7 +125,7 @@ describe('StatusBar after a save failed', () => {
     expect(screen.getByText('Storage full — not saved')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     expect(choices.exportCopy).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('button', { name: '100%, fit to view' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /zoom/ })).toBeNull();
   });
 
   it('shows nothing extra while presenting when nothing failed, and does not replace a conflict choice', () => {
@@ -136,33 +139,12 @@ describe('StatusBar after a save failed', () => {
   });
 });
 
-describe('StatusBar controls say what they do', () => {
-  it('names the zoom buttons through the shared tooltip, with the keys that are really bound', () => {
-    mount(false);
-    const describedBy = (name: string) => {
-      const button = screen.getByRole('button', { name });
-      // Not the native title: it cannot carry a key, and it appeared on its own after a delay.
-      expect(button).not.toHaveAttribute('title');
-      fireEvent.focus(button);
-      return document.getElementById(button.getAttribute('aria-describedby')!)?.textContent ?? '';
-    };
-    expect(describedBy('Zoom in')).toMatch(/Shortcut .*\+/);
-    expect(describedBy('Zoom out')).toMatch(/Shortcut .*[−-]/);
-    expect(describedBy('100%, fit to view')).toMatch(/Shortcut .*1/);
-  });
-
-  it('leaves undo and redo to the keyboard and ⌘K, keeping the bar to one history control', () => {
-    mount(false);
-    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Redo' })).not.toBeInTheDocument();
-  });
-});
-
 describe('the Sources chip', () => {
   const chip = () => screen.queryByRole('button', { name: /^Sources:/ });
+  const mountDock = () => render(<CanvasDock />);
 
   it('is absent for a diagram that lists no source: nothing new for whoever never connects one', () => {
-    mount(false);
+    mountDock();
     expect(chip()).toBeNull();
     expect(screen.queryByText(/source/i)).toBeNull();
   });
@@ -170,7 +152,7 @@ describe('the Sources chip', () => {
   it('counts the sources the diagram lists, and opens the panel', async () => {
     const { useUiStore } = await import('../src/store/uiStore');
     useEditorStore.setState({ document: { ...createDocument('Shop'), sources: [{ id: 'src_a', name: 'shop' }] } });
-    const one = mount(false);
+    const one = mountDock();
     expect(chip()).toHaveTextContent('1 source');
     expect(chip()).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(chip()!);
@@ -180,7 +162,7 @@ describe('the Sources chip', () => {
     expect(useUiStore.getState().sourcesPanelOpen).toBe(false);
     one.unmount();
     useEditorStore.setState({ document: { ...createDocument('Shop'), sources: [{ id: 'src_a', name: 'shop' }, { id: 'src_b', name: 'docs' }] } });
-    mount(false);
+    mountDock();
     expect(chip()).toHaveTextContent('2 sources');
   });
 });

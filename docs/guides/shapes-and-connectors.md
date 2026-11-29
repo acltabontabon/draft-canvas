@@ -234,7 +234,7 @@ Click a marker to change its kind, edit the context, delete it or **Resolve** it
 the marker and moves the point to the resolved list, where you can add a note, reopen or delete it.
 On a shared point, **Not this one** takes it off this shape or connector only.
 
-Click the open-point count in the status bar to list the points in every room, and choose a row to
+Click the open-point count at the bottom left of the canvas to list the points in every room, and choose a row to
 go to what it marks. **Spotlight open points** dims everything else; `Esc` or **Exit spotlight**
 ends it.
 
@@ -325,12 +325,12 @@ On a large diagram, Tidy up and Arrange run in the background with a **Cancel**.
 
 ## Appearance
 
-**Appearance** sets how diagrams are drawn. Open it with the palette button at the bottom right,
+**Appearance** sets how diagrams are drawn. Open it from the menu beside the diagram's name,
 **Appearance…** on the canvas's right-click menu, or `⌘K`. In the desktop app it is also in
 **Settings → Appearance**, for when no diagram is open.
 
-It opens beside the canvas, and the tools, **Present**, **Share** and the status bar step back until
-you press **Done**. It has three tabs:
+It opens beside the canvas, and the tools, **Present**, **Share**, history and the zoom controls step
+back until you press **Done**. A save that needs a decision stays. It has three tabs:
 
 - **Styles**: pick **Clean**, **Draft**, **Sketch** or one of your own. Your first change on the
   other tabs saves a copy as a style of your own, kept on this device. **Export…** saves it as a

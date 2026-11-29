@@ -481,7 +481,7 @@ async function historyScreenshots(page: Page) {
   // A change shows as waiting within a moment, and stays waiting for the whole idle wait.
   const recorded = async () => {
     await page.waitForTimeout(1000);
-    await expect(clock).toHaveAttribute('aria-label', /Every change is in this diagram’s history/, { timeout: 20_000 });
+    await expect(page.locator('.dc-history-status')).toHaveAttribute('data-capture', 'up-to-date', { timeout: 20_000 });
   };
   const rename = async (from: string, to: string) => {
     await page.locator('.dc-node', { hasText: from }).dblclick();
@@ -526,7 +526,7 @@ async function historyScreenshots(page: Page) {
 
   // The timeline, from the clock's details, and the first sketch shown in its lens.
   await clock.click();
-  await page.getByRole('button', { name: 'Open timeline' }).click();
+  await page.getByRole('button', { name: 'View timeline' }).click();
   await expect(timeline).toBeVisible();
   await expect(page.locator('.dc-editor')).toHaveAttribute('data-timeline', '');
   const marks = page.locator('.dc-timeline-mark');
@@ -926,9 +926,10 @@ async function layoutScreenshots(page: Page) {
   await shot(page, 'portal-legend-held');
 }
 
-/** Appearance, as a person reaches it: the palette button in the status bar. It opens beside the canvas, not over it. */
+/** Appearance, as a person reaches it: the menu beside the diagram's name. It opens beside the canvas, not over it. */
 async function openAppearance(page: Page) {
-  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('button', { name: 'Document menu' }).click();
+  await page.getByRole('menuitem', { name: 'Appearance', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Appearance', exact: true });
   await expect(panel).toBeVisible();
   return panel;

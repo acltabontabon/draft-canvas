@@ -238,7 +238,7 @@ test('a style’s colours dress the whole editor, and leave the app outside it a
   const read = (selector: string, name: string) => page.evaluate(([at, variable]) => getComputedStyle(document.querySelector(at!)!).getPropertyValue(variable!).trim(), [selector, name]);
   const colours = async () => ({
     canvas: await read('.dc-canvas', '--dc-canvas'),
-    bar: await read('.dc-status', '--dc-surface'),
+    bar: await read('.dc-editor', '--dc-surface'),
     app: await read(':root', '--dc-canvas'),
     appBar: await read(':root', '--dc-surface'),
   });
@@ -258,13 +258,13 @@ test('a style’s colours dress the whole editor, and leave the app outside it a
   expect([dressed.app, dressed.appBar]).toEqual([plain.app, plain.appBar]);
 
   // A brand colour marks what is chosen, in the editor and nowhere else.
-  const mark = await read('.dc-status', '--dc-selection');
+  const mark = await read('.dc-editor', '--dc-selection');
   await settings.locator('.dc-look-swatch[title="Indigo"]').click();
-  await expect.poll(() => read('.dc-status', '--dc-selection')).toBe('#4f46e5');
+  await expect.poll(() => read('.dc-editor', '--dc-selection')).toBe('#4f46e5');
   expect(await read(':root', '--dc-selection')).toBe(mark);
   // And it stays when the colours under it change.
   await settings.locator('.dc-look-palette', { hasText: 'Blueprint' }).click();
-  await expect.poll(() => read('.dc-status', '--dc-selection')).toBe('#4f46e5');
+  await expect.poll(() => read('.dc-editor', '--dc-selection')).toBe('#4f46e5');
 });
 
 test('a canvas colour of the person’s own and a backdrop are seen on the canvas, and travel with the diagram', async ({ page }) => {

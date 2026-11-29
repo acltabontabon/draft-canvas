@@ -21,6 +21,8 @@ export interface ToolbarMenuItem {
   icon?: IconName;
   /** One plain line under the label: what the row does, for someone who has never used it. */
   detail?: string;
+  /** A hairline above this row, parting it from the group before it. */
+  separated?: boolean;
   onSelect: () => void;
 }
 
@@ -202,6 +204,7 @@ export function ToolbarMenu({ label = 'More', anchorRect, trigger, items, onDism
           // shortcuts question mark" helps nobody. `aria-keyshortcuts` is what conveys this.
           aria-keyshortcuts={ariaShortcut(item.shortcut)}
           className="dc-context-menu-item dc-toolbar-menu-item"
+          data-separated={item.separated ? 'true' : undefined}
           data-item={item.id}
           data-highlighted={index === highlight ? 'true' : undefined}
           onPointerMove={() => {

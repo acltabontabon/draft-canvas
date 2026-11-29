@@ -40,6 +40,7 @@ import { canCreateInside, hasInside, ownerAt, totals } from '../depth/tree';
 import { backOut } from './depthNavigation';
 import { inheritedLevel, LEVEL_HINTS, LEVEL_LABELS } from '../depth/level';
 import { buildUpOf, pickable } from '../presentation/buildUp';
+import { presentationOffered } from '../presentation/offer';
 import { WALK_OF_DIAGRAM, walkOfSelection } from '../presentation/walk';
 import { historyCommands } from './evolution';
 import { fileOf, fileWithLiveViewport, outermostSelected, ownsData, useEditorStore, viewLevel } from '../store/editorStore';
@@ -493,7 +494,7 @@ export function openPointCommands(ctx: CommandContext): Command[] {
   return commands;
 }
 
-function flowCommands(ctx: CommandContext): Command[] {
+export function flowCommands(ctx: CommandContext): Command[] {
   const { flows } = ctx.editor.document;
   const commands: Command[] = ctx.ui.readOnly ? [] : [{
     id: 'flow-trace', title: 'Trace a flow', group: 'flow', keywords: ['story', 'path', 'steps'],
@@ -503,15 +504,18 @@ function flowCommands(ctx: CommandContext): Command[] {
     run: (inner) => inner.editor.beginFlowTrace(flow.id),
   }))];
   // Present walks a selection that makes a story before anything else (`presentation/walk.ts`).
+  // With nothing to tell — no playable flow, no diagram walk — the same command still fits the
+  // canvas, and says so. The toolbar button is hidden in that case; this is how it stays reachable.
   const selectionWalk = walkOfSelection(ctx.editor.document, ctx.editor.selection);
+  const offered = presentationOffered(fileOf(ctx.editor), ctx.editor.document);
   if (flows.length > 0) {
     commands.push({
       id: 'present',
-      title: selectionWalk ? 'Present selection' : 'Start presentation',
+      title: !offered ? 'Present the canvas' : selectionWalk ? 'Present selection' : 'Start presentation',
       group: 'flow',
       keywords: ['present', 'walkthrough', 'play', 'story', 'meeting'],
       shortcut: `${MOD_SYMBOL} Enter`,
-      hint: selectionWalk ? selectionWalk.flow.title : flows.length === 1 ? flows[0]!.title : `${flows.length} flows`,
+      hint: !offered ? 'Shows the canvas' : selectionWalk ? selectionWalk.flow.title : flows.length === 1 ? flows[0]!.title : `${flows.length} flows`,
       run: startPresentation,
     });
     // With flows, Present chooses one of them; the diagram's own order is still a command away.
@@ -553,11 +557,11 @@ function flowCommands(ctx: CommandContext): Command[] {
   } else {
     commands.push({
       id: 'present',
-      title: selectionWalk ? 'Present selection' : 'Start presentation',
+      title: !offered ? 'Present the canvas' : selectionWalk ? 'Present selection' : 'Start presentation',
       group: 'flow',
       keywords: ['present', 'walkthrough', 'play'],
       shortcut: `${MOD_SYMBOL} Enter`,
-      hint: selectionWalk ? selectionWalk.flow.title : 'Walks the diagram in arrow order',
+      hint: !offered ? 'Shows the canvas' : selectionWalk ? selectionWalk.flow.title : 'Walks the diagram in arrow order',
       run: startPresentation,
     });
   }

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { create, newCanvas } from './canvas';
 
 /**
@@ -25,7 +26,7 @@ test.beforeEach(async ({ page }) => {
 
 test('a failed save names its reason, exports what is on screen, retries, and leaves when asked', async ({ page }) => {
   await newCanvas(page, 'Disk full');
-  await expect(page.locator('.dc-save')).toContainText('Saved locally');
+  await expectSettled(page);
 
   await failWrites(page, true);
   await create(page, 'Service', { x: 400, y: 300 });
@@ -49,8 +50,8 @@ test('a failed save names its reason, exports what is on screen, retries, and le
   // Space freed: Retry saves it.
   await failWrites(page, false);
   await bar.getByRole('button', { name: 'Retry' }).click();
-  await expect(bar.locator('.dc-save')).toContainText('Saved locally');
-  await expect(bar.getByRole('button', { name: 'Leave without saving' })).toHaveCount(0);
+  await expectSettled(page);
+  await expect(page.locator('.dc-status')).toHaveCount(0);
 
   // Another failed edit, then Leave without saving: asked first, and the diagram returns to what was stored.
   await failWrites(page, true);

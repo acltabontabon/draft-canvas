@@ -61,7 +61,31 @@ async function drawService(page: Page, at = { x: 300, y: 220 }) {
   await page.locator(CANVAS).click({ position: at });
 }
 
-const status = (page: Page) => page.locator('.dc-status-left');
+/** A Quick Draft still offers Save… beside the title. A file does not. */
+async function expectQuickDraft(page: Page) {
+  await expect(page.getByRole('button', { name: 'Save…', exact: true })).toBeVisible();
+}
+
+/** The file is kept: nothing is said, and the unsaved dot is gone. */
+async function expectSaved(page: Page) {
+  await expect(page.locator('.dc-editor')).toHaveAttribute('data-save', /^(idle|saved)$/);
+  await expect(page.locator('.dc-save-dot')).toHaveCount(0);
+}
+
+/** An edit that has not reached the file yet. */
+async function expectDirty(page: Page) {
+  await expect(page.locator('.dc-editor')).toHaveAttribute('data-save', 'dirty');
+  await expect(page.locator('#dc-persistence-desc')).toContainText('Unsaved changes');
+}
+
+/** The path lives in the document menu, not on the canvas. */
+async function expectPath(page: Page, path: string) {
+  await page.getByRole('button', { name: 'Document menu' }).click();
+  const menu = page.getByRole('menu', { name: 'Document menu' });
+  await expect(menu).toContainText(path);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+}
 
 test('opens on its own Home, not the browser’s library', async ({ page }) => {
   await page.goto('/');
@@ -242,7 +266,7 @@ test('Open file shares the explorer with file selection, previews, and native me
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => window.__shell.asked().length)).toBe(1);
   await expect(dialog).toBeVisible();
-  await expect(status(page)).toContainText('Unsaved changes');
+  await expectDirty(page);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 });
@@ -316,7 +340,7 @@ test('explorer opens a selected diagram without adding a project', async ({ page
   // A corner clear of the node.
   const pane = await page.locator(CANVAS).boundingBox();
   await drawService(page, { x: pane!.width - 60, y: 80 });
-  await expect(status(page)).toContainText('Unsaved changes');
+  await expectDirty(page);
   await page.evaluate(() => {
     window.__shell.answer(2);
     window.__shell.emit({ type: 'menu', command: 'open-project' });
@@ -326,11 +350,11 @@ test('explorer opens a selected diagram without adding a project', async ({ page
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => window.__shell.asked().length)).toBe(1);
   await expect(dialog).toBeVisible();
-  await expect(status(page)).toContainText('Unsaved changes');
+  await expectDirty(page);
   await page.evaluate(() => window.__shell.answer(1));
   await dialog.getByRole('button', { name: 'Open diagram', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(status(page)).toContainText('Saved');
+  await expectSaved(page);
 });
 
 test('the gallery shares white light surfaces and teal actions with Home, and reflows real previews', async ({ page }) => {
@@ -386,8 +410,7 @@ test('a Quick Draft starts drawing at once and becomes a file on Save', async ({
   await page.getByRole('button', { name: 'New Quick Draft' }).click();
 
   await expect(page.locator('.dc-editor')).toBeVisible();
-  await expect(status(page)).toContainText('Quick Draft');
-  await expect(status(page)).toContainText('Kept on this computer until you save it');
+  await expectQuickDraft(page);
 
   await drawService(page);
   await expect(page.locator('.dc-node')).toHaveCount(1);
@@ -399,8 +422,8 @@ test('a Quick Draft starts drawing at once and becomes a file on Save', async ({
   await saveDialog.getByRole('button', { name: 'Save diagram', exact: true }).click();
   await expect(saveDialog).toBeHidden();
 
-  await expect(status(page)).toContainText('Saved');
-  await expect(status(page)).toContainText('~/Documents/meeting.draftcanvas');
+  await expectSaved(page);
+  await expectPath(page, '~/Documents/meeting.draftcanvas');
   const saved = await page.evaluate(() => {
     const handle = window.__shell.calls().filter(call => call.command === 'report_state').map(call => (call.args as { state: { handle?: string } }).state.handle).filter(Boolean).at(-1)!;
     const file = window.__shell.file(handle)!;
@@ -427,7 +450,7 @@ test('Save As uses the shared explorer, keeps cancellation safe, and confirms ex
   await chooseWorkFile(page, 'source');
   // The native Save As menu is enabled only once the file has finished opening.
   await expect(page.locator('.dc-editor')).toBeVisible();
-  await expect(status(page)).toContainText('~/work/source.draftcanvas');
+  await expectPath(page, '~/work/source.draftcanvas');
   await page.evaluate(() => window.__shell.emit({ type: 'menu', command: 'save-as' }));
   const dialog = page.getByRole('dialog', { name: 'Save diagram as', exact: true });
   const name = dialog.getByRole('textbox', { name: 'File name', exact: true });
@@ -436,7 +459,7 @@ test('Save As uses the shared explorer, keeps cancellation safe, and confirms ex
   await name.fill('cancelled');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await expect(status(page)).toContainText('~/work/source.draftcanvas');
+  await expectPath(page, '~/work/source.draftcanvas');
   expect(await page.evaluate(() => window.__shell.calls().filter(call => call.command === 'explorer_save_file').length)).toBe(0);
 
   await page.evaluate(() => window.__shell.emit({ type: 'menu', command: 'save-as' }));
@@ -457,7 +480,7 @@ test('Save As uses the shared explorer, keeps cancellation safe, and confirms ex
   await dialog.getByRole('button', { name: 'Save diagram', exact: true }).click();
   await dialog.getByRole('button', { name: 'Replace diagram', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(status(page)).toContainText('~/work/existing.draftcanvas');
+  await expectPath(page, '~/work/existing.draftcanvas');
   expect(await page.evaluate(handle => window.__shell.file(handle)!.text, handles.target)).toBe(original);
   expect(await page.evaluate(handle => window.__shell.file(handle)!.text, handles.source)).toBe(original);
   expect(await page.evaluate(() => window.__shell.calls().filter(call => call.command === 'save_as').length)).toBe(0);
@@ -465,7 +488,7 @@ test('Save As uses the shared explorer, keeps cancellation safe, and confirms ex
   await expect(dialog).toBeVisible();
   await page.evaluate(() => window.__shell.emit({ type: 'new-quick-draft' }));
   await expect(dialog).toBeHidden();
-  await expect(status(page)).toContainText('Quick Draft');
+  await expectQuickDraft(page);
 });
 
 test('Save As creates a folder and recovers from an inline save error', async ({ page }) => {
@@ -485,11 +508,11 @@ test('Save As creates a folder and recovers from an inline save error', async ({
   await name.press('Enter');
   await expect(dialog.getByRole('alert')).toContainText('read-only');
   await expect(name).toHaveValue('overview');
-  await expect(status(page)).toContainText('Quick Draft');
+  await expectQuickDraft(page);
   await dialog.getByRole('button', { name: 'Save diagram', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(status(page)).toContainText('~/Documents/New project/overview.draftcanvas');
-  await expect(status(page)).toContainText('Saved');
+  await expectPath(page, '~/Documents/New project/overview.draftcanvas');
+  await expectSaved(page);
 });
 
 test('what is unsaved is kept, and offered back from Home', async ({ page }) => {
@@ -574,7 +597,7 @@ test('the row is walked and opened from the keyboard', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Open diagram-2' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('.dc-editor')).toBeVisible();
-  await expect(page.locator('.dc-status-left')).toContainText('diagram-2');
+  await expectPath(page, 'diagram-2');
 });
 
 test('a first run keeps the full welcome', async ({ page }) => {
@@ -612,7 +635,7 @@ test('recent files are drawn from their own contents, without being opened', asy
   // The hero still starts an example directly, without a Starters tab.
   await page.getByRole('button', { name: 'Try an example' }).click();
   await expect(page.locator('.dc-editor')).toBeVisible();
-  await expect(page.locator('.dc-status-left')).toContainText('Quick Draft');
+  await expectQuickDraft(page);
   expect(await page.locator('.dc-node').count()).toBeGreaterThan(3);
 });
 
@@ -858,7 +881,7 @@ test('opens diagrams from a project’s root and its subfolders, namesakes and n
     for (const name of step.folders) await group.getByRole('button', { name: `Open the ${name} folder` }).click();
     await group.getByRole('button', { name: 'Open Untitled canvas', exact: true }).click();
 
-    await expect(status(page)).toContainText(`~/work/${step.path}.draftcanvas`);
+    await expectPath(page, `~/work/${step.path}.draftcanvas`);
     await expect(page.locator('.react-flow__node')).toHaveCount(step.shapes);
   }
   expect(errors).toEqual([]);
@@ -903,7 +926,7 @@ test('renames the open file in place, from the File menu', async ({ page }) => {
     handle,
   );
   await expect(page.locator('.dc-editor')).toBeVisible();
-  await expect(status(page)).toContainText('~/work/payments.draftcanvas');
+  await expectPath(page, '~/work/payments.draftcanvas');
 
   await page.evaluate(() => window.__shell.emit({ type: 'menu', command: 'rename' }));
   const dialog = page.getByRole('dialog', { name: 'Rename File' });
@@ -914,7 +937,7 @@ test('renames the open file in place, from the File menu', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Rename' }).click();
 
   await expect(dialog).toBeHidden();
-  await expect(status(page)).toContainText('~/work/invoices.draftcanvas');
+  await expectPath(page, '~/work/invoices.draftcanvas');
 });
 
 test('opens a file, says when it has unsaved changes, and asks before leaving it', async ({ page }) => {
@@ -928,21 +951,21 @@ test('opens a file, says when it has unsaved changes, and asks before leaving it
   await chooseWorkFile(page, 'payments');
   await expect(page.locator('.dc-editor')).toBeVisible();
   await expect(page.locator('.dc-node')).toHaveCount(1);
-  await expect(status(page)).toContainText('Saved');
-  await expect(status(page)).toContainText('~/work/payments.draftcanvas');
+  await expectSaved(page);
+  await expectPath(page, '~/work/payments.draftcanvas');
 
   // Opening an existing diagram now frames its content, so the one node here sits centred in the
   // pane rather than near its old default position — draw well into a corner instead of a fixed
   // centre-ish point, so this doesn't land back on top of it.
   const pane = await page.locator(CANVAS).boundingBox();
   await drawService(page, { x: pane!.width - 60, y: 80 });
-  await expect(status(page)).toContainText('Unsaved changes');
+  await expectDirty(page);
 
   // Cancel: stay, with the changes still there.
   await page.evaluate(() => window.__shell.answer(2));
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await expect(page.locator('.dc-editor')).toBeVisible();
-  await expect(status(page)).toContainText('Unsaved changes');
+  await expectDirty(page);
   const question = await page.evaluate(() => window.__shell.asked());
   expect(question[0]!.buttons).toEqual(['Save', 'Don’t Save', 'Cancel']);
 
@@ -966,10 +989,10 @@ test('the native menu saves, and a file the OS opens replaces Home', async ({ pa
   await expect(page.locator('.dc-editor')).toBeVisible();
 
   await drawService(page);
-  await expect(status(page)).toContainText('Unsaved changes');
+  await expectDirty(page);
 
   await page.evaluate(() => window.__shell.emit({ type: 'menu', command: 'save' }));
-  await expect(status(page)).toContainText('Saved');
+  await expectSaved(page);
   const saved = await page.evaluate((handle) => JSON.parse(window.__shell.file(handle)!.text).nodes.length, handle);
   expect(saved).toBe(1);
 });
@@ -995,7 +1018,7 @@ test('exports go through the shell’s Save dialog, and cancelling one is not a 
   expect(file.format).toBe('draft-canvas');
   expect(file.nodes).toHaveLength(1);
   // Saving a copy is not Save As: the Quick Draft is still a draft.
-  await expect(page.locator('.dc-status-left')).toContainText('Quick Draft');
+  await expectQuickDraft(page);
 });
 
 test('cancelling an export’s Save dialog leaves the export dialog as it was, without an error', async ({ page }) => {
@@ -1220,7 +1243,7 @@ test('Canvas settings are a page of Settings on Home, and beside the canvas with
     await beside.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(beside).toBeHidden();
   };
-  // The menu bar's Canvas Settings… and ⌘K land on its Canvas page; the status bar's button opens it.
+  // The menu bar's Canvas Settings… and ⌘K land on its Canvas page; the document menu opens Appearance.
   await page.evaluate(() => window.__shell.emit({ type: 'menu', command: 'canvas-settings' }));
   await canvasPage();
   await page.keyboard.press('ControlOrMeta+k');
@@ -1229,7 +1252,8 @@ test('Canvas settings are a page of Settings on Home, and beside the canvas with
   await expect(page.getByRole('option', { selected: true })).toContainText('Canvas settings');
   await page.keyboard.press('Enter');
   await canvasPage();
-  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('button', { name: 'Document menu' }).click();
+  await page.getByRole('menuitem', { name: 'Appearance', exact: true }).click();
   await expect(page.getByRole('complementary', { name: 'Appearance', exact: true })).toBeVisible();
 });
 

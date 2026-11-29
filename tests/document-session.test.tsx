@@ -1152,7 +1152,7 @@ describe('useDocumentSession — a save that failed is not a dead end', () => {
     await act(async () => {
       expect(await session().closeDocument()).toBe(false);
     });
-    expect(useUiStore.getState().toasts.at(-1)?.message).toMatch(/Use the status bar to retry, export a copy, or leave without saving/);
+    expect(useUiStore.getState().toasts.at(-1)?.message).toMatch(/Retry, export a copy, or leave without saving from the message along the bottom/);
     expect(session().openId).toBe(unsaved.metadata.id);
 
     stashForReload(useEditorStore.getState().document, { base: { title: 'Unsaved' } });

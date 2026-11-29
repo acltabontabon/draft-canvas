@@ -82,7 +82,7 @@ proposes on the canvas. Set it up in **Settings → AI agents**: see
 | --- | --- |
 | **General** | What closing the window does |
 | **Appearance** | Your style, and using it in the open diagram |
-| **Canvas** | Next-shape suggestions. **Canvas Settings…** in the menu bar and the sliders button in the status bar open this page |
+| **Canvas** | Next-shape suggestions. **Canvas Settings…** in the menu bar opens this page of Appearance |
 | **History** | Recording and publishing each diagram's history; see [Diagram history](history.md#settings) |
 | **AI agents** | Agent access; see [Connect an AI agent](connect-an-ai-agent.md) |
 | **Updates** | Update checks |

@@ -51,20 +51,21 @@ export function ShareButton({ onExport }: { onExport: () => void }) {
         ]
       : []),
     {
+      id: 'link',
+      icon: 'link' as const,
+      label: 'Share read-only link…',
+      separated: live || !readOnly,
+      detail: 'Create a protected snapshot for Guided reader or Focus view',
+      onSelect: choose(() => useUiStore.getState().requestShareFromHere()),
+    },
+    {
       id: 'export',
       icon: 'export' as const,
       // Named and keyed as the palette names them: a row that opens a dialog says so with its "…".
       label: 'Export…',
       shortcut: shortcutFor('export'),
-      detail: 'An image, an editable file, a picture for your README, or another format',
+      detail: 'An image, an editable file, or a picture for a README',
       onSelect: choose(onExport),
-    },
-    {
-      id: 'link',
-      icon: 'link' as const,
-      label: 'Share read-only link…',
-      detail: 'Create a protected snapshot for Guided reader or Focus view',
-      onSelect: choose(() => useUiStore.getState().requestShareFromHere()),
     },
   ];
 

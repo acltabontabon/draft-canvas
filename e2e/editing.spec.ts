@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { cameraAtRest, clickEdge, connect, create, newCanvas, nextFrames, reopenAfterReload } from './canvas';
 
 /** Editing mechanics that the critical journey does not exercise. */
@@ -53,7 +54,7 @@ test.describe('editing', () => {
     expect(after.width).toBeGreaterThan(before.width + 100);
     expect(after.height).toBeGreaterThan(before.height + 60);
 
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
     await reopenAfterReload(page, 'Resizing');
 
     const restored = (await page.locator('.dc-node').first().boundingBox())!;
@@ -83,7 +84,7 @@ test.describe('editing', () => {
     expect(Math.abs(after.x + after.width - (before.x + before.width))).toBeLessThan(4);
     expect(Math.abs(after.y + after.height - (before.y + before.height))).toBeLessThan(4);
 
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
     await reopenAfterReload(page, 'Resizing top-left');
 
     // Reopening now frames the diagram to fit, so the camera (and the node's screen position with
@@ -316,7 +317,7 @@ test.describe('editing', () => {
     await create(page, 'Service', { x: 350, y: 250 });
     await create(page, 'Service', { x: 700, y: 250 });
 
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
     await reopenAfterReload(page, 'No stale guides on load');
 
     await expect(page.locator('.dc-node')).toHaveCount(2);
@@ -586,7 +587,7 @@ test.describe('editing', () => {
       .toContain('"format":"draft-canvas"');
 
     await newCanvas(page, 'Clipboard target');
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
     await reopenAfterReload(page, 'Clipboard target');
     // The Async Clipboard API's readText() requires document focus even with
     // the permission granted — a plain click after navigating in gives it that. Off-centre: the

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { newCanvas, nextFrames, reopenAfterReload } from './canvas';
 
 const CANVAS = '.react-flow__pane';
@@ -126,7 +127,7 @@ test.describe('Note', () => {
       expect(lines).toEqual(RETRY);
     }
 
-    await expect(page.locator('.dc-save')).toContainText('Saved locally');
+    await expectSettled(page);
     await reopenAfterReload(page, 'Note persistence');
     await expect(page.locator(NOTE)).toHaveCount(3);
     expect(await page.locator(NOTE).first().locator('text').evaluateAll((els) => els.map((e) => e.textContent))).toEqual(

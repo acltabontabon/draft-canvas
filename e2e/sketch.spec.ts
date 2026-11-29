@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectSettled } from './save';
 import { cameraAtRest } from './canvas';
 
 /**
@@ -83,7 +84,7 @@ test('sketching over a diagram leaves the diagram alone, and survives a reload',
   await page.keyboard.press('ControlOrMeta+z');
   await expect(strokes(page)).toHaveCount(1);
 
-  await expect(page.getByText('Saved locally')).toBeVisible();
+  await expectSettled(page);
   await page.reload();
   await page.waitForSelector('.dc-editor');
   await expect(strokes(page)).toHaveCount(1);
