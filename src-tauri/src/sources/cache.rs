@@ -549,9 +549,13 @@ mod tests {
 
     #[test]
     fn notes_are_kept_moved_and_let_go_and_thrown_away_whole_when_off() {
+        // A document is known by an absolute path, and `/work` is not one on Windows. Forward
+        // slashes keep the stored text free of escapes there too.
+        const A: &str = if cfg!(windows) { "C:/work/a.draftcanvas" } else { "/work/a.draftcanvas" };
+        const B: &str = if cfg!(windows) { "C:/work/b.draftcanvas" } else { "/work/b.draftcanvas" };
         let dir = tempdir().unwrap();
-        let a = DocKey::File("/work/a.draftcanvas".into());
-        let b = DocKey::File("/work/b.draftcanvas".into());
+        let a = DocKey::File(A.into());
+        let b = DocKey::File(B.into());
         let note = Note {
             tree: T.into(),
             pending: 2,
@@ -576,7 +580,7 @@ mod tests {
         for bad in [
             text.replace("\"v\":1", "\"v\":9"),
             text.replace(T, "zz"),
-            text.replace("/work/a.draftcanvas", "relative.draftcanvas"),
+            text.replace(A, "relative.draftcanvas"),
             text.replace("\"src_b\"", "\"src_a\""),
             text.replace("\"atMs\"", "\"when\""),
         ] {
