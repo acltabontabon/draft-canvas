@@ -8,9 +8,9 @@ import { acrossDecisionOf, candidatesAcross } from '../../src/discovery/across';
 import { discover, memoryReader, PROVIDERS, snapshotText, type Snapshot } from '../../src/discovery';
 import type { DraftDocument } from '../../src/document/types';
 import { deserializeDocument } from '../../src/export/project';
-import { __resetSourcesDbForTests, readSource } from '../../src/sources/storage';
+import { __resetSourcesDbForTests, readSource, writeDecision } from '../../src/sources/storage';
 import { __resetClipboardSync, __resetInteraction, fileOf, useEditorStore } from '../../src/store/editorStore';
-import { __resetSourcesStore, addAcross, decideAcross, importSnapshotAsSource, importSnapshotText, previewAcross, reconsiderAcross, useSourcesStore } from '../../src/store/sourcesStore';
+import { __resetSourcesStore, ACROSS_DECISIONS, ACROSS_LET_GO, addAcross, addFromSnapshot, decideAcross, importSnapshotAsSource, importSnapshotText, previewAcross, reconsiderAcross, useSourcesStore } from '../../src/store/sourcesStore';
 import { useUiStore } from '../../src/store/uiStore';
 
 /**
@@ -99,5 +99,61 @@ describe('a candidate across two sources', () => {
     expect(await decideAcross(candidate!, 'ignored')).toBe(true);
     expect(file()).toBe(before);
     expect(acrossDecisionOf(useSourcesStore.getState().records.src_orders?.decisions[candidate!.id])).toMatchObject({ decided: 'ignored' });
+  });
+});
+
+describe('confirming, against what is already drawn and what this device can keep', () => {
+  const nodes = () => roomsOf(file()).flatMap((room) => room.graph.nodes);
+
+  it('draws no second shape for an application already drawn from its source', async () => {
+    for (const name of ['orders', 'payments']) await importSnapshotAsSource(snapshotText(await read(name)));
+    const held = useSourcesStore.getState().snapshots;
+    const spring = (id: string) => held[id]!.latest!.facts.find((fact) => fact.kind === 'application' && fact.by === 'spring')!;
+    await addFromSnapshot('src_payments', { facts: [spring('src_payments').id] });
+    await addFromSnapshot('src_orders', { facts: [spring('src_orders').id] });
+    expect(nodes().map((node) => node.text).sort()).toEqual(['Storefront', 'orders-api', 'payments-service']);
+    const [candidate] = offered();
+    expect(await addAcross({ candidate: candidate! })).toMatchObject({ added: true });
+    expect(nodes().map((node) => node.text).sort()).toEqual(['Storefront', 'orders-api', 'payments-service']);
+    expect(edges()).toHaveLength(1);
+    // The shape cites the specification it was found by too.
+    const payments = nodes().find((node) => node.text === 'payments-service')!;
+    expect(payments.evidence!.map((entry) => entry.via).sort()).toEqual(['openapi/1', 'spring/2', 'spring/2']);
+  });
+
+  it('adds no step to the history when confirmed again with nothing new to write', async () => {
+    for (const name of ['orders', 'payments']) await importSnapshotAsSource(snapshotText(await read(name)));
+    const [candidate] = offered();
+    await addAcross({ candidate: candidate! });
+    const past = useEditorStore.getState().history.past.length;
+    await reconsiderAcross(candidate!.id, 'src_orders');
+    expect(await addAcross({ candidate: candidate! })).toMatchObject({ added: false });
+    expect(useEditorStore.getState().history.past).toHaveLength(past);
+    expect(edges()).toHaveLength(1);
+    expect(useSourcesStore.getState().records.src_orders?.decisions[candidate!.id]).toBeDefined();
+  });
+
+  it('draws nothing when the decision cannot be kept on this device', async () => {
+    for (const name of ['orders', 'payments']) await importSnapshotAsSource(snapshotText(await read(name)));
+    const [candidate] = offered();
+    const before = file();
+    globalThis.indexedDB = { open: () => { throw new Error('no storage'); } } as unknown as IDBFactory;
+    __resetSourcesDbForTests();
+    expect(await addAcross({ candidate: candidate! })).toMatchObject({ added: false, refused: 'The decision could not be kept on this device, so nothing was added.' });
+    expect(file()).toBe(before);
+  });
+
+  it('lets the oldest decisions go past what a source keeps, and counts them', async () => {
+    for (const name of ['orders', 'payments']) await importSnapshotAsSource(snapshotText(await read(name)));
+    const [candidate] = offered();
+    const id = file().metadata.id;
+    const old = { ...JSON.parse(JSON.stringify(candidate)), decided: 'ignored' };
+    for (let index = 0; index < ACROSS_DECISIONS.perSource; index += 1) await writeDecision(id, 'src_orders', `c_${index.toString(16).padStart(16, '0')}`, { ...old, at: Date.UTC(2026, 0, 1) + index });
+    await decideAcross(candidate!, 'ignored');
+    const record = await readSource(id, 'src_orders');
+    expect(Object.keys(record!.decisions).filter((key) => key.startsWith('c_'))).toHaveLength(ACROSS_DECISIONS.perSource);
+    expect(record!.decisions[candidate!.id]).toBeDefined();
+    expect(record!.decisions['c_0000000000000000']).toBeUndefined();
+    expect(record!.decisions[ACROSS_LET_GO]).toBe(1);
   });
 });

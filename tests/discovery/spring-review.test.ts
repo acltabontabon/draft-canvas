@@ -160,7 +160,7 @@ describe('configuration: a value is resolved only when nothing in the files read
     });
     const text = snapshotText(snapshot);
     expect(text).not.toMatch(/Hunter2xx|p4ssw0rd|redispass|changeme|secretpw|neo4jpass|AbCdEf123456|api_key|sk_live|whsec|T0A1B2C3|B9Z8Y7X6|databaseName|user=sa/);
-    expect(lines(snapshot, (line) => line.startsWith('F client'))).toEqual(['F client "partner" found/resolved in=web {"host":"api.partner.example","via":"feign"} why="Its address is set by partner.url in the default configuration."']);
+    expect(lines(snapshot, (line) => line.startsWith('F client'))).toEqual(['F client "partner" found/resolved in=web {"host":"api.partner.example","port":443,"via":"feign"} why="Its address is set by partner.url in the default configuration."']);
     expect(lines(snapshot, (line) => line.startsWith('F channel') || line.startsWith('F producer') || (line.startsWith('F entry-point') && line.includes('unresolved')))).toEqual([
       'F channel "stripe.sk" found/unresolved in=shop {"via":"kafka"} why="Named by stripe.sk, which is set, but its value is not kept."',
       'F channel "webhook.channel" found/unresolved in=shop {"via":"kafka"} why="Named by webhook.channel, which is set, but its value is not kept."',

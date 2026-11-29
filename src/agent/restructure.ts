@@ -1,5 +1,6 @@
 import { canCreateInside, embed, viewOf, walkGraphs, type DepthPath } from '../depth/tree';
 import { repairCompensationLinks } from '../document/compensation';
+import { withoutJoin } from '../document/evidence';
 import { cleanStepFrame } from '../document/flow';
 import { freeOriginFor } from '../document/geometry';
 import { descendantsOf } from '../document/operations';
@@ -48,7 +49,7 @@ export function moveInside(file: DraftDocument, path: DepthPath, ownerId: unknow
     const source = ids.has(edge.source) ? owner.id : edge.source;
     const target = ids.has(edge.target) ? owner.id : edge.target;
     if (source === target) throw new AgentError('UNSUPPORTED', `Relationship "${edge.id}" would become a self-loop at the overview. Edit it explicitly before moving its shapes.`);
-    return { ...edge, source, target, sourceAnchor: undefined, targetAnchor: undefined, waypoints: undefined, routing: 'smoothstep' as const };
+    return withoutJoin({ ...edge, source, target, sourceAnchor: undefined, targetAnchor: undefined, waypoints: undefined, routing: 'smoothstep' as const });
   });
   const pairs = new Set<string>();
   for (const edge of outerEdges) {
@@ -130,7 +131,7 @@ export function moveOutside(
 
   // A connector to a shape that stays inside now meets the owner, as everything inside it does outside.
   const redirected = crossing.map((edge): DraftEdge => {
-    const moved: DraftEdge = { ...edge, source: ids.has(edge.source) ? edge.source : owner.id, target: ids.has(edge.target) ? edge.target : owner.id, routing: 'smoothstep' };
+    const moved: DraftEdge = edge.source !== (ids.has(edge.source) ? edge.source : owner.id) || edge.target !== (ids.has(edge.target) ? edge.target : owner.id) ? withoutJoin({ ...edge, source: ids.has(edge.source) ? edge.source : owner.id, target: ids.has(edge.target) ? edge.target : owner.id, routing: 'smoothstep' }) : { ...edge, routing: 'smoothstep' };
     delete moved.sourceAnchor;
     delete moved.targetAnchor;
     // Bends drawn to the shape left behind lead nowhere now.

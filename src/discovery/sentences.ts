@@ -244,6 +244,7 @@ export const SPRING_READER_V1 = declareReader('spring', 1, SPRING_SENTENCES);
 export const SPRING_READER = declareReader('spring', 2, {
   ...SPRING_SENTENCES,
   setAgainst: 'Set against these brokers by {key} in its default configuration.',
+  templateExchange: 'It is sent to the exchange spring.rabbitmq.template.exchange names, with this as its routing key, not to a queue of this name.',
 });
 
 /**
@@ -262,6 +263,8 @@ export const OPENAPI_READER = declareReader('openapi', 1, {
   someUnkept: '{count} names were not kept.',
   notFollowed: 'A reference to another file was not followed.',
   firstOperations: 'Only the first {count} operations were read.',
+  serversCapped: 'More servers are listed than this reader keeps; not all of them were read.',
+  serversNotList: 'Its servers are not written as a list this reader reads.',
 });
 
 /**
@@ -280,6 +283,7 @@ export const ASYNCAPI_READER = declareReader('asyncapi', 1, {
   receives3: 'Read as AsyncAPI 3: the operation receives.',
   elsewhere: 'Its channel is in {key}, another file; it was not followed.',
   addressUnknown: 'Its address is not given in the document, so the channel is not known by one.',
+  versionShape: 'Its declared version and the way it is written do not agree; it was not read as either.',
   serverVariables: 'A server address is written with variables; it was not read as a host.',
   oneUnkept: '1 name was not kept.',
   someUnkept: '{count} names were not kept.',

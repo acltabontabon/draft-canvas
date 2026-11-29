@@ -372,9 +372,10 @@ export function sanitizeHost(raw: unknown): Host | null {
 }
 
 /**
- * The host an address names: `https://api.example.com/v1/orders?page=2` is `api.example.com`, and
- * `jdbc:postgresql://db:5432/orders` is `db`. The scheme, the path, the query and the fragment are
- * dropped unread; an address that says who to sign in as is refused, with its host.
+ * The host an address names: `https://api.example.com/v1/orders?page=2` is `api.example.com`, port
+ * 443, and `jdbc:postgresql://db:5432/orders` is `db`. The scheme, the path, the query and the
+ * fragment are dropped unread, the scheme leaving only the port it implies for `http`, `https`,
+ * `ws` and `wss`; an address that says who to sign in as is refused, with its host.
  */
 export function sanitizeUrlHost(raw: unknown): Host | null {
   if (typeof raw !== 'string' || raw.length > 4096) return null;
@@ -389,8 +390,15 @@ export function sanitizeUrlHost(raw: unknown): Host | null {
   if (end === head.length && text.length > head.length) return null;
   const authority = head.slice(scheme[0].length, end);
   if (authority.includes('@') || HIDDEN.test(authority)) return null;
-  return sanitizeHost(authority);
+  const host = sanitizeHost(authority);
+  if (host === null || host.port !== undefined) return host;
+  // The port a scheme of the web says when it says none: `https://pay.example.net` is port 443, so
+  // it is the same address as `https://pay.example.net:443`. Any other scheme's is not assumed.
+  const port = DEFAULT_PORTS[scheme[0].slice(0, -3).toLowerCase()];
+  return port === undefined ? host : { ...host, port };
 }
+
+const DEFAULT_PORTS: Readonly<Record<string, number>> = { http: 80, https: 443, ws: 80, wss: 443 };
 
 /**
  * The name of what a location points at in a file: a class, a method, a key (`OrdersController`,

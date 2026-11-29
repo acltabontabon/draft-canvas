@@ -71,6 +71,9 @@ function readDocument(context: ProviderContext, path: string, text: string, fact
   const major = version === undefined ? undefined : version.match(/^([23])\.[0-9]{1,3}(?:\.[0-9]{1,3})?$/)?.[1];
   if (!parsed || major === undefined) return { unit: { path, state: 'unsupported', reason: because('notSpecification') }, steps: 1 };
   const root = parsed.root;
+  // The two versions are written differently. One that says it is one and is written as the other
+  // is read as neither: which way its words go is the one thing a reader must not guess.
+  if (!agrees(root, major === '2' ? '2' : '3')) return { unit: { path, state: 'unsupported', reason: because('versionShape') }, steps: 1 };
   const tally: Tally = { steps: 1, unkept: 0, notFollowed: false, variables: false, capped: false };
 
   const titleNode = valueAt(valueAt(root, 'info'), 'title');
@@ -250,4 +253,13 @@ function readVersion3(context: ProviderContext, parsed: DataDocument, path: stri
     const kind = action === 'send' ? 'producer' : 'consumer';
     operationFact(context, path, appId, kind, name, `${path}#operation:${entry.key}`, parsed.line(entry.keyNode), kind === 'producer' ? 'sends3' : 'receives3', to, facts, links);
   }
+}
+
+/** Whether a document is written the way its declared version is: AsyncAPI 2 and 3 tell themselves apart by their shape. */
+function agrees(root: unknown, major: '2' | '3'): boolean {
+  const channels = entriesOf(valueAt(root, 'channels')).slice(0, MAX_CHANNELS);
+  const servers = entriesOf(valueAt(root, 'servers')).slice(0, MAX_SERVERS);
+  const has = (node: unknown, key: string): boolean => valueAt(node, key) !== undefined;
+  if (major === '2') return !has(root, 'operations') && !channels.some((entry) => has(entry.value, 'address')) && !servers.some((entry) => has(entry.value, 'host') && !has(entry.value, 'url'));
+  return !channels.some((entry) => has(entry.value, 'publish') || has(entry.value, 'subscribe')) && !servers.some((entry) => has(entry.value, 'url') && !has(entry.value, 'host'));
 }

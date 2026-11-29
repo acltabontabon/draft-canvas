@@ -23,7 +23,7 @@ import { validateToolInput } from '../agent/contract';
 import { AgentError } from '../agent/errors';
 import { projectAcross, projectDiscovery, withConfirmed, type AcrossChoice, type DiscoverySelection, type ProjectedRequest, type Projection } from '../agent/discovered';
 import { runOffThread } from '../agent/offThread';
-import { decisionFor, type AcrossDecision, type Candidate } from '../discovery/across';
+import { acrossDecisionOf, decisionFor, isCandidateId, type AcrossDecision, type Candidate } from '../discovery/across';
 import type { Snapshot } from '../discovery/contract';
 import type { RunProgress } from '../discovery/protocol';
 import { createId } from '../document/ids';
@@ -566,7 +566,9 @@ async function workOutAcross(choice: AcrossChoice): Promise<WorkedOut> {
   if (!from || !to || !sourceOf(before, candidate.from.source) || !sourceOf(before, candidate.to.source)) return nothing('Both sources need a read on this device first.');
   if (isInteracting()) return nothing('Something is being dragged on the canvas.');
   const projection = projectAcross(before, from, to, choice);
-  if (projection.requests.length === 0) return nothing(projection.skipped[0]?.reason ?? 'Nothing can be joined for this.', projection.skipped);
+  // Nothing to write and nothing to mark: there is no join to make. A connector that already holds
+  // it all is the join, and stands as it is.
+  if (projection.requests.length === 0 && !projection.confirm) return nothing(projection.skipped[0]?.reason ?? 'Nothing can be joined for this.', projection.skipped);
   let file: DraftDocument;
   try {
     file = await applyProjected(before, projection.requests);
@@ -592,20 +594,65 @@ export async function previewAcross(choice: AcrossChoice): Promise<PreviewedFrom
 export async function addAcross(choice: AcrossChoice): Promise<AddedFromSnapshot> {
   const { before, revision, file, skipped, refused } = await workOutAcross(choice);
   if (refused !== undefined) return { added: false, skipped, refused };
-  const added = file !== before && useEditorStore.getState().applyToFile('Join across sources', () => file, revision, { asGiven: true });
-  if (file !== before && !added) return { added: false, skipped, refused: 'The diagram changed while this was being worked out. Nothing was added.' };
   const to = choice.to === undefined ? undefined : useSourcesStore.getState().snapshots[choice.candidate.to.source]?.latest?.facts.find((fact) => fact.id === choice.to);
-  // Already drawn as asked: nothing to add, and the decision is still the person's to keep.
-  await decideAcross(choice.candidate, to ? 'chosen' : 'confirmed', to ? { fact: to.id, name: to.name } : undefined);
-  return { added, skipped };
+  // The decision first: one that cannot be kept draws nothing, so the diagram never holds a join
+  // this device does not know was decided.
+  const previous = useSourcesStore.getState().records[choice.candidate.from.source]?.decisions[choice.candidate.id];
+  if (!(await decideAcross(choice.candidate, to ? 'chosen' : 'confirmed', to ? { fact: to.id, name: to.name } : undefined))) {
+    return { added: false, skipped, refused: 'The decision could not be kept on this device, so nothing was added.' };
+  }
+  // Already drawn as asked: no change, and no step in the history for one.
+  if (file === before || sameDocument(file, before)) return { added: false, skipped };
+  const added = useEditorStore.getState().applyToFile('Join across sources', () => file, revision, { asGiven: true });
+  if (added) return { added, skipped };
+  // Not drawn after all: the decision goes back to what it was.
+  const diagramId = settle();
+  await writeDecision(diagramId, choice.candidate.from.source, choice.candidate.id, previous);
+  await loadSource(choice.candidate.from.source);
+  return { added: false, skipped, refused: 'The diagram changed while this was being worked out. Nothing was added.' };
 }
+
+/** Whether two files hold the same: what a confirm that changed nothing worked out. */
+function sameDocument(a: DraftDocument, b: DraftDocument): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** Decisions about candidates kept for one source, and for one diagram: past this, the oldest go first. */
+export const ACROSS_DECISIONS = { perSource: 400, perDiagram: 1_600 } as const;
+/** Where a source's record says how many of its decisions about candidates were let go to make room. */
+export const ACROSS_LET_GO = 'across-let-go';
 
 /** Keeps what the person decided about a candidate, under the source its first end is in. Changes nothing in the diagram. */
 export async function decideAcross(candidate: Candidate, decided: AcrossDecision['decided'], chosen?: { fact: string; name: string }, now = Date.now()): Promise<boolean> {
   const diagramId = settle();
+  await makeRoom(diagramId, candidate.from.source, candidate.id);
   const kept = await writeDecision(diagramId, candidate.from.source, candidate.id, decisionFor(candidate, decided, now, chosen) as unknown as Decision, now);
   await loadSource(candidate.from.source);
   return kept;
+}
+
+/**
+ * Room for one more decision under `sourceId`: past what a source or a diagram keeps, the oldest
+ * decisions go first, and the source's record counts how many went, for the panel to say.
+ */
+async function makeRoom(diagramId: string, sourceId: string, id: string): Promise<void> {
+  const records = (await Promise.all((openFile().sources ?? []).map((source) => readSource(diagramId, source.id)))).filter((record): record is SourceRecord => record !== null);
+  const all = records.flatMap((record) => Object.entries(record.decisions).filter(([key]) => isCandidateId(key) && key !== id).map(([key, value]) => ({ source: record.sourceId, key, at: acrossDecisionOf(value)?.at ?? 0 })));
+  const mine = all.filter((entry) => entry.source === sourceId);
+  const over = new Set<string>();
+  const oldest = (entries: typeof all, keep: number) => entries.sort((a, b) => a.at - b.at).slice(0, Math.max(0, entries.length - keep + 1));
+  for (const entry of oldest([...mine], ACROSS_DECISIONS.perSource)) over.add(`${entry.source}\u0000${entry.key}`);
+  for (const entry of oldest(all.filter((entry) => !over.has(`${entry.source}\u0000${entry.key}`)), ACROSS_DECISIONS.perDiagram)) over.add(`${entry.source}\u0000${entry.key}`);
+  const bySource = new Map<string, number>();
+  for (const held of over) {
+    const [source, key] = held.split('\u0000') as [string, string];
+    await writeDecision(diagramId, source, key, undefined);
+    bySource.set(source, (bySource.get(source) ?? 0) + 1);
+  }
+  for (const [source, count] of bySource) {
+    const before = records.find((record) => record.sourceId === source)?.decisions[ACROSS_LET_GO];
+    await writeDecision(diagramId, source, ACROSS_LET_GO, (typeof before === 'number' ? before : 0) + count);
+  }
 }
 
 /**

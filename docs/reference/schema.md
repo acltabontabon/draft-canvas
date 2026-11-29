@@ -74,9 +74,11 @@ the same shape.
 - A connector may carry `confirmed: true`: a person joined two references read from two connected
   sources, confirming a candidate [across sources](../guides/connected-sources.md#across-sources).
   It records their reading of the two references and makes neither stronger. It is kept only while
-  the connector's `evidence` names at least two different sources, and only as `true`; anything
-  else is dropped on load. It goes wherever references go and is left out wherever they are
-  (`withoutSourceReferences`). Nothing an agent sends can set it. It came with v38.
+  the connector's `evidence` names at least two different sources the document's `sources` lists,
+  and only as `true`; anything else is dropped on load, and taking a source off the list drops it.
+  Re-pointing, reversing or copying the connector, or changing its `evidence`, drops it too. It goes
+  wherever references go and is left out wherever they are (`withoutSourceReferences`). Nothing an
+  agent sends can set it, and in a live session only the owner's changes do. It came with v38.
 - `sources` (`DocumentSource`, `src/document/sources.ts`) holds an `id` and a `name` for each
   connected source and nothing else. The id is minted when the connection is made and is the only
   authority on which source is which; the name is the person's and may change. Any other field

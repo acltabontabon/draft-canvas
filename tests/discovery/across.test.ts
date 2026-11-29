@@ -209,11 +209,17 @@ describe('decisions', () => {
 
   it('are held to their shape when read back, and anything else is no decision', async () => {
     const candidate = candidatesAcross(await system()).candidates[0]!;
-    const kept = decisionFor(candidate, 'chosen', 5, { fact: candidate.to.fact, name: 'payments-service' });
-    expect(acrossDecisionOf(JSON.parse(JSON.stringify(kept)))).toEqual(kept);
-    for (const broken of [null, 'confirmed', { ...kept, decided: 'maybe' }, { ...kept, at: -1 }, { ...kept, kind: 'joins' }, { ...kept, from: { ...kept.from, fact: '../x' } }, { ...kept, chosen: undefined }, { ...kept, key: { kind: 'host', value: 'x'.repeat(400) } }, { ...kept, to: { ...kept.to, name: 'a‮b' } }]) {
-      expect(acrossDecisionOf(broken)).toBeNull();
+    const kept = decisionFor(candidate, 'chosen', Date.UTC(2026, 10, 29), { fact: candidate.to.fact, name: 'payments-service' });
+    expect(acrossDecisionOf(JSON.parse(JSON.stringify(kept)), candidate.id)).toEqual(kept);
+    // A date no person made here (one past what a date can be formatted as broke the panel).
+    for (const broken of [null, 'confirmed', { ...kept, decided: 'maybe' }, { ...kept, at: -1 }, { ...kept, at: 1e20 }, { ...kept, at: 5 }, { ...kept, kind: 'joins' }, { ...kept, from: { ...kept.from, fact: '../x' } }, { ...kept, chosen: undefined }, { ...kept, key: { kind: 'host', value: 'x'.repeat(400) } }, { ...kept, to: { ...kept.to, name: 'a‮b' } }]) {
+      expect(acrossDecisionOf(broken, candidate.id)).toBeNull();
     }
+    // A body stored under another candidate's id is not that candidate's decision.
+    const other = candidatesAcross(await system()).candidates[1]!;
+    expect(acrossDecisionOf(JSON.parse(JSON.stringify(kept)), other.id)).toBeNull();
+    // Nor one whose end was renamed since: the id is made of the names too.
+    expect(acrossDecisionOf({ ...JSON.parse(JSON.stringify(kept)), to: { ...kept.to, name: 'billing' } }, candidate.id)).toBeNull();
   });
 });
 
@@ -274,11 +280,19 @@ describe('confirming', () => {
     const own: DraftDocument = { ...drawn, edges: [{ ...edge, id: 'mine', evidence: undefined, confirmed: undefined, label: 'events', semantic: 'publishes' }] };
     const cited = applied(own, orders, notifications, { candidate });
     expect(everyEdge(cited).map((entry) => [entry.id, entry.label, entry.semantic, entry.confirmed, entry.evidence?.length])).toEqual([['mine', 'events', 'publishes', true, 2]]);
-    // So is one that says nothing of what it is, or that inference named.
-    for (const said of [{ semantic: undefined }, { semantic: 'dependsOn' as const, semanticsOrigin: 'inferred' as const }]) {
+    // So is one that says nothing of what it is, or that inference gave a meaning of the same kind.
+    for (const said of [{ semantic: undefined }, { semantic: 'publishes' as const, semanticsOrigin: 'inferred' as const }]) {
       const plain: DraftDocument = { ...drawn, edges: [{ ...edge, id: 'mine', evidence: undefined, confirmed: undefined, ...said }] };
       expect(everyEdge(applied(plain, orders, notifications, { candidate }))[0]).toMatchObject({ id: 'mine', confirmed: true, ...said });
     }
+    // Inferred or not, a meaning of another kind is left as it is.
+    const replicates: DraftDocument = { ...drawn, edges: [{ ...edge, id: 'mine', evidence: undefined, confirmed: undefined, semantic: 'replicates', semanticsOrigin: 'inferred' }] };
+    expect(applied(replicates, orders, notifications, { candidate })).toBe(replicates);
+    // A connector already holding as many references as one holds has no room for both sides: nothing is joined.
+    const full: DraftDocument = { ...drawn, edges: [{ ...edge, id: 'mine', confirmed: undefined, evidence: Array.from({ length: 8 }, (_unused, index) => ({ path: `doc/${index}.md`, basis: 'observed' as const })) }] };
+    const crowded = projectAcross(full, orders, notifications, { candidate });
+    expect(crowded.confirm).toBeUndefined();
+    expect(crowded.skipped).toEqual([{ id: candidate.id, reason: "The connector between them already holds 8 references, so there is no room for both sides'. Nothing was joined." }]);
   });
 
   it('never relabels or cites a connector the person drew saying something else', async () => {
@@ -344,8 +358,8 @@ describe('work in proportion to what was read', () => {
       units.add(`${path} spring`).add(`${spec} openapi`);
       const id = factId('spring', 'application', `${index}:${app}`);
       facts.push({ id, kind: 'application', name: `s${index}-app${app}`, origin: 'found', resolution: 'resolved', by: 'spring', refs: [{ path }], why: named });
-      facts.push({ id: factId('openapi', 'application', `${index}:${app}`), kind: 'application', name: `s${index}-api${app}`, origin: 'found', resolution: 'resolved', by: 'openapi', refs: [{ path: spec }], attrs: { host: `s${index}-app${app}.internal` } });
-      facts.push({ id: factId('spring', 'client', `${index}:${app}`), kind: 'client', name: `client${app}`, origin: 'found', resolution: 'resolved', by: 'spring', within: id, refs: [{ path }], attrs: { via: 'feign', host: `s${index + 1}-app${app}.internal` } });
+      facts.push({ id: factId('openapi', 'application', `${index}:${app}`), kind: 'application', name: `s${index}-api${app}`, origin: 'found', resolution: 'resolved', by: 'openapi', refs: [{ path: spec }], attrs: { host: `s${index}-app${app}.internal`, port: 443, serversComplete: true } });
+      facts.push({ id: factId('spring', 'client', `${index}:${app}`), kind: 'client', name: `client${app}`, origin: 'found', resolution: 'resolved', by: 'spring', within: id, refs: [{ path }], attrs: { via: 'feign', host: `s${index + 1}-app${app}.internal`, port: 443 } });
       const channel = factId('spring', 'channel', `${index}:${app}`);
       facts.push({ id: channel, kind: 'channel', name: topic(app), origin: 'found', resolution: 'resolved', by: 'spring', within: id, refs: [{ path }], attrs: { via: 'kafka' } });
       const producer = factId('spring', 'producer', `${index}:${app}`);
@@ -361,7 +375,7 @@ describe('work in proportion to what was read', () => {
       source,
       scope: '',
       providers: [{ id: 'openapi', version: 1 }, { id: 'spring', version: 2 }],
-      revision: { content: '0'.repeat(64) },
+      revision: { content: index.toString(16).padStart(64, '0') },
       listing: { complete: true, files: units.size },
       units: [...units].map((entry) => ({ path: entry.split(' ')[0]!, provider: entry.split(' ')[1]!, state: 'scanned' as const })),
       facts,
@@ -378,7 +392,9 @@ describe('work in proportion to what was read', () => {
     expect(four).toBeLessThan(once * 4.6 + 2_000);
     // Each application of a source calls the next source's, and shares one topic with every other source.
     const reading = candidatesAcross(sources(8, 50, (app) => `topic.${app}`));
+    // A source of several applications describes each host with a document of its own: the end is that document.
     expect(reading.candidates.filter((candidate) => candidate.kind === 'calls')).toHaveLength(7 * 50);
+    expect(reading.candidates.find((candidate) => candidate.kind === 'calls')!.to.specification).toBe(true);
   });
 
   it('pairs no more than a bound on one key, however many share it', () => {
@@ -386,6 +402,8 @@ describe('work in proportion to what was read', () => {
     const events = crowded.candidates.filter((candidate) => candidate.kind === 'publishes-consumes');
     expect(events.length).toBeGreaterThan(0);
     expect(events.length).toBeLessThanOrEqual(MAX_PAIRS);
+    // Cut at the bound, and said: never cut without a word.
+    expect(crowded.notes).toContain(`everyone has more senders and receivers than are paired; only the first ${MAX_PAIRS} pairs are offered.`);
     const twice = candidatesAcross(sources(80, 20, () => 'everyone'));
     expect(twice.work).toBeLessThan(crowded.work * 2.3 + 2_000);
   });
@@ -400,14 +418,16 @@ describe('work in proportion to what was read', () => {
 describe('what a repository of specifications is', () => {
   it('holds specifications and nothing built from code: a service with its own description is not one', async () => {
     const spec = 'openapi: 3.0.0\ninfo:\n  title: orders-api\nservers:\n  - url: http://payments.internal:8080\n';
-    // A Node service that describes itself: its document can be called, and describes nothing elsewhere.
+    // A repository with a build file and no application of code read from it: its document describes, whatever else is there.
     const service = await read('node-orders', { 'package.json': '{ "name": "orders" }', 'openapi.yaml': spec });
     const orders = await read('orders');
-    expect(said(candidatesAcross([service, orders]).candidates)).toEqual(['orders-api calls orders-api | same host payments.internal:8080 | src_orders -> src_node-orders']);
-    // The same document alone in a repository: never called, and its title is no key to the code named so.
+    expect(said(candidatesAcross([service, orders]).candidates)).toEqual([]);
+    // Alone in a repository: never called, and its title is no key to the code named so.
     const alone = await read('specs', { 'openapi.yaml': spec });
     expect(said(candidatesAcross([alone, orders]).candidates)).toEqual([]);
+    // It describes the one application of code beside the document that lists the same host.
     expect(said(candidatesAcross([alone, await read('payments')]).candidates)).toEqual(['The orders-api specification describes payments-service | same server host payments.internal:8080 | src_specs -> src_payments']);
+    expect(said(candidatesAcross([service, await read('payments')]).candidates)).toEqual(['The orders-api specification describes payments-service | same server host payments.internal:8080 | src_node-orders -> src_payments']);
   });
 });
 
@@ -419,19 +439,19 @@ describe('a key that points at more than one thing: nothing offered, and said on
     const specs = await read('specs', { 'payments/openapi.yaml': openapi('payments', 'payments.internal:8080'), 'refunds/openapi.yaml': openapi('refunds', 'payments.internal:8080') });
     const reading = candidatesAcross([specs, await read('payments')]);
     expect(reading.candidates).toEqual([]);
-    expect(reading.notes).toEqual(['payments.internal is listed by 2 specifications, so it does not say which one is which.']);
+    expect(reading.notes).toEqual(['payments.internal:8080 is listed by 2 specifications, so it does not say which one is which.']);
   });
 
   it('a host two deployed applications are served at', async () => {
-    // Another service's own document lists the host the payments document lists: a shared front.
-    const ledger = await read('ledger', { 'package.json': '{ "name": "ledger" }', 'openapi.yaml': openapi('ledger', 'payments.internal:8080') });
+    // Another application of code, whose own document lists the host the payments document lists: a shared front.
+    const ledger = await read('ledger', { 'settings.gradle.kts': 'rootProject.name = "ledger"', 'src/main/resources/application.properties': 'spring.application.name=ledger\n', 'src/main/java/com/ledger/App.java': 'package com.ledger;\nimport org.springframework.boot.autoconfigure.SpringBootApplication;\n@SpringBootApplication\npublic class App {}\n', 'openapi.yaml': openapi('ledger', 'payments.internal:8080') });
     const reading = candidatesAcross([await read('orders'), await read('payments'), ledger]);
     expect(said(reading.candidates)).toEqual([]);
-    expect(reading.notes).toEqual(['payments.internal is listed by 2 specifications, so it does not say which one is which.']);
+    expect(reading.notes).toEqual(['payments.internal:8080 is listed by 2 specifications, so it does not say which one is which.']);
     // And the same of a specification describing it: which of the two is not said.
     const reading2 = candidatesAcross([await read('contracts'), await read('payments'), ledger]);
     expect(reading2.candidates).toEqual([]);
-    expect(reading2.notes).toEqual(['payments.internal is listed by 2 specifications, so it does not say which one is which.']);
+    expect(reading2.notes).toEqual(['payments.internal:8080 is listed by 2 specifications, so it does not say which one is which.']);
   });
 
   it('a service name two applications carry', async () => {

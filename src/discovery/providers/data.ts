@@ -119,4 +119,4 @@ export function textOf(node: unknown): string | undefined {
 /** Whether a node stands for another one (`*name`): never followed by these readers. */
 export const isAliasNode = (node: unknown): boolean => isAlias(node);
 
-export { isMap };
+export { isMap, isSeq };

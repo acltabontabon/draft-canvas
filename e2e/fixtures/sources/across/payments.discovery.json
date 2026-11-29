@@ -115,7 +115,8 @@
       "attrs": {
         "host": "payments.internal",
         "port": 8080,
-        "servers": 1
+        "servers": 1,
+        "serversComplete": true
       }
     },
     {
@@ -235,7 +236,7 @@
   ],
   "links": [],
   "taken": {
-    "at": "2026-11-29T01:42:22.690Z",
-    "ms": 14
+    "at": "2026-11-29T02:22:19.535Z",
+    "ms": 15
   }
 }

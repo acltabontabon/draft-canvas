@@ -333,6 +333,7 @@
       ],
       "attrs": {
         "host": "api.bank.example",
+        "port": 443,
         "via": "rest-client"
       },
       "why": "Its address is set by bank.api.base-url in the default configuration."
@@ -440,32 +441,6 @@
       "attrs": {
         "stereotype": "component"
       }
-    },
-    {
-      "id": "f_22fa7547f565e4d0",
-      "kind": "broker",
-      "name": "rabbit.internal",
-      "origin": "found",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
-          "line": 7,
-          "symbol": "PaymentsApplication"
-        },
-        {
-          "path": "payments-service/src/main/resources/application.properties",
-          "line": 4,
-          "symbol": "spring.rabbitmq.host"
-        }
-      ],
-      "attrs": {
-        "hostsAreKeys": true,
-        "technology": "RabbitMQ",
-        "via": "rabbit"
-      },
-      "why": "Declared by spring.rabbitmq.host in the default configuration."
     },
     {
       "id": "f_2475729487ac1be0",
@@ -1076,6 +1051,32 @@
       ]
     },
     {
+      "id": "f_7aecaa589d687849",
+      "kind": "broker",
+      "name": "rabbit.internal",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments-service/src/main/resources/application.properties",
+          "line": 4,
+          "symbol": "spring.rabbitmq.host"
+        }
+      ],
+      "attrs": {
+        "hostsAreKeys": true,
+        "technology": "RabbitMQ",
+        "via": "rabbit"
+      },
+      "why": "Declared by spring.rabbitmq.host in the default configuration."
+    },
+    {
       "id": "f_806ef20b2e1dc7d8",
       "kind": "entry-point",
       "name": "DELETE /api/v1/orders/{id}/cancel",
@@ -1379,6 +1380,7 @@
       ],
       "attrs": {
         "host": "rates.bank.example",
+        "port": 443,
         "via": "http-exchange"
       },
       "why": "Its address is set where the bean method BankConfig#ratesApi creates it."
@@ -1911,28 +1913,6 @@
     }
   ],
   "links": [
-    {
-      "id": "l_00ada432cd6743d2",
-      "kind": "depends",
-      "from": "f_6273c3fc2c67a90e",
-      "to": "f_22fa7547f565e4d0",
-      "origin": "inferred",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
-          "line": 7,
-          "symbol": "PaymentsApplication"
-        },
-        {
-          "path": "payments-service/src/main/resources/application.properties",
-          "line": 4,
-          "symbol": "spring.rabbitmq.host"
-        }
-      ],
-      "why": "Set against these brokers by spring.rabbitmq.host in its default configuration."
-    },
     {
       "id": "l_08976a317bf8ad88",
       "kind": "depends",
@@ -2531,6 +2511,28 @@
           "symbol": "OrdersController"
         }
       ]
+    },
+    {
+      "id": "l_bfea83637228f37d",
+      "kind": "depends",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_7aecaa589d687849",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments-service/src/main/resources/application.properties",
+          "line": 4,
+          "symbol": "spring.rabbitmq.host"
+        }
+      ],
+      "why": "Set against these brokers by spring.rabbitmq.host in its default configuration."
     },
     {
       "id": "l_c222cd9e8cee4fcc",

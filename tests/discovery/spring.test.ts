@@ -498,11 +498,11 @@ describe('entry points, clients and channels, each way they are written', () => 
     expect(springFacts(snapshot).filter((fact) => fact.kind === 'client').map((fact) => [fact.name, fact.resolution, fact.attrs, fact.why ?? '']).sort()).toEqual([
       ['LegacyClient', 'resolved', { via: 'rest-template', host: 'legacy-erp.internal', port: 8080 }, ''],
       // Built where a field is declared; the key in its address is never read.
-      ['MapsClient', 'resolved', { via: 'rest-client', host: 'maps.example' }, ''],
+      ['MapsClient', 'resolved', { via: 'rest-client', host: 'maps.example', port: 443 }, ''],
       ['ReviewsClient', 'unresolved', { via: 'rest-client' }, 'Its address is set by reviews.base-url, which is not set in the files read.'],
       // Set in the default configuration and again for a profile: which stands is not this reader's to say.
       ['StockClient', 'unresolved', { via: 'web-client' }, 'Its address is set by stock.base-url, whose value depends on how the application is started.'],
-      ['WarehouseApi', 'resolved', { via: 'http-exchange', host: 'warehouse.internal' }, ''],
+      ['WarehouseApi', 'resolved', { via: 'http-exchange', host: 'warehouse.internal', port: 443 }, ''],
       // No address at all: it is declared by the name it calls.
       // Asked for by that name, through whatever finds services: the name is what it is set to reach.
       ['couriers', 'resolved', { via: 'feign', serviceName: 'couriers' }, ''],

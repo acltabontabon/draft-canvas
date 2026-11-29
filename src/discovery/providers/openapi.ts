@@ -18,7 +18,7 @@ import type { FoundFact, FoundLink, FoundUnit, Provider, ProviderContext, Provid
 import type { Kept } from '../sanitize';
 import { HTTP_METHODS } from '../sanitize';
 import { OPENAPI_READER } from '../sentences';
-import { entriesOf, itemsOf, MAX_DATA_LENGTH, parseData, textOf, valueAt } from './data';
+import { entriesOf, isSeq, itemsOf, MAX_DATA_LENGTH, parseData, textOf, valueAt } from './data';
 import { documentName, hostOf, MAX_SPEC_FILES, refKey, selectSpecs, STEPS_PER_UNIT } from './specs';
 
 /** Operations read from one document. */
@@ -90,40 +90,79 @@ function readDocument(context: ProviderContext, path: string, text: string, fact
     else hosts.set(`${host.host}:${host.port ?? ''}`, host);
   };
   let servers = 0;
+  /** Every host it is served at is known, each with its port: what `serversComplete` says. */
+  let complete = true;
+  let serversCapped = false;
+  let notList = false;
   if (v3) {
-    for (const server of itemsOf(valueAt(root, 'servers')).slice(0, MAX_SERVERS)) {
+    const listed = valueAt(root, 'servers');
+    // No servers is the one server `/`: wherever the document is, which is not a host it says.
+    if (listed === undefined) complete = false;
+    else if (!isSeq(listed)) {
+      // An alias, a map, a word: not a list this reader reads, so which servers there are is not known.
+      notList = true;
+      complete = false;
+    }
+    const entries = itemsOf(listed);
+    if (entries.length > MAX_SERVERS) serversCapped = true;
+    for (const server of entries.slice(0, MAX_SERVERS)) {
       steps += 1;
       servers += 1;
       const url = textOf(valueAt(server, 'url'));
       if (url === undefined) {
         unkept += 1;
+        complete = false;
         continue;
       }
       // `{region}.payments.internal`: a template, which says which host only once its variables are known.
-      if (url.includes('{')) variables = true;
-      // A path on its own (`/v1`) is served wherever the document is: there is no host to say.
-      else if (url.includes('://')) keep(sanitize.urlHost(url));
+      if (url.includes('{')) {
+        variables = true;
+        complete = false;
+      } else if (url.includes('://')) {
+        const host = sanitize.urlHost(url);
+        keep(host);
+        if (host === null || host.port === undefined) complete = false;
+      } else {
+        // A path on its own (`/v1`) is served wherever the document is: there is no host to say.
+        complete = false;
+      }
     }
   } else {
     const host = textOf(valueAt(root, 'host'));
-    if (host !== undefined) {
+    if (host === undefined) complete = false;
+    else {
       servers = 1;
-      if (host.includes('{')) variables = true;
-      else keep(hostOf(context, host));
+      if (host.includes('{')) {
+        variables = true;
+        complete = false;
+      } else {
+        const kept = hostOf(context, host);
+        // A Swagger host without a port is on the port its one scheme implies; with no scheme or
+        // several, the port is not known.
+        const schemes = itemsOf(valueAt(root, 'schemes')).map(textOf).filter((scheme): scheme is string => scheme !== undefined);
+        const implied = schemes.length === 1 && (schemes[0] === 'https' || schemes[0] === 'http') ? (schemes[0] === 'https' ? 443 : 80) : undefined;
+        const withPort = kept && kept.port === undefined && implied !== undefined ? { ...kept, port: implied } : kept;
+        keep(withPort);
+        if (withPort === null || withPort.port === undefined) complete = false;
+      }
     }
   }
+  if (hosts.size > MAX_SERVER_HOSTS) serversCapped = true;
+  if (serversCapped) complete = false;
   const kept = [...hosts.values()].sort((a, b) => (a.host < b.host ? -1 : a.host > b.host ? 1 : (a.port ?? 0) - (b.port ?? 0))).slice(0, MAX_SERVER_HOSTS);
-  const attrs: Record<string, Kept | number> = {};
+  const attrs: Record<string, Kept | number | boolean> = {};
   kept.forEach((host, index) => {
     const suffix = index === 0 ? '' : String(index + 1);
     attrs[`host${suffix}`] = host.host;
     if (host.port !== undefined) attrs[`port${suffix}`] = host.port;
   });
   if (servers > 0) attrs.servers = servers;
+  // What a reading across sources may take as every host it is served at: only when it is.
+  const serversComplete = complete && kept.length > 0;
 
   const key = `openapi:${path}`;
   const appId = context.factId('application', key);
-  facts.push({ kind: 'application', key, name: named.name, origin: named.origin, refs: [at], attrs, ...(named.sentence ? { why: because(named.sentence) } : {}) });
+  facts.push({ kind: 'application', key, name: named.name, origin: named.origin, refs: [at], attrs: { ...attrs, ...(serversComplete ? { serversComplete: true } : {}) }, ...(named.sentence ? { why: because(named.sentence) } : {}) });
 
   let operations = 0;
   let capped = false;
@@ -171,6 +210,8 @@ function readDocument(context: ProviderContext, path: string, text: string, fact
   // read to its end: it is not said to have been.
   if (capped) return { unit: { path, state: 'unresolved', reason: because('firstOperations', MAX_OPERATIONS) }, steps };
   if (notFollowed) return { unit: { path, state: 'unresolved', reason: because('notFollowed') }, steps };
+  if (notList) return { unit: { path, state: 'unresolved', reason: because('serversNotList') }, steps };
+  if (serversCapped) return { unit: { path, state: 'unresolved', reason: because('serversCapped') }, steps };
   if (variables) return { unit: { path, state: 'unresolved', reason: because('serverVariables') }, steps };
   if (unkept > 0) return { unit: { path, state: 'unresolved', reason: unkept === 1 ? because('oneUnkept') : because('someUnkept', unkept) }, steps };
   return { unit: { path, state: 'scanned' }, steps };

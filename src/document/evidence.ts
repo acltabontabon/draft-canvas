@@ -44,3 +44,14 @@ export function confirmedHolds(evidence: readonly SourceEvidence[] | undefined):
   }
   return false;
 }
+
+/**
+ * A connector as it is once what a person joined is no longer what it joins: its ends moved, its
+ * references changed, or it is a copy between other shapes. `confirmed` holds only while it is true,
+ * and only the code that applies a confirmation sets it (`agent/discovered.ts`'s `withConfirmed`).
+ */
+export function withoutJoin<T extends { confirmed?: true }>(edge: T): T {
+  if (edge.confirmed === undefined) return edge;
+  const { confirmed: _confirmed, ...rest } = edge;
+  return rest as T;
+}

@@ -27,6 +27,7 @@ import {
 } from '../document/openPoints';
 import { OPEN_POINT_KINDS } from '../document/types';
 import { capabilityFor, categoryOf, inferRelationship, isEligibleForReinference, isSyncPairing, resolveTransparentCategory } from '../document/connectorSemantics';
+import { withoutJoin } from '../document/evidence';
 import { createAttachment } from '../document/factory';
 import { deleteFlow, setFlowVariantOf } from '../document/flow';
 import {
@@ -857,7 +858,7 @@ function readEnds(r: Reader, view: DraftDocument, edge: DraftEdge, set: Json, at
  */
 function repoint(view: DraftDocument, edge: DraftEdge, ends: { source: string; target: string }, direction: LayoutSpec['direction'], ctx: ReturnType<typeof measureContext>): DraftDocument {
   const reversed = ends.source === edge.target && ends.target === edge.source;
-  const moved: DraftEdge = { ...edge, source: ends.source, target: ends.target };
+  const moved: DraftEdge = withoutJoin({ ...edge, source: ends.source, target: ends.target });
   delete moved.sourceAnchor;
   delete moved.targetAnchor;
   delete moved.waypoints;

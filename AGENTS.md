@@ -561,22 +561,34 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 
 - Across sources (`discovery/across.ts`) is pure and worker-safe and only offers candidates; nothing
   joins sources by itself. A candidate comes only from an explicit key both sources state (a client's
-  host and port equal to an OpenAPI server's; a Feign service name equal to a `spring.application.name`
-  the files settle; a channel on the same settled `broker`; a specification repository's server
-  host), and only when the key points at exactly one thing on the other side: otherwise nothing is
-  offered and `Across.notes` says so once. Never from a name, an unsettled or profile value, a
-  library, a Compose service name or a path. Each end rests on `scanned` units and is `resolved`; a
-  host is a key only if `hostIsKey` passes. Work is indexed by key and counted, never timed.
+  host and port equal to an OpenAPI server's; a Feign service name equal to a settled
+  `spring.application.name`; a channel on the same settled broker; a specification repository's
+  server host), never from a name, an unsettled or profile value, a library, a Compose service name
+  or a path. A key is offered only when exactly one lister on the other side states it and that
+  lister was read to its end and settled. Every OpenAPI document and Spring application is indexed
+  whatever its coverage, and one that may state any key (servers not all known, a name not settled)
+  blocks the key; an unread, partly read or older-reader listed source blocks every offer; two
+  sources read from the same files are never paired. Each refusal is said once in `Across.notes`.
+  Work is indexed by key and counted, never timed.
+- A host is a key only through `hostRefusal` and only with a port (80/443 filled in from the
+  scheme): no loopback in any spelling, private or link-local range, one-label, cluster-local,
+  `.local`, Docker-internal or reserved example name. Broker identity is the host set plus, for
+  RabbitMQ, the virtual host; Kafka role-specific brokers that differ leave it unsettled. A Feign
+  service name needs no URL under its name, `contextId` or `default`. A specification is "served"
+  only beside a Spring application in its own source, and the end is that application when there is
+  exactly one.
 - A candidate's words never include "likely", a score, a percentage or "confidence". Decisions live
-  on the device (`sources/storage.ts`, keyed by candidate id, held to `acrossDecisionOf`), never in
-  the diagram; one whose candidate is gone is shown as "no longer offered", never dropped or applied.
-  Reconsider never removes a connector.
+  on the device (`sources/storage.ts`, keyed by a candidate id that includes the ends' names, with a
+  real date, held to `acrossDecisionOf`), are capped per source and per diagram with a let-go count,
+  are written before anything is drawn, and are never in the diagram. One whose candidate is gone is
+  shown as "no longer offered", never dropped or applied. Reconsider never removes a connector.
 - Confirming goes through `projectAcross` (`agent/discovered.ts`): one connector carrying both sides'
-  evidence unchanged. An existing connector between the two shapes is cited only when its meaning is
-  unset, inferred or of the candidate's family; otherwise it is left as it is and nothing is drawn.
-  `DraftEdge.confirmed` says a person joined two references and never strengthens either: only
-  `withConfirmed` sets it, after the trusted requests run, and it is kept only while the evidence
-  names two or more sources.
+  evidence unchanged, reusing a shape that already cites either end. An existing connector between
+  the two shapes is cited only when its meaning is unset or of the candidate's family; otherwise it
+  is left as it is and nothing is drawn. `DraftEdge.confirmed` says a person joined two references
+  and never strengthens either; it holds only while true: only `withConfirmed` sets it (in a live
+  session only the owner), `withoutJoin` drops it on any re-point, reverse, copy or evidence change,
+  and `heldJoins` checks it against the listed sources on load and whenever sources change.
 - `providers/data.ts`'s `parseData` is the one bounded YAML/JSON parse (Compose, OpenAPI, AsyncAPI).
   The specification readers follow no `$ref` and read AsyncAPI 2's inverted publish/subscribe as the
   specification defines it. `KNOWN_READERS` keeps every released reader version so its snapshots

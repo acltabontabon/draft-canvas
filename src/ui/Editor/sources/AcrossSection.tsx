@@ -3,7 +3,7 @@ import { drawnAsShape } from '../../../agent/discovered';
 import { acrossDecisionOf, candidatesAcross, candidateWords, isCandidateId, keyWords, withDecisions, type AcrossDecision, type Candidate, type Decided } from '../../../discovery/across';
 import type { Fact, Ref, Snapshot } from '../../../discovery/contract';
 import type { DocumentSource } from '../../../document/types';
-import { decideAcross, reconsiderAcross, useSourcesStore } from '../../../store/sourcesStore';
+import { ACROSS_LET_GO, decideAcross, reconsiderAcross, useSourcesStore } from '../../../store/sourcesStore';
 import { previewConfirm } from './actions';
 
 /**
@@ -39,7 +39,7 @@ function useDecisions(sources: readonly DocumentSource[]): ReadonlyMap<string, A
     for (const source of sources) {
       for (const [key, value] of Object.entries(records[source.id]?.decisions ?? {})) {
         if (!isCandidateId(key)) continue;
-        const decision = acrossDecisionOf(value);
+        const decision = acrossDecisionOf(value, key);
         // Kept under the source of its first end, and only about sources this diagram lists.
         if (decision && decision.from.source === source.id && sources.some((entry) => entry.id === decision.to.source)) out.set(key, decision);
       }
@@ -51,8 +51,9 @@ function useDecisions(sources: readonly DocumentSource[]): ReadonlyMap<string, A
 export function AcrossSection({ sources = NO_SOURCES, readOnly }: { sources?: readonly DocumentSource[]; readOnly: boolean }) {
   const latest = useLatest(sources);
   const decisions = useDecisions(sources);
-  const listed = useMemo(() => sources.map((source) => source.id), [sources]);
+  const listed = useMemo(() => sources.map((source) => ({ id: source.id, name: source.name })), [sources]);
   const reading = useMemo(() => (latest ? candidatesAcross(latest, { listed }) : null), [latest, listed]);
+  const letGo = useSourcesStore((state) => sources.reduce((sum, source) => sum + (typeof state.records[source.id]?.decisions[ACROSS_LET_GO] === 'number' ? (state.records[source.id]!.decisions[ACROSS_LET_GO] as number) : 0), 0));
   const split = useMemo(() => (reading ? withDecisions(reading.candidates, decisions) : null), [reading, decisions]);
   const [open, setOpen] = useState(false);
   const bodyId = useId();
@@ -69,7 +70,7 @@ export function AcrossSection({ sources = NO_SOURCES, readOnly }: { sources?: re
       </h3>
       {open && (
         <div id={bodyId} className="dc-sources-across-body">
-          {reading.candidates.length === 0 ? (
+          {reading.candidates.length === 0 && reading.notes.length === 0 ? (
             <p className="dc-sources-line">Nothing read in one source names something read in another by a key both declare.</p>
           ) : count === 0 ? null : (
             <ul className="dc-sources-across-list">
@@ -85,6 +86,7 @@ export function AcrossSection({ sources = NO_SOURCES, readOnly }: { sources?: re
           ))}
           {reading.partial && <p className="dc-sources-line">Only part of what was read was compared: there was more of it than one comparison takes.</p>}
           {split.decided.length > 0 && <DecidedRows decided={split.decided} readOnly={readOnly} />}
+          {letGo > 0 && <p className="dc-sources-line">{letGo === 1 ? 'One earlier decision was let go to make room for newer ones.' : `${letGo} earlier decisions were let go to make room for newer ones.`}</p>}
         </div>
       )}
     </section>
@@ -98,7 +100,9 @@ const placeOf = (ref: Ref): string => `${baseName(ref.path)}${ref.line ? `:${ref
 function othersFor(candidate: Candidate, snapshots: readonly Snapshot[]): Fact[] {
   const snapshot = snapshots.find((entry) => entry.source.id === candidate.to.source);
   if (!snapshot) return [];
-  return snapshot.facts.filter((fact) => fact.kind === 'application' && fact.id !== candidate.to.fact && drawnAsShape(fact, snapshot)).sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  // Applications of code: a document of the source is a choice only where the end offered is one.
+  const fits = (fact: Fact): boolean => fact.by === 'spring' || (candidate.to.specification === true && fact.by === 'openapi');
+  return snapshot.facts.filter((fact) => fact.kind === 'application' && fits(fact) && fact.id !== candidate.to.fact && drawnAsShape(fact, snapshot)).sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
 }
 
 function CandidateRow({ candidate, snapshots, readOnly }: { candidate: Candidate; snapshots: readonly Snapshot[]; readOnly: boolean }) {
@@ -202,7 +206,8 @@ function DecidedRows({ decided, readOnly }: { decided: readonly Decided[]; readO
       <ul className="dc-sources-across-list">
         {decided.map((entry) => (
           <li key={entry.id} className="dc-sources-across-row" data-gone={entry.candidate ? undefined : ''}>
-            <span className="dc-sources-across-sentence-text">{candidateWords(entry.decision, entry.decision.decided === 'chosen' ? entry.decision.chosen?.name : undefined)}</span>
+            {/* Still offered: in the words of what was read last. No longer offered: as it was when decided. */}
+            <span className="dc-sources-across-sentence-text">{candidateWords(entry.candidate ?? entry.decision, entry.decision.decided === 'chosen' ? entry.decision.chosen?.name : undefined)}</span>
             <span className="dc-sources-across-key">
               {decidedWords(entry)}
               {entry.candidate ? '' : ' · no longer offered'}

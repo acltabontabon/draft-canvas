@@ -19,8 +19,9 @@
  */
 import { LIMITS } from '../document/limits';
 import { cleanTitle } from '../document/sanitize';
-import { CURRENT_VERSION, DRAFT_FORMAT, VIEW_LEVELS, type DraftDocument, type DraftEdge, type DraftFlow, type DraftSettings, type OpenPoint, type ViewLevel } from '../document/types';
+import { CURRENT_VERSION, DRAFT_FORMAT, VIEW_LEVELS, type DocumentSource, type DraftDocument, type DraftEdge, type DraftFlow, type DraftSettings, type OpenPoint, type ViewLevel } from '../document/types';
 import { normalizeSources } from '../document/sources';
+import { confirmedHolds } from '../document/evidence';
 import { normalizeStyle } from '../document/style';
 import { normalizeDocument } from '../document/validate';
 import { parseInkStroke } from '../document/ink';
@@ -127,8 +128,8 @@ function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean): 
       const room = roomOf(candidate.room);
       if (!id || room === null) return 'unreadable connector change';
       if (candidate.value === null) return { kind: 'edge', id, room, value: null };
-      const value = sanitizeEdge(candidate.value, id);
-      return value ? { kind: 'edge', id, room, value } : `unreadable connector ${id}`;
+      const value = sanitizeEdge(candidate.value, id, file.sources ?? []);
+      return value ? { kind: 'edge', id, room, value: own ? value : joinOnlyAsHeld(value, file) } : `unreadable connector ${id}`;
     }
     case 'flow': {
       const id = safeId(candidate.id);
@@ -272,16 +273,20 @@ function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument,
   if (!located) return null;
   const current = (target === 'node' ? nodeValue(located.value as Parameters<typeof nodeValue>[0]) : located.value) as Record<string, unknown>;
   const merged: Record<string, unknown> = { ...current };
-  for (const key of keys) merged[key] = set[key];
-  for (const key of unset as string[]) delete merged[key];
-  const result = (target === 'node' ? sanitizeNode(merged, id) : sanitizeEdge(merged, id)) as Record<string, unknown> | null;
+  // A join is the owner's to make or take back: a collaborator's word on it is not read.
+  const theirs = (key: string): boolean => own || target !== 'edge' || key !== 'confirmed';
+  for (const key of keys) if (theirs(key)) merged[key] = set[key];
+  for (const key of unset as string[]) if (theirs(key)) delete merged[key];
+  // Their change to what it joins (its ends, its references) leaves nothing joined.
+  if (!own && target === 'edge' && merged.confirmed !== undefined && ['source', 'target', 'evidence'].some((key) => keys.includes(key) || (unset as string[]).includes(key))) delete merged.confirmed;
+  const result = (target === 'node' ? sanitizeNode(merged, id) : sanitizeEdge(merged, id, file.sources ?? [])) as Record<string, unknown> | null;
   // Unreadable as this element now (a connector whose two ends became one shape): not applied.
   if (!result) return null;
   if (!own) {
     // A field the result does not have is the field taken away, never a reason to refuse.
-    for (const key of keys) if (result[key] !== undefined && !keptAs(set[key], result[key])) return `unreadable ${key} on ${id}`;
+    for (const key of keys) if (theirs(key) && result[key] !== undefined && !keptAs(set[key], result[key])) return `unreadable ${key} on ${id}`;
     // A field every element of its kind has (its type, its position) cannot be taken away.
-    for (const key of unset as string[]) if (result[key] !== undefined) return `${key} cannot be removed from ${id}`;
+    for (const key of unset as string[]) if (theirs(key) && result[key] !== undefined) return `${key} cannot be removed from ${id}`;
   }
   const fields = fieldsBetween(current, result);
   return fields ? ({ kind: 'fields', target, id, ...fields } as Change) : null;
@@ -305,6 +310,18 @@ export function keptByLoad(kind: 'node' | 'edge', value: Record<string, unknown>
   return read !== null && fieldsBetween(value, read) === null;
 }
 
+/**
+ * A collaborator's whole connector, with the owner's join where it stands: on the same connector,
+ * between the same ends, citing the same references. They never make one, and never keep one on
+ * something else.
+ */
+function joinOnlyAsHeld(value: DraftEdge, file: DraftDocument): DraftEdge {
+  const current = elementsOf(indexOf(file), 'edge').get(value.id)?.value as DraftEdge | undefined;
+  const same = current?.confirmed === true && current.source === value.source && current.target === value.target && JSON.stringify(current.evidence ?? []) === JSON.stringify(value.evidence ?? []);
+  const { confirmed: _confirmed, ...rest } = value;
+  return same ? { ...rest, confirmed: true } : rest;
+}
+
 /** A shape or a connector as a load would keep it, or `null` for one it would not keep at all. */
 export function asLoadKeeps(kind: 'node' | 'edge', value: Record<string, unknown>): Record<string, unknown> | null {
   if (typeof value.id !== 'string') return null;
@@ -313,8 +330,9 @@ export function asLoadKeeps(kind: 'node' | 'edge', value: Record<string, unknown
 
 /* --------------------------------------------- one-element documents -- */
 
-function documentOf(parts: { nodes?: unknown[]; edges?: unknown[]; flows?: unknown[]; openPoints?: unknown[]; settings?: unknown }) {
+function documentOf(parts: { nodes?: unknown[]; edges?: unknown[]; flows?: unknown[]; openPoints?: unknown[]; settings?: unknown; sources?: unknown[] }) {
   return normalizeDocument({
+    ...(parts.sources ? { sources: parts.sources } : {}),
     format: DRAFT_FORMAT,
     version: CURRENT_VERSION,
     metadata: { id: 'collab', title: 'collab', createdAt: 0, updatedAt: 0 },
@@ -361,7 +379,12 @@ function sanitizeNode(raw: unknown, id: string): NodeValue | null {
   return node;
 }
 
-function sanitizeEdge(raw: unknown, id: string): DraftEdge | null {
+/**
+ * A connector as a load keeps it. A person's join of its references (`confirmed`) is held to the
+ * sources `sources` lists, as a load holds it to the file's; with none given (a value read on its
+ * own) to its references naming two sources.
+ */
+function sanitizeEdge(raw: unknown, id: string, sources?: readonly DocumentSource[]): DraftEdge | null {
   if (!isRecord(raw) || raw.id !== id) return null;
   const source = safeId(raw.source, true);
   const target = safeId(raw.target, true);
@@ -369,9 +392,10 @@ function sanitizeEdge(raw: unknown, id: string): DraftEdge | null {
   // The connector a compensation undoes is not in this one-edge document, so validation would drop
   // the link and every collaborator's edit would unlink the owner's compensating actions.
   const { compensationFor, compensationVisible, ...rest } = raw;
-  const result = documentOf({ nodes: [stubNode(source), stubNode(target)], edges: [rest] });
+  const result = documentOf({ nodes: [stubNode(source), stubNode(target)], edges: [rest], ...(sources ? { sources: [...sources] } : {}) });
   if (!result.ok || result.document.edges.length !== 1) return null;
   const edge = result.document.edges[0]!;
+  if (!sources && rest.confirmed === true && confirmedHolds(edge.evidence)) edge.confirmed = true;
   if (edge.id !== id || edge.source !== source || edge.target !== target) return null;
   // Whether the parent exists and can be compensated is `repairReferences`'s question, asked of the real room.
   const parent = safeId(compensationFor);

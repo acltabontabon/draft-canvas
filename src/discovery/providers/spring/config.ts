@@ -307,6 +307,8 @@ export type Lookup =
 
 export interface ConfigTable {
   lookup(key: string): Lookup | undefined;
+  /** Configuration is imported from elsewhere (`spring.config.import`): a key the files do not set may be set there. */
+  readonly imports: boolean;
   /** Every value the files give a key, kept ones only, whichever document they are in. */
   values(key: string): string[];
 }
@@ -373,7 +375,7 @@ export function configTable(sources: readonly ConfigSource[]): ConfigTable {
     const key = normalKey(asked);
     return [...(settled.get(key) ?? []).flatMap((candidate) => (candidate.value === undefined ? [] : [candidate.value])), ...(conditional.get(key)?.values ?? [])];
   };
-  return { lookup, values };
+  return { lookup, values, imports };
 }
 
 /** What a string with `${placeholders}` in it comes to. `fallback` is a default written after a key that is not set: never a value. */

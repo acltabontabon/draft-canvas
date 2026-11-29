@@ -17,7 +17,7 @@
  */
 
 import { isRecord } from '../lib/isRecord';
-import { confirmedHolds } from './evidence';
+import { confirmedHolds, withoutJoin } from './evidence';
 import { LIMITS } from './limits';
 import { CONTROL_CHARS } from './sanitize';
 import type { DocumentSource, DraftDocument, DraftEdge, DraftNode, SourceEvidence } from './types';
@@ -99,10 +99,11 @@ export function withSources(file: DraftDocument, sources: readonly DocumentSourc
   if (!next) {
     if (now === undefined) return file;
     const { sources: _sources, ...rest } = file;
-    return rest;
+    return heldJoins(rest);
   }
   if (now && now.length === next.length && now.every((entry, index) => entry.id === next[index]!.id && entry.name === next[index]!.name)) return file;
-  return { ...file, sources: next };
+  // A source taken off the list takes with it every join that needed it.
+  return heldJoins({ ...file, sources: next });
 }
 
 /**
@@ -141,6 +142,37 @@ function edgesWithout(edges: DraftEdge[]): DraftEdge[] {
     if (next !== edges[index]) (out ??= edges.slice())[index] = next;
   }
   return out ?? edges;
+}
+
+/**
+ * `file` with every connector's `confirmed` held to what it rests on: references from at least two
+ * different sources the file lists. One whose references name fewer (a source taken off the list,
+ * ids the file never listed) is not a join any more, and loses the mark. The same file when nothing
+ * changes.
+ */
+export function heldJoins(file: DraftDocument): DraftDocument {
+  const known = new Set((file.sources ?? []).map((source) => source.id));
+  const holds = (edge: DraftEdge): boolean => confirmedHolds(edge.evidence?.filter((entry) => entry.source !== undefined && known.has(entry.source)));
+  const edgesHeld = (edges: DraftEdge[]): DraftEdge[] => {
+    let out: DraftEdge[] | undefined;
+    edges.forEach((edge, index) => {
+      if (edge.confirmed && !holds(edge)) (out ??= edges.slice())[index] = withoutJoin(edge);
+    });
+    return out ?? edges;
+  };
+  const nodesHeld = (nodes: DraftNode[]): DraftNode[] => {
+    let out: DraftNode[] | undefined;
+    nodes.forEach((node, index) => {
+      if (!node.inside) return;
+      const inner = nodesHeld(node.inside.nodes);
+      const edges = edgesHeld(node.inside.edges);
+      if (inner !== node.inside.nodes || edges !== node.inside.edges) (out ??= nodes.slice())[index] = { ...node, inside: { ...node.inside, nodes: inner, edges } };
+    });
+    return out ?? nodes;
+  };
+  const nodes = nodesHeld(file.nodes);
+  const edges = edgesHeld(file.edges);
+  return nodes === file.nodes && edges === file.edges ? file : { ...file, nodes, edges };
 }
 
 /** One answer per file object: a session asks again for every person who joins. */

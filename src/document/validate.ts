@@ -1,7 +1,7 @@
 import { finite, oneOf, oneOfOptional, safeId, text } from './validationValues';
 import { parseAttachments, validateAttachableFields } from './validateAttachments';
 import { confirmedHolds, parseEvidence } from './evidence';
-import { normalizeSources } from './sources';
+import { heldJoins, normalizeSources } from './sources';
 import { isArchitecture } from './architectureShapes';
 /**
  * The untrusted-input boundary.
@@ -1122,6 +1122,10 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
   ctx.budget.ink -= ink.length;
   if (isRoot) {
     drainInsides(ctx, repairs);
+    // Every room is read: a join stands only on references of two sources this file lists.
+    const held = heldJoins(document);
+    document.nodes = held.nodes;
+    document.edges = held.edges;
     // Only now does `ctx` know every id in the file, rooms included, so only now can a target be told
     // from a dangling one. An open point is *about* its targets: an attachment to a shape that is gone
     // is dropped, and a point with none left is dropped with it

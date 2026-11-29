@@ -308,7 +308,7 @@ describe('what may be kept of a string read from source', () => {
   });
 
   it('reads the host out of an address, and nothing else of it', () => {
-    expect(sanitizeUrlHost('https://api.example.com/v1/orders?page=2&key=abc#top')).toEqual({ host: 'api.example.com' });
+    expect(sanitizeUrlHost('https://api.example.com/v1/orders?page=2&key=abc#top')).toEqual({ host: 'api.example.com', port: 443 });
     expect(sanitizeUrlHost('postgres://db.internal:5432/orders')).toEqual({ host: 'db.internal', port: 5432 });
     expect(sanitizeUrlHost('redis://cache')).toEqual({ host: 'cache' });
     expect(sanitizeUrlHost('jdbc:postgresql://db:5432/x')).toEqual({ host: 'db', port: 5432 });
@@ -780,5 +780,15 @@ describe('the names a Java project is made of', () => {
     [undefined],
   ])('refuses %j as a cron expression', (raw) => {
     expect(sanitizeCron(raw)).toBeNull();
+  });
+});
+
+describe('the port an address of the web implies', () => {
+  it('is said when the address says none, for http, https, ws and wss only', () => {
+    expect(sanitizeUrlHost('http://pay.example.net/v1')).toEqual({ host: 'pay.example.net', port: 80 });
+    expect(sanitizeUrlHost('HTTPS://pay.example.net')).toEqual({ host: 'pay.example.net', port: 443 });
+    expect(sanitizeUrlHost('https://pay.example.net:8443')).toEqual({ host: 'pay.example.net', port: 8443 });
+    expect(sanitizeUrlHost('wss://events.example.net')).toEqual({ host: 'events.example.net', port: 443 });
+    expect(sanitizeUrlHost('amqp://broker.example.net')).toEqual({ host: 'broker.example.net' });
   });
 });

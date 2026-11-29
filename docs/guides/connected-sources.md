@@ -530,18 +530,61 @@ to its end:
 
 | Candidate | Offered when |
 | --- | --- |
-| **calls**, by host | A declared client in one source (a Feign client, an `@HttpExchange` interface, a `RestClient`, a `WebClient`) whose address the files settle to a host, and an OpenAPI document in another source that lists that host among its servers. The ports must be the same, or both unsaid. The document must not be in a source that holds only specifications |
-| **calls**, by service name | A Feign client given a name and no address, and an application in another source whose `spring.application.name` the files settle to that name |
-| **publishes, consumes** | A producer in one source and a consumer in another on the same topic or queue name, carried the same way (Kafka, RabbitMQ), on brokers both sources' files settle to the same set of hosts. An exchange is never a queue |
-| **describes** | A specification in a source that holds specifications and nothing built from code (no application, no build file), whose server host an OpenAPI document of another source lists too |
+| **calls**, by host | A declared client in one source (a Feign client, an `@HttpExchange` interface, a `RestClient`, a `WebClient`) whose address the files settle to a host and a port, and an OpenAPI document beside an application of code in another source that lists that host and port among its servers |
+| **calls**, by service name | A Feign client given a name and no address (none in the annotation, none under its name, its `contextId` or `default` in `spring.cloud.openfeign.client.config` or `feign.client.config`), and an application in another source whose `spring.application.name` the files settle to that name |
+| **publishes, consumes** | A producer in one source and a consumer in another on the same topic or queue name, carried the same way (Kafka, RabbitMQ), on brokers both sources' files settle to the same set of hosts, and for RabbitMQ the same virtual host. An exchange is never a queue |
+| **describes** | A specification in a source with no application of code, whose server host an OpenAPI document beside an application of code in another source lists too |
 
-And only when the key points at exactly one thing on the other side. A host that more than one
-specification lists is a gateway or a shared front, and a service name more than one application
-carries is no one's: nothing is offered for it, and the section says so once:
+The end in the other source is its application of code. Where that source holds more than one,
+which one the document is of is not said, so the end is the document itself, and the sentence
+says so: `orders-api calls what the payments-service specification describes`. Confirming then
+uses a shape already drawn for the document, or for the one application whose files sit beside
+it, before it draws one for the document; the preview says when it does.
+
+And only when the key points at exactly one thing on the other side, read to its end:
+
+- A host that more than one specification lists is a gateway or a shared front, and a service
+  name more than one application carries is no one's: nothing is offered for it.
+- One that also states it and was not read to its end (a path it did not follow), or one that
+  might state it (a document whose servers are not all known: more than this reader keeps, an
+  alias, a variable, or none at all; an application named by a setting the files do not settle,
+  or not named in them) leaves it unsettled: nothing is offered for it.
+- A source the diagram lists that has not been read, or was read only in part, could state any
+  key: nothing is offered until it is.
+- Two sources read from the same files (one repository connected twice) say nothing of each other.
+
+Each is said once in the section, in plain words:
 
 ```text
-payments.internal is listed by 2 specifications, so it does not say which one is which.
+payments.internal:8080 is listed by 2 specifications, so it does not say which one is which.
+shop-gateway has not been read, so nothing is offered yet.
+orders and orders-copy were read from the same files.
 ```
+
+#### Hosts
+
+A host is compared as it is kept: lower case, no trailing dot, an international name only as
+punycode, and with its port. An address of the web without a port is on the one its scheme
+implies (`https` 443, `http` 80). A host written with no scheme and no port is not compared.
+
+A host is never a key when it is a different machine wherever it is read: this machine in any
+spelling (`localhost`, `127.1`, `0177.0.0.1`, `localhost.localdomain`, a name with an address
+inside it such as `127.0.0.1.nip.io`), a private or link-local address (`10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`), a name a container
+network, a cluster or the local network resolves for itself (one label such as `kafka`,
+`host.docker.internal`, `payments.default.svc`, `*.cluster.local`, `*.local`), or a name kept for
+examples and tests (`example.com`, `*.test`, `*.invalid`). The section says once which host was
+not used, and why.
+
+#### Brokers
+
+Two sources are on the same brokers when their default configuration settles the same set of
+hosts, in any order: `spring.kafka.bootstrap-servers`, or `spring.rabbitmq.addresses` or
+`spring.rabbitmq.host` with the same `spring.rabbitmq.virtual-host` (unset is `/`, and settled only
+when no configuration is imported). A Kafka producer, consumer, stream or binder set against
+brokers of its own leaves the brokers unsettled. A RabbitMQ message sent with one name through a
+template given `spring.rabbitmq.template.exchange` goes to that exchange: it is not the queue of
+that name.
 
 ### When it never is
 
@@ -549,9 +592,7 @@ payments.internal is listed by 2 specifications, so it does not say which one is
   and a specification titled `orders-api` says nothing about an application named `orders-api`.
 - From a topic name on brokers that are not set, not settled, or not the same set of hosts.
 - From the same endpoint path on two hosts, or on one host and another port.
-- From a host that is a different machine wherever it is read: `localhost`, `127.0.0.1`,
-  `host.docker.internal`, or a name of one label (`kafka:9092`, `payments`), which a Compose
-  network, a cluster's namespace or a search domain resolves differently in every place.
+- From a host that is a different machine wherever it is read (see [Hosts](#hosts)).
 - From a setting the files do not settle (`${PAYMENTS_URL}`), or one set only for a profile: what
   holds in one environment is never a key.
 - From a library: a source with no application in it has no end. A client a library declares is
@@ -566,15 +607,19 @@ payments.internal is listed by 2 specifications, so it does not say which one is
 ### Deciding
 
 - **Confirm** shows what it would add before anything is written: the two shapes where they are
-  not drawn yet, and one connector between them. **Add** puts it in as one undo step. A connector
-  that already joins the two shapes the same way round is used instead of drawing a second, when
-  it says nothing of what it is, says what inference made of it, or says the same kind of thing (a
-  call for a call; an event, a publish or a consume for a message). A connector you drew saying
-  something else (`reads`) is never relabelled or cited: it is left as it is, and since a diagram
-  takes one ordinary connector each way between two shapes, nothing is drawn and the row says so.
+  not drawn yet, and one connector between them. **Add** puts it in as one undo step; confirming
+  what is already drawn adds no step. A shape already drawn for an end is used, never drawn a
+  second time. A connector that already joins the two shapes the same way round is used instead of
+  drawing a second, when it says nothing of what it is or says the same kind of thing (a call for a
+  call; an event, a publish or a consume for a message), whoever gave it that meaning. One saying
+  something else (`reads`, `replicates`) is never relabelled or cited: it is left as it is, and
+  since a diagram takes one ordinary connector each way between two shapes, nothing is drawn and
+  the row says so. One that already holds 8 references has no room for both sides: nothing is
+  joined, and the row says so.
 - **Not the same** sets the candidate aside. Nothing in the diagram changes.
-- **Pick another…** lists the other source's applications, for when the other end is something
-  else than the one offered. What you pick is shown first, like a confirmation.
+- **Pick another…** lists the other source's applications of code (and its documents, where the
+  end offered is one), for when the other end is something else than the one offered. What you
+  pick is shown first, like a confirmation.
 - Decided rows move under **Decided**, each saying what was decided and when. **Reconsider** takes
   a decision back and offers the candidate again. It never removes what confirming drew: delete
   the connector yourself if you want it gone.
@@ -585,17 +630,24 @@ A confirmed connector carries the references of both sides, each exactly as its 
 and is marked as one you confirmed (`confirmed` in the [file](../reference/schema.md)). That mark
 records your reading of two references. It does not make either of them stronger: each still
 says only what its source declares, and a client is still a declaration, not an observed call. A
-later read of either source never changes the connector. The mark travels only with the
-references: wherever they are left out (a share link, a picture, a session that does not share
-them) it is left out too, and a file whose connector no longer cites two sources does not keep it.
+later read of either source never changes the connector. The mark holds only while it is true: it
+goes when the connector is re-pointed, turned round, copied or its references change (by you or
+an agent), and when one of the two sources is taken off the diagram's list, and a file whose
+connector no longer cites two listed sources does not keep it on load. Only you make it: an agent
+cannot, and in a live session neither can a collaborator. It travels only with the references:
+wherever they are left out (a share link, a picture, a session that does not share them) it is
+left out too.
 
 ### Where decisions live
 
 On this device, with everything else kept for the diagram's sources, under the source of the
 first end and the candidate's id. Never in the diagram, so a copy of it, a collaborator or an
 agent sees none of them. Reading a source again keeps every decision. A decision whose candidate
-is no longer offered (the topic was renamed, the host moved) stays under **Decided**, marked
-**no longer offered**, until you clear it. It is never dropped and never applied by itself.
+is no longer offered (the topic was renamed, the host moved, an end was renamed) stays under
+**Decided**, marked **no longer offered**, until you clear it, and is never applied by itself.
+A source keeps up to 400 such decisions and a diagram 1,600; past that the oldest are let go, and
+the section says how many were. A decision is kept before anything is drawn: one this device
+cannot keep draws nothing.
 
 ### From the command line
 

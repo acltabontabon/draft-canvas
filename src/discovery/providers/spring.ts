@@ -664,12 +664,27 @@ export const springProvider: Provider = {
       if (family === 'kafka') {
         const servers = settledTo('spring.kafka.bootstrap-servers');
         if (servers) found = hostsOf(servers);
+        // Each role may be set against brokers of its own: a producer, a consumer, a stream, the
+        // admin client, a binder. Set to anything but the same hosts, which brokers a channel is
+        // on is not one answer, and none is given.
+        for (const role of ['spring.kafka.producer.bootstrap-servers', 'spring.kafka.consumer.bootstrap-servers', 'spring.kafka.streams.bootstrap-servers', 'spring.kafka.admin.bootstrap-servers', 'spring.cloud.stream.kafka.binder.brokers']) {
+          if (!found || app.table.lookup(role) === undefined) continue;
+          const own = settledTo(role);
+          const theirs = own ? hostsOf(own) : null;
+          if (!theirs || theirs.id !== found.id) found = null;
+        }
       } else {
         const addresses = settledTo('spring.rabbitmq.addresses');
         const host = addresses ? undefined : settledTo('spring.rabbitmq.host');
         const port = addresses ? undefined : settledTo('spring.rabbitmq.port');
         if (addresses) found = hostsOf(addresses);
         else if (addresses === undefined && host && port !== null) found = hostsOf(port ? `${host}:${port}` : host);
+        // The virtual host is part of which brokers they are: the same hosts with another one are
+        // other queues. Unset, it is `/`, and that is settled only when nothing could set it.
+        const vhost = app.table.lookup('spring.rabbitmq.virtual-host');
+        const settledVhost = vhost === undefined ? (app.table.imports ? null : '/') : settledTo('spring.rabbitmq.virtual-host');
+        const kept = settledVhost === '/' ? '/' : settledVhost ? sanitize.channel(settledVhost) : null;
+        found = found && kept !== null ? { ...found, id: `${found.id}/${kept}` } : null;
       }
       brokers.set(memo, found);
       return found;
@@ -1180,7 +1195,14 @@ export const springProvider: Provider = {
           // application uses to find services: the name is then what it asks for. Only when the
           // name is written and settled, and nothing read gives that client an address.
           const literal = declaredName && 'text' in declaredName ? sanitize.name(declaredName.text) : null;
-          const configuredUrl = literal !== null && (app.table.lookup(`spring.cloud.openfeign.client.config.${literal}.url`) !== undefined || app.table.lookup(`feign.client.config.${literal}.url`) !== undefined);
+          // Its configuration is keyed by its `contextId` when it has one, and `default` is every
+          // client's: an address set under any of them, in either namespace, is its address.
+          const contextArg = part.feign ? args!.get('contextId') : undefined;
+          const contextRead = contextArg === undefined ? undefined : settled(textIn(part.feign!, contextArg)).said;
+          // Given, and not a string the files settle: which key its configuration is under is not known.
+          const contextId = contextArg === undefined ? undefined : contextRead && 'text' in contextRead ? contextRead.text : null;
+          const configKeys = [literal, contextId, 'default'].filter((entry): entry is string => typeof entry === 'string');
+          const configuredUrl = literal !== null && (contextId === null || configKeys.some((key) => app.table.lookup(`spring.cloud.openfeign.client.config.${key}.url`) !== undefined || app.table.lookup(`feign.client.config.${key}.url`) !== undefined));
           const serviceName = part.feign && literal !== null && where === null && !configuredUrl ? literal : undefined;
           if (name !== null) {
             const key = `${app.key}/client:${known.fqn}`;
@@ -1300,6 +1322,12 @@ export const springProvider: Provider = {
               // No destination where one is written: the template's own default, which is set elsewhere.
               if (sends.destination === undefined) {
                 held.open ??= because('destinationNotRead');
+                continue;
+              }
+              // One name and a message, through a template given an exchange: the name is a routing
+              // key on that exchange, not a queue of that name.
+              if (sends.way.word === 'rabbit' && app.table.lookup('spring.rabbitmq.template.exchange') !== undefined) {
+                held.open ??= because('templateExchange');
                 continue;
               }
               let read = argument(known, method, sends.destination);

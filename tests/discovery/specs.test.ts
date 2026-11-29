@@ -56,7 +56,8 @@ describe('the OpenAPI reader', () => {
   it('reads one application a document, its server hosts and its operations, and nothing else', async () => {
     const snapshot = await read({ 'openapi.yaml': OPENAPI });
     expect(lines(snapshot)).toEqual([
-      'openapi application "payments-service" found/resolved {"host":"payments.internal","host2":"payments.staging.internal","port":8443,"servers":3}',
+      // A path on its own is served wherever the document is: not every host it is served at is said.
+      'openapi application "payments-service" found/resolved {"host":"payments.internal","host2":"payments.staging.internal","port":8443,"port2":80,"servers":3}',
       'openapi entry-point "GET /health" found/resolved in=payments-service',
       'openapi entry-point "GET /payments/{orderId}" found/resolved in=payments-service {"operationId":"readCharge"}',
       'openapi entry-point "POST /payments/{orderId}" found/resolved in=payments-service {"operationId":"chargeOrder"}',
@@ -74,7 +75,7 @@ describe('the OpenAPI reader', () => {
     ['a title with spaces is named with dashes, and says so', 'openapi: 3.1.0\ninfo:\n  title: Payments API\n', 'openapi application "Payments-API" inferred/resolved why="Named from its info.title, written with dashes for spaces."'],
     ['no title is named for its folder', 'openapi: 3.1.0\ninfo: {}\n', 'openapi application "payments" inferred/resolved why="Named for its folder; its info.title is not kept."'],
     ['a title that is a secret is not kept, and the folder names it', 'openapi: 3.1.0\ninfo:\n  title: "token=c2VjcmV0LXZhbHVlLW5vdC1rZXB0"\n', 'openapi application "payments" inferred/resolved why="Named for its folder; its info.title is not kept."'],
-    ['a Swagger 2.0 host is its server', 'swagger: "2.0"\ninfo:\n  title: legacy\nhost: legacy-erp.internal:8080\nbasePath: /api\n', 'openapi application "legacy" found/resolved {"host":"legacy-erp.internal","port":8080,"servers":1}'],
+    ['a Swagger 2.0 host is its server', 'swagger: "2.0"\ninfo:\n  title: legacy\nhost: legacy-erp.internal:8080\nbasePath: /api\n', 'openapi application "legacy" found/resolved {"host":"legacy-erp.internal","port":8080,"servers":1,"serversComplete":true}'],
   ])('%s', async (_name, text, line) => {
     const snapshot = await read({ 'api/payments/openapi.yaml': text });
     expect(lines(snapshot)).toEqual([line]);
@@ -87,7 +88,7 @@ describe('the OpenAPI reader', () => {
     const text = snapshotText(snapshot);
     expect(text).not.toMatch(/deploy|hunter2|sk_live|token/);
     // The one that signs in is refused whole, its host with it; the other keeps its host alone.
-    expect(snapshot.facts.find((fact) => fact.kind === 'application')!.attrs).toEqual({ host: 'api.payments.internal', servers: 2 });
+    expect(snapshot.facts.find((fact) => fact.kind === 'application')!.attrs).toEqual({ host: 'api.payments.internal', port: 443, servers: 2 });
     expect(units(snapshot)).toEqual(['openapi openapi.json unresolved "1 name was not kept."']);
     roundTrips(snapshot);
   });
@@ -286,5 +287,40 @@ describe('work in proportion to the text', () => {
     const snapshot = await read({ 'openapi.yaml': long });
     expect(units(snapshot)).toEqual(['openapi openapi.yaml skipped "It is longer than a specification this reader reads."']);
     expect(snapshot.facts).toEqual([]);
+  });
+});
+
+describe('which servers a document lists, and when that is all of them', () => {
+  const doc = (servers: string) => `openapi: 3.0.3\ninfo:\n  title: gw\n${servers}paths: {}\n`;
+  const attrs = async (text: string) => (await read({ 'openapi.yaml': text })).facts.find((fact) => fact.kind === 'application')!.attrs;
+
+  it('says every host is known only when every server is read with its port', async () => {
+    expect(await attrs(doc('servers:\n  - url: https://pay.shop.example.net\n'))).toEqual({ host: 'pay.shop.example.net', port: 443, servers: 1, serversComplete: true });
+    // No servers is the server `/`: wherever the document is.
+    expect(await attrs(doc(''))).toBeUndefined();
+    // A Swagger host with one scheme is on that scheme's port; with none, the port is not known.
+    expect((await read({ 'swagger.json': JSON.stringify({ swagger: '2.0', info: { title: 'p' }, host: 'pay.shop.example.net', schemes: ['https'] }) })).facts[0]!.attrs).toEqual({ host: 'pay.shop.example.net', port: 443, servers: 1, serversComplete: true });
+    expect((await read({ 'swagger.json': JSON.stringify({ swagger: '2.0', info: { title: 'p' }, host: 'pay.shop.example.net' }) })).facts[0]!.attrs).toEqual({ host: 'pay.shop.example.net', servers: 1 });
+  });
+
+  it('says so when its servers are an alias, not a list, or more than it keeps', async () => {
+    const alias = await read({ 'openapi.yaml': 'x-servers: &s\n  - url: http://payments.internal:8080\nopenapi: 3.0.3\ninfo: {title: gw}\nservers: *s\npaths: {}\n' });
+    expect(units(alias)).toEqual(['openapi openapi.yaml unresolved "Its servers are not written as a list this reader reads."']);
+    expect(alias.facts[0]!.attrs?.serversComplete).toBeUndefined();
+    const five = await read({ 'openapi.yaml': doc(`servers:\n${[1, 2, 3, 4, 5].map((n) => `  - url: https://gw${n}.shop.example.net\n`).join('')}`) });
+    expect(units(five)).toEqual(['openapi openapi.yaml unresolved "More servers are listed than this reader keeps; not all of them were read."']);
+    expect(five.facts[0]!.attrs?.serversComplete).toBeUndefined();
+    const many = await read({ 'openapi.yaml': doc(`servers:\n${'  - url: https://gw.shop.example.net\n'.repeat(70)}`) });
+    expect(units(many)).toEqual(['openapi openapi.yaml unresolved "More servers are listed than this reader keeps; not all of them were read."']);
+  });
+
+  it('reads an AsyncAPI document as neither version when its shape says the other', async () => {
+    const v3as2 = 'asyncapi: 2.6.0\ninfo: {title: orders}\nservers:\n  prod: {host: kafka-1.internal:9092, protocol: kafka}\nchannels:\n  orderCreated:\n    address: orders.created.v1\noperations:\n  sendIt: {action: send, channel: {$ref: "#/channels/orderCreated"}}\n';
+    const v2as3 = 'asyncapi: 3.0.0\ninfo: {title: orders}\nchannels:\n  orders.created.v1:\n    subscribe: {operationId: x}\n';
+    for (const text of [v3as2, v2as3]) {
+      const snapshot = await read({ 'asyncapi.yaml': text });
+      expect(snapshot.facts).toEqual([]);
+      expect(units(snapshot)).toEqual(['asyncapi asyncapi.yaml unsupported "Its declared version and the way it is written do not agree; it was not read as either."']);
+    }
   });
 });

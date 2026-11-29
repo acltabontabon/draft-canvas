@@ -507,11 +507,12 @@ const ACROSS_FAMILY: Readonly<Record<'calls' | 'publishes-consumes', ReadonlySet
 
 /**
  * Whether a connector the person already has between the two shapes may carry a confirmed
- * candidate: it says nothing of what it is (no semantic, or one inference gave it), or it says the
- * same kind of thing. Anything else is the person's own reading, and is left exactly as it is.
+ * candidate: it says nothing of what it is, or it says the same kind of thing, whoever gave it that
+ * meaning. Anything else is left exactly as it is.
  */
 function joinsAs(edge: DraftEdge, kind: 'calls' | 'publishes-consumes'): boolean {
-  return edge.semantic === undefined || edge.semanticsOrigin === 'inferred' || ACROSS_FAMILY[kind].has(edge.semantic);
+  // Inferred or chosen, a meaning of another kind (`replicates`) is not this one.
+  return edge.semantic === undefined || ACROSS_FAMILY[kind].has(edge.semantic);
 }
 
 /** Where a fact is drawn: the one shape that cites it from that source, the one under its own id first. */
@@ -577,18 +578,50 @@ export function projectAcross(file: DraftDocument, from: Snapshot, to: Snapshot,
     return { id, path: at.view };
   };
 
-  if (candidate.kind === 'same-thing') {
-    const shape = endShape(to, toFact);
-    if (!shape) return { requests: [], skipped, ...(notes.length ? { notes } : {}) };
+  /**
+   * The shape the other end is. A specification's own application (its source holds more than one
+   * application of code) is never drawn a second time for what is drawn already: a shape citing it
+   * is it, and so is the one shape citing an application whose files sit beside the document. Only
+   * then is it drawn, and the preview says so.
+   */
+  const otherEnd = (): { id: string; path: readonly string[] } | undefined => {
+    if (!candidate.to.specification || choice.to !== undefined) return endShape(to, toFact);
+    const cited = shapeCiting(file, to, toFact);
+    if (cited && cited !== 'many') return cited;
+    const folder = toFact.refs[0]?.path.includes('/') ? toFact.refs[0]!.path.slice(0, toFact.refs[0]!.path.lastIndexOf('/') + 1) : '';
+    if (folder !== '') {
+      const beside = to.facts.filter((fact) => fact.kind === 'application' && fact.id !== toFact.id && fact.refs.some((ref) => ref.path.startsWith(folder)));
+      const shapes = beside.map((fact) => shapeCiting(file, to, fact)).filter((shape): shape is { id: string; path: readonly string[] } => shape !== undefined && shape !== 'many');
+      const distinct = [...new Map(shapes.map((shape) => [shape.id, shape])).values()];
+      if (distinct.length === 1) return distinct[0];
+    }
+    notes.push({ id: toFact.id, note: `${candidate.to.name} is drawn for its specification: ${candidate.to.sourceName} holds more than one application, and which one it describes is not said.` });
+    return endShape(to, toFact);
+  };
+  /** The specification a code application was found by, cited on that application's shape too. */
+  const citeSpecification = (shape: { id: string; path: readonly string[] }): void => {
+    if (choice.to !== undefined || toCites.id === toFact.id || toCites.kind !== 'application') return;
     const node = roomsOf(file).find((room) => samePath(room.path, shape.path))?.graph.nodes.find((entry) => entry.id === shape.id);
-    const evidence = joinedEvidence(node?.evidence ?? addedEvidence(requests, shape.id), evidenceOf(from, fromCites), []);
-    requests.push({ view: [...shape.path], ops: trustEvidence([{ op: 'update', id: shape.id, set: { evidence } }]) });
+    const held = lastEvidence(requests, shape.id) ?? node?.evidence ?? addedEvidence(requests, shape.id) ?? [];
+    const evidence = joinedEvidence(held, evidenceOf(to, toCites), []);
+    if (!sameEvidence(held, evidence)) requests.push({ view: [...shape.path], ops: trustEvidence([{ op: 'update', id: shape.id, set: { evidence } }]) });
+  };
+
+  if (candidate.kind === 'same-thing') {
+    const shape = otherEnd();
+    if (!shape) return { requests: [], skipped, ...(notes.length ? { notes } : {}) };
+    citeSpecification(shape);
+    // What the shape cites by now: an update above, the shape as it is, or as it is drawn here.
+    const latest = lastEvidence(requests, shape.id) ?? roomsOf(file).find((room) => samePath(room.path, shape.path))?.graph.nodes.find((entry) => entry.id === shape.id)?.evidence ?? addedEvidence(requests, shape.id) ?? [];
+    const evidence = joinedEvidence(latest, evidenceOf(from, fromCites), []);
+    if (!sameEvidence(latest, evidence)) requests.push({ view: [...shape.path], ops: trustEvidence([{ op: 'update', id: shape.id, set: { evidence } }]) });
     return { requests, skipped, ...(notes.length ? { notes } : {}) };
   }
 
   const a = endShape(from, fromFact);
-  const b = endShape(to, toFact);
+  const b = otherEnd();
   if (!a || !b) return { requests: [], skipped, ...(notes.length ? { notes } : {}) };
+  citeSpecification(b);
   // A connector joins two shapes of one view: in different views, the outermost shapes holding
   // each end in the deepest view both are under, as a choice from one source is drawn.
   let common = 0;
@@ -609,7 +642,14 @@ export function projectAcross(file: DraftDocument, from: Snapshot, to: Snapshot,
     return { requests: [], skipped: [...skipped, { id: candidate.id, reason: `${named(source)} and ${named(target)} are already joined by "${already.semantic}"; it is left as it is, so nothing is drawn.` }], ...(notes.length ? { notes } : {}) };
   }
   if (already) {
-    requests.push({ view: [...path], ops: trustEvidence([{ op: 'update', id: already.id, set: { evidence: joinedEvidence(already.evidence, fromEvidence, toEvidence) } }]) });
+    const evidence = joinedEvidence(already.evidence, fromEvidence, toEvidence);
+    // A join is of two references: with no room on it for one of each side, it is not made.
+    const holds = (entries: readonly SourceEvidence[]): boolean => entries.some((entry) => evidence.some((kept) => evidenceKey(kept) === evidenceKey(entry)));
+    if (!holds(fromEvidence) || !holds(toEvidence)) {
+      return { requests: [], skipped: [...skipped, { id: candidate.id, reason: `The connector between them already holds ${EVIDENCE_LIMIT} references, so there is no room for both sides'. Nothing was joined.` }], ...(notes.length ? { notes } : {}) };
+    }
+    // Confirmed again with nothing new to cite: nothing to write, and the join stands as it is.
+    if (!sameEvidence(already.evidence ?? [], evidence)) requests.push({ view: [...path], ops: trustEvidence([{ op: 'update', id: already.id, set: { evidence } }]) });
     return { requests, skipped, ...(notes.length ? { notes } : {}), confirm: { view: [...path], edge: already.id } };
   }
   const id = `r_${shortHash('across', candidate.id, toFact.id)}`;
@@ -623,6 +663,18 @@ export function projectAcross(file: DraftDocument, from: Snapshot, to: Snapshot,
   };
   requests.push({ view: [...path], ops: trustEvidence([{ op: 'add', relationships: [relationship] }]) });
   return { requests, skipped, ...(notes.length ? { notes } : {}), confirm: { view: [...path], edge: id } };
+}
+
+/** Whether two lists of references hold the same entries in the same order. */
+function sameEvidence(a: readonly SourceEvidence[], b: readonly SourceEvidence[]): boolean {
+  return a.length === b.length && a.every((entry, index) => evidenceKey(entry) === evidenceKey(b[index]!));
+}
+
+/** The references the last update in `requests` gives an element, when one does. */
+function lastEvidence(requests: readonly ProjectedRequest[], id: string): SourceEvidence[] | undefined {
+  let found: SourceEvidence[] | undefined;
+  for (const request of requests) for (const op of request.ops) if (op.op === 'update' && op.id === id && Array.isArray((op.set as { evidence?: unknown } | undefined)?.evidence)) found = (op.set as { evidence: SourceEvidence[] }).evidence;
+  return found;
 }
 
 /** The references a request in `requests` gives a new shape, for one whose references are added to before it is there. */

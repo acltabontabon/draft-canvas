@@ -331,7 +331,10 @@ function laidOver(earlier: FieldsPatch, later: FieldsPatch): FieldsPatch {
  */
 function citing<T extends { evidence?: unknown; confirmed?: unknown }>(current: T, value: T, kept: boolean): T {
   if (!kept || (current.evidence === undefined && current.confirmed === undefined)) return value;
-  return { ...value, ...(current.evidence === undefined ? {} : { evidence: current.evidence }), ...(current.confirmed === undefined ? {} : { confirmed: current.confirmed }) };
+  // The join goes back only onto the connector it was made on, between the same ends.
+  const ends = (item: unknown): string => `${(item as { source?: unknown }).source}\u0000${(item as { target?: unknown }).target}`;
+  const joined = current.confirmed !== undefined && ends(current) === ends(value);
+  return { ...value, ...(current.evidence === undefined ? {} : { evidence: current.evidence }), ...(joined ? { confirmed: current.confirmed } : {}) };
 }
 
 function applyRoomPlan(view: DraftDocument, plan: RoomPlan, index: FileIndex, kept: boolean): DraftDocument {

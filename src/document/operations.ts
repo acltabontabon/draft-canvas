@@ -6,6 +6,7 @@
  */
 import { reconnectProblem } from './reconnect';
 import { repairCompensationLinks } from './compensation';
+import { withoutJoin } from './evidence';
 import { createId } from './ids';
 import { addInk, reissueInk } from './ink';
 import { OPEN_POINT_ID_PREFIX, pruneOpenPoints } from './openPoints';
@@ -183,12 +184,17 @@ export function updateEdge(
   patch = trimmedLabel(cleanTextFields(patch).patch);
   const edges = doc.edges.map((edge) => {
     if (edge.id !== id) return edge;
-    const next = applyPatch<DraftEdge>(edge, patch);
+    const next = rejoined(edge, applyPatch<DraftEdge>(edge, patch), patch);
     if (sameFields(edge, next)) return edge;
     changed = true;
     return next;
   });
   return changed ? withEdges(doc, repairCompensationLinks(edges)) : doc;
+}
+
+/** A connector after a patch: what a person joined goes when the references it joined are changed. */
+function rejoined(edge: DraftEdge, next: DraftEdge, patch: object): DraftEdge {
+  return edge.confirmed && 'evidence' in patch && !('confirmed' in patch) ? withoutJoin(next) : next;
 }
 
 /** `updateEdge` with one patch for several connectors, in one pass over the edges. */
@@ -202,7 +208,7 @@ export function updateEdges(
   patch = trimmedLabel(cleanTextFields(patch).patch);
   const edges = doc.edges.map((edge) => {
     if (!ids.has(edge.id)) return edge;
-    const next = applyPatch<DraftEdge>(edge, patch);
+    const next = rejoined(edge, applyPatch<DraftEdge>(edge, patch), patch);
     if (sameFields(edge, next)) return edge;
     changed = true;
     return next;
@@ -265,8 +271,8 @@ export function reconnectEdge(
     const sameNode = (endpoint === 'source' ? edge.source : edge.target) === newNodeId;
     if (sameNode && !previousAnchor?.participantId && previousAnchor?.side === anchor?.side && previousAnchor?.offset === anchor?.offset) return edge;
     changed = true;
-    const next: DraftEdge =
-      endpoint === 'source' ? { ...edge, source: newNodeId } : { ...edge, target: newNodeId };
+    // Re-pointed, it joins something else than the person confirmed it joins.
+    const next: DraftEdge = withoutJoin(endpoint === 'source' ? { ...edge, source: newNodeId } : { ...edge, target: newNodeId });
     if (anchor) next[anchorKey] = anchor;
     else delete next[anchorKey];
     return next;
@@ -334,7 +340,8 @@ export function reverseEdge(doc: DraftDocument, id: string): DraftDocument {
       return edge;
     }
     changed = true;
-    const next: DraftEdge = { ...edge, source: edge.target, target: edge.source };
+    // Turned round, it says the other end calls, or sends: not what was confirmed.
+    const next: DraftEdge = withoutJoin({ ...edge, source: edge.target, target: edge.source });
     // The line keeps its shape; only the direction it is read in turns round.
     if (edge.waypoints) next.waypoints = [...edge.waypoints].reverse();
     // Absent stays absent — never write an `undefined` own-property a serializer would emit.
@@ -528,12 +535,13 @@ function reidentifyInside(inside: DraftInside, renamed?: IdRenames, flowRenames:
   });
 
   const edges = inside.edges.map((edge) => {
-    const next: DraftEdge = {
+    // A copy joins other shapes: what a person confirmed was the original.
+    const next: DraftEdge = withoutJoin({
       ...edge,
       id: edgeIds.get(edge.id)!,
       source: nodeIds.get(edge.source)!,
       target: nodeIds.get(edge.target)!,
-    };
+    });
     if (edge.attachments) next.attachments = edge.attachments.map((a) => ({ ...a, id: createId('a') }));
     if (edge.compensationFor) {
       const parentId = edgeIds.get(edge.compensationFor);
@@ -783,12 +791,12 @@ function instantiateFragment(
   const edgeIdMap = new Map(fragment.edges.map((edge) => [edge.id, createId('e')]));
   const edges = fragment.edges.map((edge) => {
     const id = edgeIdMap.get(edge.id)!;
-    const next: DraftEdge = {
+    const next: DraftEdge = withoutJoin({
       ...edge,
       id,
       source: idMap.get(edge.source)!,
       target: idMap.get(edge.target)!,
-    };
+    });
     if (edge.attachments) {
       next.attachments = edge.attachments.map((a) => ({ ...a, id: createId('a') }));
     }
