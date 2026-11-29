@@ -1,6 +1,6 @@
 /**
  * The checks every diagram gets with no setup: what the diagram itself says is unfinished or
- * tangled. They read the drawing alone, need no repository, and never change it.
+ * looping back on itself. They read the drawing alone, need no repository, and never change it.
  *
  * - The semantic review (`review.ts`), every view of the file, as findings.
  * - Longer call loops than the review's two-part one, from the architecture model, which sees a

@@ -10,6 +10,33 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **One thing in more than one view** — **Draw this in another view…** puts the same Service, Data
+  Store or other part in a second view. Rename it or change its kind or technology in one place and
+  every drawing follows; each keeps its own position, colour and notes, and one can keep a name of
+  its own. `G` goes to where else it is. See
+  [Explain a system at different levels](docs/guides/depth.md#draw-one-thing-in-more-than-one-view).
+- **Walkthroughs across views** — A step of a flow can go inside a shape, play that shape's own
+  flow, and come back out to the next step, so one presentation explains a system at more than one
+  level. In **Flows**, choose **⋯ → Go inside here** on a step. See
+  [Go inside a shape](docs/guides/flows-and-presentation.md#go-inside-a-shape). <!-- highlight -->
+- **Write a flow in the Flows panel** — Click a step's caption to write it. **Add this view** adds
+  a step that shows what is on screen with nothing singled out, and **Add selection** one that
+  lights the shapes and connectors you have selected.
+- **Build up** — Turn it on for a flow and its picture arrives as you tell it: each step brings in
+  its own shapes, and its connector draws itself once.
+- **Presenter notes** — **⋯ → Note…** keeps what you want to remember to say at a step. Press `N`
+  while presenting to show your notes in the bar. They are part of the diagram and show on the
+  screen you present from, so anyone who can see it can read them.
+- **What a shape reaches** — When there is more to a shape than the canvas already shows, its
+  toolbar says so in one quiet line: the parts inside it, how far its arrows reach, what reaches
+  it, the flows it is in and its references. Click one to see the answer lit on the canvas; `Esc`
+  leaves it, with the selection, the camera and the drawing untouched. See
+  [Ask about one shape](docs/guides/checking-a-diagram.md#ask-about-one-shape).
+- **What's around this?** — Select a shape and choose it in `⌘K` or the right-click menu to light
+  everything it reaches and everything that reaches it, by any relation.
+- **A fuller example** — **Try an example** now opens a small online store that shows what a
+  diagram can hold: a view inside one of its applications and another inside that, one part drawn
+  in two views, and a walkthrough that goes inside and comes back out.
 - **Proposed changes** — Mark shapes and connectors as proposed to sketch a change in the diagram
   it would change: a proposed shape is drawn hatched with the word **PROPOSED**, a proposed
   connector as two thin lines. Checks, impact, outage walks, the command line and agents read what
@@ -21,31 +48,37 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   links, all optional. See [Context](docs/guides/shapes-and-connectors.md#context).
 - **Replies on open points** — Reply under an open point to discuss it; two people replying at
   once both keep their reply. See [Replies](docs/guides/collaborating.md#replies).
-
-- **Walkthroughs across views** — A step of a flow can go inside a shape, play that shape's own
-  flow, and come back out to the next step, so one presentation explains a system at more than one
-  level. In **Flows**, choose **⋯ → Go inside here** on a step. See
-  [Go inside a shape](docs/guides/flows-and-presentation.md#go-inside-a-shape).
-- **Write a flow in the Flows panel** — Click a step's caption to write it. **Add this view** adds
-  a step that shows what is on screen with nothing singled out, and **Add selection** one that
-  lights the shapes and connectors you have selected.
-- **Build up** — Turn it on for a flow and its picture arrives as you tell it: each step brings in
-  its own shapes, and its connector draws itself once.
-- **Presenter notes** — **⋯ → Note…** keeps what you want to remember to say at a step. Press `N`
-  while presenting to show your notes in the bar. They are on the screen you present from, so
-  anyone who can see it can read them.
-- **Pinned views fit the window** — A view pinned on a step is now a part of the diagram and not a
-  zoom level, so it shows the same thing on a laptop and on a projector. The part taken is outlined
-  on the canvas when you take it and when you point at its step.
-- **Read a repository from the command line** — `draftcanvas discover` lists what a folder holds
-  (the applications, stores and brokers a Compose file declares, and the kinds of project there
-  are) as a snapshot of names and locations, never file contents. `--compare` says what two
-  snapshots hold differently. Nothing is run or sent anywhere. See
-  [Connected sources](docs/guides/connected-sources.md).
+- **Checks** — The status bar counts what the drawing itself says is unfinished or loops back on
+  itself: a queue nothing consumes, services that call each other in a loop, connectors that lead
+  nowhere, each said as a fact about what is drawn. Open the list to go to each one, in any view.
+  <!-- highlight -->
+- **Check a diagram from the command line** — `draftcanvas` reads a diagram with the editor's own
+  code and reports what it finds: `inspect`, `check`, `impact`, `diff`, `review`, `render` and
+  `discover`. It never changes a diagram and has no network code. See
+  [Checking a diagram](docs/guides/checking-a-diagram.md).
+- **Rules of your own** — Declare what must hold in a `draftcanvas.json` (a client goes through
+  the gateway, one writer per data store, nothing outside a boundary reaches its database) and
+  `draftcanvas check` reports what breaks them. A waiver needs a reason and can expire.
+- **Evidence that is checked** — `draftcanvas check --repo` holds the files and names a diagram
+  cites against the repository, and says which are gone, moved or no longer there. A Docker Compose
+  file the diagram refers to is compared with it too.
+- **What a change would touch** — `draftcanvas impact` lists what a part reaches and is reached by,
+  what it shares and crosses, and what the outage walk says fails if it stops.
+- **Architecture review for pull requests** — `draftcanvas review --base main` writes what each
+  diagram changes about the architecture since the base revision, and the findings that came with
+  it, as Markdown for a job summary.
+- **A GitHub Action, and a download** — Each release attaches the command-line tool as one file,
+  with a checksum and a build attestation. `uses: acltabontabon/draft-canvas@<release>` reviews a
+  pull request with it and writes the report to the job summary.
+- **Linked Junctions count** — A connector drawn in two halves that meet at a linked Junction is
+  read as one relation by checks, impact, rules and the architecture diff, in one view or across
+  views.
+- **Checks and impact for agents** — An agent can ask `read_diagram` for what the checks find
+  (`include: ["checks"]`) and for what a change to one element touches (`impact: {element}`).
 - **Connected sources** — Connect a diagram to a folder of source on your own computer and see
   what it holds: applications, stores, brokers and project folders, with what was inferred said to
   be inferred. Nothing is run or sent anywhere. Run **Connect a source…** in `⌘K`. See
-  [Connected sources](docs/guides/connected-sources.md#connect-a-source).
+  [Connected sources](docs/guides/connected-sources.md#connect-a-source). <!-- highlight -->
 - **Add what a source holds** — Tick what you want from the list and see it on the canvas before
   it is added, as one undo step. Shapes you already drew do not move, and **This is…** attaches a
   reference to one of them.
@@ -57,72 +90,39 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   as not resolved, never guessed. See [Spring Boot](docs/guides/connected-sources.md#spring-boot).
 - **Across sources** — With two sources or more connected, the Sources panel lists what in one may
   talk to what in another, but only where both declare the same host, service name or channel on
-  the same brokers, and that key points at one thing only, and says why. Confirm one to see it drawn as a
-  connector carrying both sides' references, set it aside, or pick the other end yourself;
-  nothing is joined until you do. OpenAPI and AsyncAPI documents are read too, and
-  `draftcanvas discover --across` lists the same candidates. See
+  the same brokers, and that key points at one thing only, and says why. Confirm one to see it
+  drawn as a connector carrying both sides' references, set it aside, or pick the other end
+  yourself; nothing is joined until you do. OpenAPI and AsyncAPI documents are read too. See
   [Across sources](docs/guides/connected-sources.md#across-sources).
+- **Read a repository from the command line** — `draftcanvas discover` lists what a folder holds
+  (the applications, stores and brokers a Compose file declares, a Spring Boot application's
+  outline, and the kinds of project there are) as a snapshot of names and locations, never file
+  contents. `--compare` says what two snapshots hold differently, and `--across` lists the
+  candidates between sources. Nothing is run or sent anywhere.
 - **References you can check** — A shape's Details shows where each reference was read, from which
   source and at what commit. With the folder connected, **Check now** says whether each is still
   there.
-- **Source references stay on your device** — A live session, a share link, an editable picture
-  and a download for docs leave them out unless you tick **Include source references**. A file you
-  export keeps them, and can leave them out.
-- **A fuller example** — **Try an example** now opens a small online store that shows what a
-  diagram can hold: a view inside one of its applications and another inside that, one part drawn
-  in two views, and a walkthrough that goes inside and comes back out.
-- **Checks** — The status bar counts what the drawing itself says is unfinished or tangled: a
-  queue nothing consumes, services that call each other in a loop, connectors that lead nowhere.
-  Open the list to go to each one, in any view. <!-- highlight -->
-- **What a shape reaches** — When there is more to a shape than the canvas already shows, its
-  toolbar says so in one quiet line: the parts inside it, how far its arrows reach, what reaches
-  it, the flows it is in and its references. Click one to see the answer lit on the canvas; `Esc`
-  leaves it, with the selection, the camera and the drawing untouched. See
-  [Ask about one shape](docs/guides/checking-a-diagram.md#ask-about-one-shape).
-- **What's around this?** — Select a shape and choose it in `⌘K` or the right-click menu to light
-  everything it reaches and everything that reaches it, by any relation.
-- **One thing in more than one view** — **Draw this in another view…** puts the same Service, Data
-  Store or other part in a second view. Rename it or change its kind or technology in one place and
-  every drawing follows; each keeps its own position, colour and notes. `G` goes to where else it
-  is. See [Explain a system at different levels](docs/guides/depth.md#draw-one-thing-in-more-than-one-view).
-- **Check a diagram from the command line** — `draftcanvas` reads a diagram with the editor's own
-  code and reports what it finds: `inspect`, `check`, `impact`, `diff`, `review` and `render`. It never
-  changes a diagram and has no network code. See
-  [Checking a diagram](docs/guides/checking-a-diagram.md).
-- **Evidence that is checked** — `draftcanvas check --repo` holds the files and names a diagram
-  cites against the repository, and says which are gone, moved or no longer there. A Docker Compose
-  file the diagram refers to is compared with it too.
+- **Source references stay on your device** — A live session, a read-only link, an editable PNG or
+  SVG and the download for Use in docs leave out the files and lines your shapes cite unless you
+  tick **Include source references**. The `.draftcanvas` file, backups and history keep them, and
+  a collaborator's change to one is dropped unless you share them. See
+  [Privacy and security](docs/reference/privacy.md#connected-sources).
 - **Arrange your way** — The Arrange preview has **Spacing** (Snug, Standard or Roomy) and always
   offers both reading directions. `⌘K` has **Arrange left to right**, **Arrange top down**,
   **Arrange with more room** and **Arrange snug**.
-- **Linked Junctions count** — A connector drawn in two halves that meet at a linked Junction is
-  read as one relation by checks, impact, rules and the architecture diff, in one view or across
-  views.
-- **Checks and impact for agents** — An agent can ask `read_diagram` for what the checks find
-  (`include: ["checks"]`) and for what a change to one element touches (`impact: {element}`).
-- **Rules of your own** — Declare what must hold in a `draftcanvas.json` (a client goes through
-  the gateway, one writer per data store, nothing outside a boundary reaches its database) and
-  `draftcanvas check` reports what breaks them. A waiver needs a reason and can expire.
-- **Architecture review for pull requests** — `draftcanvas review --base main` writes what each
-  diagram changes about the architecture since the base revision, and the findings that came with
-  it, as Markdown for a job summary.
-- **A GitHub Action, and a download** — Each release attaches the command-line tool as one file,
-  with a checksum and a build attestation. `uses: acltabontabon/draft-canvas@<release>` reviews a
-  pull request with it and writes the report to the job summary.
-- **What a change would touch** — `draftcanvas impact` lists what a part reaches and is reached by,
-  what it shares and crosses, and what the outage walk says fails if it stops.
+- **File format 39** — Every 1.x diagram opens with its meaning unchanged. Diagrams saved by this
+  version do not open in 1.x.
 
 #### Changed
 
-- **Source references stay with you** — A read-only link, a live session, an editable PNG or SVG
-  and the download for Use in docs no longer carry the files and lines your shapes cite. The
-  `.draftcanvas` file, backups and history keep them, and nothing a collaborator sends can change
-  them. See [Privacy and security](docs/reference/privacy.md#connected-sources).
 - **Finding your way back** — Coming back out of a shape returns you to the view you left, panned
   and zoomed as it was, where it used to refit the whole view. `⇧G` and `⌥G` now go back and forward
   through every room you stepped into and every place you jumped to, and going to a search result,
   a Checks row or a linked junction in another view is one move, where it used to land and then
-  move again.
+  move again. A view you arrive in is never shown larger than it is drawn.
+- **Pinned views fit the window** — A view pinned on a step is now a part of the diagram and not a
+  zoom level, so it shows the same thing on a laptop and on a projector. The part taken is outlined
+  on the canvas when you take it and when you point at its step.
 - **Presenting** — Looking inside a shape no longer ends the story: come back out and it carries on
   from the same step.
 - **Comparing versions** — Changing what kind of boundary a group is now counts as a change of

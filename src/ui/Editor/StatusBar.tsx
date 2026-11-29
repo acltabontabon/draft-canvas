@@ -327,7 +327,7 @@ function OutageChip() {
 }
 
 /**
- * What the drawing itself says is unfinished or tangled, counted, and the way to the list
+ * What the drawing itself says is unfinished or loops back, counted, and the way to the list
  * (`ChecksPanel.tsx`). Absent while there is nothing to say: a diagram with no findings never
  * grows a chip that reads "0". Counted once per edit, and `checksOf` keeps its answer across a
  * move or a restyle, so a drag costs nothing here.

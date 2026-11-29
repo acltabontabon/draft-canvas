@@ -1,6 +1,6 @@
 import { openGallery, openStarter } from './library';
 import { createReaderExample } from './reader-example';
-import { clickEdge, presentButton } from './canvas';
+import { cameraAtRest, clickEdge, presentButton } from './canvas';
 import { storeWithFlows } from './fixtures/outage';
 import { paymentsDocument } from './fixtures/junctions';
 
@@ -42,6 +42,9 @@ process.env.STARTERS_SNAPSHOT ??= 'current';
  *   npx tsx e2e/docs-screenshots.ts --appearance-only
  *   npx tsx e2e/docs-screenshots.ts --junctions-only
  *   npx tsx e2e/docs-screenshots.ts --history-only
+ *   npx tsx e2e/docs-screenshots.ts --example-only   (asking about one shape, a walkthrough going inside)
+ *   npx tsx e2e/docs-screenshots.ts --sources-only   (a Spring Boot source in the Sources panel)
+ *   npx tsx e2e/docs-screenshots.ts --proposed-only
  *
  * The guides' own set is what you get with no arguments, unchanged.
  */
@@ -673,7 +676,10 @@ async function sequenceScreenshots(page: Page) {
   await shot(page, 'sequence-present');
 
   await page.keyboard.press('Escape');
+  // Leaving Present puts the camera back; a fit asked for before it lands is overtaken by it.
+  await cameraAtRest(page);
   await page.keyboard.press('Shift+Digit1');
+  await cameraAtRest(page);
   await messages.nth(1).click();
   const inspector = page.locator('.dc-element-inspector');
   await expect(inspector.getByRole('button', { name: 'Reply', exact: true })).toBeVisible();
@@ -985,6 +991,116 @@ async function appearanceScreenshots(page: Page) {
   }
 }
 
+/** The bundled example (`src/gallery/example/online-store.draftcanvas`), opened from Home's own button. */
+async function openExample(page: Page) {
+  await page.getByRole('button', { name: /^Try an example\b/ }).first().click();
+  await expect(exampleShape(page, 'Storefront')).toBeVisible();
+  await cameraAtRest(page);
+}
+
+/** A shape of the example by its name: a copy opened from the app gets ids of its own. */
+const exampleShape = (page: Page, name: string) => page.locator('.dc-node').filter({ has: page.getByText(name, { exact: true }) });
+
+/** Asking about one shape, and a walkthrough that goes inside one, both on the bundled example. */
+async function exampleScreenshots(page: Page) {
+  await openExample(page);
+
+  // The Storefront's toolbar line, and the answer to "Reaches" lit on the canvas.
+  await exampleShape(page, 'Storefront').click();
+  const explore = page.locator('.dc-element-inspector:not([data-closing="true"]) .dc-element-explore');
+  await explore.getByRole('button', { name: /^Reaches/ }).click();
+  await expect(page.locator('.dc-focus-indicator')).toContainText('What Storefront reaches');
+  await shot(page, 'explore-reaches');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.dc-focus-indicator')).toHaveCount(0);
+
+  // The walkthrough: its third step goes inside Orders and plays the flow drawn there.
+  await page.getByRole('button', { name: 'Play explanation' }).click();
+  await expect(page.locator('.dc-present-card[data-kind="opening"]')).toBeVisible();
+  await page.waitForTimeout(1300); // the opening draws itself in before it takes a key
+  const count = page.locator('.dc-explain-count');
+  for (const step of [1, 2, 3]) {
+    await page.keyboard.press('ArrowRight');
+    await expect(count).toHaveText(`Step ${step} / 5`);
+  }
+  // The step about Orders: its Next control wears the mark of a shape with an inside.
+  await expect(page.getByRole('button', { name: 'Next step: inside Orders' })).toBeVisible();
+  await page.waitForTimeout(1400);
+  // The strip recedes while nothing moves; a picture of it wants it there.
+  await page.mouse.move(640, 300);
+  await shot(page, 'present-go-inside');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.dc-explain-flow-title')).toHaveText('Inside Orders');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+}
+
+/** A Spring Boot source brought in as a snapshot: no folder is opened and nothing is run. */
+async function sourcesScreenshots(page: Page) {
+  await openExample(page);
+  await page.mouse.click(40, 560);
+  await palette(page, 'Connect a source');
+  const panel = page.locator('.dc-sources');
+  await expect(panel).toBeVisible();
+  // Read from the command line: `draftcanvas discover --repo tests/fixtures/sources/spring/shop`.
+  await panel.locator('input[type="file"]').first().setInputFiles(join(REPO_ROOT, 'tests/fixtures/sources/spring/shop.discovery.json'));
+  const applications = panel.getByRole('region', { name: 'Applications' });
+  await expect(applications.getByRole('treeitem').first()).toBeVisible();
+  // One application opened a level, so the picture shows how it is organised.
+  await applications.getByRole('treeitem').first().focus();
+  await page.keyboard.press('ArrowRight');
+  await shot(page, 'sources-spring');
+}
+
+/** A proposed change in an online store: two parts and a connector marked, and what Checks says. */
+async function proposedScreenshots(page: Page) {
+  const part = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, type, text, x, y, width: 180, height: 84, z: 0, ...extra });
+  const line = (id: string, source: string, target: string, semantic: string) => ({ id, source, target, semantic, semanticsOrigin: 'explicit', directed: true, routing: 'orthogonal' });
+  const document = {
+    format: 'draft-canvas',
+    version: 39,
+    metadata: { id: 'docs-proposed', title: 'Online store', createdAt: 1, updatedAt: 1 },
+    nodes: [
+      part('web', 'service', 'Storefront', 0, 0),
+      part('orders', 'service', 'Orders', 320, 0),
+      part('stock', 'service', 'Stock', 640, 0),
+      part('events', 'queue', 'order-events', 320, 220, { queueKind: 'queue', height: 48 }),
+      part('pricing', 'service', 'Pricing', 640, 220),
+      // Up and to the right, clear of the Checks list that opens in the bottom corner.
+      part('tax', 'service', 'Tax rules', 960, 0),
+    ],
+    edges: [
+      line('e1', 'web', 'orders', 'http'),
+      line('e2', 'orders', 'stock', 'calls'),
+      line('e3', 'orders', 'events', 'publishes'),
+      line('e4', 'orders', 'pricing', 'calls'),
+      line('e5', 'pricing', 'tax', 'calls'),
+    ],
+    viewport: { x: 0, y: 0, zoom: 1 },
+    settings: {},
+  };
+  const input = page.locator('input[type="file"]').first();
+  await input.waitFor({ state: 'attached' });
+  await input.setInputFiles({ name: 'online-store.draftcanvas', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  const node = (id: string) => page.locator(`.react-flow__node[data-id="${id}"] .dc-node`);
+  // Pricing from its Details, Tax rules from ⌘K: the connectors to them are proposed with them.
+  await node('pricing').click();
+  await page.locator('.dc-element-inspector').getByRole('button', { name: 'Details' }).click();
+  await page.locator('.dc-element-inspector').getByRole('button', { name: 'Mark as proposed' }).click();
+  await expect(node('pricing')).toContainText('PROPOSED');
+  await page.keyboard.press('Escape');
+  await node('tax').click();
+  await palette(page, 'Mark as proposed');
+  await expect(node('tax')).toContainText('PROPOSED');
+  await page.keyboard.press('Escape');
+  await page.locator('button.dc-status-checks').click();
+  await expect(page.getByRole('complementary', { name: 'Checks' })).toContainText('Proposed');
+  await page.mouse.click(40, 300);
+  await shot(page, 'proposed-change');
+}
+
 async function readerScreenshots(page: Page) {
   await page.setViewportSize({ width: VIEWPORT.width, height: 760 });
   for (const guided of [true, false]) {
@@ -1038,6 +1154,21 @@ async function main() {
 
     if (process.argv.includes('--history-only')) {
       await historyScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--example-only')) {
+      await exampleScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--sources-only')) {
+      await sourcesScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--proposed-only')) {
+      await proposedScreenshots(page);
       return;
     }
 
@@ -1179,7 +1310,9 @@ async function main() {
     await page.keyboard.press('Escape');
     await page.locator('.dc-edge-caption', { hasText: 'consumed by' }).click({ force: true });
     await inspector.getByRole('button', { name: 'Add to Place an order' }).click();
-    await page.mouse.click(700, 560); // empty canvas: deselect, leaving the Flows panel open
+    // Empty canvas, clear of the connector's toolbar below it: deselect, leaving the Flows panel open.
+    await page.mouse.click(300, 560);
+    await expect(page.locator('.dc-edge-inspector')).toHaveCount(0);
     await shot(page, 'flows-panel');
 
     // Presenting: past the opening, to the first step once its signal has settled.

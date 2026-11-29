@@ -74,8 +74,11 @@ is one undo step.
 
 A proposed shape is drawn as an outline over a hatched fill, with the word **PROPOSED** above it. A
 proposed connector is drawn as two thin lines with nothing between them, so a boundary or a
-backdrop shows through, keeping its arrowhead and, for an asynchronous one, its dashes. Nothing moves and nothing changes size: the marks show in every style, in light and
-dark, while presenting and in exported images.
+backdrop shows through, keeping its arrowhead and, for an asynchronous one, its dashes. Nothing
+moves and nothing changes size: the marks show in every style, in light and dark, while presenting
+and in exported images.
+
+![Pricing and Tax rules drawn hatched under PROPOSED, their connectors as two thin lines, and the Checks list saying the proposed parts and relations are not read.](../media/guides/proposed-change.png)
 
 - A connector to a proposed shape is proposed too, marked or not. So is a Junction that only led
   to or from what is proposed, with its other connectors.
@@ -240,6 +243,8 @@ ends it.
 - While presenting, click a marker to read it.
 - PNG and SVG exports show markers and a key; untick **Open point markers** to leave them out.
 - Deleting a shape or connector detaches it from a shared point. A copy gets its own point.
+- Anyone can [reply](collaborating.md#replies) under a point to talk it over, alone or in a live
+  session. Replies are saved with the diagram.
 
 ## Write rich text
 

@@ -45,11 +45,12 @@ Orders in the overview and Orders inside the Shop can be the same thing, drawn t
 Each drawing of a thing wears a small **=** in its bottom-left corner. A thing drawn once shows
 nothing. The mark is the editor's, never part of an exported image.
 
-- **Shared**: the name, the kind of shape, its kind and its technology. Change one drawing and the
-  others follow, in every view, as one undo step.
+- **Shared**: the name, the kind of shape, its kind, its technology, its instances, who looks after
+  it and its links. Change one drawing and the others follow, in every view, as one undo step.
 - **Each drawing's own**: where it sits, its size and colour, its description, notes and connectors.
-- **Its own name**: when one drawing should read differently, its toolbar offers **Keep this name
-  here** once the names differ; **Use the shared name** takes it back. If drawings come to disagree
+- **Its own name**: when one drawing should read differently, rename it and its toolbar says
+  **Called "…" elsewhere**, with **Keep this name here** and **Use this name everywhere**. **Use the
+  shared name** takes a kept name back. If drawings come to disagree
   some other way, such as two people editing at once, the toolbar says what differs and offers
   **Use this everywhere**.
 - **A copy is a new thing**: copy and paste, or duplicate, makes a separate shape. Cut and paste

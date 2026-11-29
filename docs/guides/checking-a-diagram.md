@@ -1,7 +1,7 @@
 # Checking a diagram
 
-Draft Canvas checks a diagram by reading it: what the drawing itself says is unfinished or
-tangled, whether the evidence it cites still holds, and whether your own rules do. Nothing here
+Draft Canvas checks a diagram by reading it: what the drawing itself says is unfinished or loops
+back on itself, whether the evidence it cites still holds, and whether your own rules do. Nothing here
 changes a diagram, and none of it asks a model.
 
 ## In the editor
@@ -43,9 +43,11 @@ Select a Service, Data Store, Queue, Actor, Component or Artifact. When there is
 the canvas already shows, its toolbar says so in one quiet line, such as **3 parts inside · Reaches
 5 · Reached by 2 · In 1 flow · 2 references**. Each part of the line is there only when it is true.
 
+![The online store example with Storefront selected: its toolbar line reads Reaches 4, In 1 flow, 1 reference, and the bar at the top says What Storefront reaches, 4 parts, with the Shopper dimmed.](../media/guides/explore-reaches.png)
+
 - **3 parts inside** counts the parts drawn inside the shape, and [looks inside](depth.md).
-- **Reaches** counts everything its arrows lead to, however many connectors on, and **Reached by**
-  everything whose arrows lead to it. A line with no arrow counts on both sides. A thing drawn in
+- **Reaches** counts the parts its arrows lead to, however many connectors on, and **Reached by**
+  the parts whose arrows lead to it. A line with no arrow counts on both sides. A thing drawn in
   several views counts once.
 - A direction is said only when it goes further than the shape's own neighbours, or when one of
   them is drawn in another view. Two boxes and an arrow show no line: the arrow already says it.
@@ -92,7 +94,8 @@ node Draft-Canvas_2.0.0_cli.mjs --help
 
 Or build it from this repository with `npm run cli:build`, which writes `dist-cli/draftcanvas.mjs`.
 
-The examples below call it `draftcanvas`.
+The examples below call it `draftcanvas`. `draftcanvas discover`, which lists what a repository holds, is in
+[Connected sources](connected-sources.md#read-a-repository).
 
 ## What a diagram says
 
@@ -146,7 +149,7 @@ draftcanvas check orders.draftcanvas --repo .
 ```
 
 Without `--repo`, `check` reads the drawing alone and reports what the diagram itself says is
-unfinished or tangled: a queue nothing consumes, a database two services write, services that call
+unfinished or loops back on itself: a queue nothing consumes, a database two services write, services that call
 each other in a loop, connectors that lead nowhere.
 
 With `--repo`, it also holds the diagram's [evidence](#evidence) against the files in that folder.
@@ -162,20 +165,24 @@ Each finding has a class that says how much is actually known:
 | `unsupported` | The evidence is of a kind or size that is not read |
 | `tool-error` | The check could not finish. An incomplete read is never reported as drift |
 | `advisory` | A pattern in the diagram a reader will want to know about |
+| `violation` | A [rule of your own](#your-own-rules) does not hold |
 
 A finding also has a severity: `error`, `warning` or `info`. `check` exits with `1` when a finding
-reaches `--fail-on`, which is `error` unless you say otherwise; `--fail-on never` always exits `0`.
+reaches `--fail-on`, which is `error` unless you say otherwise. `--fail-on never` exits `0` unless
+the check could not finish reading what a reference cites, which exits `3`.
 
 `--json` prints a report with a `schema` field (`draftcanvas.check/1`) and a stable `id` on every
-finding, so a script can tell a new finding from one it has seen.
+finding, so a script can tell a new finding from one it has seen. The other reports name theirs the same way:
+`draftcanvas.inspect/1`, `draftcanvas.impact/1`, `draftcanvas.diff/1` and `draftcanvas.review/1`.
 
 ### What is proposed
 
 `inspect`, `check`, `impact` and `diff` read what exists. A part or relation the diagram proposes
-is left out of what they report and listed apart, after the rest, under **Proposed, not read**. Add
+is left out of what they report. `check` and `diff` list it apart, after the rest, under
+**Proposed, not read**, and `inspect` does the same; `impact` says it only in `--json`. Add
 `--with-proposed` to read the design as it would be: proposed parts and relations are then read with
-the rest, marked `(proposed)` where they are listed, and the section says **Proposed, read with what
-exists**.
+the rest and marked `(proposed)` where they are listed, and the section from `check` and `diff`
+says **Proposed, read with what exists**.
 
 ```bash
 draftcanvas check orders.draftcanvas --with-proposed
@@ -283,7 +290,8 @@ finding's `subjects`.
   an unknown field or rule type is refused.
 - A waiver sets one finding aside by its `id`, must give a `reason`, and may expire. After its last
   day the finding is reported again, along with the waiver. A waiver for something no longer found
-  is reported too.
+  is reported too. `--today 2026-12-01` checks waivers against that day instead of
+  today.
 
 Rules live beside the code, not in the diagram, so they are reviewed like code. In CI on a pull
 request, read the rule file from the base branch with `--config`: a file from the branch under
@@ -405,7 +413,8 @@ reaches `fail-on` (`error` unless you say otherwise).
 draftcanvas render orders.draftcanvas --output orders.svg --theme light
 ```
 
-`render` writes SVG; `--view` takes the ids of the shapes that own a view, joined with `/`.
+`render` writes SVG; `--view` takes the ids of the shapes that own a view, joined with `/`, and
+`--transparent` leaves out the background.
 
 The same file gives the same bytes on every machine. With no browser to measure text, `render`
 uses a fixed table of character widths, so where long text wraps can differ slightly from the
@@ -416,14 +425,14 @@ editor; shapes and connectors are where the file says.
 | Code | Means |
 | --- | --- |
 | `0` | It ran, and nothing reached the threshold |
-| `1` | `check` found something at or above `--fail-on` |
+| `1` | `check` or `review` found something at or above `--fail-on` |
 | `2` | The input was wrong: an unknown option, a file that is not a diagram or not a snapshot |
-| `3` | It could not finish: a folder that can't be opened, an output that can't be written |
+| `3` | It could not finish: a folder that can't be opened, an output that can't be written, or `check --repo` could not read what a reference cites |
 
 ## What it will not do
 
 - Read outside the folder `--repo` names, or follow a link that leads out of it.
-- Read a file over 2 MB or one that is not text, or list more than 50,000 files. It says when it
-  stopped at a limit.
+- Read a file over 2 MB or one that is not text, list more than 50,000 files, or read more than
+  5,000 in one check. It says when it stopped at a limit.
 - Print the contents of a file. Findings carry paths, names and line numbers only.
 - Write anything but the file `--output` names, and never over the diagram.

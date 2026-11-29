@@ -14,12 +14,12 @@ const HELP = `draftcanvas ${pkg.version}
 Usage
   draftcanvas inspect <diagram> [--with-proposed] [--json]
       What the diagram describes: its parts, boundaries and relations, every view.
-  draftcanvas check <diagram> [--repo <folder>] [--source <id or name>] [--config <rules.json>] [--fail-on error|warning|info|never] [--with-proposed] [--json]
+  draftcanvas check <diagram> [--repo <folder>] [--source <id or name>] [--config <rules.json>] [--fail-on error|warning|info|never] [--today YYYY-MM-DD] [--with-proposed] [--json]
       What the diagram itself says is unfinished; with --repo, whether the evidence it cites is
       still where it says; and whether your own rules hold (draftcanvas.json in the repository,
       or --config). --source says which of the diagram's connected sources the folder is: then
-      the references read from that source are the ones checked. Reads only; exits 1 when findings
-      reach --fail-on (error).
+      the references read from that source are the ones checked. --today checks waivers against
+      that day instead of today. Reads only; exits 1 when findings reach --fail-on (error).
   draftcanvas impact <diagram> <part> [--with-proposed] [--json]
       What a change to one part touches: what it reaches and is reached by, what it shares and
       crosses, which flows run over it, and what the drawing says fails if it stops.
@@ -39,7 +39,7 @@ Usage
       read this time.
   draftcanvas discover --across <a.json> <b.json> [more.json …] [--json]
       What in one source may talk to what in another, where both declare the same explicit key (a
-      host, a service name, a channel on the same brokers, a specification's title). Candidates
+      host and port, a service name, a channel on the same brokers; never a name alone). Candidates
       only: nothing is joined.
 
 What is proposed

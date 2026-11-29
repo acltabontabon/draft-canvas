@@ -83,6 +83,10 @@ Neither is offered where the diagram can't be edited: a read-only copy, a past r
 | A Data Store nothing writes to any more | Goes stale for whoever still reads it |
 | An External system | Its callers fail, and recovery isn't yours to speed up |
 
+A walk reads what exists. A part [marked as proposed](shapes-and-connectors.md#proposed-changes),
+and every connector to or from it, is left out, unless the part is drawn as existing in another
+view.
+
 ### A connection down
 
 Take a connector down and both shapes stay up but can't reach each other. The same rules apply to

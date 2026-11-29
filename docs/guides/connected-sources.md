@@ -33,7 +33,9 @@ Each source has a name you can change in place, and one line that says how it st
 | **Connected on this device** | A folder is picked for it here, and it can be read |
 | **Not connected on this device** | The diagram lists it, and no folder is picked for it on this computer. **Connect…** lets you pick one |
 | **This folder does not hold the revision it was last read at** | The folder you picked again is at another commit than the last read. **Continue** keeps it, **Pick another…** opens the dialog again. Nothing is said when it cannot be told |
-| **This browser cannot read a folder** | The browser has no folder dialog. Bring in a snapshot instead |
+| **Not connected on this device. The folder is not where it was.** | A folder was picked here, and it has moved or gone. **Connect…** lets you pick it again |
+| **This browser needs you to allow reading the folder again.** | The browser asks again before a folder picked earlier is read. **Allow** lets it |
+| **This browser cannot read a folder. Bring in a snapshot made with the command line.** | The browser has no folder dialog. **Import a snapshot…** takes one, and **How to make one** opens this guide |
 
 A connection belongs to this computer and this diagram. It is never written into the diagram, so a
 diagram opened elsewhere lists the same sources and reads **Not connected on this device**.
@@ -53,6 +55,8 @@ far it is (**Reading 14 of 120 files**), with **Cancel**. Reading changes nothin
 
 What was found is a tree under headings. A heading holds what is part of nothing; what a reader
 said is part of something is listed under it, set in. Nothing is ticked for you.
+
+![The Sources panel beside the online store example, listing a Spring Boot source: two applications, their modules marked inferred, and a Feign client marked not resolved.](../media/guides/sources-spring.png)
 
 | Heading | Holds |
 | --- | --- |
@@ -164,11 +168,11 @@ The **⋯** beside a source's name:
 
 | Choose | Does |
 | --- | --- |
-| **Change what is read…** | Keeps the next read to one folder inside the source. Type its path; folders the last read saw are offered as you type |
-| **Export the last snapshot…** | Saves what the last read found as a file |
+| **Change what is read…** (when connected) | Keeps the next read to one folder inside the source. Type its path; folders the last read saw are offered as you type |
+| **Export the last snapshot…** (once read) | Saves what the last read found as a file |
 | **Import a snapshot…** | Takes a snapshot file of this same source as its last read |
-| **Disconnect from this device…** | After saying so: this device lets go of the folder and of what it read from it. The diagram keeps the source in its list, and every reference |
-| **Remove from this diagram…** | Takes the source off the diagram's list, after saying how many references name it. They stay, and can still be read |
+| **Disconnect from this device…** (when connected) | After saying so: this device lets go of the folder and of what it read from it. The diagram keeps the source in its list, and every reference |
+| **Remove from this diagram…** | Takes the source off the diagram's list, after saying how many references name it. They stay, and can still be read. What this device kept for the source is let go too |
 
 ### Bring in a snapshot
 
@@ -340,7 +344,7 @@ What is not read, and cannot be from source alone:
   an address built in a method, read from a local variable, or returned by a call.
 - Generated code: what an annotation processor writes at build time (a MapStruct mapper, most of
   Lombok), classes marked `@Generated`, and a module folder called `generated`, `build`, `target`,
-  `out` or `dist`. Only folders above `src/main` are left out by name: under it these are the
+  `out`, `dist`, `node_modules` and the like. Only folders above `src/main` are left out by name: under it these are the
   names of packages (`adapter.out`, `com.shop.build`), and every `.java` file there is read.
 - A Gradle script's logic: includes a loop works out, `projects.name` accessors, version
   catalogs, convention plugins, and anything in `buildSrc`. A POM is not resolved: no parent is
@@ -398,7 +402,7 @@ answers or was sent.
   parameter in it (`orders.{id}`), is listed under its key, not resolved. The protocol and the host
   of the servers are listed with the application.
 
-A specification longer than 512,000 characters is not parsed, and is listed as skipped.
+A specification longer than 512 K characters (524,288) is not parsed, and is listed as skipped.
 
 ## What is never read or stored
 
@@ -539,7 +543,7 @@ to its end:
 | **calls**, by host | A declared client in one source (a Feign client, an `@HttpExchange` interface, a `RestClient`, a `WebClient`) whose address the files settle to a host and a port, and an OpenAPI document beside an application of code in another source that lists that host and port among its servers |
 | **calls**, by service name | A Feign client given a name and no address (none in the annotation, none under its name, its `contextId` or `default` in `spring.cloud.openfeign.client.config` or `feign.client.config`), and an application in another source whose `spring.application.name` the files settle to that name |
 | **publishes, consumes** | A producer in one source and a consumer in another on the same topic or queue name, carried the same way (Kafka, RabbitMQ), on brokers both sources' files settle to the same set of hosts, and for RabbitMQ the same virtual host. An exchange is never a queue |
-| **describes** | A specification in a source with no application of code, whose server host an OpenAPI document beside an application of code in another source lists too |
+| **describes** | A specification in a source with no application of code and no build file but a specification's, whose server host an OpenAPI document beside an application of code in another source lists too |
 
 The end in the other source is its application of code. Where that source holds more than one,
 which one the document is of is not said, so the end is the document itself, and the sentence
@@ -578,8 +582,9 @@ spelling (`localhost`, `127.1`, `0177.0.0.1`, `localhost.localdomain`, a name wi
 inside it such as `127.0.0.1.nip.io`), a private or link-local address (`10.0.0.0/8`,
 `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`), a name a container
 network, a cluster or the local network resolves for itself (one label such as `kafka`,
-`host.docker.internal`, `payments.default.svc`, `*.cluster.local`, `*.local`), or a name kept for
-examples and tests (`example.com`, `*.test`, `*.invalid`). The section says once which host was
+`host.docker.internal`, `payments.default.svc`, `*.cluster.local`, `*.local`, `*.lan`,
+`home.arpa`), or a name kept for examples and tests (`example.com`, `*.test`, `*.invalid` and the
+like). The section says once which host was
 not used, and why.
 
 #### Brokers
@@ -624,10 +629,11 @@ that name.
   joined, and the row says so.
 - **Not the same** sets the candidate aside. Nothing in the diagram changes.
 - **Pick another…** lists the other source's applications of code (and its documents, where the
-  end offered is one), for when the other end is something else than the one offered. What you
-  pick is shown first, like a confirmation.
-- Decided rows move under **Decided**, each saying what was decided and when. **Reconsider** takes
-  a decision back and offers the candidate again. It never removes what confirming drew: delete
+  end offered is one), up to 40, for when the other end is something else than the one offered.
+  What you pick is shown first, like a confirmation. A **describes** candidate does not offer it.
+- Decided rows move under **Decided**, each saying what was decided and when: **Confirmed**,
+  **Not the same** or **Joined to** another end. **Reconsider** takes a decision back and offers
+  the candidate again; a decision whose candidate is no longer offered has **Clear** instead. It never removes what confirming drew: delete
   the connector yourself if you want it gone.
 
 ### What confirming means, and what it does not
@@ -684,7 +690,7 @@ draftcanvas discover --compare before.json after.json
 ```text
 shop — before.json and after.json
 Facts: 1 new, 1 no longer found, 0 changed, 4 the same, 0 not read this time.
-Links: 1 new, 1 no longer found, 0 changed, 2 the same, 0 not read this time.
+Links: 0 new, 0 no longer found, 0 changed, 2 the same, 0 not read this time.
 
 new               application "notifier"  docker-compose.yml:12
 no longer found   application "mailer"  docker-compose.yml:12
@@ -713,7 +719,7 @@ whatever it found: a difference is something to read, not a failure.
 ## Limits
 
 - Files over 2 MB and files that are not text are skipped, and listed as skipped.
-- A Compose file longer than 512,000 characters is not parsed, and is listed as skipped. The same
+- A Compose file longer than 512 K characters (524,288) is not parsed, and is listed as skipped. The same
   holds for a Java, build or configuration file the `spring` reader reads.
 - The `spring` reader reads up to 4,000 files in one run: build files and configuration first,
   then Java. Files past that are listed as skipped, and every Java file it did read is marked as
@@ -770,8 +776,8 @@ to you by someone, has none: connect it yourself if you want it to read a folder
 ## Source references in a diagram
 
 A shape or connector brought in from a source cites it as [evidence](checking-a-diagram.md#evidence):
-the file, the line and the name there, which source it was, the commit if known, whether the
-working tree had uncommitted changes, and which reader read it. Each reference stands on its own;
+the file, the line and the name there, which source it was, the commit if known, and which reader
+read it. Each reference stands on its own;
 one read from two repositories is two references.
 
 Select the shape and choose **1 reference** in its toolbar, or open **Details**. Each reference

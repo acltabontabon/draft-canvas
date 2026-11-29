@@ -155,7 +155,7 @@ is bound to the revision and read options; a change answers `CURSOR_STALE`.
 | `outage: {element, allInstances?}` / `{connector}` | What the drawing says follows if that element or group goes down, or that relationship while both its ends stay up: `headline`, `affected` (id and state), `unaffected`, `notes` (an open question carrying `open`, a quoted product behaviour its `sources`) and `flows` (each flow's `state`, and the `step` it breaks at). First page only. |
 | `outage: {}` | Every element, group and relationship whose loss changes something drawn: `review` and `connectors` (each with `reaches`, `flows`, `affected`, `open` and a sentence), `oneInstanceOfSeveral` and `nothingElseChanges`. An order, not a severity. |
 | `impact: {element}` | What a change to that element or group touches, anywhere in the file: `reaches` and `reachedBy` (ids nearest first, with a `total`), `contains`, `crossings` (the boundaries its relationships cross), `shares`, `flows` and `openPoints`. Follows the relationships as drawn, through junctions and linked junctions into other views. Read from the drawing, never measured. |
-| `include: ["checks"]` | What the drawing itself says is unfinished or tangled, across every view: `counts` by severity and `findings` (each with a stable `id`, `rule`, `class`, `severity`, `ids`, `view` and a sentence). The same findings `draftcanvas check` reports without a repository; evidence is not held against files here. |
+| `include: ["checks"]` | What the drawing itself says is unfinished or loops back on itself, across every view: `counts` by severity and `findings` (each with a stable `id`, `rule`, `class`, `severity`, `ids`, `view` and a sentence). The same findings `draftcanvas check` reports without a repository; evidence is not held against files here. |
 | `include: ["proposed"]` | Reads the design as it would be: proposed elements and relationships are in `elements` and `relationships`, each with `proposed: true`, and the review, `checks`, `outage` and `impact` read them. Without it they read what exists ([Proposed changes](#proposed-changes)). |
 
 | `format` | Returns |
@@ -334,9 +334,10 @@ chooses; an agent reads it and cannot set it.
   label, places: [{id, view}]}]` for every such part with a drawing on the page. `label` is the
   name the drawings share. A drawing that keeps its own words has `ownLabel: true`: its label is
   not the part's. `query` finds every drawing of a part by its `same`.
-- `set.label`, `set.technology`, `set.type` and `set.replicas` on one drawing change every drawing,
-  in every view. The receipt names each one that changed with its view, a review or proposal lists
-  each as its own row, and a `scope` that does not hold them refuses the change. A drawing with
+- `set.label`, `set.technology`, `set.type`, `set.replicas`, `set.owner` and `set.links` on one
+  drawing change every drawing, in every view. The receipt names each one that changed with its
+  view, a review or proposal lists each as its own row, and a `scope` that does not hold them
+  refuses the change. A drawing with
   `ownLabel` neither sends its label nor takes one. Relationships drawn at the other drawings
   whose meaning was inferred are inferred again, as they are at the one that was edited; one with
   a meaning somebody chose stays.
@@ -369,11 +370,12 @@ sketched; its proposal is reviewed like any other change.
 
 ### Context and replies
 
-- Elements read back with `owner` (who looks after it, as the person wrote it) and `links`
+- Architecture elements read back with `owner` (who looks after it, as the person wrote it) and `links`
   (`[{title?, url}]`, at most 5). `set.owner` (text, `null` clears) and `set.links` (a list, `null`
   or `[]` clears) change them, on every drawing of a part; `add` takes both. A link must be an
   `http` or `https` address with no user name or password, or the update is refused. Links are
-  never fetched. Why an element exists is its `description`. None of these is inferred from code.
+  never fetched. On any other element `set.owner` and `set.links` are `UNSUPPORTED`. Why an
+  element exists is its `description`. None of these is inferred from code.
 - Open points read back with `replies: [{id, by?, text, at}]`, oldest first. `{op: "update", id:
   "<open point id>", set: {reply: "…"}}` adds a reply after the others, unsigned (no `by`): the
   proposal review says whose change it is. An agent cannot edit or delete a reply.

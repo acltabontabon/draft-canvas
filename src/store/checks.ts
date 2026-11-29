@@ -7,7 +7,7 @@ import { useEditorStore } from './editorStore';
 import { walkGraphs } from '../depth/tree';
 
 /**
- * The editor's one door to the checks: what the drawing itself says is unfinished or tangled, in
+ * The editor's one door to the checks: what the drawing itself says is unfinished or loops back, in
  * every view of the open file.
  *
  * A view, like an outage walk: never saved, undone, shared or exported, and it changes nothing by

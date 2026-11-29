@@ -62,6 +62,8 @@ comes back to the step itself. The caption and the bar change when the new view 
 before, and a key pressed while it is on its way is ignored. In a view shown whole, `R` fits it
 again after you pan. Leaving Present from inside puts you back in the view the flow began in.
 
+![Step 3 of the online store example's walkthrough: Orders lit with its caption, and the bar's Next control showing the inside mark.](../media/guides/present-go-inside.png)
+
 If the flow a step plays is later deleted, the step shows the whole view and the bar says so. **⋯ →
 Stay outside** takes the step back to being about the shape alone. A shape with nothing inside yet
 is presented as an ordinary step.

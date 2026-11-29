@@ -77,8 +77,8 @@ read by whatever answers there later.
 
 ## Replies
 
-An open point can be talked about where it is. Open its marker (or find it in the **Open points**
-list) and type under it: `Enter` sends, `Shift+Enter` starts a new line. Replies show in the order
+An open point can be talked about where it is. Open its marker and type under it, or choose **Reply**
+under it in the **Open points** list: `Enter` sends, `Shift+Enter` starts a new line. Replies show in the order
 they were written, with the name the writer goes by in the session (or the name this device was
 given for sessions) and when.
 
