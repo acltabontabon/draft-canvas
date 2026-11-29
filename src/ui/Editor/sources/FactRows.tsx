@@ -306,6 +306,8 @@ const Row = memo(function Row({
         role="treeitem"
         aria-level={level}
         aria-expanded={twist ? open : undefined}
+        // Space ticks it: its name stands for all of it, so the tick is said by the row, not the box inside.
+        aria-checked={tickable ? checked : undefined}
         // Every word on the line, in the order it is read: a voice command for what is seen finds it.
         aria-label={`${fact.name}, ${words}${isDrawn ? ', Drawn, Go to it' : ''}`}
         className="dc-sources-row-line"

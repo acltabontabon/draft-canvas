@@ -1,3 +1,4 @@
+import { samePath } from '../depth/tree';
 import { proposedIn, type ProposedSet } from '../document/proposed';
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { fileOf, type FileState } from './editorStore';
@@ -41,8 +42,6 @@ function sameList<T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boo
   for (let index = 0; index < a.length; index += 1) if (!same(a[index]!, b[index]!)) return false;
   return true;
 }
-
-const samePath = (a: FileState['path'], b: FileState['path']) => a === b || (a.length === b.length && a.every((id, index) => id === b[index]));
 
 /** What the file around the room on screen leaves out of what exists: ids across every room. */
 export function proposedSetOf(state: FileState): ProposedSet {

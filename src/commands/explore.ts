@@ -13,7 +13,8 @@
  * The words say what the arrows show and no more than that: "reaches", never "depends on" or
  * "calls". Which way work or failure travels is the outage walk's reading, not this one's.
  */
-import { drawingOf, whereOf } from '../appearances/places';
+import { drawingOf } from '../appearances/groups';
+import { whereOf } from '../appearances/places';
 import type { ReachWay } from '../checks/impact';
 import { isArchitecture } from '../document/architectureShapes';
 import { displayNameFor } from '../document/factory';

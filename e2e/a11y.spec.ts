@@ -6,8 +6,9 @@ import { serveStarterGallery } from './gallery';
 
 /**
  * axe over the surfaces people spend their time in: the Library and Home, the editor holding a real
- * diagram, its context menu, Appearance, a presentation, the export dialog, the command palette and
- * the Outline. Serious and critical violations fail the run; moderate and minor ones are reported in
+ * diagram, its context menu, Appearance, a presentation, the export dialog, the command palette,
+ * the Outline, the Sources panel, a proposed change (its Details, Checks read with it, an open point's
+ * replies) and a walkthrough being written and presented with its notes. Serious and critical violations fail the run; moderate and minor ones are reported in
  * the trace, not enforced — the WCAG floor this holds is names, roles, contrast and structure, not
  * every best-practice note. Where a surface was found wanting on target size (WCAG 2.5.8),
  * its scan asks for that too (`targetSize`).
@@ -173,7 +174,133 @@ test.describe('accessibility (axe)', () => {
   test('the Sources panel', async ({ page }) => {
     await scanSources(page, 'axe sources', 'Sources panel');
   });
+
+  test('a proposed change: Details, Checks with what is proposed, and an open point with replies', async ({ page }) => {
+    await scanProposed(page, 'proposed design');
+  });
+
+  test('a walkthrough being written, and presented with its notes', async ({ page }) => {
+    await importDiagram(page, proposedStore());
+    await toggleFlows(page);
+    const flows = page.getByRole('region', { name: 'Flows' });
+    await flows.getByRole('button', { name: 'Expand' }).click();
+    // A step's own tools: its note, what it lights, its view, what of the proposal it shows, going inside.
+    await flows.getByRole('button', { name: 'More for step 3' }).click();
+    await expect(flows.getByRole('button', { name: 'Stay outside', exact: true })).toBeVisible();
+    await flows.getByRole('button', { name: 'Note…' }).click();
+    const note = flows.getByRole('textbox', { name: 'Note for step 3' });
+    await note.fill('Nothing is drawn inside Orders yet: say so.');
+    await note.press('ControlOrMeta+Enter');
+    // Back to what opened it.
+    await expect(flows.getByRole('button', { name: 'Note…' })).toBeFocused();
+    // A choice that goes when made leaves the keyboard in the same row.
+    await flows.getByRole('button', { name: 'More for step 1' }).click();
+    await flows.getByRole('button', { name: 'Show everything', exact: true }).click();
+    await expect(page.locator('.dc-flow-step-tools button:focus')).toHaveCount(1);
+    await scan(page, 'a walkthrough being written', { targetSize: true });
+
+    await flows.getByRole('button', { name: 'Present Pricing an order' }).click();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.dc-explain-count')).toHaveText('Step 1 / 3');
+    await page.keyboard.press('n');
+    await expect(page.getByRole('note', { name: 'Your note for this step' })).toBeVisible();
+    await scan(page, 'presenting with notes', { targetSize: true });
+  });
 });
+
+/**
+ * The online store with a change proposed in it: two parts and a connector drawn as proposed, an
+ * open point about one of them with a reply, and a flow whose steps say what of the proposal they
+ * show, carry a note and go inside a part with nothing drawn there yet.
+ */
+function proposedStore() {
+  const part = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, type, text, x, y, width: 180, height: 84, z: 0, ...extra });
+  const line = (id: string, source: string, target: string, semantic: string, extra: Record<string, unknown> = {}) => ({ id, source, target, semantic, semanticsOrigin: 'explicit', directed: true, routing: 'orthogonal', ...extra });
+  return {
+    format: 'draft-canvas',
+    version: 39,
+    metadata: { id: 'axe-proposed', title: 'Online store', createdAt: 1, updatedAt: 1 },
+    nodes: [
+      part('web', 'service', 'Storefront', 0, 0),
+      part('orders', 'service', 'Orders', 320, 0),
+      part('stock', 'service', 'Stock', 640, 0),
+      part('pricing', 'service', 'Pricing', 640, 260, { proposed: true }),
+      part('tax', 'service', 'Tax rules', 960, 260, { proposed: true }),
+    ],
+    edges: [
+      line('e1', 'web', 'orders', 'http'),
+      line('e2', 'orders', 'stock', 'calls'),
+      line('e4', 'stock', 'pricing', 'calls', { proposed: true }),
+      line('e5', 'pricing', 'orders', 'calls'),
+      line('e6', 'pricing', 'tax', 'calls'),
+    ],
+    flows: [
+      {
+        id: 'f1',
+        title: 'Pricing an order',
+        steps: [
+          { id: 's1', edgeId: 'e2', show: 'existing', note: 'The design as it runs today.' },
+          { id: 's2', edgeId: 'e4', show: 'proposed' },
+          { id: 's3', extraNodeIds: ['orders'], enter: { nodeId: 'orders' } },
+        ],
+      },
+    ],
+    openPoints: [{ id: 'op_tax', kind: 'awaiting', context: 'Who owns the tax tables?', targets: [{ kind: 'node', id: 'tax' }], replies: [{ id: 'rp_other_1', by: 'Sam', text: 'Finance does.', at: 1_700_000_000_000 }] }],
+    viewport: { x: 40, y: 40, zoom: 0.8 },
+    settings: {},
+  };
+}
+
+async function importDiagram(page: Page, document: unknown) {
+  await page.goto('/');
+  const input = page.locator('input[type="file"]');
+  await input.waitFor({ state: 'attached' });
+  await input.setInputFiles({ name: 'store.draftcanvas', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+}
+
+async function scanProposed(page: Page, where: string) {
+  await importDiagram(page, proposedStore());
+  await expect(page.locator('.react-flow__node[data-id="tax"] .dc-node')).toContainText('PROPOSED');
+  // Details of a proposed part: its context fields, its links and the mark.
+  await page.locator('.react-flow__node[data-id="tax"]').click();
+  const details = page.locator('.dc-element-inspector:not([data-closing="true"])');
+  await details.getByRole('button', { name: 'Details' }).click();
+  await expect(details.getByRole('button', { name: 'Mark as existing' })).toBeVisible();
+  const link = details.getByRole('textbox', { name: 'Add a link' });
+  await link.fill('https://example.com/tax');
+  await link.press('Enter');
+  await details.getByRole('button', { name: /^Remove link/ }).click();
+  // The link went with its button: the keyboard is on the field again, not the page.
+  await expect(link).toBeFocused();
+  await link.fill('ftp://example.com/tax');
+  await link.press('Enter');
+  await expect(details.getByRole('alert')).toHaveText('Only web addresses (http or https) can be kept.');
+  await scan(page, `${where}, Details`, { targetSize: true });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+
+  // Checks, read with what is proposed. What exists has nothing to say, so the status bar has no chip.
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.type('Check this diagram');
+  await page.keyboard.press('Enter');
+  const checks = page.getByRole('complementary', { name: 'Checks' });
+  await checks.getByRole('checkbox', { name: 'Include proposed' }).check();
+  await scan(page, `${where}, Checks with what is proposed`, { targetSize: true });
+  await page.keyboard.press('Escape');
+
+  // The open point and its replies, with one written here (which offers Edit and Delete).
+  await page.locator('.dc-open-point-marker').first().click();
+  const reply = page.getByRole('textbox', { name: 'Reply to this point' });
+  await reply.fill('Then Finance reviews this change.');
+  await reply.press('Enter');
+  await expect(page.locator('.dc-open-point-reply')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Edit reply' }).click();
+  await page.getByRole('textbox', { name: 'Edit reply' }).press('Enter');
+  // Done with Enter: back on Edit.
+  await expect(page.getByRole('button', { name: 'Edit reply' })).toBeFocused();
+  await scan(page, `${where}, an open point with replies`, { targetSize: true });
+}
 
 /**
  * The Sources panel, as it is before anything is connected and as it is holding what a snapshot
@@ -224,6 +351,10 @@ test.describe('accessibility (axe), dark theme', () => {
 
   test('the Sources panel', async ({ page }) => {
     await scanSources(page, 'axe sources dark', 'Sources panel, dark');
+  });
+
+  test('a proposed change: Details, Checks and an open point with replies', async ({ page }) => {
+    await scanProposed(page, 'proposed design, dark');
   });
 
   test('the editor with a starter and the Outline', async ({ page }) => {

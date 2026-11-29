@@ -13,7 +13,7 @@ import {
   openSocketTransport,
   type SocketLike,
 } from '../../src/collab/transport/socket';
-import { hmacSha256Hex } from '../../src/collab/transport/sha256';
+import { hmacSha256Hex } from '../../src/lib/sha256';
 import type { TransportState } from '../../src/collab/transport/types';
 
 const TOKEN = '0123456789abcdef0123456789abcdef';

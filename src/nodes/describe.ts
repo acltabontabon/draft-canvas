@@ -520,7 +520,10 @@ function proposedWord(node: DraftNode, ctx: DescribeContext): Shape {
   const font = FONTS.variantTag;
   const lineHeight = font.size * LINE_HEIGHTS.label;
   const layout = layoutText(PROPOSED_WORD, { font, maxWidth: Math.max(node.width, 80), lineHeight, maxLines: 1, measurer: ctx.measurer });
-  return { t: 'text', x: at.x, y: at.y + (RAIL_SIZE - layout.height) / 2, layout, font, fill: ctx.theme.textMuted, align: 'start' };
+  // Quiet words are held to 3:1 on a style's canvas (`CONTRAST.muted`); this one is small type, and
+  // the only thing that says the drawing is proposed, so it is held to the floor for words.
+  const fill = contrast(ctx.theme.textMuted, ctx.theme.canvas) >= CONTRAST.text ? ctx.theme.textMuted : ctx.theme.text;
+  return { t: 'text', x: at.x, y: at.y + (RAIL_SIZE - layout.height) / 2, layout, font, fill, align: 'start' };
 }
 
 /**

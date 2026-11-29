@@ -9,6 +9,7 @@
  * name says; nothing in it is run, resolved or downloaded.
  */
 
+import { baseName, folderOf } from '../contract';
 import type { FoundFact, FoundUnit, Provider, ProviderContext, ProviderResult } from '../run';
 import { own, type Kept } from '../sanitize';
 import { MANIFEST_READER } from '../sentences';
@@ -38,8 +39,6 @@ const NOT_SOURCE = new Set(['node_modules', 'target', 'build', 'dist', 'out', 'v
 /** Build files read in one run, shallowest first. */
 export const MAX_MANIFESTS = 400;
 
-const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
-const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
 /**
  * Whether any line of `text` begins, after its indent, the way `begins` says. Line by line, looking

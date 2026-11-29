@@ -25,10 +25,6 @@ import { useUiStore } from '../store/uiStore';
 import { fresh, stepTrail, trailState, travelTo } from './travel';
 import type { Command, CommandContext, CommandOption, CommandStage } from './types';
 
-// The arrival's own timing lives with the journey, and Back and Forward with the history every
-// journey writes; kept exported here for what has always found them here.
-export { ARRIVAL_MS, stepTrail, trailCommands, trailState } from './travel';
-
 /** The room a member is drawn in, as a graph to read its surroundings from. */
 function roomOf(file: DraftDocument, path: DepthPath): DraftDocument | undefined {
   return viewOf(file, path);

@@ -1,8 +1,9 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { drawnAsShape } from '../../../agent/discovered';
 import { acrossDecisionOf, candidatesAcross, candidateWords, isCandidateId, keyWords, withDecisions, type AcrossDecision, type Candidate, type Decided } from '../../../discovery/across';
-import type { Fact, Ref, Snapshot } from '../../../discovery/contract';
+import { baseName, type Fact, type Ref, type Snapshot } from '../../../discovery/contract';
 import type { DocumentSource } from '../../../document/types';
+import { announce } from '../../../lib/announce';
 import { ACROSS_LET_GO, decideAcross, reconsiderAcross, useSourcesStore } from '../../../store/sourcesStore';
 import { previewConfirm } from './actions';
 
@@ -57,10 +58,19 @@ export function AcrossSection({ sources = NO_SOURCES, readOnly }: { sources?: re
   const split = useMemo(() => (reading ? withDecisions(reading.candidates, decisions) : null), [reading, decisions]);
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const section = useRef<HTMLElement>(null);
+  // A decision moves its row (to Decided, or back): the button pressed goes with it, and the
+  // keyboard goes on to the next row still to look at, or to the heading.
+  const refocus = () =>
+    requestAnimationFrame(() => {
+      const root = section.current;
+      if (!root || root.contains(document.activeElement)) return;
+      (root.querySelector<HTMLElement>('.dc-sources-across-sentence') ?? root.querySelector<HTMLElement>('.dc-sources-across-toggle'))?.focus({ preventScroll: true });
+    });
   if (!latest || !split || !reading) return null;
   const count = split.open.length;
   return (
-    <section className="dc-sources-across" aria-labelledby={`${bodyId}-title`}>
+    <section ref={section} className="dc-sources-across" aria-labelledby={`${bodyId}-title`}>
       <h3 className="dc-sources-across-head">
         <button type="button" id={`${bodyId}-title`} className="dc-sources-across-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
           <span className="dc-sources-across-twist" aria-hidden="true" data-open={open || undefined} />
@@ -75,7 +85,7 @@ export function AcrossSection({ sources = NO_SOURCES, readOnly }: { sources?: re
           ) : count === 0 ? null : (
             <ul className="dc-sources-across-list">
               {split.open.map((candidate) => (
-                <CandidateRow key={candidate.id} candidate={candidate} snapshots={latest} readOnly={readOnly} />
+                <CandidateRow key={candidate.id} candidate={candidate} snapshots={latest} readOnly={readOnly} onDecided={refocus} />
               ))}
             </ul>
           )}
@@ -85,7 +95,7 @@ export function AcrossSection({ sources = NO_SOURCES, readOnly }: { sources?: re
             </p>
           ))}
           {reading.partial && <p className="dc-sources-line">Only part of what was read was compared: there was more of it than one comparison takes.</p>}
-          {split.decided.length > 0 && <DecidedRows decided={split.decided} readOnly={readOnly} />}
+          {split.decided.length > 0 && <DecidedRows decided={split.decided} readOnly={readOnly} onDecided={refocus} />}
           {letGo > 0 && <p className="dc-sources-line">{letGo === 1 ? 'One earlier decision was let go to make room for newer ones.' : `${letGo} earlier decisions were let go to make room for newer ones.`}</p>}
         </div>
       )}
@@ -93,7 +103,6 @@ export function AcrossSection({ sources = NO_SOURCES, readOnly }: { sources?: re
   );
 }
 
-const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const placeOf = (ref: Ref): string => `${baseName(ref.path)}${ref.line ? `:${ref.line}` : ''}`;
 
 /** The facts of the other source a candidate's end could be instead: applications that draw a shape, the one offered aside. */
@@ -105,12 +114,16 @@ function othersFor(candidate: Candidate, snapshots: readonly Snapshot[]): Fact[]
   return snapshot.facts.filter((fact) => fact.kind === 'application' && fits(fact) && fact.id !== candidate.to.fact && drawnAsShape(fact, snapshot)).sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
 }
 
-function CandidateRow({ candidate, snapshots, readOnly }: { candidate: Candidate; snapshots: readonly Snapshot[]; readOnly: boolean }) {
+function CandidateRow({ candidate, snapshots, readOnly, onDecided }: { candidate: Candidate; snapshots: readonly Snapshot[]; readOnly: boolean; onDecided: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState('');
   const moreId = useId();
+  const sentenceId = useId();
+  useEffect(() => {
+    if (why) announce(why);
+  }, [why]);
   const others = useMemo(() => (picking ? othersFor(candidate, snapshots) : []), [picking, candidate, snapshots]);
   const act = async (work: () => Promise<{ ok: boolean; why?: string }>) => {
     if (busy) return;
@@ -119,6 +132,7 @@ function CandidateRow({ candidate, snapshots, readOnly }: { candidate: Candidate
     try {
       const done = await work();
       if (!done.ok) setWhy(done.why ?? '');
+      else onDecided();
     } finally {
       setBusy(false);
     }
@@ -130,7 +144,7 @@ function CandidateRow({ candidate, snapshots, readOnly }: { candidate: Candidate
     });
   return (
     <li className="dc-sources-across-row">
-      <button type="button" className="dc-sources-across-sentence" aria-expanded={expanded} aria-controls={moreId} onClick={() => setExpanded(!expanded)}>
+      <button type="button" id={sentenceId} className="dc-sources-across-sentence" aria-expanded={expanded} aria-controls={moreId} onClick={() => setExpanded(!expanded)}>
         {candidateWords(candidate)}
       </button>
       <span className="dc-sources-across-key">{keyWords(candidate.key)}</span>
@@ -153,14 +167,15 @@ function CandidateRow({ candidate, snapshots, readOnly }: { candidate: Candidate
       )}
       {!readOnly && (
         <span className="dc-sources-across-actions">
-          <button type="button" className="dc-sources-inline" disabled={busy} title="Show what would be added, before anything is" onClick={() => void confirm()}>
+          {/* Each row offers the same three: each says which candidate it is about. */}
+          <button type="button" className="dc-sources-inline" disabled={busy} aria-describedby={sentenceId} title="Show what would be added, before anything is" onClick={() => void confirm()}>
             Confirm
           </button>
-          <button type="button" className="dc-sources-inline" disabled={busy} onClick={() => void act(async () => ({ ok: await decideAcross(candidate, 'ignored'), why: 'This could not be kept on this device.' }))}>
+          <button type="button" className="dc-sources-inline" disabled={busy} aria-describedby={sentenceId} onClick={() => void act(async () => ({ ok: await decideAcross(candidate, 'ignored'), why: 'This could not be kept on this device.' }))}>
             Not the same
           </button>
           {candidate.kind !== 'same-thing' && (
-            <button type="button" className="dc-sources-inline" disabled={busy} aria-expanded={picking} onClick={() => setPicking(!picking)}>
+            <button type="button" className="dc-sources-inline" disabled={busy} aria-expanded={picking} aria-describedby={sentenceId} onClick={() => setPicking(!picking)}>
               Pick another…
             </button>
           )}
@@ -179,11 +194,7 @@ function CandidateRow({ candidate, snapshots, readOnly }: { candidate: Candidate
           )}
         </div>
       )}
-      {why && (
-        <p className="dc-sources-note" role="status">
-          {why}
-        </p>
-      )}
+      {why && <p className="dc-sources-note">{why}</p>}
     </li>
   );
 }
@@ -199,7 +210,7 @@ function decidedWords(entry: Decided): string {
 }
 
 /** What was decided, under its own heading and closed until opened: each with what and when, and the way to take it back. */
-function DecidedRows({ decided, readOnly }: { decided: readonly Decided[]; readOnly: boolean }) {
+function DecidedRows({ decided, readOnly, onDecided }: { decided: readonly Decided[]; readOnly: boolean; onDecided: () => void }) {
   return (
     <details className="dc-sources-across-decided">
       <summary>Decided</summary>
@@ -214,7 +225,7 @@ function DecidedRows({ decided, readOnly }: { decided: readonly Decided[]; readO
             </span>
             {!readOnly && (
               <span className="dc-sources-across-actions">
-                <button type="button" className="dc-sources-inline" title={entry.decision.decided === 'ignored' ? 'Offer it again' : 'Take the decision back; what was drawn stays as it is'} onClick={() => void reconsiderAcross(entry.id, entry.decision.from.source)}>
+                <button type="button" className="dc-sources-inline" title={entry.decision.decided === 'ignored' ? 'Offer it again' : 'Take the decision back; what was drawn stays as it is'} onClick={() => void reconsiderAcross(entry.id, entry.decision.from.source).then(onDecided)}>
                   {entry.candidate ? 'Reconsider' : 'Clear'}
                 </button>
               </span>

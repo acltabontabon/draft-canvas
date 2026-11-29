@@ -16,6 +16,7 @@ import { useEditorStore } from '../../store/editorStore';
 import { edgeIndex, nodeIndex } from '../../store/selectors';
 import { useUiStore } from '../../store/uiStore';
 import { Button } from '../common/Button';
+import { useFocusStays } from '../common/useFocusStays';
 import { Icon } from '../common/Icon';
 
 /**
@@ -422,7 +423,7 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
                       />
                     ))}
                     {flow.steps.length === 0 && (
-                      <li className="dc-flow-steps-empty">
+                      <li className="dc-flow-steps-empty" role="treeitem" aria-level={2}>
                         No steps yet — select a connector on the canvas, then click{' '}
                         <strong>Add to {flow.title}</strong> in its popover.
                       </li>
@@ -680,6 +681,10 @@ function StepRow({
   const [editing, setEditing] = useState<'caption' | 'note' | null>(null);
   const [noteShown, setNoteShown] = useState(false);
   const captionRef = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const noteRef = useRef<HTMLButtonElement>(null);
+  const { ref: chipsRef, onClickCapture: chipsClick } = useFocusStays<HTMLDivElement>(rowRef);
+  const { ref: toolsRef, onClickCapture: toolsClick } = useFocusStays<HTMLDivElement>(rowRef);
   // Only in a view with something drawn as proposed: a plain flow's steps offer nothing new.
   const proposedHere = useEditorStore((state) => {
     const drawn = drawnProposedIn(state.document.nodes, state.document.edges, proposedSetOf(state));
@@ -769,6 +774,7 @@ function StepRow({
       }}
     >
       <div
+        ref={rowRef}
         className="dc-flow-step-row"
         role="treeitem"
         aria-level={2}
@@ -895,16 +901,32 @@ function StepRow({
             aria-label={`Remove step ${index + 1}`}
             title="Remove step"
             disabled={readOnly}
-            onClick={() => store().removeFlowStep(flow.id, step.id)}
+            onClick={() => {
+              // The step goes with its button: the keyboard goes on to the step after it, or the one before.
+              const group = rowRef.current?.closest('li');
+              const next = (group?.nextElementSibling ?? group?.previousElementSibling)?.querySelector<HTMLElement>('.dc-flow-step-row, button');
+              store().removeFlowStep(flow.id, step.id);
+              requestAnimationFrame(() => {
+                if (next?.isConnected && document.activeElement === document.body) next.focus({ preventScroll: true });
+              });
+            }}
           />
         </span>
       </div>
 
       {/* The note's words, while its mark has focus. */}
-      {step.note && noteShown && <p className="dc-flow-step-note-words">{step.note}</p>}
+      {/* What sits under a step's row is in the tree as rows of that step, a level in, as the
+          flow's own tools row is one of the flow's: a tree owns only items and groups of them, and
+          a group's contents are its items too, so bare buttons there were no tree to whoever reads
+          it by role. The step's own item stays its line alone. Named by the words on them. */}
+      {step.note && noteShown && (
+        <p className="dc-flow-step-note-words" role="treeitem" aria-level={3}>
+          {step.note}
+        </p>
+      )}
 
       {hasExtras && (
-        <div className="dc-flow-step-extras">
+        <div ref={chipsRef} className="dc-flow-step-extras" role="treeitem" aria-level={3} onClickCapture={chipsClick}>
           {chipNodes.map((node) => (
             <span key={node.id} className="dc-flow-step-chip">
               <span className="dc-flow-step-chip-label" title={displayNameFor(node)}>
@@ -986,7 +1008,7 @@ function StepRow({
       )}
 
       {!readOnly && editing === 'note' && (
-        <div className="dc-flow-step-note">
+        <div className="dc-flow-step-note" role="treeitem" aria-level={3}>
           <StepField
             kind="note"
             label={`Note for step ${index + 1}`}
@@ -995,15 +1017,20 @@ function StepRow({
             onDone={(value) => {
               if (value !== null) store().updateFlowStepNote(flow.id, step.id, value);
               setEditing(null);
+              // Back to what opened it, as the caption's field goes back to the caption; left by a
+              // click elsewhere, the focus stays where it went.
+              requestAnimationFrame(() => {
+                if (!document.activeElement || document.activeElement === document.body) (noteRef.current ?? rowRef.current)?.focus({ preventScroll: true });
+              });
             }}
           />
         </div>
       )}
 
       {!readOnly && toolsOpen && (
-        <div className="dc-flow-step-tools">
+        <div ref={toolsRef} className="dc-flow-step-tools" role="treeitem" aria-level={3} onClickCapture={toolsClick}>
           {/* No aria-label: the visible words are the name, so speech control users can say them. */}
-          <Button variant="quiet" title="What you want to remember to say at this step" onClick={() => setEditing('note')}>
+          <Button ref={noteRef} variant="quiet" title="What you want to remember to say at this step" onClick={() => setEditing('note')}>
             Note…
           </Button>
           <Button

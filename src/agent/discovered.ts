@@ -23,7 +23,7 @@
  * (`trustEvidence`): an agent's own `update_diagram` cannot, whatever it sends.
  */
 
-import { canCreateInside, mapRooms, roomsOf } from '../depth/tree';
+import { canCreateInside, mapRooms, roomsOf, samePath } from '../depth/tree';
 import { confirmedHolds, EVIDENCE_LIMIT, isEvidence } from '../document/evidence';
 import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../document/types';
 import type { Candidate } from '../discovery/across';
@@ -197,8 +197,6 @@ function cites(element: { evidence?: SourceEvidence[] } | undefined, source: str
 
 /** The same place of the same source: the file, and the name in it. */
 const samePlace = (a: SourceEvidence, b: SourceEvidence): boolean => a.source !== undefined && a.source === b.source && a.path === b.path && (a.symbol ?? '') === (b.symbol ?? '');
-
-const samePath = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, index) => id === b[index]);
 
 export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, selection: DiscoverySelection): Projection {
   const skipped: Projection['skipped'] = [];

@@ -117,9 +117,6 @@ export function withoutEvidence<T extends { evidence?: unknown; confirmed?: unkn
   return rest as T;
 }
 
-/** The fields of a shape or a connector that are its source references, and travel only with them. */
-export const SOURCE_FIELDS: readonly string[] = ['evidence', 'confirmed'];
-
 function nodesWithout(nodes: DraftNode[]): DraftNode[] {
   let out: DraftNode[] | undefined;
   for (let index = 0; index < nodes.length; index += 1) {

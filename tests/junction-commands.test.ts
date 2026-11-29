@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  ARRIVAL_MS,
   beginCounterpart,
   destinationsOf,
   followJunction,
@@ -10,10 +9,8 @@ import {
   junctionKey,
   junctionSelectionCommands,
   placeCounterpart,
-  stepTrail,
-  trailCommands,
-  trailState,
 } from '../src/commands/junctions';
+import { ARRIVAL_MS, stepTrail, trailCommands, trailState } from '../src/commands/travel';
 import { jumpCommands } from '../src/commands/search';
 import { settle } from '../src/canvas/liveCamera';
 import { isStage, type CommandContext } from '../src/commands/types';

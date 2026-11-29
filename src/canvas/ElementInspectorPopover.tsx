@@ -1,9 +1,10 @@
 import { SourceEvidenceDetails } from './SourceEvidenceDetails';
 import { LinkHost } from './LinkHost';
+import { useFocusStays } from '../ui/common/useFocusStays';
 import { TechnologyInput } from './TechnologyInput';
 import { useTechnologyIcon } from './useTechnologyIcon';
 import { GENERIC_TECHNOLOGY_ICON } from '../nodes/technology';
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { LIMITS } from '../document/limits';
 import { cleanOwner, linkLabel, webAddress } from '../document/partContext';
 import { openLink } from '../host/openLink';
@@ -177,6 +178,7 @@ const SHARED_FIELD_WORDS: Partial<Record<SharedField, string>> = {
 };
 
 const NAME_FIELDS: readonly SharedField[] = ['text', 'textOrigin'];
+const NO_FALLBACK = { current: null };
 
 /**
  * What a drawing's popover says about the thing's other drawings: the views they are in, each a
@@ -187,13 +189,16 @@ const NAME_FIELDS: readonly SharedField[] = ['text', 'textOrigin'];
 function DrawnElsewhere({ nodeId, same, buildCommandContext }: { nodeId: string; same: string; buildCommandContext: () => CommandContext }) {
   const reading = useEditorStore((state) => drawingReading(state, nodeId, same));
   const locked = useUiStore((state) => editingLockedIn(state));
+  // Settling a difference takes its line away, and the button pressed with it: the keyboard stays
+  // in these lines, on what is now where it was.
+  const { ref: sameRef, onClickCapture } = useFocusStays<HTMLDivElement>(NO_FALLBACK);
   if (!reading) return null;
   const named = reading.places.slice(0, VIEWS_NAMED);
   const more = reading.places.length - named.length;
   const words = [...new Set(reading.differs.map((field) => SHARED_FIELD_WORDS[field]).filter((word): word is string => word !== undefined))];
   const editor = () => useEditorStore.getState();
   return (
-    <div className="dc-element-same">
+    <div ref={sameRef} className="dc-element-same" onClickCapture={onClickCapture}>
       <p>
         Also drawn{' '}
         {named.map((place, index) => (
@@ -757,6 +762,9 @@ function OwnerField({ node }: { node: DraftNode }) {
 function LinksField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) {
   const links = node.links ?? [];
   const [problem, setProblem] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const labelId = useId();
+  const problemId = useId();
   const write = (next: NodeLink[], label: string) => useEditorStore.getState().updateNodeById(node.id, { links: next.length > 0 ? next : undefined }, label);
   const add = (input: HTMLInputElement) => {
     const raw = input.value.trim();
@@ -778,9 +786,9 @@ function LinksField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) 
   if (readOnly && links.length === 0) return null;
   return (
     <div className="dc-c4-field dc-part-links">
-      <span>Links</span>
+      <span id={labelId}>Links</span>
       {links.length > 0 && (
-        <ul className="dc-part-links-list">
+        <ul className="dc-part-links-list" aria-labelledby={labelId}>
           {links.map((link) => (
             <li key={link.url}>
               <button
@@ -801,7 +809,11 @@ function LinksField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) 
                   icon="close"
                   className="dc-part-link-remove"
                   aria-label={`Remove link ${linkLabel(link)}`}
-                  onClick={() => write(links.filter((other) => other.url !== link.url), 'Remove link')}
+                  onClick={() => {
+                    write(links.filter((other) => other.url !== link.url), 'Remove link');
+                    // The button pressed is gone with its link: the keyboard goes on to the field, not the page.
+                    requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
+                  }}
                 />
               )}
             </li>
@@ -810,8 +822,11 @@ function LinksField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) 
       )}
       {!readOnly && links.length < LIMITS.maxNodeLinks && (
         <input
+          ref={field}
           className="dc-inspector-control"
           aria-label="Add a link"
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? problemId : undefined}
           placeholder="Add a link: https://…"
           inputMode="url"
           spellCheck={false}
@@ -827,7 +842,8 @@ function LinksField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) 
           }}
         />
       )}
-      {problem && <p className="dc-part-links-problem" role="status">{problem}</p>}
+      {/* An alert, read as it appears: a status line that appears with its words is often not read at all. */}
+      {problem && <p id={problemId} className="dc-part-links-problem" role="alert">{problem}</p>}
     </div>
   );
 }
@@ -837,7 +853,8 @@ function ProposedToggle({ node, readOnly }: { node: DraftNode; readOnly: boolean
   if (readOnly) return node.proposed ? <p className="dc-part-proposed-note">Drawn as proposed</p> : null;
   return (
     <div className="dc-part-proposed">
-      <Button variant="quiet" className="dc-part-proposed-toggle" aria-pressed={node.proposed === true} onClick={() => useEditorStore.getState().markProposed({ nodes: [node.id] }, !node.proposed)}>
+      {/* Its words name what it does, so it is no toggle: a pressed "Mark as existing" read as both. */}
+      <Button variant="quiet" className="dc-part-proposed-toggle" onClick={() => useEditorStore.getState().markProposed({ nodes: [node.id] }, !node.proposed)}>
         {node.proposed ? 'Mark as existing' : 'Mark as proposed'}
       </Button>
     </div>

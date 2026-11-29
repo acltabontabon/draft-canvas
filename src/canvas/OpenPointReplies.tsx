@@ -30,10 +30,15 @@ export function OpenPointReplies({ point, readOnly, field }: { point: OpenPoint;
   const [asked, setAsked] = useState(false);
   const full = replies.length >= LIMITS.maxOpenPointReplies;
   const showField = !readOnly && !full && (field === 'open' || asked);
+  const box = useRef<HTMLDivElement>(null);
+  // A reply deleted takes the button pressed with it: the keyboard goes on to the field (or Reply),
+  // never back to the top of the page.
+  const afterDelete = () =>
+    requestAnimationFrame(() => box.current?.querySelector<HTMLElement>('.dc-open-point-reply-field, .dc-open-point-reply-ask, button')?.focus({ preventScroll: true }));
 
   if (replies.length === 0 && readOnly) return null;
   return (
-    <div className="dc-open-point-replies">
+    <div ref={box} className="dc-open-point-replies">
       {replies.length > 0 && (
         <ol className="dc-open-point-reply-list" aria-label={`Replies (${replies.length})`}>
           {replies.map((reply) => (
@@ -45,6 +50,7 @@ export function OpenPointReplies({ point, readOnly, field }: { point: OpenPoint;
               editing={editing === reply.id}
               onEdit={() => setEditing(reply.id)}
               onDone={() => setEditing(null)}
+              onDeleted={afterDelete}
             />
           ))}
         </ol>
@@ -69,6 +75,7 @@ function ReplyItem({
   editing,
   onEdit,
   onDone,
+  onDeleted,
 }: {
   pointId: string;
   reply: OpenPointReply;
@@ -76,7 +83,16 @@ function ReplyItem({
   editing: boolean;
   onEdit: () => void;
   onDone: () => void;
+  onDeleted: () => void;
 }) {
+  // Done with Enter, the keyboard comes back to Edit; left by a click elsewhere, it stays there.
+  const edit = useRef<HTMLButtonElement>(null);
+  const restore = useRef(false);
+  useLayoutEffect(() => {
+    if (editing || !restore.current) return;
+    restore.current = false;
+    edit.current?.focus({ preventScroll: true });
+  }, [editing]);
   return (
     <li className="dc-open-point-reply">
       <div className="dc-open-point-reply-meta">
@@ -86,17 +102,29 @@ function ReplyItem({
         </time>
         {mine && !editing && (
           <span className="dc-open-point-reply-own" title={WRITTEN_HERE}>
-            <button type="button" className="dc-open-point-link" aria-label="Edit reply" onClick={onEdit}>
+            <button ref={edit} type="button" className="dc-open-point-link" aria-label="Edit reply" onClick={onEdit}>
               Edit
             </button>
-            <button type="button" className="dc-open-point-link" aria-label="Delete reply" onClick={() => useEditorStore.getState().removeOpenPointReply(pointId, reply.id)}>
+            <button type="button" className="dc-open-point-link" aria-label="Delete reply" onClick={() => {
+                useEditorStore.getState().removeOpenPointReply(pointId, reply.id);
+                onDeleted();
+              }}>
               Delete
             </button>
           </span>
         )}
       </div>
       {editing ? (
-        <ReplyEditor pointId={pointId} reply={reply} onDone={onDone} />
+        <ReplyEditor
+          pointId={pointId}
+          reply={reply}
+          onDone={(byKey, removed) => {
+            // Only Enter decides: the blur its own removal can send must not take it back.
+            if (byKey) restore.current = !removed;
+            onDone();
+            if (byKey && removed) onDeleted();
+          }}
+        />
       ) : (
         <p className="dc-open-point-text dc-open-point-reply-text" dir="auto">
           {reply.text}
@@ -173,7 +201,7 @@ function ReplyField({ pointId, autoFocus, onDone }: { pointId: string; autoFocus
  * is not lost under the cursor. Enter or leaving it is done. Down to nothing, the reply is removed
  * when it is left, never under the cursor while it is typed.
  */
-function ReplyEditor({ pointId, reply, onDone }: { pointId: string; reply: OpenPointReply; onDone: () => void }) {
+function ReplyEditor({ pointId, reply, onDone }: { pointId: string; reply: OpenPointReply; onDone: (byKey: boolean, removed: boolean) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(reply.text);
   useGrow(ref, draft);
@@ -188,9 +216,10 @@ function ReplyEditor({ pointId, reply, onDone }: { pointId: string; reply: OpenP
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
-  const finish = () => {
-    if (!normalizeReplyText(draft)) useEditorStore.getState().removeOpenPointReply(pointId, reply.id);
-    onDone();
+  const finish = (byKey: boolean) => {
+    const removed = !normalizeReplyText(draft);
+    if (removed) useEditorStore.getState().removeOpenPointReply(pointId, reply.id);
+    onDone(byKey, removed);
   };
   return (
     <textarea
@@ -206,8 +235,8 @@ function ReplyEditor({ pointId, reply, onDone }: { pointId: string; reply: OpenP
         setDraft(event.target.value);
         if (normalizeReplyText(event.target.value)) useEditorStore.getState().editOpenPointReply(pointId, reply.id, event.target.value);
       }}
-      onKeyDown={(event) => replyKeys(event, finish)}
-      onBlur={finish}
+      onKeyDown={(event) => replyKeys(event, () => finish(true))}
+      onBlur={() => finish(false)}
     />
   );
 }

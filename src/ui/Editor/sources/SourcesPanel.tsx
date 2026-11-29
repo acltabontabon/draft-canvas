@@ -7,6 +7,7 @@ import type { DocumentSource, DraftNode } from '../../../document/types';
 import { downloadBlob } from '../../../export/download';
 import { fileNameFor } from '../../../export/project';
 import { openLink } from '../../../host/openLink';
+import { announce } from '../../../lib/announce';
 import { isImeKeyEvent } from '../../../lib/isEditableTarget';
 import { PRODUCT } from '../../../product';
 import { MAX_SNAPSHOT_BYTES } from '../../../sources/storage';
@@ -149,6 +150,9 @@ function SourcesBody({ buildCommandContext }: { buildCommandContext: () => Comma
   const [rowsBySource, setRowsBySource] = useState<Readonly<Record<string, { rows: SourceRows; snapshot: Snapshot }>>>({});
   const showConnect = sources.length === 0 || connecting || focus === 'connect';
   const folders = canConnectFolders();
+  useEffect(() => {
+    if (note) announce(note);
+  }, [note]);
 
   // What this device keeps for each source, and whether its folder can be read here: asked when
   // the panel opens and when the list changes, never while the panel is closed.
@@ -240,11 +244,7 @@ function SourcesBody({ buildCommandContext }: { buildCommandContext: () => Comma
                 How this works
               </a>
             </div>
-            {note && (
-              <p className="dc-sources-note" role="status">
-                {note}
-              </p>
-            )}
+            {note && <p className="dc-sources-note">{note}</p>}
           </div>
         ) : (
           !readOnly && (
@@ -389,6 +389,26 @@ function SourceBlock({
     if (focused) block.current?.scrollIntoView?.({ block: 'nearest' });
   }, [focused]);
 
+  // How a read goes is said through the app's one voice (`lib/announce.ts`), once at each turn: a
+  // status line that appears with its words is often not read at all, and the count of files read
+  // would be read file by file.
+  const phase = run?.phase;
+  useEffect(() => {
+    if (!run) return;
+    if (run.phase === 'listing') announce(`Reading ${source.name}`);
+    else if (run.phase === 'done') announce(`${source.name}: ${readLine(latest)}${run.kept ? '' : '. This read could not be kept on this device.'}`);
+    else if (run.phase === 'cancelled') announce(run.partial ? 'Stopped. What was reached is shown; it is not kept.' : 'Stopped. Nothing was reached.');
+    else if (run.phase === 'failed') announce(run.reason, { assertive: true });
+    // Once a turn: the run's own updates (a file count) are not news.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+  useEffect(() => {
+    if (note) announce(note);
+  }, [note]);
+  useEffect(() => {
+    if (hint) announce('This folder does not hold the revision it was last read at.');
+  }, [hint]);
+
   const partial = run?.phase === 'cancelled' ? held?.partial : undefined;
   const partialRows = useMemo(() => (partial ? rowsOf(fileOf(useEditorStore.getState()), source.id, partial) : null), [partial, source.id]);
   const coverage = useMemo(() => (latest ? coverageOf(latest) : null), [latest]);
@@ -467,7 +487,7 @@ function SourceBlock({
         )}
       </p>
       {hint && (
-        <p className="dc-sources-line" role="status">
+        <p className="dc-sources-line">
           <span>This folder does not hold the revision it was last read at.</span>
           <button type="button" className="dc-sources-inline" onClick={() => setHint(false)}>
             Continue
@@ -479,7 +499,7 @@ function SourceBlock({
       )}
 
       {reading ? (
-        <p className="dc-sources-line" role="status">
+        <p className="dc-sources-line">
           <span>{run?.phase === 'reading' ? `Reading ${run.read} of ${run.of} ${run.of === 1 ? 'file' : 'files'}` : 'Listing files'}</span>
           <button type="button" className="dc-sources-inline" onClick={cancelDiscovery}>
             Cancel
@@ -499,12 +519,12 @@ function SourceBlock({
         </p>
       )}
       {run?.phase === 'cancelled' && (
-        <p className="dc-sources-line" role="status">
+        <p className="dc-sources-line">
           {run.partial ? 'Stopped. What was reached is shown below; it is not kept.' : 'Stopped. Nothing was reached.'}
         </p>
       )}
       {run?.phase === 'failed' && (
-        <p className="dc-sources-line" role="status">
+        <p className="dc-sources-line">
           <span>{run.reason}</span>
           {!readOnly && connected && (
             <button type="button" className="dc-sources-inline" disabled={anyRunning} onClick={() => void read()}>
@@ -514,15 +534,11 @@ function SourceBlock({
         </p>
       )}
       {run?.phase === 'done' && !run.kept && (
-        <p className="dc-sources-line" role="status">
+        <p className="dc-sources-line">
           This read could not be kept on this device. It is shown until the diagram is closed.
         </p>
       )}
-      {note && (
-        <p className="dc-sources-note" role="status">
-          {note}
-        </p>
-      )}
+      {note && <p className="dc-sources-note">{note}</p>}
 
       {/* The file input the menu's and the line's "Import a snapshot…" open: without it there was nothing for them to open. */}
       {picker.input}
@@ -644,7 +660,7 @@ function ScopeForm({ source, current, folders, onDone }: { source: DocumentSourc
           <option key={folder} value={folder} />
         ))}
       </datalist>
-      {refused && <p role="status">That is not a folder in this source.</p>}
+      {refused && <p role="alert">That is not a folder in this source.</p>}
       <span className="dc-sources-actions">
         <Button type="submit" variant="solid">
           Use this folder

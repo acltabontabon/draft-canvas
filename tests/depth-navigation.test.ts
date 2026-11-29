@@ -4,7 +4,7 @@ import { headingTo, provideCamera, settle } from '../src/canvas/liveCamera';
 import { backOut, lookBeside, lookInside, navigateToElement, navigateToRoom, shapeLeft } from '../src/commands/depthNavigation';
 import { hasTelling } from '../src/commands/telling';
 import { forgetTrail } from '../src/commands/travel';
-import { stepTrail, trailCommands, trailState } from '../src/commands/junctions';
+import { stepTrail, trailCommands, trailState } from '../src/commands/travel';
 import { jumpCamera, jumpCommands } from '../src/commands/search';
 import type { CommandContext } from '../src/commands/types';
 import { EMPTY_PLACES, holdsJump, travel } from '../src/depth/history';

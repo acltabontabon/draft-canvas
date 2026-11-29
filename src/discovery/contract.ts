@@ -252,6 +252,12 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | nul
   return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : null;
 }
 
+/** The last name of a snapshot path (`a/b/c.yml` → `c.yml`). */
+export const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+/** The folder a snapshot path is in, `''` at the top (`a/b/c.yml` → `a/b`). */
+export const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+
 /**
  * A path as a snapshot holds one: relative, normalized, bounded, inside `scope`, with no control
  * character and no mark that changes the direction text reads in. A path is a location and is kept

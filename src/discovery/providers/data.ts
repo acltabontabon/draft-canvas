@@ -12,7 +12,7 @@
  * node once; whoever walks it counts its steps and charges them (`ProviderContext.charge`).
  */
 
-import { LineCounter, isAlias, isMap, isPair, isScalar, isSeq, parseDocument, type Document } from 'yaml';
+import { LineCounter, isMap, isPair, isScalar, isSeq, parseDocument, type Document } from 'yaml';
 
 /**
  * Characters of one file that are parsed. A Compose file is a few thousand, and a specification
@@ -115,8 +115,5 @@ export function textOf(node: unknown): string | undefined {
   if (typeof node.value === 'number' && Number.isFinite(node.value)) return String(node.value);
   return undefined;
 }
-
-/** Whether a node stands for another one (`*name`): never followed by these readers. */
-export const isAliasNode = (node: unknown): boolean => isAlias(node);
 
 export { isMap, isSeq };

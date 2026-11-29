@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { placingNote } from '../../commands/appearances';
-import { stepTrail, trailState } from '../../commands/junctions';
-import { forgetTrail } from '../../commands/travel';
+import { focusCanvas } from '../../canvas/canvasFocus';
+import { forgetTrail, stepTrail, trailState } from '../../commands/travel';
 import type { CommandContext } from '../../commands/types';
 import { nodeIndex } from '../../store/selectors';
 import { junctionOf } from '../../junctions/groups';
@@ -33,15 +33,31 @@ export function JunctionTrail({ buildCommandContext }: { buildCommandContext: ()
     if (places.documentId !== null && places.documentId !== documentId) useUiStore.getState().setPlaces(EMPTY_PLACES);
   }, [places.documentId, documentId]);
 
+  const bar = useRef<HTMLElement>(null);
   const { back, forward } = trailState({ editor: useEditorStore.getState(), ui: useUiStore.getState() });
   if ((!back && !forward) || !holdsJump(places, documentId)) return null;
+  // At either end of the history the button pressed turns off, and a button turned off lets the
+  // keyboard drop to the page: it goes to the way that is left, or to the canvas when the bar goes.
+  const step = (by: -1 | 1) =>
+    void stepTrail(buildCommandContext(), by).finally(() =>
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const left = bar.current?.querySelector<HTMLButtonElement>('.dc-junction-trail-step:not(:disabled)');
+        if (left) left.focus({ preventScroll: true });
+        else focusCanvas();
+      }),
+    );
+  const forget = () => {
+    forgetTrail();
+    focusCanvas();
+  };
 
   return (
-    <nav className="dc-junction-trail" aria-label="Where you have been" data-presenting={presenting ? 'true' : undefined}>
+    <nav ref={bar} className="dc-junction-trail" aria-label="Where you have been" data-presenting={presenting ? 'true' : undefined}>
       <TooltipGroup>
         <Tooltip content={{ title: back ? `Back to ${back.label}` : 'Nothing to go back to', shortcut: 'Shift G' }}>
           {(tip) => (
-            <button type="button" className="dc-junction-trail-step" {...tip} disabled={!back} aria-label={back ? `Go back to ${back.label}` : 'Go back'} onClick={() => void stepTrail(buildCommandContext(), -1)}>
+            <button type="button" className="dc-junction-trail-step" {...tip} disabled={!back} aria-label={back ? `Go back to ${back.label}` : 'Go back'} onClick={() => step(-1)}>
               <Icon name="arrowLeft" size={14} />
               {back && <span className="dc-junction-trail-label">{back.label}</span>}
             </button>
@@ -49,7 +65,7 @@ export function JunctionTrail({ buildCommandContext }: { buildCommandContext: ()
         </Tooltip>
         <Tooltip content={{ title: forward ? `Forward to ${forward.label}` : 'Nothing to go forward to', shortcut: 'Alt G' }}>
           {(tip) => (
-            <button type="button" className="dc-junction-trail-step" {...tip} disabled={!forward} aria-label={forward ? `Go forward to ${forward.label}` : 'Go forward'} onClick={() => void stepTrail(buildCommandContext(), 1)}>
+            <button type="button" className="dc-junction-trail-step" {...tip} disabled={!forward} aria-label={forward ? `Go forward to ${forward.label}` : 'Go forward'} onClick={() => step(1)}>
               {/* With nowhere back to go, forward is the one way there is, and says where it leads. */}
               {forward && !back && <span className="dc-junction-trail-label">{forward.label}</span>}
               <Icon name="forward" size={14} />
@@ -58,7 +74,7 @@ export function JunctionTrail({ buildCommandContext }: { buildCommandContext: ()
         </Tooltip>
         <Tooltip content={{ title: 'Forget where I have been' }}>
           {(tip) => (
-            <button type="button" className="dc-junction-trail-close" {...tip} aria-label="Forget where you have been" onClick={forgetTrail}>
+            <button type="button" className="dc-junction-trail-close" {...tip} aria-label="Forget where you have been" onClick={forget}>
               <Icon name="close" size={12} />
             </button>
           )}

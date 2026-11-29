@@ -189,6 +189,23 @@ function geometry(shapes: readonly Shape[]): unknown[] {
 }
 
 describe('how a proposed drawing looks', () => {
+  it('says PROPOSED at the floor for words, on a canvas where quiet words are only just quiet enough', async () => {
+    const { contrast } = await import('../src/lib/colour');
+    const word = (theme: typeof LIGHT) => {
+      const shapes = describeNode({ ...node(store(), 'payments'), proposed: true }, describeContext(theme)).shapes;
+      return shapes.find((shape): shape is Extract<Shape, { t: 'text' }> => shape.t === 'text' && shape.layout.lines[0]?.text === PROPOSED_WORD)!;
+    };
+    // The built-in themes' quiet words already read at that floor, and are kept.
+    for (const theme of [LIGHT, DARK]) {
+      expect(contrast(theme.textMuted, theme.canvas)).toBeGreaterThanOrEqual(4.5);
+      expect(word(theme).fill).toBe(theme.textMuted);
+    }
+    // A style's quiet words held to 3:1 only: the word takes the canvas's own words instead.
+    const faint = { ...LIGHT, textMuted: '#8d8d8d' };
+    expect(contrast(faint.textMuted, faint.canvas)).toBeLessThan(4.5);
+    expect(word(faint).fill).toBe(LIGHT.text);
+  });
+
   for (const theme of [LIGHT, DARK]) {
     for (const style of ['clean', 'sketch'] as const) {
       it(`keeps every shape where it was, adding hatching and the word (${theme === LIGHT ? 'light' : 'dark'}, ${style})`, () => {
@@ -279,6 +296,32 @@ describe('how a proposed drawing looks', () => {
     expect(proposedSetOf({ document: dragged, path: [], outer: null })).toBe(set);
     const unmarked = withProposed(dragged, { nodes: ['db'] }, false);
     expect(proposedSetOf({ document: unmarked, path: [], outer: null }).edges.size).toBe(0);
+  });
+
+  it('draws a picture of one room as the canvas does when another room decides: a Junction preview and its cache', async () => {
+    const { forgetPictures, junctionPicture, keptPicture } = await import('../src/canvas/junctionPreview');
+    const { junctionContext } = await import('../src/junctions/destination');
+    const { resolveStyle } = await import('../src/render/style/resolve');
+    // Inside Payments, a proposed drawing of Orders, which exists at the top: its leg to the
+    // Junction exists. Asked of the room alone, it would be drawn as proposed.
+    const inner = { nodes: [{ ...createNode({ id: 'orders-in', type: 'service', x: 0, y: 0 }), text: 'Orders', same: 'orders', proposed: true as const }, { ...createNode({ id: 'j-in', type: 'ellipse', x: 300, y: 20 }), text: 'A' }], edges: [createEdge({ id: 'reads', source: 'orders-in', target: 'j-in' })], flows: [], viewport: { x: 0, y: 0, zoom: 1 } };
+    const base = store();
+    const file = { ...base, nodes: base.nodes.map((entry) => (entry.id === 'orders' ? { ...entry, same: 'orders' } : entry.id === 'payments' ? { ...entry, inside: inner } : entry)) };
+    const room = { ...file, nodes: inner.nodes, edges: inner.edges, flows: [] } as DraftDocument;
+    expect(proposedIn(room).edges.has('reads')).toBe(true);
+    expect(proposedIn(file).edges.has('reads')).toBe(false);
+    const style = resolveStyle(undefined, 'clean');
+    const context = junctionContext(room, 'j-in')!;
+    forgetPictures();
+    expect(junctionPicture(room, context, style, 'light', proposedIn(file).edges).svg).not.toContain('<mask');
+    // The kept picture answers only while the file's answer for its connectors is the same.
+    expect(keptPicture('j-in', room, style, 'light', proposedIn(file).edges)).toBeDefined();
+    expect(keptPicture('j-in', room, style, 'light', new Set(['reads']))).toBeUndefined();
+    expect(junctionPicture(room, context, style, 'light', new Set(['reads'])).svg).toContain('<mask');
+    // What the preview drew before it asked the file: the room's own answer, which the canvas does not draw.
+    forgetPictures();
+    expect(junctionPicture(room, context, style, 'light').svg).toContain('<mask');
+    forgetPictures();
   });
 
   it('carries into an SVG export at the same size, and nowhere for a diagram that proposes nothing', () => {

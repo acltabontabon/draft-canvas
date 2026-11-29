@@ -258,16 +258,6 @@ function ruleMatches(rule: Ignore, names: readonly (readonly string[])[], direct
   return matched[names.length]!;
 }
 
-/** `ruleMatches`, with work to spare: for one pattern on its own. */
-export function ignoreMatches(rule: Ignore, names: readonly (readonly string[])[], directory: boolean): boolean {
-  try {
-    return ruleMatches(rule, names, directory, { left: MATCH_WORK });
-  } catch (error) {
-    if (error === SPENT) return true;
-    throw error;
-  }
-}
-
 /**
  * The patterns of one `.gitignore`, from its text. A byte-order mark at the very start is not part
  * of the first pattern (an editor on Windows puts one there, and Git reads past it).

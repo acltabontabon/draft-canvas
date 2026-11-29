@@ -10,6 +10,7 @@ import { isEditableTarget } from '../lib/isEditableTarget';
 import { prefersReducedMotion } from '../lib/motion';
 import { roomShown } from '../presentation/shown';
 import { fileOf, useEditorStore, type EditorStore } from '../store/editorStore';
+import { proposedSetOf } from '../store/proposed';
 import { useUiStore } from '../store/uiStore';
 import { pictureRoom, takePicture, rectOfEntrance, rectOfRoom, type ScreenRect } from './depthRects';
 import { flash, focusNodes, jumpCamera } from './search';
@@ -133,7 +134,7 @@ async function stepIn(nodeId: string, how: Step): Promise<boolean> {
   // inside a shape showed everything still to come, at full strength, for the length of the move.
   if (!prefersReducedMotion()) {
     const shown = roomShown(state);
-    pictureRoom({ grid: true, room: shown.room, selectedFlowId: state.selectedFlowId, shown });
+    pictureRoom({ grid: true, room: shown.room, selectedFlowId: state.selectedFlowId, shown, proposedEdges: proposedSetOf(state).edges });
   }
   // Before the room changes: whatever lands it reads this as it does (`canvas/arrival.ts`).
   ui.setArrival(landing ? { path, ...landing } : null);
@@ -194,7 +195,7 @@ async function stepOut(depth: number | undefined, how: Step): Promise<boolean> {
       : (how.landing ?? null);
   if (!prefersReducedMotion()) {
     const shown = roomShown(state);
-    pictureRoom({ grid: false, room: shown.room, selectedFlowId: state.selectedFlowId, shown });
+    pictureRoom({ grid: false, room: shown.room, selectedFlowId: state.selectedFlowId, shown, proposedEdges: proposedSetOf(state).edges });
   }
   ui.setArrival(landing ? { path, ...landing } : null);
   state.exitTo(target);

@@ -10,8 +10,8 @@ import { isArchitecture } from '../document/architectureShapes';
 import { displayNameFor } from '../document/factory';
 import { LIMITS } from '../document/limits';
 import type { DraftDocument, DraftNode } from '../document/types';
-import { canCreateInside, hasInside, ownerAt, pathKey, roomsOf, totals, type DepthPath } from '../depth/tree';
-import { appearanceIndex, appearancesOf, standIn, type Appearance } from './groups';
+import { canCreateInside, hasInside, ownerAt, pathKey, totals, type DepthPath } from '../depth/tree';
+import { appearancesOf, drawingOf, standIn, type Appearance } from './groups';
 
 /**
  * Why a part cannot be drawn again in a room, for the one who is holding it to be told:
@@ -22,17 +22,6 @@ import { appearanceIndex, appearancesOf, standIn, type Appearance } from './grou
  * `gone` — the part is no longer in the file.
  */
 export type PlacingRefusal = 'own-view' | 'already-here' | 'inside-itself' | 'no-room' | 'gone';
-
-/** A shape by id, in whichever room it is, with that room. `undefined` when the file has none. */
-export function drawingOf(file: DraftDocument, id: string): Appearance | undefined {
-  const member = appearanceIndex(file).byId.get(id);
-  if (member) return member;
-  for (const room of roomsOf(file)) {
-    const node = room.graph.nodes.find((candidate) => candidate.id === id);
-    if (node) return { node, path: room.path, owners: room.owners };
-  }
-  return undefined;
-}
 
 /**
  * Whether the part `sourceId` can be drawn again in the room at `path`, and why not when it

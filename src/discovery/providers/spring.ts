@@ -28,7 +28,7 @@
  */
 
 import { hostIsKey } from '../across';
-import type { Resolution } from '../contract';
+import { baseName, folderOf, type Resolution } from '../contract';
 import type { FoundFact, FoundLink, FoundRef, FoundUnit, Provider, ProviderContext, ProviderResult } from '../run';
 import { own, type Kept } from '../sanitize';
 import { SPRING_READER, type Said } from '../sentences';
@@ -57,8 +57,6 @@ const NOT_SOURCE: ReadonlySet<string> = new Set(['node_modules', 'target', 'buil
 const CONFIG_FILE = /^(config\/)?application(?:-([A-Za-z0-9_.]{1,40}))?\.(properties|ya?ml)$/;
 const OTHER_LANGUAGE = /^(?:java|kotlin|groovy|scala)\/.{1,400}\.(?:kt|groovy|scala)$/;
 
-const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
-const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const joinFolder = (folder: string, rest: string): string => (folder === '' ? rest : `${folder}/${rest}`);
 

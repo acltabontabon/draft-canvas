@@ -6,6 +6,7 @@
  * is not read, nothing is fetched, and the document is said to be read only as far as it goes.
  */
 
+import { baseName, folderOf } from '../contract';
 import type { ProviderContext } from '../run';
 import type { Kept } from '../sanitize';
 
@@ -21,8 +22,6 @@ export const SPEC_FOLDERS: ReadonlySet<string> = new Set(['api', 'docs', 'spec',
  */
 const NOT_READ: ReadonlySet<string> = new Set(['node_modules', 'target', 'build', 'dist', 'out', 'vendor', '.git', '.gradle', 'test', 'tests', '__tests__', 'testdata', 'test-data', 'fixtures', '__fixtures__', 'e2e']);
 
-const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
-export const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
 /** Whether `path` is somewhere a specification is read from: not under a build's or a test's folder. */
 function readable(path: string): boolean {

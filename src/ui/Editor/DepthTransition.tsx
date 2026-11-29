@@ -6,6 +6,7 @@ import { cameraEntering, cameraLeaving, DEPTH_MOVE_MS, depthEase, landingCamera,
 import { boundsOf, type Bounds } from '../../document/geometry';
 import { motionMs } from '../../lib/motion';
 import { useEditorStore } from '../../store/editorStore';
+import { proposedSetOf } from '../../store/proposed';
 import { useUiStore } from '../../store/uiStore';
 import { takePicture, type RoomPicture } from '../../commands/depthRects';
 import { clearRoomImages, createRoomImage } from '../../commands/depthImage';
@@ -126,7 +127,7 @@ export function DepthTransition() {
       picture?.image ?? Promise.resolve(null),
       // The room arrived in, as the step it lands on shows it: dimmed and lit as that step is, with
       // what a built-up telling has not reached left out. Plain, it landed lit whole and then dimmed.
-      createRoomImage(shown.room, to, box, { selectedFlowId: state.selectedFlowId ?? undefined, shown }).catch(() => null),
+      createRoomImage(shown.room, to, box, { selectedFlowId: state.selectedFlowId ?? undefined, shown, proposedEdges: proposedSetOf(state).edges }).catch(() => null),
     ]);
     const changedRoom = () => {
       const current = useEditorStore.getState();

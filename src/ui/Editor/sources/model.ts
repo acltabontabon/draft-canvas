@@ -14,7 +14,7 @@
 
 import { drawnAsShape, overviewOf, type DiscoverySelection } from '../../../agent/discovered';
 import { canCreateInside, roomsOf } from '../../../depth/tree';
-import type { Fact, FactKind, Resolution, Snapshot, UnitState } from '../../../discovery/contract';
+import { folderOf, type Fact, type FactKind, type Resolution, type Snapshot, type UnitState } from '../../../discovery/contract';
 import { compareSnapshots, STANDING_WORDS, type Standing } from '../../../discovery/diff';
 import { displayNameFor } from '../../../document/factory';
 import type { DraftDocument, DraftNode } from '../../../document/types';
@@ -393,7 +393,6 @@ const byName = (a: FactRow, b: FactRow): number => a.fact.name.localeCompare(b.f
 const STANDING: Readonly<Partial<Record<FactKind, number>>> = { module: 0, channel: 2, broker: 2, store: 2, external: 2 };
 const amongParts = (a: FactRow, b: FactRow): number => (STANDING[a.fact.kind] ?? 1) - (STANDING[b.fact.kind] ?? 1) || byName(a, b);
 
-const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 /** The one folder every place of `fact` is in, or `undefined` when it was read from more than one, or from none. */
 function folderRead(fact: Fact): string | undefined {
   const folders = new Set(fact.refs.map((ref) => folderOf(ref.path)));

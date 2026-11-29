@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { focusCanvas } from '../../canvas/canvasFocus';
 import { usePopoverPresence } from '../../canvas/usePopoverPresence';
 import type { Finding, Severity } from '../../checks/finding';
@@ -6,6 +6,7 @@ import { navigateToElement, navigateToRoom } from '../../commands/depthNavigatio
 import type { CommandContext } from '../../commands/types';
 import { ownerAt, viewOf } from '../../depth/tree';
 import type { DraftDocument } from '../../document/types';
+import { announce } from '../../lib/announce';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { count } from '../../lib/plural';
 import { hasProposed } from '../../document/proposed';
@@ -124,6 +125,18 @@ function ChecksBody({ buildCommandContext }: { buildCommandContext: () => Comman
   );
 
   const { error, warning, info } = checks.counts;
+  const summary =
+    checks.findings.length === 0
+      ? 'Read from the drawing alone'
+      : [error ? count(error, 'problem') : '', warning ? `${warning} worth a look` : '', info ? count(info, 'note') : ''].filter(Boolean).join(' · ');
+  // Asked to read with what is proposed, or without it, the answer changes where the person is not
+  // looking: it is said once. An edit's own change is seen where it was made, and is not.
+  const readFor = useRef(withProposed);
+  useEffect(() => {
+    if (readFor.current === withProposed) return;
+    readFor.current = withProposed;
+    announce(checks.findings.length === 0 ? 'Nothing found' : summary);
+  }, [withProposed, checks, summary]);
   return (
     <>
       <div className="dc-points-scroll">
@@ -158,11 +171,7 @@ function ChecksBody({ buildCommandContext }: { buildCommandContext: () => Comman
         )}
       </div>
       <div className="dc-points-foot">
-        <span className="dc-muted dc-points-hint">
-          {checks.findings.length === 0
-            ? 'Read from the drawing alone'
-            : [error ? count(error, 'problem') : '', warning ? `${warning} worth a look` : '', info ? count(info, 'note') : ''].filter(Boolean).join(' · ')}
-        </span>
+        <span className="dc-muted dc-points-hint">{summary}</span>
       </div>
     </>
   );

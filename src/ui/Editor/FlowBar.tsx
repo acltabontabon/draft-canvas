@@ -276,6 +276,23 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
     const timer = window.setTimeout(() => setClosingNote(null), motionMs(CONTEXTUAL_MAX_MS));
     return () => window.clearTimeout(timer);
   }, [closingNote]);
+  // A long note scrolls inside its line, and what scrolls must be in a keyboard's reach: it takes a
+  // Tab stop only then, so a short note adds none to the bar.
+  const noteRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const line = noteRef.current;
+    if (!line) return;
+    line.removeAttribute('tabindex');
+    if (noteNow === null) return;
+    let live = true;
+    // Measured once it has opened: it opens from no height at all.
+    void Promise.all((line.getAnimations?.() ?? []).map((animation) => animation.finished.catch(() => undefined))).then(() => {
+      if (live && line.isConnected && line.scrollHeight > line.clientHeight + 1) line.tabIndex = 0;
+    });
+    return () => {
+      live = false;
+    };
+  }, [noteNow]);
 
   if (!playback.active) return null;
   // Following a presenter (`useFollowPresenter`) lights their step on this canvas, and the step's
@@ -425,7 +442,7 @@ export function FlowBar({ playback, follower = false }: { playback: FlowPlayback
               (the status above is the audience's): it is on screen for the presenter to read. It
               opens upward and closes again over a beat, so the controls under it never move. */}
           {note && (
-            <span className="dc-explain-note" role="note" aria-label="Your note for this step" aria-hidden={noteNow === null ? true : undefined}>
+            <span ref={noteRef} className="dc-explain-note" role="note" aria-label="Your note for this step" aria-hidden={noteNow === null ? true : undefined}>
               {note}
             </span>
           )}

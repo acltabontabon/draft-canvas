@@ -9,8 +9,8 @@
  * (`travel.ts`), with its trail and its arrival. This file reads the stores and calls their
  * actions; it changes no document itself.
  */
-import { counterpartsOf, type Appearance } from '../appearances/groups';
-import { detailOf, drawingOf, placingRefusal, whereOf, type PlacingRefusal } from '../appearances/places';
+import { counterpartsOf, drawingOf, type Appearance } from '../appearances/groups';
+import { detailOf, placingRefusal, whereOf, type PlacingRefusal } from '../appearances/places';
 import { isArchitecture } from '../document/architectureShapes';
 import { displayNameFor } from '../document/factory';
 import type { DraftDocument, DraftNode } from '../document/types';

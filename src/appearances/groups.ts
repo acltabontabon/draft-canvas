@@ -403,7 +403,8 @@ export interface DrawnAgain {
 }
 
 /** A shape by id, in whichever room it is, with that room. */
-function locate(file: DraftDocument, id: string): Appearance | undefined {
+/** A shape by id, in whichever room it is, with that room. `undefined` when the file has none. */
+export function drawingOf(file: DraftDocument, id: string): Appearance | undefined {
   const member = appearanceIndex(file).byId.get(id);
   if (member) return member;
   for (const room of roomsOf(file)) {
@@ -429,7 +430,7 @@ function locate(file: DraftDocument, id: string): Appearance | undefined {
  * included), the room is inside one of the thing's own drawings, or the file is full.
  */
 export function drawAgain(file: DraftDocument, sourceId: string, path: DepthPath, at: { x: number; y: number }): DrawnAgain | null {
-  const source = locate(file, sourceId);
+  const source = drawingOf(file, sourceId);
   if (!source || !isArchitecture(source.node)) return null;
   if (path.length > LIMITS.maxInsideDepth) return null;
   const owner = ownerAt(file, path);

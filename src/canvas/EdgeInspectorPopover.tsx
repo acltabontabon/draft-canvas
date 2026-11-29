@@ -1553,7 +1553,7 @@ function ExpandedPanel({
         <Button
           variant="quiet"
           className="dc-part-proposed-toggle"
-          aria-pressed={edge.proposed === true}
+          // Its words name what it does, so it is no toggle: a pressed "Mark as existing" read as both.
           onClick={() => useEditorStore.getState().markProposed({ edges: [edge.id] }, !edge.proposed)}
         >
           {edge.proposed ? 'Mark as existing' : 'Mark as proposed'}

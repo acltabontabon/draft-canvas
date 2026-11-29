@@ -16,7 +16,7 @@ import {
 } from '../../src/commands/appearances';
 import { settle } from '../../src/canvas/liveCamera';
 import { contextMenuCommandsFor } from '../../src/commands/contextMenu';
-import { stepTrail } from '../../src/commands/junctions';
+import { stepTrail } from '../../src/commands/travel';
 import { commandsFor, isReadSafe, primaryCommandsFor } from '../../src/commands/registry';
 import type { CommandContext } from '../../src/commands/types';
 import { createDocument, createNode } from '../../src/document/factory';
