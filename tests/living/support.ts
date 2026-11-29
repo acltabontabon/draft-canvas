@@ -17,6 +17,10 @@ export const SOURCE = { id: 'src_shop', name: 'shop' };
 export const SHOP = (): Record<string, string> => fixture('shop');
 
 /** A reading of `files`, handed the earlier one so a file that is gone is said to be. */
+/** A whole read of the shop takes a few seconds, and more than vitest's ten for a hook on a loaded
+ *  CI runner with coverage on: every hook that reads it waits this long. */
+export const READ_TIMEOUT = 60_000;
+
 export const read = (files: Record<string, string>, previous?: Snapshot, options: { budget?: number; commit?: string } = {}): Promise<Snapshot> =>
   discover(memoryReader(files), {
     source: SOURCE,

@@ -68,6 +68,7 @@ import { Tooltip, TooltipGroup } from '../ui/common/Tooltip';
 import {
   BOUNDARY_PRESET_DESCRIPTIONS,
   BOUNDARY_PRESET_OPTION_LABELS,
+  NODE_TYPE_LABELS,
   NOTE_LABELS,
   TEXT_ROLE_OPTION_LABELS,
 } from '../lib/nodeKindLabels';
@@ -79,6 +80,9 @@ import { DATABASE_ICON_OPTIONS } from './dataStoreOptions';
 import { rightClearance } from './canvasFrame';
 import { rectOfInternal } from './edgeGeometry';
 import { useToolbarHeight } from './useToolbarHeight';
+import { useCanvasChrome } from './useCanvasChrome';
+import { OverlayHeader } from './OverlayHeader';
+import { SHAPE_GLYPH } from './overlayGlyphs';
 import { useOverlayPosition, type OverlayFrame } from './useOverlayPosition';
 import { useFocusPill } from './useFocusPill';
 import { usePopoverDrag } from './usePopoverDrag';
@@ -537,6 +541,15 @@ function ElementInspectorBody({
   // it), against a box measured then and not on every pan and zoom, with a little room around it
   // (it arrives 4px above where it rests).
   const focusPill = useFocusPill();
+  // The editor's own chrome over the canvas (the Flows and Checks panels, the Depth chip…), watched
+  // while this is open, so the popover never opens under any of it.
+  const chrome = useCanvasChrome();
+  const chromeSources = useMemo(() => [chrome.subscribe], [chrome]);
+  const chromeRects = (frame: OverlayFrame) => {
+    const origin = frame.flowToScreenPosition({ x: 0, y: 0 });
+    const zoom = frame.flowToScreenPosition({ x: 1, y: 0 }).x - origin.x;
+    return chrome.rects().map((box) => ({ x: (box.x - origin.x) / zoom, y: (box.y - origin.y) / zoom, width: box.width / zoom, height: box.height / zoom }));
+  };
   const indicatorRects = (frame: OverlayFrame) => {
     const pill = focusPill.current;
     if (!pill) return [];
@@ -583,7 +596,7 @@ function ElementInspectorBody({
     const clearances = { ...baseClearances, right: rightClearance(flowPanelOpen, LEFT_CLEARANCE, frame.root.right) };
     const next = interactionActive
       ? current
-      : resolvePlacement(current, anchors, frame.flowToScreenPosition, frame.size, clearances, [...connectedRects(), ...indicatorRects(frame)]);
+      : resolvePlacement(current, anchors, frame.flowToScreenPosition, frame.size, clearances, [...connectedRects(), ...indicatorRects(frame), ...chromeRects(frame)]);
     // Clamped on screen, a popover whose shape is wholly out of view (the window was made smaller, or
     // the camera panned away) floats over empty canvas pointing at nothing. Hidden then, in place —
     // it returns, state and all, when the shape does.
@@ -595,7 +608,7 @@ function ElementInspectorBody({
       hidden,
       transform: placementTransform(next, anchors, frame.size, clearances, frame.flowToScreenPosition, frame.screenToOverlay),
     };
-  }, interactionActive || dragControl.moved);
+  }, { frozen: interactionActive || dragControl.moved, sources: chromeSources });
 
   if (!displayNode || !displayInternal || !rect || !anchors || !target) return null;
 
@@ -635,7 +648,18 @@ function ElementInspectorBody({
       >
         {/* The caret ties the popover to the element it belongs to — see `.dc-popover-caret`. */}
         <span className="dc-popover-caret" aria-hidden="true" />
-        <button type="button" className="dc-popover-drag-zone" aria-label="Move element popup" tabIndex={-1} data-pointer-only {...dragControl.handle} />
+        {/* The header every canvas editor wears: what it edits, a grip, and × — the same on a
+            connector's editor. Left out while text is being written, when the format bar stands alone. */}
+        {!editingText && (
+          <OverlayHeader
+            icon={SHAPE_GLYPH}
+            title={NODE_TYPE_LABELS[displayNode.type]}
+            meta={displayNode.text?.trim() || undefined}
+            closeLabel="Close element options"
+            onClose={() => useEditorStore.getState().setSelection({ nodes: [], edges: [] })}
+            drag={dragControl.handle}
+          />
+        )}
         <div className="dc-popover-inner">
           {insideSequence && displayNode.sequence ? (
             <SequenceInspectorRow

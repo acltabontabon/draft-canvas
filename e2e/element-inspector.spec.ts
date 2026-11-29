@@ -155,11 +155,13 @@ test.describe('element inspector popover', () => {
     await page.locator('.dc-node').first().click();
     const popup = page.locator('.dc-element-inspector');
     await expect(popup).toBeVisible();
-    expect((await popup.boundingBox())!.width).toBeLessThan(150);
+    // Small: its header and a few tools, never the width of a shape's full editor.
+    expect((await popup.boundingBox())!.width).toBeLessThan(200);
     const start = (await popup.boundingBox())!;
     const junction = (await page.locator('.dc-node').first().boundingBox())!;
     expect(start.x).toBeGreaterThan(junction.x + junction.width + 8);
-    const moveEdge = (await page.getByRole('button', { name: 'Move element popup' }).boundingBox())!;
+    // Moved by its header, the grip every canvas editor wears.
+    const moveEdge = (await popup.locator('.dc-overlay-head-title').boundingBox())!;
     await page.mouse.move(moveEdge.x + moveEdge.width / 2, moveEdge.y + moveEdge.height / 2);
     await page.mouse.down();
     await page.mouse.move(moveEdge.x + moveEdge.width / 2 + 80, moveEdge.y + moveEdge.height / 2 + 60, { steps: 5 });

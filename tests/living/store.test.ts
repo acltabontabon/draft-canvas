@@ -16,7 +16,7 @@ import { resetLiving, useLivingStore } from '../../src/store/livingStore';
 import { __resetSourcesStore } from '../../src/store/sourcesStore';
 import { useUiStore } from '../../src/store/uiStore';
 import { inlineWorker } from '../sources/support';
-import { drawn, nodesOf, read, SHOP, SOURCE, tokensOf } from './support';
+import { drawn, nodesOf, read, READ_TIMEOUT, SHOP, SOURCE, tokensOf } from './support';
 
 /** Living Architecture on the page: it reads on its own, and changes the diagram only when the person says so. */
 
@@ -30,7 +30,7 @@ let diagram: DraftDocument;
 beforeAll(async () => {
   base = await read(SHOP());
   diagram = drawn(base, { facts: overviewOf(base), links: base.links.map((link) => link.id) });
-});
+}, READ_TIMEOUT);
 
 /** A folder as the shell would observe it: tokens from the bytes, a tree of them, and a line of work. */
 function shell(initial: Record<string, string>) {

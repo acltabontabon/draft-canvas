@@ -6,7 +6,7 @@ import { updateNode } from '../../src/document/operations';
 import type { DraftDocument } from '../../src/document/types';
 import type { Drift } from '../../src/living/contract';
 import { counted, driftOf, exactMoves, type DriftInput } from '../../src/living/drift';
-import { byName, drawn, nodesOf, read, SHOP, SOURCE, tokensOf } from './support';
+import { byName, drawn, nodesOf, read, READ_TIMEOUT, SHOP, SOURCE, tokensOf } from './support';
 
 /** What a diagram's source reads as now against what was reviewed: only what changed what is drawn, said plainly. */
 
@@ -30,7 +30,7 @@ beforeAll(async () => {
   baseline = await read(files);
   // The overview of the shop, drawn as a person would first draw it from the Sources panel.
   diagram = drawn(baseline, { facts: overviewOf(baseline), links: baseline.links.map((link) => link.id) });
-});
+}, READ_TIMEOUT);
 
 async function against(changed: Record<string, string>, extra: Partial<DriftInput> = {}): Promise<Drift> {
   const current = await read(changed, baseline);

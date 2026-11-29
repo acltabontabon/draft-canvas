@@ -100,7 +100,11 @@ export async function connect(page: Page, fromIndex: number, toIndex: number) {
   // hidden and the next drag starts on bare canvas.
   await page.mouse.move(1, 1);
   await source.hover();
-  const handle = (await source.locator('.dc-handle').nth(1).boundingBox())!;
+  // Revealed by the hover, which can land a frame late on a busy machine: a press before then
+  // lands on the shape and moves it instead of drawing a connector.
+  const grip = source.locator('.dc-handle').nth(1);
+  await expect(grip).toBeVisible();
+  const handle = (await grip.boundingBox())!;
   const target = (await page.locator('.dc-node').nth(toIndex).boundingBox())!;
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();

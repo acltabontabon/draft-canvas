@@ -762,6 +762,14 @@ export interface UiStore {
    * the gesture people repeat most.
    */
   quietEdgeId: string | null;
+  /**
+   * The selected connector's editor, when the canvas has no room for it clear of the connector's own
+   * controls: `away` hands it to the status bar, `expanded` is the person opening it there anyway —
+   * over whatever it covers, by their choice, until their next drag or Escape. Transient: never saved.
+   */
+  connectorOptions: { edgeId: string; state: 'away' | 'expanded' } | null;
+  /** Whether the connector editor's "More" section is open — a view preference while editing, never saved. */
+  connectorMoreOpen: boolean;
   /** True once a newer app build has finished downloading in the background
    *  and is waiting to be activated — see `serviceWorker.ts`
    *  and `AboutDialog.tsx`'s update-ready state. */
@@ -1043,6 +1051,8 @@ export interface UiStore {
   setRecoveryConnect: (gesture: UiStore['recoveryConnect']) => void;
   setEditingText: (id: string | null) => void;
   setQuietEdge: (id: string | null) => void;
+  setConnectorOptions: (options: { edgeId: string; state: 'away' | 'expanded' } | null) => void;
+  setConnectorMoreOpen: (open: boolean) => void;
   notify: (message: string, tone?: Toast['tone'], action?: ToastAction, alternatives?: ToastAction[]) => void;
   dismiss: (id: number) => void;
   /** Holds every toast's auto-dismiss while the pointer or focus is on them, so there's time to
@@ -1266,6 +1276,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
   recoveryConnect: null,
   editingTextId: null,
   quietEdgeId: null,
+  connectorOptions: null,
+  connectorMoreOpen: false,
   updateReady: false,
   lastSeenProductRelease: readLastSeenRelease(),
   commandPaletteOpen: false,
@@ -1445,6 +1457,13 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setRecoveryConnect: (recoveryConnect) => set({ recoveryConnect }),
   setEditingText: (editingTextId) => set({ editingTextId }),
   setQuietEdge: (quietEdgeId) => set((state) => (state.quietEdgeId === quietEdgeId ? state : { quietEdgeId })),
+  setConnectorOptions: (connectorOptions) =>
+    set((state) =>
+      state.connectorOptions?.edgeId === connectorOptions?.edgeId && state.connectorOptions?.state === connectorOptions?.state
+        ? state
+        : { connectorOptions },
+    ),
+  setConnectorMoreOpen: (connectorMoreOpen) => set((state) => (state.connectorMoreOpen === connectorMoreOpen ? state : { connectorMoreOpen })),
 
   notify(message, tone = 'info', action, alternatives) {
     // The same message again (a paste refused twice in a row) restarts the one already showing

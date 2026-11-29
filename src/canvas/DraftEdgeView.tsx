@@ -6,9 +6,9 @@ import { LIMITS } from '../document/limits';
 import { reconnectProblem } from '../document/reconnect';
 import { anchorOnShape } from '../document/queueGeometry';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
-import { useInternalNode, useReactFlow, type EdgeProps } from '@xyflow/react';
+import { useInternalNode, useReactFlow, useReactFlowStoreApi, type EdgeProps } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
-import type { DraftEdge, DraftNode, DraftPoint } from '../document/types';
+import type { DraftEdge, DraftNode, DraftPoint, EdgeRouting } from '../document/types';
 import { capabilityFor, categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { edgeTierInPlayback, findFlow, lensEdgeTier, stepIndexOf, type ExplainTier } from '../document/flow';
 import { explaining, stepContextOf } from '../presentation/stepContext';
@@ -72,7 +72,8 @@ import { useHeldForLanding } from './buildUpArrival';
 import { pointInBox } from '../lib/math';
 import { isImeKeyEvent } from '../lib/isEditableTarget';
 import { EdgeBendHandles, type BendPreview } from './EdgeBendHandles';
-import { translateWaypoints } from '../edges/waypoints';
+import { stepPolyline, translateWaypoints } from '../edges/waypoints';
+import { connectorOverlayOf, type LabelSide } from './connectorOverlay';
 import { computeEdgeRoutes, edgeRoutes, routedCaption, routedLabel, searchAllowed, type EdgeRouteInputs, type EdgeRoutes } from '../edges/edgeRoutes';
 import { endpointPlan } from '../edges/endpoints';
 import { sequenceAnchorRect } from '../edges/sequenceAnchors';
@@ -1303,6 +1304,23 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           which has no notion of this app's per-side offsets or custom routing.
         */}
         {selected && mode !== 'present' && (
+          <ConnectorOverlayPublisher
+            edgeId={edge.id}
+            routing={edge.routing}
+            route={route}
+            still={!reshaping}
+            anchor={ownWords ? { x: ownWords.left, y: ownWords.top, width: ownWords.width, height: ownWords.height } : { x: labelX - 4, y: labelY - 4, width: 8, height: 8 }}
+            labelSide={chipSide}
+            condition={conditionBox}
+            marks={markRow?.box}
+            reply={responseLabel && responseLayout && !portal ? replyBox(responseLabel, responseLayout) : undefined}
+            bends={soleSelection && !edge.portal}
+            source={sourceRect}
+            target={targetRect}
+            nearby={routeObstacles}
+          />
+        )}
+        {selected && mode !== 'present' && (
           <EdgeEditHandles
             edge={edge}
             route={route}
@@ -1558,6 +1576,83 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   );
 });
 
+type BoxLike = { x: number; y: number; width: number; height: number };
+
+/** The reply's words as drawn — the box `edges/describe.ts` measures for the export. */
+function replyBox(at: { x: number; y: number; side: Side }, layout: { width: number; height: number }): BoxLike {
+  const width = layout.width + LABEL_PADDING_X * 2;
+  const height = layout.height + LABEL_PADDING_Y * 2;
+  const { left, top } = labelChipRect(at.side, at.x, at.y, width, height);
+  return { x: left, y: top, width, height };
+}
+const boxKey = (box: BoxLike | undefined) => (box ? `${Math.round(box.x)},${Math.round(box.y)},${Math.round(box.width)},${Math.round(box.height)}` : '');
+
+/**
+ * Hands the selected connector's geometry, as this view just drew it, to the canvas editor that has
+ * to keep clear of it (`connectorOverlay.ts`). Mounted only for a selected connector, so no other
+ * connector pays for it; it publishes once per real change — never mid-drag, when the drawn line is a
+ * preview and the drag itself says where the pointer is — and forgets on unmount, which covers a
+ * deselect, a delete, an undo, a remote change and leaving the room alike.
+ */
+function ConnectorOverlayPublisher({
+  edgeId,
+  routing,
+  route,
+  still,
+  anchor,
+  labelSide,
+  condition,
+  marks,
+  reply,
+  bends,
+  source,
+  target,
+  nearby,
+}: {
+  edgeId: string;
+  routing: EdgeRouting;
+  route: RoutedEdge;
+  still: boolean;
+  anchor: BoxLike;
+  labelSide: LabelSide;
+  condition: BoxLike | undefined;
+  marks: BoxLike | undefined;
+  reply: BoxLike | undefined;
+  bends: boolean;
+  source: BoxLike;
+  target: BoxLike;
+  nearby: readonly BoxLike[];
+}) {
+  const { optionsStore } = useReactFlowStoreApi();
+  const store = connectorOverlayOf(optionsStore);
+  const document = useEditorStore((state) => state.document);
+  // Every render of the selected connector offers its geometry; the store keeps it only when
+  // something it says changed (`key`), so an unchanged connector re-places nothing.
+  useLayoutEffect(() => {
+    if (!still) return;
+    const stepped = routing !== 'straight' && routing !== 'bezier';
+    store.publish({
+      key: [route.d, labelSide, bends ? 1 : 0, route.status ?? '', boxKey(anchor), boxKey(condition), boxKey(marks), boxKey(reply), boxKey(source), boxKey(target), nearby.length].join('|'),
+      edgeId,
+      doc: document,
+      routing,
+      source: route.source,
+      target: route.target,
+      polyline: route.points ?? (stepped ? stepPolyline(route.d) : [route.source, route.target]),
+      d: route.d,
+      anchor,
+      labelSide,
+      chips: [condition, marks, reply].filter((box): box is BoxLike => box !== undefined),
+      bends,
+      ends: [source, target],
+      nearby: nearby.slice(0, 24),
+      ...(route.status ? { status: route.status } : {}),
+    });
+  });
+  useEffect(() => () => store.clear(edgeId), [store, edgeId]);
+  return null;
+}
+
 /**
  * A selected connector's handles: one at each end, to re-point it, and — beside them, for the same
  * pointer-priority reason — the bend handles. Hidden while an end is being re-pointed: the line the
@@ -1647,6 +1742,7 @@ export function EdgeEndpointHandle({
   onDrag: (override: DragOverride | null) => void;
 }) {
   const { screenToFlowPosition } = useReactFlow();
+  const overlay = connectorOverlayOf(useReactFlowStoreApi().optionsStore);
   // Only a selected connector mounts these handles, so this whole-array subscription is paid by
   // at most two components — never by every connector on the canvas.
   const nodes = useEditorStore((state) => state.document.nodes);
@@ -1704,8 +1800,9 @@ export function EdgeEndpointHandle({
     dragStarted.current = false;
     startClient.current = null;
     activePointer.current = null;
+    overlay.endGesture(edgeId);
     onDrag(null);
-  }, [onDrag]);
+  }, [onDrag, overlay, edgeId]);
 
   // `endDrag` already runs on a normal pointer-up/Escape, but if the component unmounts mid-drag
   // — this edge is deleted while its endpoint is being dragged, or `mode` flips to `'present'`
@@ -1772,8 +1869,10 @@ export function EdgeEndpointHandle({
         lastHover.current = hoverKey;
         useUiStore.getState().setReconnectHoverTarget(hoverId, handleId);
       }
+      // Where the drag is, for the editor beside the connector to keep out of its way.
+      overlay.setGesture({ edgeId, kind: 'endpoint', endpoint, point, drop: node ? rectOf(node) : null });
     },
-    [edgeId, endpoint, findDropNode, onDrag, screenToFlowPosition],
+    [edgeId, endpoint, findDropNode, onDrag, screenToFlowPosition, overlay],
   );
 
   const onPointerUp = useCallback(

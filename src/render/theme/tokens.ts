@@ -167,6 +167,81 @@ export function boundaryLine(theme: Theme, accent: Accent | undefined): string {
 }
 
 /**
+ * The application's own surfaces for what floats over the canvas to edit it — popovers, their
+ * companions, menus, tooltips — one set per tone, and nothing else.
+ *
+ * Read by name only, never from a theme object: a diagram's style may repaint its canvas, its shapes
+ * and the editor around them (`render/style/scheme.ts`), but it cannot reach these, so an editing
+ * surface over any diagram is still recognisably the app's and never takes on a shape's colours.
+ * A dressed editor still picks the tone — a dark diagram gets the app's dark overlay — through the
+ * `data-theme` the dress writes (`applyThemeVariables` below).
+ *
+ * The surface is lifted clear of both the canvas and the default shape fill, with no outline a
+ * shape would wear: a hairline ring and a soft two-layer shadow say "above the drawing", the
+ * accent marks only what is chosen or focused. Literal values throughout, so nothing is worked out
+ * again from a diagram's colours by `var()` further down. `tests/overlay-tokens.test.ts` holds both
+ * the separation from shapes and the text contrast on every surface here.
+ */
+export interface OverlayTokens {
+  surface: string;
+  /** An inset ground inside an overlay (a section, a trough) — never a shape's fill. */
+  well: string;
+  'surface-hover': string;
+  border: string;
+  'border-strong': string;
+  text: string;
+  'text-muted': string;
+  'text-faint': string;
+  accent: string;
+  'accent-soft': string;
+  danger: string;
+  caution: string;
+  shadow: string;
+}
+
+const OVERLAY: Record<ThemeName, OverlayTokens> = {
+  dark: {
+    surface: '#232832',
+    well: '#1a1e25',
+    'surface-hover': '#2c323e',
+    border: '#353c49',
+    'border-strong': '#47505f',
+    text: '#eceef2',
+    'text-muted': '#a3acba',
+    'text-faint': '#949dab',
+    accent: DARK.selection,
+    'accent-soft': DARK.selectionSoft,
+    danger: '#ef8296',
+    caution: '#e9ae4f',
+    shadow: '0 0 0 1px rgba(0, 0, 0, 0.5), 0 14px 36px -12px rgba(0, 0, 0, 0.7), 0 3px 8px -3px rgba(0, 0, 0, 0.45)',
+  },
+  light: {
+    surface: '#ffffff',
+    well: '#f4f5f7',
+    'surface-hover': '#eef0f3',
+    border: '#e1e4e9',
+    'border-strong': '#bfc5ce',
+    text: '#1a1d23',
+    'text-muted': '#555c69',
+    'text-faint': '#626a78',
+    accent: LIGHT.selection,
+    'accent-soft': LIGHT.selectionSoft,
+    danger: '#b0334d',
+    caution: '#9a6412',
+    shadow: '0 0 0 1px rgba(19, 24, 32, 0.07), 0 14px 36px -14px rgba(19, 24, 32, 0.3), 0 3px 8px -3px rgba(19, 24, 32, 0.12)',
+  },
+};
+
+export function overlayTokens(name: ThemeName): OverlayTokens {
+  return OVERLAY[name];
+}
+
+/** The overlay tokens as the CSS custom properties `.dc-overlay` reads (`--dc-overlay-*`). */
+export function overlayVariables(name: ThemeName): Record<string, string> {
+  return Object.fromEntries(Object.entries(OVERLAY[name]).map(([key, value]) => [`--dc-overlay-${key}`, value]));
+}
+
+/**
  * Mirrors the theme onto the document root as CSS custom properties, so the
  * stylesheets and the exporter can never disagree about what "teal" means.
  */
@@ -201,6 +276,8 @@ export function applyThemeVariables(theme: Theme, root: HTMLElement): void {
     set(`accent-${name}-text`, palette.text);
     set(`accent-${name}-chip`, palette.chip);
   }
+  // The overlays' own surfaces, by tone alone: whatever repainted this theme cannot reach them.
+  for (const [name, value] of Object.entries(overlayVariables(theme.name))) root.style.setProperty(name, value);
   root.dataset.theme = theme.name;
   root.style.colorScheme = theme.name;
 }
