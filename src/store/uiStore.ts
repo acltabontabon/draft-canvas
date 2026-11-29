@@ -293,6 +293,19 @@ export interface SourcePreview {
   /** That view as it would be after adding. */
   nodes: readonly DraftNode[];
   edges: readonly DraftEdge[];
+  /**
+   * The whole diagram as it would be after adding. What is added may go inside shapes: a view the
+   * person looks into while the preview is up shows its own part of it, read from here.
+   */
+  after: DraftDocument;
+  /**
+   * Of the new shapes, the ones that go inside shapes and not into the view the preview opened on:
+   * how many, in how many views. `unseen`: some of those views are inside shapes that are
+   * themselves new, so there is nowhere to look until they are added.
+   */
+  within?: { shapes: number; views: number; unseen: boolean };
+  /** What is placed or shown another way than asked, as sentences. */
+  notes?: readonly string[];
   /** `editorStore.revision` when it was worked out: any edit since makes it stale. */
   revision: number;
   /** New shapes, new connectors, and shapes or connectors that only gain a reference. */

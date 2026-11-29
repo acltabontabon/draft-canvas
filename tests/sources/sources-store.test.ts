@@ -30,6 +30,7 @@ import {
   useSourcesStore,
 } from '../../src/store/sourcesStore';
 import { useUiStore } from '../../src/store/uiStore';
+import { fixture } from '../discovery/spring-support';
 import { COMPOSE, inlineWorker } from './support';
 
 /**
@@ -459,8 +460,8 @@ describe('reading a source', () => {
 });
 
 describe('adding what was chosen from a snapshot', () => {
-  const read = async (): Promise<{ id: string; snapshot: Snapshot }> => {
-    const { access } = fakeAccess();
+  const read = async (files?: Record<string, string>): Promise<{ id: string; snapshot: Snapshot }> => {
+    const { access } = fakeAccess(files);
     setSourceAccess(access);
     const { id } = (await connectFolder())!;
     await runDiscovery(id);
@@ -486,6 +487,30 @@ describe('adding what was chosen from a snapshot', () => {
     expect(everyNode().map((node) => node.id)).toEqual(['web']);
     useEditorStore.getState().redo();
     expect(everyNode()).toHaveLength(chosen.length + 1);
+  });
+
+  it('adds an application with its modules inside it and their controllers inside those, as one undo step', async () => {
+    const { id, snapshot } = await read(fixture('shop'));
+    const byId = new Map(snapshot.facts.map((fact) => [fact.id, fact]));
+    const app = snapshot.facts.find((fact) => fact.kind === 'application' && fact.name === 'orders-api')!;
+    const inApp = (within: string | undefined): boolean => within !== undefined && (within === app.id || inApp(byId.get(within)?.within));
+    const facts = snapshot.facts.filter((fact) => fact.id === app.id || (inApp(fact.within) && (fact.kind === 'module' || (fact.kind === 'entry-point' && byId.get(fact.within!)?.kind !== 'entry-point')))).map((fact) => fact.id);
+    const before = file();
+    const steps = useEditorStore.getState().history.past.length;
+    const result = await addFromSnapshot(id, { facts });
+    expect(result).toEqual({ added: true, skipped: [] });
+    // Three views were written to, and it is one step to undo.
+    expect(useEditorStore.getState().history.past).toHaveLength(steps + 1);
+    const after = file();
+    expect(after.nodes.map((node) => node.text)).toEqual(['Storefront', 'orders-api']);
+    expect(after.nodes[0]).toEqual(before.nodes[0]);
+    const application = after.nodes[1]!;
+    expect(application.inside!.nodes.map((node) => node.text).sort()).toEqual(['config', 'domain', 'messaging', 'payments', 'service', 'web']);
+    expect(application.inside!.nodes.find((node) => node.text === 'web')!.inside!.nodes.map((node) => node.text).sort()).toEqual(['CatalogController', 'OrdersController']);
+    useEditorStore.getState().undo();
+    expect(everyNode().map((node) => node.id)).toEqual(['web']);
+    useEditorStore.getState().redo();
+    expect(everyNode()).toHaveLength(1 + facts.length);
   });
 
   it('adds nothing twice, and nothing without a snapshot', async () => {

@@ -194,6 +194,20 @@ async function scanSources(page: Page, title: string, where: string) {
   await panel.getByRole('button', { name: 'Where orders-db was read' }).click();
   await expect(panel.getByRole('button', { name: 'Add to the diagram' })).toBeVisible();
   await scan(page, `${where}, with what was found`, { targetSize: true });
+  // A second source, read by the Spring Boot reader: a tree four levels deep, opened to a module's
+  // component candidates and a controller's endpoints, with a row telling where it was read.
+  await panel.getByRole('button', { name: 'Connect another source…' }).click();
+  await panel.locator('input[type="file"]').first().setInputFiles({ name: 'shop.discovery.json', mimeType: 'application/json', buffer: readFileSync('tests/fixtures/sources/spring/shop.discovery.json') });
+  const controller = panel.getByRole('treeitem', { name: /^OrdersController,/ });
+  await expect(controller).toHaveAttribute('aria-level', '3');
+  await controller.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(panel.getByRole('treeitem', { name: 'GET /api/v1/orders, entry point' })).toHaveAttribute('aria-level', '4');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(panel.getByText('Drawn as part of OrdersController.')).toBeVisible();
+  await panel.getByRole('treeitem', { name: 'Show more (3 left)' }).first().click();
+  await scan(page, `${where}, a Spring Boot source as a tree`, { targetSize: true });
   // Escape closes it and hands the keyboard back to the canvas.
   await panel.getByRole('button', { name: 'Close sources' }).focus();
   await page.keyboard.press('Escape');

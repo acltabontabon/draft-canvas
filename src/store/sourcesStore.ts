@@ -459,6 +459,8 @@ interface WorkedOut {
   /** The file with the choice added: `before` itself when nothing would change. */
   file: DraftDocument;
   skipped: Projection['skipped'];
+  /** What would be written another way than asked: a shape beside its whole, a link shown by where a shape is. */
+  notes: NonNullable<Projection['notes']>;
   refused?: string;
 }
 
@@ -473,7 +475,7 @@ async function workOut(sourceId: string, selection: DiscoverySelection): Promise
   const editor = useEditorStore.getState();
   const before = fileOf(editor);
   const revision = editor.revision;
-  const nothing = (refused: string, skipped: Projection['skipped'] = []): WorkedOut => ({ before, revision, file: before, skipped, refused });
+  const nothing = (refused: string, skipped: Projection['skipped'] = []): WorkedOut => ({ before, revision, file: before, skipped, notes: [], refused });
   if (!snapshot || !sourceOf(before, sourceId)) return nothing('There is nothing read from that source yet.');
   if (isInteracting()) return nothing('Something is being dragged on the canvas.');
   const projection = projectDiscovery(before, snapshot, selection);
@@ -494,7 +496,7 @@ async function workOut(sourceId: string, selection: DiscoverySelection): Promise
   } catch (error) {
     return nothing(error instanceof AgentError ? error.message : 'What was chosen could not be added.', projection.skipped);
   }
-  return { before, revision, file, skipped: projection.skipped };
+  return { before, revision, file, skipped: projection.skipped, notes: projection.notes ?? [] };
 }
 
 export interface PreviewedFromSnapshot {
@@ -503,6 +505,8 @@ export interface PreviewedFromSnapshot {
   before: DraftDocument;
   revision: number;
   skipped: Projection['skipped'];
+  /** What would be placed or shown another way than asked, each with how. Empty when there is none. */
+  notes: NonNullable<Projection['notes']>;
   refused?: string;
 }
 
@@ -511,8 +515,8 @@ export interface PreviewedFromSnapshot {
  * The diagram, its history and what is saved are untouched.
  */
 export async function previewFromSnapshot(sourceId: string, selection: DiscoverySelection): Promise<PreviewedFromSnapshot> {
-  const { before, revision, file, skipped, refused } = await workOut(sourceId, selection);
-  return { before, revision, skipped, ...(file === before ? {} : { file }), ...(refused === undefined ? {} : { refused }) };
+  const { before, revision, file, skipped, notes, refused } = await workOut(sourceId, selection);
+  return { before, revision, skipped, notes, ...(file === before ? {} : { file }), ...(refused === undefined ? {} : { refused }) };
 }
 
 /**

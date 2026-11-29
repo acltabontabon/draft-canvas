@@ -61,10 +61,19 @@ export function sourceOf(path: string, module: string, file: JavaFile): Source {
   return { path, file, module, explicit, wild, staticMembers, staticWild };
 }
 
+/** The types of one full name: the first declared, and the first in each file and in each build module. One name declared many times is still looked up in one step. */
+interface Named {
+  first: Known;
+  bySource: Map<Source, Known>;
+  byModule: Map<string, Known>;
+}
+
 export class TypeIndex {
-  private readonly byFqn = new Map<string, Known[]>();
+  private readonly byFqn = new Map<string, Named>();
   private readonly fields = new WeakMap<JavaType, Map<string, JavaField>>();
   private readonly supers = new WeakMap<Known, Known[]>();
+  /** By build module, then by package: so an application looks only at the packages it reaches. */
+  private readonly byPackage = new Map<string, Map<string, Known[]>>();
   readonly all: Known[] = [];
 
   add(source: Source): void {
@@ -72,8 +81,16 @@ export class TypeIndex {
       const fqn = source.file.package ? `${source.file.package}.${type.qualified}` : type.qualified;
       const known: Known = { fqn, type, source };
       const held = this.byFqn.get(fqn);
-      if (held) held.push(known);
-      else this.byFqn.set(fqn, [known]);
+      if (!held) this.byFqn.set(fqn, { first: known, bySource: new Map([[source, known]]), byModule: new Map([[source.module, known]]) });
+      else {
+        if (!held.bySource.has(source)) held.bySource.set(source, known);
+        if (!held.byModule.has(source.module)) held.byModule.set(source.module, known);
+      }
+      const packages = this.byPackage.get(source.module) ?? new Map<string, Known[]>();
+      this.byPackage.set(source.module, packages);
+      const beside = packages.get(source.file.package);
+      if (beside) beside.push(known);
+      else packages.set(source.file.package, [known]);
       this.all.push(known);
     }
   }
@@ -82,7 +99,12 @@ export class TypeIndex {
   find(fqn: string, from?: Source): Known | undefined {
     const held = this.byFqn.get(fqn);
     if (!held) return undefined;
-    return (from && (held.find((known) => known.source === from) ?? held.find((known) => known.source.module === from.module))) ?? held[0];
+    return (from && (held.bySource.get(from) ?? held.byModule.get(from.module))) ?? held.first;
+  }
+
+  /** The packages of a build module that hold a type, each with its types. */
+  packagesOf(module: string): ReadonlyMap<string, readonly Known[]> {
+    return this.byPackage.get(module) ?? NO_PACKAGES;
   }
 
   /** What `name` refers to where it is written: in `source`, inside the type `enclosing` (its qualified name). */
@@ -155,6 +177,8 @@ export class TypeIndex {
   }
 }
 
+const NO_PACKAGES: ReadonlyMap<string, readonly Known[]> = new Map();
+
 /** The last part of a name: `Service` of `org.springframework.stereotype.Service`. */
 export const simpleName = (name: string): string => name.slice(name.lastIndexOf('.') + 1);
 
@@ -221,6 +245,7 @@ export const ANNOTATIONS: Readonly<Record<string, readonly string[]>> = {
   AllArgsConstructor: ['lombok.AllArgsConstructor'],
   Generated: ['javax.annotation.processing.Generated', 'jakarta.annotation.Generated', 'javax.annotation.Generated'],
   AliasFor: [`${SPRING}.core.annotation.AliasFor`],
+  NoRepositoryBean: [`${SPRING}.data.repository.NoRepositoryBean`],
 };
 
 /** Types of the framework this reader looks for where they are used, by simple name. */
@@ -309,8 +334,9 @@ export function textOf(index: TypeIndex, source: Source, enclosing: string | und
 /** What the constant `name` says, when it is a `static final` (or an interface's) field set to text in the files read. */
 function constantOf(index: TypeIndex, source: Source, enclosing: string | undefined, name: string, depth: number): Text {
   const dot = name.lastIndexOf('.');
-  const read = (owner: Known | undefined, member: string): Text => {
-    if (!owner) return null;
+  /** What the field of that name says; `null` when it is there and is not a constant set to text; `undefined` when there is no such field. */
+  const read = (owner: Known | undefined, member: string): Text | undefined => {
+    if (!owner) return undefined;
     for (const known of index.lineage(owner)) {
       const field = index.field(known.type, member);
       if (!field) continue;
@@ -318,20 +344,21 @@ function constantOf(index: TypeIndex, source: Source, enclosing: string | undefi
       if (!fixed || !field.value) return null;
       return textOf(index, known.source, known.type.qualified, field.value, depth + 1);
     }
-    return null;
+    return undefined;
   };
-  if (dot !== -1) return read(index.refer(source, enclosing, name.slice(0, dot)).own, name.slice(dot + 1));
-  // Its own type and the types that one is declared in.
+  if (dot !== -1) return read(index.refer(source, enclosing, name.slice(0, dot)).own, name.slice(dot + 1)) ?? null;
+  // Its own type and the types that one is declared in. The nearest field of the name is the one
+  // meant: one that is not a constant ends the search, and nothing further out is taken for it.
   const pkg = source.file.package;
   for (let outer = enclosing; outer; outer = outer.includes('.') ? outer.slice(0, outer.lastIndexOf('.')) : undefined) {
     const found = read(index.find(pkg ? `${pkg}.${outer}` : outer, source), name);
-    if (found) return found;
+    if (found !== undefined) return found;
   }
   const owner = source.staticMembers.get(name);
-  if (owner) return read(index.find(owner, source), name);
+  if (owner) return read(index.find(owner, source), name) ?? null;
   for (const wildcard of source.staticWild) {
     const found = read(index.find(wildcard, source), name);
-    if (found) return found;
+    if (found !== undefined) return found;
   }
   return null;
 }

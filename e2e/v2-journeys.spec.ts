@@ -541,7 +541,7 @@ test.describe('journeys', () => {
       expect(box.x + box.width, name).toBeLessThanOrEqual(edge);
     }
     await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
-    await expect(group('Applications').getByRole('listitem').filter({ hasText: 'catalog' })).toContainText('Drawn');
+    await expect(group('Applications').getByRole('treeitem').filter({ hasText: 'catalog' })).toContainText('Drawn');
 
     // One undo takes all of it away again.
     await page.locator('.react-flow__pane').click({ position: { x: 30, y: 300 } });
@@ -555,7 +555,7 @@ test.describe('journeys', () => {
     await shape(page, 'orders').locator('.dc-node').click();
     await group('Applications').getByRole('checkbox', { name: 'orders', exact: true }).check();
     await panel.getByRole('button', { name: 'This is Orders' }).click();
-    const orders = group('Applications').getByRole('listitem').filter({ hasText: 'orders' });
+    const orders = group('Applications').getByRole('treeitem').filter({ hasText: 'orders' });
     await expect(orders).toContainText('Drawn');
     await expect(orders.getByRole('checkbox')).toHaveCount(0);
     await expect(drawn).toHaveCount(4);

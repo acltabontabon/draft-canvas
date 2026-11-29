@@ -208,10 +208,24 @@ describe('from what was found to a change to the diagram', () => {
       const projection = projectDiscovery(before, snapshot, selection);
       expect(projection, reason).toEqual({ requests: [], skipped: [{ id, reason }] });
     }
-    // Ends in two different views cannot be joined by one connector.
+    // Ends in two different views are never joined across them: the connector is between the shapes that hold each, where the two views meet.
     const split = send(before, projectDiscovery(before, snapshot, { facts: [fact(snapshot, 'mailer').id], inside: 'orders' }));
     const across = projectDiscovery(split, snapshot, { links: [link(snapshot, 'orders-api', 'mailer').id], drawnAs: { [fact(snapshot, 'orders-api').id]: 'web' } });
-    expect(across).toEqual({ requests: [], skipped: [{ id: link(snapshot, 'orders-api', 'mailer').id, reason: 'Its ends are in different views.' }] });
+    expect(across.skipped).toEqual([]);
+    expect(across.requests).toHaveLength(1);
+    expect(across.requests[0]!.view).toEqual([]);
+    // Those two are joined already, the same way round: that connector is the link, and gets its references.
+    expect(across.requests[0]!.ops).toEqual([{ op: 'update', id: 'browse', set: { evidence: [expect.objectContaining({ path: 'docker-compose.yml', source: 'src_shop' })] } }]);
+    const joined = send(split, across);
+    untouched(split, joined, ['browse']);
+    expect(joined.edges.filter((edge) => edge.source === 'web' && edge.target === 'orders')).toHaveLength(1);
+    expect(node(joined, 'orders').inside!.edges).toEqual(node(split, 'orders').inside!.edges);
+    // With no connector between them yet, one is drawn there, and only there.
+    const other = projectDiscovery(split, snapshot, { links: [link(snapshot, 'orders-api', 'mailer').id], drawnAs: { [fact(snapshot, 'orders-api').id]: 'store' } });
+    expect(other.requests.map((request) => [request.view, request.ops])).toEqual([[[], [{ op: 'add', relationships: [expect.objectContaining({ from: 'store', to: 'orders', semantic: 'dependsOn' })] }]]]);
+    // And one end inside the other is shown by where it is: no connector, and it is said so.
+    const within = projectDiscovery(split, snapshot, { links: [link(snapshot, 'orders-api', 'mailer').id], drawnAs: { [fact(snapshot, 'orders-api').id]: 'orders' } });
+    expect(within).toEqual({ requests: [], skipped: [], notes: [{ id: link(snapshot, 'orders-api', 'mailer').id, note: 'One of its ends is inside the other: shown by where the shape is, not by a connector.' }] });
   });
 
   it('holds an element to eight references, keeping the ones it has', async () => {

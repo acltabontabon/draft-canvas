@@ -11,7 +11,7 @@
  * Each reader goes over its text once, forward.
  */
 
-import { IDENT, isPunct, isWord, literal, tokenize } from './javaTokens';
+import { IDENT, isPunct, isWord, literal, tokenize, word, type Tokens } from './javaTokens';
 
 /** Characters of one build file that are read. */
 export const MAX_BUILD_LENGTH = 512 * 1024;
@@ -91,12 +91,37 @@ export interface GradleBuild {
 
 const STARTER = /(?:^|[:'"\s])(spring-boot-starter-(?:data-[a-z0-9-]{1,40}|jdbc))(?=$|[:'"\s@])/;
 
+/**
+ * The configurations whose dependencies an application is built and run with. Never a test's
+ * (`testImplementation`, `testFixturesApi`, `integrationTestImplementation`), and never an `exclude`.
+ */
+const MAIN_CONFIGURATIONS: ReadonlySet<string> = new Set(['implementation', 'api', 'compileOnly', 'runtimeOnly']);
+
+/**
+ * Whether the statement token `at` is part of begins with a main configuration: the nearest word
+ * before it that starts a line or follows `{`, `}` or `;`, a bounded number of tokens back.
+ */
+function inMainConfiguration(t: Tokens, at: number): boolean {
+  for (let index = at - 1, steps = 0; index >= 0 && steps < 24; index -= 1, steps += 1) {
+    const code = t.code[index];
+    if (code === 0x7b || code === 0x7d || code === 0x3b) return false;
+    if (t.kind[index] !== IDENT) continue;
+    const before = t.code[index - 1];
+    if (index === 0 || t.line[index - 1] !== t.line[index] || before === 0x7b || before === 0x7d || before === 0x3b) return MAIN_CONFIGURATIONS.has(word(t, index));
+  }
+  return false;
+}
+
 export function readGradleBuild(text: string): GradleBuild {
   const t = tokenize(text);
   const build: GradleBuild = { projects: [], starters: [], work: t.work };
   for (let at = 0; at < t.count; at += 1) {
     build.work += 1;
     if (t.kind[at] === IDENT) {
+      if ((isWord(t, at, 'project') && isPunct(t, at + 1, '(')) || (isWord(t, at, 'projects') && isPunct(t, at + 1, '.'))) {
+        build.work += 24;
+        if (!inMainConfiguration(t, at)) continue;
+      }
       if (isWord(t, at, 'project') && isPunct(t, at + 1, '(')) {
         // `project(':a')`, `project(path: ':a')`, `project(path = ":a")`.
         let next = at + 2;
@@ -113,7 +138,9 @@ export function readGradleBuild(text: string): GradleBuild {
     const text = literal(t, at);
     if (text === null) continue;
     const starter = text.match(STARTER);
-    if (starter && build.starters.length < MAX_ENTRIES) build.starters.push({ value: starter[1]!, line: t.line[at]! });
+    if (!starter) continue;
+    build.work += 24;
+    if (inMainConfiguration(t, at) && build.starters.length < MAX_ENTRIES) build.starters.push({ value: starter[1]!, line: t.line[at]! });
   }
   return build;
 }
@@ -122,7 +149,7 @@ export interface Pom {
   artifactId?: Located;
   /** The folders its `<modules>` list, relative to the POM's own. */
   modules: (Located & { profile: boolean })[];
-  /** The `artifactId` of each dependency it declares. */
+  /** The `artifactId` of each dependency that is there when the application runs: not `test` or `provided`, and not optional. */
   dependencies: Located[];
   /** A module written with a `${property}`: line of the first. */
   computed?: number;
@@ -130,7 +157,8 @@ export interface Pom {
   work: number;
 }
 
-const WANTED: ReadonlySet<string> = new Set(['project/artifactId', 'project/modules/module', 'project/profiles/profile/modules/module', 'project/dependencies/dependency/artifactId']);
+const DEPENDENCY = 'project/dependencies/dependency';
+const WANTED: ReadonlySet<string> = new Set(['project/artifactId', 'project/modules/module', 'project/profiles/profile/modules/module', `${DEPENDENCY}/artifactId`, `${DEPENDENCY}/scope`, `${DEPENDENCY}/optional`]);
 const MAX_POM_DEPTH = 6;
 
 /**
@@ -142,6 +170,8 @@ export function readPom(text: string): Pom | null {
   const names: string[] = [];
   let depth = 0;
   let isProject = false;
+  /** The dependency being read: kept when its closing tag is reached, by what it said of itself. */
+  let dependency: { artifact?: Located; scope?: string; optional?: string } | undefined;
   let at = 0;
   let row = 1;
   let counted = 0;
@@ -179,6 +209,12 @@ export function readPom(text: string): Pom | null {
     // A declaration or a processing instruction: neither is an element.
     if (second === 0x3f || second === 0x21) continue;
     if (second === 0x2f) {
+      if (depth === 3 && dependency && names.slice(0, 3).join('/') === DEPENDENCY) {
+        // There when the application runs: no scope or `compile` or `runtime`, and not optional.
+        const runs = dependency.scope === undefined || dependency.scope === 'compile' || dependency.scope === 'runtime';
+        if (dependency.artifact && runs && dependency.optional !== 'true' && pom.dependencies.length < MAX_ENTRIES) pom.dependencies.push(dependency.artifact);
+        dependency = undefined;
+      }
       if (depth > 0) depth -= 1;
       if (names.length > depth) names.length = depth;
       continue;
@@ -201,6 +237,7 @@ export function readPom(text: string): Pom | null {
     depth += 1;
     if (depth > MAX_POM_DEPTH) continue;
     const path = names.slice(0, depth).join('/');
+    if (path === DEPENDENCY) dependency = {};
     if (!WANTED.has(path)) continue;
     // Its text: up to the next tag, when that is near.
     // Looked for only as far as a value reaches.
@@ -211,8 +248,11 @@ export function readPom(text: string): Pom | null {
     if (value === '') continue;
     const line = lineOf(open);
     if (path === 'project/artifactId') pom.artifactId ??= { value, line };
-    else if (path === 'project/dependencies/dependency/artifactId') {
-      if (pom.dependencies.length < MAX_ENTRIES) pom.dependencies.push({ value, line });
+    else if (path.startsWith(`${DEPENDENCY}/`)) {
+      if (!dependency) continue;
+      if (path.endsWith('/artifactId')) dependency.artifact ??= { value, line };
+      else if (path.endsWith('/scope')) dependency.scope ??= value;
+      else dependency.optional ??= value;
     } else if (value.includes('$')) pom.computed ??= line;
     else if (pom.modules.length < MAX_ENTRIES) pom.modules.push({ value, line, profile: path.startsWith('project/profiles/') });
   }

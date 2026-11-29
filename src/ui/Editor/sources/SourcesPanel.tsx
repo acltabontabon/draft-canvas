@@ -198,7 +198,7 @@ function SourcesBody({ buildCommandContext }: { buildCommandContext: () => Comma
 
   // What is ticked, held to what can still be ticked: a row that was drawn since is no longer a choice.
   const held = chosen ? rowsBySource[chosen.sourceId] : undefined;
-  const picked = useMemo(() => (chosen && held ? held.rows.rows.filter((row) => chosen.ids.has(row.fact.id) && selectable(row)) : []), [chosen, held]);
+  const picked = useMemo(() => (chosen && held ? held.rows.rows.filter((row) => chosen.ids.has(row.id) && selectable(held.rows, row)) : []), [chosen, held]);
   const source = chosen ? sources.find((entry) => entry.id === chosen.sourceId) : undefined;
 
   return (

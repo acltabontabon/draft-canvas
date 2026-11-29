@@ -21,12 +21,14 @@
  * annotation processor would generate is seen.
  */
 
-import { IDENT, isPunct, isWord, literal, STRING, tokenize, word, type Tokens } from './javaTokens';
+import { IDENT, isPunct, isWord, literal, NUMBER, STRING, tokenize, translateEscapes, word, type Tokens } from './javaTokens';
 
 /** A type as it is written where it is used: its name, and the names of its type arguments. */
 export interface TypeRef {
   name: string;
   args: string[];
+  /** Its arguments have arguments of their own, or a wildcard: more than their names would be needed to compare them. */
+  deep?: true;
 }
 
 /** The value of an annotation's argument, a constant's initializer or a call's argument, as far as it is read. */
@@ -41,6 +43,8 @@ export type Value =
   | { is: 'annotation'; annotation: Annotation }
   /** `new OrderPlaced(…)`: the type made, and nothing of how. */
   | { is: 'new'; name: string }
+  /** A whole number written out: `60000`, `5_000L`. */
+  | { is: 'number'; value: number }
   /** Anything else: a number, a call, an expression. Not read. */
   | { is: 'other' };
 
@@ -90,6 +94,14 @@ export interface JavaMethod {
   /** Absent for a constructor. */
   returns?: TypeRef;
   calls: JavaCall[];
+  /**
+   * Names its body declares for itself: a local, a loop variable, a lambda's parameter. Found by
+   * shape, and wide on purpose: a name wrongly taken for a local is left unresolved, never resolved
+   * through a field it only shares a name with.
+   */
+  locals: string[];
+  /** `this.field = name;` in its body, exactly that. `from` is `''` when the field is set to anything else. */
+  assigns: { field: string; from: string }[];
 }
 
 export type TypeKind = 'class' | 'interface' | 'enum' | 'record' | 'annotation';
@@ -99,6 +111,8 @@ export interface JavaType {
   name: string;
   /** With the types it is declared inside: `Orders.Line`. */
   qualified: string;
+  /** The names of its type parameters: `T` of `Handler<T>`. */
+  typeParams: string[];
   line: number;
   annotations: Annotation[];
   modifiers: string[];
@@ -128,6 +142,8 @@ export interface JavaFile {
   stoppedAt?: number;
   /** Lines at which something was not understood and was stepped over. The first few. */
   skipped: number[];
+  /** The line at which a limit of this reader was first reached: what was past it there was not kept. */
+  capped?: number;
   /** Steps taken, the tokenizer's included. */
   work: number;
 }
@@ -139,7 +155,9 @@ const MAX_TYPE_DEPTH = 12;
 const MAX_VALUE_DEPTH = 6;
 const MAX_ITEMS = 64;
 const MAX_NAME = 400;
-const MAX_CALLS = 200;
+/** Listed calls kept from one file. Far more than a class makes; one that reaches it is said to have. */
+const MAX_CALLS = 10_000;
+const MAX_LOCALS = 400;
 const MAX_CALL_ARGS = 3;
 const MAX_CHAIN = 12;
 
@@ -175,6 +193,10 @@ const OTHER: Value = { is: 'other' };
 interface Cursor {
   t: Tokens;
   at: number;
+  /** Listed calls kept so far, in the whole file. */
+  calls: number;
+  /** Whether the type arguments last read went deeper than their names. */
+  deep: boolean;
   /** Tokens are read up to here: the end, or where brackets stopped pairing. */
   limit: number;
   file: JavaFile;
@@ -195,15 +217,22 @@ function closeOf(c: Cursor, open: number): number {
   return close;
 }
 
+/** Says a limit was reached at this token. The file is then not said to have been read to its end. */
+function capped(c: Cursor, index: number): void {
+  c.file.capped ??= c.t.line[Math.max(0, Math.min(index, c.t.count - 1))] ?? 1;
+}
+
 function skippedAt(c: Cursor, index: number): void {
   if (c.file.skipped.length < 8) c.file.skipped.push(c.t.line[Math.min(index, c.t.count - 1)] ?? 1);
 }
 
 /** What a Java file declares. It never throws on what the text holds. */
 export function readJava(text: string): JavaFile {
-  const t = tokenize(text);
-  const file: JavaFile = { package: '', packageLine: 0, packageAnnotations: [], imports: [], types: [], skipped: [], work: t.work };
-  const c: Cursor = { t, at: 0, limit: t.broken >= 0 ? t.broken : t.count, file };
+  // Unicode escapes first, as the language has it: what an escape spells is what is read.
+  const translated = translateEscapes(text);
+  const t = tokenize(translated.text, translated.marked);
+  const file: JavaFile = { package: '', packageLine: 0, packageAnnotations: [], imports: [], types: [], skipped: [], work: t.work + (translated.text === text ? 0 : text.length) };
+  const c: Cursor = { t, at: 0, calls: 0, deep: false, limit: t.broken >= 0 ? t.broken : t.count, file };
   try {
     readTop(c);
   } catch (error) {
@@ -241,7 +270,18 @@ function readTop(c: Cursor): void {
       const wildcard = isPunct(t, c.at, '.') && isPunct(t, c.at + 1, '*');
       if (wildcard) c.at += 2;
       if (name && file.imports.length < 2_000) file.imports.push({ name, isStatic, wildcard });
+      else if (name) capped(c, c.at);
       continue;
+    }
+    if (isWord(t, c.at, 'module') || (isWord(t, c.at, 'open') && isWord(t, c.at + 1, 'module'))) {
+      // A module declaration (`module-info.java`): nothing in it is one of the things this reader reports.
+      let open = c.at;
+      while (open < c.limit && !isPunct(t, open, '{') && !isPunct(t, open, ';')) open += 1;
+      file.work += open - c.at;
+      if (isPunct(t, open, '{')) {
+        c.at = closeOf(c, open) + 1;
+        continue;
+      }
     }
     const kind = typeKeyword(c);
     if (kind) readTypeDeclaration(c, kind, prefix, undefined, 0);
@@ -263,6 +303,7 @@ function readPrefix(c: Cursor, end: number): Prefix {
     if (isPunct(t, c.at, '@') && !isWord(t, c.at + 1, 'interface')) {
       const annotation = readAnnotation(c, 0);
       if (annotation && prefix.annotations.length < MAX_ITEMS) prefix.annotations.push(annotation);
+      else if (annotation) capped(c, c.at);
       continue;
     }
     if (t.kind[c.at] !== IDENT) break;
@@ -305,7 +346,10 @@ function readQualified(c: Cursor, end: number): string {
   const last = c.at - 1;
   // Read as one piece of the text only when it was written as one: no space or comment inside it.
   const length = t.end[last]! - t.start[from]!;
-  if (length > MAX_NAME) return '';
+  if (length > MAX_NAME) {
+    capped(c, from);
+    return '';
+  }
   if (length === countLength(t, from, last)) return t.text.slice(t.start[from]!, t.end[last]!);
   let name = '';
   for (let index = from; index <= last; index += 2) name += (index === from ? '' : '.') + word(t, index);
@@ -337,13 +381,14 @@ function readAnnotation(c: Cursor, depth: number): Annotation | null {
             c.at += 2;
             const value = readValue(c, close, depth + 1);
             if (args.size < MAX_ITEMS && key.length <= 64) args.set(key, value);
+            else capped(c, c.at);
           } else skipToComma(c, close);
           if (isPunct(t, c.at, ',')) c.at += 1;
         }
       } else if (c.at < close) {
         args.set('value', readValue(c, close, depth + 1));
       }
-    }
+    } else if (c.at < close) capped(c, c.at);
     c.at = close + 1;
   }
   return name ? { name, line, args } : null;
@@ -359,6 +404,7 @@ function readValue(c: Cursor, end: number, depth: number): Value {
     c.at += 1;
     (parts ??= [value]).push(readPrimary(c, end, depth));
   }
+  if (parts && parts.length > 16) capped(c, c.at);
   if (parts) value = parts.length > 16 || parts.some((part) => part.is !== 'string' && part.is !== 'name') ? OTHER : { is: 'concat', parts };
   if (c.at < end && !isPunct(t, c.at, ',')) {
     // More follows than a value this reader reads: a call, an operator, a cast.
@@ -381,6 +427,7 @@ function readPrimary(c: Cursor, end: number, depth: number): Value {
   if (isPunct(t, c.at, '{')) {
     const close = closeOf(c, c.at);
     if (depth >= MAX_VALUE_DEPTH) {
+      capped(c, c.at);
       c.at = close + 1;
       return OTHER;
     }
@@ -394,6 +441,7 @@ function readPrimary(c: Cursor, end: number, depth: number): Value {
       }
       const item = readValue(c, close, depth + 1);
       if (items.length < MAX_ITEMS) items.push(item);
+      else capped(c, c.at);
     }
     c.at = close + 1;
     return { is: 'array', items };
@@ -416,6 +464,12 @@ function readPrimary(c: Cursor, end: number, depth: number): Value {
     const name = readQualified(c, end);
     if (!name) return OTHER;
     return name.endsWith('.class') ? { is: 'class', name: name.slice(0, -'.class'.length) } : { is: 'name', name };
+  }
+  if (kind === NUMBER) {
+    const digits = word(t, c.at);
+    c.at += 1;
+    const whole = digits.length <= 18 && /^[0-9][0-9_]*[lL]?$/.test(digits) ? Number(digits.replace(/[_lL]/g, '')) : NaN;
+    return Number.isSafeInteger(whole) ? { is: 'number', value: whole } : OTHER;
   }
   c.at += 1;
   return OTHER;
@@ -471,10 +525,13 @@ function readTypeArguments(c: Cursor, end: number): string[] {
   const args: string[] = [];
   let depth = 1;
   let expecting = true;
+  c.deep = false;
   c.at += 1;
   while (c.at < end && depth > 0) {
     c.file.work += 1;
     const code = t.code[c.at]!;
+    // An argument with arguments of its own, or a wildcard: its name alone does not say what it is.
+    if (code === 0x3c || code === 0x3f) c.deep = true;
     if (code === 0x3c) depth += 1;
     else if (code === 0x3e) depth -= 1;
     else if (code === 0x2c) expecting = expecting || depth === 1;
@@ -489,6 +546,7 @@ function readTypeArguments(c: Cursor, end: number): string[] {
       if (depth === 1 && expecting && !isWord(t, c.at, 'extends') && !isWord(t, c.at, 'super')) {
         const name = readQualified(c, end);
         if (name && args.length < 8) args.push(name);
+        else if (name) capped(c, c.at);
         expecting = false;
         continue;
       }
@@ -506,7 +564,11 @@ function readTypeRef(c: Cursor, end: number): TypeRef | null {
   const name = readQualified(c, end);
   if (!name) return null;
   let args: string[] = [];
-  if (isPunct(t, c.at, '<')) args = readTypeArguments(c, end);
+  let deep = false;
+  if (isPunct(t, c.at, '<')) {
+    args = readTypeArguments(c, end);
+    deep = c.deep;
+  }
   // `Outer<T>.Inner`: what follows is part of the same type, and is not kept.
   while (c.at + 1 < end && isPunct(t, c.at, '.') && t.kind[c.at + 1] === IDENT) {
     c.at += 1;
@@ -514,7 +576,7 @@ function readTypeRef(c: Cursor, end: number): TypeRef | null {
     if (isPunct(t, c.at, '<')) readTypeArguments(c, end);
   }
   while (isPunct(t, c.at, '[') && isPunct(t, c.at + 1, ']')) c.at += 2;
-  return { name, args };
+  return deep ? { name, args, deep: true } : { name, args };
 }
 
 function readTypeDeclaration(c: Cursor, kind: TypeKind, prefix: Prefix, outer: string | undefined, depth: number): void {
@@ -525,10 +587,11 @@ function readTypeDeclaration(c: Cursor, kind: TypeKind, prefix: Prefix, outer: s
     return;
   }
   const name = word(t, c.at);
-  const type: JavaType = { kind, name, qualified: outer ? `${outer}.${name}` : name, line: t.line[c.at]!, annotations: prefix.annotations, modifiers: prefix.modifiers, supers: [], fields: [], methods: [], initializers: [] };
+  const type: JavaType = { kind, name, qualified: outer ? `${outer}.${name}` : name, line: t.line[c.at]!, annotations: prefix.annotations, modifiers: prefix.modifiers, typeParams: [], supers: [], fields: [], methods: [], initializers: [] };
   c.at += 1;
   if (depth <= MAX_TYPE_DEPTH && file.types.length < 2_000) file.types.push(type);
-  if (isPunct(t, c.at, '<')) readTypeArguments(c, c.limit);
+  else capped(c, c.at);
+  if (isPunct(t, c.at, '<')) type.typeParams = readTypeArguments(c, c.limit);
   if (kind === 'record' && isPunct(t, c.at, '(')) {
     const close = closeOf(c, c.at);
     for (const param of readParams(c, c.at, close)) type.fields.push({ name: param.name, type: param.type, annotations: param.annotations, modifiers: ['private', 'final'], line: type.line, initialized: false });
@@ -542,6 +605,7 @@ function readTypeDeclaration(c: Cursor, kind: TypeKind, prefix: Prefix, outer: s
       const ref = readTypeRef(c, c.limit);
       if (!ref) break;
       if (keep && type.supers.length < MAX_ITEMS) type.supers.push(ref);
+      else if (keep) capped(c, c.at);
       if (!isPunct(t, c.at, ',')) break;
       c.at += 1;
     }
@@ -641,6 +705,7 @@ function readParams(c: Cursor, open: number, close: number): JavaParam[] {
     while (c.at < close && isPunct(t, c.at, '.')) c.at += 1;
     if (type && c.at < close && t.kind[c.at] === IDENT) {
       if (params.length < MAX_ITEMS) params.push({ name: word(t, c.at), type, annotations: prefix.annotations });
+      else capped(c, c.at);
       c.at += 1;
       while (isPunct(t, c.at, '[') && isPunct(t, c.at + 1, ']')) c.at += 2;
     }
@@ -656,8 +721,9 @@ function readMethod(c: Cursor, type: JavaType, prefix: Prefix, returns: TypeRef 
   const line = t.line[c.at]!;
   const open = c.at + 1;
   const close = closeOf(c, open);
-  const method: JavaMethod = { name, line, annotations: prefix.annotations, modifiers: prefix.modifiers, params: readParams(c, open, close), ...(returns ? { returns } : {}), calls: [] };
+  const method: JavaMethod = { name, line, annotations: prefix.annotations, modifiers: prefix.modifiers, params: readParams(c, open, close), ...(returns ? { returns } : {}), calls: [], locals: [], assigns: [] };
   if (type.methods.length < 2_000) type.methods.push(method);
+  else capped(c, open);
   c.at = close + 1;
   // Array dimensions after the parameters, and what it throws: neither is kept.
   while (c.at < end && !isPunct(t, c.at, '{') && !isPunct(t, c.at, ';') && !isWord(t, c.at, 'default')) {
@@ -670,7 +736,10 @@ function readMethod(c: Cursor, type: JavaType, prefix: Prefix, returns: TypeRef 
   }
   if (isPunct(t, c.at, '{')) {
     const bodyClose = closeOf(c, c.at);
-    method.calls = readCalls(c, c.at + 1, bodyClose);
+    const body = readBody(c, c.at + 1, bodyClose);
+    method.calls = body.calls;
+    method.locals = body.locals;
+    method.assigns = body.assigns;
     c.at = bodyClose + 1;
   } else if (isWord(t, c.at, 'default')) {
     // An annotation's element with a default: `String value() default "";`.
@@ -688,14 +757,16 @@ function readFields(c: Cursor, type: JavaType, prefix: Prefix, typeRef: TypeRef,
     }
     const field: JavaField = { name: word(t, c.at), type: typeRef, annotations: prefix.annotations, modifiers: prefix.modifiers, line: t.line[c.at]!, initialized: false };
     if (type.fields.length < 2_000) type.fields.push(field);
+    else capped(c, c.at);
     c.at += 1;
     while (isPunct(t, c.at, '[') && isPunct(t, c.at + 1, ']')) c.at += 2;
     if (isPunct(t, c.at, '=')) {
       field.initialized = true;
       c.at += 1;
       const semi = endOfStatement(c, end);
-      const calls = readCalls(c, c.at, semi);
-      if (calls.length > 0 && type.initializers.length < 200) type.initializers.push({ name: field.name, line: field.line, annotations: [], modifiers: field.modifiers, params: [], returns: field.type, calls });
+      const { calls } = readBody(c, c.at, semi);
+      if (calls.length > 0 && type.initializers.length < 200) type.initializers.push({ name: field.name, line: field.line, annotations: [], modifiers: field.modifiers, params: [], returns: field.type, calls, locals: [], assigns: [] });
+      else if (calls.length > 0) capped(c, c.at);
       const value = readValue(c, semi, 0);
       // Read as a value only when it is the whole of what the field is set to.
       if (c.at === semi) field.value = value;
@@ -715,15 +786,78 @@ function readFields(c: Cursor, type: JavaType, prefix: Prefix, typeRef: TypeRef,
   }
 }
 
-/** The calls in `CALLS` between two tokens of a body, each with what it is called on and its first arguments. */
-function readCalls(c: Cursor, from: number, to: number): JavaCall[] {
+/** Words that stand before a name where a type would, and are not one. */
+const NOT_A_TYPE: ReadonlySet<string> = new Set(['return', 'throw', 'new', 'else', 'case', 'assert', 'yield', 'do', 'instanceof', 'goto', 'break', 'continue', 'default', 'this', 'super']);
+
+interface Body {
+  calls: JavaCall[];
+  locals: string[];
+  assigns: { field: string; from: string }[];
+}
+
+/**
+ * What is read of a body, in one pass over its tokens: the calls in `CALLS`, each with what it is
+ * called on and its first arguments; the names the body declares for itself; and `this.x = …`
+ * where it sets a field. A block whose condition is the literal `false` is stepped over: what is in
+ * it is not something the method does.
+ */
+function readBody(c: Cursor, from: number, to: number): Body {
   const { t } = c;
   const calls: JavaCall[] = [];
+  const locals: string[] = [];
+  const assigns: Body['assigns'] = [];
+  const local = (index: number): void => {
+    if (locals.length < MAX_LOCALS) locals.push(word(t, index));
+    else capped(c, index);
+  };
   for (let index = from; index < to; index += 1) {
     c.file.work += 1;
-    if (t.kind[index] !== IDENT || t.code[index + 1] !== 0x28 || t.code[index - 1] !== 0x2e || t.end[index]! - t.start[index]! > 16) continue;
+    if (t.kind[index] !== IDENT) {
+      // `(a, b) ->`: the names between the brackets are the lambda's own.
+      if (t.code[index] === 0x29 && t.code[index + 1] === 0x2d && t.code[index + 2] === 0x3e) {
+        const open = t.pair[index]!;
+        if (open >= from && index - open <= 64) for (let at = open + 1; at < index; at += 1) if (t.kind[at] === IDENT) local(at);
+      }
+      continue;
+    }
+    if (isWord(t, index, 'if') && isPunct(t, index + 1, '(') && isWord(t, index + 2, 'false') && isPunct(t, index + 3, ')')) {
+      let at = index + 4;
+      if (isPunct(t, at, '{')) {
+        const close = t.pair[at]!;
+        if (close > at && close <= to) {
+          index = close;
+          continue;
+        }
+      } else {
+        // One statement: to its `;`, over whatever brackets it holds.
+        while (at < to && !isPunct(t, at, ';')) {
+          c.file.work += 1;
+          const code = t.code[at];
+          const close = code === 0x28 || code === 0x5b || code === 0x7b ? t.pair[at]! : -1;
+          at = close > at ? close + 1 : at + 1;
+        }
+        index = at;
+        continue;
+      }
+    }
+    const next = t.code[index + 1];
+    // A name after a type, before `=`, `;`, `:`, `,`, `)` or `&`: declared here. A name before `->`: a lambda's.
+    if ((next === 0x3d && t.code[index + 2] !== 0x3d) || next === 0x3b || next === 0x3a || next === 0x2c || next === 0x29 || next === 0x26) {
+      const before = index - 1;
+      if (before >= from && (t.code[before] === 0x3e || t.code[before] === 0x5d || (t.kind[before] === IDENT && !NOT_A_TYPE.has(word(t, before))))) local(index);
+    } else if (next === 0x2d && t.code[index + 2] === 0x3e) local(index);
+    if (isWord(t, index, 'this') && isPunct(t, index + 1, '.') && t.kind[index + 2] === IDENT && isPunct(t, index + 3, '=') && !isPunct(t, index + 4, '=')) {
+      const exact = t.kind[index + 4] === IDENT && isPunct(t, index + 5, ';');
+      if (assigns.length < MAX_LOCALS) assigns.push({ field: word(t, index + 2), from: exact ? word(t, index + 4) : '' });
+      else capped(c, index);
+    }
+    if (t.code[index + 1] !== 0x28 || t.code[index - 1] !== 0x2e || t.end[index]! - t.start[index]! > 16) continue;
     const name = word(t, index);
-    if (!CALLS.has(name) || calls.length >= MAX_CALLS) continue;
+    if (!CALLS.has(name)) continue;
+    if (c.calls >= MAX_CALLS) {
+      capped(c, index);
+      continue;
+    }
     const close = t.pair[index + 1]!;
     if (close < 0 || close > to) continue;
     // Back along the chain it is called on, a bounded number of steps: `a.b().c().name(`.
@@ -750,7 +884,8 @@ function readCalls(c: Cursor, from: number, to: number): JavaCall[] {
       if (isPunct(t, c.at, ',')) c.at += 1;
     }
     c.at = saved;
+    c.calls += 1;
     calls.push({ root, chain, name, args, line: t.line[index]! });
   }
-  return calls;
+  return { calls, locals, assigns };
 }

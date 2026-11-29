@@ -44,7 +44,7 @@ export const SANITIZE_LIMITS = {
 } as const;
 
 /** The kinds of identifier there are a rule for. */
-export const KEPT_KINDS = ['name', 'channel', 'symbol', 'pathTemplate', 'host', 'key'] as const;
+export const KEPT_KINDS = ['name', 'channel', 'symbol', 'pathTemplate', 'host', 'key', 'cron'] as const;
 export type KeptKind = (typeof KEPT_KINDS)[number];
 
 /**
@@ -304,6 +304,26 @@ export function sanitizeEndpoint(method: unknown, path: unknown): Kept | null {
   return template === null ? null : (`${method} ${template}` as Kept);
 }
 
+const CRON_FIELD = /^(?:[0-9A-Za-z*?/,#-]{1,24})$/;
+const CRON_MACRO = /^@(?:yearly|annually|monthly|weekly|daily|midnight|hourly)$/;
+
+/**
+ * A cron expression as a schedule writes one: five to seven fields of digits, names of days and
+ * months, and `* ? / , # -`, one space between them, or one of the macros (`@daily`). It says when,
+ * and nothing else: a field that reads as an encoded value, or anything that is not a field, is
+ * refused whole. The one thing kept with spaces in it, and only as this.
+ */
+export function sanitizeCron(raw: unknown): Kept | null {
+  if (typeof raw !== 'string' || raw.length > 120) return null;
+  const text = trimmed(raw);
+  if (CRON_MACRO.test(text)) return text as Kept;
+  const fields = text.split(/[ \t]+/);
+  if (fields.length < 5 || fields.length > 7 || fields.some((field) => !CRON_FIELD.test(field) || looksSecret(field))) return null;
+  // A field is short words and numbers: letters run on past the name of a day or a month are not one.
+  if (fields.some((field) => /[A-Za-z]{4}/.test(field))) return null;
+  return fields.join(' ') as Kept;
+}
+
 /** The parameter a path part names, `undefined` when it is a literal, `null` when it is neither. */
 function parameterOf(part: string): string | null | undefined {
   // `{*}` is how a wildcard is written once it has been through here: kept, it reads the same again.
@@ -444,6 +464,7 @@ const RULES: Readonly<Record<KeptKind, (value: string) => boolean>> = {
   pathTemplate: (value) => sanitizePathTemplate(value) === value,
   host: (value) => sanitizeHost(value)?.host === value,
   key: (value) => keyOnly(value) === value,
+  cron: (value) => sanitizeCron(value) === value,
 };
 
 /**
@@ -461,6 +482,7 @@ export const SANITIZE = {
   channel: sanitizeChannel,
   pathTemplate: sanitizePathTemplate,
   endpoint: sanitizeEndpoint,
+  cron: sanitizeCron,
   host: sanitizeHost,
   urlHost: sanitizeUrlHost,
   symbol: sanitizeSymbol,

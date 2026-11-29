@@ -50,3 +50,24 @@ export function outline(snapshot: Snapshot): string[] {
   walk('', 0);
   return lines;
 }
+
+/**
+ * A snapshot as lines, for a table of small cases: `F kind "name" origin/resolution in=parent {attrs} why="…"`,
+ * `L from -kind-> to origin/resolution why="…"`, `U path state "reason"`. Only what the Spring Boot reader said.
+ */
+export function lines(snapshot: Snapshot, keep: (line: string) => boolean = () => true): string[] {
+  const byId = new Map(snapshot.facts.map((fact) => [fact.id, fact]));
+  const out: string[] = [];
+  for (const fact of springFacts(snapshot)) {
+    out.push(`F ${fact.kind} "${fact.name}" ${fact.origin}/${fact.resolution}${fact.within ? ` in=${byId.get(fact.within)?.name}` : ''}${fact.attrs && Object.keys(fact.attrs).length ? ` ${JSON.stringify(fact.attrs)}` : ''}${fact.why ? ` why="${fact.why}"` : ''}`);
+  }
+  for (const link of snapshot.links) {
+    if (link.by !== 'spring') continue;
+    out.push(`L ${byId.get(link.from)?.name} -${link.kind}-> ${typeof link.to === 'string' ? byId.get(link.to)?.name : `?${link.to.unresolved}`} ${link.origin}/${link.resolution}${link.why ? ` why="${link.why}"` : ''}`);
+  }
+  for (const unit of snapshot.units) if (unit.provider === 'spring') out.push(`U ${unit.path} ${unit.state}${unit.reason ? ` "${unit.reason}"` : ''}`);
+  return out.filter(keep).sort();
+}
+
+/** An application class in `pkg`, for a case that needs one. */
+export const APPLICATION = (pkg = 'com.shop', name = 'App'): string => `package ${pkg};\nimport org.springframework.boot.autoconfigure.SpringBootApplication;\n@SpringBootApplication\npublic class ${name} {}\n`;

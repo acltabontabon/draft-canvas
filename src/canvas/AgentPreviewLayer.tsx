@@ -1,5 +1,5 @@
 import { memo, useMemo, useRef, useState } from 'react';
-import { pathKey } from '../depth/tree';
+import { pathKey, viewOf } from '../depth/tree';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
@@ -105,8 +105,17 @@ export const SourcePreviewLayer = memo(function SourcePreviewLayer() {
   const preview = useUiStore((state) => state.sourcePreview);
   const path = useEditorStore((state) => state.path);
   const current = useEditorStore((state) => preview !== null && state.revision === preview.revision);
-  if (!preview || !current || pathKey(preview.path as string[]) !== pathKey(path)) return null;
-  return <PreviewBody preview={preview} source="proposal" label={`From ${preview.sourceName}`} />;
+  // The view the preview opened on, or another the person has looked into since: what is added may
+  // go inside shapes, and each view shows its own part of it. A view the addition does not reach
+  // reads the same before and after, and shows nothing.
+  const shown = useMemo(() => {
+    if (!preview) return null;
+    if (pathKey(preview.path as string[]) === pathKey(path)) return preview;
+    const view = viewOf(preview.after, path);
+    return view ? { path, nodes: view.nodes, edges: view.edges } : null;
+  }, [preview, path]);
+  if (!preview || !current || !shown) return null;
+  return <PreviewBody preview={shown} source="proposal" label={`From ${preview.sourceName}`} />;
 });
 
 type PreviewOrigin = 'live' | 'proposal' | 'tidy';

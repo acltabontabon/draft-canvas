@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readGradleBuild, readGradleSettings, readPom, starterFamily } from '../../src/discovery/providers/spring/build';
-import { isDefaultDocument, readProperties, readYaml, resolvePlaceholders, secretKey } from '../../src/discovery/providers/spring/config';
+import { configTable, isDefaultDocument, normalKey, readProperties, readYaml, resolvePlaceholders, secretKey, type ConfigSource } from '../../src/discovery/providers/spring/config';
 import { readJava, type JavaFile, type JavaType, type Value } from '../../src/discovery/providers/spring/javaDeclarations';
 import { IDENT, literal, STRING, tokenize, word } from '../../src/discovery/providers/spring/javaTokens';
 
@@ -9,7 +9,10 @@ const idents = (text: string): string[] => {
   return Array.from({ length: tokens.count }, (_unused, index) => index).filter((index) => tokens.kind[index] === IDENT).map((index) => word(tokens, index));
 };
 const typeOf = (file: JavaFile, name: string): JavaType => file.types.find((type) => type.name === name)!;
-const settings = (file: { documents: { settings: Map<string, { value: string; line: number }> }[] }, document = 0): Record<string, string> => Object.fromEntries([...file.documents[document]!.settings].map(([key, setting]) => [key, setting.value]));
+type Held = { documents: { settings: Map<string, { value?: string; line: number }> }[] };
+/** The settings of one document whose value is kept, and the keys of those that are set and whose value is not. */
+const settings = (file: Held, document = 0): Record<string, string> => Object.fromEntries([...file.documents[document]!.settings].flatMap(([key, setting]) => (setting.value === undefined ? [] : [[key, setting.value]])));
+const unkept = (file: Held, document = 0): string[] => [...file.documents[document]!.settings].filter(([, setting]) => setting.value === undefined).map(([key]) => key).sort();
 
 describe('Java as tokens', () => {
   it('takes nothing inside a comment, a string, a text block or a character for code', () => {
@@ -162,7 +165,7 @@ describe('what a Java file declares', () => {
     expect(list.calls.map((call) => [call.root, call.chain, call.name, call.args.map((arg) => arg.is)])).toEqual([
       ['kafka', [], 'send', ['name', 'name', 'new']],
       ['events', [], 'publishEvent', ['new']],
-      ['x', [], 'send', ['string', 'other']],
+      ['x', [], 'send', ['string', 'number']],
     ]);
     expect(list.calls[0]!.args[2]).toEqual({ is: 'new', name: 'OrderPlaced' });
     // And where a field is set as it is declared.
@@ -333,7 +336,7 @@ describe('configuration, read for a handful of keys', () => {
         'carried=first \\',
         '   second',
         'after=fine',
-        'spring.application.name=second-is-not-used',
+        'orders.topic=orders.created.v2',
         'empty=',
         'novalue',
       ].join('\n'),
@@ -342,13 +345,16 @@ describe('configuration, read for a handful of keys', () => {
       'spring.application.name': 'orders-api',
       'spring.datasource.url': 'jdbc:postgresql://db.internal:5432/orders',
       'payments.base-url': 'https://payments.internal',
-      'orders.topic': 'orders.created',
+      // The same key twice: the last stands, as it does when the file is loaded.
+      'orders.topic': 'orders.created.v2',
       'escaped:key': 'value',
       after: 'fine',
     });
-    expect(file.documents[0]!.settings.get('orders.topic')!.line).toBe(12);
+    expect(file.documents[0]!.settings.get('orders.topic')!.line).toBe(18);
+    // Set, and not kept: a credential by its key, a value too long or carried over lines, a key with nothing after it.
+    expect(unkept(file)).toEqual(['bank.client-secret', 'carried', 'empty', 'jwt.signing.key', 'keycloak.auth-server-url', 'long.value', 'novalue', 'payments.api-key', 'spring.datasource.password', 'spring.datasource.username']);
     // Dropped where the line is read: nothing of a credential is in what the reader holds.
-    expect(JSON.stringify([...file.documents[0]!.settings])).not.toMatch(/hunter|sk_live|orders_app|abcdef|sso\.internal|second/);
+    expect(JSON.stringify([...file.documents[0]!.settings])).not.toMatch(/hunter|sk_live|orders_app|abcdef|sso\.internal|xxxx|second/);
   });
 
   it('reads a YAML file as dotted settings, and steps over what it does not follow', () => {
@@ -366,7 +372,7 @@ describe('configuration, read for a handful of keys', () => {
         '    bootstrap-servers:',
         '      - kafka-1:9092',
         '      - name: nested-in-a-list',
-        '  profiles: { active: dev }',
+        '  main: { banner-mode: off }',
         'anchored: &base value',
         'alias: *base',
         'tagged: !!str value',
@@ -398,7 +404,16 @@ describe('configuration, read for a handful of keys', () => {
       'orders.url': 'http://host/path#fragment',
     });
     expect(settings(file, 1)).toEqual({ 'spring.config.activate.on-profile': 'prod', 'spring.datasource.url': 'jdbc:postgresql://prod-db.internal/orders' });
+    // Set in a way this reader does not follow (a list, a flow collection, an anchor, a block of text, a credential): known to be set, value not kept.
+    expect(unkept(file)).toEqual(['alias', 'anchored', 'block', 'spring.datasource.password', 'spring.datasource.username', 'spring.kafka.bootstrap-servers', 'spring.main', 'tagged']);
     expect(file.documents.map(isDefaultDocument)).toEqual([true, false]);
+    // A document says it is for a profile or a platform in several ways; `spring.profiles.active` is not one of them.
+    const defaults = (text: string): boolean[] => readYaml(text).documents.map(isDefaultDocument);
+    expect(defaults('spring:\n  profiles:\n    active: dev\n---\nspring:\n  profiles: prod\n---\nspring.config.activate.on-cloud-platform: kubernetes\n---\nspring:\n  config:\n    activate:\n      onProfile: a\n')).toEqual([true, false, false, false]);
+    // A plain value carried on to a deeper line is one value over several lines: set, and not kept.
+    const folded = readYaml('orders:\n  topic: orders\n    .v2\n  other: fine\n');
+    expect(settings(folded)).toEqual({ 'orders.other': 'fine' });
+    expect(unkept(folded)).toEqual(['orders.topic']);
     expect(JSON.stringify(file.documents.map((document) => [...document.settings]))).not.toMatch(/hunter|orders_app|nested-in-a-list|kafka-1/);
   });
 
@@ -407,19 +422,61 @@ describe('configuration, read for a handful of keys', () => {
     for (const key of ['spring.application.name', 'spring.datasource.url', 'payments.base-url', 'shop.topics.order-created', 'spring.cloud.stream.bindings.out-0.destination', 'server.port', 'monkey.business', 'keyboard.layout', 'spring.data.redis.host', 'pinned.version', 'usage.limit']) expect(secretKey(key), key).toBe(false);
   });
 
-  it('resolves a placeholder only from what is set, and never reads a default', () => {
-    const lookup = (key: string): string | undefined => ({ 'payments.base-url': 'https://payments.internal', nested: '${other}', topic: 'orders.created' })[key];
-    expect(resolvePlaceholders('plain', lookup)).toEqual({ text: 'plain' });
-    expect(resolvePlaceholders('${payments.base-url}', lookup)).toEqual({ text: 'https://payments.internal' });
-    expect(resolvePlaceholders('${payments.base-url}/v1/${topic}', lookup)).toEqual({ text: 'https://payments.internal/v1/orders.created' });
-    expect(resolvePlaceholders('${missing:https://fallback.internal}', lookup)).toEqual({ unresolved: 'missing' });
-    expect(resolvePlaceholders('${topic:ignored-default}', lookup)).toEqual({ text: 'orders.created' });
-    expect(resolvePlaceholders('${nested}', lookup)).toEqual({ unresolved: 'nested' });
-    expect(resolvePlaceholders('${not a key}', lookup)).toBeNull();
-    expect(resolvePlaceholders('${unclosed', lookup)).toBeNull();
-    expect(resolvePlaceholders('#{T(java.lang.Runtime).getRuntime()}', lookup)).toBeNull();
+  const source = (path: string, text: string): ConfigSource => {
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    const profile = name.match(/^application-([^.]+)\./)?.[1];
+    return { path, ...(profile === undefined ? {} : { profile }), yaml: !name.endsWith('.properties'), inConfigFolder: path.includes('/config/'), file: name.endsWith('.properties') ? readProperties(text) : readYaml(text) };
+  };
+
+  it('puts the files of one application in the order Spring reads them, and settles a key only when nothing could change it', () => {
+    const table = configTable([
+      source('r/application.properties', 'a=first\na=second\nb=root-properties\nc=properties\nd=default\ne=default\norders.topicName=orders\nlong=' + 'x'.repeat(500) + '\n'),
+      source('r/application.yml', 'c: yml\nf: one\n---\nf: two\n---\nspring:\n  config:\n    activate:\n      on-profile: staging\ne: staging\ng: staging\n'),
+      source('r/config/application.yml', 'b: config-yml\n'),
+      source('r/application-prod.properties', 'd=prod\nh=prod\n'),
+    ]);
+    const status = (key: string): string => {
+      const found = table.lookup(key);
+      return !found ? 'not set' : found.status === 'set' ? `set ${found.value} ${found.path}:${found.line}` : found.status === 'depends' ? `depends${found.profile ? ` on ${found.profile}` : ''}${found.inDefault ? '' : ', not in the default'}` : found.status;
+    };
+    expect(status('a')).toBe('set second r/application.properties:2');
+    expect(status('b')).toBe('set config-yml r/config/application.yml:1');
+    expect(status('c')).toBe('set properties r/application.properties:4');
+    expect(status('f')).toBe('set two r/application.yml:4');
+    expect(status('d')).toBe('depends');
+    expect(status('e')).toBe('depends');
+    expect(status('g')).toBe('depends on staging, not in the default');
+    expect(status('h')).toBe('depends on prod, not in the default');
+    expect(status('long')).toBe('unkept');
+    expect(status('missing')).toBe('not set');
+    // However the key is spelled.
+    for (const key of ['orders.topic-name', 'orders.topicName', 'orders.topic_name', 'ORDERS.TOPICNAME']) expect(status(key)).toBe('set orders r/application.properties:7');
+    expect(normalKey('Orders.Topic-Name_V2')).toBe('orders.topicnamev2');
+    expect(table.values('d').sort()).toEqual(['default', 'prod']);
+    // With more configuration imported, nothing set here is settled.
+    const importing = configTable([source('r/application.properties', 'a=first\nspring.config.import=optional:file:./local.properties\n')]);
+    expect(importing.lookup('a')).toMatchObject({ status: 'depends', inDefault: true });
+    expect(importing.lookup('missing')).toBeUndefined();
+  });
+
+  it('resolves a placeholder only from what is settled, and never reads a default', () => {
+    const table = configTable([source('r/application.properties', 'payments.base-url=https://payments.internal\nnested=${topic}\nring=${ring}\ntopic=orders.created\nd=default\n'), source('r/application-prod.properties', 'd=prod\n')]);
+    expect(resolvePlaceholders('plain', table)).toEqual({ text: 'plain' });
+    expect(resolvePlaceholders('${payments.base-url}', table)).toEqual({ text: 'https://payments.internal', path: 'r/application.properties', line: 1 });
+    expect(resolvePlaceholders('${payments.base-url}/v1/${topic}', table)).toMatchObject({ text: 'https://payments.internal/v1/orders.created' });
+    // Not set: the key, and the default written after it handed back beside it, never as the value.
+    expect(resolvePlaceholders('${missing:https://fallback.internal}', table)).toEqual({ unresolved: 'missing', cause: 'unset', fallback: 'https://fallback.internal' });
+    expect(resolvePlaceholders('${missing}', table)).toEqual({ unresolved: 'missing', cause: 'unset' });
+    expect(resolvePlaceholders('${topic:ignored-default}', table)).toMatchObject({ text: 'orders.created' });
+    // Set to another setting: followed to it; round a ring, not kept.
+    expect(resolvePlaceholders('${nested}', table)).toMatchObject({ text: 'orders.created' });
+    expect(resolvePlaceholders('${ring}', table)).toEqual({ unresolved: 'ring', cause: 'unkept' });
+    expect(resolvePlaceholders('${d}', table)).toEqual({ unresolved: 'd', cause: 'depends' });
+    expect(resolvePlaceholders('${not a key}', table)).toBeNull();
+    expect(resolvePlaceholders('${unclosed', table)).toBeNull();
+    expect(resolvePlaceholders('#{T(java.lang.Runtime).getRuntime()}', table)).toBeNull();
     // More placeholders than a name, a topic or an address has: not read.
-    expect(resolvePlaceholders('${topic}'.repeat(12), lookup)).toBeNull();
+    expect(resolvePlaceholders('${topic}'.repeat(12), table)).toBeNull();
   });
 });
 

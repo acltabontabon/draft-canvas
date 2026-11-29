@@ -55,8 +55,54 @@ const startsName = (code: number): boolean => (code >= 0x41 && code <= 0x5a) || 
 const OPENERS = new Map([[0x28, 0x29], [0x5b, 0x5d], [0x7b, 0x7d]]);
 const CLOSERS = new Set([0x29, 0x5d, 0x7d]);
 
-/** `text` as tokens. */
-export function tokenize(text: string): Tokens {
+/**
+ * What a line end written as a Unicode escape (`\u000a`) becomes: it ends a comment and a string as
+ * a line end does, and is not counted as a line, so a line number is still the line of the file.
+ */
+const ESCAPED_LINE_END = 0xe000;
+
+/**
+ * `text` with its Unicode escapes translated, as the Java language does before anything else is
+ * read (JLS 3.3): `\u0041` is `A`, and `\u002f\u002a` opens a comment. A backslash begins an escape
+ * only when an even number of backslashes stand before it; what an escape produces takes no part in
+ * another. One pass, forward. `marked` says an escaped line end is in the result.
+ */
+export function translateEscapes(text: string): { text: string; marked: boolean } {
+  if (!text.includes('\\u')) return { text, marked: false };
+  const mark = String.fromCharCode(ESCAPED_LINE_END);
+  // The mark is this reader's own: a file that holds the character itself does not get to use it.
+  const raw = text.includes(mark) ? text.split(mark).join('\ufffd') : text;
+  let out = '';
+  let from = 0;
+  let slashes = 0;
+  let marked = false;
+  for (let at = 0; at < raw.length; at += 1) {
+    if (raw.charCodeAt(at) !== BACKSLASH) {
+      slashes = 0;
+      continue;
+    }
+    if (slashes % 2 === 0 && raw.charCodeAt(at + 1) === 0x75) {
+      let digits = at + 1;
+      while (raw.charCodeAt(digits) === 0x75) digits += 1;
+      const hex = raw.slice(digits, digits + 4);
+      if (hex.length === 4 && /^[0-9a-fA-F]{4}$/.test(hex)) {
+        const value = parseInt(hex, 16);
+        const lineEnd = value === LF || value === 0x0d;
+        if (lineEnd) marked = true;
+        out += raw.slice(from, at) + (lineEnd ? mark : String.fromCharCode(value));
+        from = digits + 4;
+        at = from - 1;
+        slashes = 0;
+        continue;
+      }
+    }
+    slashes += 1;
+  }
+  return { text: out + raw.slice(from), marked };
+}
+
+/** `text` as tokens. `marked` when it is the result of `translateEscapes` and holds an escaped line end. */
+export function tokenize(text: string, marked = false): Tokens {
   const kind: number[] = [];
   const start: number[] = [];
   const end: number[] = [];
@@ -82,14 +128,17 @@ export function tokenize(text: string): Tokens {
       at += 1;
       continue;
     }
-    if (isSpace(char)) {
+    if (isSpace(char) || (marked && char === ESCAPED_LINE_END)) {
       at += 1;
       continue;
     }
     if (char === SLASH && text.charCodeAt(at + 1) === SLASH) {
-      const stop = text.indexOf('\n', at);
-      work += (stop === -1 ? length : stop) - at;
-      at = stop === -1 ? length : stop;
+      let stop = text.indexOf('\n', at);
+      if (stop === -1) stop = length;
+      // An escaped line end ends the comment too: looked for only within the line, so each character is passed once.
+      if (marked) for (let index = at; index < stop; index += 1) if (text.charCodeAt(index) === ESCAPED_LINE_END) stop = index;
+      work += stop - at;
+      at = stop;
       continue;
     }
     if (char === SLASH && text.charCodeAt(at + 1) === STAR) {
@@ -141,7 +190,7 @@ export function tokenize(text: string): Tokens {
           at += 2;
           continue;
         }
-        if (inside === LF) break;
+        if (inside === LF || (marked && inside === ESCAPED_LINE_END)) break;
         at += 1;
         if (inside === char) break;
       }

@@ -14,7 +14,7 @@ import { roomsOf, samePath, viewOf } from '../../../depth/tree';
 import { displayNameFor } from '../../../document/factory';
 import type { DraftDocument, DraftNode } from '../../../document/types';
 import { useEditorStore } from '../../../store/editorStore';
-import { addFromSnapshot, previewFromSnapshot, type AddedFromSnapshot } from '../../../store/sourcesStore';
+import { addFromSnapshot, previewFromSnapshot, useSourcesStore, type AddedFromSnapshot } from '../../../store/sourcesStore';
 import { useUiStore, type SourcePreview } from '../../../store/uiStore';
 import { addedWords } from './model';
 
@@ -27,19 +27,19 @@ export function whyNothing(result: Pick<AddedFromSnapshot, 'skipped' | 'refused'
   return reasons.length === 1 ? reasons[0]! : NOTHING;
 }
 
-/** What `after` holds that `before` does not, across every view: new shapes, new connectors, and elements whose references changed. */
-function changeBetween(before: DraftDocument, after: DraftDocument): { nodes: string[]; edges: string[]; references: number } {
+/** What `after` holds that `before` does not, across every view: new shapes with the view each is in, new connectors, and elements whose references changed. */
+function changeBetween(before: DraftDocument, after: DraftDocument): { nodes: { id: string; path: readonly string[] }[]; edges: string[]; references: number; had: ReadonlySet<string> } {
   const had = { nodes: new Map<string, unknown>(), edges: new Map<string, unknown>() };
   for (const room of roomsOf(before)) {
     for (const node of room.graph.nodes) had.nodes.set(node.id, node.evidence);
     for (const edge of room.graph.edges) had.edges.set(edge.id, edge.evidence);
   }
-  const nodes: string[] = [];
+  const nodes: { id: string; path: readonly string[] }[] = [];
   const edges: string[] = [];
   let references = 0;
   for (const room of roomsOf(after)) {
     for (const node of room.graph.nodes) {
-      if (!had.nodes.has(node.id)) nodes.push(node.id);
+      if (!had.nodes.has(node.id)) nodes.push({ id: node.id, path: room.path });
       else if (had.nodes.get(node.id) !== node.evidence) references += 1;
     }
     for (const edge of room.graph.edges) {
@@ -47,7 +47,26 @@ function changeBetween(before: DraftDocument, after: DraftDocument): { nodes: st
       else if (had.edges.get(edge.id) !== edge.evidence) references += 1;
     }
   }
-  return { nodes, edges, references };
+  return { nodes, edges, references, had: new Set(had.nodes.keys()) };
+}
+
+/**
+ * What a projection placed or showed another way than asked, as sentences that name what each is
+ * about. One sentence for everything that shares a reason, so ten controllers beside their module
+ * are said once.
+ */
+function notesOf(sourceId: string, notes: readonly { id: string; note: string }[]): string[] {
+  if (notes.length === 0) return [];
+  const latest = useSourcesStore.getState().snapshots[sourceId]?.latest;
+  const names = new Map((latest?.facts ?? []).map((fact) => [fact.id, fact.name]));
+  for (const link of latest?.links ?? []) names.set(link.id, `${names.get(link.from) ?? 'a part'} to ${typeof link.to === 'string' ? (names.get(link.to) ?? 'a part') : link.to.unresolved}`);
+  const about = new Map<string, string[]>();
+  for (const { id, note } of notes) about.set(note, [...(about.get(note) ?? []), names.get(id) ?? '']);
+  return [...about].map(([note, of]) => {
+    const named = of.filter(Boolean).sort((a, b) => a.localeCompare(b));
+    const who = named.length > 3 ? `${named.slice(0, 3).join(', ')} and ${named.length - 3} more` : named.join(', ');
+    return who ? `${who}: ${note}` : note;
+  });
 }
 
 /**
@@ -65,17 +84,26 @@ export async function previewAdd(sourceId: string, sourceName: string, selection
   if (change.nodes.length + change.edges.length + change.references === 0) return { shown: false, why: whyNothing(result) };
   const path = inside ? [...view, inside.id] : view;
   const room = viewOf(result.file, path) ?? result.file;
+  // What goes inside shapes and not into the view the preview opens on: a part goes inside the
+  // nearest thing it is part of that is drawn, so one tick can reach several views.
+  const deeper = change.nodes.filter((node) => !samePath(node.path, path));
+  const views = new Map(deeper.map((node) => [node.path.join('\u0000'), node.path]));
+  const notes = notesOf(sourceId, result.notes);
   const preview: SourcePreview = {
     sourceId,
     sourceName,
     path,
     nodes: room.nodes,
     edges: room.edges,
+    after: result.file,
     revision: result.revision,
     shapes: change.nodes.length,
     connectors: change.edges.length,
     references: change.references,
-    added: { nodes: change.nodes, edges: change.edges },
+    added: { nodes: change.nodes.map((node) => node.id), edges: change.edges },
+    // A view inside a shape that is itself new is nowhere to look yet.
+    ...(deeper.length > 0 ? { within: { shapes: deeper.length, views: views.size, unseen: [...views.values()].some((each) => each.some((owner) => !change.had.has(owner))) } } : {}),
+    ...(notes.length > 0 ? { notes } : {}),
     ...(inside ? { inside: { name: displayNameFor(inside), from: view } } : {}),
     selection: { ...selection, view, ...(inside ? { inside: inside.id } : {}) },
   };
@@ -96,8 +124,10 @@ export async function cancelPreview(): Promise<void> {
 }
 
 /** What the bar says would be added. */
-export function previewWords(preview: Pick<SourcePreview, 'shapes' | 'connectors' | 'references' | 'sourceName' | 'inside'>): string {
-  return `${addedWords(preview.shapes, preview.connectors, preview.references)}${preview.inside ? ` inside ${preview.inside.name}` : ''} from ${preview.sourceName}`;
+export function previewWords(preview: Pick<SourcePreview, 'shapes' | 'connectors' | 'references' | 'sourceName' | 'inside' | 'within'>): string {
+  const what = addedWords(preview.shapes, preview.connectors, preview.references, preview.within);
+  // With views in it the count has commas of its own, and the source is set off by one more.
+  return `${what}${preview.inside ? ` inside ${preview.inside.name}` : ''}${preview.within ? ',' : ''} from ${preview.sourceName}`;
 }
 
 /**

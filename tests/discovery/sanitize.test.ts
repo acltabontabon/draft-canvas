@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { nameAllowed } from '../../src/discovery/contract';
-import { HTTP_METHODS, isKept, keyOnly, looksSecret, own, sanitizeChannel, sanitizeEndpoint, sanitizeHost, sanitizeName, sanitizePathTemplate, sanitizeSymbol, sanitizeUrlHost, unresolvedKey } from '../../src/discovery/sanitize';
+import { HTTP_METHODS, isKept, keyOnly, looksSecret, own, sanitizeChannel, sanitizeCron, sanitizeEndpoint, sanitizeHost, sanitizeName, sanitizePathTemplate, sanitizeSymbol, sanitizeUrlHost, unresolvedKey } from '../../src/discovery/sanitize';
 import { SPRING_READER } from '../../src/discovery/sentences';
 
 /**
@@ -740,5 +740,45 @@ describe('the names a Java project is made of', () => {
   it('knows the same methods a fact’s name is held to', () => {
     for (const method of HTTP_METHODS) expect(nameAllowed('entry-point', `${method} /orders`, 'resolved'), method).toBe(true);
     for (const method of ['TRACE', 'get', 'FETCH']) expect(nameAllowed('entry-point', `${method} /orders`, 'resolved'), method).toBe(false);
+  });
+
+  it.each([
+    ['0 0 3 * * *', '0 0 3 * * *'],
+    ['*/5 * * * *', '*/5 * * * *'],
+    ['0 0/30 8-18 ? * MON-FRI', '0 0/30 8-18 ? * MON-FRI'],
+    ['0 0 12 1W * ?', '0 0 12 1W * ?'],
+    ['0 15 10 ? * 6#3 2026', '0 15 10 ? * 6#3 2026'],
+    ['  0   0 3 * * *  ', '0 0 3 * * *'],
+    ['@daily', '@daily'],
+    ['@hourly', '@hourly'],
+  ])('keeps the cron expression %j', (raw, kept) => {
+    expect(sanitizeCron(raw)).toBe(kept);
+    expect(sanitizeCron(kept)).toBe(kept);
+    // An attribute may hold one; a name, a channel or a key may not.
+    expect(isKept(kept, ['cron'])).toBe(true);
+    expect(isKept(kept, ['name', 'channel', 'key', 'symbol', 'host', 'pathTemplate'])).toBe(kept.startsWith('@') && !kept.includes(' ') ? isKept(kept, ['name']) : false);
+  });
+
+  it.each([
+    ['${reports.cron}'],
+    ['#{@schedule.cron}'],
+    ['0 0 3 * *; rm -rf /'],
+    ['0 0 3 * * * * *'],
+    ['0 0 3'],
+    ['every five minutes please now'],
+    ['0 0 3 * * password=hunter2'],
+    ['0 0 3 * * sk_' + 'live_4eC39HqLyjWDarjt'],
+    ['0 0 3 * * ghp_16C7e42F292c6912E77'],
+    ['a1b2c3d4e5f6a7b8c9d0e1f2 0 3 * *'],
+    ['0 0 3 * * https://example.invalid'],
+    ['0 0 3 * * "MON"'],
+    ['0 0 3 * *\n* *'],
+    ['@reboot'],
+    ['@every 5m'],
+    [`${'0 '.repeat(80)}`],
+    [42],
+    [undefined],
+  ])('refuses %j as a cron expression', (raw) => {
+    expect(sanitizeCron(raw)).toBeNull();
   });
 });

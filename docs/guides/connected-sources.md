@@ -48,35 +48,61 @@ far it is (**Reading 14 of 120 files**), with **Cancel**. Reading changes nothin
 
 ### What was found
 
-What was found is listed under headings, each true of what is under it. Nothing is ticked for you.
+What was found is a tree under headings. A heading holds what is part of nothing; what a reader
+said is part of something is listed under it, set in. Nothing is ticked for you.
 
 | Heading | Holds |
 | --- | --- |
-| **Applications**, **Stores**, **Brokers and channels**, **Outside systems** | What a file declares, such as the services of a Compose file |
-| **Parts inside them** | What a reader said is part of something else, set in under that thing's name |
-| **Projects in the folder** | A folder that holds a build file and is part of nothing. The row says what kind where the reader could tell: **a Gradle project**, **a Node package** |
+| **Applications**, **Stores**, **Brokers and channels**, **Outside systems** | What the source declares: the services of a Compose file, a Spring Boot application, the stores and channels it names |
+| **Projects in the folder** | A folder that holds a build file and is part of nothing |
 | **Other** | Anything else |
 
-A row says only what is worth saying about it:
+The list opens on the overview: each application and how it is organised, where requests come in,
+what it talks to, the channels and the stores. An application shows its modules; a module shows its
+controllers and clients. The rest is detail, shown when you ask for it:
 
-| A row says | It means |
+- the triangle before a row opens it. A module that holds only component candidates, producers,
+  consumers and schedules is closed until you open it, and so is a controller with its endpoints;
+- **Show more (3 left)** under an open module shows the detail it holds beside its controllers and
+  clients, or more of a long list.
+
+After its name, a row says what it is, and the one thing that tells it from another row of the same
+name:
+
+| A row says | It is |
 | --- | --- |
-| nothing more than its name | It is written in a file that was read. Open the row and it says **Found in source.** |
-| **inferred** | It was worked out from what is written, such as a store from the image a service runs. Open the row to see from what |
+| **application**, **module**, **a Gradle project** | An application, a module of one, or a build module of the kind the reader could tell |
+| **entry point · REST controller** | What serves requests. Its endpoints are under it, each named by its method and path |
+| **client · Feign · payments.internal** | A declared client, how it is declared, and the host where the source gives one |
+| **producer · Kafka**, **consumer · RabbitMQ** | What sends or receives, and through what |
+| **channel · Kafka**, **store · PostgreSQL** | A named topic or queue and what carries it; a store and its product |
+| **component · repository of Order** | A component candidate and its kind |
+| **schedule · every 15 minutes**, **schedule · cron 0 0 3 \* \* \*** | What runs on a timer, and how often where the source says so in the annotation itself |
+| **inferred** | Worked out from what is written, such as a store from the image a service runs. Open the row to see from what |
 | **not resolved**, **more than one fits**, **only under a condition** | A name the reader could not settle to one thing |
 | **Drawn** | A shape already cites it from this source. **Go to it** selects that shape. It cannot be added again |
 
-The arrow at the end of a row opens it: how it is known, why it is taken for what it is, and the
-file and line it was read at. In the desktop app, once an editor is chosen under **Settings →
-General → Open source files in**, the file and line open in that editor.
+A row that says nothing about how it is known is written in a file that was read. The **i** at the
+end of a row opens it: **Found in source.**, why it is taken for what it is, and the file and line
+it was read at. In the desktop app, once an editor is chosen under **Settings → General → Open
+source files in**, the file and line open in that editor.
 
-An application and a project are shown as one row, under **Applications**, when both were read
-from the same folder and nothing else of their kind was: the row then lists both places. Two things
-are never taken for one because they share a name.
+An endpoint, a producer, a consumer and a schedule are details of what they belong to. They have no
+box to tick, and the opened row says so: **Drawn as part of OrdersController.**
+
+One thing read twice is one row. A build module is read by the reader of project kinds and again by
+the Spring Boot reader: the row lists each reader's place. An application and a project are one row
+when both were read from the same folder and nothing else of their kind was. Two things are never
+taken for one because they share a name.
+
+With the keyboard, the list is one stop for `Tab`: `↑` and `↓` move between rows, `→` opens a row
+or steps into it, `←` closes it or steps out, `Space` ticks, and `Enter` shows where a row was
+read.
 
 Under the list, one line says what was not read: **12 files were not read: 9 skipped, 3 not
-supported.** Open it for the files. **The listing stopped early, so this is not everything** means
-the folder holds more files than one read lists.
+supported.** Open it for the files. It counts files: one that two readers chose is one file, and
+was read if either read it. **The listing stopped early, so this is not everything** means the
+folder holds more files than one read lists.
 
 ### After a second read
 
@@ -103,6 +129,24 @@ things you ticked, or between one of them and a shape that is already drawn from
 - **Cancel**, or `Esc`, adds nothing and returns to the view you had.
 
 When nothing can be added, no bar is shown and one sentence says why.
+
+What is part of something goes inside it. Tick an application with its modules and their
+controllers and one shape is added to the view: the modules are inside it, and each module's
+controllers, clients and components are inside the module. A part ticked later goes inside the
+shape that already stands for what it is part of, including one you named with **This is…**. Where
+that shape cannot hold a view of its own, or the view would be more than three deep, the part is
+put beside it, and a line over the bar says so: **Some of it is placed differently: …**
+
+The bar counts what goes inside too: **1 shape, with 9 more in 3 views inside it, and 4 connectors
+from shop**. The canvas shows the view you are in. A view inside a shape that is already drawn can
+be looked into while the preview is up (**Look inside to see them**); one inside a shape that is
+itself new has nowhere to look yet (**Look inside after adding**).
+
+A connector joins two shapes of one view, never across views. A link between two things in
+different views is drawn where the views meet, between the shapes that hold each: a dependency
+between a component in one module and a component in another is one connector between the two
+modules, however many such dependencies there are. A link between a shape and something inside it
+is not drawn: where the shape is already says it.
 
 Two more choices appear when the canvas selection makes them plain:
 
@@ -188,11 +232,15 @@ What is read:
   lists, each inside the build that names it. They are listed beside the folders the `manifest`
   reader found, since two readers read them.
 - **Applications.** A class with `@SpringBootApplication`, or with `@SpringBootConfiguration` and
-  `@EnableAutoConfiguration`. It is named by `spring.application.name` in its default
-  configuration, else for its build module, else for the class, and says which. Its reach is the
+  `@EnableAutoConfiguration`. It is named by `spring.application.name` where its configuration
+  settles one, else for its build module, else for the class, and says which. A name set to a
+  setting that is not settled is listed under that setting's key, not resolved. Its reach is the
   packages it scans (`scanBasePackages`, `@ComponentScan`, or its own package), in its own build
-  module and the modules that one depends on: `project(":name")` in Gradle, a sibling
-  `artifactId` in Maven. A class a reached `@Configuration` imports or scans for is within reach.
+  module and the modules that one is built with: `project(":name")` under `implementation`,
+  `api`, `compileOnly` or `runtimeOnly` in Gradle, a sibling `artifactId` in Maven that is not in
+  the `test` or `provided` scope and not optional. A module only a test depends on is not part of
+  the application. A class a reached `@Configuration` imports or scans for is within reach. Up to
+  64 applications are read in one run.
 - **How it is organised.** A package whose `package-info.java` carries Spring Modulith's
   `@ApplicationModule` is a module, found in source. Otherwise each package directly under the
   base package that holds a declared part is listed as a module and marked as inferred: a naming
@@ -203,38 +251,67 @@ What is read:
   controller implements are read, and so is an annotation of the project's own that stands for
   others (`@ApiController` for `@RestController` and `@RequestMapping("/api")`). Methods with
   `@KafkaListener`, `@RabbitListener`, `@JmsListener`, `@SqsListener`, `@EventListener` or
-  `@Scheduled` are listed as consumers and schedules.
+  `@Scheduled` are listed as consumers and schedules. A schedule says when where the source
+  writes it out: the cron expression, or how often.
 - **What it talks to.** `@FeignClient` and `@HttpExchange` interfaces, and classes that build a
   `RestClient`, a `WebClient` or a `RestTemplate` with a base address. Of an address only the
   host and the port are kept. Sends through `KafkaTemplate`, `StreamBridge`, `RabbitTemplate`,
   `JmsTemplate` and `ApplicationEventPublisher` are listed as producers, with the topic or queue
-  each names. A topic named by a producer and by a consumer anywhere in the source is one
-  channel; nothing is matched between two sources.
-- **What it stores.** One store for an application whose default configuration sets an address
+  each names. Inside one application, a producer and a consumer of one name share one channel.
+  Across two applications they share one only when both are set against the same brokers
+  (`spring.kafka.bootstrap-servers`, `spring.rabbitmq.host`) in a way the files settle; otherwise
+  each application has its own channel of that name, listed under it. A RabbitMQ exchange that is
+  published to is not the queue of the same name, and a binding between the two is not read.
+  Nothing is matched between two sources.
+- **What it stores.** One store for an application whose configuration sets an address
   (`spring.datasource.url`, `spring.data.mongodb.uri` and the like) or whose build names a
-  `spring-boot-starter-data-*` dependency, marked as inferred. The product is read from the
-  scheme of the address (`jdbc:postgresql:`). Flyway or Liquibase is noted when files sit under
-  `db/migration` or `db/changelog`; those files are never opened. Spring Data repository
-  interfaces are listed with the name of what each holds.
+  `spring-boot-starter-data-*` dependency the application runs with (a test's dependency and an
+  `exclude` do not count), marked as inferred. The product is read from the scheme of the address
+  (`jdbc:postgresql:`). Flyway or Liquibase is noted when files sit under `db/migration` or
+  `db/changelog`; those files are never opened. An interface that extends one of Spring Data's
+  repository interfaces, directly or through an interface of your own, is listed as a repository,
+  unless it is marked `@NoRepositoryBean`. It names what it holds only where it extends Spring
+  Data's interface directly.
 - **Declared parts.** `@Service`, `@Component`, `@Repository` and `@Configuration` classes and
   `@Bean` methods, under their module. These are detail: the list starts from applications,
   modules, entry points, clients, channels and stores. What a part is injected with (its
   constructor, an `@Autowired` field or method, Lombok's `@RequiredArgsConstructor`, a `@Bean`
-  method's parameters) is listed as a declared dependency. `@Transactional` is noted on the part
-  that carries it.
+  method's parameters) is listed as a declared dependency. Which declaration it is, is said only
+  when every file that could declare a candidate was read: with a Java file in the application's
+  reach left unread or read in part, or Kotlin, Groovy or Scala sources in one of its modules,
+  every such dependency is listed as not resolved. An abstract class is never a candidate, and a
+  candidate declared with other type arguments than are asked for (`Handler<Customer>` for a
+  `Handler<Order>`) is not one. `@Transactional` is noted on the part that carries it.
 
 A name is read where it is a string in the source, or a constant that is one: a `static final
-String`, joined with `+` from strings and other such constants. A `${placeholder}` is resolved
-from the default configuration of the application's own module, and only there.
+String`, joined with `+` from strings and other such constants. Inside a method a name is what it
+is there: a parameter or a local variable is never read through a field or a constant that shares
+its name, and a field is read through `@Value` only when it carries it, or when a constructor
+sets it to a parameter that carries it and to nothing else.
+
+A `${placeholder}` is resolved from the configuration of the application's own module:
+`application.properties`, `application.yml` and `application.yaml` under `src/main/resources`
+and its `config` folder, in the order Spring reads them where that order is plain. The last of a
+key in a file stands; a later YAML document overrides an earlier one; `config/` overrides the
+folder it is in; `.properties` overrides YAML beside it. A key is the same key however it is
+spelled (`orders.topic-name`, `orders.topicName`, `orders.topic_name`). A value is used only when
+nothing in the files could make it another: no `application-<profile>` file and no document for a
+profile or a platform sets the same key, and nothing is imported with `spring.config.import`.
+When a value depends on how the application is started (profiles, imported configuration, the
+environment), it is shown as not resolved. A default written after a key (`${orders.topic:orders}`)
+is never taken for the value: it is noted beside the key when it is a name that may be kept. A
+key the files do not set is said to be not set in the files read, since the environment may set
+it.
 
 How far each thing is known is said with it:
 
-- **not resolved**: the source names a setting the default configuration does not set, a constant
-  that is not a string in the files read, a type that is not in the files read, or a destination
-  or address worked out by code. It is listed under the key or name it would come from, never a
-  value.
-- **more than one fits**: an injected type has several declarations and neither `@Primary`, a
-  `@Qualifier` nor the name of what is injected decides.
+- **not resolved**: the source names a setting the files do not set or do not settle, a setting
+  whose value is not kept, a constant that is not a string in the files read, a type that is not
+  in the files read, or a destination or address worked out by code. It is listed under the key
+  or name it would come from, never a value.
+- **more than one fits**: an injected type has several declarations and neither one `@Primary`,
+  a `@Qualifier` nor the name of what is injected decides. Two that are both `@Primary` decide
+  nothing.
 - **only under a condition**: a part with `@Profile` or a `@ConditionalOn…` annotation, a module
   only a Maven profile lists, a store set only in a profile's configuration. The profile's name
   or the property's key is kept, never the value asked for.
@@ -250,7 +327,9 @@ What is not read, and cannot be from source alone:
 - Reflection, SpEL (`#{…}`), and names put together when the application runs: a destination or
   an address built in a method, read from a local variable, or returned by a call.
 - Generated code: what an annotation processor writes at build time (a MapStruct mapper, most of
-  Lombok), folders called `generated`, `build` or `target`, and classes marked `@Generated`.
+  Lombok), classes marked `@Generated`, and a module folder called `generated`, `build`, `target`,
+  `out` or `dist`. Only folders above `src/main` are left out by name: under it these are the
+  names of packages (`adapter.out`, `com.shop.build`), and every `.java` file there is read.
 - A Gradle script's logic: includes a loop works out, `projects.name` accessors, version
   catalogs, convention plugins, and anything in `buildSrc`. A POM is not resolved: no parent is
   followed and no property expanded.
@@ -259,17 +338,23 @@ What is not read, and cannot be from source alone:
   are not read.
 - Kotlin, Groovy and Scala. Where such files sit beside an `application.*` file they are listed
   as not supported, up to 500 of them, so the gap is visible.
-- Tests: nothing under `src/test` is read.
+- Tests, and anything kept with them. A module's own sources are under its `src/main`; a path
+  whose first `src` folder is followed by anything else (`src/test`, `src/integrationTest`) is not
+  read, whatever comes after it, so a sample project under a test's resources is not taken for
+  part of this one.
 - Configuration values. A setting whose key says it holds a credential or a sign-in (`password`,
   `username`, `secret`, `token`, `key` and the like) is dropped as its line is read, before
   anything looks at the value. Other values are used in memory to resolve a placeholder or to
   read a host out of an address, and are stored only when they are a name, a topic, a host or a
   path. An address that carries a sign-in is not kept at all, host included.
 
-A Java file is read by a small reader of declarations, not by a compiler. Where it meets
-something it does not understand it steps over that one member, and where a file stops making
-sense it stops, keeps what it read before, and marks the file as not read to the end with the
-line.
+A Java file is read by a small reader of declarations, not by a compiler. Unicode escapes
+(`\u002f`) are translated first, as the language does, so what an escape spells is what is read.
+Where the reader meets something it does not understand it steps over that one member, and where
+a file stops making sense it stops, keeps what it read before, and marks the file as not read to
+the end with the line. A file that reaches one of the reader's own limits (10,000 of the calls it
+looks for, 64 values in one annotation) is marked the same way. A block under `if (false)` is
+stepped over.
 
 ## What is never read or stored
 
@@ -427,7 +512,8 @@ whatever it found: a difference is something to read, not a failure.
 - The `spring` reader reads up to 4,000 files in one run: build files and configuration first,
   then Java. Files past that are listed as skipped, and every Java file it did read is marked as
   not read to the end, because which declaration an injected type is cannot be settled from part
-  of a project. The same holds when a run stops at its budget or is cancelled.
+  of a project. The same holds when a run stops at its budget or is cancelled, while files are
+  read or while what they hold is worked out: that work is counted in the same budget.
 - A Compose file is read as far as its first 200 services. One with more is marked as not fully
   read, so nothing is concluded from a service not being among them.
 - A snapshot holds at most 20,000 units. Files a reader chose past that are not read; they are

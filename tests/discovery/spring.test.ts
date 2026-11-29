@@ -12,7 +12,7 @@ import { parseDocument } from '../../src/document/validate';
 import { compareSnapshots, DEFAULT_BUDGET, DISCOVERY_LIMITS, memoryReader, parseSnapshot, PROVIDERS, snapshotText, springProvider, SPRING_READER, type Fact, type Snapshot } from '../../src/discovery';
 import { MAX_SPRING_FILES } from '../../src/discovery/providers/spring';
 import { deserializeDocument, serializeDocument } from '../../src/export/project';
-import { rowsOf, selectionFor } from '../../src/ui/Editor/sources/model';
+import { rowsOf } from '../../src/ui/Editor/sources/model';
 import { factOf, fixture, linksOf, outline, springFacts } from './spring-support';
 import { run, SOURCE, stateOf, watched } from './support';
 
@@ -62,6 +62,8 @@ describe('what the Spring Boot reader chooses to read', () => {
       'orders/src/main/resources/config/application.yaml',
       'orders/src/main/java/com/shop/Orders.java',
       'orders/src/main/java/com/shop/package-info.java',
+      // Every Java file under a main source folder is chosen, a module declaration too: it is read, and holds nothing that is reported.
+      'orders/src/main/java/module-info.java',
       'src/main/java/Top.java',
       // Another language, only where it sits beside an `application.*`: said to be unread, once each.
       'orders/src/main/groovy/com/shop/Rules.groovy',
@@ -86,6 +88,8 @@ describe('the fuller project: three applications in a multi-module Gradle build'
       '    consumer OrderEmails.confirm',
       '    consumer OrderEmails.receipt',
       'application orders-api',
+      // A topic named by a setting the files do not set is the application's own: nothing says another application means the same one.
+      '  channel shop.topics.refunds (unresolved)',
       '  module config [inferred]',
       '    component ClockConfig',
       '    component auditTrail (conditional)',
@@ -126,6 +130,8 @@ describe('the fuller project: three applications in a multi-module Gradle build'
       '      entry-point POST /api/v1/orders',
       '      entry-point PUT /api/v1/orders/{id}/status',
       'application payments-service',
+      // An exchange on brokers no other application here is set against: this application's own.
+      '  channel payments.ledger',
       '  module api [inferred]',
       '    entry-point ChargesController',
       '      entry-point GET /charges/{orderId}',
@@ -149,9 +155,7 @@ describe('the fuller project: three applications in a multi-module Gradle build'
       '    schedule Reconciliation.run',
       'channel orders.cancelled.v1',
       'channel orders.created.v1',
-      'channel payments.ledger',
       'channel payments.settled',
-      'channel shop.topics.refunds (unresolved)',
       'module shop',
       '  module common',
       '  module notifications',
@@ -190,12 +194,14 @@ describe('the fuller project: three applications in a multi-module Gradle build'
     expect(factOf(snapshot, 'entry-point', 'OrdersController').attrs).toEqual({ stereotype: 'rest-controller' });
     // A client's address: from the default configuration, not set there, set where its bean is made, or worked out when it runs.
     expect(factOf(snapshot, 'client', 'payments-service')).toMatchObject({ attrs: { via: 'feign', host: 'payments.internal', port: 8443 }, why: 'Its address is set by payments.base-url in the default configuration.' });
-    expect(factOf(snapshot, 'client', 'fraud-check')).toMatchObject({ resolution: 'unresolved', attrs: { via: 'feign' }, why: 'Its address is set by fraud.base-url, which the default configuration does not set.' });
+    expect(factOf(snapshot, 'client', 'fraud-check')).toMatchObject({ resolution: 'unresolved', attrs: { via: 'feign' }, why: 'Its address is set by fraud.base-url, which is not set in the files read.' });
     expect(factOf(snapshot, 'client', 'BankClient')).toMatchObject({ attrs: { via: 'rest-client', host: 'api.bank.example' }, why: 'Its address is set by bank.api.base-url in the default configuration.' });
     expect(factOf(snapshot, 'client', 'RatesApi')).toMatchObject({ attrs: { via: 'http-exchange', host: 'rates.bank.example' }, why: 'Its address is set where the bean method BankConfig#ratesApi creates it.' });
     expect(factOf(snapshot, 'client', 'Reconciliation')).toMatchObject({ resolution: 'unresolved', attrs: { via: 'rest-template' }, why: 'Its address is worked out when it runs; it is not in the source as a string.' });
     // A topic: a constant joined from constants, a setting that is set, one that is not, and one worked out by code.
-    expect(factOf(snapshot, 'channel', 'orders.created.v1')).toMatchObject({ origin: 'found', attrs: { via: 'kafka' } });
+    // All three applications are set against the same brokers: one topic, whoever names it, and it says which brokers.
+    expect(factOf(snapshot, 'channel', 'orders.created.v1')).toMatchObject({ origin: 'found', attrs: { via: 'kafka', broker: 'kafka-1.internal' } });
+    expect(factOf(snapshot, 'channel', 'orders.created.v1').within).toBeUndefined();
     expect(factOf(snapshot, 'channel', 'orders.created.v1').refs.map((ref) => ref.symbol)).toEqual(['OrderEmails#confirm', 'OrderEvents#created', 'OrderCreatedListener#on']);
     // A name that comes from a setting cites the setting too, so a read that could not open the configuration is not taken for a change.
     expect(factOf(snapshot, 'channel', 'orders.cancelled.v1')).toMatchObject({ why: 'Named by shop.topics.order-cancelled in the default configuration.', refs: expect.arrayContaining([{ path: 'orders-api/src/main/resources/application.yml', line: 19, symbol: 'shop.topics.order-cancelled' }]) });
@@ -203,23 +209,25 @@ describe('the fuller project: three applications in a multi-module Gradle build'
       ['orders-api/src/main/java/com/shop/orders/payments/PaymentsClient.java', 'PaymentsClient'],
       ['orders-api/src/main/resources/application.yml', 'payments.base-url'],
     ]);
-    expect(factOf(snapshot, 'channel', 'shop.topics.refunds')).toMatchObject({ resolution: 'unresolved', why: 'Named by shop.topics.refunds, which the default configuration does not set.' });
+    expect(factOf(snapshot, 'channel', 'shop.topics.refunds')).toMatchObject({ resolution: 'unresolved', why: 'Named by shop.topics.refunds, which is not set in the files read.' });
     expect(factOf(snapshot, 'producer', 'OrderEvents.audited')).toMatchObject({ resolution: 'unresolved', why: 'Its destination is worked out when it runs; it is not in the source as a name.' });
-    expect(factOf(snapshot, 'channel', 'payments.ledger').attrs).toEqual({ via: 'rabbit' });
+    expect(factOf(snapshot, 'channel', 'payments.ledger').attrs).toEqual({ via: 'rabbit', exchange: true });
     // A store: declared, its product from the scheme, its host only when the address carries no sign-in.
     expect(factOf(snapshot, 'store', 'spring.datasource.url')).toMatchObject({
       origin: 'inferred',
       resolution: 'unresolved',
       attrs: { technology: 'PostgreSQL', migrations: 'flyway' },
-      why: 'Declared by spring.datasource.url in the default configuration; the product is read from the scheme of the address.',
+      // Set in the default configuration, and again for a profile and in a profile's document: which stands depends on how it is started.
+      why: 'Declared by spring.datasource.url, whose value depends on how the application is started.',
     });
     expect(factOf(snapshot, 'store', 'payments-mongo.internal')).toMatchObject({ resolution: 'resolved', attrs: { technology: 'MongoDB', port: 27017 }, why: 'Declared by spring.data.mongodb.uri in the default configuration.' });
     // A condition is kept as the key it asks about, never as the value it asks for.
     expect(factOf(snapshot, 'component', 'auditTrail')).toMatchObject({ resolution: 'conditional', attrs: { stereotype: 'bean', type: 'AuditTrail', condition: 'ConditionalOnProperty', property: 'shop.audit.enabled' } });
     expect(factOf(snapshot, 'component', 'OfflinePaymentGateway')).toMatchObject({ resolution: 'conditional', attrs: { stereotype: 'component', profile: 'offline' } });
     expect(factOf(snapshot, 'component', 'OrderService').attrs).toEqual({ stereotype: 'service', transactional: true });
-    expect(factOf(snapshot, 'schedule', 'LoyaltyPoints.expire').attrs).toEqual({ trigger: 'cron' });
-    expect(factOf(snapshot, 'schedule', 'Reconciliation.run').attrs).toEqual({ trigger: 'fixed-delay' });
+    // When, where the source writes it out: the expression itself, or how often in milliseconds.
+    expect(factOf(snapshot, 'schedule', 'LoyaltyPoints.expire').attrs).toEqual({ trigger: 'cron', cron: '0 0 3 * * *' });
+    expect(factOf(snapshot, 'schedule', 'Reconciliation.run').attrs).toEqual({ trigger: 'fixed-delay', everyMs: 900_000 });
     expect(factOf(snapshot, 'consumer', 'LoyaltyPoints.on').attrs).toEqual({ via: 'application-event', event: 'OrderPlaced' });
     // Build modules: declared by the settings file, each within the build that includes it.
     expect(factOf(snapshot, 'module', 'orders-domain')).toMatchObject({ origin: 'found', attrs: { project: 'gradle' }, within: factOf(snapshot, 'module', 'shop').id, refs: [{ path: 'orders-domain/build.gradle.kts' }, { path: 'settings.gradle.kts', line: 3 }] });
@@ -425,7 +433,7 @@ describe('injection: which declaration an injected type is', () => {
     const snapshot = await read(fixture('wiring'));
     expect(unread(snapshot)).toEqual([]);
     // No build file and no configuration: named for its class, and said to be inferred.
-    expect(factOf(snapshot, 'application', 'NotifyApplication')).toMatchObject({ origin: 'inferred', why: 'Named for its application class; no spring.application.name or build module names it.' });
+    expect(factOf(snapshot, 'application', 'NotifyApplication')).toMatchObject({ origin: 'found', why: 'Named for its application class; no spring.application.name or build module names it.' });
     const byId = new Map(snapshot.facts.map((fact) => [fact.id, fact]));
     const depends = snapshot.links
       .filter((link) => link.kind === 'depends')
@@ -467,8 +475,8 @@ describe('entry points, clients and channels, each way they are written', () => 
     const snapshot = await read(files);
     // A path that is not a path template is not kept, and its file says so.
     expect(unread(snapshot)).toEqual([['src/main/java/com/shop/store/web/HealthController.java', 'unresolved', '1 name was not kept.']]);
-    // `spring.application.name` set to a placeholder names nothing: the build's own name does.
-    expect(factOf(snapshot, 'application', 'storefront').why).toBe('Named for its build module; its default configuration sets no spring.application.name.');
+    // `spring.application.name` set to a setting the files do not set: named by that key, with the default written after it kept beside it and never taken for the name.
+    expect(factOf(snapshot, 'application', 'APP_NAME')).toMatchObject({ origin: 'found', resolution: 'unresolved', attrs: { default: 'storefront' }, why: 'Named by APP_NAME, which is not set in the files read; a default is written in the source.' });
     expect(springFacts(snapshot).filter((fact) => fact.kind === 'entry-point').map((fact) => [fact.name, fact.resolution, fact.why ?? '']).sort()).toEqual([
       ['CartController', 'resolved', ''],
       ['CartController.lines', 'unresolved', 'Its path is passed through a composed annotation; attribute aliases are not followed.'],
@@ -476,14 +484,15 @@ describe('entry points, clients and channels, each way they are written', () => 
       ['HealthController', 'resolved', ''],
       ['Paths.COMPUTED', 'unresolved', 'Its path is the constant Paths.COMPUTED, which is not a string in the files read.'],
       ['PricesController', 'resolved', ''],
-      ['api.prefix', 'unresolved', 'Its path is set by api.prefix, which the default configuration does not set.'],
+      ['api.prefix', 'unresolved', 'Its path is set by api.prefix, which is not set in the files read.'],
     ]);
     expect(springFacts(snapshot).filter((fact) => fact.kind === 'client').map((fact) => [fact.name, fact.resolution, fact.attrs, fact.why ?? '']).sort()).toEqual([
       ['LegacyClient', 'resolved', { via: 'rest-template', host: 'legacy-erp.internal', port: 8080 }, ''],
       // Built where a field is declared; the key in its address is never read.
       ['MapsClient', 'resolved', { via: 'rest-client', host: 'maps.example' }, ''],
-      ['ReviewsClient', 'unresolved', { via: 'rest-client' }, 'Its address is set by reviews.base-url, which the default configuration does not set.'],
-      ['StockClient', 'resolved', { via: 'web-client', host: 'stock.internal', port: 8443 }, 'Its address is set by stock.base-url in the default configuration.'],
+      ['ReviewsClient', 'unresolved', { via: 'rest-client' }, 'Its address is set by reviews.base-url, which is not set in the files read.'],
+      // Set in the default configuration and again for a profile: which stands is not this reader's to say.
+      ['StockClient', 'unresolved', { via: 'web-client' }, 'Its address is set by stock.base-url, whose value depends on how the application is started.'],
       ['WarehouseApi', 'resolved', { via: 'http-exchange', host: 'warehouse.internal' }, ''],
       // No address at all: it is declared by the name it calls.
       ['couriers', 'resolved', { via: 'feign' }, ''],
@@ -511,9 +520,13 @@ describe('entry points, clients and channels, each way they are written', () => 
       ['Publisher.routed', { via: 'kafka' }, 'unresolved'],
     ]);
     // A pattern is not a name.
-    expect(factOf(snapshot, 'consumer', 'StockListeners.everything')).toMatchObject({ resolution: 'unresolved', why: 'Its destination is worked out when it runs; it is not in the source as a name.' });
+    expect(factOf(snapshot, 'consumer', 'StockListeners.everything')).toMatchObject({ resolution: 'unresolved', why: 'Its destination is declared in a way this reader does not read.' });
+    // A send with no destination goes to the template's own default, which is set elsewhere.
+    expect(factOf(snapshot, 'producer', 'Publisher.invoiced').why).toBe('Its destination is declared in a way this reader does not read.');
+    // Nothing says which brokers this application is set against: its channels are its own.
+    for (const fact of springFacts(snapshot).filter((entry) => entry.kind === 'channel')) expect(fact.within, fact.name).toBe(factOf(snapshot, 'application', 'APP_NAME').id);
     expect(factOf(snapshot, 'consumer', 'ClassLevelListener').refs[0]).toMatchObject({ line: 9, symbol: 'ClassLevelListener' });
-    expect(factOf(snapshot, 'schedule', 'CartListener.sweep').attrs).toEqual({ trigger: 'fixed-rate' });
+    expect(factOf(snapshot, 'schedule', 'CartListener.sweep').attrs).toEqual({ trigger: 'fixed-rate', everyMs: 60_000 });
     expect(linksOf(snapshot, ['consumes']).filter(([, , to]) => to === 'Publisher.emptied')).toEqual([
       ['CartListener.committed', 'consumes', 'Publisher.emptied', 'resolved'],
       ['CartListener.emptied', 'consumes', 'Publisher.emptied', 'resolved'],
@@ -529,10 +542,10 @@ describe('entry points, clients and channels, each way they are written', () => 
       why: 'Declared by spring.datasource.url in the configuration of the profile prod.',
     });
     expect(factOf(snapshot, 'store', 'spring.datasource.url').refs.map((ref) => ref.path)).toEqual(['build.gradle', 'src/main/java/com/shop/store/StoreApplication.java', 'src/main/resources/application-prod.properties']);
-    // A profile's configuration resolves nothing: the default profile's is the only one read for a value.
-    expect(factOf(snapshot, 'client', 'StockClient').attrs?.host).toBe('stock.internal');
+    // A profile's configuration resolves nothing, and a value a profile also sets is not taken from the default either.
+    expect(factOf(snapshot, 'client', 'StockClient').attrs).toEqual({ via: 'web-client' });
     const text = snapshotText(snapshot);
-    expect(text).not.toMatch(/hunter2|storefront:|AIza|db\.prod|stock\.prod|3306|someone-never-read|continued-value|APP_NAME|q=shoes|x=1/);
+    expect(text).not.toMatch(/hunter2|storefront:|AIza|db\.prod|stock\.prod|stock\.internal|:3306|someone-never-read|continued-value|q=shoes|x=1/);
     // A migration or a changelog is never read: no unit says it was.
     expect(snapshot.units.some((unit) => unit.path.includes('/db/'))).toBe(false);
   });
@@ -610,7 +623,7 @@ describe('Java this reader does not follow to the end', () => {
 describe('modules that are declared, and modules that are a convention', () => {
   it('reads a Spring Modulith module as found, and a package beside it as inferred', async () => {
     const snapshot = await read(fixture('modulith'));
-    expect(outline(snapshot)).toEqual(['application FulfilmentApplication [inferred]', '  module picking', '    component PickLists', '    component Shelves', '  module shipping [inferred]', '    component Labels', '    consumer Labels.on']);
+    expect(outline(snapshot)).toEqual(['application FulfilmentApplication', '  module picking', '    component PickLists', '    component Shelves', '  module shipping [inferred]', '    component Labels', '    consumer Labels.on']);
     expect(factOf(snapshot, 'module', 'picking')).toMatchObject({ origin: 'found', refs: [{ path: 'src/main/java/com/shop/fulfilment/picking/package-info.java', line: 1, symbol: 'com.shop.fulfilment.picking' }] });
     expect(factOf(snapshot, 'module', 'picking').why).toBeUndefined();
     // Never deeper than one level by convention: what is under a module is in it.
@@ -630,7 +643,8 @@ describe('modules that are declared, and modules that are a convention', () => {
 
 describe('a run that does not reach everything', () => {
   const files = fixture('shop');
-  const settled = (snapshot: Snapshot): boolean => snapshot.links.some((link) => link.kind === 'depends' && springFacts(snapshot).find((fact) => fact.id === link.from)?.kind !== 'application');
+  /** Whether any injection is said to be one thing, or one of several: anything but "not every file it could come from was read". */
+  const settled = (snapshot: Snapshot): boolean => snapshot.links.some((link) => link.kind === 'depends' && typeof link.to === 'string' && springFacts(snapshot).find((fact) => fact.id === link.from)?.kind !== 'application');
 
   it('stops at the budget, and says of what it read that it is not the whole', async () => {
     const snapshot = await read(files, { budget: 40 });
@@ -730,77 +744,136 @@ describe('from the overview to a diagram', () => {
     expect(overview.has(factOf(snapshot, 'entry-point', 'CatalogPaths.FEATURED').id)).toBe(false);
     // Everything in the overview is something that can be drawn; what cannot be is said to whoever lists it.
     for (const fact of snapshot.facts) if (overview.has(fact.id)) expect(drawnAsShape(fact, snapshot), fact.name).toBe(true);
+    // Asked of many facts, it takes the facts by id and answers each in one step: the same answers.
+    const byId = new Map(snapshot.facts.map((fact) => [fact.id, fact]));
+    for (const fact of snapshot.facts) expect(drawnAsShape(fact, byId), fact.name).toBe(drawnAsShape(fact, snapshot));
     expect(snapshot.facts.filter((fact) => fact.kind === 'component').every((fact) => drawnAsShape(fact, snapshot))).toBe(true);
     for (const name of ['GET /api/v1/orders', 'CatalogPaths.FEATURED']) expect(drawnAsShape(factOf(snapshot, 'entry-point', name), snapshot), name).toBe(false);
     for (const fact of snapshot.facts.filter((entry) => ['producer', 'consumer', 'schedule'].includes(entry.kind))) expect(drawnAsShape(fact, snapshot), fact.name).toBe(false);
 
-    // What the Sources panel makes of it: applications, stores and channels under their own headings, everything that is part of another under one.
+    // What the Sources panel makes of it: applications, stores and channels under their own headings, and everything that is part of another as a tree under it.
     const rows = rowsOf(build(), SOURCE.id, snapshot);
-    expect(rows.byGroup.applications.map((row) => row.fact.name)).toEqual(['notifications', 'orders-api', 'payments-service']);
-    expect(rows.byGroup.stores.map((row) => row.fact.name)).toEqual(['payments-mongo.internal', 'spring.datasource.url']);
-    expect(rows.byGroup.channels.map((row) => row.fact.name)).toEqual(['orders.cancelled.v1', 'orders.created.v1', 'payments.ledger', 'payments.settled', 'shop.topics.refunds']);
-    expect(rows.byGroup.projects.map((row) => row.fact.name)).toEqual(['shop']);
-    expect(rows.byGroup.other).toEqual([]);
-    expect(rows.byGroup.parts).toHaveLength(snapshot.facts.length - 11);
-    expect(rows.byGroup.parts.filter((row) => row.parent?.name === 'orders-api').map((row) => `${row.fact.kind} ${row.fact.name}`)).toEqual(['module config', 'module domain', 'module messaging', 'module payments', 'module service', 'module web']);
+    expect(rows.roots.applications.map((row) => row.fact.name)).toEqual(['notifications', 'orders-api', 'payments-service']);
+    expect(rows.roots.stores.map((row) => row.fact.name)).toEqual(['payments-mongo.internal', 'spring.datasource.url']);
+    // A channel on brokers more than one application is set against is part of nothing; one only its application names is under that application.
+    expect(rows.roots.channels.map((row) => row.fact.name)).toEqual(['orders.cancelled.v1', 'orders.created.v1', 'payments.settled']);
+    expect(rows.roots.projects.map((row) => row.fact.name)).toEqual(['shop']);
+    expect(rows.roots.other).toEqual([]);
+    expect(rows.rows.filter((row) => row.parent)).toHaveLength(snapshot.facts.length - 9);
+    expect(rows.byId.get(factOf(snapshot, 'application', 'orders-api').id)!.children.filter((row) => row.fact.kind === 'module').map((row) => `${row.fact.kind} ${row.fact.name}`)).toEqual(['module config', 'module domain', 'module messaging', 'module payments', 'module service', 'module web']);
+    // It opens on the overview, and only what draws a shape of its own can be chosen.
+    expect(rows.rows.filter((row) => row.overview).map((row) => row.id).sort()).toEqual([...overview].sort());
+    for (const row of rows.rows) expect(row.drawable, row.fact.name).toBe(drawnAsShape(row.fact, snapshot));
   });
 
-  it('draws the overview through the same pipeline an agent’s change goes through, citing where each thing was read', async () => {
+  it('draws an application with what is part of it inside it, through the same pipeline an agent’s change goes through', async () => {
     const snapshot = await read(fixture('shop'), { revision: { commit: 'a1b2c3d4' } });
     const file = build();
-    const rows = rowsOf(file, SOURCE.id, snapshot);
-    const selection = selectionFor(snapshot, rows, new Set(overviewOf(snapshot)), []);
-    const projection = projectDiscovery(file, snapshot, selection);
+    const byId = new Map(snapshot.facts.map((fact) => [fact.id, fact]));
+    const app = factOf(snapshot, 'application', 'orders-api');
+    const partOfApp = (fact: Fact): boolean => {
+      for (let above = fact.within; above !== undefined; above = byId.get(above)?.within) if (above === app.id) return true;
+      return false;
+    };
+    // One application as a person would choose it: itself, its overview, its components, and the channels and the store it is linked to.
+    const overview = new Set(overviewOf(snapshot));
+    const linked = new Set(snapshot.links.filter((link) => link.from === app.id && typeof link.to === 'string').map((link) => link.to as string));
+    const facts = snapshot.facts.filter((fact) => fact.id === app.id || ((overview.has(fact.id) || fact.kind === 'component') && partOfApp(fact)) || (overview.has(fact.id) && linked.has(fact.id))).map((fact) => fact.id);
+    const chosen = new Set(facts);
+    const links = snapshot.links.filter((link) => link.kind !== 'contains' && typeof link.to === 'string' && chosen.has(link.from) && chosen.has(link.to)).map((link) => link.id);
+    const projection = projectDiscovery(file, snapshot, { facts, links });
     expect(projection.skipped).toEqual([]);
+    // One request a view, outermost first: a shape is there before anything goes inside it.
+    expect(projection.requests.map((request) => request.view.length)).toEqual([0, 1, 2, 2, 2, 2, 2, 2]);
     let next = file;
     for (const [index, request] of projection.requests.entries()) {
-      validateToolInput('update_diagram', { requestId: `r${index}`, diagramId: 'd', expectedRevision: 'f:1', ops: request.ops }, { deferUpdateSet: true });
+      validateToolInput('update_diagram', { requestId: `r${index}`, diagramId: 'd', expectedRevision: 'f:1', ops: request.ops, ...(request.view.length ? { view: { inside: request.view } } : {}) }, { deferUpdateSet: true });
       next = applyUpdate(next, request.view, request.ops, undefined).file;
     }
     const parsed = parseDocument(serializeDocument(next));
     expect(parsed.ok && parsed.repairs).toEqual([]);
-    const nodes = roomsOf(next).flatMap((room) => room.graph.nodes);
-    const edges = roomsOf(next).flatMap((room) => room.graph.edges);
-    const drawn = (fact: Fact) => nodes.find((node) => node.id === shapeIdFor(SOURCE.id, fact.id))!;
-    expect(nodes).toHaveLength(1 + overviewOf(snapshot).length);
-    expect(drawn(factOf(snapshot, 'application', 'orders-api'))).toMatchObject({ type: 'service', text: 'orders-api' });
-    expect(drawn(factOf(snapshot, 'entry-point', 'OrdersController'))).toMatchObject({ type: 'component', text: 'OrdersController' });
-    // Beside the application, a declared client is what the application talks to: an external system.
-    expect(drawn(factOf(snapshot, 'client', 'payments-service'))).toMatchObject({ type: 'service', serviceKind: 'external', text: 'payments-service' });
-    expect(drawn(factOf(snapshot, 'channel', 'orders.created.v1'))).toMatchObject({ type: 'queue', text: 'orders.created.v1' });
-    expect(drawn(factOf(snapshot, 'store', 'payments-mongo.internal'))).toMatchObject({ type: 'database', text: 'payments-mongo.internal', technology: 'MongoDB' });
-    expect(drawn(factOf(snapshot, 'application', 'orders-api')).evidence).toEqual([
+    // Nothing that was there moved, changed or went.
+    expect(next.nodes.find((node) => node.id === 'web')).toEqual(file.nodes.find((node) => node.id === 'web'));
+
+    const named = (nodes: readonly { text?: string; type: string }[]): string[] => nodes.map((node) => `${node.type} ${node.text}`).sort();
+    const shape = (fact: Fact) => roomsOf(next).flatMap((room) => room.graph.nodes).find((node) => node.id === shapeIdFor(SOURCE.id, fact.id))!;
+    // At the level of the view: the application, the channels its brokers share with others, and its store.
+    expect(named(next.nodes)).toEqual(['database spring.datasource.url', 'queue orders.cancelled.v1', 'queue orders.created.v1', 'queue payments.settled', 'service Storefront', 'service orders-api']);
+    // Inside the application: its modules, and the channel that is its own.
+    const inside = shape(app).inside!;
+    expect(named(inside.nodes)).toEqual(['component config', 'component domain', 'component messaging', 'component payments', 'component service', 'component web', 'queue shop.topics.refunds']);
+    expect(inside.nodes.filter((node) => node.type === 'component').every((node) => node.componentKind === 'module')).toBe(true);
+    // Inside a module: its controllers, its clients and its components.
+    const room = (module: string) => shape(factOf(snapshot, 'module', module, 'orders-api')).inside!;
+    expect(named(room('web').nodes)).toEqual(['component CatalogController', 'component OrdersController']);
+    expect(named(room('payments').nodes)).toEqual(['component OfflinePaymentGateway', 'component RemotePaymentGateway', 'component fraud-check', 'component payments-service']);
+    expect(named(room('service').nodes)).toEqual(['component LoyaltyPoints', 'component OrderService']);
+    expect(named(room('config').nodes)).toEqual(['component ClockConfig', 'component auditTrail', 'component clock']);
+    // Each shape cites where it was read, and an inferred module says it is inferred where a person reads it.
+    expect(shape(app).evidence).toEqual([
       { path: 'orders-api/src/main/java/com/shop/orders/OrdersApplication.java', basis: 'observed', symbol: 'OrdersApplication', commit: 'a1b2c3d4', line: 11, explanation: 'Named by spring.application.name in its default configuration.', source: 'src_shop', via: 'spring/1' },
       { path: 'orders-api/src/main/resources/application.yml', basis: 'observed', symbol: 'spring.application.name', commit: 'a1b2c3d4', line: 3, explanation: 'Named by spring.application.name in its default configuration.', source: 'src_shop', via: 'spring/1' },
     ]);
-    // An inferred module says it is inferred where a person reads it.
-    expect(drawn(factOf(snapshot, 'module', 'web', 'orders-api')).evidence![0]).toMatchObject({ basis: 'inferred', explanation: "A package directly under the application's base package; a naming convention, not a declared boundary." });
-    // Connectors: what each application publishes, consumes, talks to and stores in, between shapes that are both drawn.
-    const label = (id: string): string => nodes.find((node) => node.id === id)!.text ?? '';
-    expect(edges.map((edge) => `${label(edge.source)} ${edge.semantic} ${label(edge.target)}`).sort()).toEqual([
-      'notifications consumes orders.created.v1',
-      'notifications consumes payments.settled',
-      'orders-api calls fraud-check',
-      'orders-api calls payments-service',
-      'orders-api consumes payments.settled',
-      'orders-api consumes shop.topics.refunds',
-      'orders-api dependsOn spring.datasource.url',
-      'orders-api publishes orders.cancelled.v1',
-      'orders-api publishes orders.created.v1',
-      'payments-service calls BankClient',
-      'payments-service calls RatesApi',
-      'payments-service calls Reconciliation',
-      'payments-service consumes orders.cancelled.v1',
-      'payments-service consumes orders.created.v1',
-      'payments-service dependsOn payments-mongo.internal',
-      'payments-service publishes payments.ledger',
-      'payments-service publishes payments.settled',
-    ]);
+    expect(shape(factOf(snapshot, 'module', 'web', 'orders-api')).evidence![0]).toMatchObject({ basis: 'inferred', explanation: "A package directly under the application's base package; a naming convention, not a declared boundary." });
+
+    const joins = (graph: { nodes: readonly { id: string; text?: string }[]; edges: readonly { source: string; target: string; semantic?: string }[] }): string[] => graph.edges.map((edge) => `${graph.nodes.find((node) => node.id === edge.source)!.text} ${edge.semantic} ${graph.nodes.find((node) => node.id === edge.target)!.text}`).sort();
+    // Connectors at the level of the view: what the application publishes, consumes and stores in.
+    expect(joins(next)).toEqual(['orders-api consumes payments.settled', 'orders-api dependsOn spring.datasource.url', 'orders-api publishes orders.cancelled.v1', 'orders-api publishes orders.created.v1']);
+    // A dependency between parts in two modules is one connector between the modules, in the view
+    // they share: never across views, and once for a pair however many dependencies come to it.
+    expect(joins(inside)).toEqual(['messaging dependsOn service', 'service dependsOn config', 'service dependsOn domain', 'service dependsOn messaging', 'service dependsOn payments', 'web dependsOn service']);
+    const toDomain = inside.edges.find((edge) => inside.nodes.find((node) => node.id === edge.target)!.text === 'domain')!;
+    // Both dependencies are cited on it: the repository and the pricing, each where it is declared.
+    expect(toDomain.evidence!.map((entry) => entry.line).sort()).toEqual([22, 23]);
+    // Two parts of one module are joined in that module's view.
+    expect(joins(room('payments'))).toEqual(['RemotePaymentGateway dependsOn fraud-check', 'RemotePaymentGateway dependsOn payments-service']);
+    expect(joins(room('config'))).toEqual(['auditTrail dependsOn clock']);
+    for (const graph of [room('web'), room('service'), room('domain'), room('messaging')]) expect(graph.edges).toEqual([]);
+    // The application and something inside it: where the shape is says so, and it is said that no connector was drawn.
+    const fromApp = (to: Fact) => snapshot.links.find((link) => link.from === app.id && link.to === to.id)!.id;
+    expect(projection.notes!.map((note) => note.id).sort()).toEqual([fromApp(factOf(snapshot, 'client', 'fraud-check')), fromApp(factOf(snapshot, 'client', 'payments-service')), fromApp(factOf(snapshot, 'channel', 'shop.topics.refunds'))].sort());
+    expect(new Set(projection.notes!.map((note) => note.note))).toEqual(new Set(['One of its ends is inside the other: shown by where the shape is, not by a connector.']));
+
+    // Chosen again, nothing is drawn twice: each is the shape it already is, and gets its references.
+    const again = projectDiscovery(next, snapshot, { facts, links });
+    expect(again.requests.flatMap((request) => request.ops).filter((op) => op.op === 'add')).toEqual([]);
+    // A part chosen later goes inside what it is part of, which is already drawn.
+    const messaging = factOf(snapshot, 'module', 'messaging', 'orders-api');
+    let some = file;
+    for (const request of projectDiscovery(file, snapshot, { facts: [app.id, messaging.id] }).requests) some = applyUpdate(some, request.view, request.ops, undefined).file;
+    const later = projectDiscovery(some, snapshot, { facts: [factOf(snapshot, 'component', 'PaymentListener').id] });
+    expect(later.requests.map((request) => request.view)).toEqual([[shapeIdFor(SOURCE.id, app.id), shapeIdFor(SOURCE.id, messaging.id)]]);
     // A single endpoint is a detail of what serves it: chosen on its own, it is not drawn as a shape.
     const endpoint = factOf(snapshot, 'entry-point', 'GET /api/v1/orders');
     expect(projectDiscovery(file, snapshot, { facts: [endpoint.id] })).toEqual({ requests: [], skipped: [{ id: endpoint.id, reason: 'A fact of this kind is not drawn as a shape.' }] });
     const open = factOf(snapshot, 'entry-point', 'CatalogPaths.FEATURED');
     expect(projectDiscovery(file, snapshot, { facts: [open.id] }).skipped).toEqual([{ id: open.id, reason: 'A fact of this kind is not drawn as a shape.' }]);
+  });
+
+  it('puts a part beside what it is part of when that shape holds no view of its own, or the view would be too deep, and says so', async () => {
+    const snapshot = await read(fixture('shop'), { revision: { commit: 'a1b2c3d4' } });
+    const app = factOf(snapshot, 'application', 'orders-api');
+    const web = factOf(snapshot, 'module', 'web', 'orders-api');
+    const controller = factOf(snapshot, 'entry-point', 'OrdersController');
+    // The application is said to be a shape that holds nothing inside: a database.
+    const parsed = deserializeDocument(compose({ title: 'Shop', nodes: [{ id: 'db', type: 'database', label: 'Orders' }, { id: 'outer', type: 'service', label: 'Platform' }] }, 'd_spring_beside').text);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const file = withSources(parsed.document, [SOURCE]);
+    const beside = projectDiscovery(file, snapshot, { facts: [web.id], drawnAs: { [app.id]: 'db' } });
+    expect(beside.requests.map((request) => request.view)).toEqual([[]]);
+    expect(beside.notes).toEqual([{ id: web.id, note: 'What it is part of is drawn as a shape that holds no view of its own, so it is beside it.' }]);
+    // Three views down is as deep as a diagram goes: a fourth is not made.
+    let deep = file;
+    for (const request of projectDiscovery(file, snapshot, { facts: [app.id, web.id], inside: 'outer' }).requests) deep = applyUpdate(deep, request.view, request.ops, undefined).file;
+    const nested = projectDiscovery(deep, snapshot, { facts: [controller.id] });
+    expect(nested.requests.map((request) => request.view.length)).toEqual([3]);
+    let deeper = deep;
+    for (const request of nested.requests) deeper = applyUpdate(deeper, request.view, request.ops, undefined).file;
+    const component = factOf(snapshot, 'component', 'OrderService');
+    const service = factOf(snapshot, 'module', 'service', 'orders-api');
+    const tooDeep = projectDiscovery(deeper, snapshot, { facts: [service.id, component.id], drawnAs: { [service.id]: shapeIdFor(SOURCE.id, controller.id) } });
+    expect(tooDeep.notes).toEqual([{ id: component.id, note: 'Inside what it is part of would be deeper than a diagram goes, so it is beside it.' }]);
+    expect(tooDeep.requests.map((request) => request.view.length)).toEqual([3]);
   });
 });
 
@@ -811,7 +884,7 @@ describe('a large project', () => {
     for (let app = 0; app < 4; app += 1) {
       const base = `app${app}/src/main/java/com/shop/app${app}`;
       files[`app${app}/build.gradle.kts`] = 'dependencies { implementation("org.springframework.boot:spring-boot-starter-data-jpa") }\n';
-      files[`app${app}/src/main/resources/application.yml`] = `spring:\n  application:\n    name: app${app}\n  datasource:\n    url: jdbc:postgresql://db${app}.internal:5432/app${app}\n`;
+      files[`app${app}/src/main/resources/application.yml`] = `spring:\n  application:\n    name: app${app}\n  datasource:\n    url: jdbc:postgresql://db${app}.internal:5432/app${app}\n  kafka:\n    bootstrap-servers: kafka.internal:9092\n`;
       files[`${base}/App${app}Application.java`] = `package com.shop.app${app};\n\nimport org.springframework.boot.autoconfigure.SpringBootApplication;\n\n@SpringBootApplication\npublic class App${app}Application {\n}\n`;
       for (let feature = 0; feature < 100; feature += 1) {
         const pkg = `com.shop.app${app}.f${feature}`;

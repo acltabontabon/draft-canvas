@@ -237,9 +237,9 @@ export function nameAllowed(kind: FactKind, name: string, resolution: Resolution
   }
 }
 
-/** A string an attribute may hold: a name, a channel, a path template or a host, each by its own rule. */
+/** A string an attribute may hold: a name, a channel, a path template, a host or a cron expression, each by its own rule. */
 function attrAllowed(value: string): boolean {
-  return isKept(value, ['name', 'channel', 'pathTemplate', 'host']);
+  return isKept(value, ['name', 'channel', 'pathTemplate', 'host', 'cron']);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

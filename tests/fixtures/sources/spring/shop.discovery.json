@@ -12,7 +12,7 @@
     }
   ],
   "revision": {
-    "content": "5e5cee2db78e7eeca71a89394580534a29a4ca3a2f56386c171121f0a62871b3"
+    "content": "f600ff9a26b6428f4e00803bce9dd8ded415b98dc781bb26b1b2b6d5c50357b0"
   },
   "listing": {
     "complete": true,
@@ -374,62 +374,6 @@
       "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
     },
     {
-      "id": "f_13498ce9ff8ac9e9",
-      "kind": "channel",
-      "name": "orders.created.v1",
-      "origin": "found",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
-          "line": 10,
-          "symbol": "OrderEmails#confirm"
-        },
-        {
-          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
-          "line": 20,
-          "symbol": "OrderEvents#created"
-        },
-        {
-          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
-          "line": 16,
-          "symbol": "OrderCreatedListener#on"
-        }
-      ],
-      "attrs": {
-        "via": "kafka"
-      }
-    },
-    {
-      "id": "f_13f63c234b11b0fa",
-      "kind": "channel",
-      "name": "payments.settled",
-      "origin": "found",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
-          "line": 15,
-          "symbol": "OrderEmails#receipt"
-        },
-        {
-          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
-          "line": 15,
-          "symbol": "PaymentListener#settled"
-        },
-        {
-          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
-          "line": 25,
-          "symbol": "ChargeService#charge"
-        }
-      ],
-      "attrs": {
-        "via": "kafka"
-      }
-    },
-    {
       "id": "f_14e527d5cb4cc4b4",
       "kind": "component",
       "name": "OrderEmails",
@@ -449,7 +393,7 @@
       }
     },
     {
-      "id": "f_1f4c238a52742206",
+      "id": "f_1996fd282fd660b0",
       "kind": "channel",
       "name": "orders.cancelled.v1",
       "origin": "found",
@@ -473,6 +417,7 @@
         }
       ],
       "attrs": {
+        "broker": "kafka-1.internal",
         "via": "kafka"
       },
       "why": "Named by shop.topics.order-cancelled in the default configuration."
@@ -520,25 +465,6 @@
         "buildModules": 3
       },
       "why": "Named by spring.application.name in its default configuration."
-    },
-    {
-      "id": "f_247c8ac53781e6e7",
-      "kind": "producer",
-      "name": "ChargeService.charge",
-      "origin": "found",
-      "resolution": "resolved",
-      "by": "spring",
-      "within": "f_9ff1441be753b01e",
-      "refs": [
-        {
-          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
-          "line": 26,
-          "symbol": "ChargeService#charge"
-        }
-      ],
-      "attrs": {
-        "via": "rabbit"
-      }
     },
     {
       "id": "f_2a39d2f408cef211",
@@ -650,7 +576,26 @@
         "migrations": "flyway",
         "technology": "PostgreSQL"
       },
-      "why": "Declared by spring.datasource.url in the default configuration; the product is read from the scheme of the address."
+      "why": "Declared by spring.datasource.url, whose value depends on how the application is started."
+    },
+    {
+      "id": "f_3bcbb52c8a5a60ac",
+      "kind": "producer",
+      "name": "ChargeService.charge",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_9ff1441be753b01e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 26,
+          "symbol": "ChargeService#charge"
+        }
+      ],
+      "attrs": {
+        "via": "rabbit"
+      }
     },
     {
       "id": "f_3e8473b76dc17fc4",
@@ -779,6 +724,26 @@
       }
     },
     {
+      "id": "f_4ee7b0c294e9697d",
+      "kind": "channel",
+      "name": "payments.ledger",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6273c3fc2c67a90e",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 26,
+          "symbol": "ChargeService#charge"
+        }
+      ],
+      "attrs": {
+        "exchange": true,
+        "via": "rabbit"
+      }
+    },
+    {
       "id": "f_5050928dd34d8b7b",
       "kind": "entry-point",
       "name": "GET /api/v1/orders/{id}",
@@ -868,6 +833,35 @@
       "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
     },
     {
+      "id": "f_61be89801bd23cb1",
+      "kind": "channel",
+      "name": "orders.created.v1",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        },
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 20,
+          "symbol": "OrderEvents#created"
+        },
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
+        }
+      ],
+      "attrs": {
+        "broker": "kafka-1.internal",
+        "via": "kafka"
+      }
+    },
+    {
       "id": "f_6273c3fc2c67a90e",
       "kind": "application",
       "name": "payments-service",
@@ -909,6 +903,7 @@
         }
       ],
       "attrs": {
+        "cron": "0 0 3 * * *",
         "trigger": "cron"
       }
     },
@@ -1294,7 +1289,7 @@
       "attrs": {
         "via": "feign"
       },
-      "why": "Its address is set by fraud.base-url, which the default configuration does not set."
+      "why": "Its address is set by fraud.base-url, which is not set in the files read."
     },
     {
       "id": "f_a8676e504f7d3022",
@@ -1544,6 +1539,7 @@
         }
       ],
       "attrs": {
+        "everyMs": 900000,
         "trigger": "fixed-delay"
       }
     },
@@ -1565,21 +1561,32 @@
       "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
     },
     {
-      "id": "f_ce07bcb64539e780",
+      "id": "f_d64b31f58c2701e3",
       "kind": "channel",
-      "name": "payments.ledger",
+      "name": "payments.settled",
       "origin": "found",
       "resolution": "resolved",
       "by": "spring",
       "refs": [
         {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 15,
+          "symbol": "OrderEmails#receipt"
+        },
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 15,
+          "symbol": "PaymentListener#settled"
+        },
+        {
           "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
-          "line": 26,
+          "line": 25,
           "symbol": "ChargeService#charge"
         }
       ],
       "attrs": {
-        "via": "rabbit"
+        "broker": "kafka-1.internal",
+        "via": "kafka"
       }
     },
     {
@@ -1680,12 +1687,13 @@
       }
     },
     {
-      "id": "f_edb9cf70118a6a8b",
+      "id": "f_eeb30249745c4d24",
       "kind": "channel",
       "name": "shop.topics.refunds",
       "origin": "found",
       "resolution": "unresolved",
       "by": "spring",
+      "within": "f_2475729487ac1be0",
       "refs": [
         {
           "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
@@ -1696,7 +1704,7 @@
       "attrs": {
         "via": "kafka"
       },
-      "why": "Named by shop.topics.refunds, which the default configuration does not set."
+      "why": "Named by shop.topics.refunds, which is not set in the files read."
     },
     {
       "id": "f_f017cf10d3cc3007",
@@ -1847,20 +1855,21 @@
       ]
     },
     {
-      "id": "l_08f6158365efe434",
+      "id": "l_091abea9eca2502e",
       "kind": "consumes",
-      "from": "f_8dde2f1fad3253fb",
-      "to": "f_1f4c238a52742206",
-      "origin": "found",
+      "from": "f_2475729487ac1be0",
+      "to": "f_d64b31f58c2701e3",
+      "origin": "inferred",
       "resolution": "resolved",
       "by": "spring",
       "refs": [
         {
-          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
-          "line": 16,
-          "symbol": "OrderCreatedListener#on"
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 15,
+          "symbol": "PaymentListener#settled"
         }
-      ]
+      ],
+      "why": "Declared in a class within this application's reach."
     },
     {
       "id": "l_1073c570d6456aae",
@@ -1878,39 +1887,6 @@
         }
       ],
       "why": "Listens for the event type OrderPlaced, which this publishes, in the same application."
-    },
-    {
-      "id": "l_1136469d121f875b",
-      "kind": "publishes",
-      "from": "f_6273c3fc2c67a90e",
-      "to": "f_ce07bcb64539e780",
-      "origin": "inferred",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
-          "line": 26,
-          "symbol": "ChargeService#charge"
-        }
-      ],
-      "why": "Declared in a class within this application's reach."
-    },
-    {
-      "id": "l_140fc82b07a68062",
-      "kind": "consumes",
-      "from": "f_f304666be8823d8e",
-      "to": "f_13498ce9ff8ac9e9",
-      "origin": "found",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
-          "line": 10,
-          "symbol": "OrderEmails#confirm"
-        }
-      ]
     },
     {
       "id": "l_18c540db7072d8de",
@@ -1949,21 +1925,20 @@
       "why": "Declared as injected; its type is not in the files read."
     },
     {
-      "id": "l_22cb08f2997d9561",
+      "id": "l_22244b20e318d513",
       "kind": "consumes",
-      "from": "f_f74e66795fe3f168",
-      "to": "f_13498ce9ff8ac9e9",
-      "origin": "inferred",
+      "from": "f_491bca419265c21d",
+      "to": "f_d64b31f58c2701e3",
+      "origin": "found",
       "resolution": "resolved",
       "by": "spring",
       "refs": [
         {
           "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
-          "line": 10,
-          "symbol": "OrderEmails#confirm"
+          "line": 15,
+          "symbol": "OrderEmails#receipt"
         }
-      ],
-      "why": "Declared in a class within this application's reach."
+      ]
     },
     {
       "id": "l_297fa49ad2fe5ede",
@@ -1981,22 +1956,6 @@
         }
       ],
       "why": "Declared as a client within this application's reach; a declaration, not an observed call."
-    },
-    {
-      "id": "l_2a3240dae036e8fb",
-      "kind": "consumes",
-      "from": "f_8dde2f1fad3253fb",
-      "to": "f_13498ce9ff8ac9e9",
-      "origin": "found",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
-          "line": 16,
-          "symbol": "OrderCreatedListener#on"
-        }
-      ]
     },
     {
       "id": "l_2ce0eba8d15574e4",
@@ -2042,21 +2001,70 @@
       ]
     },
     {
-      "id": "l_316ceefe5f7dd2c2",
+      "id": "l_36d28c7a9e94c80d",
       "kind": "consumes",
+      "from": "f_0140e9c08f468345",
+      "to": "f_eeb30249745c4d24",
+      "origin": "found",
+      "resolution": "unresolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 20,
+          "symbol": "PaymentListener#refunded"
+        }
+      ]
+    },
+    {
+      "id": "l_378f39320670d7f6",
+      "kind": "publishes",
       "from": "f_6273c3fc2c67a90e",
-      "to": "f_1f4c238a52742206",
+      "to": "f_d64b31f58c2701e3",
       "origin": "inferred",
       "resolution": "resolved",
       "by": "spring",
       "refs": [
         {
-          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
-          "line": 16,
-          "symbol": "OrderCreatedListener#on"
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 25,
+          "symbol": "ChargeService#charge"
         }
       ],
       "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_3950558661ac17a1",
+      "kind": "publishes",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_4ee7b0c294e9697d",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 26,
+          "symbol": "ChargeService#charge"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_3c18ede093c14057",
+      "kind": "consumes",
+      "from": "f_f1adfcc6785db1c1",
+      "to": "f_d64b31f58c2701e3",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 15,
+          "symbol": "PaymentListener#settled"
+        }
+      ]
     },
     {
       "id": "l_42d9685883fc64a9",
@@ -2076,35 +2084,18 @@
       "why": "Declared as a client within this application's reach; a declaration, not an observed call."
     },
     {
-      "id": "l_4807f5b608d6f213",
-      "kind": "publishes",
-      "from": "f_2475729487ac1be0",
-      "to": "f_13498ce9ff8ac9e9",
-      "origin": "inferred",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
-          "line": 20,
-          "symbol": "OrderEvents#created"
-        }
-      ],
-      "why": "Declared in a class within this application's reach."
-    },
-    {
-      "id": "l_488078d074d4d089",
+      "id": "l_4339b274ca2c5919",
       "kind": "consumes",
-      "from": "f_491bca419265c21d",
-      "to": "f_13f63c234b11b0fa",
+      "from": "f_8dde2f1fad3253fb",
+      "to": "f_61be89801bd23cb1",
       "origin": "found",
       "resolution": "resolved",
       "by": "spring",
       "refs": [
         {
-          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
-          "line": 15,
-          "symbol": "OrderEmails#receipt"
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
         }
       ]
     },
@@ -2158,35 +2149,18 @@
       ]
     },
     {
-      "id": "l_553da371ff4b7840",
+      "id": "l_61259284ce97a37d",
       "kind": "publishes",
-      "from": "f_6273c3fc2c67a90e",
-      "to": "f_13f63c234b11b0fa",
+      "from": "f_2475729487ac1be0",
+      "to": "f_61be89801bd23cb1",
       "origin": "inferred",
       "resolution": "resolved",
       "by": "spring",
       "refs": [
         {
-          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
-          "line": 25,
-          "symbol": "ChargeService#charge"
-        }
-      ],
-      "why": "Declared in a class within this application's reach."
-    },
-    {
-      "id": "l_5bf14ec0e3d5c292",
-      "kind": "consumes",
-      "from": "f_f74e66795fe3f168",
-      "to": "f_13f63c234b11b0fa",
-      "origin": "inferred",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
-          "line": 15,
-          "symbol": "OrderEmails#receipt"
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 20,
+          "symbol": "OrderEvents#created"
         }
       ],
       "why": "Declared in a class within this application's reach."
@@ -2224,6 +2198,22 @@
       ]
     },
     {
+      "id": "l_86192fa610f89c1a",
+      "kind": "publishes",
+      "from": "f_3bcbb52c8a5a60ac",
+      "to": "f_4ee7b0c294e9697d",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 26,
+          "symbol": "ChargeService#charge"
+        }
+      ]
+    },
+    {
       "id": "l_888c135f5f78c3b7",
       "kind": "calls",
       "from": "f_2475729487ac1be0",
@@ -2239,6 +2229,22 @@
         }
       ],
       "why": "Declared as a client within this application's reach; a declaration, not an observed call."
+    },
+    {
+      "id": "l_9a2087140c0bb435",
+      "kind": "consumes",
+      "from": "f_8dde2f1fad3253fb",
+      "to": "f_1996fd282fd660b0",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
+        }
+      ]
     },
     {
       "id": "l_9c06fd941395d303",
@@ -2257,18 +2263,35 @@
       ]
     },
     {
-      "id": "l_9f6d7da5e9404c0c",
+      "id": "l_9f663bc7d0992c80",
+      "kind": "consumes",
+      "from": "f_2475729487ac1be0",
+      "to": "f_eeb30249745c4d24",
+      "origin": "inferred",
+      "resolution": "unresolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "line": 20,
+          "symbol": "PaymentListener#refunded"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_a099ec07a09d5b4a",
       "kind": "publishes",
-      "from": "f_8e07f6b4e99f193e",
-      "to": "f_13498ce9ff8ac9e9",
+      "from": "f_71af9582e577dc49",
+      "to": "f_d64b31f58c2701e3",
       "origin": "found",
       "resolution": "resolved",
       "by": "spring",
       "refs": [
         {
-          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
-          "line": 20,
-          "symbol": "OrderEvents#created"
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "line": 25,
+          "symbol": "ChargeService#charge"
         }
       ]
     },
@@ -2290,38 +2313,6 @@
       "why": "The only declared candidate in the files read for the type that is injected."
     },
     {
-      "id": "l_a86a871acd0b2d6f",
-      "kind": "publishes",
-      "from": "f_247c8ac53781e6e7",
-      "to": "f_ce07bcb64539e780",
-      "origin": "found",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
-          "line": 26,
-          "symbol": "ChargeService#charge"
-        }
-      ]
-    },
-    {
-      "id": "l_a8cad33b708a93b3",
-      "kind": "consumes",
-      "from": "f_f1adfcc6785db1c1",
-      "to": "f_13f63c234b11b0fa",
-      "origin": "found",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
-          "line": 15,
-          "symbol": "PaymentListener#settled"
-        }
-      ]
-    },
-    {
       "id": "l_ab120f2f794e0b52",
       "kind": "depends",
       "from": "f_420ff8a93a2c218a",
@@ -2338,18 +2329,34 @@
       ]
     },
     {
-      "id": "l_ac935c19af9f411e",
+      "id": "l_ab6cbbd3a750b27c",
       "kind": "publishes",
-      "from": "f_71af9582e577dc49",
-      "to": "f_13f63c234b11b0fa",
+      "from": "f_8e07f6b4e99f193e",
+      "to": "f_61be89801bd23cb1",
       "origin": "found",
       "resolution": "resolved",
       "by": "spring",
       "refs": [
         {
-          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
-          "line": 25,
-          "symbol": "ChargeService#charge"
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 20,
+          "symbol": "OrderEvents#created"
+        }
+      ]
+    },
+    {
+      "id": "l_b3dcfe060c24e8e4",
+      "kind": "publishes",
+      "from": "f_c189d9ceeeca56f1",
+      "to": "f_1996fd282fd660b0",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 24,
+          "symbol": "OrderEvents#cancelled"
         }
       ]
     },
@@ -2369,23 +2376,6 @@
         }
       ],
       "why": "Chosen by Primary among 2 declared candidates."
-    },
-    {
-      "id": "l_b6e755cf75c4f4d2",
-      "kind": "consumes",
-      "from": "f_2475729487ac1be0",
-      "to": "f_edb9cf70118a6a8b",
-      "origin": "inferred",
-      "resolution": "unresolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
-          "line": 20,
-          "symbol": "PaymentListener#refunded"
-        }
-      ],
-      "why": "Declared in a class within this application's reach."
     },
     {
       "id": "l_ba43ce3551421647",
@@ -2436,10 +2426,10 @@
       ]
     },
     {
-      "id": "l_cd712cc77a268a50",
+      "id": "l_d17afb0fa084b652",
       "kind": "consumes",
       "from": "f_6273c3fc2c67a90e",
-      "to": "f_13498ce9ff8ac9e9",
+      "to": "f_61be89801bd23cb1",
       "origin": "inferred",
       "resolution": "resolved",
       "by": "spring",
@@ -2453,18 +2443,18 @@
       "why": "Declared in a class within this application's reach."
     },
     {
-      "id": "l_d622f3334db1dfd7",
+      "id": "l_d30a3e9d49e43f3c",
       "kind": "consumes",
-      "from": "f_2475729487ac1be0",
-      "to": "f_13f63c234b11b0fa",
+      "from": "f_f74e66795fe3f168",
+      "to": "f_d64b31f58c2701e3",
       "origin": "inferred",
       "resolution": "resolved",
       "by": "spring",
       "refs": [
         {
-          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
           "line": 15,
-          "symbol": "PaymentListener#settled"
+          "symbol": "OrderEmails#receipt"
         }
       ],
       "why": "Declared in a class within this application's reach."
@@ -2502,23 +2492,6 @@
       ]
     },
     {
-      "id": "l_e64c8126d6a462a3",
-      "kind": "publishes",
-      "from": "f_2475729487ac1be0",
-      "to": "f_1f4c238a52742206",
-      "origin": "inferred",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
-          "line": 24,
-          "symbol": "OrderEvents#cancelled"
-        }
-      ],
-      "why": "Declared in a class within this application's reach."
-    },
-    {
       "id": "l_e7661623b4f290e0",
       "kind": "depends",
       "from": "f_420ff8a93a2c218a",
@@ -2535,20 +2508,21 @@
       ]
     },
     {
-      "id": "l_e9462195256dfbd0",
-      "kind": "consumes",
-      "from": "f_0140e9c08f468345",
-      "to": "f_edb9cf70118a6a8b",
-      "origin": "found",
-      "resolution": "unresolved",
+      "id": "l_ea270585af8b7e5e",
+      "kind": "publishes",
+      "from": "f_2475729487ac1be0",
+      "to": "f_1996fd282fd660b0",
+      "origin": "inferred",
+      "resolution": "resolved",
       "by": "spring",
       "refs": [
         {
-          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
-          "line": 20,
-          "symbol": "PaymentListener#refunded"
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "line": 24,
+          "symbol": "OrderEvents#cancelled"
         }
-      ]
+      ],
+      "why": "Declared in a class within this application's reach."
     },
     {
       "id": "l_ee476fff10b9bece",
@@ -2565,6 +2539,56 @@
           "symbol": "PaymentListener"
         }
       ]
+    },
+    {
+      "id": "l_f066cc9013157e79",
+      "kind": "consumes",
+      "from": "f_f304666be8823d8e",
+      "to": "f_61be89801bd23cb1",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        }
+      ]
+    },
+    {
+      "id": "l_f4bca1f3839586fa",
+      "kind": "consumes",
+      "from": "f_6273c3fc2c67a90e",
+      "to": "f_1996fd282fd660b0",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "line": 16,
+          "symbol": "OrderCreatedListener#on"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_f78fe2b125b5d7ca",
+      "kind": "consumes",
+      "from": "f_f74e66795fe3f168",
+      "to": "f_61be89801bd23cb1",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "line": 10,
+          "symbol": "OrderEmails#confirm"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
     },
     {
       "id": "l_f9d9c546280cc5ca",
@@ -2592,22 +2616,6 @@
         }
       ],
       "why": "Declared in this application's configuration or build; nothing read says what it reads or writes."
-    },
-    {
-      "id": "l_fd0730dae9b8bc0d",
-      "kind": "publishes",
-      "from": "f_c189d9ceeeca56f1",
-      "to": "f_1f4c238a52742206",
-      "origin": "found",
-      "resolution": "resolved",
-      "by": "spring",
-      "refs": [
-        {
-          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
-          "line": 24,
-          "symbol": "OrderEvents#cancelled"
-        }
-      ]
     },
     {
       "id": "l_fff23a475bea1cc8",

@@ -533,16 +533,29 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   grammar-driven parser was measured and refused (a syntax error gave nothing, nesting exhausted
   memory, and one shipped `eval`): do not add one.
 - It says what the source declares, never what runs: a bean is declared, an injection is a declared
-  dependency, a client is a declaration and not an observed call. `resolved` needs a string in the
-  source, a `static final String` in the files read, or a placeholder the application's own default
-  configuration sets; otherwise `unresolved` under the key, `ambiguous`, or `conditional` with the
-  profile's name or the property's key. A framework type or annotation counts only by its import.
-- Configuration values live in memory for one run (`spring/config.ts`): a setting whose key says
-  credential or sign-in is dropped as its line is read, and a value is stored only through a
-  sanitizer. Migrations are known from the listing's names and never read.
-- When not every Java file was read, every Java unit is `unresolved` and no injection is resolved,
-  so a comparison says "not read this time", never "no longer found". Two readers may read one file
-  and each gives it a unit: whatever counts files counts paths.
+  dependency, a client is a declaration and not an observed call. A framework type or annotation
+  counts only by its import. When the reader cannot be sure it says less: `unresolved` under the
+  key, `conditional`, `ambiguous`, or nothing, rather than imitating Spring.
+- A setting is resolved only through `configTable` (`spring/config.ts`), and only when nothing in
+  the files read could change it (a profile file, an activated or imported document, two
+  spellings); a default after a key is never the value, and a key the files do not set is "not set
+  in the files read". Values live in memory for one run: a setting whose key says credential or
+  sign-in is dropped as its line is read, and a value is stored only through a sanitizer.
+  Migrations are known from the listing's names and never read.
+- A path belongs to a module only under the `src/main` that follows its first `src`; build-folder
+  names apply before `src` only, and every `.java` there has a unit. Inside a method a name is a
+  parameter or a local before it is a field or a constant. A cap that binds in a file makes its unit
+  `unresolved`.
+- An injection is resolved only when every Java file in the application's reach was read to its
+  end and no other-language source sits in a reached module; otherwise nothing is resolved by
+  only-candidate, name or primary. Two readers may read one file and each gives it a unit: whatever
+  counts files counts paths.
+- A channel is shared between applications only on brokers the files settle for both; otherwise
+  it is `within` its application. An exchange is not a queue. Work beyond reading is counted in
+  steps and charged through `context.charge`, so a budget and Cancel stop it.
+- `projectDiscovery` follows `within` into views: a part goes inside the nearest drawn thing it is
+  part of; a connector never crosses views, and a link across them is drawn once where they meet.
+  What was placed or shown another way is in `Projection.notes`, which the preview bar says.
 - An endpoint is a detail of its controller and is never drawn; `overviewOf` (`agent/discovered.ts`)
   is what a person is shown first, and nothing is chosen for them.
 

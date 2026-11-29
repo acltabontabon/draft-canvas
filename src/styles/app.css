@@ -7439,51 +7439,101 @@ button.dc-status-sources[aria-expanded='true'] {
   padding: 2px 0;
 }
 
-/* What a run of parts is part of: its name, once, with the parts set in under it. */
-.dc-sources-parent {
-  padding: 4px 0 1px 20px;
-  color: var(--dc-text-muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
+/* A tree: a row is set in under what it is part of, with a triangle before it when it has parts
+   of its own. The keyboard is on one row at a time. */
+.dc-sources-row-line:focus-visible,
+.dc-sources-more-row:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: -1px;
+  border-radius: var(--dc-radius-xs);
 }
 
-.dc-sources-row[data-part] {
-  padding-left: 16px;
+.dc-sources-twist {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+  margin-right: -8px;
+  color: var(--dc-text-faint);
+}
+
+.dc-sources-twist:not(:empty) {
+  cursor: pointer;
+}
+
+.dc-sources-twist:not(:empty):hover {
+  color: var(--dc-text);
+}
+
+li.dc-sources-more-row {
+  display: block;
+  margin-top: 0;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  list-style: none;
+}
+
+.dc-sources-also {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .dc-sources-row-line {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
 }
 
-.dc-sources-row-name {
+/* The name and what it is, as one run of text: it wraps between words, and a second line starts
+   under the name, clear of the box. */
+.dc-sources-row-text {
+  flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  padding-left: 20px;
+  text-indent: -20px;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
-.dc-sources-row-name.dc-check {
-  align-items: baseline;
-  gap: 7px;
+.dc-sources-row-text > * {
+  text-indent: 0;
 }
 
-.dc-sources-row-name.dc-check input {
-  flex: none;
-  margin: 0;
-  translate: 0 1.5px;
+.dc-sources-row-name {
+  font-size: 12.5px;
+  cursor: default;
+}
+
+label.dc-sources-row-name {
+  cursor: pointer;
+}
+
+.dc-sources-row-name input {
+  width: 13px;
+  height: 13px;
+  margin: 0 7px 0 0;
+  vertical-align: -2px;
 }
 
 /* A row that cannot be ticked lines its name up with the ones that can. */
-.dc-sources-row-name[data-plain] {
-  padding-left: 20px;
+.dc-sources-row-name[data-plain]::before {
+  content: '';
+  display: inline-block;
+  width: 20px;
 }
 
 .dc-sources-row-words {
-  flex: none;
+  margin-left: 4px;
   color: var(--dc-text-faint);
   font-size: 11.5px;
+}
+
+.dc-sources-row-text .dc-sources-inline {
+  margin-left: 4px;
 }
 
 .dc-sources-row[data-past] .dc-sources-row-name {
@@ -7495,9 +7545,10 @@ button.dc-status-sources[aria-expanded='true'] {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
-  margin-left: auto;
+  /* A target of its own size among rows this close together; the row is no taller for it. */
+  width: 24px;
+  height: 24px;
+  margin: -2px 0 -2px auto;
   padding: 0;
   border: 0;
   border-radius: var(--dc-radius-xs);
@@ -7623,6 +7674,12 @@ button.dc-sources-ref:focus-visible {
   max-width: 180px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* What a preview places another way than asked: the small line over the bar, as Arrange's notes are. */
+.dc-sources-bar-notes {
+  border-radius: var(--dc-radius-lg);
+  text-align: left;
 }
 
 /* The bar for a preview of what would be added, where Tidy up's and Arrange's sit. */

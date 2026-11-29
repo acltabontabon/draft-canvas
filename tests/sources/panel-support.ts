@@ -1,6 +1,8 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { vi } from 'vitest';
 import { compose } from '../../src/agent/compile';
-import { composeProvider, discover, manifestProvider, memoryReader, type Snapshot } from '../../src/discovery';
+import { composeProvider, discover, manifestProvider, memoryReader, parseSnapshot, PROVIDERS, type Snapshot } from '../../src/discovery';
 import type { DraftDocument } from '../../src/document/types';
 import { deserializeDocument } from '../../src/export/project';
 import type { SourceAccess } from '../../src/sources/access';
@@ -41,6 +43,35 @@ export function snapshotOf(source: { id: string; name: string }, files: Record<s
     ...(options.commit ? { revision: { commit: options.commit } } : {}),
     now: () => at,
   });
+}
+
+const SPRING = resolve(__dirname, '../fixtures/sources/spring');
+
+/** The files of the Spring Boot shop (`tests/fixtures/sources/spring/shop`), by their path in it. */
+export function shopFiles(): Record<string, string> {
+  const files: Record<string, string> = {};
+  const walk = (dir: string, at: string) => {
+    for (const name of readdirSync(dir).sort()) {
+      const path = join(dir, name);
+      const inside = at ? `${at}/${name}` : name;
+      if (statSync(path).isDirectory()) walk(path, inside);
+      else files[inside] = readFileSync(path, 'utf8');
+    }
+  };
+  walk(join(SPRING, 'shop'), '');
+  return files;
+}
+
+/** The shop as the Spring Boot reader alone read it, as pinned beside the fixture. */
+export function pinnedShop(): Snapshot {
+  const parsed = parseSnapshot(JSON.parse(readFileSync(join(SPRING, 'shop.discovery.json'), 'utf8')));
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.snapshot;
+}
+
+/** The shop as every reader that ships reads it together: what a person who connects that folder gets. */
+export function shopRead(source: { id: string; name: string } = { id: 'src_shop', name: 'shop' }): Promise<Snapshot> {
+  return discover(memoryReader(shopFiles()), { source, providers: PROVIDERS, now: () => Date.now() });
 }
 
 /** The store as it is drawn before any source is connected: a Storefront and Orders, joined. */

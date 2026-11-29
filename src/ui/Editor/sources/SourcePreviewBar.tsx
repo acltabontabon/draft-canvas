@@ -1,5 +1,5 @@
 import { useReactFlow, useViewportStore as useReactFlowStore, type Viewport } from '@xyflow/react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { CAMERA_MS } from '../../../camera/moves';
 import { focusBoundsInView } from '../../../commands/search';
 import { samePath } from '../../../depth/tree';
@@ -38,10 +38,14 @@ export function SourcePreviewBar() {
   const viewHeight = useReactFlowStore((state) => state.height);
   /** The view the person had when the preview opened, in the room it opened in. */
   const origin = useRef<Viewport | null>(null);
+  // Which preview's notes were asked for in full: another preview starts from the one line again.
+  const [notesOf, setNotesOf] = useState<unknown>(null);
+  const allNotes = preview !== null && notesOf === preview;
   const goBack = () => {
     const now = useUiStore.getState().sourcePreview;
-    // Taken inside a shape to see it: the way back out puts the camera back itself.
-    if (origin.current && !now?.inside) void setViewport(origin.current, { duration: motionMs(CAMERA_MS.nudge) });
+    // Taken inside a shape to see it: the way back out puts the camera back itself. And looked
+    // into another view since: the camera there is the person's own.
+    if (origin.current && now && !now.inside && samePath(useEditorStore.getState().path, now.path)) void setViewport(origin.current, { duration: motionMs(CAMERA_MS.nudge) });
   };
 
   useEffect(() => {
@@ -106,19 +110,38 @@ export function SourcePreviewBar() {
   }, [preview]);
 
   if (!preview || locked || (stale && !preview.committing)) return null;
+  const notes = preview.notes ?? [];
   return (
-    <div className="dc-tidy-bar dc-sources-bar" role="region" aria-label="Add from source preview">
-      <span className="dc-tidy-bar-text" role="status">
-        <strong>{previewWords(preview)}</strong>
-      </span>
-      <span className="dc-tidy-bar-actions">
-        <Button variant="quiet" disabled={busy} title="Add nothing (Esc)" onClick={cancel}>
-          Cancel
-        </Button>
-        <Button variant="solid" disabled={busy} aria-busy={busy || undefined} title="Add these as one undo step (Enter)" onClick={() => void add()}>
-          Add
-        </Button>
-      </span>
-    </div>
+    <Fragment>
+      <div className="dc-tidy-bar dc-sources-bar" role="region" aria-label="Add from source preview">
+        <span className="dc-tidy-bar-text" role="status">
+          <strong>{previewWords(preview)}</strong>
+          {/* The view on screen shows only its own part. A view inside a shape that is there can be
+              looked into now; one inside a shape that is itself new has nowhere to look yet. */}
+          {preview.within && <span className="dc-tidy-bar-summary">{preview.within.unseen ? 'Look inside after adding' : 'Look inside to see them'}</span>}
+        </span>
+        <span className="dc-tidy-bar-actions">
+          <Button variant="quiet" disabled={busy} title="Add nothing (Esc)" onClick={cancel}>
+            Cancel
+          </Button>
+          <Button variant="solid" disabled={busy} aria-busy={busy || undefined} title="Add these as one undo step (Enter)" onClick={() => void add()}>
+            Add
+          </Button>
+        </span>
+      </div>
+      {notes.length > 0 && (
+        <div className="dc-tidy-bar-notes dc-sources-bar-notes" role="status">
+          Some of it is placed differently: {allNotes || notes.length === 1 ? notes.join(' ') : notes[0]}
+          {!allNotes && notes.length > 1 && (
+            <>
+              {' '}
+              <button type="button" className="dc-sources-inline" aria-expanded={false} onClick={() => setNotesOf(preview)}>
+                and {notes.length - 1} more
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </Fragment>
   );
 }

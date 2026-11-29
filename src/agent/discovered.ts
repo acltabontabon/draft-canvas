@@ -29,6 +29,7 @@ import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../doc
 import { READ_STATES, shortHash, type Fact, type FactKind, type Link, type LinkKind, type Snapshot } from '../discovery/contract';
 import { evidenceKey } from '../model/model';
 import { AGENT_LIMITS, trustEvidence } from './input';
+import { ELEMENT_TYPES } from './vocabulary';
 
 export interface DiscoverySelection {
   /** Facts to draw as new shapes. One already drawn (by an earlier selection, or named in `drawnAs`) is not drawn again. */
@@ -56,6 +57,12 @@ export interface Projection {
   requests: ProjectedRequest[];
   /** What was chosen and not written, each with why. */
   skipped: { id: string; reason: string }[];
+  /**
+   * What was written another way than a shape inside what it is part of or a connector of its own:
+   * a shape put beside its whole, a link shown by one shape being inside another. Each with how.
+   * Absent when there is none.
+   */
+  notes?: { id: string; note: string }[];
 }
 
 /** The element type a fact is drawn as, at the top of a diagram and inside a shape; `undefined` for a kind that is not a shape. */
@@ -92,8 +99,18 @@ function endpointOf(fact: Fact, facts: ReadonlyMap<string, Fact>): boolean {
  * Whether choosing `fact` draws a shape: its kind is one, and it is not a single endpoint. For
  * whoever lists facts to choose from, so nothing is offered that would only be skipped.
  */
-export function drawnAsShape(fact: Fact, snapshot: Snapshot): boolean {
-  return SHAPE_OF[fact.kind] !== undefined && !endpointOf(fact, new Map(snapshot.facts.filter((entry) => entry.id === fact.within).map((entry) => [entry.id, entry])));
+export function drawnAsShape(fact: Fact, facts: Snapshot | ReadonlyMap<string, Fact>): boolean {
+  if (SHAPE_OF[fact.kind] === undefined) return false;
+  if (fact.kind !== 'entry-point') return true;
+  // Whoever lists many facts hands over the facts by id, and each answer is one lookup; a snapshot is looked through once.
+  const parent = fact.within === undefined ? undefined : 'get' in facts ? facts.get(fact.within) : facts.facts.find((entry) => entry.id === fact.within);
+  return !endpointOf(fact, new Map(parent ? [[parent.id, parent]] : []));
+}
+
+/** Whether a shape of that element type can hold a view of its own: the rule `canCreateInside` holds a shape to, for one not yet made. */
+function holdsInside(type: string): boolean {
+  const native = ELEMENT_TYPES[type];
+  return !!native && (native.type === 'service' || (native.type === 'component' && (native.componentKind ?? 'generic') !== 'port'));
 }
 
 /** The kinds a person is shown first: what there is and what it talks to, never the parts inside the parts. */
@@ -222,14 +239,21 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
     } else target = [...view, selection.inside];
   }
 
-  /** What each fact is drawn as, after this selection: the shape's id and the view it is in. */
-  const drawn = new Map<string, { id: string; path: readonly string[] }>();
+  /** What each fact is drawn as, after this selection: the shape's id, the view it is in, and whether it can hold a view of its own. */
+  const drawn = new Map<string, { id: string; path: readonly string[]; holds: boolean }>();
   for (const [fact, shape] of Object.entries(selection.drawnAs ?? {})) {
     const placed = shapes.get(shape);
     if (!facts.has(fact)) skip(fact, 'It is not in the snapshot.');
     else if (!placed) skip(fact, 'The shape it is said to be is not in the diagram.');
-    else drawn.set(fact, { id: shape, path: placed.path });
+    else drawn.set(fact, { id: shape, path: placed.path, holds: !!placed.node && canCreateInside(placed.node) });
   }
+  const notes: NonNullable<Projection['notes']> = [];
+  /** How many things a fact is part of, one inside the next: what it is part of is drawn before it is. */
+  const levelOf = (id: string): number => {
+    let level = 0;
+    for (let above = facts.get(id)?.within; above !== undefined && level < 16; above = facts.get(above)?.within) level += 1;
+    return level;
+  };
 
   const adds = new Map<string, { nodes: Record<string, unknown>[]; relationships: Record<string, unknown>[] }>();
   const updates = new Map<string, Map<string, SourceEvidence[]>>();
@@ -271,7 +295,7 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
     if (left > 0) skip(subject, `${left} of its references did not fit: an element holds ${EVIDENCE_LIMIT}.`);
   };
 
-  const wanted = [...new Set(selection.facts ?? [])].sort();
+  const wanted = [...new Set(selection.facts ?? [])].sort((a, b) => levelOf(a) - levelOf(b) || (a < b ? -1 : a > b ? 1 : 0));
   const attach = new Set(selection.attach ?? []);
   for (const id of wanted) {
     const fact = facts.get(id);
@@ -291,7 +315,7 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
     // Known by what it cites, not by its id: a shape someone else put under that id is not the fact.
     const known = shapes.get(shapeIdFor(snapshot.source.id, id));
     if (known && cites(known.node, snapshot.source.id, fact)) {
-      drawn.set(id, { id: shapeIdFor(snapshot.source.id, id), path: known.path });
+      drawn.set(id, { id: shapeIdFor(snapshot.source.id, id), path: known.path, holds: !!known.node && canCreateInside(known.node) });
       attach.add(id);
       continue;
     }
@@ -304,20 +328,40 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
       skip(id, 'A fact of this kind is not drawn as a shape.');
       continue;
     }
-    if (!target) {
+    // Where it goes: inside the nearest thing it is part of that is drawn, since depth is what a
+    // view is for; beside that thing when its shape holds no view of its own or the view would be
+    // deeper than a diagram goes; and where the person said, when nothing it is part of is drawn.
+    let home: readonly string[] | undefined = target;
+    for (let above = fact.within, steps = 0; above !== undefined && steps < 16; above = facts.get(above)?.within, steps += 1) {
+      const whole = facts.get(above);
+      if (!whole) break;
+      const existing = drawn.has(above) ? undefined : existingShape(shapes, snapshot, whole);
+      const parent = drawn.get(above) ?? (existing ? { ...existing, holds: canCreateInside(shapes.get(existing.id)!.node!) } : undefined);
+      if (!parent) continue;
+      if (!parent.holds) {
+        home = parent.path;
+        notes.push({ id, note: 'What it is part of is drawn as a shape that holds no view of its own, so it is beside it.' });
+      } else if (parent.path.length + 1 > AGENT_LIMITS.insideDepth) {
+        home = parent.path;
+        notes.push({ id, note: 'Inside what it is part of would be deeper than a diagram goes, so it is beside it.' });
+      } else home = [...parent.path, parent.id];
+      break;
+    }
+    if (!home) {
       skip(id, whyNot);
       continue;
     }
     const technology = typeof fact.attrs?.technology === 'string' ? fact.attrs.technology : undefined;
     const evidence = evidenceOf(snapshot, fact).slice(0, EVIDENCE_LIMIT);
-    addsIn(target).nodes.push({
+    const type = home.length > 0 ? shape.inside : shape.top;
+    addsIn(home).nodes.push({
       id: shapeIdFor(snapshot.source.id, id),
-      type: target.length > 0 ? shape.inside : shape.top,
+      type,
       label: fact.name.slice(0, AGENT_LIMITS.labelLength),
       ...(technology ? { technology: technology.slice(0, AGENT_LIMITS.technologyLength) } : {}),
       ...(evidence.length > 0 ? { evidence } : {}),
     });
-    drawn.set(id, { id: shapeIdFor(snapshot.source.id, id), path: target });
+    drawn.set(id, { id: shapeIdFor(snapshot.source.id, id), path: home, holds: holdsInside(type) });
   }
 
   for (const id of [...attach].sort()) {
@@ -334,7 +378,36 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
     cite(id, at.path, at.id, shapes.get(at.id)?.node?.evidence, evidenceOf(snapshot, fact));
   }
 
-  for (const id of [...new Set(selection.links ?? [])].sort()) {
+  /**
+   * A connector joins two shapes of one view. A link whose ends are in one view is drawn there. One
+   * whose ends are in different views is drawn where the two meet: between the outermost shapes
+   * that hold each end in the deepest view both are under, once for a pair of shapes however many
+   * links come to it. Never across views.
+   */
+  const pending = new Map<string, { evidence?: SourceEvidence[] }>();
+  const pairKey = (path: readonly string[], from: string, to: string): string => `${keyOf(path)}${SEPARATOR}${SEPARATOR}${from}${SEPARATOR}${to}`;
+  const chosenLinks = [...new Set(selection.links ?? [])].sort();
+  const lifted: { id: string; link: Link; from: string; to: string; path: readonly string[] }[] = [];
+  const connect = (id: string, link: Link, semantic: string, path: readonly string[], from: string, to: string, once: boolean): void => {
+    const evidence = evidenceOf(snapshot, link);
+    // A connector that already joins the two, the same way round, is the link: it gets the references.
+    const already = edges.get(keyOf(path))?.edges.find((edge) => edge.source === from && edge.target === to);
+    if (already) {
+      cite(id, path, already.id, already.evidence, evidence);
+      return;
+    }
+    const held = pending.get(pairKey(path, from, to));
+    if (held && once) {
+      // The pair is joined by this selection already: its references go on that connector, as many as fit.
+      const has = new Set((held.evidence ?? []).map(evidenceKey));
+      for (const entry of evidence) if (!has.has(evidenceKey(entry)) && (held.evidence ?? []).length < EVIDENCE_LIMIT) (held.evidence ??= []).push(entry);
+      return;
+    }
+    const relationship: Record<string, unknown> & { evidence?: SourceEvidence[] } = { id: relationshipIdFor(snapshot.source.id, id), from, to, semantic, ...(evidence.length > 0 ? { evidence: evidence.slice(0, EVIDENCE_LIMIT) } : {}) };
+    addsIn(path).relationships.push(relationship);
+    if (!held) pending.set(pairKey(path, from, to), relationship);
+  };
+  for (const id of chosenLinks) {
     const link = links.get(id);
     if (!link) {
       skip(id, 'It is not in the snapshot.');
@@ -360,21 +433,22 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
       continue;
     }
     if (!samePath(from.path, to.path)) {
-      skip(id, 'Its ends are in different views.');
+      // In different views: joined where the two meet, after every link that is in one view.
+      let common = 0;
+      while (common < from.path.length && common < to.path.length && from.path[common] === to.path[common]) common += 1;
+      lifted.push({ id, link, path: from.path.slice(0, common), from: from.path.length > common ? from.path[common]! : from.id, to: to.path.length > common ? to.path[common]! : to.id });
       continue;
     }
     if (from.id === to.id) {
       skip(id, 'Both of its ends are the same shape.');
       continue;
     }
-    const evidence = evidenceOf(snapshot, link);
-    // A connector that already joins the two, the same way round, is the link: it gets the references.
-    const already = edges.get(keyOf(from.path))?.edges.find((edge) => edge.source === from.id && edge.target === to.id);
-    if (already) {
-      cite(id, from.path, already.id, already.evidence, evidence);
-      continue;
-    }
-    addsIn(from.path).relationships.push({ id: relationshipIdFor(snapshot.source.id, id), from: from.id, to: to.id, semantic, ...(evidence.length > 0 ? { evidence: evidence.slice(0, EVIDENCE_LIMIT) } : {}) });
+    connect(id, link, semantic, from.path, from.id, to.id, false);
+  }
+  for (const { id, link, path, from, to } of lifted) {
+    // One end is inside the other: where it is says so, and no connector does.
+    if (from === to) notes.push({ id, note: 'One of its ends is inside the other: shown by where the shape is, not by a connector.' });
+    else connect(id, link, SEMANTIC_OF[link.kind]!, path, from, to, true);
   }
 
   // One request for each view touched, outermost first: a shape is there before anything goes inside it.
@@ -397,7 +471,7 @@ export function projectDiscovery(file: DraftDocument, snapshot: Snapshot, select
     // Made here, from a snapshot: these, and nothing an agent sends, say where a reference was read from.
     for (let at = 0; at < ops.length; at += AGENT_LIMITS.opsPerRequest) requests.push({ view, ops: trustEvidence(ops.slice(at, at + AGENT_LIMITS.opsPerRequest)) });
   }
-  return { requests, skipped };
+  return { requests, skipped, ...(notes.length > 0 ? { notes } : {}) };
 }
 
 /** A view's path as a map key. Shape ids hold no control character, so this one never sits inside one. */
