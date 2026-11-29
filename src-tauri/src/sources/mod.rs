@@ -196,22 +196,66 @@ fn home() -> Option<PathBuf> {
         .and_then(|home| dunce::canonicalize(home).ok())
 }
 
-/// Whether a folder is more than any one project: a whole disk, the home folder, or a folder the
-/// home folder is in. Asked when a folder is picked and again every time one is used, so a
-/// connection written into the settings by hand is held to what the dialog allows.
+/// Whether a folder is more than any one project, or not a project's at all: a whole disk (a
+/// drive's root on Windows), a volume mounted on a folder, the home folder or a folder the home
+/// folder is in, or a folder whose own name says it is never source. That is a name with a dot in
+/// front (`.ssh`, `.aws`, `.gnupg`: a tool's or a credential store's), any name a listing never
+/// enters (`names::refused`, read as a folder in the folder it is in), and a folder that the
+/// secrets known by their folder (`SECRET_IN`) live in, the root's own name taken as that folder.
+/// Asked when a folder is picked and again every time one is used, so a connection written into
+/// the settings by hand is held to what the dialog allows.
 fn too_wide(canonical: &Path, home: Option<&Path>) -> bool {
-    canonical.parent().is_none() || home.is_some_and(|home| home.starts_with(canonical))
+    let Some(parent) = canonical.parent() else {
+        return true;
+    };
+    if home.is_some_and(|home| home.starts_with(canonical)) {
+        return true;
+    }
+    let Some(name) = canonical.file_name().and_then(|name| name.to_str()) else {
+        return true;
+    };
+    let lowered = name.to_lowercase();
+    name.starts_with('.')
+        || names::refused(
+            parent.file_name().and_then(|name| name.to_str()),
+            name,
+            true,
+        )
+        .is_some()
+        || names::SECRET_IN
+            .iter()
+            .any(|(folder, _)| *folder == lowered)
+        || mount_root(canonical, parent)
+}
+
+/// Whether `path` is the top of a file system of its own: on another device than the folder it
+/// is in. What cannot be asked is taken as one.
+#[cfg(unix)]
+fn mount_root(path: &Path, parent: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::metadata(path), std::fs::metadata(parent)) {
+        (Ok(here), Ok(above)) => here.dev() != above.dev(),
+        _ => true,
+    }
+}
+
+/// A drive's root has no parent and is refused above; a volume mounted on a folder is not told
+/// apart here.
+#[cfg(not(unix))]
+fn mount_root(_path: &Path, _parent: &Path) -> bool {
+    false
 }
 
 /// The folder a person picked, as the place it really is, if it can be a source: a folder that
-/// opens, that is not a whole disk, and not the home folder or a folder the home folder is in
-/// (each is everything a person has, which is never one project's source).
+/// opens and is not too wide (`too_wide`): not a whole disk or a mounted volume, not the home
+/// folder or a folder the home folder is in (each is everything a person has, which is never one
+/// project's source), and not a folder of credentials or of nobody's source.
 fn checked_folder(folder: &Path, home: Option<&Path>) -> Result<PathBuf, AppError> {
     let canonical = dunce::canonicalize(folder).map_err(|_| not_a_source())?;
     if too_wide(&canonical, home) {
         return Err(AppError::new(
             ErrorKind::InvalidPath,
-            "Choose a project's folder, not a whole disk or your home folder.",
+            "Choose a project's folder, not a whole disk, your home folder or a folder of settings.",
         ));
     }
     // Kept as text in the settings; a path that is not text cannot be kept faithfully.
@@ -743,7 +787,7 @@ fn editor_address_at(
     let refused = || AppError::invalid_path("That file can't be opened from this source.");
     // A file an editor would load as a project or a workspace is not a document to show.
     if !inside(path, &grant.scope)
-        || editor::defines_a_project(path)
+        || editor::defines_a_project(chosen, path)
         || reader::refused_by_name(path, &LIMITS).is_some()
     {
         return Err(refused());
@@ -780,12 +824,66 @@ mod tests {
     use crate::settings::LastProject;
     use editor::SourceEditor;
     use std::fs;
-    use tempfile::{tempdir, TempDir};
+    use tempfile::TempDir;
+
+    /// A folder of its own for a test, under a name a source can have: the default one begins
+    /// with a dot, and a folder named so is never a source (`too_wide`).
+    fn tempdir() -> std::io::Result<TempDir> {
+        tempfile::Builder::new().prefix("source-").tempdir()
+    }
 
     fn write(root: &Path, path: &str, contents: impl AsRef<[u8]>) {
         let path = root.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, contents).unwrap();
+    }
+
+    #[test]
+    fn a_source_is_never_a_disk_a_mount_the_home_folder_or_a_folder_of_credentials() {
+        let home = tempdir().unwrap();
+        let home_path = dunce::canonicalize(home.path()).unwrap();
+        let project = home_path.join("work").join("shop");
+        fs::create_dir_all(&project).unwrap();
+        assert!(!too_wide(&project, Some(&home_path)));
+        assert!(
+            too_wide(&home_path, Some(&home_path)),
+            "the home folder itself"
+        );
+        assert!(
+            too_wide(home_path.parent().unwrap(), Some(&home_path)),
+            "a folder the home folder is in"
+        );
+        let top = project.ancestors().last().unwrap().to_path_buf();
+        assert!(too_wide(&top, None), "a whole disk");
+        for name in [
+            ".ssh",
+            ".aws",
+            ".gnupg",
+            ".kube",
+            ".docker",
+            ".config",
+            ".SSH",
+            "node_modules",
+            ".git",
+            "secrets",
+            "credentials",
+        ] {
+            let folder = home_path.join(name);
+            fs::create_dir_all(&folder).unwrap();
+            assert!(too_wide(&folder, Some(&home_path)), "{name}");
+            // Wherever it is, not only in the home folder.
+            let deeper = project.join(name);
+            fs::create_dir_all(&deeper).unwrap();
+            assert!(too_wide(&deeper, Some(&home_path)), "{name} in a project");
+        }
+        // A volume of its own, mounted on a folder: everything on it, never one project.
+        #[cfg(unix)]
+        for mount in ["/dev", "/proc"] {
+            let path = Path::new(mount);
+            if path.is_dir() {
+                assert!(too_wide(path, None), "{mount}");
+            }
+        }
     }
 
     /// A folder with a little source in it, apart from the app's own folders.
@@ -1987,6 +2085,23 @@ mod tests {
             (real.clone(), "/etc", "an absolute scope"),
             (real.clone(), ".git", "a scope that is never read"),
         ];
+        // A folder of credentials, picked by its name or written in by hand.
+        let stores = tempdir().unwrap();
+        for name in [
+            ".ssh",
+            ".aws",
+            ".gnupg",
+            ".Docker",
+            "node_modules",
+            "secrets",
+        ] {
+            write(stores.path(), &format!("{name}/config"), "Host *\n");
+            cases.push((
+                dunce::canonicalize(stores.path().join(name)).unwrap(),
+                "",
+                "a folder of credentials or of nobody's source",
+            ));
+        }
         if let Some(home) = &home {
             cases.push((home.clone(), "", "the home folder"));
             if let Some(above) = home.parent() {

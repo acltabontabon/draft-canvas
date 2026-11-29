@@ -81,7 +81,24 @@ function bounded(raw: unknown, max: number): string | null {
 
 /* ---------------------------------------------------------------- secrets -- */
 
-const CREDENTIAL = 'pass(?:word|wd|phrase)?|pwd|secret|token|key|auth(?:orization)?|bearer|basic|credentials?|signature|sig';
+/**
+ * The words credential settings are made of, as pattern parts that may stand anywhere in a key,
+ * each with the endings it is written with (`password`, `passphrase`, `Passwort`, `mot-de-passe`),
+ * so that a word followed by `=` is found whole. One list, read here (a word
+ * for a credential assigned a value, `looksSecret`) and by the Spring reader's settings
+ * (`providers/spring/config.ts`'s `secretKey`, where a key made of one keeps no value). It is about
+ * keys: a name with one of these words in it is still a name (`auth-token-service`).
+ *
+ * `key`, `sig` and `basic` are not here: inside a setting's key they are words of their own only
+ * between separators (`monkey.business`, `design.topic`), so each reader bounds them as it needs.
+ */
+export const CREDENTIAL_WORDS: readonly string[] = [
+  'pass(?:word|wd|phrase|wort|e)?', 'pwd', 'secret', 'token', 'credentials?', 'auth(?:orization)?', 'signature', 'bearer', 'jwt', 'hmac', 'salt', 'nonce', 'cookie', 'session',
+  'dsn', 'connection[-_.]?string', 'conn[-_.]?str', 'sas', 'otp', 'seed', 'encrypt', 'cipher', 'webhook', 'licen[cs]e', 'private', 'ssn',
+  'kennwort', 'contrase(?:n|\u00f1)a', 'senha', 'parola', 'wachtwoord', 'losenord', 'haslo',
+];
+
+const CREDENTIAL = [...CREDENTIAL_WORDS, 'key', 'basic', 'sig'].join('|');
 /** A word for a credential assigned a value: `password=…`, `api_key = "…"`. */
 const ASSIGNED = new RegExp(`(?:${CREDENTIAL})["']?[ \\t]{0,8}=`, 'i');
 /** The same with a colon, when a value follows after a space or in quotes: `token: …`, `"secret":"…"`. */

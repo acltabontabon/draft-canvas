@@ -139,6 +139,14 @@
       ".ssh",
       "config"
     ],
+    [
+      ".git",
+      "config"
+    ],
+    [
+      ".Git",
+      "CONFIG"
+    ],
     ".vscode",
     ".idea",
     ".ssh",

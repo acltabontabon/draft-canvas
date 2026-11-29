@@ -688,7 +688,11 @@ mod tests {
     fn a_renamed_file_keeps_what_it_was_connected_to() {
         use crate::sources::{connect, read, reader::ReadResult, resolve, DocRef};
         let (dir, state) = test_state();
-        let source = tempfile::tempdir().unwrap();
+        // Named as a source can be: the default name begins with a dot, which no source does.
+        let source = tempfile::Builder::new()
+            .prefix("source-")
+            .tempdir()
+            .unwrap();
         fs::write(source.path().join("pom.xml"), "<project/>").unwrap();
         let diagram = r#"{"format":"draft-canvas","version":15,"metadata":{"id":"d_plan","title":"x"},"nodes":[],"edges":[]}"#;
         let path = doc(&dir, "plan.draftcanvas", diagram);

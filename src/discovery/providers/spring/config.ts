@@ -20,6 +20,7 @@
  * What a key's value is, across the files of one application, is `configTable`'s to say, and it
  * says so only when nothing in the files read could make it otherwise.
  */
+import { CREDENTIAL_WORDS } from '../../sanitize';
 
 export interface Setting {
   /** Absent when the setting is set and its value is not kept. */
@@ -45,11 +46,12 @@ const MAX_SETTINGS = 5_000;
 const MAX_DOCUMENTS = 64;
 
 /**
- * Keys whose value is a credential or says who signs in, by the words such keys are made of. A key
- * that matches keeps no value at all. Wide on purpose: a value wrongly dropped is a placeholder
+ * Keys whose value is a credential or says who signs in, by the words such keys are made of
+ * (`CREDENTIAL_WORDS`, shared with `looksSecret`, and the words only a key has). A key that
+ * matches keeps no value at all. Wide on purpose: a value wrongly dropped is a placeholder
  * left unresolved, and a value wrongly kept is a secret in memory.
  */
-const SECRET_KEY = /pass(?:word|wd|phrase)?|pwd|secret|token|credential|private|api[-_.]?key|access[-_.]?key|(?:^|[-_.])key(?:$|[-_.])|auth|signature|(?:^|[-_.])sig(?:$|[-_.])|user(?:name)?(?:$|[-_.])|jaas|sasl|keystore|truststore|(?:^|[-_.])pin(?:$|[-_.])/i;
+const SECRET_KEY = new RegExp([...CREDENTIAL_WORDS, 'api[-_.]?key', 'access[-_.]?key', '(?:^|[-_.])key(?:$|[-_.])', '(?:^|[-_.])sig(?:$|[-_.])', 'user(?:name)?(?:$|[-_.])', 'jaas', 'keystore', 'truststore', '(?:^|[-_.])pin(?:$|[-_.])'].join('|'), 'i');
 
 /** Whether a setting with this key is one whose value is never read. */
 export function secretKey(key: string): boolean {

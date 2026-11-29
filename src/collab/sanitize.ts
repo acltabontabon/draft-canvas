@@ -19,9 +19,9 @@
  */
 import { LIMITS } from '../document/limits';
 import { cleanTitle } from '../document/sanitize';
-import { CURRENT_VERSION, DRAFT_FORMAT, VIEW_LEVELS, type DocumentSource, type DraftDocument, type DraftEdge, type DraftFlow, type DraftSettings, type OpenPoint, type ViewLevel } from '../document/types';
+import { CURRENT_VERSION, DRAFT_FORMAT, VIEW_LEVELS, type DocumentSource, type DraftDocument, type DraftEdge, type DraftFlow, type DraftSettings, type OpenPoint, type SourceEvidence, type ViewLevel } from '../document/types';
 import { normalizeSources } from '../document/sources';
-import { confirmedHolds } from '../document/evidence';
+import { confirmedHolds, provenanceAsHeld } from '../document/evidence';
 import { normalizeStyle } from '../document/style';
 import { normalizeDocument } from '../document/validate';
 import { parseInkStroke } from '../document/ink';
@@ -43,6 +43,19 @@ export interface SanitizeOptions {
    * that every copy is sent it the way a load keeps it. From anybody else, such a field is refused.
    */
   own?: boolean;
+  /**
+   * The owner's commit, read by a collaborator (`GuestSession`). The owner's file is the authority,
+   * so what its references say about how they were read stands. Anything else (a collaborator's
+   * patch, read by the owner) is held to `provenanceAsHeld`: a reference says a reader of a connected
+   * source found it only where the element already held it so.
+   */
+  fromOwner?: boolean;
+  /**
+   * What an element that is no longer in `file` cited, for one that comes back under its id
+   * (`HostCore`, where references are shared): a collaborator's undo of their own deletion hands
+   * back what the element held, and that keeps how it was read.
+   */
+  held?: (kind: 'node' | 'edge', value: NodeValue | DraftEdge) => readonly SourceEvidence[] | undefined;
 }
 
 /**
@@ -64,7 +77,7 @@ export function sanitizeChanges(raw: unknown, file: DraftDocument, options: Sani
       if (named.has(key)) return refuse('the same element twice');
       named.add(key);
     }
-    const change = sanitizeChange(candidate, file, options.own === true);
+    const change = sanitizeChange(candidate, file, options.own === true, options.own === true || options.fromOwner === true ? null : (options.held ?? (() => undefined)));
     if (typeof change === 'string') return refuse(change);
     if (change) changes.push(change);
   }
@@ -112,19 +125,26 @@ function roomOf(value: unknown): string | null {
   return value === ROOT_ROOM ? ROOT_ROOM : safeId(value, true);
 }
 
-/** A change, a reason it is refused, or `null` for one that is read and changes nothing. */
-function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean): Change | string | null {
+/** What a removed element held, by kind and value (`SanitizeOptions.held`). */
+type Held = NonNullable<SanitizeOptions['held']>;
+
+/**
+ * A change, a reason it is refused, or `null` for one that is read and changes nothing. `held`:
+ * `null` from the owner, whose references keep what they say about how they were read
+ * (`fromOwner`); for anybody else, what removed elements held (`provenanceOf`).
+ */
+function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean, held: Held | null): Change | string | null {
   if (!isRecord(candidate)) return 'unreadable change';
   switch (candidate.kind) {
     case 'fields':
-      return sanitizeFields(candidate, file, own);
+      return sanitizeFields(candidate, file, own, held === null);
     case 'node': {
       const id = safeId(candidate.id, true);
       const room = roomOf(candidate.room);
       if (!id || room === null) return 'unreadable node change';
       if (candidate.value === null) return { kind: 'node', id, room, value: null };
       const value = sanitizeNode(candidate.value, id);
-      return value ? { kind: 'node', id, room, value } : `unreadable node ${id}`;
+      return value ? { kind: 'node', id, room, value: held === null ? value : provenanceOf(value, file, 'node', held) } : `unreadable node ${id}`;
     }
     case 'edge': {
       const id = safeId(candidate.id);
@@ -132,7 +152,7 @@ function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean): 
       if (!id || room === null) return 'unreadable connector change';
       if (candidate.value === null) return { kind: 'edge', id, room, value: null };
       const value = sanitizeEdge(candidate.value, id, file.sources ?? []);
-      return value ? { kind: 'edge', id, room, value: own ? value : joinOnlyAsHeld(value, file) } : `unreadable connector ${id}`;
+      return value ? { kind: 'edge', id, room, value: own ? value : joinOnlyAsHeld(held === null ? value : provenanceOf(value, file, 'edge', held), file) } : `unreadable connector ${id}`;
     }
     case 'flow': {
       const id = safeId(candidate.id);
@@ -263,7 +283,7 @@ const MAX_FIELDS = 96;
  *
  * `own` is the owner's own edit, sent as a load keeps it and never refused for needing that.
  */
-function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument, own: boolean): Change | string | null {
+function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument, own: boolean, trusted: boolean): Change | string | null {
   const target = candidate.target;
   if (target !== 'node' && target !== 'edge') return 'unreadable fields change';
   const id = safeId(candidate.id, target === 'node');
@@ -295,6 +315,7 @@ function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument,
   const result = (target === 'node' ? sanitizeNode(merged, id) : sanitizeEdge(merged, id, file.sources ?? [])) as Record<string, unknown> | null;
   // Unreadable as this element now (a connector whose two ends became one shape): not applied.
   if (!result) return null;
+  if (!trusted && Array.isArray(result.evidence)) result.evidence = provenanceAsHeld(result.evidence as SourceEvidence[], current.evidence as SourceEvidence[] | undefined).entries;
   if (!own) {
     // A field the result does not have is the field taken away, never a reason to refuse.
     for (const key of keys) if (theirs(key) && result[key] !== undefined && !keptAs(set[key], result[key])) return `unreadable ${key} on ${id}`;
@@ -303,6 +324,20 @@ function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument,
   }
   const fields = fieldsBetween(current, result);
   return fields ? ({ kind: 'fields', target, id, ...fields } as Change) : null;
+}
+
+/**
+ * A collaborator's whole shape or connector with its references held to `provenanceAsHeld`, against
+ * what the element under that id cites in `file`, wherever it is (a cut and paste is a removal and a
+ * value under the same id), or held when it left (`SanitizeOptions.held`). A new element holds nothing, so nothing it cites says a reader found it:
+ * a shape sent under the id a source's fact would be drawn under is not taken for that fact
+ * (`agent/discovered.ts`'s `cites`).
+ */
+function provenanceOf<T extends NodeValue | DraftEdge>(value: T, file: DraftDocument, kind: 'node' | 'edge', removed: Held): T {
+  if (!value.evidence) return value;
+  const located = elementsOf(indexOf(file), kind).get(value.id)?.value as { evidence?: SourceEvidence[] } | undefined;
+  const read = provenanceAsHeld(value.evidence, located ? located.evidence : removed(kind, value));
+  return read.dropped ? { ...value, evidence: read.entries } : value;
 }
 
 /** Whether validation kept a field as it was sent, give or take what it may tidy (`sanitizeFields`). */

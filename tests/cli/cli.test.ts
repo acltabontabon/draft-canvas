@@ -262,6 +262,38 @@ describe('the repository reader', () => {
     expect(await fileSystemReader(repo, { ...REPO_LIMITS, maxFiles: 1 }).list()).toMatchObject({ truncated: true });
     expect(await fileSystemReader(repo, { ...REPO_LIMITS, maxDepth: 0 }).list()).toMatchObject({ truncated: true });
   });
+
+  it('never opens version-control metadata, whatever a diagram cites', async () => {
+    const checkout = join(dir, 'checkout');
+    for (const vcs of ['.git', '.hg', '.svn', '.GIT']) {
+      mkdirSync(join(checkout, vcs, 'refs'), { recursive: true });
+      writeFileSync(join(checkout, vcs, 'config'), '[remote "origin"]\n  url = https://x-access-token:ghs_ABC@example.com/shop.git\n');
+      writeFileSync(join(checkout, vcs, 'refs', 'HEAD'), 'ref: main\n');
+    }
+    mkdirSync(join(checkout, 'src'), { recursive: true });
+    writeFileSync(join(checkout, 'src', 'a.ts'), 'export {};\n');
+    symlinkSync(join(checkout, '.git', 'config'), join(checkout, 'src', 'cfg.ts'));
+    const cited = fileSystemReader(checkout, REPO_LIMITS, 'cited');
+    for (const path of ['.git/config', '.git/refs/HEAD', '.hg/config', '.svn/config', '.GIT/config', 'src/cfg.ts']) {
+      expect(await cited.read(path), path).toEqual({ status: 'unreadable', detail: 'refused' });
+    }
+    expect(await cited.read('src/a.ts')).toEqual({ status: 'ok', text: 'export {};\n' });
+  });
+
+  it.skipIf(process.platform === 'win32')('answers a named pipe at once, as not a file, and never waits on it', async () => {
+    const { execFileSync, spawnSync } = await import('node:child_process');
+    const piped = join(dir, 'piped');
+    mkdirSync(join(piped, 'src'), { recursive: true });
+    execFileSync('mkfifo', [join(piped, 'src', 'pipe.ts')]);
+    // In a process of its own: opening a pipe nobody writes to waits in the call itself, which no
+    // timer here could interrupt.
+    const reader = join(process.cwd(), 'cli', 'repo.ts');
+    const script = join(dir, 'read-pipe.mts');
+    writeFileSync(script, `import { fileSystemReader } from ${JSON.stringify(reader)};\nfor (const as of ['cited', 'source']) console.log(as, (await fileSystemReader(${JSON.stringify(piped)}, undefined, as).read('src/pipe.ts')).status);\n`);
+    const run = spawnSync(join(process.cwd(), 'node_modules', '.bin', 'tsx'), [script], { timeout: 8000, encoding: 'utf8' });
+    expect(run.signal, run.stderr).toBeNull();
+    expect(run.stdout.trim().split('\n')).toEqual(['cited unreadable', 'source unreadable']);
+  }, 15_000);
 });
 
 // Kept last: it only needs the node helper, and shows the fixture still means what the tests assume.

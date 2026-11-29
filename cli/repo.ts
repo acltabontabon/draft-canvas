@@ -23,15 +23,18 @@
  *
  * **As what a diagram cites** (`draftcanvas check --repo`, the review): everything a diagram may
  * point at is listed, as it always was, since a reference to a file that is there must not read as
- * one to a file that is gone. One thing is never done: a file whose name says it holds credentials
- * is not opened, whatever cites it. It is answered as a file that was not read.
+ * one to a file that is gone. Some things are never done, whatever cites them: a file whose name
+ * says it holds credentials is not opened, nor is anything inside version-control metadata (`.git`
+ * and the like, whose settings can hold a remote's credentials). Each is answered as a file that
+ * was not read. In either way, only a regular file is opened, and never waited on: a named pipe is
+ * answered as not a file.
  */
 
-import { lstatSync, openSync, closeSync, readSync, fstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { constants, lstatSync, openSync, closeSync, readSync, fstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { normalizeRepoPath, REPO_LIMITS, type ReadResult, type RepoLimits, type RepoListing, type RepoReader } from '../src/checks/evidence/reader';
 import { ignored, LIST_MATCH_WORK, MAX_IGNORE_BYTES, NO_IGNORES, rulesOf, withIgnores, type Ignore, type Ignores, type Spent } from '../src/discovery/ignore';
-import { holdsPrivateKey, MAX_ENTRIES, MAX_LISTING_BYTES, MAX_PATH_BYTES, plainName, plainPath, refusedName, refusedPath, utf8Length } from '../src/discovery/refusals';
+import { holdsPrivateKey, VCS_DIRS, MAX_ENTRIES, MAX_LISTING_BYTES, MAX_PATH_BYTES, plainName, plainPath, refusedName, refusedPath, utf8Length } from '../src/discovery/refusals';
 
 /** Folders that hold nothing a diagram cites and can be very large. */
 const SKIPPED = new Set(['.git', '.hg', '.svn', 'node_modules']);
@@ -42,6 +45,18 @@ export class RepoError extends Error {}
 export type ReadAs = 'source' | 'cited';
 
 const REFUSED: ReadResult = { status: 'unreadable', detail: 'refused' };
+
+/**
+ * Whether a path is inside version-control metadata (`VCS_DIRS`, in any case). Nothing a diagram
+ * cites is there, and a repository's own settings can hold a remote's credentials.
+ */
+const inVersionControl = (names: readonly string[]): boolean => names.some((name) => VCS_DIRS.includes(name.toLowerCase()));
+
+/**
+ * Opened for reading and never waited on: a named pipe nobody writes to would hold the open itself
+ * until someone did. Where the platform has no such flag (Windows), there are no such pipes either.
+ */
+const READ_NOW = constants.O_NONBLOCK === undefined ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NONBLOCK;
 
 /** Whether any name of a path says it holds credentials (`refusals.ts`'s secret names, and no other kind of refusal). */
 const secretNamed = (names: readonly string[]): boolean => names.some((name, index) => refusedName(index === 0 ? null : names[index - 1]!, name, index + 1 < names.length) === 'secret');
@@ -264,10 +279,18 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
     if (as === 'source' ? real !== wanted : !inside(real)) return { status: 'outside' };
     // Whatever cites it, a file that says by its name that it holds credentials is never opened:
     // by the name it was asked for under, or the name a link inside the folder led to.
-    if (as === 'cited' && (secretNamed(parts) || secretNamed(relative(root, real).split(sep)))) return REFUSED;
+    // Nor is anything inside version-control metadata, by either name.
+    if (as === 'cited' && (secretNamed(parts) || secretNamed(relative(root, real).split(sep)) || inVersionControl(parts) || inVersionControl(relative(root, real).split(sep)))) return REFUSED;
+    // Only a regular file is opened at all: a pipe, a socket or a device is answered before it can
+    // be waited on. Checked again on the open handle, for one swapped in between.
+    try {
+      if (!lstatSync(real).isFile()) return as === 'source' ? { status: 'unreadable' } : { status: 'unreadable', detail: 'not a file' };
+    } catch (error) {
+      return as === 'source' ? { status: 'unreadable' } : { status: 'unreadable', detail: (error as NodeJS.ErrnoException).code };
+    }
     let handle: number | undefined;
     try {
-      handle = openSync(real, 'r');
+      handle = openSync(real, READ_NOW);
       const info = fstatSync(handle);
       if (!info.isFile()) return as === 'source' ? { status: 'unreadable' } : { status: 'unreadable', detail: 'not a file' };
       // A second name for the file may be anywhere, outside the folder included.

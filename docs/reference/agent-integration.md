@@ -763,6 +763,16 @@ Threat model: another local program, or a web page, trying to drive the bridge.
   owner builds on it.
 - **Privacy.** Draft Canvas sends nothing anywhere. The agent's model provider sees what the agent
   reads and writes. See [Privacy](privacy.md).
+- **Source references.** The agent is the person's own, and a diagram in an allowed folder is the
+  person's own file, so `read_diagram` returns it whole: each element's `evidence` (path, line,
+  symbol, commit, and for a reference read from a
+  [connected source](../guides/connected-sources.md) its `source`, `dirty` and `via`) and the
+  diagram's `sources` (an id and a name each). That is file paths and names from the person's
+  repositories, and the agent may be a cloud model that sends all of it to its provider. Nothing
+  else about a source reaches an agent: not where it is on the machine, and no file of it; no tool
+  reaches a connected folder. To hand an agent a diagram without them, export a copy with
+  **Include source references** off ([Sharing them](../guides/connected-sources.md#sharing-them))
+  and put that copy in the agent's folder.
 
 ## Running while the window is hidden
 

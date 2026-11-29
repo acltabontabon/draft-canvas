@@ -171,6 +171,21 @@ describe('configuration: a value is resolved only when nothing in the files read
   });
 });
 
+describe('credential keys: a value set under one never reaches a snapshot', () => {
+  it('keeps no value set under a key made of a credential\u2019s words, and names its channel by the key', async () => {
+    const keys = ['spring.datasource.password', 'app.api-key', 'app.secret-name', 'my.pass.value', 'app.passphrase', 'app.pwd', 'app.client-secret', 'app.token', 'app.access-token', 'app.apikey', 'app.credential', 'app.auth', 'app.signing-key', 'app.private', 'app.webhook', 'app.dsn', 'app.license', 'app.sas', 'app.cookie', 'app.salt', 'app.otp', 'app.pin', 'app.seed', 'app.hmac', 'app.connection-string', 'app.jwt', 'app.bearer', 'app.mot-de-passe', 'app.kennwort', 'app.passwort', 'app.contrasena', 'app.encryption', 'app.cipher', 'app.session', 'app.ssn'];
+    const snapshot = await read({
+      ...listening(...keys, 'app.topic'),
+      'src/main/resources/application.properties': ['spring.application.name=shop', 'spring.kafka.bootstrap-servers=kafka.example.com:9092', ...keys.map((key, index) => `${key}=valuezq${index}x`), 'app.topic=orders-placed', ''].join('\n'),
+    });
+    const text = snapshotText(snapshot);
+    for (const [index, key] of keys.entries()) expect(text.includes(`valuezq${index}x`), key).toBe(false);
+    // An ordinary key beside them is read as it always was.
+    expect(channels(snapshot).some((line) => line.startsWith('F channel "orders-placed" found/resolved'))).toBe(true);
+    expect(channels(snapshot).filter((line) => line.includes('but its value is not kept'))).toHaveLength(keys.length);
+  });
+});
+
 describe('paths: which files are a project\u2019s own main sources', () => {
   it('reads nothing of a project kept under a test folder, and gives it no unit', async () => {
     const snapshot = await read({

@@ -35,10 +35,11 @@
 import { appearanceIndex, readingOf, regroupedId, SHARED_FIELDS, standIn, type Appearance, type AppearanceIndex, type SharedField } from '../appearances/groups';
 import { categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { productOf } from '../document/technologyKind';
+import { evidenceKey } from '../document/evidence';
 import type { BoundaryPreset, ConnectorKind, DraftDocument, DraftEdge, DraftNode, DraftNodeType, EdgeSemantic, SourceEvidence, ViewLevel } from '../document/types';
 import { classify, systemBoundaryOf, type C4Classification } from '../depth/c4';
 import { effectiveLevel } from '../depth/level';
-import { roomsOf, type DepthPath } from '../depth/tree';
+import { roomsOf, samePath, type DepthPath } from '../depth/tree';
 import { existingOf, proposedIn } from '../document/proposed';
 
 /** The shapes that are parts of an architecture. Notes, text, code, sequences and Junctions are not. */
@@ -484,13 +485,8 @@ function keyFor(file: DraftDocument, same: string, members: readonly Appearance[
   return id;
 }
 
-/**
- * An evidence entry as text, for telling an entry that is exactly another from one that is not.
- * Which source it was read from is part of it: the same file cited from two sources is two entries.
- */
-export function evidenceKey(entry: SourceEvidence): string {
-  return JSON.stringify([entry.path, entry.basis, entry.symbol ?? null, entry.commit ?? null, entry.line ?? null, entry.explanation ?? null, entry.source ?? null, entry.dirty ?? null, entry.via ?? null]);
-}
+/** Defined with the rest of what an entry is (`document/evidence.ts`), and read from here by the model's users. */
+export { evidenceKey };
 
 /**
  * Every part once: the drawings that share `same` folded into one part, and every other part as
@@ -597,10 +593,6 @@ function betweenParts(relations: readonly Relation[], aliases: ReadonlyMap<strin
 
 function compareIds(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function samePath(a: DepthPath, b: DepthPath): boolean {
-  return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
 function readRoom(nodes: readonly DraftNode[], edges: readonly DraftEdge[], path: DepthPath, level: ViewLevel | undefined, owner: DraftNode | undefined): RoomPart {

@@ -195,7 +195,10 @@ in that file and a line. An agent connected over MCP records evidence when it dr
 see [Bring your own agent](connect-an-ai-agent.md). A reference read from a
 [connected source](connected-sources.md) also says which source, and what read it.
 
-`check --repo` reads each cited file and reports:
+`check --repo` reads each cited file and reports what is below. It never opens a file whose name
+says it holds credentials, anything inside version-control metadata (`.git`, `.hg`, `.svn` and the
+like), or anything but a regular file, whatever cites it: each is reported as a file that was not
+read.
 
 - A file that is gone. If one file of the same name exists elsewhere, it is offered as where the
   file may have moved; if several do, none is picked.

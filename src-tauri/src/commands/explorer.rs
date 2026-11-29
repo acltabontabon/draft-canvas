@@ -319,7 +319,11 @@ mod tests {
                 1,
             )
             .unwrap();
-        let source = tempfile::tempdir().unwrap();
+        // Named as a source can be: the default name begins with a dot, which no source does.
+        let source = tempfile::Builder::new()
+            .prefix("source-")
+            .tempdir()
+            .unwrap();
         std::fs::write(source.path().join("pom.xml"), "<project/>").unwrap();
         let before = DocRef::Draft(draft.to_string());
         let connected = connect(&state, &before, "src_a", source.path()).unwrap();

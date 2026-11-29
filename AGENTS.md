@@ -405,7 +405,15 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   `update` job, which only the code applying a projection sets). From tool input, `readEvidence`
   keeps them only on an entry the element already holds unchanged and leaves them off any other,
   with an advisory. Nothing in a tool's arguments can ask for the trusted route: a job is built
-  from named fields of them, never spread.
+  from named fields of them, never spread. A collaborator's change is held to the same rule,
+  `provenanceAsHeld` in `document/evidence.ts` (the one place it lives), on the owner's side
+  (`collab/sanitize.ts`, against the element as it is or as `HostCore` held it when their change
+  removed it); only the owner's commit, read by a collaborator (`fromOwner`), keeps them as sent.
+- An agent sees source references: `read_diagram` returns each element's `evidence` and the file's
+  `sources`, because the agent is the person's own and the file is the person's own store. The
+  agent may be a cloud model, and that is said in `docs/reference/agent-integration.md`. Nothing
+  else of a source reaches an agent, and a diagram without references goes to one as a copy
+  exported with **Include source references** off, never through an agent-side filter.
 - A source's folder is reached only through a reader someone handed over, and there are three:
   the CLI's (`cli/repo.ts`), the desktop shell's (`src-tauri/src/sources/`, asked through
   `desktop/sources.ts`) and the browser's over a picked folder (`sources/directoryReader.ts`).
@@ -426,7 +434,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   hidden, and a listing that ran out is not complete.
   `REPO_LIMITS` is enforced by the reader itself, in Rust on the desktop, whatever the page asks.
   `draftcanvas check --repo` reads what a diagram cites (`fileSystemReader`'s `cited`), which lists
-  everything, and never opens a file whose name is a secret's or that holds a private key.
+  everything, and never opens a file whose name is a secret's or that holds a private key, nor
+  anything inside version-control metadata, nor anything but a regular file (opened without
+  waiting, so a named pipe cannot hold the CLI).
 - On the desktop a connection belongs to a document as Rust knows it, never to an id the page
   supplies: the file's canonical path, taken from the handle the page holds for the document
   (`grants.rs`), or a draft's recovery id (`sources::DocRef`, `settings::DocKey`). No `source_*`

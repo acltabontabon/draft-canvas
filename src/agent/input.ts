@@ -39,8 +39,7 @@ import { DEFAULT_TITLE } from '../document/sanitize';
 import { safeId } from '../document/validationValues';
 import { Problems } from './errors';
 import { starterFor, starterIds, starterTaken, type AgentStarter } from './starter';
-import { isEvidence, EVIDENCE_LIMIT } from '../document/evidence';
-import { evidenceKey } from '../model/model';
+import { isEvidence, EVIDENCE_LIMIT, provenanceAsHeld } from '../document/evidence';
 import type { SourceEvidence } from '../document/types';
 import { CREATE_FIELDS, ROOM_FIELDS, unknownFieldHint } from './fields';
 import { readPlace, readRoute, type PlaceSpec, type RouteSpec } from './placement';
@@ -469,13 +468,11 @@ export function readEvidence(r: Reader, value: unknown, path: string, held: read
   if (value === undefined) return undefined;
   const entries = r.array(value, path, EVIDENCE_LIMIT);
   for (const [index, entry] of entries.entries()) if (!isEvidence(entry)) r.problems.add('INVALID_INPUT', `${path}/${index}`, 'must be a relative source path, observed/inferred basis and bounded optional symbol, commit, line and explanation (source, dirty and via only as read_diagram returned them)');
-  const kept = new Set(held.map(evidenceKey));
-  return entries.filter(isEvidence).map((entry) => {
-    if (r.trustedEvidence || (entry.source === undefined && entry.via === undefined && entry.dirty === undefined) || kept.has(evidenceKey(entry))) return { ...entry };
-    r.evidenceDropped = true;
-    const { source: _source, via: _via, dirty: _dirty, ...written } = entry;
-    return written;
-  });
+  const valid = entries.filter(isEvidence);
+  if (r.trustedEvidence) return valid.map((entry) => ({ ...entry }));
+  const read = provenanceAsHeld(valid, held);
+  if (read.dropped) r.evidenceDropped = true;
+  return read.entries;
 }
 
 function readAttachments(r: Reader, value: unknown, path: string): AttachmentSpec[] | undefined {

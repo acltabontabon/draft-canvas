@@ -22,6 +22,10 @@
  * what an element cited when a collaborator's change took it out of the file, and gives it back
  * when that element returns from a collaborator: in the same commit, on the owner's file only. It
  * is held in memory, bounded, and gone when the session ends.
+ *
+ * Where references are shared, a collaborator sends them, and never as read: `source`, `via` and
+ * `dirty` stay only on an entry the element already held unchanged (`provenanceAsHeld`). What is held
+ * then is what lets their undo of their own deletion hand those entries back as they were.
  */
 import { withoutSourceReferences } from '../document/sources';
 import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../document/types';
@@ -219,6 +223,30 @@ export class HostCore {
     return back.length > 0 ? applyChanges(after, back) : after;
   }
 
+  /**
+   * What the element under this id cited when a collaborator's change removed it, while it is still
+   * the same thing (`withKeptReferences`): where references are shared, the entries of theirs that
+   * keep how they were read (`SanitizeOptions.held`).
+   */
+  private heldFor(kind: 'node' | 'edge', value: Pick<DraftNode, 'type'> | Pick<DraftEdge, 'source' | 'target'>): readonly SourceEvidence[] | undefined {
+    const held = this.kept.get(`${kind}:${(value as { id?: string }).id}`);
+    if (!held) return undefined;
+    return held.about === (kind === 'node' ? aboutNode(value as DraftNode) : aboutEdge(value as DraftEdge)) ? held.evidence : undefined;
+  }
+
+  /** Lets go of what was held for every element `changes` brings back: it is in the file again. */
+  private letGoReturned(changes: readonly Change[]): void {
+    if (this.kept.size === 0) return;
+    for (const change of changes) {
+      if ((change.kind !== 'node' && change.kind !== 'edge') || change.value === null) continue;
+      const key = `${change.kind}:${change.id}`;
+      const held = this.kept.get(key);
+      if (!held) continue;
+      this.kept.delete(key);
+      this.keptBytes -= held.bytes;
+    }
+  }
+
   /** Holds what every element cited that is in `before` and no longer in `after`, when `changes` removed anything. */
   private keepReferencesOf(before: DraftDocument, after: DraftDocument, changes: readonly Change[]): void {
     if (!changes.some((change) => (change.kind === 'node' || change.kind === 'edge') && change.value === null)) return;
@@ -306,7 +334,8 @@ export class HostCore {
     if (ledger.role !== 'editor') return { ack: { clientSeq, rejected: 'view-only' } };
     if (refused) return { ack: { clientSeq, rejected: refused } };
 
-    const sanitized = sanitizeChanges(rawChanges, this.current);
+    // How a reference was read is kept only where the element held it so, here or when it left.
+    const sanitized = sanitizeChanges(rawChanges, this.current, this.cited ? { held: (kind, value) => this.heldFor(kind, value) } : {});
     if (!sanitized.ok) return { ack: { clientSeq, rejected: 'malformed' } };
     // Which sources the diagram is connected to is the owner's to say, whether or not references are
     // shared: a collaborator may see the list, and may not rename, add to or shorten it.
@@ -338,7 +367,11 @@ export class HostCore {
     if (growth > 0 && this.size + growth > MAX_SHARED_FILE_BYTES) return { ack: { clientSeq, rejected: 'limits' } };
     this.size += growth;
     if (this.cited) {
+      // Held only to know a collaborator's entries again when what they removed comes back.
+      const before = this.current;
       this.current = candidate;
+      this.letGoReturned(changes);
+      this.keepReferencesOf(before, this.current, changes);
     } else {
       // On the owner's file only, after the commit was worked out and checked: what comes back from a
       // collaborator gets back what it cited, and what a collaborator took out has what it cited held.

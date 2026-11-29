@@ -116,6 +116,8 @@ export const SECRET_IN: readonly (readonly [string, string])[] = [
   ['.kube', 'config'],
   ['.aws', 'config'],
   ['.ssh', 'config'],
+  // A repository's own settings: a remote's address there can carry a token.
+  ['.git', 'config'],
 ];
 
 /**

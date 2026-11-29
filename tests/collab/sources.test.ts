@@ -20,6 +20,8 @@ import { readHostMessage } from '../../src/collab/protocol';
 import { Replica } from '../../src/collab/replica';
 import { sanitizeChanges } from '../../src/collab/sanitize';
 import { PRODUCT } from '../../src/product';
+import { evidenceOf, projectDiscovery, shapeIdFor } from '../../src/agent/discovered';
+import { composeProvider, discover, memoryReader } from '../../src/discovery';
 import { loopbackPair, randomEdit, rngFrom, seededFile, sharedContent, type Rng } from './support';
 
 /**
@@ -198,10 +200,50 @@ describe('a session that does not share source references (the default)', () => 
     const patch = guest.propose(diffFile(guest.local, edited))!;
     const outcome = host.receivePatch('guest', editor(), patch.clientSeq, wire(patch.changes));
     expect(outcome.commit).toBeDefined();
-    const read = sanitizeChanges(wire(outcome.commit!.changes), guest.confirmed);
+    const read = sanitizeChanges(wire(outcome.commit!.changes), guest.confirmed, { fromOwner: true });
     expect(read.ok && guest.receiveCommit(outcome.commit!.seq, read.changes, patch.clientSeq)).toBe('applied');
     expect(sharedContent(guest.confirmed)).toEqual(sharedContent(withoutSourceReferences(host.file)));
     expect(evidenceById(host.file).get('node:n_api')).toEqual(CITED);
+  });
+});
+
+describe('how a reference was read, as a collaborator sends it', () => {
+  it('is kept only on an entry the element already holds unchanged, by a fields change or a whole value', () => {
+    const host = new HostCore(owned(), Date.now, { shareSources: true });
+    const forged = seen('src/orders/Api.java', { symbol: 'OrdersApi', source: 'src_shop', via: 'spring/1', dirty: true });
+    // Their own entry, said to be read by a reader, next to one the shape holds and is handed back as it is.
+    const outcome = host.receivePatch('guest', editor(), 1, wire([{ kind: 'fields', target: 'node', id: 'n_api', set: { evidence: [CITED[0], forged] } }]));
+    expect(outcome.commit).toBeDefined();
+    expect(host.file.nodes[0]!.evidence).toEqual([CITED[0], seen('src/orders/Api.java', { symbol: 'OrdersApi' })]);
+    // A held entry changed in any part is another entry: what it says of its reading goes.
+    host.receivePatch('guest', editor(), 2, wire([{ kind: 'fields', target: 'node', id: 'n_api', set: { evidence: [{ ...CITED[1]!, line: 9 }] } }]));
+    expect(host.file.nodes[0]!.evidence).toEqual([seen('deploy/compose.yml', { basis: 'inferred', symbol: 'orders', explanation: 'Declared as a service.', line: 9 })]);
+    // A whole value, for a connector and a shape alike.
+    const edge = host.file.edges[0]!;
+    host.receivePatch('guest', editor(), 3, wire([{ kind: 'edge', id: edge.id, room: '', value: { ...edge, evidence: [...edge.evidence!, seen('x.ts', { source: 'src_ops', via: 'compose/1' })] } }]));
+    expect(host.file.edges[0]!.evidence).toEqual([...edge.evidence!, seen('x.ts')]);
+    host.receivePatch('guest', editor(), 4, wire([{ kind: 'node', id: 'n_new', room: '', value: { ...createNode({ id: 'n_new', type: 'service', text: 'New', x: 0, y: 300 }), evidence: [forged] } }]));
+    expect(host.file.nodes.find((node) => node.id === 'n_new')!.evidence).toEqual([seen('src/orders/Api.java', { symbol: 'OrdersApi' })]);
+    // The owner's own, and the owner's commit as a collaborator reads it, keep it.
+    expect(host.commitLocal(updateNode(host.file, 'n_db', { evidence: [forged] }))).toBeDefined();
+    expect(host.file.nodes[1]!.evidence).toEqual([forged]);
+    const read = sanitizeChanges(wire([{ kind: 'fields', target: 'node', id: 'n_db', set: { evidence: [forged] } }]), owned(), { fromOwner: true });
+    expect(read.ok && read.changes).toEqual([{ kind: 'fields', target: 'node', id: 'n_db', set: { evidence: [forged] } }]);
+  });
+
+  it('cannot pass a shape of theirs off as a fact a source\u2019s reader drew', async () => {
+    const snapshot = await discover(memoryReader({ 'docker-compose.yml': 'services:\n  orders-api:\n    image: shop/orders\n' }), { source: { id: 'src_shop', name: 'shop' }, providers: [composeProvider], now: () => 0 });
+    const fact = snapshot.facts.find((entry) => entry.by === 'compose' && entry.name === 'orders-api')!;
+    const id = shapeIdFor('src_shop', fact.id);
+    const host = new HostCore(owned(), Date.now, { shareSources: true });
+    const decoy = { ...createNode({ id, type: 'service', text: 'Not orders', x: 0, y: 300 }), evidence: evidenceOf(snapshot, fact) };
+    expect(decoy.evidence.every((entry) => entry.source === 'src_shop')).toBe(true);
+    expect(host.receivePatch('guest', editor(), 1, wire([{ kind: 'node', id, room: '', value: decoy }])).commit).toBeDefined();
+    // Their shape is there, citing nothing as read: so it is not the fact, and the fact is not drawn into it.
+    expect(host.file.nodes.find((node) => node.id === id)!.evidence!.some((entry) => entry.source !== undefined)).toBe(false);
+    const projection = projectDiscovery(host.file, snapshot, { facts: [fact.id] });
+    expect(projection.requests).toEqual([]);
+    expect(projection.skipped).toEqual([{ id: fact.id, reason: expect.stringContaining('does not cite it') }]);
   });
 });
 
@@ -217,7 +259,7 @@ describe('a session whose owner chose to share source references', () => {
       { kind: 'sources', value: [{ id: 'src_shop', name: 'shop' }] },
       { kind: 'fields', target: 'node', id: 'n_db', set: { evidence: [seen('db/schema.sql', { source: 'src_shop', via: 'manifest/1' })] } },
     ]);
-    const read = sanitizeChanges(wire(commit.changes), guest.confirmed);
+    const read = sanitizeChanges(wire(commit.changes), guest.confirmed, { fromOwner: true });
     expect(read.ok && guest.receiveCommit(commit.seq, read.changes)).toBe('applied');
     expect(sharedContent(guest.confirmed)).toEqual(sharedContent(host.file));
   });
@@ -236,7 +278,8 @@ describe('a session whose owner chose to share source references', () => {
     ];
     const outcome = host.receivePatch('guest', editor(), 1, wire([{ kind: 'fields', target: 'node', id: 'n_db', set: { evidence: hostile } }]));
     expect(outcome.commit).toBeDefined();
-    expect(host.file.nodes[1]!.evidence).toEqual([{ path: 'kept.ts', basis: 'inferred', source: 'src_shop', dirty: true, via: 'compose/2' }]);
+    // Kept as a reference, and never as one a reader of a source found: a collaborator did not read it.
+    expect(host.file.nodes[1]!.evidence).toEqual([{ path: 'kept.ts', basis: 'inferred' }]);
 
     // The owner's own change to the list is rebuilt from an id and a name each, as a file's is.
     const mine = host.commitLocal({ ...host.file, sources: [{ id: 'src_shop', name: ' shop\u0007 ', path: '/Users/someone/shop', remote: 'git@example.com:shop.git' } as never] });
@@ -288,7 +331,7 @@ describe('a session whose owner chose to share source references', () => {
     const guest = new Replica(host.snapshot(), 0);
     const deliver = (commit: Commit | null) => {
       if (!commit) return;
-      const read = sanitizeChanges(wire(commit.changes), guest.confirmed);
+      const read = sanitizeChanges(wire(commit.changes), guest.confirmed, { fromOwner: true });
       expect(read.ok && guest.receiveCommit(commit.seq, read.changes)).toBe('applied');
     };
     expect(mentionsSources(guest.confirmed)).toBe(false);
@@ -324,7 +367,7 @@ function guestEdit(host: HostCore, guest: Replica, edit: (file: DraftDocument) =
     guest.acknowledge(patch.clientSeq);
     return undefined;
   }
-  const read = sanitizeChanges(wire(outcome.commit.changes), guest.confirmed);
+  const read = sanitizeChanges(wire(outcome.commit.changes), guest.confirmed, { fromOwner: true });
   expect(read.ok && guest.receiveCommit(outcome.commit.seq, read.changes, patch.clientSeq)).toBe('applied');
   return outcome.commit;
 }
@@ -441,15 +484,21 @@ describe('what a collaborator deletes and brings back, where references are not 
     expect(restoredAfter(many(3, 8), { count: 100, bytes: 100 })).toEqual({ held: 0, cited: [] });
   });
 
-  it('holds nothing where references are shared, and nothing once the session has ended', () => {
+  it('holds only what lets a collaborator\u2019s undo keep how references were read where they are shared, and nothing once the session has ended', () => {
     const shared = new HostCore(owned(), Date.now, { shareSources: true });
     const guest = new Replica(shared.snapshot(), 0);
     const before = guest.local;
     guestEdit(shared, guest, (file) => removeElements(file, ['n_api'], []));
-    expect(shared.keptReferences).toBe(0);
-    // They had them, so their undo brings them back itself.
+    // The shape and the shape inside it.
+    expect(shared.keptReferences).toBe(3);
+    // They had them, so their undo brings them back itself, each entry as it was read.
     guestEdit(shared, guest, () => before);
     expect(evidenceById(shared.file)).toEqual(evidenceById(owned()));
+    expect(shared.keptReferences).toBe(0);
+    // Something else under the id is not what was held: what it sends is theirs.
+    guestEdit(shared, guest, (file) => removeElements(file, ['n_api'], []));
+    guestEdit(shared, guest, () => ({ ...before, nodes: before.nodes.map((node) => (node.id === 'n_api' ? { ...node, type: 'database' as const } : node)) }));
+    expect(shared.file.nodes.find((node) => node.id === 'n_api')!.evidence!.some((entry) => entry.source !== undefined)).toBe(false);
 
     const { host, guest: other, joined, connect } = session();
     const link = connect();
@@ -813,7 +862,9 @@ describe('what a collaborator knows of the choice', () => {
     joined.localChanged();
     link.settle();
     expect(guest.told).toEqual([]);
-    expect(owner.file.nodes.find((node) => node.id === 'n_db')!.evidence).toEqual([seen('mine.ts', { source: 'src_shop' })]);
+    // Taken as a reference they wrote: never as one a reader of the source found.
+    expect(owner.file.nodes.find((node) => node.id === 'n_db')!.evidence).toEqual([seen('mine.ts')]);
+    expect(guest.file.nodes.find((node) => node.id === 'n_db')!.evidence).toEqual([seen('mine.ts')]);
     host.end();
   });
 
@@ -898,7 +949,7 @@ function converge(shareSources: boolean, seed: number, ticks: number, counter: {
     const message = guest.inbox.shift();
     if (!message) return;
     if (message.ack !== undefined) return guest.replica.acknowledge(message.ack);
-    const changes = sanitizeChanges(message.changes, guest.replica.confirmed);
+    const changes = sanitizeChanges(message.changes, guest.replica.confirmed, { fromOwner: true });
     expect(changes.ok).toBe(true);
     if (!changes.ok) return;
     const own = message.origin === guest.id ? message.clientSeq : undefined;

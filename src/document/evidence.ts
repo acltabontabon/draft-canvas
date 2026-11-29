@@ -24,6 +24,33 @@ export function isEvidence(value: unknown): value is SourceEvidence {
     && (item.source === undefined || sourceId(item.source)) && (item.dirty === undefined || item.dirty === true) && (item.via === undefined || (typeof item.via === 'string' && EVIDENCE_VIA.test(item.via)));
 }
 
+/**
+ * An evidence entry as text, for telling an entry that is exactly another from one that is not.
+ * Which source it was read from is part of it: the same file cited from two sources is two entries.
+ */
+export function evidenceKey(entry: SourceEvidence): string {
+  return JSON.stringify([entry.path, entry.basis, entry.symbol ?? null, entry.commit ?? null, entry.line ?? null, entry.explanation ?? null, entry.source ?? null, entry.dirty ?? null, entry.via ?? null]);
+}
+
+/**
+ * References written by anybody but Draft Canvas's own reading of a source: an agent's tool input,
+ * a collaborator's change. `source`, `via` and `dirty` say that a reader of a connected source found
+ * the reference, and they did not read it. So an entry the element already holds (`held`), handed
+ * back exactly as it is, keeps them; on any other entry they are left off, and `dropped` says so.
+ * The one rule for both (`agent/input.ts`'s `readEvidence`, `collab/sanitize.ts`).
+ */
+export function provenanceAsHeld(entries: readonly SourceEvidence[], held: readonly SourceEvidence[] | undefined): { entries: SourceEvidence[]; dropped: boolean } {
+  const kept = new Set((held ?? []).map(evidenceKey));
+  let dropped = false;
+  const out = entries.map((entry) => {
+    if ((entry.source === undefined && entry.via === undefined && entry.dirty === undefined) || kept.has(evidenceKey(entry))) return { ...entry };
+    dropped = true;
+    const { source: _source, via: _via, dirty: _dirty, ...written } = entry;
+    return written;
+  });
+  return { entries: out, dropped };
+}
+
 export function parseEvidence(value: unknown): SourceEvidence[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const entries = value.filter(isEvidence).slice(0, EVIDENCE_LIMIT).map((entry) => ({ ...entry }));

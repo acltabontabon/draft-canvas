@@ -57,8 +57,9 @@ impl SourceEditor {
 /// - `.sln`, `.xcworkspace`, `.xcodeproj`, `.pbxproj`: a Visual Studio solution and an Xcode
 ///   workspace or project (the last two are folders: nothing inside one is opened either).
 ///
-/// Build files (`pom.xml`, `build.gradle`, `package.json`) are not here: an editor shows them as
-/// the text they are, and they are what a reference most often points at.
+/// Build files (`pom.xml`, `build.gradle`, `package.json`) are not here: most editors show them as
+/// the text they are, and they are what a reference most often points at. A JetBrains IDE imports
+/// some of them (`JETBRAINS_BUILD_FILES`), and does not open those.
 const PROJECT_FILES: &[&str] = &[
     ".code-workspace",
     ".sublime-project",
@@ -72,11 +73,25 @@ const PROJECT_FILES: &[&str] = &[
     ".pbxproj",
 ];
 
-/// Whether any name of `path` is one an editor would treat as a project or a workspace.
-pub fn defines_a_project(path: &str) -> bool {
+/// Build scripts a JetBrains IDE offers to import as a project when one is opened. An import runs
+/// the build's own code (a Gradle script is a program; a Maven build loads its extensions), which
+/// is more than looking at a file. By the whole name, in any case. Only for those editors: the
+/// others show these as the text they are.
+const JETBRAINS_BUILD_FILES: &[&str] = &[
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+];
+
+/// Whether any name of `path` is one `editor` would treat as a project or a workspace.
+pub fn defines_a_project(editor: SourceEditor, path: &str) -> bool {
+    let jetbrains = matches!(editor, SourceEditor::IntelliJIdea);
     path.split('/').any(|name| {
         let name = name.to_ascii_lowercase();
         PROJECT_FILES.iter().any(|ending| name.ends_with(ending))
+            || (jetbrains && JETBRAINS_BUILD_FILES.contains(&name.as_str()))
     })
 }
 
@@ -322,7 +337,9 @@ mod tests {
             "ios/Shop.xcworkspace/contents.xcworkspacedata",
             "ios/Shop.xcodeproj/project.pbxproj",
         ] {
-            assert!(defines_a_project(path), "{path}");
+            for (editor, _) in EDITORS {
+                assert!(defines_a_project(editor, path), "{path}");
+            }
         }
         for path in [
             "pom.xml",
@@ -333,10 +350,36 @@ mod tests {
             "docs/code-workspace.md",
             "solution.md",
         ] {
-            assert!(!defines_a_project(path), "{path}");
+            assert!(!defines_a_project(SourceEditor::VsCode, path), "{path}");
         }
         for (editor, _) in EDITORS {
             assert!(editor.program().is_some());
+        }
+        // IntelliJ offers to import a build script as a project, and an import runs the build's
+        // own code: for it, the build scripts are project files too.
+        for path in [
+            "pom.xml",
+            "orders/POM.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "orders/settings.gradle.kts",
+        ] {
+            assert!(
+                defines_a_project(SourceEditor::IntelliJIdea, path),
+                "{path}"
+            );
+            assert!(!defines_a_project(SourceEditor::Zed, path), "{path}");
+        }
+        for path in [
+            "docs/pom.xml.md",
+            "src/build.gradle.txt",
+            "gradle.properties",
+        ] {
+            assert!(
+                !defines_a_project(SourceEditor::IntelliJIdea, path),
+                "{path}"
+            );
         }
         assert_eq!(SourceEditor::None.program(), None);
     }

@@ -145,6 +145,8 @@ pub const SECRET_IN: &[(&str, &str)] = &[
     (".kube", "config"),
     (".aws", "config"),
     (".ssh", "config"),
+    // A repository's own settings: a remote's address there can carry a token.
+    (".git", "config"),
 ];
 
 /// What a private key says before it says anything else. A file whose text holds one of these is

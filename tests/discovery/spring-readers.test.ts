@@ -422,6 +422,10 @@ describe('configuration, read for a handful of keys', () => {
     for (const key of ['spring.application.name', 'spring.datasource.url', 'payments.base-url', 'shop.topics.order-created', 'spring.cloud.stream.bindings.out-0.destination', 'server.port', 'monkey.business', 'keyboard.layout', 'spring.data.redis.host', 'pinned.version', 'usage.limit']) expect(secretKey(key), key).toBe(false);
   });
 
+  it('knows a credential by the words credential keys are made of, in more than one language', () => {
+    for (const key of ['app.passphrase', 'app.pwd', 'app.client-secret', 'app.access-token', 'app.apikey', 'app.credential', 'app.auth', 'app.signing-key', 'app.private', 'app.webhook', 'app.webhook-url', 'app.dsn', 'sentry.dsn', 'app.license', 'app.licence-key', 'azure.storage.sas', 'app.cookie', 'server.servlet.session.cookie.name', 'app.salt', 'app.otp', 'app.seed', 'app.hmac', 'app.connection-string', 'azure.servicebus.connectionString', 'app.jwt', 'app.bearer', 'app.mot-de-passe', 'app.kennwort', 'app.passwort', 'app.contrasena', 'app.contraseña', 'app.encryption', 'app.encrypt-key', 'app.cipher', 'app.session', 'app.ssn', 'app.nonce']) expect(secretKey(key), key).toBe(true);
+  });
+
   const source = (path: string, text: string): ConfigSource => {
     const name = path.slice(path.lastIndexOf('/') + 1);
     const profile = name.match(/^application-([^.]+)\./)?.[1];

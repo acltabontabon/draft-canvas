@@ -267,7 +267,12 @@ pub fn list(
         if !alive() {
             return Err(ListError::Revoked);
         }
-        let Ok(found) = level.dir.entries(limits.max_entries - looked + 1) else {
+        // Never below none: names that are not text are counted as they are found, and a count
+        // that has reached the limit asks for nothing more rather than wrapping round to everything.
+        let Ok(found) = level
+            .dir
+            .entries(limits.max_entries.saturating_sub(looked).saturating_add(1))
+        else {
             // A folder that can't be read makes the listing incomplete, which a run must know.
             listing.truncated = true;
             continue;
@@ -1010,6 +1015,36 @@ mod tests {
         }
         let listing = listed(&root);
         assert_eq!(listing.paths, vec!["ok.txt"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn names_that_are_not_text_count_to_the_limit_and_never_past_it() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let (_dir, root) = source();
+        // Not every file system takes such a name; where it does not, there is nothing to hold.
+        if fs::write(root.join(OsStr::from_bytes(b"a-\xff")), "x").is_err() {
+            return;
+        }
+        for n in 0..8u8 {
+            fs::write(
+                root.join(OsStr::from_bytes(&[b'b', b'-', 0xfe, b'0' + n])),
+                "x",
+            )
+            .unwrap();
+        }
+        for n in 0..4 {
+            write(&root, &format!("z{n}/f.txt"), "x");
+        }
+        for most in 0..12 {
+            let limits = Limits {
+                max_entries: most,
+                ..LIMITS
+            };
+            let listing = list(&root, "", &limits, &|| true).unwrap();
+            assert!(listing.truncated, "{most}");
+        }
     }
 
     #[test]

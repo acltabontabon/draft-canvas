@@ -16,7 +16,10 @@ sources anywhere.
 Run **Connect a source…** in `⌘K`. The **Sources** panel opens in the corner of the canvas.
 
 - **Connect a folder…** opens the system's own folder dialog. The diagram lists the folder as a
-  source, named after it. Nothing is read yet.
+  source, named after it. Nothing is read yet. A folder that is more than one project, or no
+  project's, cannot be a source: a whole disk or drive, a volume mounted on a folder, your home
+  folder or a folder it is in, and a folder whose name begins with a dot (`.ssh`, `.aws`, `.gnupg`)
+  or is never read (`node_modules`, `secrets`).
 - **Import a snapshot…** brings in a snapshot file made [from the command line](#read-a-repository).
   See [Bring in a snapshot](#bring-in-a-snapshot).
 
@@ -352,7 +355,10 @@ What is not read, and cannot be from source alone:
   read, whatever comes after it, so a sample project under a test's resources is not taken for
   part of this one.
 - Configuration values. A setting whose key says it holds a credential or a sign-in (`password`,
-  `username`, `secret`, `token`, `key` and the like) is dropped as its line is read, before
+  `username`, `secret`, `token`, `key`, `jwt`, `hmac`, `salt`, `cookie`, `session`, `dsn`,
+  `connection-string`, `sas`, `otp`, `seed`, `encryption`, `cipher`, `webhook`, `license`, words
+  for a password in other languages such as `Kennwort` or `contraseña`, and the like) is dropped as
+  its line is read, before
   anything looks at the value. Other values are used in memory to resolve a placeholder or to
   read a host out of an address, and are stored only when they are a name, a topic, a host or a
   path. An address that carries a sign-in is not kept at all, host included.
@@ -757,7 +763,9 @@ to you by someone, has none: connect it yourself if you want it to read a folder
 - **Opening a file in your editor.** The desktop app opens a file of a source only in an editor
   you chose from its list, and asks you in a dialog of its own before that choice takes effect.
   It opens one file a second at most, and never a workspace or project file (`*.code-workspace`,
-  `*.sln`, `*.xcodeproj` and the like), which an editor may act on when it opens it.
+  `*.sln`, `*.xcodeproj` and the like), which an editor may act on when it opens it. In IntelliJ
+  IDEA that includes the build scripts it offers to import as a project (`pom.xml`,
+  `build.gradle`, `settings.gradle` and their `.kts` forms), since an import runs the build.
 
 ## Source references in a diagram
 
@@ -819,4 +827,8 @@ option when you export a file to send to someone. Choosing never changes your ow
 Connecting your own coding agent is a different kind of choice. An agent you
 [connect to a project](connect-an-ai-agent.md) reads its diagrams whole, references included, as it
 always has, and may send what it reads to its AI provider. That is decided when you connect the
-agent and choose its folders, not diagram by diagram.
+agent and choose its folders, not diagram by diagram. `read_diagram` gives it every reference's
+file, line, name, commit and which source and reader it came from, and the diagram's list of
+sources by id and name; never where a source is on your machine, and nothing from the folder
+itself. To give an agent a diagram without them, export a copy with **Include source references**
+off and let it read that copy. See [Agent integration](../reference/agent-integration.md#security).

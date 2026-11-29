@@ -148,7 +148,8 @@ stops when you turn it off or end the session.
   [connected sources](connected-sources.md)) stay with the owner unless the owner ticks **Include
   source references** for that session. Without it, collaborators are not sent them, see **The
   owner is not sharing source references** where a reference would be, and a change of theirs to
-  one is not kept.
+  one is not kept. With it, a reference a collaborator writes is kept as theirs: it never says that
+  it was read from a source, or which one, unless it is one the shape already had, unchanged.
 
 See [Privacy and security](../reference/privacy.md#live-collaboration) for what each part of a
 session can see.
