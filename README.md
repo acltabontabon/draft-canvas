@@ -8,8 +8,8 @@ Free, open source and local-first: your diagrams stay on your device.
 <!-- release-badges:start -->
 <p align="center">
 <a href="https://github.com/acltabontabon/draft-canvas/releases/tag/v1.22.1"><img alt="Release v1.22.1" src="https://img.shields.io/badge/release-v1.22.1-0b6e65?style=flat-square"></a>
-<a href="https://github.com/acltabontabon/draft-canvas/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI status on main" src="https://img.shields.io/github/actions/workflow/status/acltabontabon/draft-canvas/ci.yml?branch=main&label=CI&style=flat-square"></a>
-<a href="https://github.com/acltabontabon/draft-canvas/blob/main/LICENSE"><img alt="Licence: Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-555?style=flat-square"></a>
+<a href="https://github.com/acltabontabon/draft-canvas/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI status on main" src="https://img.shields.io/github/actions/workflow/status/acltabontabon/draft-canvas/ci.yml?branch=main&label=CI&color=0b6e65&style=flat-square"></a>
+<a href="https://github.com/acltabontabon/draft-canvas/blob/main/LICENSE"><img alt="Licence: Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-0b6e65?style=flat-square"></a>
 <a href="https://mcpobservatory.com/servers/github:acltabontabon/draft-canvas/security"><img alt="MCP Observatory risk grade" src="https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fmcpobservatory.com%2Fservers%2Fgithub%3Aacltabontabon%2Fdraft-canvas%2Fbadge.svg&query=substring-after%28%2F%2F*%5Blocal-name%28%29%3D%27title%27%5D%2C+%27%3A+%27%29&label=mcp+risk&color=0b6e65&style=flat-square"></a>
 </p>
 <!-- release-badges:end -->
