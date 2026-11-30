@@ -1,6 +1,7 @@
 // relay.draftcanvas.dev — the live-collaboration relay (relay.js): a Worker in front of one Durable
 // Object per room. It passes along a few end-to-end-encrypted messages so an owner can let people
 // into a session, logs nothing, and stores only each room's owner fingerprint (for 12 hours at most).
+// Its custom domain is attached once by a maintainer, never by a deploy (docs/reference/website.md).
 {
   "name": "draftcanvas-relay",
   "main": "relay.js",
@@ -23,6 +24,5 @@
     // The pages that may connect, comma-separated: the web editor and the desktop app's webview on
     // macOS/Linux (tauri://localhost) and Windows (http(s)://tauri.localhost).
     "ALLOWED_ORIGINS": "https://app.draftcanvas.dev,tauri://localhost,http://tauri.localhost,https://tauri.localhost"
-  },
-  "routes": [{ "pattern": "relay.draftcanvas.dev", "custom_domain": true }]
+  }
 }

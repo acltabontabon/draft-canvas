@@ -1,5 +1,6 @@
 // app.draftcanvas.dev — the editor (dist/, unchanged), served as static assets on an origin of its
 // own: its IndexedDB, service worker and storage are never the site's.
+// Its custom domain is attached once by a maintainer, never by a deploy (docs/reference/website.md).
 {
   "name": "draftcanvas-app",
   "compatibility_date": "2026-10-01",
@@ -9,6 +10,5 @@
     "directory": "../app",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
-  },
-  "routes": [{ "pattern": "app.draftcanvas.dev", "custom_domain": true }]
+  }
 }

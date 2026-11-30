@@ -107,9 +107,10 @@ artifact supplies.
   `--ignore-scripts`.
 - It runs `scripts/deploy-web.mjs`.
 - From the artifact it takes only static assets, Worker sources (bundled by Wrangler, never run) and
-  the Wrangler configs. Each config is checked first: the channel's own Worker name and custom domain
-  only, an allowlist of keys (no `build` command), and relay migrations that only extend the deployed
-  ones.
+  the Wrangler configs. Each config is checked first: the channel's own Worker name, no route, an
+  allowlist of keys (no `build` command), and relay migrations that only extend the deployed ones. A
+  release made before configs dropped their routes (v1.22.1 and earlier) may name only the channel's
+  own custom domain, and Wrangler is given a copy without it.
 
 Each deploy keeps a **GitHub Deployments record** (environment `production`, task `deploy:web`):
 - what it meant to deploy (version, editor commit, parts, relay migrations, any versions a rollback
@@ -145,15 +146,17 @@ and the records differ, Cloudflare wins and is recorded as a `reconcile`.
 - The token is an account-owned API token with **Workers Editor** scoped to the specified Workers
   (`draftcanvas-relay`, `draftcanvas-app`, `draftcanvas-site`, `draftcanvas-www`) and no zone
   permission. A token that can edit other Workers, or the zone, stays out of CI.
-- Custom domains don't support per-Worker roles yet, so they are attached once by a maintainer. A
-  deploy that leaves a route unchanged needs only Editor on the Worker.
+- Custom domains don't support per-Worker roles yet, so they are attached once by a maintainer, in
+  the dashboard (Worker → Settings → Domains & Routes). Wrangler sets a config's custom domains on
+  every deploy, changed or not, which needs zone access, so the configs name none and a deploy never
+  touches a domain.
 - A tag ruleset limits who can create `v*` and `desktop-v*` tags.
 
 ### Cloudflare
 
-Each config in `www/cloudflare/` names its custom domain; `wrangler deploy` creates the DNS record and
-certificate when a maintainer first attaches it, and applies the relay's Durable Object migration in
-`relay.jsonc`. The deploy's credentials are described in
+Each config in `www/cloudflare/` is one Worker. Its custom domain is attached once by a maintainer,
+which creates the DNS record and certificate, and is not in the config. `wrangler deploy` applies the
+relay's Durable Object migration in `relay.jsonc`. The deploy's credentials are described in
 [Credentials and approvals](#credentials-and-approvals).
 
 Wrangler is pinned in `www/cloudflare/package.json` and its lockfile. The deploy installs it from
