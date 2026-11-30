@@ -57,6 +57,19 @@
   padding: 18px 26px 0;
 }
 
+.dc-desk-notice:empty {
+  display: none;
+}
+
+.dc-desk-notice {
+  padding: 16px 26px 0;
+}
+
+.dc-desk-notice .dc-preview-intro {
+  max-width: 960px;
+  margin: 0 auto;
+}
+
 .dc-desk-top-actions {
   display: flex;
   align-items: center;
