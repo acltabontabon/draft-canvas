@@ -4,6 +4,9 @@
  * Nothing else in the codebase may branch on `version`. When the on-disk shape
  * changes, bump `CURRENT_VERSION` in `types.ts` and add one entry here that
  * takes a v(n) shaped object and returns a v(n+1) shaped one.
+ *
+ * On this line (1.x) the format is frozen at v34: versions 35 and up belong to Draft Canvas 2.x,
+ * whose files this build refuses rather than misreads (#271).
  */
 import { createId } from './ids';
 import { LIMITS } from './limits';
