@@ -337,6 +337,22 @@ describe('standalone desktop release verification', () => {
     expect(shared.indexOf('run: npm ci')).toBeGreaterThan(selected);
   });
 
+  it('validates a release’s source before any job builds or runs it', () => {
+    const refs = [...release.matchAll(/          ref: (.+)/g)].map((match) => match[1]);
+    // The workflow's own revision first, then only what its script accepted, in every job.
+    expect(refs[0]).toBe('${{ github.sha }}');
+    expect(refs[1]).toBe('${{ steps.source.outputs.revision }}');
+    expect(new Set(refs.slice(2))).toEqual(new Set(['${{ needs.verify.outputs.revision }}']));
+    // A rebuild can name a tag and nothing else: not a branch, a pull request or a bare commit.
+    const selected = release.match(/          SOURCE_REF: (.+)/)![1]!;
+    expect(selected).toContain("format('refs/tags/{0}', inputs.tag)");
+    expect(selected.replaceAll("format('refs/tags/{0}', inputs.tag)", '')).not.toMatch(/\|\| inputs\.tag\b|&& inputs\.tag\b/);
+    const validate = release.indexOf('node scripts/verify-source.mjs');
+    expect(validate).toBeGreaterThan(0);
+    expect(release.indexOf('ref: ${{ steps.source.outputs.revision }}')).toBeGreaterThan(validate);
+    expect(release.indexOf('uses: actions/setup-node@')).toBeGreaterThan(validate);
+  });
+
   it.each(['true', 'false'])('requires all desktop jobs with shared scope %s', (scope) => {
     const checks = { source: { result: 'success' }, shared: { result: scope === 'true' ? 'success' : 'skipped' },
       frontend: { result: 'success' }, rust: { result: 'success' } };
@@ -398,7 +414,7 @@ describe('standalone desktop release verification', () => {
     expect(verify('a'.repeat(40), 'skipped')).toBe(0);
     expect(verify('a'.repeat(40), 'failure')).not.toBe(0);
     expect(release).toContain(
-      "  security:\n    needs: verify\n    if: inputs.verified-commit == ''\n    uses: ./.github/workflows/security.yml\n    with:\n      ref: ${{ needs.verify.outputs.commit }}\n",
+      "  security:\n    needs: verify\n    if: inputs.verified-commit == ''\n    uses: ./.github/workflows/security.yml\n    with:\n      ref: ${{ needs.verify.outputs.revision }}\n",
     );
   });
 

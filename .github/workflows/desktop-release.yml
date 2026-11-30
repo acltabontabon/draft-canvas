@@ -54,7 +54,8 @@ on:
         required: false
   # Rebuilds the desktop files of a vX.Y.Z release that already exists — when its desktop builds
   # failed, say — from the tagged source, with this workflow as it is on the branch it runs from.
-  # Every upload replaces what is there, so running it again is safe.
+  # Every upload replaces what is there, so running it again is safe. The tag must be in the default
+  # branch's history; one that isn't (a preview tagged elsewhere) is rebuilt by running from the tag.
   workflow_dispatch:
     inputs:
       tag:
@@ -78,17 +79,32 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       preview: ${{ steps.version.outputs.preview }}
-      commit: ${{ steps.source.outputs.commit }}
+      revision: ${{ steps.source.outputs.revision }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.verified-commit || inputs.tag || github.ref }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: source
+        # Every later job builds and runs this revision, some with the signing key, and a rebuild
+        # started from the default branch can write its caches. So it is checked first, by this
+        # workflow's own copy of the script: this run's own commit, or one in the default branch's
+        # history. A rebuild names a tag and nothing else, so no other kind of ref can be selected.
+        env:
+          # Empty is this run's own commit: a tag push, or a rebuild run from the tag itself.
+          SOURCE_REF: ${{ inputs.verified-commit || (inputs.tag && github.ref != format('refs/tags/{0}', inputs.tag) && format('refs/tags/{0}', inputs.tag)) || '' }}
+          WORKFLOW_REVISION: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          revision="$(node scripts/verify-source.mjs)"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.source.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22.22.2
-      - id: source
-        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - id: version
         run: |
           case "$TAG" in
@@ -124,7 +140,7 @@ jobs:
     if: inputs.verified-commit == ''
     uses: ./.github/workflows/desktop-ci.yml
     with:
-      ref: ${{ needs.verify.outputs.commit }}
+      ref: ${{ needs.verify.outputs.revision }}
 
   # Stable releases already passed timing budgets in unified CI. Standalone previews and
   # rebuilds still need the benchmark gate before packaging their tagged source.
@@ -133,7 +149,7 @@ jobs:
     if: needs.verify.outputs.preview == 'true' || inputs.verified-commit == ''
     uses: ./.github/workflows/performance.yml
     with:
-      ref: ${{ needs.verify.outputs.commit }}
+      ref: ${{ needs.verify.outputs.revision }}
 
   # Stable releases audit their dependencies in unified CI. Standalone previews and rebuilds reach
   # installed copies too (previews through alpha.json), so they run the same audit on their source.
@@ -142,7 +158,7 @@ jobs:
     if: inputs.verified-commit == ''
     uses: ./.github/workflows/security.yml
     with:
-      ref: ${{ needs.verify.outputs.commit }}
+      ref: ${{ needs.verify.outputs.revision }}
 
   acceptance:
     needs: [verify, checks, performance, security]
@@ -153,7 +169,7 @@ jobs:
       - name: Require fresh standalone checks or the verified release caller
         env:
           VERIFIED_COMMIT: ${{ inputs.verified-commit }}
-          SOURCE_COMMIT: ${{ needs.verify.outputs.commit }}
+          SOURCE_COMMIT: ${{ needs.verify.outputs.revision }}
           VERIFY_RESULT: ${{ needs.verify.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
           PERFORMANCE_RESULT: ${{ needs.performance.result }}
@@ -184,7 +200,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.verify.outputs.commit }}
+          ref: ${{ needs.verify.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -247,7 +263,7 @@ jobs:
       # Build jobs can stage artifacts but cannot replace public release assets.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.verify.outputs.commit }}
+          ref: ${{ needs.verify.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -431,7 +447,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.verify.outputs.commit }}
+          ref: ${{ needs.verify.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -481,7 +497,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.verify.outputs.commit }}
+          ref: ${{ needs.verify.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -544,7 +560,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.verify.outputs.commit }}
+          ref: ${{ needs.verify.outputs.revision }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -604,7 +620,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.verify.outputs.commit }}
+          ref: ${{ needs.verify.outputs.revision }}
           persist-credentials: false
       - name: Take the published relay archives
         env:
@@ -652,7 +668,7 @@ jobs:
           TOKEN: ${{ github.token }}
           IMAGE: ${{ steps.image.outputs.name }}
           TAGS: ${{ steps.image.outputs.tags }}
-          COMMIT: ${{ needs.verify.outputs.commit }}
+          COMMIT: ${{ needs.verify.outputs.revision }}
         run: |
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           # shellcheck disable=SC2086 # TAGS is a list of --tag options.

@@ -62,6 +62,10 @@ updates.
   own and creates a prerelease whose notes include Shared and Desktop changes. Its `X.Y.Z` may equal
   or lead `package.json`, never trail it.
 - Every version, previews included, needs a dated `CHANGELOG.md` section.
+- To rebuild an existing release's files, run `desktop-release.yml` by hand with its tag. A run from
+  `main` builds a tag only if it is in `main`'s history, because that run can write `main`'s caches.
+  For a tag that isn't (a preview tagged on another branch), run the workflow from the tag itself:
+  `gh workflow run desktop-release.yml --ref TAG -f tag=TAG`.
 
 ## Release gates
 
