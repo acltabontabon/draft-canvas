@@ -10,6 +10,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **Draft Canvas Preview** — Try what's next at `preview.draftcanvas.dev`, before it reaches
+  Stable. Preview says so beside its name and in About, keeps its diagrams apart from your
+  everyday ones, and has a relay of its own.
 - **Bring your own relay** — Run a live session through a relay you, your organization or someone
   you trust runs: paste its address in **Collaborate**, connect, start. The whole session goes
   through it, encrypted end to end, and never through Draft Canvas. The relay is one small program

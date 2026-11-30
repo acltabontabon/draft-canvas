@@ -1,4 +1,5 @@
 import { author } from '../package.json';
+import { channelOf } from './lib/channel';
 
 /**
  * Draft Canvas' own identity, in one place.
@@ -40,5 +41,16 @@ export const PRODUCT = {
     website: author.url,
     email: author.email,
     kofi: 'https://ko-fi.com/aclt_attic',
+    /** Where Preview sends feedback: a new GitHub issue, with the repository's own templates. */
+    feedback: 'https://github.com/acltabontabon/draft-canvas/issues/new/choose',
   },
 } as const;
+
+/**
+ * Whether this copy is Draft Canvas Preview: the hosted Preview origin, or a desktop prerelease
+ * build (`lib/channel.ts`). Read once: a page never changes origin, nor an app its version.
+ */
+export const PREVIEW = channelOf(globalThis.location?.origin ?? '', PRODUCT.version, __DESKTOP__) === 'preview';
+
+/** The name a window or tab carries: Preview says so wherever the product name stands alone. */
+export const APP_TITLE = PREVIEW ? `${PRODUCT.name} Preview` : PRODUCT.name;
