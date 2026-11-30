@@ -14,6 +14,8 @@ export interface UpdateView {
   tone: 'news' | 'busy';
   /** The version on offer, if one is. */
   version: string | null;
+  /** Said before the notes when the version on offer is a new major. */
+  notice: string | null;
   notes: string | null;
   /** 0–1, or null for a download of unknown size: a gauge that travels, not one that lies. */
   progress: number | null | undefined;
@@ -28,6 +30,7 @@ const NOTHING: UpdateView = {
   chip: null,
   tone: 'news',
   version: null,
+  notice: null,
   notes: null,
   progress: undefined,
   detail: null,
@@ -41,13 +44,13 @@ export function describeUpdate(snapshot: UpdateSnapshot | null): UpdateView {
   // Download and install are always asked for, so their failures are always shown; a background check
   // that failed isn't worth a word.
   const problem = snapshot.error && (snapshot.error.manual || snapshot.error.stage !== 'check') ? snapshot.error.message : null;
+  const offered = 'info' in state ? { version: state.info.version, ...announce(snapshot.currentVersion, state.info) } : null;
   switch (state.phase) {
     case 'available':
       return {
         ...NOTHING,
+        ...offered,
         chip: snapshot.dismissed && !problem ? null : `Update available · ${state.info.version}`,
-        version: state.info.version,
-        notes: state.info.notes,
         detail: 'Downloading doesn’t interrupt anything. Nothing is installed until you say so.',
         actions: ['download', 'later'],
         problem,
@@ -55,10 +58,9 @@ export function describeUpdate(snapshot: UpdateSnapshot | null): UpdateView {
     case 'downloading':
       return {
         ...NOTHING,
+        ...offered,
         chip: state.total ? `Downloading · ${Math.floor((state.received / state.total) * 100)}%` : 'Downloading update…',
         tone: 'busy',
-        version: state.info.version,
-        notes: state.info.notes,
         progress: state.total ? Math.min(1, state.received / state.total) : null,
         detail: 'Keep working. Draft Canvas says when it’s ready.',
         actions: ['later'],
@@ -66,9 +68,8 @@ export function describeUpdate(snapshot: UpdateSnapshot | null): UpdateView {
     case 'ready':
       return {
         ...NOTHING,
+        ...offered,
         chip: snapshot.dismissed && !snapshot.held ? null : 'Restart to update',
-        version: state.info.version,
-        notes: state.info.notes,
         detail:
           snapshot.held ??
           'Updating closes Draft Canvas and opens the new version. Anything unsaved is kept first, and a file with changes asks before it closes.',
@@ -78,15 +79,41 @@ export function describeUpdate(snapshot: UpdateSnapshot | null): UpdateView {
     case 'installing':
       return {
         ...NOTHING,
+        ...offered,
         chip: 'Updating…',
         tone: 'busy',
-        version: state.info.version,
-        notes: state.info.notes,
         detail: 'Keeping your work, then restarting into the new version.',
       };
     default:
       return { ...NOTHING, problem };
   }
+}
+
+/**
+ * What a person is told before the notes of a new major version. `scripts/update-manifest.mjs` puts the
+ * same words at the top of that version's notes, for copies whose panel predates this; the two are kept
+ * equal by `tests/desktop/update-manifest.test.ts`.
+ */
+export function majorNotice(major: number): string {
+  const now = `${major}.0`;
+  const before = `${major - 1}.x`;
+  return `Draft Canvas ${now} is a new chapter: diagrams you save in ${now} can't be opened by ${before}. Before its first ${now} save, a copy of each ${before} diagram is kept.`;
+}
+
+const majorOf = (version: string): number | null => {
+  const match = /^(\d+)\./.exec(version);
+  return match ? Number(match[1]) : null;
+};
+
+/** The notice for a version on offer whose major is higher than this copy's, and its notes without it. */
+function announce(current: string, info: { version: string; notes: string | null }): { notice: string | null; notes: string | null } {
+  const from = majorOf(current);
+  const to = majorOf(info.version);
+  if (from === null || to === null || to <= from) return { notice: null, notes: info.notes };
+  const notice = majorNotice(to);
+  // The notes carry it too, for older panels; said once is enough.
+  const notes = info.notes?.startsWith(notice) ? info.notes.slice(notice.length).trimStart() || null : info.notes;
+  return { notice, notes };
 }
 
 /**

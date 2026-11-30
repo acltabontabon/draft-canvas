@@ -32,6 +32,8 @@ export function verifySignature(
 ): { ok: true; trustedComment: string; version: string | null } | { ok: false; reason: string };
 export function changelogSection(changelog: string, version: string): string | null;
 export function desktopNotes(changelog: string, version: string, tag: string): string;
+export function majorNotice(major: number): string;
+export function majorBump(entries: { version: string }[], version: string): boolean;
 export function buildManifest(options: {
   version: string;
   notes?: string | null;

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { UpdateInfo, UpdatePhase, UpdateSnapshot } from '../../src/desktop/api';
-import { canCheck, describeUpdate, inlineParts, parseNotes, updateStanding, updateStatusLine } from '../../src/desktop/updates';
+import { canCheck, describeUpdate, inlineParts, majorNotice, parseNotes, updateStanding, updateStatusLine } from '../../src/desktop/updates';
 import { createDocument, createNode } from '../../src/document/factory';
 import { serializeDocument } from '../../src/export/project';
 import { createHarness, type Harness } from './harness';
@@ -103,6 +103,28 @@ describe('what the page says about an update', () => {
 
     expect(describeUpdate(unverified).problem).toMatch(/Nothing was installed/);
     expect(describeUpdate(unverified).actions).toEqual(['download', 'later']);
+  });
+
+  it('opens with a notice when the version on offer is a new major, and says it once', () => {
+    const notice = majorNotice(2);
+    const notes = `${notice}\n\n### Desktop\n\n- New things.`;
+    const crossing = describeUpdate(snapshot({ phase: 'available', info: { version: '2.0.0', notes } }, { currentVersion: '1.22.1' }));
+    expect(crossing.notice).toBe(notice);
+    expect(crossing.notes).toBe('### Desktop\n\n- New things.');
+    // Notes without it (or a copy that doesn't carry it) still get the notice.
+    const bare = describeUpdate(snapshot({ phase: 'ready', info: { version: '3.1.0', notes: null } }, { currentVersion: '2.4.0' }));
+    expect(bare.notice).toBe(majorNotice(3));
+    expect(bare.notes).toBeNull();
+    // Within a major, the notes are as written.
+    for (const [from, to] of [
+      ['2.0.0-beta.1', '2.0.0'],
+      ['2.0.0', '2.0.1'],
+      ['1.9.4', '1.10.0'],
+    ]) {
+      const view = describeUpdate(snapshot({ phase: 'available', info: { version: to!, notes } }, { currentVersion: from! }));
+      expect(view.notice).toBeNull();
+      expect(view.notes).toBe(notes);
+    }
   });
 
   it('lets a person look only when looking can do something', () => {

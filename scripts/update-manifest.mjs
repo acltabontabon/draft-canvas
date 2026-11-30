@@ -41,13 +41,41 @@ export { changelogSection };
  * than nothing. A version with no changelog section at all is still an error.
  */
 export function desktopNotes(changelog, version, tag) {
+  const notice = majorBump(parseChangelog(changelog), version) ? majorNotice(parseVersion(version).major) : null;
+  const lead = (notes) => (notice ? `${notice}\n\n${notes}` : notes);
   try {
-    return unwrap(releaseNotes(changelog, { version, platform: 'desktop', tag }));
+    return lead(unwrap(releaseNotes(changelog, { version, platform: 'desktop', tag })));
   } catch (error) {
     if (!(error instanceof ChangelogError) || !/has nothing for/.test(error.message)) throw error;
     const entry = findEntry(parseChangelog(changelog), version);
-    return `Nothing desktop-specific in this release. Full changelog: [${version}](${changelogUrl(entry, tag)})`;
+    return lead(`Nothing desktop-specific in this release. Full changelog: [${version}](${changelogUrl(entry, tag)})`);
   }
+}
+
+/**
+ * What a new major version says before its notes. Plain words on one line, with no link, emphasis or
+ * code: copies from 1.10 to 1.15.2 show a link as bare text, and every installed copy's panel shows
+ * the notes as they are, so this reads the same in all of them. `src/desktop/updates.ts` says the same
+ * in the panel of copies that know about it (`tests/desktop/update-manifest.test.ts` keeps the two equal).
+ */
+export function majorNotice(major) {
+  const now = `${major}.0`;
+  const before = `${major - 1}.x`;
+  return `Draft Canvas ${now} is a new chapter: diagrams you save in ${now} can't be opened by ${before}. Before its first ${now} save, a copy of each ${before} diagram is kept.`;
+}
+
+/**
+ * Whether `version` starts a new major line: a later major than the stable release before it. Every
+ * prerelease of 2.0.0 and 2.0.0 itself are (the stable before them is a 1.x), 2.0.1 and 2.1.0 are not.
+ */
+export function majorBump(entries, version) {
+  const parsed = parseVersion(version);
+  const previous = entries
+    .map((entry) => entry.version)
+    .filter((other) => !isPrerelease(other) && compareVersions(other, version) < 0)
+    .sort(compareVersions)
+    .pop();
+  return Boolean(parsed && previous && parseVersion(previous).major < parsed.major);
 }
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');

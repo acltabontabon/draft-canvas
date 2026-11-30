@@ -13,10 +13,13 @@ import {
   channelsToWrite,
   compareVersions,
   configProblems,
+  desktopNotes,
+  majorNotice,
   manifestProblems,
   releaseTag,
   verifySignature,
 } from '../../scripts/update-manifest.mjs';
+import { majorNotice as panelNotice } from '../../src/desktop/updates';
 import { releaseBody, unwrap } from '../../scripts/release-notes.mjs';
 
 /**
@@ -208,6 +211,38 @@ describe('the channels installed copies read', () => {
     expect(compareVersions('1.10.0', '1.9.4')).toBe(1);
     expect(compareVersions('2.0.0', '2.0.0-beta.9')).toBe(1);
     expect(compareVersions('2.0.0-beta.10', '2.0.0-beta.9')).toBe(1);
+  });
+});
+
+describe('a new major’s notice', () => {
+  const changelog = (...versions: string[]) =>
+    ['# Changelog', '', ...versions.flatMap((version) => [`## [${version}] - 2026-12-01`, '', '### Desktop', '', `- Changed in ${version}.`, ''])].join('\n');
+
+  it('is the agreed words, plain text with nothing an old panel would show as markup', () => {
+    expect(majorNotice(2)).toBe(
+      "Draft Canvas 2.0 is a new chapter: diagrams you save in 2.0 can't be opened by 1.x. Before its first 2.0 save, a copy of each 1.x diagram is kept.",
+    );
+    expect(majorNotice(2)).not.toMatch(/[[\]()*`<>#\n]|https?:/);
+    expect(majorNotice(3)).toMatch(/^Draft Canvas 3\.0 .* opened by 2\.x\./);
+  });
+
+  it('is what the panel says too', () => {
+    for (const major of [2, 3, 4]) expect(panelNotice(major)).toBe(majorNotice(major));
+  });
+
+  it('leads the notes of every version that starts a new major, and no other', () => {
+    const log = changelog('2.1.0', '2.0.1', '2.0.0', '2.0.0-rc.1', '2.0.0-beta.1', '1.23.0-alpha.1', '1.22.1');
+    for (const version of ['2.0.0-beta.1', '2.0.0-rc.1', '2.0.0']) {
+      expect(desktopNotes(log, version, `v${version}`)).toMatch(new RegExp(`^${majorNotice(2).replace(/[.()]/g, '\\$&')}\n\n### Desktop\n`));
+    }
+    for (const version of ['2.0.1', '2.1.0', '1.22.1', '1.23.0-alpha.1']) {
+      expect(desktopNotes(log, version, `v${version}`)).not.toContain('new chapter');
+    }
+  });
+
+  it('leads even a release with nothing desktop-specific', () => {
+    const log = ['## [2.0.0] - 2026-12-20', '', '### Web', '', '- Web only.', '', '## [1.22.1] - 2026-11-27', '', '### Desktop', '', '- A fix.', ''].join('\n');
+    expect(desktopNotes(log, '2.0.0', 'v2.0.0')).toMatch(/^Draft Canvas 2\.0 is a new chapter: .*\n\nNothing desktop-specific in this release\./);
   });
 });
 

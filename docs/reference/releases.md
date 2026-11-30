@@ -108,6 +108,9 @@ A check ends in one of four states, and Settings → Updates says which:
 - **Verification failed:** the download didn't pass the signature check, so it was thrown away.
 - **Update available.**
 
+When the offered version is a new major, the panel opens with a short notice about it. The notes
+carry the same notice in plain text, for copies whose panel predates it.
+
 - The page has no updater permission; it calls the Rust `update_*` commands
   (`src-tauri/src/updater/`). Installing goes through the quit flow (`quit.rs`, `Purpose::Update`).
 - A downloaded update lives in memory, so a restart re-downloads and re-verifies it.
