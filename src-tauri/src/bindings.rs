@@ -28,6 +28,7 @@ fn desktop_wire_types_match_rust() {
         crate::updater::UpdateInfo::decl(&config),
         crate::updater::Phase::decl(&config),
         crate::updater::Stage::decl(&config),
+        crate::updater::FailureKind::decl(&config),
         crate::updater::Failure::decl(&config),
         crate::updater::Snapshot::decl(&config),
         crate::state::MenuCommand::decl(&config),

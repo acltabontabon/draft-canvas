@@ -160,7 +160,7 @@ jobs:
       ref: ${{ needs.verify.outputs.revision }}
 
   # Stable releases audit their dependencies in unified CI. Standalone previews and rebuilds reach
-  # installed copies too (previews through alpha.json), so they run the same audit on their source.
+  # installed copies too (previews through preview.json), so they run the same audit on their source.
   security:
     needs: verify
     if: inputs.verified-commit == ''

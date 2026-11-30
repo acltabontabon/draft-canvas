@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
-import { desktopNotes } from '../../scripts/update-manifest.mjs';
+import { desktopNotes, majorNotice } from '../../scripts/update-manifest.mjs';
 import { installMockShell } from './mockShell';
 import { chooseWorkFile } from './explorer';
 
@@ -1159,6 +1159,47 @@ test('the full changelog renders as a link and opens in the system browser', asy
     await expect(dialog).toBeVisible();
     await expect(page).toHaveURL('http://localhost:5199/');
   }
+});
+
+test('a new major opens with its notice once, and an unreachable channel is never up to date', async ({ page }) => {
+  const changelog = [
+    '## [2.0.0] - 2026-12-20',
+    '',
+    '### Desktop',
+    '',
+    '- **Preview**: a new chapter for diagrams.',
+    '',
+    '## [1.22.1] - 2026-11-27',
+    '',
+    '### Desktop',
+    '',
+    '- A fix.',
+    '',
+  ].join('\n');
+  const info = { version: '2.0.0', notes: desktopNotes(changelog, '2.0.0', 'v2.0.0') };
+  const notice = majorNotice(2);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'New Quick Draft' })).toBeVisible();
+  await page.evaluate(
+    (info) => window.__shell.setUpdate({ currentVersion: '1.22.1', state: { phase: 'available', info }, dismissed: false, held: null, error: null }),
+    info,
+  );
+  await page.getByRole('button', { name: 'Update available · 2.0.0' }).click();
+  const dialog = page.getByRole('dialog', { name: 'A new version of Draft Canvas' });
+  await expect(dialog.getByText(notice)).toHaveCount(1);
+  await expect(dialog.getByRole('region', { name: 'What’s new' }).getByRole('heading', { name: 'Desktop' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Later' }).click();
+
+  // Preview before anything is published to preview.json: the check ends quietly, not "Up to date".
+  await page.evaluate(() =>
+    window.__shell.setUpdate({ currentVersion: '2.0.0-beta.1', state: { phase: 'channel-unavailable', checkedMs: Date.now() }, dismissed: false, held: null, error: null }),
+  );
+  await expect(page.getByRole('button', { name: /Update available/ })).toHaveCount(0);
+  const settings = await openSettings(page, 'Updates');
+  const status = settings.getByRole('status');
+  await expect(status).toContainText('No update information right now. Tried just now; Draft Canvas looks again each day.');
+  await expect(status).not.toContainText('Up to date');
+  await expect(settings.getByRole('button', { name: 'Check for updates' })).toBeEnabled();
 });
 
 /** Opens Settings the way the menu does, on the page named. */

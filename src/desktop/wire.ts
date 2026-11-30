@@ -81,13 +81,14 @@ export type UpdateInfo = { version: string,
  * The release's section of the changelog.
  */
 notes: string | null, };
-export type Phase = { "phase": "idle" } | { "phase": "checking" } | { "phase": "up-to-date", checkedMs: number, } | { "phase": "available", info: UpdateInfo, } | { "phase": "downloading", info: UpdateInfo, received: number,
+export type Phase = { "phase": "idle" } | { "phase": "checking" } | { "phase": "up-to-date", checkedMs: number, } | { "phase": "channel-unavailable", checkedMs: number, } | { "phase": "available", info: UpdateInfo, } | { "phase": "downloading", info: UpdateInfo, received: number,
 /**
  * `None` when the server didn't say: the page shows movement, not a percentage that lies.
  */
 total: number | null, } | { "phase": "ready", info: UpdateInfo, } | { "phase": "installing", info: UpdateInfo, } | { "phase": "unavailable", reason: string, };
 export type Stage = "check" | "download" | "install";
-export type Failure = { stage: Stage, message: string,
+export type FailureKind = "verification" | "other";
+export type Failure = { stage: Stage, kind: FailureKind, message: string,
 /**
  * A person asked for this. A background check that fails isn't worth interrupting anyone for.
  */

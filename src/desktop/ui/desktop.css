@@ -1418,6 +1418,16 @@
   color: var(--dc-danger);
 }
 
+/* A new major's notice: said once, in the body's own voice, set apart by a rule rather than a colour. */
+.dc-update-notice {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--dc-selection);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dc-text);
+}
+
 .dc-update-notes {
   max-height: 240px;
   overflow-y: auto;

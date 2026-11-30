@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { UpdateInfo, UpdatePhase, UpdateSnapshot } from '../../src/desktop/api';
-import { canCheck, describeUpdate, inlineParts, parseNotes, updateStatusLine } from '../../src/desktop/updates';
+import { canCheck, describeUpdate, inlineParts, majorNotice, parseNotes, updateStanding, updateStatusLine } from '../../src/desktop/updates';
 import { createDocument, createNode } from '../../src/document/factory';
 import { serializeDocument } from '../../src/export/project';
 import { createHarness, type Harness } from './harness';
@@ -29,7 +29,7 @@ describe('what the page says about an update', () => {
   it('keeps a dismissed update out of the way, but not its failures', () => {
     expect(describeUpdate(snapshot({ phase: 'available', info }, { dismissed: true })).chip).toBeNull();
     const failed = describeUpdate(
-      snapshot({ phase: 'available', info }, { dismissed: true, error: { stage: 'download', message: 'The download stopped partway.', manual: true } }),
+      snapshot({ phase: 'available', info }, { dismissed: true, error: { stage: 'download', kind: 'other', message: 'The download stopped partway.', manual: true } }),
     );
     expect(failed.chip).not.toBeNull();
     expect(failed.problem).toBe('The download stopped partway.');
@@ -58,12 +58,12 @@ describe('what the page says about an update', () => {
   });
 
   it('never interrupts anyone with a background check that failed', () => {
-    const quiet = snapshot({ phase: 'idle' }, { error: { stage: 'check', message: 'Offline.', manual: false } });
+    const quiet = snapshot({ phase: 'idle' }, { error: { stage: 'check', kind: 'other', message: 'Offline.', manual: false } });
     expect(describeUpdate(quiet).chip).toBeNull();
     expect(describeUpdate(quiet).problem).toBeNull();
     // …except in Settings, where someone went to look.
     expect(updateStatusLine(quiet)).toBe('Offline.');
-    const asked = snapshot({ phase: 'idle' }, { error: { stage: 'check', message: 'Offline.', manual: true } });
+    const asked = snapshot({ phase: 'idle' }, { error: { stage: 'check', kind: 'other', message: 'Offline.', manual: true } });
     expect(updateStatusLine(asked)).toBe('Offline.');
   });
 
@@ -74,6 +74,57 @@ describe('what the page says about an update', () => {
       'This build has no update signing key.',
     );
     expect(updateStatusLine(snapshot({ phase: 'ready', info }))).toBe('Version 1.10.0 is downloaded and ready.');
+  });
+
+  it('tells the four outcomes of a check apart, and never calls an unreachable channel up to date', () => {
+    const now = 10 * 60_000;
+    const upToDate = snapshot({ phase: 'up-to-date', checkedMs: now });
+    const unreachable = snapshot({ phase: 'channel-unavailable', checkedMs: now - 3 * 60_000 });
+    const unverified = snapshot(
+      { phase: 'available', info },
+      { error: { stage: 'download', kind: 'verification', message: 'The download didn’t pass Draft Canvas’s signature check, so it was thrown away. Nothing was installed.', manual: true } },
+    );
+    const available = snapshot({ phase: 'available', info });
+    expect([upToDate, unreachable, unverified, available].map(updateStanding)).toEqual([
+      'up-to-date',
+      'channel-unavailable',
+      'verification-failed',
+      'available',
+    ]);
+
+    // Said quietly: no chip, no problem, and nothing about being current.
+    expect(describeUpdate(unreachable).chip).toBeNull();
+    expect(describeUpdate(unreachable).problem).toBeNull();
+    const line = updateStatusLine(unreachable, now);
+    expect(line).toBe('No update information right now. Tried 3 min ago; Draft Canvas looks again each day.');
+    expect(line).not.toMatch(/up to date/i);
+    expect(updateStatusLine(unreachable, now, false)).toBe('No update information right now. Tried 3 min ago.');
+    expect(canCheck(unreachable)).toBe(true);
+
+    expect(describeUpdate(unverified).problem).toMatch(/Nothing was installed/);
+    expect(describeUpdate(unverified).actions).toEqual(['download', 'later']);
+  });
+
+  it('opens with a notice when the version on offer is a new major, and says it once', () => {
+    const notice = majorNotice(2);
+    const notes = `${notice}\n\n### Desktop\n\n- New things.`;
+    const crossing = describeUpdate(snapshot({ phase: 'available', info: { version: '2.0.0', notes } }, { currentVersion: '1.22.1' }));
+    expect(crossing.notice).toBe(notice);
+    expect(crossing.notes).toBe('### Desktop\n\n- New things.');
+    // Notes without it (or a copy that doesn't carry it) still get the notice.
+    const bare = describeUpdate(snapshot({ phase: 'ready', info: { version: '3.1.0', notes: null } }, { currentVersion: '2.4.0' }));
+    expect(bare.notice).toBe(majorNotice(3));
+    expect(bare.notes).toBeNull();
+    // Within a major, the notes are as written.
+    for (const [from, to] of [
+      ['2.0.0-beta.1', '2.0.0'],
+      ['2.0.0', '2.0.1'],
+      ['1.9.4', '1.10.0'],
+    ]) {
+      const view = describeUpdate(snapshot({ phase: 'available', info: { version: to!, notes } }, { currentVersion: from! }));
+      expect(view.notice).toBeNull();
+      expect(view.notes).toBe(notes);
+    }
   });
 
   it('lets a person look only when looking can do something', () => {
