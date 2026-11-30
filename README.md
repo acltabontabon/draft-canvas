@@ -1,8 +1,9 @@
 <h1 align="center"><img src="www/public/favicon.svg" width="40" height="40" alt="" align="absmiddle">&nbsp;Draft Canvas</h1>
 
 <p align="center">
-A diagramming tool for developers to explain how a system works.<br>
-Free, open source and local-first: your diagrams stay on your device.
+A simple diagramming tool built for developers to explain how a system works: architecture diagrams with
+tech-aware shapes, C4 views, sequence diagrams, request flows you can present, live collaboration and
+AI agents over MCP.
 </p>
 
 <!-- release-badges:start -->
