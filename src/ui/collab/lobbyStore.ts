@@ -3,6 +3,7 @@ import { relayUrl } from '../../collab/connect';
 import type { Role } from '../../collab/protocol';
 import { newOwnerIdentity, newSessionLink, rendezvousAvailable, sessionPayload } from '../../collab/rendezvous';
 import { hostKind } from '../../host/hostInfo';
+import { desktopChannel, webAppFor } from '../../lib/channel';
 import { PRODUCT } from '../../product';
 import { attachCollaborator, hostSession, setKnockHandler } from '../../store/collabBridge';
 import { useCollabStore } from '../../store/collabStore';
@@ -19,9 +20,9 @@ import { isLookalike, readConnectionPreferences, ROLE_LABELS } from './collabCop
  */
 let lobby: HostLobby | null = null;
 
-/** The app the session link opens: this page's own address, or the public app from the desktop. */
+/** The app the session link opens: this page's own address, or the desktop app's channel's public one. */
 function linkBase(): string {
-  if (__DESKTOP__ || hostKind() === 'desktop') return PRODUCT.web.app;
+  if (__DESKTOP__ || hostKind() === 'desktop') return webAppFor(desktopChannel(PRODUCT.version));
   const here = new URL(window.location.href);
   here.hash = '';
   return here.toString();
