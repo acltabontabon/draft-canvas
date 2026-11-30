@@ -186,13 +186,33 @@ describe('deploy configs from the artifact', () => {
 
   it('accepts the configs this repository ships', async () => {
     const { readFileSync } = await import('node:fs');
-    for (const [part, file] of [['relay', 'relay.jsonc'], ['app', 'app.jsonc'], ['site', 'site.jsonc'], ['www', 'www.jsonc']]) {
+    for (const [channel, part, file] of [
+      ['production', 'relay', 'relay.jsonc'],
+      ['production', 'app', 'app.jsonc'],
+      ['production', 'site', 'site.jsonc'],
+      ['production', 'www', 'www.jsonc'],
+      ['preview', 'relay', 'relay-preview.jsonc'],
+      ['preview', 'app', 'app-preview.jsonc'],
+    ]) {
       const config = rc.parseJsonc(readFileSync(`www/cloudflare/${file}`, 'utf8'));
-      expect(rc.configProblems('production', part, config, ['v1']), file).toEqual([]);
+      expect(rc.configProblems(channel, part, config, ['v1']), file).toEqual([]);
       // A domain is attached once, outside the deploy: a route here would make every deploy ask
       // for zone access the deploy's token does not have.
       expect(config.routes, file).toBeUndefined();
     }
+  });
+
+  it('keeps Preview’s relay apart from production’s: its own rooms, budget and pages', async () => {
+    const { readFileSync } = await import('node:fs');
+    const production = rc.parseJsonc(readFileSync('www/cloudflare/relay.jsonc', 'utf8'));
+    const preview = rc.parseJsonc(readFileSync('www/cloudflare/relay-preview.jsonc', 'utf8'));
+    expect(preview.name).not.toBe(production.name);
+    expect(preview.ratelimits[0].namespace_id).not.toBe(production.ratelimits[0].namespace_id);
+    const origins = (config: { vars: { ALLOWED_ORIGINS: string } }) => config.vars.ALLOWED_ORIGINS.split(',');
+    expect(origins(preview)).toContain('https://preview.draftcanvas.dev');
+    expect(origins(preview)).not.toContain('https://app.draftcanvas.dev');
+    // The production relay never admits Preview, so Preview cannot fall back to it.
+    expect(origins(production)).not.toContain('https://preview.draftcanvas.dev');
   });
 
   it('deploys a release made before that without its own domain route, and refuses any other route', () => {
