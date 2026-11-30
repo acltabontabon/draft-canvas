@@ -87,6 +87,20 @@ the rollback or bootstrap `tag`. The site and docs come from the workflow commit
 - **Unit tests:** the build runs that release's unit tests except `tests/docs.test.ts`, which would hold
   the release's own Markdown to the commit's docs. The site build checks the published docs' links.
 
+### Draft Canvas Preview
+
+`app-preview.jsonc` and `relay-preview.jsonc` deploy the same verified editor build and relay as
+production, to `preview.draftcanvas.dev` and `relay-preview.draftcanvas.dev`.
+- **Its own Workers:** `draftcanvas-app-preview` and `draftcanvas-relay-preview`.
+- **Its own relay state:** the relay's Durable Object namespace belongs to its Worker, and it has its
+  own rate-limit namespace (`1002`).
+- **Its own pages:** `ALLOWED_ORIGINS` admits only the Preview origin and the desktop webview. The
+  production relay does not admit Preview, so Preview can never fall back to it.
+- **How the editor knows which it is:** it tells the channels apart by its own origin.
+
+The assembled editor also carries `version.json`, served uncached: its version, document format,
+IndexedDB versions, protocols and relay migrations.
+
 ### The deploy boundary
 
 Only the last job, `cloudflare`, holds Cloudflare credentials, and it runs nothing the tag or the

@@ -1,0 +1,27 @@
+// relay-preview.draftcanvas.dev — the same relay (relay.js) for Draft Canvas Preview, as a Worker of
+// its own: its own Durable Object namespace, so Preview rooms never share state with Stable ones; its
+// own connection budget; and only Preview pages (and desktop prerelease builds) may connect. The
+// production relay does not admit the Preview origin, so Preview cannot fall back to it.
+{
+  "name": "draftcanvas-relay-preview",
+  "main": "relay.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // No request logs and no traces, exactly as the production relay.
+  "observability": { "enabled": false },
+  "logpush": false,
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "RelayRoom" }]
+  },
+  // A Durable Object namespace belongs to its Worker: this class shares nothing with the production
+  // relay's RelayRoom.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }],
+  // Its own rate-limit namespace, so Preview traffic never spends Stable's budget.
+  "ratelimits": [{ "name": "CONNECTIONS", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }],
+  "vars": {
+    // Draft Canvas Preview, and the desktop app's webview (a desktop prerelease build uses this relay).
+    "ALLOWED_ORIGINS": "https://preview.draftcanvas.dev,tauri://localhost,http://tauri.localhost,https://tauri.localhost"
+  },
+  "routes": [{ "pattern": "relay-preview.draftcanvas.dev", "custom_domain": true }]
+}

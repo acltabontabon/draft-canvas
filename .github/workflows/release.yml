@@ -5,8 +5,9 @@ name: Release
 # from desktop-release.yml.
 #
 # What a tag may change is decided once, by scripts/release-channel.mjs from the default branch (never
-# from the tag itself): a stable vX.Y.Z goes to production when it is the newest there; a prerelease
-# (alpha.N, beta.N, rc.N) never does; anything else stops here. The web deploy decides again at its
+# from the tag itself): a stable vX.Y.Z goes to production when it is the newest there; every release,
+# prerelease (alpha.N, beta.N, rc.N) or stable, goes to Preview when it is the newest there; a
+# prerelease never reaches production; anything else stops here. The web deploy decides again at its
 # own boundary, with what Cloudflare reports as live (docs/reference/releases.md).
 on:
   push:
@@ -28,6 +29,7 @@ jobs:
       prerelease: ${{ steps.classify.outputs.prerelease }}
       version: ${{ steps.classify.outputs.version }}
       production: ${{ steps.classify.outputs.production }}
+      preview: ${{ steps.classify.outputs.preview }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -42,24 +44,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           node scripts/release-channel.mjs classify --tag "$GITHUB_REF_NAME" > "$RUNNER_TEMP/tag.json"
-          read -r kind version prerelease production_channel < <(node -p '
+          read -r kind version prerelease channels < <(node -p '
             const t = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-            [t.kind, t.version, t.prerelease, t.channels.includes("production")].join(" ")' "$RUNNER_TEMP/tag.json")
-          production=false
-          if [ "$production_channel" = true ]; then
-            # Older than what production may be serving (a 1.x fix after 2.0) is skipped, not failed.
-            action="$(node scripts/deploy-web.mjs eligible --channel production --tag "$GITHUB_REF_NAME" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).action')"
+            [t.kind, t.version, t.prerelease, t.channels.join(",") || "-"].join(" ")' "$RUNNER_TEMP/tag.json")
+          # Older than what a channel may be serving (a 1.x fix after 2.0, a stable release while
+          # Preview is ahead) is skipped, not failed.
+          eligible() {
+            case ",$channels," in *",$1,"*) ;; *) echo false; return ;; esac
+            action="$(node scripts/deploy-web.mjs eligible --channel "$1" --tag "$GITHUB_REF_NAME" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).action')"
             if [ "$action" = skip ]; then
-              echo "::notice::$GITHUB_REF_NAME is older than what production may be serving; the web is left as it is."
+              echo "::notice::$GITHUB_REF_NAME is older than what $1 may be serving; it is left as it is." >&2
+              echo false
             else
-              production=true
+              echo true
             fi
-          fi
+          }
           {
             echo "kind=$kind"
             echo "version=$version"
             echo "prerelease=$prerelease"
-            echo "production=$production"
+            echo "production=$(eligible production)"
+            echo "preview=$(eligible preview)"
           } >> "$GITHUB_OUTPUT"
 
   verification:
@@ -152,6 +157,22 @@ jobs:
     uses: ./.github/workflows/pages.yml
     with:
       channel: production
+      artifact-name: ${{ needs.verification.outputs.artifact-name }}
+      verified-commit: ${{ needs.verification.outputs.commit }}
+      tag: ${{ github.ref_name }}
+      version: ${{ needs.channel.outputs.version }}
+
+  # Draft Canvas Preview (preview.draftcanvas.dev and its own relay): every full-product release that
+  # is the newest there, prerelease or stable. Never the site. Credentials in the `preview` environment.
+  pages-preview:
+    needs: [channel, verification, desktop]
+    if: needs.channel.outputs.preview == 'true'
+    permissions:
+      contents: read
+      deployments: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      channel: preview
       artifact-name: ${{ needs.verification.outputs.artifact-name }}
       verified-commit: ${{ needs.verification.outputs.commit }}
       tag: ${{ github.ref_name }}

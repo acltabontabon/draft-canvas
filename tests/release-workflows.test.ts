@@ -36,6 +36,10 @@ describe('release workflows', () => {
     expect(pages).toContain('channel: production');
     expect(pages).not.toMatch(/secrets:/);
     expect(job(release, 'homebrew')).toContain("if: needs.channel.outputs.kind == 'stable'");
+    const preview = job(release, 'pages-preview');
+    expect(preview).toContain("if: needs.channel.outputs.preview == 'true'");
+    expect(preview).toContain('channel: preview');
+    expect(preview).not.toMatch(/secrets:/);
   });
 
   it('pass Cloudflare credentials to no workflow: only the deploy job’s environment holds them', () => {

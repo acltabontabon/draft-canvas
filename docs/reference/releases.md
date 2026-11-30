@@ -58,17 +58,29 @@ updates. Both happen only for a stable release that is the newest of its kind.
 
 ## Release channels
 
-| Tag | Production web | GitHub "Latest" and Homebrew |
-|---|---|---|
-| `vX.Y.Z`, newer than production | deployed | yes, if the newest published stable release |
-| `vX.Y.Z`, older than what production may serve (a 1.x fix after 2.0) | skipped | no |
-| `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N` | never | no |
-| `desktop-vX.Y.Z-alpha.N` / `-beta.N` | never | no |
-| anything else (`-preview.1`, `-beta`, `+build`) | the release stops | — |
+| Channel | Address | Serves | Storage |
+|---|---|---|---|
+| Stable | `app.draftcanvas.dev`, relay `relay.draftcanvas.dev` | the newest stable release | the long-standing origin |
+| Draft Canvas Preview | `preview.draftcanvas.dev`, relay `relay-preview.draftcanvas.dev` | the newest release of any kind | its own origin, so diagrams and settings stay apart |
 
-**The 1.x document format is frozen at v34** (#271). Draft Canvas 2.x saves v35 and up, and this line
-refuses those files as newer. `tests/format-freeze.test.ts` holds it: a fix that needs a new file
-field belongs in 2.x.
+**What each tag does:**
+
+| Tag | Stable web | Preview web | GitHub "Latest" and Homebrew |
+|---|---|---|---|
+| `vX.Y.Z`, newest of its kind | deployed | deployed, if newer than Preview | yes, if the newest published stable release |
+| `vX.Y.Z`, older than what a channel may serve (a 1.x fix after 2.0) | skipped | skipped | no |
+| `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N` | never | deployed, if newest there | no |
+| `desktop-vX.Y.Z-alpha.N` / `-beta.N` | never | never | no |
+| anything else (`-preview.1`, `-beta`, `+build`) | the release stops | the release stops | — |
+
+**Rules:**
+- Neither channel ever moves backwards.
+- Preview never serves the site, and its Workers, Durable Objects and rate limits are its own.
+- Preview may be released from `develop/2.x`; production only from `main`.
+- Preview stays up after a stable release, so people can bring their work across.
+
+**The 1.x document format is frozen at v34** (#271). Draft Canvas 2.x saves v35 and up, which 1.x
+refuses as newer. `main` holds the freeze with `tests/format-freeze.test.ts`.
 
 ## Versions and previews
 
