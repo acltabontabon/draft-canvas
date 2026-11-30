@@ -1,6 +1,7 @@
 import { cloneDocumentAsNew } from '../../document/factory';
 import type { DraftDocument } from '../../document/types';
 import { hostKind } from '../../host/hostInfo';
+import { useCollabStore } from '../../store/collabStore';
 import type { DocumentSession } from '../../store/useDocumentSession';
 
 /**
@@ -29,6 +30,15 @@ export function collaborativeOpener(session: DocumentSession): (document: DraftD
     };
   }
   return session.openCollaborative;
+}
+
+/** Ask while the previous guest session still holds its unsent edits. */
+export async function confirmReplacingGuest(): Promise<boolean> {
+  if (__DESKTOP__ && hostKind() === 'desktop' && useCollabStore.getState().unconfirmed > 0) {
+    const { getDesktopController } = await import('../../desktop/useDesktop');
+    return getDesktopController().mayLeaveGuest();
+  }
+  return true;
 }
 
 /**

@@ -81,7 +81,7 @@ export function readPolicy(text: string, source: PolicySource): CollabPolicy {
     return lockedOut(source, typeof version === 'number' && version > POLICY_SCHEMA_VERSION ? 'The policy file needs a newer Draft Canvas.' : 'The policy file has no known schemaVersion.');
   }
   for (const key of Object.keys(raw)) if (key !== 'schemaVersion' && key !== 'collaboration') return lockedOut(source, `The policy file has an unknown key: ${key}.`);
-  const collab = raw.collaboration ?? {};
+  const collab = raw.collaboration === undefined ? {} : raw.collaboration;
   if (!isRecord(collab)) return lockedOut(source, '“collaboration” must be an object.');
   const known = new Set(['peerToPeer', 'unknownRelays', 'relays', 'defaultRelay']);
   for (const key of Object.keys(collab)) if (!known.has(key)) return lockedOut(source, `The policy file has an unknown key: collaboration.${key}.`);

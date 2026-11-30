@@ -121,10 +121,12 @@ describe('joining a live session in the desktop app', () => {
 
   it('keeps a copy as a Quick Draft: an independent diagram that edits and recovers like any other', async () => {
     await h.controller.enterGuest();
+    useCollabStore.setState({ role: 'guest', status: 'ended', unconfirmed: 1 });
     const copy = createDocument('Owner’s diagram copy');
     copy.nodes.push(createNode({ type: 'service', text: 'Checkout', x: 0, y: 0 }));
     await h.controller.newQuickDraft(copy, { kept: true });
     await h.settle();
+    expect(h.asked).toEqual([]);
     expect(doc()).toMatchObject({ kind: 'quick', dirty: true });
     const loaded = h.loads().at(-1)!;
     expect(loaded.text).toContain('Checkout');

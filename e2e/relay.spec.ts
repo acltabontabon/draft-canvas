@@ -20,7 +20,8 @@ import { create, newCanvas } from './canvas';
 /** The editor's origin, which the relay is configured to allow (`playwright.config.ts`). */
 const APP_ORIGIN = `http://localhost:${process.env.PLAYWRIGHT_PORT ?? 5180}`;
 
-const RELAY_BIN = process.env.RELAY_BIN ? resolve(process.env.RELAY_BIN) : fileURLToPath(new URL('../relay/target/release/draft-canvas-relay', import.meta.url));
+const binaryName = process.platform === 'win32' ? 'draft-canvas-relay.exe' : 'draft-canvas-relay';
+const RELAY_BIN = process.env.RELAY_BIN ? resolve(process.env.RELAY_BIN) : fileURLToPath(new URL(`../relay/target/release/${binaryName}`, import.meta.url));
 
 interface Relay {
   address: string;
@@ -59,7 +60,7 @@ async function startRelay(options: { tokens?: string[]; port?: number } = {}): P
     port: Number(address.split(':').at(-1)),
     stop: () =>
       new Promise((done) => {
-        if (child.exitCode !== null) return done();
+        if (child.exitCode !== null || child.signalCode !== null) return done();
         child.once('exit', () => done());
         child.kill('SIGTERM');
       }),
@@ -219,6 +220,7 @@ test('a relay that needs a token asks for one only then, and refuses a wrong one
   await dialog.getByRole('button', { name: 'Connect' }).click();
   await expect(dialog.getByText('The relay didn’t accept the access token.', { exact: false })).toBeVisible();
   await dialog.getByLabel('Access token').fill(good);
+  await dialog.getByRole('checkbox', { name: /Remember it until this tab closes/ }).uncheck();
   await dialog.getByRole('button', { name: 'Connect' }).click();
   await expect(dialog.getByRole('radio', { name: /Through localhost/ })).toBeChecked({ timeout: 10_000 });
   // The token never appears on the page.

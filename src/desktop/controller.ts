@@ -1030,7 +1030,10 @@ export class DesktopController {
   async newQuickDraft(starter?: 'example' | DraftDocument, options: { kept?: boolean } = {}): Promise<void> {
     this.store.getSnapshot().explorerSave?.cancel();
     await this.swap('Couldn’t start a Quick Draft', async () => {
-      if (!(await this.settleBeforeLeaving())) return;
+      if (options.kept) {
+        // The new draft already contains the guest’s local edits, including anything still unsent.
+        if (this.session.kind !== 'guest') return;
+      } else if (!(await this.settleBeforeLeaving())) return;
       const document = styled(starter === 'example' ? exampleCanvas() : starter ?? createDocument(QUICK_DRAFT_TITLE));
       if (starter === 'example') useUiStore.getState().setExampleDocumentId(document.metadata.id);
       this.session = { kind: 'quick', id: `q_${uuid()}` };
@@ -1647,9 +1650,9 @@ export class DesktopController {
    * Leaving a joined copy: asked only when changes made here haven't reached the owner — in a session
    * still running, or one that ended with them unsent. Keep a copy keeps them.
    */
-  private async mayLeaveGuest(): Promise<boolean> {
+  async mayLeaveGuest(): Promise<boolean> {
     const waiting = useCollabStore.getState().unconfirmed;
-    if (waiting <= 0) return true;
+    if (this.session.kind !== 'guest' || waiting <= 0) return true;
     const choice = await this.api.ask(
       'Leave the live session’s copy?',
       `${waiting === 1 ? 'One change hasn’t' : `${waiting} changes haven’t`} reached the owner and will be lost. Keep a copy first to keep them.`,

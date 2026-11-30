@@ -157,7 +157,8 @@ export const useRelayStore = create<RelayState>((set, get) => {
         profile = existing;
       } else {
         if (ownProfiles().length >= MAX_RELAY_PROFILES) return { ok: false, message: `You can keep up to ${MAX_RELAY_PROFILES} relays. Remove one first.` };
-        profile = { id: newRelayProfileId(), name: relayName(name, vetted.endpoint), endpoint: vetted.endpoint, auth: 'none', source: 'user', updatedAt: Date.now() };
+        const tested = get().tests[vetted.endpoint];
+        profile = { id: newRelayProfileId(), name: relayName(name, vetted.endpoint), endpoint: vetted.endpoint, auth: tested?.state === 'ready' ? tested.auth : 'none', source: 'user', updatedAt: Date.now() };
         await writeRelayProfile(profile);
         set({ profiles: merged([...ownProfiles(), profile], get().policy) });
       }

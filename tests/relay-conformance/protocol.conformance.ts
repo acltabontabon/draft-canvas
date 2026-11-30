@@ -178,7 +178,8 @@ describe('an open relay', () => {
     host.close();
   });
 
-  it('closes everything with 1012 when it shuts down, and stops being ready', async () => {
+  // Node's child.kill('SIGTERM') terminates the process outright on Windows.
+  it.skipIf(process.platform === 'win32')('closes everything with 1012 when it shuts down, and stops being ready', async () => {
     const own = await startRelay({ auth: 'open' });
     const { host } = await hostRoom(own.url);
     const exit = own.stop('SIGTERM');

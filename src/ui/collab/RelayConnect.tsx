@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import type { RelayAccess } from '../../collab/lobby';
 import { ENDPOINT_PROBLEMS, endpointHost, endpointIsLocal, parseEndpoint } from '../../collab/relayEndpoint';
 import { vetRelay } from '../../collab/relayPolicy';
-import { TOKEN_PATTERN, useRelayStore, type RelayProfile } from '../../store/relayStore';
+import { TOKEN_PATTERN, useRelayStore } from '../../store/relayStore';
 import { Button } from '../common/Button';
 import { relayFailureMessage } from './collabCopy';
 
@@ -23,7 +24,7 @@ const TOKEN_PROBLEMS = new Set(['needs-token', 'unauthorized', 'token-expired'])
  * A passed test says the relay is ready, never that anything is encrypted: that is said of a session
  * once its keys are confirmed, not of a relay.
  */
-export function RelayConnect({ onConnected, autoFocus = false, initial = '', submitLabel = 'Connect' }: { onConnected?: (profile: RelayProfile) => void; autoFocus?: boolean; initial?: string; submitLabel?: string }) {
+export function RelayConnect({ onConnected, autoFocus = false, initial = '', submitLabel = 'Connect' }: { onConnected?: (access: RelayAccess) => void; autoFocus?: boolean; initial?: string; submitLabel?: string }) {
   const [address, setAddress] = useState(initial);
   const [token, setToken] = useState('');
   const [keepToken, setKeepToken] = useState(true);
@@ -69,11 +70,12 @@ export function RelayConnect({ onConnected, autoFocus = false, initial = '', sub
       if (!live.current) return;
       if (!used.ok) return setStep({ kind: 'failed', message: used.message });
       // Kept only now: a token the relay refused is never stored.
-      if (given !== undefined && keepToken) await store.setToken(vetted.endpoint, given);
+      const accepted = result.auth === 'token' ? given : undefined;
+      if (accepted !== undefined && keepToken) await store.setToken(vetted.endpoint, accepted);
       if (!live.current) return;
       setStep({ kind: 'ready', host });
       setToken('');
-      onConnected?.(used.profile);
+      onConnected?.({ endpoint: vetted.endpoint, token: accepted });
     } catch (error) {
       if (live.current) setStep({ kind: 'failed', message: 'The relay couldn’t be kept on this device. Try again.', detail: error instanceof Error ? error.message : undefined });
     }
@@ -112,12 +114,14 @@ export function RelayConnect({ onConnected, autoFocus = false, initial = '', sub
           autoComplete="url"
           spellCheck={false}
           autoFocus={autoFocus}
+          disabled={step.kind === 'testing'}
           placeholder="https://relay.example.com"
           aria-invalid={step.kind === 'failed' ? true : undefined}
           onKeyDown={onEnter}
           onChange={(event) => {
             setAddress(event.target.value);
-            if (step.kind !== 'testing') setStep({ kind: 'idle' });
+            setToken('');
+            setStep({ kind: 'idle' });
           }}
         />
       </label>

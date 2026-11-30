@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_STUN, peerConnectionsAvailable } from '../../collab/connect';
+import type { RelayAccess } from '../../collab/lobby';
 import { endpointHost } from '../../collab/relayEndpoint';
 import { collaborationAllowed, peerToPeerAllowed, POLICY_INVALID_MESSAGE, vetRelay } from '../../collab/relayPolicy';
 import { effectiveMethod, preferredRelay, relayAccess, useRelayStore } from '../../store/relayStore';
@@ -69,17 +70,17 @@ function Start() {
   const [ownServer, setOwnServer] = useState(() => network.server.trim() !== '');
   const serverId = useId();
   const relaySelectId = useId();
-  const { profiles, policy, preferred, loaded } = useRelayStore(
-    useShallow((state) => ({ profiles: state.profiles, policy: state.policy, preferred: preferredRelay(state), loaded: state.loaded })),
+  const { profiles, policy, preferred, loaded, method } = useRelayStore(
+    useShallow((state) => ({ profiles: state.profiles, policy: state.policy, preferred: preferredRelay(state), loaded: state.loaded, method: effectiveMethod(state) })),
   );
   const usable = profiles.filter((profile) => vetRelay(profile.endpoint, policy).ok);
   const directAllowed = peerToPeerAllowed(policy);
-  const [opening] = useState<StartMode>(() => (!peerToPeerAllowed(useRelayStore.getState().policy) ? 'relay' : network.localOnly ? 'network' : 'link'));
   // What the person chose here; until they choose, the saved choice decides — once the saved relays are read.
   const [chosen, setChosen] = useState<StartMode | null>(null);
-  const mode: StartMode = chosen ?? (loaded && effectiveMethod() === 'relay' && preferred ? 'relay' : opening);
+  const mode: StartMode = directAllowed ? chosen ?? (method === 'relay' ? 'relay' : network.localOnly ? 'network' : 'link') : 'relay';
   // Use your own relay: the address field, shown when asked for or when a relay is the only way.
   const [connecting, setConnecting] = useState(false);
+  const setupAccess = useRef<RelayAccess | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     void useRelayStore.getState().load();
@@ -101,8 +102,14 @@ function Start() {
     if (mode === 'relay') {
       if (!relay) return;
       // Asked again now: a policy may have changed since the relay was chosen.
-      const access = await relayAccess(relay.endpoint);
-      if (!access) return setProblem(relayFailureMessage('not-allowed', endpointHost(relay.endpoint)));
+      const saved = await relayAccess(relay.endpoint);
+      if (!saved) return setProblem(relayFailureMessage('not-allowed', endpointHost(relay.endpoint)));
+      const tested = setupAccess.current;
+      const access = tested?.endpoint === saved.endpoint && tested.token ? tested : saved;
+      if (relay.auth === 'token' && !access.token) {
+        setConnecting(true);
+        return setProblem(relayFailureMessage('needs-token', endpointHost(relay.endpoint)));
+      }
       useRelayStore.getState().setMethod('relay');
       try {
         startHosting({ name: trimmed, shareSources: citesSources && shareSources, relay: { endpoint: relay.endpoint, host: endpointHost(relay.endpoint), name: relay.name } });
@@ -223,7 +230,7 @@ function Start() {
                 if (!preferred && usable[0]) useRelayStore.getState().select(usable[0].id);
               }}
             >
-              {mode === 'relay' && usable.length > 1 && (
+              {mode === 'relay' && (usable.length > 1 || !preferred) && (
                 <select
                   id={relaySelectId}
                   className="dc-select"
@@ -231,6 +238,7 @@ function Start() {
                   value={preferred?.id ?? ''}
                   onChange={(event) => useRelayStore.getState().select(event.target.value)}
                 >
+                  {!preferred && <option value="" disabled>Choose a relay</option>}
                   {usable.map((profile) => (
                     <option key={profile.id} value={profile.id}>
                       {profile.name === endpointHost(profile.endpoint) ? profile.name : `${profile.name} · ${endpointHost(profile.endpoint)}`}
@@ -241,11 +249,13 @@ function Start() {
             </Choice>
           )}
         </fieldset>
-        {!blocked && (policy.unknownRelays || usable.length === 0) && (connecting || (usable.length === 0 && !directAllowed) ? (
+        {!blocked && ((connecting || (mode === 'relay' && usable.length === 0 && policy.unknownRelays)) ? (
           <div className="dc-collab-relay-setup">
             <RelayConnect
               autoFocus={connecting}
-              onConnected={() => {
+              initial={relay?.endpoint}
+              onConnected={(access) => {
+                setupAccess.current = access;
                 setConnecting(false);
                 pick('relay');
               }}

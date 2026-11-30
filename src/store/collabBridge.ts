@@ -20,7 +20,7 @@ import { logDiagnostic } from '../lib/diagnostics';
 import { PRODUCT } from '../product';
 import { captureNow as requestSessionCapture, setHistoryAttribution } from './evolution/bridge';
 import type { Attribution } from './evolution/service';
-import { COLLAB_AT_REST, useCollabStore, type SessionRelay, type SessionStatus } from './collabStore';
+import { COLLAB_AT_REST, useCollabStore, type SessionRelay } from './collabStore';
 import { documentLoadCount, fileOf, isInteracting, useEditorStore } from './editorStore';
 import { useUiStore } from './uiStore';
 
@@ -430,6 +430,7 @@ export function joinSession(transport: CollabTransport, options: JoinOptions): G
   leaveSession();
   const ui = useUiStore.getState();
   let title = '';
+  let connectionStatus: GuestStatus = 'joining';
   const setAccess = (access: Role) => {
     const before = useCollabStore.getState().access;
     if (before !== access && useCollabStore.getState().status === 'live') announce(access === 'editor' ? 'The owner let you edit.' : 'The owner made you view-only.');
@@ -489,6 +490,7 @@ export function joinSession(transport: CollabTransport, options: JoinOptions): G
           setAccess(session.role);
           // Commits that arrived while the canvas was opening waited for it.
           session.drainHeld();
+          if (guest === session && connectionStatus === 'live') useCollabStore.setState({ status: 'live' });
         })();
       },
       setAccess,
@@ -496,12 +498,13 @@ export function joinSession(transport: CollabTransport, options: JoinOptions): G
     {
       status(status: GuestStatus, reason?: EndReason) {
         const before = useCollabStore.getState();
-        const was = before.status;
-        const mapped: SessionStatus = status;
+        const was = connectionStatus;
+        connectionStatus = status;
         // Read before `peers` is cleared below; a second "ended" keeps the name the first one read.
         const owner = before.peers.find((peer) => peer.role === 'owner');
         useCollabStore.setState({
-          status: mapped,
+          // The welcome can arrive while the desktop is still asking whether to save the open file.
+          status: status === 'live' && !sharedCanvasOpen ? before.status : status,
           endReason: reason ?? null,
           ...(status === 'ended' ? { peers: [], presence: {}, presenter: null, following: false, endedOwner: owner ? { name: owner.name, color: owner.color } : before.endedOwner } : {}),
         });

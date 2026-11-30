@@ -20,12 +20,26 @@ import { startLanSharing } from '../../src/collab/lan';
 import { openRelay } from '../../src/collab/transport/relay';
 import { openSocketTransport } from '../../src/collab/transport/socket';
 import { createHostOffer } from '../../src/collab/transport/webrtc';
+import { installDesktopRelays } from '../../src/desktop/relay';
 
 const policy = (collaboration: unknown) => JSON.stringify({ schemaVersion: 1, collaboration });
 
 afterEach(() => resetPolicyForTests());
 
 describe('reading a policy', () => {
+  it('turns collaboration off when the desktop shell cannot report its policy, and recovers on the next read', async () => {
+    const read = vi.fn().mockRejectedValueOnce(new Error('IPC unavailable')).mockResolvedValue({ policy: { state: 'none' }, secrets: false });
+    const stop = await installDesktopRelays({ relayPolicyRead: read, relaySecretGet: vi.fn(), relaySecretSet: vi.fn(), relaySecretDelete: vi.fn() });
+    try {
+      expect(currentPolicy().state.kind).toBe('invalid');
+      expect(collaborationAllowed()).toBe(false);
+      window.dispatchEvent(new Event('focus'));
+      await vi.waitFor(() => expect(currentPolicy()).toEqual(NO_POLICY));
+    } finally {
+      stop();
+    }
+  });
+
   it('distinguishes none, valid and invalid, and an invalid one turns collaboration off', () => {
     expect(currentPolicy()).toEqual(NO_POLICY);
     expect(collaborationAllowed(NO_POLICY)).toBe(true);
@@ -35,7 +49,7 @@ describe('reading a policy', () => {
     expect(valid.relays).toEqual([{ name: 'Engineering', endpoint: 'wss://relay.corp.internal' }]);
     expect(peerToPeerAllowed(valid)).toBe(false);
 
-    for (const text of ['not json', '[]', '{}', JSON.stringify({ schemaVersion: 2 }), JSON.stringify({ schemaVersion: 1, extra: 1 })]) {
+    for (const text of ['not json', '[]', '{}', policy(null), JSON.stringify({ schemaVersion: 2 }), JSON.stringify({ schemaVersion: 1, extra: 1 })]) {
       const invalid = readPolicy(text, 'device');
       expect(invalid.state.kind).toBe('invalid');
       expect(collaborationAllowed(invalid)).toBe(false);

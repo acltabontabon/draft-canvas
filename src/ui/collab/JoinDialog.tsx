@@ -8,7 +8,7 @@ import { vetRelay } from '../../collab/relayPolicy';
 import { readSessionPayload, rendezvousAvailable, type SessionLink } from '../../collab/rendezvous';
 import { relayAccess, relayLabel, TOKEN_PATTERN, useRelayStore } from '../../store/relayStore';
 import { logDiagnostic } from '../../lib/diagnostics';
-import { collaborativeOpener } from './guestCopy';
+import { collaborativeOpener, confirmReplacingGuest } from './guestCopy';
 import { rejoinByRelay } from './relayGuest';
 import { keepLanGuestConnected, lanTokenFromPayload, openLanGuest } from '../../collab/lan';
 import { guestSession, joinSession, leaveSession, leaveSessionKeepingView, mayResumeVia, reconnectSession, replaceKeeper } from '../../store/collabBridge';
@@ -89,16 +89,19 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
 
   // Joined: the canvas is open behind the dialog, so the dialog's work is done.
   useEffect(() => {
-    if ((stage.kind !== 'joining' && stage.kind !== 'knocking') || status !== 'live') return;
+    const joining = stage.kind === 'joining' || (stage.kind === 'knocking' && (lanToken !== null || rejoining.current));
+    if (!joining || status !== 'live') return;
     useUiStore.getState().setJoinInvite(null);
     // `access` is set before the session reads live, so it is already what the owner granted.
     notify(joinedMessage(rejoining.current, useCollabStore.getState().access));
-  }, [stage.kind, status, notify]);
+  }, [stage.kind, status, lanToken, notify]);
   // Turned away while joining (full, version, removed…): shown as this dialog's failure.
   const shown: Stage =
     (stage.kind === 'joining' || (stage.kind === 'knocking' && lanToken !== null)) && status === 'ended' && endReason
       ? { kind: 'failed', message: END_MESSAGES[endReason] }
-      : stage;
+      : stage.kind === 'joining' && status === 'idle'
+        ? { kind: 'failed', message: 'The live session’s canvas didn’t open.' }
+        : stage;
 
   // Whether this dialog is still the one on screen: a second invite opened over it replaces it, and an
   // attempt still being prepared then (no cancel to call yet) must not join over the newer one.
@@ -177,6 +180,7 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
       setStage({ kind: 'failed', message: 'This page can’t join an encrypted session. Open the link over https:// in a current browser.' });
       return;
     }
+    const returning = resuming ? guestSession() : null;
     const relayStore = useRelayStore.getState();
     // Not remembered if storage refuses; joining doesn't depend on it.
     if (remember && !knownRelay) await relayStore.keep(link.relay).catch(() => {});
@@ -192,6 +196,7 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
         .catch(() => useUiStore.getState().notify('The access token couldn’t be kept on this device. You’ll be asked for it next time.', 'error'));
     };
     const access: RelayAccess | null = given !== undefined ? { endpoint: verdict.endpoint, token: given } : await relayAccess(link.relay);
+    if (!current.current) return;
     if (!access) {
       setStage({ kind: 'failed', message: 'This relay can’t be used.' });
       return;
@@ -199,7 +204,9 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
     setStage({ kind: 'knocking', status: { kind: 'connecting' } });
     let pending: Awaited<ReturnType<typeof knock>>;
     try {
-      pending = await knock(link, access, { name: trimmed }, '', (status) => {
+      const proof = returning?.id && returning.resumeKey ? { peer: returning.id, key: returning.resumeKey } : undefined;
+      pending = await knock(link, access, { name: trimmed, returning: proof }, '', (status) => {
+        if (!current.current) return;
         if (status.kind === 'waiting' || status.kind === 'no-owner' || status.kind === 'joining') keepTokenOnce();
         if (status.kind === 'unavailable' && status.problem && TOKEN_PROBLEMS.has(status.problem)) setStage({ kind: 'token', problem: status.problem });
         else setStage({ kind: 'knocking', status });
@@ -214,9 +221,27 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
     cancelJoin.current = null;
     if (!transport) return;
     if (!current.current) return transport.close('cancelled');
+    if (returning) {
+      if (guestSession() !== returning || !mayResumeVia(via)) {
+        transport.close('cancelled');
+        if (useCollabStore.getState().status !== 'live') setStage({ kind: 'failed', message: 'The previous session has ended. Open the invite again to join.' });
+        return;
+      }
+      setStage({ kind: 'joining' });
+      return reconnectSession(transport);
+    }
+    if (!(await confirmReplacingGuest())) {
+      transport.close('cancelled');
+      if (current.current) close();
+      return;
+    }
+    if (!current.current) return transport.close('cancelled');
+    if (useCollabStore.getState().role === 'host') {
+      transport.close('cancelled');
+      setStage({ kind: 'failed', message: 'You’re sharing a canvas of your own. End that session, then open this link again.' });
+      return;
+    }
     setStage({ kind: 'joining' });
-    if (resuming) return reconnectSession(transport);
-    leaveSession();
     joinSession(transport, {
       name: trimmed,
       via: `room:${link.room}:${link.owner}`,

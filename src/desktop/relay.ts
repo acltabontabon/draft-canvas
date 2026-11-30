@@ -29,26 +29,27 @@ export function policyOf(read: RelayShellState['policy']): CollabPolicy {
  * they were given for), and the organization's policy, read from the machine at start and kept
  * current. Returns a stop for when the shell goes away.
  */
-export async function installDesktopRelays(api: DesktopApi): Promise<() => void> {
+export async function installDesktopRelays(api: Pick<DesktopApi, 'relayPolicyRead' | 'relaySecretGet' | 'relaySecretSet' | 'relaySecretDelete'>): Promise<() => void> {
+  let keychainInstalled = false;
   const read = async () => {
     try {
       const state = await api.relayPolicyRead();
       setPolicy(policyOf(state.policy));
-      return state;
+      if (state.secrets && !keychainInstalled) {
+        keychainInstalled = true;
+        setRelaySecretStore({
+          persistent: true,
+          get: (endpoint) => api.relaySecretGet(endpoint),
+          set: (endpoint, token) => api.relaySecretSet(endpoint, token),
+          remove: (endpoint) => api.relaySecretDelete(endpoint),
+        });
+      }
     } catch (error) {
       logDiagnostic(error, { operation: 'desktop-relay-policy' });
-      return null;
+      setPolicy(lockedOut('device', 'Draft Canvas couldn’t read the collaboration policy from the desktop shell.'));
     }
   };
-  const first = await read();
-  if (first?.secrets) {
-    setRelaySecretStore({
-      persistent: true,
-      get: (endpoint) => api.relaySecretGet(endpoint),
-      set: (endpoint, token) => api.relaySecretSet(endpoint, token),
-      remove: (endpoint) => api.relaySecretDelete(endpoint),
-    });
-  }
+  await read();
   const timer = setInterval(() => void read(), POLICY_RECHECK_MS);
   const onFocus = () => void read();
   window.addEventListener('focus', onFocus);

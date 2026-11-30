@@ -42,7 +42,8 @@ export function configFor(options: RelayOptions): string {
 export function relayBinary(): string | null {
   const configured = process.env.RELAY_BIN?.trim();
   if (configured) return resolve(configured);
-  const built = fileURLToPath(new URL('../../relay/target/release/draft-canvas-relay', import.meta.url));
+  const binaryName = process.platform === 'win32' ? 'draft-canvas-relay.exe' : 'draft-canvas-relay';
+  const built = fileURLToPath(new URL(`../../relay/target/release/${binaryName}`, import.meta.url));
   return existsSync(built) ? built : null;
 }
 
@@ -94,7 +95,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
     logs,
     stop: (signal = 'SIGTERM') =>
       new Promise((done) => {
-        if (child.exitCode !== null) return done(child.exitCode);
+        if (child.exitCode !== null || child.signalCode !== null) return done(child.exitCode);
         child.once('exit', (code) => {
           rmSync(dir, { recursive: true, force: true });
           done(code);
