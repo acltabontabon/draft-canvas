@@ -5,8 +5,8 @@
  * changes, bump `CURRENT_VERSION` in `types.ts` and add one entry here that
  * takes a v(n) shaped object and returns a v(n+1) shaped one.
  *
- * On this line (1.x) the format is frozen at v34: versions 35 and up belong to Draft Canvas 2.x,
- * whose files this build refuses rather than misreads (#271).
+ * Format numbers mean one thing across both release lines (#271): 1.x is frozen at v34
+ * (`LAST_V1_FORMAT`), and 2.x continues from v35, so a number above 34 is always a 2.x file.
  */
 import { createId } from './ids';
 import { LIMITS } from './limits';
