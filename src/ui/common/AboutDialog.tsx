@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { formatReleaseDate, formatReleaseDateCompact } from '../../lib/date';
 import { versionKind } from '../../lib/semver';
-import { PRODUCT } from '../../product';
+import { PREVIEW, PRODUCT } from '../../product';
 import {
   applicableReleases,
   groupReleasesByYear,
@@ -290,8 +290,9 @@ function AboutDialogBody() {
           </div>
 
           <div className="dc-about-release">
-            <span className="dc-about-version" aria-label={`Version ${PRODUCT.version}`}>
+            <span className="dc-about-version" aria-label={`Version ${PRODUCT.version}${PREVIEW ? ', Preview' : ''}`}>
               v{PRODUCT.version}
+              {PREVIEW && <span className="dc-about-channel"> · Preview</span>}
             </span>
             <span className="dc-about-release-separator" aria-hidden="true">/</span>
             {updateReady ? (

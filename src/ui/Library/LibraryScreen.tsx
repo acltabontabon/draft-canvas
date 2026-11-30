@@ -24,6 +24,8 @@ import { backUpLibrary, looksLikeBackup, restoreLibrary } from './backupActions'
 import { importRepairsNotice } from '../common/importRepairs';
 import { MoveToProjectMenu } from './MoveToProjectMenu';
 import { MovedHouseNotice } from './MovedHouseNotice';
+import { PreviewIntro } from './PreviewIntro';
+import { PREVIEW } from '../../product';
 import { hostKind } from '../../host/hostInfo';
 import { worthBackingUp } from '../../storage/backupStatus';
 import { offersHandoff } from '../../storage/handoff';
@@ -146,7 +148,11 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   // The editor's old address: Draft Canvas lives elsewhere now, and this Library can be sent there.
   const movedNotice = !__DESKTOP__ && hostKind() === null && offersHandoff() && session.repository ? (
     <MovedHouseNotice repository={session.repository} hasDocuments={session.library.length > 0} />
-  ) : null;
+  ) : // Draft Canvas Preview on the web, once: its storage is its own origin's, apart from Stable's. A
+    // desktop prerelease shares the installed app's data, so it gets no such introduction.
+    PREVIEW && !__DESKTOP__ && hostKind() === null ? (
+      <PreviewIntro />
+    ) : null;
 
   const finishImport = async (result: NormalizeResult) => {
     if (!result.ok) {

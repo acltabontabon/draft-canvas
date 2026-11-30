@@ -3,6 +3,8 @@
 :is(.dc-home, .dc-library, .dc-desk, .dc-project-dialog) {
   --dc-library-action: #0d6e65;
   --dc-library-on-action: #ffffff;
+  /* The teal as text (a channel's name, a link): lighter here, deeper in light, so it reads at AA. */
+  --dc-library-accent-text: #6fcbbf;
   --dc-canvas: #151517;
   --dc-surface: #1b1b1e;
   --dc-surface-raised: #242427;
@@ -20,6 +22,7 @@
 }
 
 :root[data-theme='light'] :is(.dc-home, .dc-library, .dc-desk, .dc-project-dialog) {
+  --dc-library-accent-text: #0b665e;
   --dc-canvas: #ffffff;
   --dc-surface: #f7f7f5;
   --dc-surface-raised: #ffffff;

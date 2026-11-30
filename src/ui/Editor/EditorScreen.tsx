@@ -101,7 +101,7 @@ import { motionMs } from '../../lib/motion';
 import { CAMERA_MS } from '../../camera/moves';
 import { LANDING_MAX_ZOOM } from '../../camera/view';
 import { returnHome } from '../../host/hostInfo';
-import { PRODUCT } from '../../product';
+import { APP_TITLE } from '../../product';
 
 // Export (its panels, previews, and exporters) is a sizeable slice of the editor that most sessions
 // never open — fetched the first time it is, then kept mounted so its in-session choices survive.
@@ -180,9 +180,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
 
   // Several open canvases (tabs, history, a screen reader's page title) can be told apart.
   useEffect(() => {
-    document.title = `${title} — ${PRODUCT.name}`;
+    document.title = `${title} — ${APP_TITLE}`;
     return () => {
-      document.title = PRODUCT.name;
+      document.title = APP_TITLE;
     };
   }, [title]);
 
