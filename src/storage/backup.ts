@@ -83,7 +83,9 @@ export async function buildBackup(repository: DraftRepository): Promise<BackupRe
   const skipped: string[] = [];
   const names = new Set<string>();
   for (const summary of summaries) {
-    const document = await repository.load(summary.id).catch(() => null);
+    // Read, never load: a backup changes nothing it reads. Loading could write a migrated copy back
+    // over a diagram from before 2.0, and would change what an open editor's tab remembers about it.
+    const document = await (repository.read ? repository.read(summary.id) : repository.load(summary.id)).catch(() => null);
     if (!document) {
       skipped.push(summary.id);
       continue;

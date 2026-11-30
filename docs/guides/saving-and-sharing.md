@@ -10,7 +10,8 @@ Where your diagrams are kept, and how to back them up, export, import and share 
 
 Browser diagrams don't sync between devices, browsers or sites, and clearing site data deletes them.
 If the status bar says **In memory only**, nothing is stored: export before closing. If another tab
-changed the same diagram, choose **Keep mine** or **Load the other tab's**.
+changed the same diagram, choose **Keep both** (your changes become a copy beside it), **Keep mine**
+or **Load the other tab's**.
 
 If a save fails, the status bar says why and offers **Retry**, **Export** and **Leave without
 saving**. **Export** downloads the diagram as it is on screen. To free space, export first, then
@@ -25,6 +26,28 @@ delete diagrams you no longer need from the Library.
 
 Restoring never overwrites a diagram: matches come back as copies. The Library reminds you when the
 last backup is missing or over a week old.
+
+## Diagrams from before 2.0
+
+Draft Canvas 2.0 opens diagrams saved by 1.x as they are, and changes nothing until you edit one.
+The first change keeps a copy of the diagram exactly as 1.x saved it. To download or remove those
+copies, open a diagram, press `⌘K`, choose **History settings…**, then go to **Storage → Copies from
+before 2.0**:
+
+- **Download…** offers **Protected** (one protected file per diagram, under one passphrase) or
+  **Plain backup** (a ZIP Draft Canvas 1.x can restore). Protected comes first when any copy was
+  stored encrypted by 1.11 or earlier.
+- **Remove…** deletes the copies after asking. Your diagrams stay as they are.
+
+![History settings, Storage: Copies from before 2.0, two diagrams, with Protected chosen and a passphrase asked for.](../media/guides/copies-before-2.png)
+
+![The same row with Plain backup chosen, saying one of the two copies was stored encrypted and this backup is not.](../media/guides/copies-before-2-plain.png)
+
+A Draft Canvas 1.x tab left open can't save once 2.0 has opened: export from it, then reload it. If
+2.0 says a tab running an older version is open, switch to that tab, export or save your work, and
+close it; 2.0 then continues on its own.
+
+![Draft Canvas waiting on a tab running an older version, saying what to do there.](../media/guides/older-tab-waiting.png)
 
 ## Export a file
 
@@ -143,6 +166,7 @@ code and pending items; click one to open its card.
 | Empty Library | Use the same browser profile and site, outside a private window. |
 | Storage full or unavailable | Export now, then free space or use another browser. |
 | Saving stopped after an update | Export recent changes, then reload. |
+| Couldn't keep the 1.x copy | Nothing was saved and your changes are still on screen. Free space, then **Retry**. |
 | A diagram cannot be read | Restore from a backup. |
 
 For a bug report, choose **Diagnostic report…** in the **?** help menu (desktop: **Settings →

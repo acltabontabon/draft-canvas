@@ -986,6 +986,26 @@ const MIGRATIONS: Record<number, Migration> = {
   39: (document) => document,
 };
 
+/**
+ * The last document format a 1.x build writes. 1.x is frozen there; every format after it is 2.x's.
+ * Data in this format or older is "from before 2.0": nothing replaces it without keeping its exact
+ * bytes first (see `putBody` in `storage/IndexedDbRepository.ts`).
+ */
+export const LAST_V1_FORMAT = 34;
+
+/**
+ * Whether a raw, unmigrated document is in a 1.x format: its version is absent (the oldest files
+ * carry none) or a whole number no higher than `LAST_V1_FORMAT`. Read straight off the value, with
+ * no parsing or migration, so a storage transaction can ask it synchronously. A version that is
+ * present but unreadable is not called v1: such a row cannot be opened, so nothing replaces it.
+ */
+export function isV1Format(raw: unknown): boolean {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const version: unknown = (raw as Record<string, unknown>).version;
+  if (version === undefined) return true;
+  return typeof version === 'number' && Number.isInteger(version) && version >= 1 && version <= LAST_V1_FORMAT;
+}
+
 export class UnsupportedVersionError extends Error {
   readonly version: number;
 
