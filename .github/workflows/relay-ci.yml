@@ -72,6 +72,12 @@ jobs:
           cp "$binary" relay-bin/draft-canvas-relay
           cp "$binary" relay/dist/linux-amd64/draft-canvas-relay
           ls -l relay-bin/draft-canvas-relay
+      # The protocol's conformance suite, and the app's own collaboration client, against this binary.
+      - name: Conformance
+        if: inputs.checks != false
+        run: |
+          npm ci --no-audit --no-fund
+          RELAY_BIN=relay-bin/draft-canvas-relay npx vitest run --config tests/relay-conformance/vitest.config.ts
       # The browser suites download this; one that can't find it fails rather than skipping.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

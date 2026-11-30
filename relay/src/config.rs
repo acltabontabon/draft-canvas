@@ -33,7 +33,53 @@ pub struct ConfigError(pub String);
 
 impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&redact(&self.0))
+    }
+}
+
+/// Takes out anything shaped like an access token: an operator who pastes one into the wrong
+/// field must not find it in a log, wherever the message came from.
+pub fn redact(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(crate::token::PREFIX) {
+        out.push_str(&rest[..at]);
+        out.push_str("dcr_…");
+        let after = &rest[at + crate::token::PREFIX.len()..];
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            .unwrap_or(after.len());
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A TOML error as its line, column and message only: the error's own text quotes the offending
+/// line of the file, which may be a token pasted in the wrong place. Quoted values in the message
+/// (serde's "invalid type: string \"…\"") are left out too.
+fn toml_error(text: &str, error: &toml::de::Error) -> ConfigError {
+    let mut message = String::new();
+    let mut quoted = false;
+    for c in error.message().chars() {
+        if c == '"' {
+            if !quoted {
+                message.push_str("\"…\"");
+            }
+            quoted = !quoted;
+        } else if !quoted {
+            message.push(c);
+        }
+    }
+    let message = message.trim().trim_end_matches('.').to_owned();
+    match error.span() {
+        Some(span) => {
+            let before = &text[..span.start.min(text.len())];
+            let line = before.matches('\n').count() + 1;
+            let column = before.len() - before.rfind('\n').map_or(0, |at| at + 1) + 1;
+            ConfigError(format!("line {line}, column {column}: {message}"))
+        }
+        None => ConfigError(message),
     }
 }
 
@@ -92,6 +138,12 @@ pub struct FileLimits {
     pub max_pending_auth: Option<usize>,
     pub max_rooms: Option<usize>,
     pub max_claims: Option<usize>,
+    pub max_lobbies: Option<usize>,
+    pub max_lobbies_per_client: Option<usize>,
+    pub max_claims_per_client: Option<usize>,
+    pub max_channels_per_client: Option<usize>,
+    pub channel_idle_secs: Option<u64>,
+    pub max_http_per_client: Option<usize>,
     pub max_channels: Option<usize>,
     pub channels_per_room: Option<usize>,
     pub pipe_frames: Option<usize>,
@@ -125,7 +177,7 @@ impl FileConfig {
 
 /// A configuration file's text, read whole (unknown keys are an error).
 pub fn parse_file(text: &str) -> Result<FileConfig, ConfigError> {
-    toml::from_str(text).map_err(|e| ConfigError(e.to_string().trim_end().to_owned()))
+    toml::from_str(text).map_err(|e| toml_error(text, &e))
 }
 
 pub fn read_file(path: &Path) -> Result<FileConfig, ConfigError> {
@@ -200,6 +252,14 @@ pub struct Limits {
     pub max_pending_auth: usize,
     pub max_rooms: usize,
     pub max_claims: usize,
+    /// Rooms no owner has claimed yet: guests waiting. A budget of their own, never `max_rooms`.
+    pub max_lobbies: usize,
+    pub max_lobbies_per_client: usize,
+    pub max_claims_per_client: usize,
+    pub max_channels_per_client: usize,
+    pub channel_idle_ms: u64,
+    /// Plain HTTP connections (before any upgrade) one client may hold at once.
+    pub max_http_per_client: usize,
     pub max_channels: usize,
     pub channels_per_room: usize,
     pub pipe_frames: usize,
@@ -220,6 +280,12 @@ impl Default for Limits {
             max_pending_auth: 128,
             max_rooms: 256,
             max_claims: 4096,
+            max_lobbies: 64,
+            max_lobbies_per_client: 4,
+            max_claims_per_client: 16,
+            max_channels_per_client: 24,
+            channel_idle_ms: 10 * 60_000,
+            max_http_per_client: 16,
             max_channels: 256,
             channels_per_room: 12,
             pipe_frames: 4,
@@ -476,8 +542,7 @@ fn parse_tokens(file: &FileConfig) -> Result<TokenSet, ConfigError> {
         let at = format!("auth.tokens[{index}]");
         if !valid_id(&token.id) {
             return error(format!(
-                "{at}: id {:?} must be 1 to 32 lowercase letters, digits or '-'",
-                token.id
+                "{at}: id must be 1 to 32 lowercase letters, digits or '-'"
             ));
         }
         let Some(sha256) = parse_sha256_hex(token.sha256.trim()) else {
@@ -543,6 +608,16 @@ fn resolve_limits(file: Option<&FileLimits>) -> Result<Limits, ConfigError> {
         max_pending_auth: f.max_pending_auth.unwrap_or(d.max_pending_auth),
         max_rooms: f.max_rooms.unwrap_or(d.max_rooms),
         max_claims: f.max_claims.unwrap_or(d.max_claims),
+        max_lobbies: f.max_lobbies.unwrap_or(d.max_lobbies),
+        max_lobbies_per_client: f.max_lobbies_per_client.unwrap_or(d.max_lobbies_per_client),
+        max_claims_per_client: f.max_claims_per_client.unwrap_or(d.max_claims_per_client),
+        max_channels_per_client: f
+            .max_channels_per_client
+            .unwrap_or(d.max_channels_per_client),
+        channel_idle_ms: f
+            .channel_idle_secs
+            .map_or(d.channel_idle_ms, |s| s.saturating_mul(1000)),
+        max_http_per_client: f.max_http_per_client.unwrap_or(d.max_http_per_client),
         max_channels: f.max_channels.unwrap_or(d.max_channels),
         channels_per_room: f.channels_per_room.unwrap_or(d.channels_per_room),
         pipe_frames: f.pipe_frames.unwrap_or(d.pipe_frames),
@@ -559,7 +634,38 @@ fn resolve_limits(file: Option<&FileLimits>) -> Result<Limits, ConfigError> {
             .lifetime_secs
             .map_or(d.lifetime_ms, |s| s.saturating_mul(1000)),
     };
-    let ranges: [(&str, u64, u64, u64); 15] = [
+    let ranges: [(&str, u64, u64, u64); 21] = [
+        ("max_lobbies", limits.max_lobbies as u64, 0, 1_000_000),
+        (
+            "max_lobbies_per_client",
+            limits.max_lobbies_per_client as u64,
+            1,
+            1024,
+        ),
+        (
+            "max_claims_per_client",
+            limits.max_claims_per_client as u64,
+            1,
+            1_000_000,
+        ),
+        (
+            "max_channels_per_client",
+            limits.max_channels_per_client as u64,
+            1,
+            1_000_000,
+        ),
+        (
+            "channel_idle_secs",
+            limits.channel_idle_ms / 1000,
+            10,
+            86_400,
+        ),
+        (
+            "max_http_per_client",
+            limits.max_http_per_client as u64,
+            1,
+            1_000_000,
+        ),
         (
             "max_connections",
             limits.max_connections as u64,
@@ -923,7 +1029,13 @@ pub fn describe(settings: &Settings) -> String {
         ("max_pending_auth", l.max_pending_auth as u64),
         ("max_rooms", l.max_rooms as u64),
         ("max_claims", l.max_claims as u64),
+        ("max_claims_per_client", l.max_claims_per_client as u64),
+        ("max_lobbies", l.max_lobbies as u64),
+        ("max_lobbies_per_client", l.max_lobbies_per_client as u64),
         ("max_channels", l.max_channels as u64),
+        ("max_channels_per_client", l.max_channels_per_client as u64),
+        ("channel_idle_secs", l.channel_idle_ms / 1000),
+        ("max_http_per_client", l.max_http_per_client as u64),
         ("channels_per_room", l.channels_per_room as u64),
         ("pipe_frames", l.pipe_frames as u64),
         ("connects_per_minute", l.connects_per_minute as u64),
@@ -1261,6 +1373,40 @@ mod tests {
         assert_eq!(settings.require, defaults.require);
         assert_eq!(settings.log_level, defaults.log_level);
         assert_eq!(settings.log_client_addresses, defaults.log_client_addresses);
+    }
+
+    // Was: a parse error quoted the offending line, so a token pasted as `token = "dcr_…"` was
+    // logged whole on SIGHUP.
+    #[test]
+    fn never_repeats_a_token_from_a_broken_file() {
+        let token = crate::token::generate("leak");
+        for text in [
+            format!("[auth]\ntoken = \"{token}\"\n"),
+            format!("[auth]\nmode = \"{token}\n"),
+            format!("allowed_origins = \"{token}\"\n"),
+            format!("port = \"{token}\"\n"),
+        ] {
+            let error = parse_file(&text).unwrap_err();
+            let shown = error.to_string();
+            assert!(!shown.contains(&token[4..]), "{shown}");
+            assert!(shown.starts_with("line "), "{shown}");
+        }
+        let error = parse_file(&format!("port = 80\n[auth]\ntoken = \"{token}\"\n")).unwrap_err();
+        assert!(
+            error.to_string().starts_with("line 3, column 1: "),
+            "{error}"
+        );
+        // Whatever else produced a message, a token in it is taken out.
+        assert_eq!(
+            ConfigError(format!("bad {token}, rest")).to_string(),
+            "bad dcr_…, rest"
+        );
+        let entry =
+            |id: &str| format!("[auth]\n[[auth.tokens]]\nid = \"{id}\"\nsha256 = \"{HASH}\"\n");
+        let error = parse_file(&entry(&token))
+            .and_then(|f| resolve(&Flags::default(), &env_of(&[]), &f))
+            .unwrap_err();
+        assert!(!error.to_string().contains(&token[4..]), "{error}");
     }
 
     #[test]

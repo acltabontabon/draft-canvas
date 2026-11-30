@@ -100,37 +100,57 @@ impl std::fmt::Display for Cidr {
     }
 }
 
-/// Addresses of `X-Forwarded-For` the relay will read: beyond that it is not a proxy chain of ours.
+/// Hops of `X-Forwarded-For` the relay walks back through, at most: a chain longer than this is
+/// read only as far as this from the right.
 const MAX_FORWARDED_HOPS: usize = 32;
 
-/// Who a connection is from. A peer in `trusted` may say whom it forwards for: walking
-/// `X-Forwarded-For` from the right, past every trusted proxy, the first other address wins. A
-/// header that doesn't parse is ignored and the peer is taken at its word as the client.
+/// One `X-Forwarded-For` hop: `ip`, `ip:port`, `[v6]` or `[v6]:port`.
+pub fn parse_hop(hop: &str) -> Option<IpAddr> {
+    let hop = hop.trim();
+    if let Ok(ip) = hop.parse::<IpAddr>() {
+        return Some(ip.to_canonical());
+    }
+    if let Some(rest) = hop.strip_prefix('[') {
+        let (inner, after) = rest.split_once(']')?;
+        let ok = after.is_empty()
+            || after
+                .strip_prefix(':')
+                .is_some_and(|port| port.parse::<u16>().is_ok());
+        return if ok {
+            inner
+                .parse::<std::net::Ipv6Addr>()
+                .ok()
+                .map(|ip| IpAddr::V6(ip).to_canonical())
+        } else {
+            None
+        };
+    }
+    let (ip, port) = hop.rsplit_once(':')?;
+    port.parse::<u16>().ok()?;
+    ip.parse::<std::net::Ipv4Addr>().ok().map(IpAddr::V4)
+}
+
+/// Who a connection is from. Only a peer in `trusted` may say whom it forwards for: walking
+/// `X-Forwarded-For` from the right, past each trusted proxy, the first untrusted address is the
+/// client. A hop that doesn't parse ends the walk at the last trusted proxy before it, never at
+/// anything further left, which the client itself could have written.
 pub fn client_ip(peer: IpAddr, forwarded: Option<&str>, trusted: &[Cidr]) -> IpAddr {
     let peer = peer.to_canonical();
     let is_trusted = |ip: IpAddr| trusted.iter().any(|cidr| cidr.contains(ip));
-    if trusted.is_empty() || !is_trusted(peer) {
+    let mut client = peer;
+    if !is_trusted(peer) {
         return peer;
     }
     let Some(header) = forwarded else {
         return peer;
     };
-    let hops: Vec<&str> = header.split(',').map(str::trim).collect();
-    if hops.len() > MAX_FORWARDED_HOPS {
-        return peer;
-    }
-    let mut parsed = Vec::with_capacity(hops.len());
-    for hop in hops {
-        match hop.parse::<IpAddr>() {
-            Ok(ip) => parsed.push(ip.to_canonical()),
-            Err(_) => return peer,
-        }
-    }
-    let mut client = peer;
-    for ip in parsed.into_iter().rev() {
+    for hop in header.rsplit(',').take(MAX_FORWARDED_HOPS) {
+        let Some(ip) = parse_hop(hop) else {
+            return client;
+        };
         client = ip;
         if !is_trusted(ip) {
-            break;
+            return ip;
         }
     }
     client
@@ -205,7 +225,62 @@ mod tests {
             client_ip(proxy, Some("6.6.6.6, 1.2.3.4, 10.0.0.7"), &trusted),
             "1.2.3.4".parse::<IpAddr>().unwrap()
         );
-        assert_eq!(client_ip(proxy, Some("garbage, 1.2.3.4"), &trusted), proxy);
+        // Garbage to the left of the client's own address doesn't hide the client.
+        assert_eq!(
+            client_ip(proxy, Some("garbage, 1.2.3.4"), &trusted),
+            "1.2.3.4".parse::<IpAddr>().unwrap()
+        );
         assert_eq!(client_ip(proxy, Some("1.2.3.4"), &[]), proxy);
+    }
+
+    // Was: a client sending `garbage` made the relay fall back to the proxy's address, sharing its
+    // budget with everyone behind it; and `ip:port` hops never parsed at all.
+    #[test]
+    fn reads_ports_and_brackets_and_never_trusts_what_the_client_wrote() {
+        let trusted = [Cidr::parse("10.0.0.0/8").unwrap()];
+        let proxy: IpAddr = "10.0.0.2".parse().unwrap();
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        assert_eq!(
+            client_ip(proxy, Some("1.2.3.4:5678"), &trusted),
+            ip("1.2.3.4")
+        );
+        assert_eq!(
+            client_ip(proxy, Some("[2001:db8::1]:443"), &trusted),
+            ip("2001:db8::1")
+        );
+        assert_eq!(
+            client_ip(proxy, Some("[2001:db8::1]"), &trusted),
+            ip("2001:db8::1")
+        );
+        assert_eq!(
+            client_ip(proxy, Some("::ffff:1.2.3.4"), &trusted),
+            ip("1.2.3.4")
+        );
+        assert_eq!(
+            client_ip(proxy, Some("1.2.3.4, 10.0.0.9:80"), &trusted),
+            ip("1.2.3.4")
+        );
+        // The hop next to the trusted proxy can't be read: the proxy that sent it is the client.
+        assert_eq!(client_ip(proxy, Some("1.2.3.4, garbage"), &trusted), proxy);
+        assert_eq!(
+            client_ip(proxy, Some("1.2.3.4, garbage, 10.0.0.9"), &trusted),
+            ip("10.0.0.9")
+        );
+        assert_eq!(client_ip(proxy, Some(""), &trusted), proxy);
+        // A long header is read only from the right, never given up on.
+        let long = format!("{}, 1.2.3.4", vec!["9.9.9.9"; 100].join(", "));
+        assert_eq!(client_ip(proxy, Some(&long), &trusted), ip("1.2.3.4"));
+        let chain = format!("6.6.6.6, {}", vec!["10.0.0.1"; 40].join(", "));
+        assert_eq!(client_ip(proxy, Some(&chain), &trusted), ip("10.0.0.1"));
+        for bad in [
+            "1.2.3.4:",
+            "1.2.3.4:99999",
+            "[::1",
+            "[::1]x",
+            "[1.2.3.4]",
+            "::1:80x",
+        ] {
+            assert_eq!(parse_hop(bad), None, "{bad}");
+        }
     }
 }

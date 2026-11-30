@@ -109,11 +109,22 @@ async fn reloads_tokens_from_the_file_and_closes_sockets_of_removed_ones() {
     relay.server().reload();
     assert_eq!(going.closed().await, closed(4401, "unauthorized"));
     assert!(staying.quiet(Duration::from_millis(300)).await);
-    // A broken file keeps the tokens the relay has.
-    std::fs::write(&path, "[auth\n").unwrap();
+    // A broken file keeps the tokens the relay has, and its text stays out of the log, a token
+    // pasted in the wrong place above all.
+    std::fs::write(
+        &path,
+        format!("[auth]\nmode = \"token\"\ntoken = \"{kept}\"\n"),
+    )
+    .unwrap();
     relay.server().reload();
     assert!(staying.quiet(Duration::from_millis(300)).await);
-    assert!(relay.logs().contains("kept the previous tokens"));
+    let logs = relay.logs();
+    assert!(logs.contains("kept the previous tokens"), "{logs}");
+    assert!(logs.contains("line 3, column 1"), "{logs}");
+    assert!(
+        !logs.contains(&kept[4..]),
+        "a token reached the log:\n{logs}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

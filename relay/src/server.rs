@@ -244,13 +244,79 @@ async fn accept_loop(
             tokio::time::sleep(ACCEPT_BACKOFF).await;
             continue;
         };
+        // One client holds only a few connections before their upgrade, so it can't take every
+        // permit below with sockets that never finish a request. A trusted proxy speaks for many
+        // clients and is exempt; the limits after the upgrade still count each of them.
+        let Some(pending) = PendingHttp::enter(&shared, peer.ip()) else {
+            shared.metrics.reject("http-per-client");
+            drop(stream);
+            continue;
+        };
         // Past every limit at once: dropped before a byte is read, so a flood costs no task.
         let Ok(permit) = permits.clone().try_acquire_owned() else {
             shared.metrics.reject("tcp-full");
             drop(stream);
             continue;
         };
-        tokio::spawn(http::serve_tcp(shared.clone(), stream, peer, permit));
+        let shared = shared.clone();
+        tokio::spawn(async move {
+            http::serve_tcp(shared, stream, peer, permit).await;
+            // The upgrade finished serve_tcp: the socket now counts against the WebSocket limits.
+            drop(pending);
+        });
+    }
+}
+
+/// A connection before its upgrade, counted against its client's `max_http_per_client`.
+struct PendingHttp {
+    shared: Arc<Shared>,
+    key: Option<String>,
+}
+
+impl PendingHttp {
+    fn enter(shared: &Arc<Shared>, ip: std::net::IpAddr) -> Option<PendingHttp> {
+        let trusted = shared
+            .settings
+            .trusted_proxies
+            .iter()
+            .any(|cidr| cidr.contains(ip));
+        if trusted {
+            return Some(PendingHttp {
+                shared: shared.clone(),
+                key: None,
+            });
+        }
+        let key = crate::net::client_key_of(ip);
+        let mut counts = shared
+            .http_clients
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let count = counts.entry(key.clone()).or_insert(0);
+        if *count >= shared.limits().max_http_per_client {
+            return None;
+        }
+        *count += 1;
+        Some(PendingHttp {
+            shared: shared.clone(),
+            key: Some(key),
+        })
+    }
+}
+
+impl Drop for PendingHttp {
+    fn drop(&mut self) {
+        let Some(key) = &self.key else { return };
+        let mut counts = self
+            .shared
+            .http_clients
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(count) = counts.get_mut(key) {
+            *count -= 1;
+            if *count == 0 {
+                counts.remove(key);
+            }
+        }
     }
 }
 

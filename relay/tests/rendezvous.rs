@@ -159,6 +159,7 @@ async fn caps_connections_per_client_per_minute() {
 async fn caps_guests_per_client_and_rooms() {
     let relay = start(|s| {
         s.limits.max_rooms = 1;
+        s.limits.max_lobbies_per_client = 1;
     })
     .await;
     let room = id();
@@ -171,9 +172,18 @@ async fn caps_guests_per_client_and_rooms() {
     // Everyone here is one client (127.0.0.1): its share of the room is used up.
     let (mut fifth, _) = v2(&relay, &rendezvous(&room, "guest"), json!({})).await;
     assert_eq!(fifth.closed().await, closed(4002, "room-full"));
-    // And the relay holds only one room.
+    // This client may open only one room nobody hosts...
     let (mut elsewhere, _) = v2(&relay, &rendezvous(&id(), "guest"), json!({})).await;
     assert_eq!(elsewhere.closed().await, closed(4429, "busy"));
+    // ...and the relay holds only one room an owner has claimed.
+    let _owner = host(&relay, &id(), &secret(), None).await;
+    let (mut second, _) = v2(
+        &relay,
+        &rendezvous(&id(), "host"),
+        json!({ "host": secret() }),
+    )
+    .await;
+    assert_eq!(second.closed().await, closed(4429, "busy"));
 }
 
 #[tokio::test]

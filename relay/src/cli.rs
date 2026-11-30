@@ -324,10 +324,10 @@ fn serve(flags: Flags) -> i32 {
             eprintln!("draft-canvas-relay: can't listen for signals");
             return EXIT_RUNTIME;
         }
-        // A second signal while draining stops at once.
+        // A second signal while draining (SIGTERM or SIGINT) stops at once.
         tokio::select! {
             () = server.shutdown() => 0,
-            _ = tokio::signal::ctrl_c() => EXIT_RUNTIME,
+            _ = second_signal() => EXIT_RUNTIME,
         }
     })
 }
@@ -351,6 +351,29 @@ async fn signals(server: &Server) -> std::io::Result<()> {
 #[cfg(not(unix))]
 async fn signals(_server: &Server) -> std::io::Result<()> {
     tokio::signal::ctrl_c().await
+}
+
+/// Another SIGTERM or SIGINT, once shutdown has begun.
+#[cfg(unix)]
+async fn second_signal() {
+    use tokio::signal::unix::{signal, SignalKind};
+    match (
+        signal(SignalKind::terminate()),
+        signal(SignalKind::interrupt()),
+    ) {
+        (Ok(mut term), Ok(mut interrupt)) => {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = interrupt.recv() => {}
+            }
+        }
+        _ => std::future::pending().await,
+    }
+}
+
+#[cfg(not(unix))]
+async fn second_signal() {
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 #[cfg(test)]

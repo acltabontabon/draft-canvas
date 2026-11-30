@@ -38,6 +38,10 @@ impl Outlet for Link {
 pub struct Channel {
     pub host: u64,
     pub host_link: Arc<Link>,
+    /// The host side's client, for the per-client channel budget.
+    pub client: String,
+    /// When a frame last crossed the channel, either way (the relay's clock).
+    pub activity: Arc<AtomicU64>,
     /// base64url(SHA-256(ticket)), as the host registered it.
     pub ticket_hash: String,
     /// Taken when the guest pairs: a channel pairs once.
@@ -56,41 +60,164 @@ pub struct SocketEntry {
     pub owner: bool,
 }
 
+/// An owner claim, and the client that made it (for the per-client claim budget).
+#[derive(Clone, Debug)]
+pub struct ClaimEntry {
+    pub claim: Claim,
+    pub client: String,
+}
+
+/// Clients tracked by the connection rate at most; past it a new client is let through untracked
+/// (the connection limits still hold) rather than refused, so a flood of addresses can't lock
+/// everyone else out.
+const MAX_RATE_CLIENTS: usize = 65_536;
+/// Stale clients forgotten per connection, at most: pruning never stalls the lock.
+const PRUNE_PER_CONNECT: usize = 8;
+
+/// `connectionAllowed`'s sliding minute per client, with bounded upkeep: each client is queued
+/// once, oldest first, and a few are looked at per connection; one still active goes to the back.
+#[derive(Default)]
+pub struct ConnectRate {
+    times: HashMap<String, VecDeque<i64>>,
+    order: VecDeque<(i64, String)>,
+    cap: Option<usize>,
+}
+
+impl ConnectRate {
+    pub fn with_cap(cap: usize) -> ConnectRate {
+        ConnectRate {
+            cap: Some(cap),
+            ..ConnectRate::default()
+        }
+    }
+
+    pub fn clients(&self) -> usize {
+        self.times.len()
+    }
+
+    pub fn allowed(&mut self, client: &str, now: i64, limit: usize) -> bool {
+        let since = now - 60_000;
+        for _ in 0..PRUNE_PER_CONNECT {
+            if !self.order.front().is_some_and(|(at, _)| *at <= since) {
+                break;
+            }
+            let Some((_, key)) = self.order.pop_front() else {
+                break;
+            };
+            match self.times.get(&key).and_then(|times| times.back().copied()) {
+                Some(latest) if latest > since => self.order.push_back((latest, key)),
+                _ => {
+                    self.times.remove(&key);
+                }
+            }
+        }
+        if let Some(times) = self.times.get_mut(client) {
+            while times.front().is_some_and(|at| *at <= since) {
+                times.pop_front();
+            }
+            if times.len() >= limit {
+                return false;
+            }
+            times.push_back(now);
+            return true;
+        }
+        if self.times.len() >= self.cap.unwrap_or(MAX_RATE_CLIENTS) {
+            return true;
+        }
+        self.times.insert(client.to_owned(), VecDeque::from([now]));
+        self.order.push_back((now, client.to_owned()));
+        true
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     pub rooms: HashMap<RoomKey, Room>,
-    pub claims: HashMap<RoomKey, Claim>,
+    pub claims: HashMap<RoomKey, ClaimEntry>,
     pub channels: HashMap<ChannelKey, Channel>,
     pub sockets: HashMap<u64, SocketEntry>,
-    connects: HashMap<String, VecDeque<i64>>,
+    pub connects: ConnectRate,
 }
 
 impl State {
     /// Whether `client` may open another socket now: at most `limit` a minute (`connectionAllowed`).
     pub fn connection_allowed(&mut self, client: &str, now: i64, limit: usize) -> bool {
-        let since = now - 60_000;
-        if self.connects.len() > 10_000 {
-            self.connects
-                .retain(|_, times| times.back().is_some_and(|at| *at > since));
-        }
-        let times = self.connects.entry(client.to_owned()).or_default();
-        while times.front().is_some_and(|at| *at <= since) {
-            times.pop_front();
-        }
-        if times.len() >= limit {
-            return false;
-        }
-        times.push_back(now);
-        true
+        self.connects.allowed(client, now, limit)
     }
 
     pub fn channels_in(&self, room: &str) -> usize {
         self.channels.keys().filter(|(r, _)| r == room).count()
     }
 
-    /// Forgets claims that have run out; and if there are still too many, says so.
+    pub fn channels_of(&self, client: &str) -> usize {
+        self.channels
+            .values()
+            .filter(|c| c.client == client)
+            .count()
+    }
+
+    pub fn claim(&self, key: &RoomKey, now: u64) -> Option<&Claim> {
+        self.claims
+            .get(key)
+            .map(|entry| &entry.claim)
+            .filter(|claim| now < claim.until)
+    }
+
+    /// Whether a room counts against `max_rooms`: its owner has claimed it, and the claim holds.
+    pub fn hosted(&self, key: &RoomKey, now: u64) -> bool {
+        self.claim(key, now).is_some()
+    }
+
+    /// Rooms counted against `max_rooms`, besides `except`.
+    pub fn hosted_rooms(&self, now: u64, except: &RoomKey) -> usize {
+        self.rooms
+            .keys()
+            .filter(|key| *key != except && self.hosted(key, now))
+            .count()
+    }
+
+    /// Rooms no owner has claimed: guests waiting, on a budget of their own.
+    pub fn lobbies(&self, now: u64) -> Vec<RoomKey> {
+        self.rooms
+            .keys()
+            .filter(|key| !self.hosted(key, now))
+            .cloned()
+            .collect()
+    }
+
+    /// Unexpired claims `client` made, besides `except`.
+    pub fn claims_of(&self, client: &str, now: u64, except: &RoomKey) -> usize {
+        self.claims
+            .iter()
+            .filter(|(key, entry)| {
+                *key != except && entry.client == client && now < entry.claim.until
+            })
+            .count()
+    }
+
+    /// Forgets claims that have run out.
     pub fn prune_claims(&mut self, now: u64) {
-        self.claims.retain(|_, claim| now < claim.until);
+        self.claims.retain(|_, entry| now < entry.claim.until);
+    }
+
+    /// Closes both sides of every channel `select` picks with `close`.
+    pub fn close_channels(
+        &self,
+        close: Close,
+        select: impl Fn(&ChannelKey, &Channel) -> bool,
+    ) -> usize {
+        let mut closed = 0;
+        for (key, channel) in &self.channels {
+            if !select(key, channel) {
+                continue;
+            }
+            channel.host_link.close(close.code, close.reason);
+            if let Some(guest) = channel.guest.and_then(|id| self.sockets.get(&id)) {
+                guest.link.close(close.code, close.reason);
+            }
+            closed += 1;
+        }
+        closed
     }
 }
 
@@ -138,6 +265,9 @@ pub struct Shared {
     /// Sockets past the upgrade, of any kind; and of those, the ones still in their preamble.
     pub sockets: Arc<Gauge>,
     pub pending: Arc<Gauge>,
+    /// Connections each client holds before their upgrade (by `clientKey`), for
+    /// `max_http_per_client`. Its own lock: the accept loop never waits on the state's.
+    pub http_clients: Mutex<HashMap<String, usize>>,
 }
 
 impl Shared {
@@ -154,6 +284,7 @@ impl Shared {
             next_id: AtomicU64::new(1),
             sockets: Arc::new(Gauge::new()),
             pending: Arc::new(Gauge::new()),
+            http_clients: Mutex::new(HashMap::new()),
         }
     }
 
@@ -209,7 +340,7 @@ impl Shared {
         let tokens = self.tokens();
         let mut state = self.state();
         let mut closing: Vec<(u64, Close)> = Vec::new();
-        let mut rooms: Vec<(String, Close)> = Vec::new();
+        let mut rooms: Vec<(RoomKey, Close)> = Vec::new();
         for (id, entry) in &state.sockets {
             let Some(digest) = &entry.token else { continue };
             let close = match tokens.status(digest, now_unix_ms) {
@@ -225,26 +356,24 @@ impl Shared {
             };
             closing.push((*id, close));
             if entry.owner {
-                if let Some((Version::V2, room)) = &entry.room {
-                    rooms.push((room.clone(), close));
+                if let Some(key) = &entry.room {
+                    rooms.push((key.clone(), close));
                 }
             }
         }
-        for (room, close) in rooms {
-            for ((channel_room, _), channel) in &state.channels {
-                if *channel_room != room {
-                    continue;
-                }
-                closing.push((channel.host, close));
-                if let Some(guest) = channel.guest {
-                    closing.push((
-                        guest,
-                        Close {
-                            code: 4410,
-                            reason: "peer-closed",
-                        },
-                    ));
-                }
+        // A room whose owner's token goes closes whole, with all its channels, and its claim is
+        // dropped: nobody waits on in a room its owner can no longer open.
+        for (key, close) in rooms {
+            if let Some(mut room) = state.rooms.remove(&key) {
+                room.close_all(close);
+            }
+            state.claims.remove(&key);
+            if key.0 == Version::V2 {
+                let closed = state.close_channels(close, |(room, _), _| *room == key.1);
+                self.log.info(
+                    "room-close",
+                    json!({ "room": self.log.room(&key.1), "version": 2, "reason": close.reason, "channels": closed }),
+                );
             }
         }
         for (id, close) in closing {
@@ -279,13 +408,30 @@ impl Shared {
         }
     }
 
-    /// Closes rooms that have gone quiet or reached their lifetime, and forgets claims run out.
+    /// Closes rooms that have gone quiet or reached their lifetime, with their channels; closes
+    /// channels whose room's claim has run out or that have carried nothing for
+    /// `channel_idle_ms`; and forgets claims run out.
     pub fn sweep_rooms(&self) {
         let now = self.now();
         let mut state = self.state();
+        let mut activity: HashMap<&str, u64> = HashMap::new();
+        for ((room, _), channel) in &state.channels {
+            let at = channel.activity.load(Ordering::Relaxed);
+            let latest = activity.entry(room.as_str()).or_insert(0);
+            *latest = (*latest).max(at);
+        }
+        let activity: HashMap<String, u64> = activity
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect();
         let mut gone = Vec::new();
         for (key, room) in state.rooms.iter_mut() {
-            let closed = room.sweep(now);
+            let channels = if key.0 == Version::V2 {
+                activity.get(&key.1).copied().unwrap_or(0)
+            } else {
+                0
+            };
+            let closed = room.sweep_with(now, channels);
             if !closed.is_empty() || room.is_empty() {
                 gone.push((key.clone(), closed.len()));
             }
@@ -293,11 +439,35 @@ impl Shared {
         for (key, closed) in gone {
             state.rooms.remove(&key);
             if closed > 0 {
+                let channels = if key.0 == Version::V2 {
+                    state.close_channels(EXPIRED_ROOM, |(room, _), _| *room == key.1)
+                } else {
+                    0
+                };
                 self.log.info(
                     "room-close",
-                    json!({ "room": self.log.room(&key.1), "version": version_number(key.0), "reason": "swept", "sockets": closed }),
+                    json!({ "room": self.log.room(&key.1), "version": version_number(key.0), "reason": "swept", "sockets": closed, "channels": channels }),
                 );
             }
+        }
+        // A channel lives no longer than its room's claim, and not long once it falls silent.
+        let idle = self.limits().channel_idle_ms;
+        let orphaned = state.close_channels(EXPIRED_ROOM, |(room, _), _| {
+            state.claim(&(Version::V2, room.clone()), now).is_none()
+        });
+        let quiet = state.close_channels(IDLE_CHANNEL, |_, channel| {
+            channel.guest.is_some()
+                && now
+                    >= channel
+                        .activity
+                        .load(Ordering::Relaxed)
+                        .saturating_add(idle)
+        });
+        if orphaned + quiet > 0 {
+            self.log.info(
+                "channels-swept",
+                json!({ "unclaimed": orphaned, "idle": quiet }),
+            );
         }
         if state.claims.len() > state.rooms.len() {
             state.prune_claims(now);
@@ -305,6 +475,16 @@ impl Shared {
         self.update_gauges(&state);
     }
 }
+
+/// A room swept away takes its channels with it.
+const EXPIRED_ROOM: Close = Close {
+    code: 1001,
+    reason: "expired",
+};
+const IDLE_CHANNEL: Close = Close {
+    code: 1001,
+    reason: "idle",
+};
 
 pub fn version_number(version: Version) -> u8 {
     match version {
@@ -328,6 +508,29 @@ mod tests {
         assert!(state.connection_allowed(&key("2001:db8:1:3::1"), 1000, 60));
         // A minute later the budget is back.
         assert!(state.connection_allowed(&key("2001:db8:1:2::1"), 61_000, 60));
+    }
+
+    // Was: past 10,000 clients every connection scanned them all under the global lock.
+    #[test]
+    fn keeps_its_upkeep_bounded_and_its_size_capped() {
+        let mut rate = ConnectRate::with_cap(100);
+        for i in 0..100 {
+            assert!(rate.allowed(&format!("c{i}"), 0, 1));
+        }
+        assert_eq!(rate.clients(), 100);
+        // Full: a new client is let through untracked, never refused for others' numbers.
+        assert!(rate.allowed("new", 0, 1));
+        assert!(rate.allowed("new", 1, 1));
+        assert_eq!(rate.clients(), 100);
+        // A minute on, each connection forgets a few stale clients, never all of them at once.
+        assert!(rate.allowed("later", 70_000, 1));
+        assert_eq!(rate.clients(), 100 - PRUNE_PER_CONNECT + 1);
+        for i in 0..20 {
+            rate.allowed(&format!("more{i}"), 70_000, 1);
+        }
+        assert!(rate.clients() <= 100);
+        // A tracked client is still held to its budget.
+        assert!(!rate.allowed("later", 70_001, 1));
     }
 
     #[test]

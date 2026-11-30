@@ -9,8 +9,8 @@ use crate::config::{
 use crate::encoding::{base64url, is_base64url, same, sha256};
 use crate::metrics::Kind;
 use crate::net::client_key_of;
-use crate::relay::{version_number, Channel, RoomKey, Shared, SocketEntry, Version};
-use crate::room::{check_owner, renew, Close, Owner, Received, Role, Room};
+use crate::relay::{version_number, Channel, ClaimEntry, RoomKey, Shared, SocketEntry, Version};
+use crate::room::{check_owner, renew, Close, Owner, Received, Role, Room, HOST_TAKEN};
 use crate::token::{self, Verdict};
 use crate::ws::{self, Accept, FrameReader, Link, Msg, Out, ReadError};
 use hyper::upgrade::Upgraded;
@@ -18,6 +18,7 @@ use hyper_util::rt::TokioIo;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::ReadHalf;
@@ -181,6 +182,9 @@ struct Socket {
     pings: VecDeque<Instant>,
     /// Whether the client's close (or the end of the stream) has been read.
     finished_reading: bool,
+    /// Whether the socket got past version 2's preamble (version 1 has none). Until then the
+    /// closing handshake reads no more than the preamble would.
+    authenticated: bool,
 }
 
 impl Socket {
@@ -231,9 +235,16 @@ impl Socket {
         }
         let grace = self.shared.settings.timings.close_grace;
         if !self.finished_reading {
-            let any = Accept {
-                text: Some(MAX_TEXT_BYTES),
-                binary: Some(MAX_BINARY_FRAME),
+            let any = if self.authenticated {
+                Accept {
+                    text: Some(MAX_TEXT_BYTES),
+                    binary: Some(MAX_BINARY_FRAME),
+                }
+            } else {
+                Accept {
+                    text: Some(MAX_AUTH_FRAME),
+                    binary: Some(MAX_AUTH_FRAME),
+                }
             };
             let _ = tokio::time::timeout(grace, async {
                 loop {
@@ -298,6 +309,7 @@ pub async fn serve(shared: Arc<Shared>, io: TokioIo<Upgraded>, upgrade: Upgrade)
         writer,
         pings: VecDeque::new(),
         finished_reading: false,
+        authenticated: version == Version::V1,
     };
     let client = client_key_of(upgrade.client);
     let end = run(&mut socket, &upgrade, version, &client).await;
@@ -373,7 +385,10 @@ async fn run(socket: &mut Socket, upgrade: &Upgrade, version: Version, client: &
         };
         shared.metrics.pending(-1);
         match result {
-            Ok(auth) => auth,
+            Ok(auth) => {
+                socket.authenticated = true;
+                auth
+            }
             Err(end) => return end,
         }
     } else {
@@ -412,6 +427,7 @@ async fn run(socket: &mut Socket, upgrade: &Upgrade, version: Version, client: &
                 channel,
                 auth.host.as_deref().unwrap_or(""),
                 auth.ticket_hash.unwrap_or_default(),
+                client,
             )
             .await
         }
@@ -583,53 +599,80 @@ async fn rendezvous(
     let digest = secret.map(|s| sha256(s.as_bytes()));
     {
         let mut state = shared.state();
-        if !state.rooms.contains_key(&key) {
-            if state.rooms.len() >= shared.limits().max_rooms {
-                return End::Close(BUSY);
-            }
-            state
-                .rooms
-                .insert(key.clone(), Room::new(now, shared.rules));
-            shared.log.info(
-                "room-open",
-                json!({ "room": shared.log.room(&key.1), "version": version_number(key.0) }),
-            );
-        }
+        let limits = shared.limits();
         let refused = match (role, digest) {
             (Role::Host, Some(digest)) => {
-                if state.claims.len() >= shared.limits().max_claims {
+                if state.claims.len() >= limits.max_claims {
                     state.prune_claims(now);
                 }
-                let known = state.claims.contains_key(&key);
-                let owner = check_owner(state.claims.get(&key), digest, now, lifetime);
-                if !known
-                    && owner.claim().is_some()
-                    && state.claims.len() >= shared.limits().max_claims
+                let owner = check_owner(state.claim(&key, now), digest, now, lifetime);
+                let fresh = matches!(owner, Owner::Claim(_));
+                if owner == Owner::NotOwner {
+                    // Nobody else hosts the room while its claim holds; a host there is host-taken.
+                    Some(if state.rooms.get(&key).is_some_and(Room::has_host) {
+                        HOST_TAKEN
+                    } else {
+                        NOT_OWNER
+                    })
+                } else if fresh && state.claims.len() >= limits.max_claims {
+                    Some(BUSY)
+                } else if fresh
+                    && state.claims_of(client, now, &key) >= limits.max_claims_per_client
                 {
+                    // One client can't claim room after room until nobody else can host.
+                    Some(BUSY)
+                } else if !state.hosted(&key, now)
+                    && state.hosted_rooms(now, &key) >= limits.max_rooms
+                {
+                    // Only rooms an owner has claimed take a place in max_rooms.
                     Some(BUSY)
                 } else {
-                    let room = state.rooms.get_mut(&key);
-                    let refused = room.and_then(|room| room.admit_host(owner));
+                    let refused = match state.rooms.get_mut(&key) {
+                        Some(room) => room.admit_host(owner),
+                        None => None,
+                    };
                     if refused.is_none() {
                         if let Some(claim) = owner.claim() {
-                            state.claims.insert(key.clone(), claim);
+                            let entry = ClaimEntry {
+                                claim,
+                                client: client.to_owned(),
+                            };
+                            // A renewal keeps who made the claim; a fresh claim is this client's.
+                            let entry = match state.claims.get(&key) {
+                                Some(old) if !fresh => ClaimEntry {
+                                    claim,
+                                    client: old.client.clone(),
+                                },
+                                _ => entry,
+                            };
+                            state.claims.insert(key.clone(), entry);
                         }
                     }
                     refused
                 }
             }
             (Role::Host, None) => Some(INVALID),
-            (Role::Guest, _) => state
-                .rooms
-                .get(&key)
-                .and_then(|room| room.admit_guest(Some(client))),
+            (Role::Guest, _) => match state.rooms.get(&key) {
+                Some(room) => room.admit_guest(Some(client)),
+                None if state.hosted(&key, now) => {
+                    (state.hosted_rooms(now, &key) >= limits.max_rooms).then_some(BUSY)
+                }
+                // A room nobody has hosted: a lobby, on its own budget.
+                None => admit_lobby(&mut state, &shared, client, now),
+            },
         };
         if let Some(refused) = refused {
-            if state.rooms.get(&key).is_some_and(Room::is_empty) {
-                state.rooms.remove(&key);
-            }
             shared.update_gauges(&state);
             return End::Close(refused);
+        }
+        if !state.rooms.contains_key(&key) {
+            let mut room = Room::new(now, shared.rules);
+            room.opened_by = Some(client.to_owned());
+            state.rooms.insert(key.clone(), room);
+            shared.log.info(
+                "room-open",
+                json!({ "room": shared.log.room(&key.1), "version": version_number(key.0) }),
+            );
         }
         let link: Arc<dyn crate::room::Outlet> = socket.link.clone();
         if let Some(room) = state.rooms.get_mut(&key) {
@@ -691,11 +734,9 @@ async fn rendezvous(
     // As the Durable Object does: the owner's claim runs from the moment their socket goes.
     if role == Role::Host {
         let now = shared.now();
-        if let (Some(digest), Some(claim)) = (digest, state.claims.get(&key).copied()) {
-            if same(&claim.digest, &digest) {
-                state
-                    .claims
-                    .insert(key.clone(), renew(&claim, now, lifetime));
+        if let (Some(digest), Some(entry)) = (digest, state.claims.get_mut(&key)) {
+            if same(&entry.claim.digest, &digest) {
+                entry.claim = renew(&entry.claim, now, lifetime);
             }
         }
     }
@@ -705,6 +746,42 @@ async fn rendezvous(
         code: 1000,
         reason: "",
     }))
+}
+
+/// Whether a guest may open a room nobody has hosted. Each client opens only a few; when all of
+/// them are taken, the quietest is closed to make room, so waiting rooms can never keep owners out.
+fn admit_lobby(
+    state: &mut crate::relay::State,
+    shared: &Shared,
+    client: &str,
+    now: u64,
+) -> Option<Close> {
+    let limits = shared.limits();
+    let lobbies = state.lobbies(now);
+    let mine = lobbies
+        .iter()
+        .filter(|key| {
+            state
+                .rooms
+                .get(*key)
+                .is_some_and(|room| room.opened_by.as_deref() == Some(client))
+        })
+        .count();
+    if mine >= limits.max_lobbies_per_client || limits.max_lobbies == 0 {
+        return Some(BUSY);
+    }
+    if lobbies.len() >= limits.max_lobbies {
+        let quietest = lobbies
+            .iter()
+            .min_by_key(|key| state.rooms.get(*key).map_or(0, Room::last))
+            .cloned();
+        if let Some(key) = quietest {
+            if let Some(mut room) = state.rooms.remove(&key) {
+                room.close_all(BUSY);
+            }
+        }
+    }
+    None
 }
 
 // ── Carry channels ───────────────────────────────────────────────────────────────────────────────
@@ -725,34 +802,41 @@ async fn carry_host(
     channel: &str,
     secret: &str,
     ticket_hash: String,
+    client: &str,
 ) -> End {
     let shared = socket.shared.clone();
     let id = socket.id;
     let key = (room.to_owned(), channel.to_owned());
     let (pair_tx, pair_rx) = oneshot::channel();
+    let activity = Arc::new(AtomicU64::new(shared.now()));
     {
         let mut state = shared.state();
         let now = shared.now();
         let room_key: RoomKey = (Version::V2, room.to_owned());
         // The room's current owner only: a channel never makes a claim of its own.
-        let owner = match state.claims.get(&room_key) {
-            Some(claim) if now < claim.until => check_owner(
+        let owner = match state.claim(&room_key, now) {
+            Some(claim) => check_owner(
                 Some(claim),
                 sha256(secret.as_bytes()),
                 now,
                 shared.rules.lifetime_ms,
             ),
-            _ => Owner::NotOwner,
+            None => Owner::NotOwner,
         };
         let Owner::Owner(claim) = owner else {
             return End::Close(NOT_OWNER);
         };
-        state.claims.insert(room_key, claim);
+        if let Some(entry) = state.claims.get_mut(&room_key) {
+            entry.claim = claim;
+        }
         if state.channels.contains_key(&key) {
             return End::Close(CHANNEL_TAKEN);
         }
-        if state.channels.len() >= shared.limits().max_channels
-            || state.channels_in(room) >= shared.limits().channels_per_room
+        let limits = shared.limits();
+        if state.channels.len() >= limits.max_channels
+            || state.channels_in(room) >= limits.channels_per_room
+            // One client can't hold every channel the relay has, however many rooms it owns.
+            || state.channels_of(client) >= limits.max_channels_per_client
         {
             return End::Close(BUSY);
         }
@@ -761,6 +845,8 @@ async fn carry_host(
             Channel {
                 host: id,
                 host_link: socket.link.clone(),
+                client: client.to_owned(),
+                activity: activity.clone(),
                 ticket_hash,
                 pair: Some(pair_tx),
                 guest: None,
@@ -810,7 +896,7 @@ async fn carry_host(
                 "channel-paired",
                 json!({ "room": shared.log.room(room), "channel": shared.log.room(channel) }),
             );
-            let end = pipe(socket, &guest).await;
+            let end = pipe(socket, &guest, &activity).await;
             // This side's own close first: once the pair hears of it, it closes this side with
             // 4410, and the first close asked for is the one sent.
             socket.end(&end);
@@ -867,6 +953,8 @@ async fn carry_guest(socket: &mut Socket, room: &str, channel: &str, ticket: &st
             return guest_refused(&shared, "ticket-used");
         };
         entry.guest = Some(socket.id);
+        entry.activity.store(shared.now(), Ordering::Relaxed);
+        let activity = entry.activity.clone();
         let host = entry.host_link.clone();
         let paired = json!({ "t": "paired" }).to_string();
         host.control_text(paired.clone());
@@ -878,9 +966,10 @@ async fn carry_guest(socket: &mut Socket, room: &str, channel: &str, ticket: &st
             entry.channel = Some(key.clone());
             entry.room = Some((Version::V2, room.to_owned()));
         }
-        host
+        (host, activity)
     };
-    let end = pipe(socket, &host).await;
+    let (host, activity) = host;
+    let end = pipe(socket, &host, &activity).await;
     // As on the host side: the side that broke a rule keeps its own code; only its pair gets 4410.
     socket.end(&end);
     host.close(PEER_CLOSED.code, PEER_CLOSED.reason);
@@ -902,7 +991,7 @@ fn guest_refused(shared: &Shared, reason: &str) -> End {
 
 /// Forwards this socket's frames to `other`, in order, unchanged. When `other` can't take more,
 /// this side stops reading (the TCP window then stops its sender); stuck for `stuck`, both close.
-async fn pipe(socket: &mut Socket, other: &Arc<Link>) -> End {
+async fn pipe(socket: &mut Socket, other: &Arc<Link>, activity: &AtomicU64) -> End {
     let shared = socket.shared.clone();
     let stuck = shared.settings.timings.stuck;
     let mut silence = socket.silence_deadline();
@@ -922,7 +1011,10 @@ async fn pipe(socket: &mut Socket, other: &Arc<Link>) -> End {
                     sent = tokio::time::timeout(stuck, other.carry(frame)) => sent,
                 };
                 match sent {
-                    Ok(Ok(())) => shared.metrics.forwarded(Kind::Carry, len),
+                    Ok(Ok(())) => {
+                        shared.metrics.forwarded(Kind::Carry, len);
+                        activity.store(shared.now(), Ordering::Relaxed);
+                    }
                     // The other side's writer has stopped: it is closing, and so is this side.
                     Ok(Err(ws::WriterStopped)) => return End::Close(PEER_CLOSED),
                     Err(_) => {

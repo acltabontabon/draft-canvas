@@ -240,6 +240,15 @@ impl Client {
         }
     }
 
+    /// The next frame's close code, or `None` for any other frame (1006 if the stream ended).
+    pub async fn ws_next(&mut self) -> Option<u16> {
+        match self.ws.next().await {
+            Some(Ok(Message::Close(frame))) => Some(frame.map_or(1005, |f| u16::from(f.code))),
+            Some(Ok(_)) => None,
+            _ => Some(1006),
+        }
+    }
+
     pub async fn close(&mut self) {
         let _ = self.ws.close(None).await;
     }

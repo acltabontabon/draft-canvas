@@ -113,6 +113,9 @@ Rules a relay enforces:
 - A relay never drops, duplicates, reorders or rewrites a carried frame. When it cannot keep up, it
   stops reading from the sender; a side stuck for 30 seconds is closed (1013) with its pair.
 - No more than `limits.channels` carry channels per room.
+- A channel closes with its room, when the owner's claim runs out, and after `channel_idle` (10 minutes
+  by default) with no frame either way, each with 1001. The app's sessions send a heartbeat every
+  5 seconds, so only a channel nobody uses reaches that.
 
 ### Close codes
 

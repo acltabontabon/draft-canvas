@@ -147,6 +147,9 @@ pub struct Room {
     born: u64,
     last: u64,
     rules: Rules,
+    /// Who opened the room (its first socket's client), for the per-client budget of rooms no
+    /// owner has claimed.
+    pub opened_by: Option<String>,
 }
 
 /// The parts of `[limits]` a room reads.
@@ -215,7 +218,13 @@ impl Room {
             born: now,
             last: now,
             rules,
+            opened_by: None,
         }
+    }
+
+    /// The room's latest activity.
+    pub fn last(&self) -> u64 {
+        self.last
     }
 
     pub fn is_empty(&self) -> bool {
@@ -306,7 +315,6 @@ impl Room {
         if self.peers.is_empty() {
             self.born = now;
         }
-        self.last = self.last.max(now);
         self.peers.push(Peer {
             id,
             role,
@@ -317,6 +325,11 @@ impl Room {
             bad: 0,
             out: out.clone(),
         });
+        // An arrival is activity only where there is a host to meet: guests coming and going in a
+        // room nobody has hosted must not keep it, and its place, from ever going idle.
+        if self.has_host() {
+            self.last = self.last.max(now);
+        }
         let mut stalled = Vec::new();
         match role {
             Role::Host => {
@@ -442,7 +455,6 @@ impl Room {
             }
             return Received::Dropped;
         };
-        self.last = self.last.max(now);
         let role = peer.role;
         let from_tag = peer.tag.clone();
         // A frame for someone not here is dropped quietly: a guest may knock before the owner
@@ -462,6 +474,8 @@ impl Room {
         };
         let len = data.len();
         if target.out.send(text) {
+            // Only a frame that reached someone is activity: knocking on an empty room isn't.
+            self.last = self.last.max(now);
             Received::Delivered(len)
         } else {
             let stalled = target.id;
@@ -479,12 +493,19 @@ impl Room {
     /// Closes the whole room if it has gone idle or reached its lifetime; everyone goes at once, so
     /// nobody is told about anybody else. Returns the ids closed.
     pub fn sweep(&mut self, now: u64) -> Vec<u64> {
+        self.sweep_with(now, 0)
+    }
+
+    /// `sweep`, counting `activity` (the room's carry channels' latest frame) as the room's too: a
+    /// session's traffic moves to its channels, and its rendezvous room must not idle under it.
+    pub fn sweep_with(&mut self, now: u64, activity: u64) -> Vec<u64> {
         if self.peers.is_empty() {
             return Vec::new();
         }
+        let last = self.last.max(activity);
         let close = if now >= self.born + self.rules.lifetime_ms {
             EXPIRED
-        } else if now >= self.last + self.rules.idle_ms {
+        } else if now >= last + self.rules.idle_ms {
             IDLE
         } else {
             return Vec::new();
@@ -1049,6 +1070,41 @@ mod tests {
         assert_eq!(w.room.sweep(DEFAULT.lifetime_ms).len(), 2);
         assert_eq!(host_out.closed(), Some(EXPIRED));
         assert_eq!(last.closed(), Some(EXPIRED));
+    }
+
+    // Was: a guest knocking every few minutes on a room no owner had opened kept it, and its place
+    // in max_rooms, for good.
+    #[test]
+    fn lets_a_room_without_a_host_go_idle_however_often_guests_knock_or_come_back() {
+        let mut w = World::new();
+        let (guest, _) = w.guest(0);
+        for minute in 1..15 {
+            assert_eq!(
+                w.send(
+                    guest,
+                    json!({ "to": "host", "data": "knock" }),
+                    minute * MINUTE
+                ),
+                Received::Dropped
+            );
+            let (again, _) = w.guest(minute * MINUTE);
+            w.room.departed(again);
+        }
+        assert_eq!(w.room.last(), 0);
+        assert_eq!(w.room.sweep(DEFAULT.idle_ms).len(), 1);
+    }
+
+    #[test]
+    fn counts_a_room_s_channels_as_its_activity() {
+        let mut w = World::new();
+        w.host(0);
+        assert!(w.room.sweep_with(DEFAULT.idle_ms, 5 * MINUTE).is_empty());
+        assert_eq!(
+            w.room
+                .sweep_with(5 * MINUTE + DEFAULT.idle_ms, 5 * MINUTE)
+                .len(),
+            1
+        );
     }
 
     #[test]

@@ -194,7 +194,8 @@ told so rather than failing silently.
 
 A restarted relay remembers no rooms, so the first host to return claims each one. Someone who holds
 a session link (and a token, if the relay asks for one) could claim it before the owner, which
-stops the session from reconnecting through that room. They still can't read it or pass for the
+stops the session from reconnecting through that room until the claim runs out, 12 hours after its
+holder leaves. Restart while sessions are idle where you can. They still can't read it or pass for the
 owner: guests check the owner's signature, so the owner starts a new session with a new link.
 
 ## Build your own
