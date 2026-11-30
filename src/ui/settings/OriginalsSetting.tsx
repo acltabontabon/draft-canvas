@@ -149,7 +149,7 @@ export function OriginalsSetting() {
             <p className="dc-export-note">
               {summary.encrypted === summary.count
                 ? `All ${diagrams(summary.count)} were stored encrypted in this browser.`
-                : `${summary.encrypted} of these ${diagrams(summary.count)} were stored encrypted in this browser.`}{' '}
+                : `${summary.encrypted} of these ${diagrams(summary.count)} ${summary.encrypted === 1 ? 'was' : 'were'} stored encrypted in this browser.`}{' '}
               This backup is not.
             </p>
           )}

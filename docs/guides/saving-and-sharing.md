@@ -39,9 +39,15 @@ before 2.0**:
   stored encrypted by 1.11 or earlier.
 - **Remove…** deletes the copies after asking. Your diagrams stay as they are.
 
+![History settings, Storage: Copies from before 2.0, two diagrams, with Protected chosen and a passphrase asked for.](../media/guides/copies-before-2.png)
+
+![The same row with Plain backup chosen, saying one of the two copies was stored encrypted and this backup is not.](../media/guides/copies-before-2-plain.png)
+
 A Draft Canvas 1.x tab left open can't save once 2.0 has opened: export from it, then reload it. If
 2.0 says a tab running an older version is open, switch to that tab, export or save your work, and
 close it; 2.0 then continues on its own.
+
+![Draft Canvas waiting on a tab running an older version, saying what to do there.](../media/guides/older-tab-waiting.png)
 
 ## Export a file
 

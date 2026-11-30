@@ -223,7 +223,7 @@ test('Settings lists the copies from before 2.0, downloads them protected or pla
   // Plain needs choosing, and says how many were encrypted.
   await row.getByRole('button', { name: 'Download…' }).click();
   await form.getByRole('radio', { name: /Plain backup/ }).check();
-  await expect(form).toContainText('1 of these 2 diagrams were stored encrypted in this browser. This backup is not.');
+  await expect(form).toContainText('1 of these 2 diagrams was stored encrypted in this browser. This backup is not.');
   await storage.evaluate((section) => section.scrollIntoView({ block: 'end' }));
   await settings.screenshot({ path: test.info().outputPath('copies-download-plain.png') });
   download = page.waitForEvent('download');

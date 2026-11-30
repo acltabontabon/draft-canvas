@@ -51,8 +51,10 @@ export async function seedV1(page: Page, rows: SeedRow[]): Promise<void> {
       let body: unknown = { id: metadata.id, storageVersion: 2, stamp: stamp ?? `b_v1_${metadata.id}`, document };
       if (encrypt) {
         // The very code 1.0–1.11 encrypted with, and the key store it left behind.
-        const keyStore = await import(/* @vite-ignore */ '/src/crypto/keyStore.ts');
-        const cipher = await import(/* @vite-ignore */ '/src/crypto/documentCipher.ts');
+        const keyStorePath: string = '/src/crypto/keyStore.ts';
+        const cipherPath: string = '/src/crypto/documentCipher.ts';
+        const keyStore = (await import(/* @vite-ignore */ keyStorePath)) as { getOrCreateMasterKey: () => Promise<CryptoKey> };
+        const cipher = (await import(/* @vite-ignore */ cipherPath)) as { encryptDocument: (document: unknown, key: CryptoKey) => Promise<unknown> };
         body = await cipher.encryptDocument(document, await keyStore.getOrCreateMasterKey());
       }
       bodies.push(body);
