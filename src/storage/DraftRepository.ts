@@ -1,6 +1,7 @@
 import { totals } from '../depth/tree';
 import { libraryShapeOf } from '../document/shape';
 import type { DraftDocument, DraftSummary, Project } from '../document/types';
+import type { Receipt } from './transfer/plan';
 
 /**
  * Persistence contract. Two implementations exist: IndexedDB (the real one) and
@@ -54,6 +55,18 @@ export interface DraftRepository {
   save(document: DraftDocument, base?: SharedMetadata, options?: SaveOptions): Promise<SharedMetadata | void>;
   /** Whether anything is stored under `id` — readable or not. */
   has(id: string): Promise<boolean>;
+  /**
+   * Bring to Stable (`storage/transfer/`): the receipts stored for these keys, whatever has become of
+   * what they brought. Absent where a repository keeps none.
+   */
+  transferReceipts?(keys: string[]): Promise<Map<string, Receipt>>;
+  /**
+   * A brought diagram and its receipt, stored together or not at all. The receipt's generation is
+   * raised over any earlier one under the same key, whose diagram has since gone.
+   */
+  saveTransferred?(document: DraftDocument, receipt: Receipt): Promise<void>;
+  /** Records what an earlier transfer's history became, on its receipt. */
+  recordTransferredHistory?(key: string, history: NonNullable<Receipt['history']>): Promise<void>;
   remove(id: string): Promise<void>;
   rename(id: string, title: string): Promise<void>;
   /** Estimated bytes used, when the browser will tell us. */

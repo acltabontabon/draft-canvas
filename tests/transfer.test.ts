@@ -42,12 +42,17 @@ class MemoryStore implements TransferStore {
   async historyExists(repoId: string) {
     return this.histories.has(repoId);
   }
-  async importHistory({ bytes, repoId, destinationId }: { bytes: Uint8Array; repoId: string; destinationId: string }) {
-    const held = this.histories.get(repoId);
-    if (held && sha256Hex(new TextDecoder().decode(held.bytes)) === sha256Hex(new TextDecoder().decode(bytes))) return 'already' as const;
+  /** As the real one: a repository per destination and history, replacing an untouched earlier one. */
+  async importHistory({ bytes, key, destinationId, previous }: { bytes: Uint8Array; key: string; destinationId: string; previous?: { key: string; repoId: string } }) {
+    const repoId = `xfer_${sha256Hex(`${destinationId}\n${key}`).slice(0, 32)}`;
+    if (this.histories.has(repoId)) return { outcome: 'already' as const, repoId };
+    if (previous && this.touched.has(previous.repoId)) return { outcome: 'kept' as const };
+    if (previous) this.histories.delete(previous.repoId);
     this.histories.set(repoId, { bytes, destinationId });
-    return 'added' as const;
+    return { outcome: 'added' as const, repoId };
   }
+  /** Repositories Stable has recorded new revisions in since they were brought. */
+  touched = new Set<string>();
   async recordHistory(docKey: string, history: NonNullable<Receipt['history']>) {
     if (this.failRecordHistory) throw new Error('crashed');
     this.receipts.set(docKey, { ...this.receipts.get(docKey)!, history });
@@ -258,9 +263,9 @@ describe('Bring to Stable', () => {
       const a = diagram('Checkout');
       const { sent } = await run(store, [candidate(a, a.metadata.id, bundle('rev-1'))]);
       expect(sent.kind === 'done' && sent.items[0]!.history).toBe('added');
-      const [repoId, held] = [...store.histories.entries()][0]!;
-      expect(repoId).toBe(`xfer_${sha256Hex(`lib_${a.metadata.id}`).slice(0, 32)}`);
+      const [, held] = [...store.histories.entries()][0]!;
       expect(held.destinationId).toBe(a.metadata.id);
+      expect([...store.receipts.values()][0]!.history?.repoId).toBe([...store.histories.keys()][0]);
     });
 
     it('is never attached to a Stable diagram that merely matches', async () => {
@@ -291,6 +296,16 @@ describe('Bring to Stable', () => {
       store.failRecordHistory = false;
       const retried = await run(store, [candidate(a, a.metadata.id, bundle('rev-1 rev-2 rev-3'))]);
       expect(retried.sent.kind === 'done' && retried.sent.items[0]!.history).toBe('already');
+      expect(store.histories.size).toBe(1);
+    });
+
+    it('leaves history Stable has added to as it is', async () => {
+      const store = new MemoryStore();
+      const a = diagram('Checkout');
+      await run(store, [candidate(a, a.metadata.id, bundle('rev-1'))]);
+      store.touched.add([...store.histories.keys()][0]!);
+      const again = await run(store, [candidate(a, a.metadata.id, bundle('rev-1 rev-2'))]);
+      expect(again.sent.kind === 'done' && again.sent.items[0]!.history).toBe('kept');
       expect(store.histories.size).toBe(1);
     });
   });

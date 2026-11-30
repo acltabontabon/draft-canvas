@@ -44,11 +44,19 @@ export interface TransferStore {
   commitDiagram(document: DraftDocument, receipt: Receipt): Promise<void>;
   historyExists(repoId: string): Promise<boolean>;
   /**
-   * A history bundle, imported as repository `repoId` and bound to the Stable diagram
-   * `destinationId` only. `kept` when that repository already holds history the bundle doesn't
-   * extend: Stable's history is left as it is.
+   * A history bundle (identified by `key`), imported into a repository of its own, named after the
+   * destination and the key so a repeat finds it, and bound to the Stable diagram `destinationId`
+   * only. `previous` is what an earlier transfer brought there: replaced only while Stable has added
+   * nothing to it, else left as it is (`kept`).
    */
-  importHistory(input: { bytes: Uint8Array; repoId: string; destinationId: string; documentId: string; title: string }): Promise<Exclude<HistoryOutcome, 'failed'>>;
+  importHistory(input: {
+    bytes: Uint8Array;
+    key: string;
+    destinationId: string;
+    documentId: string;
+    title: string;
+    previous?: { key: string; repoId: string };
+  }): Promise<{ outcome: Exclude<HistoryOutcome, 'failed'>; repoId?: string }>;
   recordHistory(docKey: string, history: NonNullable<Receipt['history']>): Promise<void>;
   styleKeys(keys: string[]): Promise<Set<string>>;
   /** A style added under its key if absent; nothing is overwritten. */
@@ -274,10 +282,19 @@ async function receive(host: ReceiveHost, options: ReceiveOptions): Promise<Inco
           result.history = 'failed';
           result.reason = `Its history: ${incoming.history.error}`;
         } else if (item.history) {
-          const repoId = `xfer_${sha256Hex(`lib_${brought.destinationId}`).slice(0, 32)}`;
           try {
-            result.history = await store.importHistory({ bytes: incoming.history, repoId, destinationId: brought.destinationId, documentId: document.metadata.id, title: document.metadata.title });
-            if (result.history === 'added' || result.history === 'already') await store.recordHistory(docKey, { key: item.history.key, repoId, at: now() });
+            const imported = await store.importHistory({
+              bytes: incoming.history,
+              key: item.history.key,
+              destinationId: brought.destinationId,
+              documentId: document.metadata.id,
+              title: document.metadata.title,
+              ...(receipt?.history ? { previous: { key: receipt.history.key, repoId: receipt.history.repoId } } : {}),
+            });
+            result.history = imported.outcome;
+            if (imported.repoId && (imported.outcome === 'added' || imported.outcome === 'already')) {
+              await store.recordHistory(docKey, { key: item.history.key, repoId: imported.repoId, at: now() });
+            }
           } catch (error) {
             result.history = 'failed';
             result.reason = error instanceof Error ? `Its history: ${error.message}` : 'Its history could not be stored.';
