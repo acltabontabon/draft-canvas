@@ -223,7 +223,7 @@ function AboutDialogBody() {
   const lastSeenProductRelease = useUiStore((state) => state.lastSeenProductRelease);
   const markProductReleaseSeen = useUiStore((state) => state.markProductReleaseSeen);
 
-  const [view, setView] = useState<View>({ kind: 'about' });
+  const [view, setView] = useState<View>(() => ({ kind: useUiStore.getState().aboutView }));
   const isFirstRender = useRef(true);
   const headingRef = useRef<HTMLHeadingElement>(null);
 

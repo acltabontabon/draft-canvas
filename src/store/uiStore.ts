@@ -570,6 +570,8 @@ export interface UiStore {
   fitRequestId: number;
   exportOpen: boolean;
   aboutOpen: boolean;
+  /** Which view About opens on: itself, or What's New (the major-version welcome's way in). */
+  aboutView: 'about' | 'whats-new';
   diagnosticsOpen: boolean;
   /** Whether the Collaborate dialog (`ui/collab/CollaborateDialog.tsx`) is open. */
   collabOpen: boolean;
@@ -1004,7 +1006,7 @@ export interface UiStore {
   setExportOpen: (open: boolean) => void;
   setReadOnly: (readOnly: UiStore['readOnly']) => void;
   setHistoryLens: (open: boolean) => void;
-  setAboutOpen: (open: boolean) => void;
+  setAboutOpen: (open: boolean, view?: 'about' | 'whats-new') => void;
   setDiagnosticsOpen: (open: boolean) => void;
   setCollabOpen: (open: boolean) => void;
   setJoinInvite: (payload: string | null) => void;
@@ -1234,6 +1236,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   fitRequestId: 0,
   exportOpen: false,
   aboutOpen: false,
+  aboutView: 'about',
   diagnosticsOpen: false,
   collabOpen: false,
   joinInvite: null,
@@ -1355,7 +1358,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   // try to put a drawing on a diagram that is being read, or on the live one behind the lens.
   setReadOnly: (readOnly) => set(readOnly ? { readOnly, junctionPlacing: null } : { readOnly }),
   setHistoryLens: (historyLens) => set(historyLens ? { historyLens, junctionPlacing: null } : { historyLens }),
-  setAboutOpen: (aboutOpen) => set({ aboutOpen }),
+  setAboutOpen: (aboutOpen, aboutView = 'about') => set({ aboutOpen, aboutView }),
   setDiagnosticsOpen: (diagnosticsOpen) => set({ diagnosticsOpen }),
   setCollabOpen: (collabOpen) => set({ collabOpen }),
   setJoinInvite: (joinInvite) => set({ joinInvite }),

@@ -16,6 +16,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   keep, and optionally their history and your styles, tab to tab, after you confirm in Stable.
   Nothing is replaced, and trying again never brings anything twice. See
   [Draft Canvas Preview](docs/guides/preview.md).
+- **A welcome to 2.0** — The first time an existing workspace opens in 2.0, Home says so once:
+  your workspace is ready, and your diagrams are upgraded safely as you work with them. Each copy
+  of a 1.x diagram is kept as it was. It's put away for good with one click, and **Explore what's
+  new** opens What's New.
 - **Bring your own relay** — Run a live session through a relay you, your organization or someone
   you trust runs: paste its address in **Collaborate**, connect, start. The whole session goes
   through it, encrypted end to end, and never through Draft Canvas. The relay is one small program

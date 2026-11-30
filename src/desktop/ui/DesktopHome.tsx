@@ -4,6 +4,7 @@ import { relativeTime } from '../../lib/relativeTime';
 import { Button } from '../../ui/common/Button';
 import { Icon } from '../../ui/common/Icon';
 import { LibraryBrand } from '../../ui/Library/LibraryBrand';
+import { DesktopMajorWelcome } from '../../ui/Library/MajorWelcome';
 import { LivingCanvas } from '../../ui/Library/LivingCanvas';
 import type { ProjectFile } from '../api';
 import { recallBrowse } from '../browseMemory';
@@ -177,6 +178,11 @@ export function DesktopHome() {
           {hasDiagrams && <Button variant="quiet" icon="search" title={`Find a diagram (${chord(mac, 'F')})`} aria-label="Find a diagram" onClick={() => setBrowse('all')} />}
         </div>
       </header>
+
+      {/* Once after a new major version (`MajorWelcome.tsx`). */}
+      <div className="dc-desk-notice">
+        <DesktopMajorWelcome source={controller as Parameters<typeof DesktopMajorWelcome>[0]['source']} />
+      </div>
 
       <main className="dc-desk-stage">
         {/* Nothing is drawn until Home knows whether this is a first run: then the right hero arrives once. */}

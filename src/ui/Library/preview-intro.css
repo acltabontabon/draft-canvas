@@ -86,3 +86,21 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
+
+/* The major-version welcome shares the intro's card; its facts are a quiet list, each one shown true. */
+.dc-major-welcome-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}
+
+.dc-major-welcome-facts li::before {
+  content: '✓' / '';
+  margin-right: 6px;
+  color: var(--dc-library-accent-text, var(--dc-text-muted));
+}
