@@ -37,7 +37,7 @@ try {
       }
     });
     if (!reviewed) {
-      throw new Error(`The selected source is outside the reviewed history of ${branches.join(', ')}.`);
+      throw new Error('The selected source is outside the reviewed history of the trusted branches.');
     }
     console.log(revision);
   }
