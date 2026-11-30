@@ -66,6 +66,7 @@ updates.
   `main` builds a tag only if it is in `main`'s history, because that run can write `main`'s caches.
   For a tag that isn't (a preview tagged on another branch), run the workflow from the tag itself:
   `gh workflow run desktop-release.yml --ref TAG -f tag=TAG`.
+  A tag from before the CLI or the relay existed is rebuilt without them.
 
 ## Release gates
 

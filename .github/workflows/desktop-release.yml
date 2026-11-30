@@ -80,6 +80,8 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       preview: ${{ steps.version.outputs.preview }}
       revision: ${{ steps.source.outputs.revision }}
+      cli: ${{ steps.parts.outputs.cli }}
+      relay: ${{ steps.parts.outputs.relay }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -105,6 +107,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22.22.2
+      # A release from before the command-line tool or the relay has neither to build. Its rebuild
+      # skips what its source lacks; publishing still requires every part the source does have.
+      - id: parts
+        run: |
+          echo "cli=$(node -p "'cli:build' in require('./package.json').scripts")" >> "$GITHUB_OUTPUT"
+          if [ -f relay/Cargo.toml ]; then echo "relay=true"; else echo "relay=false"; fi >> "$GITHUB_OUTPUT"
       - id: version
         run: |
           case "$TAG" in
@@ -439,7 +447,7 @@ jobs:
   # downloads exactly this file.
   cli:
     needs: [verify, acceptance, draft]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.acceptance.result == 'success' && needs.draft.result != 'failure' }}
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.acceptance.result == 'success' && needs.draft.result != 'failure' && needs.verify.outputs.cli == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -479,7 +487,7 @@ jobs:
   relay:
     name: relay (${{ matrix.arch }})
     needs: [verify, acceptance, draft]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.acceptance.result == 'success' && needs.draft.result != 'failure' }}
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.acceptance.result == 'success' && needs.draft.result != 'failure' && needs.verify.outputs.relay == 'true' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -551,7 +559,11 @@ jobs:
   # never "Latest"; a stable release leaves draft only after every package passed.
   publish:
     needs: [verify, build, cli, relay]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.cli.result == 'success' && needs.relay.result == 'success' }}
+    # A skipped part is accepted only where the source has none: one that exists must have built.
+    if: >-
+      ${{ !cancelled() && needs.verify.result == 'success' && needs.build.result == 'success'
+      && (needs.cli.result == 'success' || (needs.verify.outputs.cli == 'false' && needs.cli.result == 'skipped'))
+      && (needs.relay.result == 'success' || (needs.verify.outputs.relay == 'false' && needs.relay.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -607,7 +619,7 @@ jobs:
   # branch republishes the archives but never moves an image tag.
   relay-image:
     needs: [verify, publish]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && github.ref_type == 'tag' }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.verify.outputs.relay == 'true' && github.ref_type == 'tag' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

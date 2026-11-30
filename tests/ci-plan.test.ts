@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const script = fileURLToPath(new URL('../scripts/ci-plan.mjs', import.meta.url));
@@ -353,6 +354,48 @@ describe('standalone desktop release verification', () => {
     expect(release.indexOf('uses: actions/setup-node@')).toBeGreaterThan(validate);
   });
 
+  it.each([
+    ['a release from before the command-line tool and the relay', {}, {}, 'false', 'false'],
+    ['a release with the command-line tool and no relay', { 'cli:build': 'x' }, {}, 'true', 'false'],
+    ['a release with both', { 'cli:build': 'x' }, { 'relay/Cargo.toml': '' }, 'true', 'true'],
+  ])('builds only the parts the source has: %s', (_, scripts, files: Record<string, string>, cli, relay) => {
+    const step = release.match(/      - id: parts\n        run: \|\n((?:          .*\n)+)/)![1]!;
+    const dir = mkdtempSync(join(tmpdir(), 'release-parts-'));
+    try {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts }));
+      for (const [path, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), text);
+      }
+      const output = join(dir, 'output');
+      writeFileSync(output, '');
+      expect(spawnSync('bash', ['-eo', 'pipefail', '-c', step], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output } }).status).toBe(0);
+      expect(readFileSync(output, 'utf8')).toBe(`cli=${cli}\nrelay=${relay}\n`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('publishes without a part only when the source has none, never when one failed to build', () => {
+    const expression = release.match(/\n  publish:\n[\s\S]*?    if: >-\n      \$\{\{ ([\s\S]*?) \}\}\n/)![1]!.replaceAll('!cancelled()', 'true');
+    const publishes = (has: { cli: boolean; relay: boolean }, results: { cli: string; relay: string }) => {
+      const needs = {
+        verify: { result: 'success', outputs: { cli: String(has.cli), relay: String(has.relay) } },
+        build: { result: 'success' }, cli: { result: results.cli }, relay: { result: results.relay },
+      };
+      // The expression is this repository's own workflow text, in operators JavaScript shares.
+      return runInNewContext(expression, { needs }) as boolean;
+    };
+    expect(publishes({ cli: true, relay: true }, { cli: 'success', relay: 'success' })).toBe(true);
+    expect(publishes({ cli: false, relay: false }, { cli: 'skipped', relay: 'skipped' })).toBe(true);
+    expect(publishes({ cli: true, relay: false }, { cli: 'success', relay: 'skipped' })).toBe(true);
+    for (const result of ['failure', 'cancelled', 'skipped']) {
+      expect(publishes({ cli: true, relay: true }, { cli: result, relay: 'success' })).toBe(false);
+      expect(publishes({ cli: true, relay: true }, { cli: 'success', relay: result })).toBe(false);
+    }
+    expect(publishes({ cli: false, relay: false }, { cli: 'failure', relay: 'skipped' })).toBe(false);
+  });
+
   it.each(['true', 'false'])('requires all desktop jobs with shared scope %s', (scope) => {
     const checks = { source: { result: 'success' }, shared: { result: scope === 'true' ? 'success' : 'skipped' },
       frontend: { result: 'success' }, rust: { result: 'success' } };
@@ -425,7 +468,7 @@ describe('standalone desktop release verification', () => {
     expect(release).toContain("needs.relay.result == 'success'");
     expect(release).toContain('"installers/Draft-Canvas_${VERSION}_relay_linux_${ARCH}.tar.gz"');
     expect(release).toMatch(/arch: x64\n[\s\S]*?target: x86_64-unknown-linux-musl[\s\S]*?arch: arm64\n[\s\S]*?target: aarch64-unknown-linux-musl/);
-    expect(release).toContain("    if: ${{ !cancelled() && needs.publish.result == 'success' && github.ref_type == 'tag' }}\n");
+    expect(release).toContain("    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.verify.outputs.relay == 'true' && github.ref_type == 'tag' }}\n");
     expect(release).toMatch(/relay-image:[\s\S]*?packages: write[\s\S]*?sha256sum --check --strict[\s\S]*?gh attestation verify[\s\S]*?severity-cutoff: critical[\s\S]*?push-to-registry: true/);
     expect(release).toContain('--target runtime-prebuilt');
     expect(release).toMatch(/cargo build --manifest-path relay\/Cargo.toml --release --locked/);
