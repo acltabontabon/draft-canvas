@@ -551,7 +551,17 @@ function main() {
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+// Run as a script, not imported. An argument that is not a file (as when `node -e` imports this
+// with its own arguments) means "imported", never a crash.
+function invokedDirectly() {
+  try {
+    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   try {
     main();
   } catch (error) {
