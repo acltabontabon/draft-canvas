@@ -864,6 +864,8 @@ async fn carry_host(
     let deadline = Instant::now() + shared.settings.timings.pair;
     let mut silence = socket.silence_deadline();
     let mut pair_rx = pair_rx;
+    // A frame that arrived together with the pairing: the first to be carried.
+    let mut first = None;
     let paired = loop {
         let msg = tokio::select! {
             biased;
@@ -884,8 +886,15 @@ async fn carry_host(
                 }
             }
             Ok(Msg::Pong) => {}
-            // Nothing is carried before `paired`.
-            Ok(Msg::Binary(_) | Msg::Text(_)) => break Err(End::Close(INVALID)),
+            // Nothing is carried before `paired`. This task may only now be learning of it: the
+            // guest was handed over before the owner could hear it, so ask again before judging.
+            Ok(msg @ (Msg::Binary(_) | Msg::Text(_))) => match pair_rx.try_recv() {
+                Ok(guest) => {
+                    first = Some(msg);
+                    break Ok(guest);
+                }
+                Err(_) => break Err(End::Close(INVALID)),
+            },
             Ok(Msg::Close(code)) => break Err(End::ClientClosed(code)),
             Err(error) => break Err(error.into()),
         }
@@ -896,7 +905,7 @@ async fn carry_host(
                 "channel-paired",
                 json!({ "room": shared.log.room(room), "channel": shared.log.room(channel) }),
             );
-            let end = pipe(socket, &guest, &activity).await;
+            let end = pipe(socket, &guest, &activity, first).await;
             // This side's own close first: once the pair hears of it, it closes this side with
             // 4410, and the first close asked for is the one sent.
             socket.end(&end);
@@ -956,11 +965,19 @@ async fn carry_guest(socket: &mut Socket, room: &str, channel: &str, ticket: &st
         entry.activity.store(shared.now(), Ordering::Relaxed);
         let activity = entry.activity.clone();
         let host = entry.host_link.clone();
-        let paired = json!({ "t": "paired" }).to_string();
-        host.control_text(paired.clone());
-        socket.link.control_text(paired);
+        // The owner's task has the guest before the owner can hear `paired`: the owner answers at
+        // once, and its first frame read by a task still waiting for a guest closed the channel.
         if pair.send(socket.link.clone()).is_err() {
             return End::Close(PEER_CLOSED);
+        }
+        let paired = json!({ "t": "paired" }).to_string();
+        // The guest's first: nothing can be carried to it until the owner has heard its own.
+        socket.link.control_text(paired.clone());
+        host.control_text(paired);
+        if !shared.settings.timings.after_paired.is_zero() {
+            let pause = shared.settings.timings.after_paired;
+            // In place, so tasks queued behind this one (the owner's `paired` among them) still run.
+            tokio::task::block_in_place(|| std::thread::sleep(pause));
         }
         if let Some(entry) = state.sockets.get_mut(&socket.id) {
             entry.channel = Some(key.clone());
@@ -969,7 +986,7 @@ async fn carry_guest(socket: &mut Socket, room: &str, channel: &str, ticket: &st
         (host, activity)
     };
     let (host, activity) = host;
-    let end = pipe(socket, &host, &activity).await;
+    let end = pipe(socket, &host, &activity, None).await;
     // As on the host side: the side that broke a rule keeps its own code; only its pair gets 4410.
     socket.end(&end);
     host.close(PEER_CLOSED.code, PEER_CLOSED.reason);
@@ -991,16 +1008,25 @@ fn guest_refused(shared: &Shared, reason: &str) -> End {
 
 /// Forwards this socket's frames to `other`, in order, unchanged. When `other` can't take more,
 /// this side stops reading (the TCP window then stops its sender); stuck for `stuck`, both close.
-async fn pipe(socket: &mut Socket, other: &Arc<Link>, activity: &AtomicU64) -> End {
+/// `first` is a message already read from this socket, forwarded before any other.
+async fn pipe(
+    socket: &mut Socket,
+    other: &Arc<Link>,
+    activity: &AtomicU64,
+    mut first: Option<Msg>,
+) -> End {
     let shared = socket.shared.clone();
     let stuck = shared.settings.timings.stuck;
     let mut silence = socket.silence_deadline();
     loop {
-        let msg = tokio::select! {
-            biased;
-            _ = socket.link.closed() => return End::Close(PEER_CLOSED),
-            msg = socket.reader.next(CARRY) => msg,
-            _ = sleep_until(silence) => return End::Close(UNRESPONSIVE),
+        let msg = match first.take() {
+            Some(msg) => Ok(msg),
+            None => tokio::select! {
+                biased;
+                _ = socket.link.closed() => return End::Close(PEER_CLOSED),
+                msg = socket.reader.next(CARRY) => msg,
+                _ = sleep_until(silence) => return End::Close(UNRESPONSIVE),
+            },
         };
         match msg {
             Ok(Msg::Binary(frame)) => {

@@ -37,6 +37,43 @@ async fn pairs_and_forwards_binary_both_ways_in_order() {
     assert!(metrics.contains("dcr_channels 1"), "{metrics}");
 }
 
+// Was: the relay said `paired` to the owner before telling the task serving the owner's socket, so
+// the owner's first frame (it answers `paired` at once) could be read as one sent before pairing,
+// which closed the channel. It took a thread held up in between: seen in CI, where the person let
+// in fell back to knocking again. `after_paired` holds that thread up every time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn takes_the_owners_first_frame_however_soon_after_paired_it_comes() {
+    let relay = start(|s| s.timings.after_paired = Duration::from_millis(200)).await;
+    let room = id();
+    let owner = secret();
+    let _rendezvous = host(&relay, &room, &owner, None).await;
+    let chan = id();
+    let ticket = secret();
+    let fields = json!({ "host": owner, "ticketHash": ticket_hash(&ticket) });
+    let (mut a, _) = v2(&relay, &channel(&room, &chan, "host"), fields).await;
+    assert_eq!(a.json().await, json!({ "t": "waiting" }));
+    let owners = async {
+        assert_eq!(a.json().await, json!({ "t": "paired" }));
+        a.send_binary(b"first".to_vec()).await;
+        a
+    };
+    let guests = async {
+        let (mut b, _) = v2(
+            &relay,
+            &channel(&room, &chan, "guest"),
+            json!({ "ticket": ticket }),
+        )
+        .await;
+        assert_eq!(b.json().await, json!({ "t": "paired" }));
+        assert_eq!(b.binary().await, b"first".to_vec());
+        b
+    };
+    let (mut a, mut b) = tokio::join!(owners, guests);
+    // And the channel carries on both ways.
+    b.send_binary(b"back".to_vec()).await;
+    assert_eq!(a.binary().await, b"back".to_vec());
+}
+
 #[tokio::test]
 async fn refuses_a_frame_past_64_kib_and_text_after_pairing() {
     let relay = start(|_| {}).await;

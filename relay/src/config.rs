@@ -325,6 +325,9 @@ pub struct Timings {
     pub http_header: Duration,
     /// The longest a plain HTTP connection lives (WebSockets leave it on upgrade).
     pub http_lifetime: Duration,
+    /// Nothing but a test's: holds the pairing thread once the owner may have heard `paired`, as a
+    /// busy machine can, so that moment is tried every time. Zero everywhere else; not configurable.
+    pub after_paired: Duration,
 }
 
 impl Default for Timings {
@@ -340,6 +343,7 @@ impl Default for Timings {
             close_grace: Duration::from_secs(2),
             http_header: Duration::from_secs(10),
             http_lifetime: Duration::from_secs(30),
+            after_paired: Duration::ZERO,
         }
     }
 }
