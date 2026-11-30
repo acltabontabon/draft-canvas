@@ -1,0 +1,125 @@
+# Draft Canvas relay configuration.
+#
+# Every field is optional; each line below shows its default. Precedence, highest first:
+# command-line flags, then environment variables, then this file, then the defaults.
+#
+#   field                  flag              environment            default
+#   host                   --host            DCR_HOST               "127.0.0.1"
+#   port                   --port            DCR_PORT               8080
+#   (this file)            --config          DCR_CONFIG             none
+#   auth.mode              --auth            DCR_AUTH               "token"
+#   allowed_origins        --allow-origin    DCR_ALLOWED_ORIGINS    the app's four origins
+#   admin                  --admin           DCR_ADMIN              "" (off)
+#   base_path              --base-path       DCR_BASE_PATH          "" (none)
+#   log.level              -                 DCR_LOG_LEVEL          "info"
+#
+# Unknown keys are an error, so a typo is caught at startup rather than ignored.
+# `draft-canvas-relay check-config --config relay.toml` checks a file and prints what it means.
+#
+# On SIGHUP the relay re-reads [[auth.tokens]] only, and closes sockets whose token was removed.
+# Every other change needs a restart.
+
+# Where to listen. 127.0.0.1 is reachable only from this machine (put a reverse proxy in front,
+# terminating TLS); containers set 0.0.0.0. "::" listens on IPv6 (and IPv4 where the OS maps it).
+host = "127.0.0.1"
+port = 8080
+
+# Pages allowed to connect, by their Origin header: the web app and the desktop app's webview on
+# each platform. Add your own if you host the app yourself. ["*"] allows a page from any site.
+# A request without Origin (not from a browser) is allowed: this keeps other sites' pages from
+# using the relay, it is not how the relay knows who someone is (tokens are).
+allowed_origins = [
+  "https://app.draftcanvas.dev",
+  "tauri://localhost",
+  "http://tauri.localhost",
+  "https://tauri.localhost",
+]
+
+# Proxies whose X-Forwarded-For is believed, as addresses or CIDR ranges, such as
+# ["10.0.0.0/8", "fd00::/8"]. Walking the header from the right past every trusted proxy, the
+# first other address is the client's. Empty: the TCP peer is the client.
+trusted_proxies = []
+
+# An address such as "127.0.0.1:9090" serves Prometheus /metrics there (and nothing else on the
+# relay's own port). Empty: no metrics listener.
+admin = ""
+
+# On SIGTERM or SIGINT, /ready answers 503 at once, every socket is closed with 1012, and the
+# relay exits once they have gone or after this many seconds (0 to 3600).
+shutdown_grace_secs = 10
+
+# Whether /version and the hello frame name the server and its version.
+expose_version = false
+
+# Serve every route (/r/…, /probe, /health, /ready, /version) under this path, for a reverse
+# proxy that forwards wss://host/collab/… to the relay unchanged; the app's endpoint is then
+# wss://host/collab. Nothing is served outside it. A proxy that strips the prefix before
+# forwarding needs this left empty. "/" and a trailing slash are refused; at most 128 characters
+# of letters, digits and "/-._~".
+base_path = ""
+
+[auth]
+# "token": every socket presents an access token (see `require`).
+# "open": anyone who can reach the relay may use it; for trusted networks. Needed for version 1
+#   (peer-to-peer) sessions, which have nowhere to put a token.
+# Token mode with no tokens refuses to start, as does binding a non-loopback address without
+# either tokens or an explicit mode = "open".
+mode = "token"
+
+# "everyone": hosts and guests both present a token.
+# "hosts": only the owner's sockets do; guests are let in by the owner, as they always are.
+require = "everyone"
+
+# One entry per token. `draft-canvas-relay token new` makes a token and prints its entry; the
+# relay keeps only the SHA-256 of the whole token string (`token hash` prints it).
+#   id       shown in logs and check-config: 1 to 32 lowercase letters, digits or '-'
+#   sha256   64 hex digits
+#   expires  optional, RFC 3339 with a zone; sockets using it are closed within 60 s after
+#
+# [[auth.tokens]]
+# id = "ab12cd34"
+# sha256 = "<64 hex digits>"
+# expires = "2027-06-30T00:00:00Z"
+
+[limits]
+# Open WebSockets of every kind. Each costs two small tasks and at most a few hundred KiB of
+# the relay's buffers (check-config prints the worst case). Raise the file limit to match.
+max_connections = 1024
+# Of those, sockets still in their 5-second preamble: what an unauthenticated flood can hold.
+max_pending_auth = 128
+# Rendezvous rooms at once, version 1 and 2 together. A session is one room.
+max_rooms = 256
+# Owner claims remembered (each kept 12 h after its owner was last connected).
+max_claims = 4096
+# Carry channels at once, across all rooms: one per collaborator in a session.
+max_channels = 256
+# Of those, in one room; also what hello tells clients as limits.channels.
+channels_per_room = 12
+# Frames (each up to 64 KiB) queued per carry direction before the relay stops reading the
+# sender. A few is enough to keep a link busy; more only adds memory per channel.
+pipe_frames = 4
+# New sockets one client (an IPv4 address, or an IPv6 /64) may open per minute, across rooms.
+# Version 2 opens more per person than version 1 (rendezvous, a channel per collaborator, probes,
+# reconnects), hence double version 1's 60.
+connects_per_minute = 120
+
+# Version 1's room rules, which version 2's rendezvous keeps.
+# Guest sockets per room, and of those from one client.
+max_guests = 32
+max_guests_per_client = 4
+# Token bucket per socket: this many rendezvous messages per window, refilled continuously. A
+# host's budget is this times its guests.
+rate_messages = 30
+rate_window_secs = 10
+# Malformed rendezvous frames tolerated per socket before it is closed with 1008.
+max_bad_frames = 20
+# A room that carries no rendezvous message for this long is closed; no room outlives the lifetime.
+idle_secs = 900
+lifetime_secs = 43200
+
+[log]
+# "error", "warn", "info" or "debug". JSON lines on stderr. Never logged: tokens, owner secrets,
+# tickets, frame contents, URLs with their queries. Room ids appear only as a per-run salted hash.
+level = "info"
+# Log client IP addresses (in `connection` events).
+client_addresses = false
