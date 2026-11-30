@@ -96,6 +96,10 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   current room, or the whole file by identity at the root. Use `fileOf` only for file persistence,
   file export, conflict resolution and document-wide limits.
 - A room exists only while it contains a shape. Preserve `embed` and validation's empty-room handling.
+- Only `putBody` in `storage/IndexedDbRepository.ts` replaces a `bodies` row; it keeps a 1.x row in
+  `originals` in the same transaction, with no await between its read and the add, and never
+  replaces a kept row. Nothing writes a body on open or backup. Ask `isV1Format` or `migratedFrom`,
+  never `version`, outside `migrate.ts`. Never delete `draft-canvas-keys`.
 - No side effects inside React state updaters; development mode may run them twice.
 
 ### Canvas and performance

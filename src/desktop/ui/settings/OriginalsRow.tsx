@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '../../../ui/common/Button';
-import { ConfirmAction, formatBytes } from '../../../ui/settings/HistorySettings';
+import { formatBytes } from '../../../lib/formatBytes';
+import { ConfirmAction } from '../../../ui/settings/ConfirmAction';
 import { SettingRow } from '../../../ui/settings/layout';
 import type { OriginalsSummary } from '../../api';
 import { useDesktopController } from '../../useDesktop';
