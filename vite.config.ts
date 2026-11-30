@@ -8,6 +8,7 @@ import { whatsNew } from './scripts/changelog.mjs';
 // With their extensions: the config is loaded by Node itself, which resolves no other way.
 import { endpointOrigin } from './src/collab/relayEndpoint.ts';
 import { readPolicy } from './src/collab/relayPolicy.ts';
+import { relayFor } from './src/lib/channel.ts';
 
 /**
  * About → What's New, read out of CHANGELOG.md at build time — never a second copy of the words, and
@@ -58,7 +59,7 @@ function appVersion(desktop: boolean): string {
  */
 function collabRelay(mode: string, command: 'serve' | 'build'): string {
   const configured = loadEnv(mode, process.cwd(), 'VITE_COLLAB_RELAY').VITE_COLLAB_RELAY;
-  const relay = (configured ?? (command === 'serve' ? 'ws://localhost:8791' : 'wss://relay.draftcanvas.dev')).trim();
+  const relay = (configured ?? (command === 'serve' ? 'ws://localhost:8791' : relayFor('stable', ''))).trim();
   if (relay === '') return '';
   let url: URL;
   try {
@@ -100,6 +101,10 @@ function collabPolicy(mode: string): string {
  */
 function collabSources(relay: string, policyText: string): string[] {
   const sources = relay ? [new URL(relay).origin] : [];
+  // One hosted build serves Stable and Preview, each with its own relay, picked at runtime by the
+  // page's origin (`src/lib/channel.ts`). A build made with a hosted relay names both.
+  const hosted = [relayFor('stable', ''), relayFor('preview', '')];
+  if (hosted.includes(relay)) sources.push(...hosted);
   const policy = policyText ? readPolicy(policyText, 'build') : null;
   if (policy && !policy.unknownRelays) {
     for (const allowed of policy.relays) sources.push(endpointOrigin(allowed.endpoint));

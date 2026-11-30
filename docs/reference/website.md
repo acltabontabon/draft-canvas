@@ -136,6 +136,13 @@ relay on port 8791 for development and e2e that also admits `http://localhost:*`
 Builds read `VITE_COLLAB_RELAY` (default `wss://relay.draftcanvas.dev`; `ws://localhost:8791` under
 `npm run dev`; empty for none) and add it to the CSP's `connect-src`.
 
+One hosted build serves both web channels, and each has its own relay: a page loaded from exactly
+`app.draftcanvas.dev` uses `relay.draftcanvas.dev`, one from exactly `preview.draftcanvas.dev` uses
+`relay-preview.draftcanvas.dev`, and any other origin is self-hosted and uses the relay it was built
+with (`src/lib/channel.ts`). A build made with a hosted relay names both in its CSP. The desktop app
+is Preview when its version is a prerelease and Stable otherwise; its relay and the links it makes
+follow that channel.
+
 - **Your own relay:** deploy `relay.js` as your own Worker, or anything with the same contract, and
   set `ALLOWED_ORIGINS` to your editor's origin. Build with `VITE_COLLAB_RELAY=wss://…`; see
   [Self-hosting](../guides/self-hosting.md#live-sessions).

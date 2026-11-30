@@ -10,7 +10,8 @@ declare const __APP_VERSION__: string;
 /**
  * Live collaboration's relay: a ws:// or wss:// base URL with no trailing slash
  * (`wss://relay.draftcanvas.dev`, or `ws://localhost:8791` under `npm run dev`), or `''` in a build
- * without one. See `collabRelay` in vite.config.ts.
+ * without one. See `collabRelay` in vite.config.ts. A page on a hosted channel's origin, and the
+ * desktop app outside development, use that channel's relay instead (`lib/channel.ts`).
  */
 declare const __COLLAB_RELAY__: string;
 
