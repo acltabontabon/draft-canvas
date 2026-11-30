@@ -12,6 +12,9 @@ name: Deploy site changes
 # never ships unreleased editor code, relay or app headers.
 
 on:
+  # Also run after Draft Canvas Preview deploys (release.yml), so the site's link to Preview follows
+  # it without a release of the site; this workflow and its rules are always the default branch's.
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
