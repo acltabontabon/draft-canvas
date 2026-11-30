@@ -1,5 +1,6 @@
 // draftcanvas.dev — the landing page and the docs (www/dist), served as static assets.
 // scripts/assemble-web.mjs copies this folder into dist-web/cloudflare/, beside the builds it names.
+// Its custom domain is attached once by a maintainer, never by a deploy (docs/reference/website.md).
 {
   "name": "draftcanvas-site",
   "compatibility_date": "2026-10-01",
@@ -9,7 +10,5 @@
     "directory": "../site",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
-  },
-  // Wrangler creates the DNS record and certificate for a custom domain on deploy.
-  "routes": [{ "pattern": "draftcanvas.dev", "custom_domain": true }]
+  }
 }

@@ -182,7 +182,6 @@ describe('deploy configs from the artifact', () => {
     preview_urls: false,
     durable_objects: { bindings: [{ name: 'ROOMS', class_name: 'RelayRoom' }] },
     migrations: [{ tag: 'v1', new_sqlite_classes: ['RelayRoom'] }],
-    routes: [{ pattern: 'relay.draftcanvas.dev', custom_domain: true }],
   };
 
   it('accepts the configs this repository ships', async () => {
@@ -197,6 +196,9 @@ describe('deploy configs from the artifact', () => {
     ]) {
       const config = rc.parseJsonc(readFileSync(`www/cloudflare/${file}`, 'utf8'));
       expect(rc.configProblems(channel, part, config, ['v1']), file).toEqual([]);
+      // A domain is attached once, outside the deploy: a route here would make every deploy ask
+      // for zone access the deploy's token does not have.
+      expect(config.routes, file).toBeUndefined();
     }
   });
 
@@ -213,6 +215,16 @@ describe('deploy configs from the artifact', () => {
     expect(origins(production)).not.toContain('https://preview.draftcanvas.dev');
   });
 
+  it('deploys a release made before that without its own domain route, and refuses any other route', () => {
+    const legacy = { ...relay, routes: [{ pattern: 'relay.draftcanvas.dev', custom_domain: true }] };
+    expect(rc.configProblems('production', 'relay', legacy)).toEqual([]);
+    expect(rc.deployableConfig(legacy)).toEqual(relay);
+    expect(rc.configProblems('preview', 'relay', { ...legacy, name: 'draftcanvas-relay-preview' }).length).toBeGreaterThan(0);
+    expect(rc.configProblems('production', 'relay', { ...relay, routes: [] }).length).toBeGreaterThan(0);
+    expect(rc.configProblems('production', 'relay', { ...relay, routes: ['relay.draftcanvas.dev/*'] }).length).toBeGreaterThan(0);
+    expect(rc.configProblems('production', 'relay', { ...relay, routes: [{ pattern: 'relay.draftcanvas.dev', zone_name: 'draftcanvas.dev' }] }).length).toBeGreaterThan(0);
+  });
+
   it('refuses another Worker, another route, a build command or a rewritten migration', () => {
     expect(rc.configProblems('production', 'relay', { ...relay, name: 'draftcanvas-app' }).length).toBeGreaterThan(0);
     expect(rc.configProblems('preview', 'relay', relay).length).toBeGreaterThan(0);
@@ -221,7 +233,7 @@ describe('deploy configs from the artifact', () => {
     expect(rc.configProblems('production', 'relay', { ...relay, workers_dev: true }).length).toBeGreaterThan(0);
     expect(rc.configProblems('production', 'relay', { ...relay, migrations: [{ tag: 'v0' }] }, ['v1']).length).toBeGreaterThan(0);
     expect(rc.configProblems('production', 'relay', { ...relay, migrations: [...relay.migrations, { tag: 'v2' }] }, ['v1'])).toEqual([]);
-    expect(rc.configProblems('production', 'app', { name: 'draftcanvas-app', workers_dev: false, routes: [{ pattern: 'app.draftcanvas.dev', custom_domain: true }], assets: { directory: '/etc' } }).length).toBeGreaterThan(0);
+    expect(rc.configProblems('production', 'app', { name: 'draftcanvas-app', workers_dev: false, assets: { directory: '/etc' } }).length).toBeGreaterThan(0);
   });
 });
 

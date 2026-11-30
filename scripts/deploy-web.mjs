@@ -26,6 +26,7 @@ import {
   configProblems,
   decideDeploy,
   decideRollback,
+  deployableConfig,
   deploymentState,
   parseJsonc,
   parseVersion,
@@ -213,7 +214,10 @@ export function runDeploy(system, options, log = console.log) {
     const config = readConfig(cloudflareDir, file);
     const problems = configProblems(channel, part, config, state.migrations);
     if (problems.length) throw new Error(`${file}: ${problems.join(' ')}`);
-    configs[part] = { file, config };
+    // Wrangler reads the copy, written beside the original so its relative paths still resolve.
+    const deployFile = file.replace(/\.jsonc$/, '.deploy.json');
+    writeFileSync(join(cloudflareDir, deployFile), `${JSON.stringify(deployableConfig(config), null, 2)}\n`);
+    configs[part] = { file: deployFile, config };
   }
 
   const version = mode === 'rollback' ? classifyTag(options.tag).version : options.version;

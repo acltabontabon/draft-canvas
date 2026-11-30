@@ -2,6 +2,7 @@
 // its own: its own Durable Object namespace, so Preview rooms never share state with Stable ones; its
 // own connection budget; and only Preview pages (and desktop prerelease builds) may connect. The
 // production relay does not admit the Preview origin, so Preview cannot fall back to it.
+// Its custom domain is attached once by a maintainer, never by a deploy (docs/reference/website.md).
 {
   "name": "draftcanvas-relay-preview",
   "main": "relay.js",
@@ -22,6 +23,5 @@
   "vars": {
     // Draft Canvas Preview, and the desktop app's webview (a desktop prerelease build uses this relay).
     "ALLOWED_ORIGINS": "https://preview.draftcanvas.dev,tauri://localhost,http://tauri.localhost,https://tauri.localhost"
-  },
-  "routes": [{ "pattern": "relay-preview.draftcanvas.dev", "custom_domain": true }]
+  }
 }
