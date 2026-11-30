@@ -87,6 +87,18 @@ the rollback or bootstrap `tag`. The site and docs come from the workflow commit
 - **Unit tests:** the build runs that release's unit tests except `tests/docs.test.ts`, which would hold
   the release's own Markdown to the commit's docs. The site build checks the published docs' links.
 
+### The link to Draft Canvas Preview
+
+The landing page shows **Try what's next · Draft Canvas Preview** under its main actions. It never
+replaces either action, and appears only while the newest successful `preview` deployment record is
+newer than what production serves.
+- **How:** the site build decides with `main`'s rules (`DC_PREVIEW_VERSION`, set in `pages.yml`),
+  and `www/scripts/previewLink.mjs` writes the link.
+- **Override:** setting `www/preview.json` to `{"link": "hidden"}` hides it whatever the records say.
+- **Keeping it current:** a successful Preview deploy re-runs **Deploy site changes**
+  (`pages-site.yml`) from `main`, so the link follows Preview without a release of the site. If
+  that run fails, Preview itself is unaffected.
+
 ### The deploy boundary
 
 Only the last job, `cloudflare`, holds Cloudflare credentials, and it runs nothing the tag or the

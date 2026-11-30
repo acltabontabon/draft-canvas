@@ -545,8 +545,12 @@ function main() {
     case 'latest':
       result = { latest: isLatest(options.tag, readJson(options.releases)) };
       break;
+    case 'compare':
+      // -1, 0 or 1: how version `a` orders against `b` (both strict, or this fails).
+      process.stdout.write(`${compareVersions(options.a, options.b)}\n`);
+      return;
     default:
-      throw new Error('Usage: release-channel.mjs classify|latest --tag TAG [--releases FILE]');
+      throw new Error('Usage: release-channel.mjs classify|latest --tag TAG [--releases FILE] | compare --a X --b Y');
   }
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }

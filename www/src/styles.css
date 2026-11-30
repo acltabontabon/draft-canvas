@@ -1876,6 +1876,18 @@ html:has(.landing) { scroll-padding-top: 0; }
 }
 .features-explore:is(:hover, :focus-visible) { color: var(--accent-ink); }
 
+/* Draft Canvas Preview, when it is ahead of Stable: a quiet way to try what's next, never in place of
+   the editor or the download (`previewLink` in vite.config.js). */
+.features-preview {
+  align-self: flex-start;
+  margin-top: 14px;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 4px;
+}
+.features-preview:is(:hover, :focus-visible) { color: var(--accent-ink); }
+
 .features-license {
   margin: 18px 0 0;
   color: var(--ink-soft);

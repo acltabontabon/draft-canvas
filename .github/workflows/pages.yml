@@ -124,6 +124,14 @@ jobs:
               exit 1
               ;;
           esac
+          # Draft Canvas Preview, when it is deployed and ahead of what production serves: the site
+          # links to it (www/vite.config.js's previewLink, which www/preview.json can turn off).
+          # Decided here, with the default branch's rules, before the checkout below swaps them.
+          preview="$(node scripts/deploy-web.mjs current --channel preview --part app 2>/dev/null || true)"
+          if [ "$CHANNEL" = production ] && [ -n "$preview" ] && [ "$(node scripts/release-channel.mjs compare --a "$preview" --b "${tag#v}")" = 1 ]; then
+            echo "DC_PREVIEW_VERSION=$preview" >> "$GITHUB_ENV"
+            echo "::notice::The site links to Draft Canvas Preview $preview."
+          fi
           # Production trusts only the default branch; Preview also the development line.
           branches="$(node --input-type=module -e "const { CHANNELS } = await import('./scripts/release-channel.mjs'); console.log(CHANNELS[process.argv[1]].branches.join(','))" "$CHANNEL")"
           revision="$(SOURCE_REF="refs/tags/$tag" TRUSTED_BRANCHES="$branches" node scripts/verify-source.mjs)"

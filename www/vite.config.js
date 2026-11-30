@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { DOCS_START, docsPaths, renderDocs } from './scripts/docs.mjs';
+import { previewLink, readPreviewOverride } from './scripts/previewLink.mjs';
 
 /**
  * The version the download links point at.
@@ -61,10 +62,11 @@ function fillLandingHtml() {
     name: 'draft-canvas-www:landing-html',
     transformIndexHtml: {
       order: 'pre',
-      handler: (html) => html.replaceAll('__VERSION__', appVersion),
+      handler: (html) => html.replaceAll('__VERSION__', appVersion).replace('<!-- preview-link -->', previewLink(process.env, readPreviewOverride(new URL('./preview.json', import.meta.url)))),
     },
   };
 }
+
 
 function contentSecurityPolicy() {
   return {
