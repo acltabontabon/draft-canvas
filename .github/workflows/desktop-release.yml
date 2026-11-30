@@ -455,11 +455,87 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The collaboration relay (`relay/`) for Linux x64 and arm64: static (musl) binaries built natively
+  # on each architecture, so each is also run where it was built. Read access and no secrets, like
+  # `cli`; packed with its licence notices and example configuration under names like the
+  # installers', so `publish` checksums and attests them with everything else. No build cache: a
+  # cache restored into a release could hand it something a pull request built.
+  relay:
+    name: relay (${{ matrix.arch }})
+    needs: [verify, acceptance, draft]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.acceptance.result == 'success' && needs.draft.result != 'failure' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.22.2
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        with:
+          targets: ${{ matrix.target }}
+      # Built as the version being released: the tag's, which a preview's may lead package.json.
+      - name: Build the relay
+        env:
+          DCR_BUILD_VERSION: ${{ needs.verify.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: cargo build --manifest-path relay/Cargo.toml --release --locked --target "$TARGET"
+      - name: The relay is static, this version, and serves
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          binary="relay/target/$TARGET/release/draft-canvas-relay"
+          if readelf -l "$binary" | grep -q 'program interpreter'; then echo "::error::The relay is not a static binary."; exit 1; fi
+          [[ "$("$binary" --version)" == "draft-canvas-relay $VERSION" ]] || { echo "::error::The relay is not version $VERSION."; exit 1; }
+          "$binary" serve --auth open --port 18080 2> relay.log &
+          relay=$!
+          for _ in $(seq 20); do "$binary" healthcheck --port 18080 && break; sleep 0.5; done
+          "$binary" healthcheck --port 18080
+          kill -TERM "$relay"
+          wait "$relay"
+          cat relay.log
+      - name: Pack the relay
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          name="draft-canvas-relay_${VERSION}_linux_${ARCH}"
+          mkdir -p "stage/$name" installers
+          cp "relay/target/$TARGET/release/draft-canvas-relay" LICENSE relay/THIRD_PARTY_LICENSES.txt relay/relay.example.toml "stage/$name/"
+          # The same bytes from the same commit: fixed order, owners and times.
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --format=%ct)" \
+            -C stage -cf - "$name" | gzip -9n > "installers/Draft-Canvas_${VERSION}_relay_linux_${ARCH}.tar.gz"
+          tar -tzvf "installers/Draft-Canvas_${VERSION}_relay_linux_${ARCH}.tar.gz"
+          node scripts/check-desktop-version.mjs --tag "$TAG" --artifacts installers
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-package-${{ github.run_id }}-relay-${{ matrix.arch }}
+          path: installers/*
+          if-no-files-found: error
+          retention-days: 7
+
   # Checksums, the update manifest and a build attestation. A preview then goes out as a prerelease,
   # never "Latest"; a stable release leaves draft only after every package passed.
   publish:
-    needs: [verify, build, cli]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.cli.result == 'success' }}
+    needs: [verify, build, cli, relay]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.cli.result == 'success' && needs.relay.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -507,6 +583,92 @@ jobs:
             # A stable release stays a draft until all installers and update signatures passed.
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
           fi
+
+  # The relay's container image, from exactly the archives just published (checked against
+  # SHA256SUMS.txt and their build attestation), for amd64 and arm64: ghcr.io/<owner>/draft-canvas-relay
+  # as X.Y.Z, and for a stable release X.Y and latest too. Scanned before it is pushed, with an
+  # SBOM and provenance attached, and attested by digest. Tag runs only: a rebuild started from a
+  # branch republishes the archives but never moves an image tag.
+  relay-image:
+    needs: [verify, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+      - name: Take the published relay archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir downloads \
+            --pattern 'Draft-Canvas_*_relay_linux_*.tar.gz' --pattern SHA256SUMS.txt
+          (cd downloads && grep '_relay_linux_' SHA256SUMS.txt | sha256sum --check --strict)
+          for arch in x64 arm64; do
+            archive="downloads/Draft-Canvas_${VERSION}_relay_linux_${arch}.tar.gz"
+            gh attestation verify "$archive" --repo "$GITHUB_REPOSITORY"
+            platform="$([[ "$arch" == x64 ]] && echo amd64 || echo arm64)"
+            mkdir -p "relay/dist/linux-$platform"
+            tar -xzf "$archive" -O "draft-canvas-relay_${VERSION}_linux_${arch}/draft-canvas-relay" > "relay/dist/linux-$platform/draft-canvas-relay"
+          done
+          ls -l relay/dist/linux-*/draft-canvas-relay
+      - name: Name the image
+        id: image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/draft-canvas-relay"
+          tags="--tag $image:$VERSION"
+          # A prerelease is never X.Y or latest.
+          if [[ "$VERSION" != *-* ]]; then
+            tags="$tags --tag $image:${VERSION%.*} --tag $image:latest"
+          fi
+          echo "name=$image" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "$tags"
+      - name: Build the image to scan
+        run: |
+          # Pinned, like the actions: moby/buildkit:v0.35.0.
+          docker buildx create --use --name relay --driver docker-container \
+            --driver-opt image=moby/buildkit:v0.35.0@sha256:aa632b921ef07411d2cb77292cd34213d4f7b384001d6fceef1e1f25bf9752bb
+          docker buildx build --platform linux/amd64 --target runtime-prebuilt --load -t draft-canvas-relay:scan relay
+          [[ "$(docker run --rm draft-canvas-relay:scan --version)" == "draft-canvas-relay $VERSION" ]]
+      - uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: draft-canvas-relay:scan
+          fail-build: true
+          severity-cutoff: critical
+          output-format: table
+      - name: Push the image
+        id: push
+        env:
+          TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.image.outputs.name }}
+          TAGS: ${{ steps.image.outputs.tags }}
+          COMMIT: ${{ needs.verify.outputs.commit }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # shellcheck disable=SC2086 # TAGS is a list of --tag options.
+          docker buildx build --platform linux/amd64,linux/arm64 --target runtime-prebuilt \
+            --label "org.opencontainers.image.version=$VERSION" --label "org.opencontainers.image.revision=$COMMIT" \
+            --attest "type=sbom,generator=docker/buildkit-syft-scanner:1.12.1@sha256:873a7458c3c8ac8e32c7b796c10e1600b07b963d2aa000a72a2d97aaaa2d6315" \
+            --attest type=provenance,mode=max --metadata-file metadata.json --push $TAGS relay
+          digest="$(node -p 'require("./metadata.json")["containerimage.digest"]')"
+          [[ "$digest" == sha256:* ]] || { echo "::error::No image digest."; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          docker buildx imagetools inspect "$IMAGE@$digest"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
 
   # Only now, with the release public and every file on it, are installed copies told about it.
   channels:

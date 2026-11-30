@@ -1,0 +1,62 @@
+# Values for the Draft Canvas relay. There is no replicas value: rooms and channels live in one
+# process's memory, so the chart always runs exactly one pod, replaced with Recreate.
+
+image:
+  repository: ghcr.io/acltabontabon/draft-canvas-relay
+  # Required: a release, such as 1.23.0 (images are tagged X.Y.Z, X.Y and latest).
+  tag: ""
+  pullPolicy: IfNotPresent
+
+config:
+  # A Secret you create, with key relay.toml (see relay/relay.example.toml), holding the access
+  # token hashes and any other settings:
+  #   kubectl create secret generic draft-canvas-relay-config --from-file=relay.toml
+  existingSecret: ""
+  # Or the file's text here, which the chart puts in a Secret of its own. It holds token hashes,
+  # never tokens; prefer existingSecret so tokens can change without a chart upgrade.
+  toml: ""
+
+# Extra DCR_* variables, such as DCR_AUTH: open for a trusted network, or DCR_BASE_PATH.
+env: {}
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: false
+  className: nginx
+  host: relay.example.com
+  # A TLS Secret for the host; empty to terminate TLS elsewhere.
+  tlsSecretName: ""
+  annotations:
+    # WebSockets stay open for hours; nginx's 60 s default would cut quiet ones.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 1m
+
+networkPolicy:
+  enabled: false
+  # Who may reach the relay: the ingress controller's namespace by default. Egress is always
+  # denied, since the relay makes no outbound connections.
+  from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+
+# Longer than the relay's shutdown_grace_secs (10 s by default).
+terminationGracePeriodSeconds: 30
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: "1"
+    # Above the worst case `check-config` prints for the default [limits] (about 291 MiB).
+    memory: 512Mi
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

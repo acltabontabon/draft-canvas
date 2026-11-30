@@ -1,0 +1,142 @@
+# The Draft Canvas relay on Kubernetes: a Deployment, its Service, and (optional, edit before use)
+# an ingress-nginx Ingress and a NetworkPolicy. No namespace is set; apply with -n.
+#
+#   kubectl -n collab create secret generic draft-canvas-relay-config --from-file=relay.toml
+#   # replace VERSION below with a release, such as 1.23.0, then:
+#   kubectl -n collab apply -f relay.yaml
+#
+# relay.toml (see relay/relay.example.toml) holds token hashes, never tokens. Behind the Ingress,
+# list the ingress controller's pod range in its trusted_proxies so the relay limits clients by
+# their own addresses. A changed Secret reaches the pod in about a minute; then
+# `kubectl exec deploy/draft-canvas-relay -- /draft-canvas-relay healthcheck` confirms it is up,
+# and a rollout restart applies anything other than tokens.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: draft-canvas-relay
+  labels: &labels
+    app.kubernetes.io/name: draft-canvas-relay
+spec:
+  # Exactly one: rooms and channels live in this process's memory, so a second replica would
+  # split sessions between two relays that know nothing of each other.
+  replicas: 1
+  # Never two at once, for the same reason; clients reconnect on the old pod's 1012.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: *labels
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Longer than shutdown_grace_secs (10 s): sockets close with 1012 before the kill.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: relay
+          image: ghcr.io/acltabontabon/draft-canvas-relay:VERSION
+          args: [serve, --host, 0.0.0.0]
+          env:
+            - name: DCR_CONFIG
+              value: /etc/draft-canvas-relay/relay.toml
+          ports:
+            - name: relay
+              containerPort: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /etc/draft-canvas-relay
+              readOnly: true
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          livenessProbe:
+            httpGet: { path: /health, port: relay }
+            periodSeconds: 20
+          readinessProbe:
+            # 503 while draining, so the Service stops sending new sockets at once.
+            httpGet: { path: /ready, port: relay }
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              # Above the worst case `draft-canvas-relay check-config` prints for the default
+              # [limits] (about 291 MiB); raise both together.
+              memory: 512Mi
+      volumes:
+        - name: config
+          secret:
+            secretName: draft-canvas-relay-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: draft-canvas-relay
+  labels:
+    app.kubernetes.io/name: draft-canvas-relay
+spec:
+  selector:
+    app.kubernetes.io/name: draft-canvas-relay
+  ports:
+    - name: relay
+      port: 8080
+      targetPort: relay
+---
+# Optional: TLS at ingress-nginx. Set the host and the certificate Secret.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: draft-canvas-relay
+  annotations:
+    # WebSockets stay open for hours; nginx's 60 s default would cut quiet ones the relay keeps.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 1m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [relay.example.com]
+      secretName: draft-canvas-relay-tls
+  rules:
+    - host: relay.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: draft-canvas-relay
+                port:
+                  name: relay
+---
+# Optional: only the ingress controller may reach the relay, and the relay may reach nothing (it
+# makes no outbound connections, not even DNS). Match the selector to your controller. Kubelet
+# probes come from the node, which most network plugins let through regardless.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: draft-canvas-relay
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: draft-canvas-relay
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - port: 8080
+  egress: []

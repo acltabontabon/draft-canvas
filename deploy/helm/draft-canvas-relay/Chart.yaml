@@ -1,0 +1,10 @@
+apiVersion: v2
+name: draft-canvas-relay
+description: The Draft Canvas collaboration relay, which carries live sessions end-to-end encrypted and keeps nothing.
+type: application
+# The chart's own version; the relay's is image.tag, which you set to a release.
+version: 0.1.0
+home: https://github.com/acltabontabon/draft-canvas
+sources:
+  - https://github.com/acltabontabon/draft-canvas/tree/main/relay
+keywords: [draft-canvas, collaboration, websocket, relay]
