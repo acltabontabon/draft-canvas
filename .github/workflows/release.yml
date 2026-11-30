@@ -178,6 +178,20 @@ jobs:
       tag: ${{ github.ref_name }}
       version: ${{ needs.channel.outputs.version }}
 
+  # The site's "Try what's next" link follows Preview: its own workflow on the default branch decides
+  # and deploys (pages-site.yml). Nothing from this tag reaches the site.
+  site-preview-link:
+    needs: pages-preview
+    if: needs.pages-preview.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run pages-site.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"
+
   homebrew:
     needs: [channel, verification, desktop]
     # homebrew.yml also requires the tag to be GitHub's "Latest".
