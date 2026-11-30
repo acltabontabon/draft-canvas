@@ -51,9 +51,36 @@ are generated from it (`scripts/changelog.mjs`).
 
 5. Commit, push, then push the `vX.Y.Z` tag.
 
-The tag runs `release.yml`: full CI, a draft release, then the desktop release. After that succeeds,
-the [website deploys](website.md#deploying) and, for stable tags, [Homebrew](#homebrew-releases)
-updates.
+The tag runs `release.yml`. Its first job classifies the tag with `scripts/release-channel.mjs`, read
+from `main`, never from the tag. Then come full CI, a draft release and the desktop release. After
+that succeeds, the [website deploys](website.md#deploying) and [Homebrew](#homebrew-releases)
+updates. Both happen only for a stable release that is the newest of its kind.
+
+## Release channels
+
+| Channel | Address | Serves | Storage |
+|---|---|---|---|
+| Stable | `app.draftcanvas.dev`, relay `relay.draftcanvas.dev` | the newest stable release | the long-standing origin |
+| Draft Canvas Preview | `preview.draftcanvas.dev`, relay `relay-preview.draftcanvas.dev` | the newest release of any kind | its own origin, so diagrams and settings stay apart |
+
+**What each tag does:**
+
+| Tag | Stable web | Preview web | GitHub "Latest" and Homebrew |
+|---|---|---|---|
+| `vX.Y.Z`, newest of its kind | deployed | deployed, if newer than Preview | yes, if the newest published stable release |
+| `vX.Y.Z`, older than what a channel may serve (a 1.x fix after 2.0) | skipped | skipped | no |
+| `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N` | never | deployed, if newest there | no |
+| `desktop-vX.Y.Z-alpha.N` / `-beta.N` | never | never | no |
+| anything else (`-preview.1`, `-beta`, `+build`) | the release stops | the release stops | — |
+
+**Rules:**
+- Neither channel ever moves backwards.
+- Preview never serves the site, and its Workers, Durable Objects and rate limits are its own.
+- Preview may be released from `develop/2.x`; production only from `main`.
+- Preview stays up after a stable release, so people can bring their work across.
+
+**The 1.x document format is frozen at v34** (#271). Draft Canvas 2.x saves v35 and up, which 1.x
+refuses as newer. `main` holds the freeze with `tests/format-freeze.test.ts`.
 
 ## Versions and previews
 
@@ -77,7 +104,10 @@ updates.
   once, and published as `Draft-Canvas_<version>_cli.mjs` beside the installers: it is in
   `SHA256SUMS.txt` and under the same build attestation. The architecture review action
   (`action.yml`) downloads that file and refuses it unless both check out.
-- The web deploy publishes the artifact verified in the same run and checks its recorded commit.
+- The web deploy publishes the artifact verified in the same run and checks its recorded commit and
+  version. It decides again at its own boundary, from the deployment records and what Cloudflare
+  reports as live ([Deploying](website.md#deploying)). A prerelease cannot reach production through
+  any entry point: tag, call, dispatch, retry or rollback.
 - Performance budgets gate tag pushes only; see [Performance](performance.md#performance-acceptance).
 - Keep release tags and publishing workflows limited to trusted maintainers.
 
@@ -202,8 +232,14 @@ target.
    stops new offers but does not downgrade installed copies, so also ship a fix.
 3. Homebrew: submit a reviewed tap correction. The automatic workflow refuses downgrades, and a tap
    rollback does not downgrade installed copies.
-4. Web: run **Actions → Deploy the web** from `main` with `release-tag` set to the last good tag.
-   Then check asset loading, reopening documents and service-worker scope.
+4. Web: run **Actions → Deploy the web** from `main` with mode `rollback` and `tag` set to the last
+   good stable release. Tick `relay` only if the relay must go back too.
+   - The deploy refuses unless both releases have the same document format, IndexedDB versions,
+     collaboration and relay protocols, and relay Durable Object migrations. If they differ, ship a
+     forward fix.
+   - A rollback withdraws every newer version that may be live. An ordinary run, a retry included,
+     can never bring one back; only another explicit rollback can.
+   - Afterwards, check asset loading, reopening documents and service-worker scope.
 5. Before offering an older editor, test it on exported disposable documents. If it cannot read
    current files, ship a forward fix instead. Never bypass validation or rewrite users' files.
 6. Publish an incident note (affected versions, workarounds, recovery steps) and keep the bad release

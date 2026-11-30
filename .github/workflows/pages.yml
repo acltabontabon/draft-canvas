@@ -11,22 +11,48 @@ name: Deploy the web
 # CLOUDFLARE_ACCOUNT_ID secrets (see docs/reference/website.md). The old address on GitHub Pages
 # (acltabontabon.com/draft-canvas/) is retired and no longer published; the workflow keeps its name.
 #
-# Releases call this only after verification and desktop acceptance. This is the only workflow that deploys. pages-site.yml calls it rather than building its own
-# copy, so there is exactly one definition of what gets published. On a release tag both halves
-# come from that tag; anywhere else the site and docs come from the commit and the editor from the
-# latest vX.Y.Z (see the first step), so the editor only ever changes on a release. The relay and
-# app.draftcanvas.dev are deployed only for a release (or a withdrawal to one): off a release this
-# publishes the landing page and the www. redirect alone.
+# Releases call this only after verification and desktop acceptance. This is the only workflow that
+# deploys, and its last job is the only one that holds Cloudflare credentials (the `production`
+# environment's secrets; there are no repository-level ones). That job runs nothing from the tag or
+# the artifact: it checks out the default branch, installs Wrangler from that checkout's lockfile
+# without install scripts, and runs scripts/deploy-web.mjs, which reads the deployment records and
+# what Cloudflare says is live, decides (scripts/release-channel.mjs), checks each Wrangler config from
+# the artifact against the channel's trusted shape, and records every part it deploys.
+#
+# Three ways in:
+#   - a release (release.yml): the verified artifact of that tag, mode `release`;
+#   - a site change (pages-site.yml, or a dispatch with mode `site`): the site and docs from this
+#     commit beside the editor production is serving now, deploying only the site and www.;
+#   - a dispatch with mode `rollback` (an older, compatible stable release, explicitly) or
+#     `bootstrap` (the first deploy, re-deploying a published release so its state is known).
+# See docs/reference/website.md and docs/reference/releases.md.
 
 on:
   workflow_dispatch:
     inputs:
-      release-tag:
-        description: Optional last-good editor tag for withdrawal; run the current workflow from main.
+      channel:
+        description: production (app.draftcanvas.dev and the site) or preview (preview.draftcanvas.dev)
+        type: choice
+        options: [production, preview]
+        default: production
+      mode:
+        description: site (deploy this commit's site beside the live editor), rollback, or bootstrap
+        type: choice
+        options: [site, rollback, bootstrap]
+        default: site
+      tag:
+        description: For rollback or bootstrap, the published release to deploy (vX.Y.Z)
         type: string
         default: ''
+      relay:
+        description: For rollback, also put back that release's relay (refused unless compatible)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
+      channel:
+        type: string
+        default: production
       artifact-name:
         description: Same-run artifact supplied only by the verified release orchestrator.
         type: string
@@ -34,20 +60,15 @@ on:
       verified-commit:
         type: string
         default: ''
-    # Only what the deploy step uses. Callers pass exactly these two: `secrets: inherit` handed this
-    # workflow, and the third-party code it builds with, the update signing key and every other secret.
-    secrets:
-      CLOUDFLARE_API_TOKEN:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
-        required: false
+      tag:
+        type: string
+        default: ''
+      version:
+        type: string
+        default: ''
 
 permissions:
   contents: read
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
   build:
@@ -55,58 +76,68 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      deployments: read
     outputs:
       editor-revision: ${{ steps.source.outputs.editor-revision }}
-      relay-released: ${{ steps.release.outputs.relay-released }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      # The editor half is only ever a release. A site-only push (pages-site.yml) or a run on demand
-      # from a branch would otherwise build main's unreleased editor into app.draftcanvas.dev
-      # and stamp the site's download links with a package.json version that has no installers yet.
-      # Off a tag, use the newest stable vX.Y.Z for the editor and this commit for the site and docs.
-      - name: Build the editor from the latest release
+      # The editor half is only ever a published release, never this commit's unreleased editor:
+      #   - mode `site` (also what pages-site.yml asks for): the release production is serving now,
+      #     from the deployment records, so a site change never changes the editor;
+      #   - mode `rollback` or `bootstrap`: the release named in `tag`.
+      # Its source must be part of the default branch's history. The site and docs come from this
+      # commit; the relay and the editor's hosting (its config and headers) from the release, since the
+      # relay is half of the protocol that editor speaks.
+      - name: Choose the released editor
         id: release
-        if: github.ref_type != 'tag' || inputs.release-tag != ''
         env:
-          RELEASE_TAG: ${{ inputs.release-tag }}
+          CHANNEL: ${{ inputs.channel || 'production' }}
+          MODE: ${{ inputs.mode || 'site' }}
+          TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           WORKFLOW_REVISION: ${{ github.sha }}
         run: |
-          site="$(git rev-parse HEAD)"
-          if [ -n "$RELEASE_TAG" ]; then
-            echo "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$' || exit 1
-            tag="$RELEASE_TAG"
-          else
-            # A tag may still be waiting on acceptance, or belong to a failed draft release.
-            tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name')"
-            echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || exit 1
-          fi
-          if [ -z "$tag" ]; then
-            echo "::error::No vX.Y.Z release tag to build the editor from."
+          if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo "::error::Run the web deploy from $DEFAULT_BRANCH; the tag to deploy is an input."
             exit 1
           fi
-          revision="$(SOURCE_REF="refs/tags/$tag" node scripts/verify-source.mjs)"
+          site="$(git rev-parse HEAD)"
+          case "$MODE" in
+            site)
+              if [ "$CHANNEL" != production ]; then
+                echo "::error::Only production has a site."
+                exit 1
+              fi
+              tag="v$(node scripts/deploy-web.mjs current --channel production --part app)"
+              ;;
+            rollback | bootstrap)
+              node scripts/release-channel.mjs classify --tag "$TAG" > /dev/null
+              tag="$TAG"
+              ;;
+            *)
+              echo "::error::Unknown mode: $MODE"
+              exit 1
+              ;;
+          esac
+          # Production trusts only the default branch; Preview also the development line.
+          branches="$(node --input-type=module -e "const { CHANNELS } = await import('./scripts/release-channel.mjs'); console.log(CHANNELS[process.argv[1]].branches.join(','))" "$CHANNEL")"
+          revision="$(SOURCE_REF="refs/tags/$tag" TRUSTED_BRANCHES="$branches" node scripts/verify-source.mjs)"
           git checkout --quiet --detach "$revision"
           git restore --source="$site" --staged --worktree -- www docs SECURITY.md scripts/assemble-web.mjs
-          # The relay and the editor's hosting (its config and headers) belong with the editor: the
-          # relay is half of the protocol the released editor speaks. From the release too, wherever it
-          # has them — so the tests that run below match, and a withdrawal puts back that release's
-          # relay. The deploy step only deploys them for a release or a withdrawal.
-          relay_released=true
-          for file in relay.js relay-room.js relay-room.d.ts relay.jsonc app.jsonc app.headers; do
-            if git cat-file -e "$revision:www/cloudflare/$file" 2>/dev/null; then
-              git checkout "$revision" -- "www/cloudflare/$file"
-            elif [[ "$file" == relay* ]]; then
-              relay_released=false
-            else
-              echo "::notice::$tag has no www/cloudflare/$file; keeping main's $file for app hosting."
-            fi
+          files="relay.js relay-room.js relay-room.d.ts relay.jsonc app.jsonc app.headers"
+          if [ "$CHANNEL" = preview ]; then files="$files relay-preview.jsonc app-preview.jsonc"; fi
+          for file in $files; do
+            git checkout "$revision" -- "www/cloudflare/$file"
           done
-          echo "relay-released=$relay_released" >> "$GITHUB_OUTPUT"
+          {
+            echo "tag=$tag"
+            echo "version=${tag#v}"
+          } >> "$GITHUB_OUTPUT"
           echo "::notice::Editor from $tag, site and docs from ${site:0:7}."
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -117,7 +148,6 @@ jobs:
       # Mermaid in tests; neither is bundled) without changing the editor's released source; the
       # complete audit and artifact acceptance below still apply to the resulting build.
       - name: Patch the released editor's development dependencies
-        if: github.ref_type != 'tag' || inputs.release-tag != ''
         run: npm update source-map-js dompurify --package-lock-only --ignore-scripts
       - run: npm ci --no-audit --no-fund
       # The site has its own lockfile and shares no dependency with the app on purpose.
@@ -152,12 +182,14 @@ jobs:
         id: source
         env:
           WORKFLOW_COMMIT: ${{ github.sha }}
+          EDITOR_VERSION: ${{ steps.release.outputs.version }}
         run: |
           node <<'NODE'
           const fs = require('fs'), cp = require('child_process'), crypto = require('crypto');
           const lock = fs.readFileSync('package-lock.json');
           fs.writeFileSync('verified-source.json', JSON.stringify({
             commit: process.env.WORKFLOW_COMMIT,
+            version: process.env.EDITOR_VERSION,
             editorCommit: cp.execSync('git rev-parse HEAD').toString().trim(),
             siteCommit: process.env.WORKFLOW_COMMIT,
             editorBuildLockSha256: crypto.createHash('sha256').update(lock).digest('hex'),
@@ -216,6 +248,7 @@ jobs:
             playwright-report-offline/
             playwright-report-web/
 
+  # The only job with Cloudflare credentials, and it runs nothing the artifact supplies.
   cloudflare:
     needs: [build, acceptance]
     # A release caller already completed CI. Site-only builds must pass every browser shard.
@@ -223,53 +256,55 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      deployments: write
+    # One deploy per channel at a time; each decides against what the last one left.
+    concurrency:
+      group: web-deploy-${{ inputs.channel || 'production' }}
+      cancel-in-progress: false
     environment:
-      name: cloudflare
-      url: https://draftcanvas.dev/
+      name: ${{ inputs.channel || 'production' }}
+      url: ${{ inputs.channel == 'preview' && 'https://preview.draftcanvas.dev/' || 'https://draftcanvas.dev/' }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      # The deploy's code, its rules and Wrangler itself come from the default branch, read once
+      # at one commit for the whole run (full history: a rollback compares two releases' sources).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          name: ${{ inputs.artifact-name || format('verified-site-{0}', github.run_id) }}
-      - run: tar -xf verified-web.tar
-      - name: The artifact belongs to the verified source
-        env:
-          EXPECTED_COMMIT: ${{ inputs.verified-commit || github.sha }}
-        run: node -e 'const source=require("./verified-source.json"); if(source.commit !== process.env.EXPECTED_COMMIT) throw new Error("Artifact source does not match verification")'
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22.22.2
-      # The relay first, so a new editor never points at a relay that is not there yet; then the
-      # editor, so the site never links to an editor that is not there yet; the www. redirect last.
-      # Each config names its custom domain, and Wrangler creates its DNS record. The relay's config
-      # also carries its Durable Object migration, which Wrangler applies on the same deploy.
-      # Wrangler comes from the verified artifact's own lockfile (www/cloudflare/package-lock.json),
-      # integrity-checked, never fetched by name; `--no-install` refuses anything not installed.
+      # Integrity-checked from the trusted lockfile, with no install scripts run.
       - name: Install the pinned Wrangler
-        working-directory: dist-web/cloudflare
-        run: npm ci --no-audit --no-fund
-      # The relay and app.draftcanvas.dev change only with a release (or a withdrawal to one). A
-      # site-only push deploys the landing page and the www. redirect, and leaves both as the last
-      # release put them — even when the push touched www/cloudflare/.
-      - name: Deploy relay.draftcanvas.dev, app.draftcanvas.dev, draftcanvas.dev and www.
-        working-directory: dist-web/cloudflare
+        working-directory: trusted/www/cloudflare
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ inputs.artifact-name || format('verified-site-{0}', github.run_id) }}
+      - run: mkdir artifact && tar -xf verified-web.tar -C artifact
+      # The relay first, so a new editor never points at a relay that is not there yet; then the
+      # editor; the site and www. last. Each part is recorded before and after its Wrangler call.
+      - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          RELEASE: ${{ inputs.artifact-name != '' || github.ref_type == 'tag' || inputs.release-tag != '' }}
-          RELAY_RELEASED: ${{ needs.build.outputs.relay-released }}
-          RELEASE_TAG: ${{ inputs.release-tag }}
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel || 'production' }}
+          MODE: ${{ inputs.artifact-name != '' && 'release' || inputs.mode || 'site' }}
+          TAG: ${{ inputs.tag || format('v{0}', needs.build.outputs.version) }}
+          VERSION: ${{ inputs.version || needs.build.outputs.version }}
+          COMMIT: ${{ inputs.verified-commit || github.sha }}
+          RELAY: ${{ inputs.relay == true }}
         run: |
-          configs="site www"
-          if [ "$RELEASE" = "true" ]; then
-            configs="app site www"
-            if [ "$RELAY_RELEASED" != "false" ]; then
-              configs="relay $configs"
-            else
-              echo "::notice::$RELEASE_TAG has no relay; the live relay was left as is."
-            fi
-          else
-            echo "::notice::Site-only deploy: the relay and app.draftcanvas.dev stay as the last release left them."
-          fi
-          for config in $configs; do
-            npx --no-install wrangler deploy --config "$config.jsonc"
-          done
+          node trusted/scripts/deploy-web.mjs run --channel "$CHANNEL" --mode "$MODE" --tag "$TAG" \
+            --version "$VERSION" --commit "$COMMIT" --relay "$RELAY" --artifact artifact \
+            --record-file "$RUNNER_TEMP/deploy-record"
+      # A run that stops part-way leaves its record marked; one that cannot even do that still
+      # counts as possibly applied (scripts/release-channel.mjs).
+      - name: Mark an unfinished deploy
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node trusted/scripts/deploy-web.mjs fail --record-file "$RUNNER_TEMP/deploy-record"

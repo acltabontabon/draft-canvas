@@ -48,10 +48,10 @@ describe('source verification before executing release code', () => {
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  const verify = (source: string, workflow = reviewed) => spawnSync(process.execPath, [script], {
+  const verify = (source: string, workflow = reviewed, trusted = '') => spawnSync(process.execPath, [script], {
     cwd: checkout,
     encoding: 'utf8',
-    env: { ...process.env, SOURCE_REF: source, WORKFLOW_REVISION: workflow, DEFAULT_BRANCH: 'trunk' },
+    env: { ...process.env, SOURCE_REF: source, WORKFLOW_REVISION: workflow, DEFAULT_BRANCH: 'trunk', TRUSTED_BRANCHES: trusted },
   });
 
   it('accepts the triggering revision without fetching history', () => {
@@ -72,7 +72,15 @@ describe('source verification before executing release code', () => {
     const result = verify('refs/tags/v9.0.0');
     expect(result.status).not.toBe(0);
     expect(result.stdout).toBe('');
-    expect(result.stderr).toContain('outside the repository default branch history');
+    expect(result.stderr).toContain('outside the reviewed history of the trusted branches');
+  });
+
+  it('accepts a source from another listed branch, and only from a listed one', () => {
+    // A Preview deploy trusts the development line too; production trusts the default branch only.
+    expect(verify('refs/tags/v9.0.0', reviewed, 'trunk,unreviewed').stdout.trim()).not.toBe('');
+    expect(verify('refs/tags/v9.0.0', reviewed, 'trunk,unreviewed').status).toBe(0);
+    expect(verify('refs/tags/v9.0.0', reviewed, 'trunk').status).not.toBe(0);
+    expect(verify('refs/tags/v1.0.0', reviewed, 'trunk,--upload-pack=x').stderr).toContain('Invalid trusted branch');
   });
 
   it('refuses to validate using a checkout other than the triggering revision', () => {

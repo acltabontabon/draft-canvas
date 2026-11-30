@@ -343,7 +343,8 @@ describe('the real changelog and release configuration', () => {
     const release = read('.github/workflows/release.yml');
     expect(release).toContain(`- 'v[0-9]+.[0-9]+.[0-9]+'`);
     expect(release).toContain('node scripts/release-notes.mjs "$GITHUB_REF_NAME"');
-    expect(release).toContain("prerelease: ${{ contains(github.ref_name, '-') }}");
+    expect(release).toContain("prerelease: ${{ needs.channel.outputs.prerelease == 'true' }}");
+    expect(release).toContain('make_latest: false');
     const desktop = read('.github/workflows/desktop-release.yml');
     expect(desktop).toContain(`- 'desktop-v[0-9]+.[0-9]+.[0-9]+-*'`);
     expect(desktop).toContain('node scripts/release-notes.mjs "$TAG" > notes.md');
