@@ -238,3 +238,19 @@ describe('capabilities', () => {
     expect(caps).toEqual({ format: '34', collabProtocol: '2', relayProtocol: 'draft-canvas.relay.v1', databases: { 'src/storage/IndexedDbRepository.ts': [4] }, relayMigrations: ['v1'] });
   });
 });
+
+describe('the workflow’s own use of the classifier', () => {
+  // pages.yml reads a channel's trusted branches by importing this file from `node -e`. Importing
+  // it must never act on the command line: an argument that is not a file once crashed the import
+  // and stopped the production bootstrap before it began.
+  it('imports cleanly with an argument that is not a file, and answers from the environment', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const workflow = (await import('node:fs')).readFileSync('.github/workflows/pages.yml', 'utf8');
+    const line = /branches="\$\(node --input-type=module -e "([^"]+)"\)"/.exec(workflow);
+    expect(line, 'pages.yml reads the trusted branches with node -e').not.toBeNull();
+    const run = (channel: string) =>
+      execFileSync(process.execPath, ['--input-type=module', '-e', line![1]!, 'not-a-file'], { encoding: 'utf8', env: { ...process.env, CHANNEL: channel } }).trim();
+    expect(run('production')).toBe('main');
+    expect(run('preview')).toBe('main,develop/2.x');
+  });
+});
