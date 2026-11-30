@@ -232,6 +232,14 @@ The passphrase export is separate. See [Security](../../SECURITY.md#browser-stor
 Files, clipboard, stored records and collaboration changes pass one migrate-and-validate boundary.
 Recoverable defects are repaired and reported; newer formats are refused by name.
 
+**Format numbers have one meaning across both lines (#271):**
+- 1.x is frozen at v34. `main` holds that with `tests/format-freeze.test.ts`, so a 1.x fix never
+  changes the file format.
+- 2.x continues from v35 (`CURRENT_VERSION` in `src/document/types.ts`). A number above 34 is
+  therefore always a 2.x file, which 1.x refuses rather than misreads.
+- `LAST_V1_FORMAT` and `isV1Format` in `migrate.ts` name that boundary. Storage uses them to keep
+  each 1.x original before its first 2.x save.
+
 ## Desktop
 
 The desktop shell owns files, saving and recovery. The editor reaches it only through `DesktopApi`,

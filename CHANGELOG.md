@@ -131,8 +131,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Arrange your way** — The Arrange preview has **Spacing** (Snug, Standard or Roomy) and always
   offers both reading directions. `⌘K` has **Arrange left to right**, **Arrange top down**,
   **Arrange with more room** and **Arrange snug**.
-- **File format 39** — Every 1.x diagram opens with its meaning unchanged. Diagrams saved by this
-  version do not open in 1.x.
+- **File format 40** — Every 1.x diagram opens with its meaning unchanged. Diagrams saved by this
+  version do not open in 1.x. Before its first save here, each 1.x diagram is kept exactly as it
+  was.
 
 #### Changed
 
