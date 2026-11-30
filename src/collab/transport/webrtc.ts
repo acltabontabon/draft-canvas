@@ -1,3 +1,4 @@
+import { assertPeerToPeerAllowed } from '../relayPolicy';
 import { encodeFrames, Reassembler, MAX_CHUNK_BYTES, MIN_CHUNK_BYTES, type DropReason, type FrameKind } from './chunk';
 import { CollabCodeError, compactSdp, decodeInvite, decodeReply, encodeInvite, encodeReply, expandSdp, fingerprintText, newNonce, withSafeCandidates } from './invite';
 import type { CollabTransport, IceConfig, SendPriority, TransportState } from './types';
@@ -95,6 +96,7 @@ export function peerConnectionsAvailable(): boolean {
 }
 
 export async function createHostOffer(config: IceConfig, opts: WebRtcOptions = {}): Promise<HostOffer> {
+  assertPeerToPeerAllowed();
   const now = opts.now ?? Date.now;
   const pc = new (peerConnectionCtor(opts))(rtcConfiguration(config));
   const transport = new WebRtcTransport(pc, 'host', opts);
@@ -137,6 +139,7 @@ export async function createHostOffer(config: IceConfig, opts: WebRtcOptions = {
 }
 
 export async function joinFromInvite(payload: string, config: IceConfig, opts: WebRtcOptions = {}): Promise<JoinResult> {
+  assertPeerToPeerAllowed();
   const now = opts.now ?? Date.now;
   const invite = decodeInvite(payload, now());
   const pc = new (peerConnectionCtor(opts))(rtcConfiguration(config));
