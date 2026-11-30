@@ -6,11 +6,16 @@ name: Desktop update channels
 # rolling release that holds nothing else:
 #
 #   https://github.com/acltabontabon/draft-canvas/releases/download/desktop-updates/stable.json
+#   https://github.com/acltabontabon/draft-canvas/releases/download/desktop-updates/preview.json
 #   https://github.com/acltabontabon/draft-canvas/releases/download/desktop-updates/alpha.json
 #
-#   stable.json  the newest stable release. Stable installs read this.
-#   alpha.json   the newest release of any kind. Prerelease installs read this, so an alpha moves on to
-#                newer alphas and then to the release they led up to.
+#   stable.json   the newest stable release. Stable installs read this.
+#   preview.json  the newest 2.x+ prerelease or stable release. Preview installs (2.x+ prereleases)
+#                 read this, so a beta moves on to newer betas and then to the release they led up to.
+#   alpha.json    the newest 1.x prerelease or stable release. Installed 1.x prereleases read this; it
+#                 never carries a 2.x prerelease.
+#
+# scripts/update-manifest.mjs `channelsToWrite` decides which of them a release moves.
 #
 # (GitHub's own "latest" release is the web app's, so it can't be the desktop's.)
 #
@@ -19,7 +24,8 @@ name: Desktop update channels
 #   1. download the release's own manifest and every package it names, from the public addresses
 #      installed copies will use;
 #   2. check every signature against that exact download and the key compiled into the app;
-#   3. only then move the channels — and only forward, unless forced.
+#   3. only then move the channels — and only forward, unless forced. Each channel is checked again
+#      just before its own upload, against what it holds by then.
 #
 # Two callers: desktop-release.yml, straight after a release is published, and the Actions tab — to run
 # step 3 again after a failure, or with `force`, to point back at an older release when a newer one was
@@ -29,7 +35,7 @@ on:
   workflow_call:
     inputs:
       tag:
-        description: The release tag, such as v1.10.0 or desktop-v1.10.0-alpha.2.
+        description: The release tag, such as v2.0.0 or desktop-v2.0.0-beta.2.
         required: true
         type: string
       force:
@@ -39,7 +45,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The release tag, such as v1.10.0 or desktop-v1.10.0-alpha.2.
+        description: The release tag, such as v2.0.0 or desktop-v2.0.0-beta.2.
         required: true
         type: string
       force:
@@ -85,7 +91,7 @@ jobs:
           case "$TAG" in
             desktop-v[0-9]*.[0-9]*.[0-9]*-*) version="${TAG#desktop-v}" ;;
             v[0-9]*.[0-9]*.[0-9]*) version="${TAG#v}" ;;
-            *) echo "::error::$TAG is neither a release (vX.Y.Z) nor a desktop preview (desktop-vX.Y.Z-alpha.N)."; exit 1 ;;
+            *) echo "::error::$TAG is neither a release (vX.Y.Z) nor a desktop preview (desktop-vX.Y.Z-beta.N)."; exit 1 ;;
           esac
           draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
           [ "$draft" = false ] || { echo "::error::$TAG is not published."; exit 1; }
@@ -122,7 +128,7 @@ jobs:
           # error, a rate limit) must stop the job: an empty `existing/` would move every channel,
           # possibly back to an older release.
           if assets=$(gh release view "$CHANNELS_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>err.txt); then
-            for name in stable.json alpha.json; do
+            for name in stable.json alpha.json preview.json; do
               if grep -qx "$name" <<<"$assets"; then
                 gh release download "$CHANNELS_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir existing
               fi
@@ -155,19 +161,41 @@ jobs:
           if ! gh release view "$CHANNELS_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$CHANNELS_TAG" --repo "$GITHUB_REPOSITORY" \
               --title 'Draft Canvas Desktop updates' \
-              --notes 'Not a download. Installed copies of Draft Canvas Desktop read stable.json or alpha.json from here to learn whether a newer version exists. To install Draft Canvas, use the other releases.' \
+              --notes 'Not a download. Installed copies of Draft Canvas Desktop read stable.json, preview.json or alpha.json from here to learn whether a newer version exists. To install Draft Canvas, use the other releases.' \
               --prerelease --latest=false
           fi
 
+      # One file at a time, each decided again from what its channel holds right now: the decision above
+      # may be minutes old, and a channel must never be moved back by a stale one. (A missing channel,
+      # such as preview.json before the first Preview build, is created.)
       - name: Move the channels
         if: steps.decide.outputs.any == 'true'
         env:
+          VERSION: ${{ steps.release.outputs.version }}
+          FORCE: ${{ inputs.force }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          files=()
-          while read -r name; do [ -n "$name" ] && files+=("out/$name"); done < out/moving.txt
-          gh release upload "$CHANNELS_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+          : > out/moved.txt
+          # fd 3, so nothing in the loop (gh reads stdin) eats the list.
+          while read -r name <&3; do
+            [ -n "$name" ] || continue
+            if [ "$FORCE" != true ]; then
+              rm -rf recheck && mkdir recheck
+              assets=$(gh release view "$CHANNELS_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+              if grep -qx "$name" <<<"$assets"; then
+                gh release download "$CHANNELS_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir recheck
+              fi
+              still=$(node scripts/update-manifest.mjs channels "$VERSION" --existing recheck)
+              if ! grep -qx "$name" <<<"$still"; then
+                echo "  $name now offers this release or a newer one; left as it is."
+                continue
+              fi
+            fi
+            gh release upload "$CHANNELS_TAG" --repo "$GITHUB_REPOSITORY" --clobber "out/$name"
+            echo "$name" >> out/moved.txt
+            echo "  $name -> $VERSION"
+          done 3< out/moving.txt
 
       # Read back through the address installed copies use. GitHub's edge can lag a moment.
       - name: Read them back
@@ -187,4 +215,4 @@ jobs:
             done
             "$ok" || { echo "::error::$url says '${got:-nothing}', expected $VERSION."; exit 1; }
             echo "  $name -> $VERSION"
-          done < out/moving.txt
+          done < out/moved.txt

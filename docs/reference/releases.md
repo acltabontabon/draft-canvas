@@ -123,8 +123,23 @@ The installed version picks the channel, and nobody is downgraded:
 
 | Installed | Reads | Is offered |
 | --- | --- | --- |
-| a prerelease (any `-suffix`) | `alpha.json` | the newest newer version, prerelease or release |
+| a 2.x+ prerelease (Preview) | `preview.json` | the newest newer 2.x+ prerelease, or release |
+| a 1.x prerelease | `alpha.json` | the newest newer 1.x prerelease, or release |
 | a release | `stable.json` | newer releases only |
+
+1.x prereleases still read `alpha.json`, because the channel is compiled into each build.
+
+A check ends in one of four states, and Settings → Updates says which:
+
+- **Up to date:** the channel's manifest offers nothing newer.
+- **Channel unavailable:** the manifest is missing (a 404, such as `preview.json` before the first
+  Preview build) or couldn't be reached. This is never shown as up to date. The daily check tries
+  again.
+- **Verification failed:** the download didn't pass the signature check, so it was thrown away.
+- **Update available.**
+
+When the offered version is a new major, the panel opens with a short notice about it. The notes
+carry the same notice in plain text, for copies whose panel predates it.
 
 - The page has no updater permission; it calls the Rust `update_*` commands
   (`src-tauri/src/updater/`). Installing goes through the quit flow (`quit.rs`, `Purpose::Update`).
@@ -135,10 +150,20 @@ The installed version picks the channel, and nobody is downgraded:
 ### Update channels
 
 The release's `channels` job (`desktop-update-pointer.yml`) re-verifies the files from their public
-addresses, then moves the rolling `desktop-updates` release forward: `stable.json` and `alpha.json`
-for a release, `alpha.json` for a prerelease. Until it succeeds, nobody is offered the release. If it
-fails, fix the cause and run **Actions → Desktop update channels** with the tag; there is no need to
-rebuild.
+addresses. Then it moves the rolling `desktop-updates` release forward, as `channelsToWrite` in
+`scripts/update-manifest.mjs` decides:
+
+| Release | `alpha.json` | `preview.json` | `stable.json` |
+| --- | --- | --- | --- |
+| 1.x prerelease | written | — | — |
+| 2.x+ prerelease | — | written | — |
+| release | written | written | written |
+
+- Each file only moves forward, so a 1.x release after 2.0 moves none of them.
+- Each file is checked again just before its own upload. A missing file is created.
+- Until the job succeeds, nobody is offered the release.
+- If it fails, fix the cause and run **Actions → Desktop update channels** with the tag. There is no
+  need to rebuild.
 
 ### Signing
 
@@ -182,8 +207,8 @@ or a real key.
 4. Put the newer `.app.tar.gz` and `.sig` in a folder under their release names, such as
    `Draft-Canvas_<newer>_macOS_arm64.app.tar.gz`. The manifest needs a signature for every platform,
    so also copy the `.sig` as `Draft-Canvas_<newer>_macOS_x64.app.tar.gz.sig` and
-   `Draft-Canvas_<newer>_Windows_x64.exe.sig`. Then serve a manifest, named `alpha.json` instead if
-   the older build is a prerelease:
+   `Draft-Canvas_<newer>_Windows_x64.exe.sig`. Then serve a manifest. Name it `preview.json` instead
+   if the older build is a 2.x+ prerelease, or `alpha.json` if it is a 1.x prerelease:
 
    ```bash
    node scripts/update-manifest.mjs build <newer> <folder> --base-url http://127.0.0.1:8787 > <folder>/stable.json
