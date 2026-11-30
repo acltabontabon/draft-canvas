@@ -100,6 +100,10 @@ relays can be used; Collaboration then says which settings are your organization
 The app checks for updates daily; turn this off in **Settings → Updates**. When one is found, choose
 **Download**, then **Update and restart**, or **Later**. Updates are signature-checked.
 
+A stable build is offered stable releases only. A Preview build (a beta or release candidate) is
+offered newer Preview builds, then the release they lead to. If the update information can't be
+reached, Settings says so, and the next daily check tries again.
+
 With Homebrew, quit the app first, then:
 
 ```bash

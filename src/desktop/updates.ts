@@ -89,8 +89,35 @@ export function describeUpdate(snapshot: UpdateSnapshot | null): UpdateView {
   }
 }
 
+/**
+ * Where updates stand, as one of the four things a check can end in, or the step in between. A channel
+ * that couldn't be reached is its own answer: never "up to date", since nothing was compared.
+ */
+export type UpdateStanding = 'up-to-date' | 'channel-unavailable' | 'verification-failed' | 'available' | 'busy' | 'failed' | 'idle';
+
+export function updateStanding(snapshot: UpdateSnapshot | null): UpdateStanding {
+  if (!snapshot) return 'idle';
+  if (snapshot.error?.kind === 'verification') return 'verification-failed';
+  if (snapshot.error) return 'failed';
+  switch (snapshot.state.phase) {
+    case 'up-to-date':
+      return 'up-to-date';
+    case 'channel-unavailable':
+      return 'channel-unavailable';
+    case 'available':
+    case 'ready':
+      return 'available';
+    case 'checking':
+    case 'downloading':
+    case 'installing':
+      return 'busy';
+    default:
+      return 'idle';
+  }
+}
+
 /** The one line Settings shows about updates, whatever the state. */
-export function updateStatusLine(snapshot: UpdateSnapshot | null, now: number = Date.now()): string {
+export function updateStatusLine(snapshot: UpdateSnapshot | null, now: number = Date.now(), autoCheck = true): string {
   if (!snapshot) return 'Checking whether updates work here…';
   // Settings is somewhere a person goes to look, so even a background check that failed is said here.
   if (snapshot.error) return snapshot.error.message;
@@ -102,6 +129,9 @@ export function updateStatusLine(snapshot: UpdateSnapshot | null, now: number = 
       return 'Checking for updates…';
     case 'up-to-date':
       return `Up to date. Checked ${whenChecked(state.checkedMs, now)}.`;
+    case 'channel-unavailable':
+      // A missing channel or a dropped connection: said quietly, since nothing is wrong with this copy.
+      return `No update information right now. Tried ${whenChecked(state.checkedMs, now)}${autoCheck ? '; Draft Canvas looks again each day' : ''}.`;
     case 'available':
       return `Version ${state.info.version} is available.`;
     case 'downloading':
@@ -125,7 +155,7 @@ function whenChecked(at: number, now: number): string {
 /** Whether a person can ask for a check right now. */
 export function canCheck(snapshot: UpdateSnapshot | null): boolean {
   const phase = snapshot?.state.phase;
-  return phase === 'idle' || phase === 'up-to-date' || phase === 'available';
+  return phase === 'idle' || phase === 'up-to-date' || phase === 'channel-unavailable' || phase === 'available';
 }
 
 /** Release notes as the changelog writes them: `### Heading` sections of `- item` lines. */

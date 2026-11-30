@@ -79,6 +79,8 @@ pub enum UpdateError {
     BadManifest,
     /// A manifest with nothing for this operating system and architecture.
     NoPlatform,
+    /// The channel has no manifest at all (a 404): nothing has been published to it yet.
+    NotPublished,
     /// The download did not verify against the public key compiled into the app.
     BadSignature,
     Interrupted,
@@ -104,6 +106,9 @@ impl UpdateError {
             UpdateError::NoPlatform => {
                 "No update has been published for this kind of computer yet.".into()
             }
+            UpdateError::NotPublished => {
+                "There's no update information for this copy of Draft Canvas yet.".into()
+            }
             UpdateError::BadSignature => {
                 "The download didn't pass Draft Canvas's signature check, so it was thrown away. \
                  Nothing was installed."
@@ -120,6 +125,18 @@ impl UpdateError {
             .to_string(),
             UpdateError::Unavailable(why) | UpdateError::Other(why) => why.clone(),
         }
+    }
+
+    /// The manifest couldn't be had at all: not published, or not reachable. That says nothing about
+    /// whether this copy is current, and the next daily check simply looks again.
+    fn is_unreachable(&self) -> bool {
+        matches!(
+            self,
+            UpdateError::Offline
+                | UpdateError::Timeout
+                | UpdateError::Interrupted
+                | UpdateError::NotPublished
+        )
     }
 }
 
@@ -169,6 +186,13 @@ pub enum Phase {
         #[ts(type = "number")]
         checked_ms: u64,
     },
+    /// The last look couldn't reach this copy's channel: its manifest is missing (a channel nothing
+    /// has been published to yet) or the network failed. Never "up to date", since nothing was
+    /// compared; the daily check looks again.
+    ChannelUnavailable {
+        #[ts(type = "number")]
+        checked_ms: u64,
+    },
     Available {
         info: UpdateInfo,
     },
@@ -202,14 +226,39 @@ pub enum Stage {
     Install,
 }
 
+/// What kind of thing went wrong, where the page words it differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "lowercase")]
+pub enum FailureKind {
+    /// The download didn't verify against the key compiled into the app, and was thrown away.
+    Verification,
+    Other,
+}
+
 /// The last thing that went wrong, beside the state rather than as one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Failure {
     pub stage: Stage,
+    pub kind: FailureKind,
     pub message: String,
     /// A person asked for this. A background check that fails isn't worth interrupting anyone for.
     pub manual: bool,
+}
+
+impl Failure {
+    fn of(stage: Stage, error: &UpdateError, manual: bool) -> Failure {
+        Failure {
+            stage,
+            kind: if *error == UpdateError::BadSignature {
+                FailureKind::Verification
+            } else {
+                FailureKind::Other
+            },
+            message: error.message(),
+            manual,
+        }
+    }
 }
 
 /// Everything the page needs, in one piece: sent whole on every change and returned whole from every
@@ -326,7 +375,10 @@ impl Updater {
                 | Phase::Ready { .. }
                 | Phase::Installing { .. }
                 | Phase::Unavailable { .. } => return self.snapshot_of(&machine),
-                Phase::Idle | Phase::UpToDate { .. } | Phase::Available { .. } => {}
+                Phase::Idle
+                | Phase::UpToDate { .. }
+                | Phase::ChannelUnavailable { .. }
+                | Phase::Available { .. } => {}
             }
             let before = std::mem::replace(&mut machine.phase, Phase::Checking);
             machine.error = None;
@@ -352,14 +404,15 @@ impl Updater {
             }
             Ok(_) => machine.phase = Phase::UpToDate { checked_ms: now },
             Err(UpdateError::Unavailable(reason)) => machine.phase = Phase::Unavailable { reason },
+            // A missing or unreachable channel is said quietly, and never as "up to date". An update
+            // already found stays on offer, with the failure beside it.
+            Err(error) if error.is_unreachable() && !matches!(before, Phase::Available { .. }) => {
+                machine.phase = Phase::ChannelUnavailable { checked_ms: now };
+            }
             Err(error) => {
                 // Whatever was known before is still known.
                 machine.phase = before;
-                machine.error = Some(Failure {
-                    stage: Stage::Check,
-                    message: error.message(),
-                    manual,
-                });
+                machine.error = Some(Failure::of(Stage::Check, &error, manual));
             }
         })
     }
@@ -421,11 +474,7 @@ impl Updater {
                 // Still available, and nothing partial is kept.
                 backend.discard();
                 machine.phase = Phase::Available { info };
-                machine.error = Some(Failure {
-                    stage: Stage::Download,
-                    message: error.message(),
-                    manual: true,
-                });
+                machine.error = Some(Failure::of(Stage::Download, &error, true));
             }
         })
     }
@@ -468,11 +517,7 @@ impl Updater {
                 self.shared.host.resume();
                 self.change(|machine| {
                     machine.phase = Phase::Available { info };
-                    machine.error = Some(Failure {
-                        stage: Stage::Install,
-                        message: error.message(),
-                        manual: true,
-                    });
+                    machine.error = Some(Failure::of(Stage::Install, &error, true));
                 })
             }
         }
@@ -650,7 +695,57 @@ mod tests {
         assert!(matches!(snapshot.state, Phase::Available { .. }));
         let error = snapshot.error.unwrap();
         assert_eq!(error.stage, Stage::Check);
+        assert_eq!(error.kind, FailureKind::Other);
         assert!(error.manual);
+    }
+
+    #[test]
+    fn a_missing_or_unreachable_channel_is_never_up_to_date_and_is_looked_at_again() {
+        // A Preview install before anything has been published to preview.json: a 404.
+        let rig = rigged("2.0.0-beta.1");
+        lock(&rig.backend.checks).push_back(Err(UpdateError::NotPublished));
+        let snapshot = run(rig.updater.check(false));
+        assert_eq!(
+            snapshot.state,
+            Phase::ChannelUnavailable { checked_ms: 1_000 }
+        );
+        assert_eq!(snapshot.error, None, "said quietly, by the state alone");
+
+        // Up to date once, then the network goes: not up to date any more.
+        run(rig.updater.check(false));
+        for error in [
+            UpdateError::Offline,
+            UpdateError::Timeout,
+            UpdateError::Interrupted,
+            UpdateError::NotPublished,
+        ] {
+            assert!(matches!(
+                run(rig.updater.check(false)).state,
+                Phase::UpToDate { .. }
+            ));
+            lock(&rig.backend.checks).push_back(Err(error.clone()));
+            assert!(
+                matches!(
+                    run(rig.updater.check(true)).state,
+                    Phase::ChannelUnavailable { .. }
+                ),
+                "{error:?}"
+            );
+        }
+
+        // The next check is allowed, and finds what has since been published.
+        offer(&rig, "2.0.0-beta.2");
+        assert!(matches!(
+            run(rig.updater.check(false)).state,
+            Phase::Available { .. }
+        ));
+
+        // A manifest that is there but unreadable is not "unavailable": it's a fault worth naming.
+        let rig = rigged("2.0.0-beta.1");
+        lock(&rig.backend.checks).push_back(Err(UpdateError::BadManifest));
+        let snapshot = run(rig.updater.check(true));
+        assert_eq!(snapshot.state, Phase::Idle);
+        assert!(snapshot.error.is_some());
     }
 
     #[test]
@@ -700,11 +795,9 @@ mod tests {
         lock(&rig.backend.downloads).push_back(Err(UpdateError::BadSignature));
         let snapshot = run(rig.updater.download());
         assert!(matches!(snapshot.state, Phase::Available { .. }));
-        assert!(snapshot
-            .error
-            .unwrap()
-            .message
-            .contains("Nothing was installed"));
+        let error = snapshot.error.unwrap();
+        assert_eq!(error.kind, FailureKind::Verification);
+        assert!(error.message.contains("Nothing was installed"));
         assert_eq!(rig.backend.discarded.load(AtomicOrdering::SeqCst), 1);
         assert!(matches!(
             run(rig.updater.download()).state,
@@ -804,6 +897,16 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({ "phase": "up-to-date", "checkedMs": 5 })
+        );
+        let json = serde_json::to_value(Phase::ChannelUnavailable { checked_ms: 5 }).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "phase": "channel-unavailable", "checkedMs": 5 })
+        );
+        let failure = Failure::of(Stage::Download, &UpdateError::BadSignature, true);
+        assert_eq!(
+            serde_json::to_value(failure).unwrap()["kind"],
+            "verification"
         );
     }
 }

@@ -93,8 +93,20 @@ The installed version picks the channel, and nobody is downgraded:
 
 | Installed | Reads | Is offered |
 | --- | --- | --- |
-| a prerelease (any `-suffix`) | `alpha.json` | the newest newer version, prerelease or release |
+| a 2.x+ prerelease (Preview) | `preview.json` | the newest newer 2.x+ prerelease, or release |
+| a 1.x prerelease | `alpha.json` | the newest newer 1.x prerelease, or release |
 | a release | `stable.json` | newer releases only |
+
+1.x prereleases still read `alpha.json`, because the channel is compiled into each build.
+
+A check ends in one of four states, and Settings → Updates says which:
+
+- **Up to date:** the channel's manifest offers nothing newer.
+- **Channel unavailable:** the manifest is missing (a 404, such as `preview.json` before the first
+  Preview build) or couldn't be reached. This is never shown as up to date. The daily check tries
+  again.
+- **Verification failed:** the download didn't pass the signature check, so it was thrown away.
+- **Update available.**
 
 - The page has no updater permission; it calls the Rust `update_*` commands
   (`src-tauri/src/updater/`). Installing goes through the quit flow (`quit.rs`, `Purpose::Update`).
