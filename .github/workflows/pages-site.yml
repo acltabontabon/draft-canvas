@@ -7,8 +7,9 @@ name: Deploy site changes
 # release tags and silently stop deploying releases. This calls pages.yml instead of repeating it,
 # so there is one definition of the deploy, and they share its `pages` concurrency group, so they
 # queue behind each other rather than racing. Called from here, pages.yml builds the landing page
-# from this commit and the editor from the latest vX.Y.Z release, and deploys only the landing page
-# and the www. redirect: a site edit never ships unreleased editor code, relay or app headers.
+# from this commit beside the editor production is serving (from the deployment records, not merely
+# the latest published release), and deploys only the landing page and the www. redirect: a site edit
+# never ships unreleased editor code, relay or app headers.
 
 on:
   push:
@@ -25,34 +26,43 @@ permissions:
 jobs:
   eligibility:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
     outputs:
       deploy: ${{ steps.release.outputs.deploy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          sparse-checkout: package.json
+          sparse-checkout: |
+            package.json
+            scripts
           sparse-checkout-cone-mode: false
-      # A release-preparation push contains new media but still selects the previous editor.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.22.2
+      # A release-preparation push contains new media but still sits beside the previous editor.
       # Let the release publish the site and the editor it describes together.
       - id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          latest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name')"
           current="v$(node -p 'require("./package.json").version')"
-          if [ "$latest" = "$current" ]; then
+          if ! live="v$(node scripts/deploy-web.mjs current --channel production --part app)"; then
+            echo 'deploy=false' >> "$GITHUB_OUTPUT"
+            echo '::notice::No recorded production deploy yet; the site waits for the bootstrap.'
+          elif [ "$live" = "$current" ]; then
             echo 'deploy=true' >> "$GITHUB_OUTPUT"
           else
             echo 'deploy=false' >> "$GITHUB_OUTPUT"
-            echo '::notice::Site changes wait for the tagged release while the package version is unreleased.'
+            echo "::notice::Site changes wait until production serves $current (it serves $live)."
           fi
 
   deploy:
     needs: eligibility
     if: needs.eligibility.outputs.deploy == 'true'
+    permissions:
+      contents: read
+      deployments: write
     uses: ./.github/workflows/pages.yml
-    # Only the draftcanvas.dev deploy's two secrets.
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

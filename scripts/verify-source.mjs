@@ -15,17 +15,29 @@ try {
   if (source === workflow) {
     console.log(workflow);
   } else {
+    // The reviewed branches a source may come from: the default branch, or an explicit list
+    // (TRUSTED_BRANCHES, comma-separated) such as a Preview deploy's `main,develop/2.x`.
     const branch = process.env.DEFAULT_BRANCH;
     if (!branch) throw new Error('The repository default branch is required.');
-    const trusted = 'refs/remotes/origin/verified-default';
+    const branches = (process.env.TRUSTED_BRANCHES || branch).split(',').map((name) => name.trim());
+    if (branches.some((name) => !/^[A-Za-z0-9._/-]+$/.test(name) || name.startsWith('-') || name.includes('..'))) {
+      throw new Error('Invalid trusted branch.');
+    }
     const unshallow = git('rev-parse', '--is-shallow-repository') === 'true' ? ['--unshallow'] : [];
-    git('fetch', '--no-tags', ...unshallow, '--', 'origin', `+refs/heads/${branch}:${trusted}`);
+    const refs = branches.map((name, i) => ({ name, ref: `refs/remotes/origin/verified-${i}` }));
+    git('fetch', '--no-tags', ...unshallow, '--', 'origin', ...refs.map(({ name, ref }) => `+refs/heads/${name}:${ref}`));
     git('fetch', '--no-tags', '--', 'origin', source);
     const revision = git('rev-parse', '--verify', 'FETCH_HEAD^{commit}');
-    try {
-      git('merge-base', '--is-ancestor', revision, trusted);
-    } catch {
-      throw new Error('The selected source is outside the repository default branch history.');
+    const reviewed = refs.some(({ ref }) => {
+      try {
+        git('merge-base', '--is-ancestor', revision, ref);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (!reviewed) {
+      throw new Error('The selected source is outside the reviewed history of the trusted branches.');
     }
     console.log(revision);
   }

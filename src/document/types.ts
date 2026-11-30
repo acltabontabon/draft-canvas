@@ -10,7 +10,11 @@ import type { DocumentStyle } from './style';
 
 export const DRAFT_FORMAT = 'draft-canvas' as const;
 
-/** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
+/**
+ * The 1.x document format, frozen at v34 for good (#271). Draft Canvas 2.x continues from v35, so a
+ * number above 34 always means a 2.x file, which this line refuses as "made with a newer version".
+ * A 1.x fix must never change the on-disk shape; `tests/format-freeze.test.ts` holds that.
+ */
 export const CURRENT_VERSION = 34;
 
 export type DraftFormat = typeof DRAFT_FORMAT;

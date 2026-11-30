@@ -51,9 +51,24 @@ are generated from it (`scripts/changelog.mjs`).
 
 5. Commit, push, then push the `vX.Y.Z` tag.
 
-The tag runs `release.yml`: full CI, a draft release, then the desktop release. After that succeeds,
-the [website deploys](website.md#deploying) and, for stable tags, [Homebrew](#homebrew-releases)
-updates.
+The tag runs `release.yml`. Its first job classifies the tag with `scripts/release-channel.mjs`, read
+from `main`, never from the tag. Then come full CI, a draft release and the desktop release. After
+that succeeds, the [website deploys](website.md#deploying) and [Homebrew](#homebrew-releases)
+updates. Both happen only for a stable release that is the newest of its kind.
+
+## Release channels
+
+| Tag | Production web | GitHub "Latest" and Homebrew |
+|---|---|---|
+| `vX.Y.Z`, newer than production | deployed | yes, if the newest published stable release |
+| `vX.Y.Z`, older than what production may serve (a 1.x fix after 2.0) | skipped | no |
+| `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N` | never | no |
+| `desktop-vX.Y.Z-alpha.N` / `-beta.N` | never | no |
+| anything else (`-preview.1`, `-beta`, `+build`) | the release stops | — |
+
+**The 1.x document format is frozen at v34** (#271). Draft Canvas 2.x saves v35 and up, and this line
+refuses those files as newer. `tests/format-freeze.test.ts` holds it: a fix that needs a new file
+field belongs in 2.x.
 
 ## Versions and previews
 
@@ -68,7 +83,10 @@ updates.
 - The desktop release publishes nothing and moves no update channel until the version and updater
   signatures check out, the arm64 macOS app starts, and the Windows app installs and starts. The
   Intel macOS package is cross-compiled and never started in CI.
-- The web deploy publishes the artifact verified in the same run and checks its recorded commit.
+- The web deploy publishes the artifact verified in the same run and checks its recorded commit and
+  version. It decides again at its own boundary, from the deployment records and what Cloudflare
+  reports as live ([Deploying](website.md#deploying)). A prerelease cannot reach production through
+  any entry point: tag, call, dispatch, retry or rollback.
 - Performance budgets gate tag pushes only; see [Performance](performance.md#performance-acceptance).
 - Keep release tags and publishing workflows limited to trusted maintainers.
 
@@ -193,8 +211,14 @@ target.
    stops new offers but does not downgrade installed copies, so also ship a fix.
 3. Homebrew: submit a reviewed tap correction. The automatic workflow refuses downgrades, and a tap
    rollback does not downgrade installed copies.
-4. Web: run **Actions → Deploy the web** from `main` with `release-tag` set to the last good tag.
-   Then check asset loading, reopening documents and service-worker scope.
+4. Web: run **Actions → Deploy the web** from `main` with mode `rollback` and `tag` set to the last
+   good stable release. Tick `relay` only if the relay must go back too.
+   - The deploy refuses unless both releases have the same document format, IndexedDB versions,
+     collaboration and relay protocols, and relay Durable Object migrations. If they differ, ship a
+     forward fix.
+   - A rollback withdraws every newer version that may be live. An ordinary run, a retry included,
+     can never bring one back; only another explicit rollback can.
+   - Afterwards, check asset loading, reopening documents and service-worker scope.
 5. Before offering an older editor, test it on exported disposable documents. If it cannot read
    current files, ship a forward fix instead. Never bypass validation or rewrite users' files.
 6. Publish an incident note (affected versions, workarounds, recovery steps) and keep the bad release
