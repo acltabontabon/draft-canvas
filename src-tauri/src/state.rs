@@ -224,6 +224,10 @@ pub struct AppState {
     pub recovery: Recovery,
     /// Canvas Evolution's diagram histories, in the local-data folder beside recovery copies.
     pub history: crate::history::History,
+    /// Where settings and Recent live, and where recovery copies, histories and kept originals do:
+    /// read by `install_evidence`, which looks without going through the stores above.
+    pub config_dir: PathBuf,
+    pub local_data_dir: PathBuf,
     pub events: EventBus,
     pub quit: Mutex<QuitMachine>,
     /// Flipped the first time the window is shown, by `host_ready` or by the fallback timer.
@@ -249,6 +253,8 @@ impl AppState {
             settings: SettingsStore::new(config_dir),
             recovery: Recovery::new(local_data_dir),
             history: crate::history::History::new(local_data_dir.join("history")),
+            config_dir: config_dir.to_path_buf(),
+            local_data_dir: local_data_dir.to_path_buf(),
             events: EventBus::default(),
             quit: Mutex::default(),
             window_shown: AtomicBool::new(false),

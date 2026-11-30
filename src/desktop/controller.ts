@@ -45,6 +45,8 @@ import {
   type ProjectInfo,
   type ProjectScan,
   type MovedFile,
+  type InstallEvidence,
+  type OriginalsSummary,
   type RecoveryEntry,
   type RenamedFile,
   type SavedAs,
@@ -2136,6 +2138,39 @@ export class DesktopController {
       now = settings.sourceEditor;
     });
     return now === sourceEditor ? 'confirmed' : 'declined';
+  }
+
+  /** What an earlier build left on this computer, or `null` when the shell couldn't say. */
+  async installEvidence(): Promise<InstallEvidence | null> {
+    try {
+      return await this.api.installEvidence();
+    } catch (error) {
+      logDiagnostic(error, { operation: 'desktop-install-evidence' });
+      return null;
+    }
+  }
+
+  /** Copies from before 2.0, for Settings; `null` when they couldn't be counted. */
+  async originalsSummary(): Promise<OriginalsSummary | null> {
+    try {
+      return await this.api.originalsSummary();
+    } catch (error) {
+      logDiagnostic(error, { operation: 'desktop-originals-summary' });
+      return null;
+    }
+  }
+
+  async revealOriginals(): Promise<void> {
+    await this.guard('Couldn’t show the copies from before 2.0', () => this.api.originalsReveal());
+  }
+
+  /** Only from Settings, after the person confirmed it. Resolves to what is left. */
+  async removeOriginals(): Promise<OriginalsSummary | null> {
+    let left: OriginalsSummary | null = null;
+    await this.guard('Couldn’t remove the copies from before 2.0', async () => {
+      left = await this.api.originalsRemove();
+    });
+    return left ?? (await this.originalsSummary());
   }
 
   /** Where agent access stands: asked at start, by Settings → AI agents, and on the shell's

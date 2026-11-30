@@ -359,6 +359,10 @@ export function createHarness() {
     recoveryList: vi.fn(async () => [...recovery.values()].map((held) => held.entry)),
     recoveryRead: vi.fn(async (id: string) => recovery.get(id)!.text),
     recoveryDiscard: vi.fn(async (id: string) => void recovery.delete(id)),
+    installEvidence: vi.fn(async () => ({ recents: false, recovery: recovery.size > 0, history: false, earlierSettings: false })),
+    originalsSummary: vi.fn(async () => ({ count: 0, bytes: 0 })),
+    originalsReveal: vi.fn(async () => {}),
+    originalsRemove: vi.fn(async () => ({ count: 0, bytes: 0 })),
     settingsSet: vi.fn(async (patch: { closeBehavior?: 'ask' | 'tray' | 'quit'; autoCheckUpdates?: boolean; sourceEditor?: 'none' | 'vscode' | 'cursor' | 'idea' | 'zed' }) => ({
       closeBehavior: patch.closeBehavior ?? ('ask' as const),
       autoCheckUpdates: patch.autoCheckUpdates ?? true,

@@ -509,6 +509,10 @@ export async function installMockShell(page: Page): Promise<void> {
       recovery_list: () => [...recovery.values()].map((held) => held.entry),
       recovery_read: (args: { id: string }) => ({ text: recovery.get(args.id)!.text }),
       recovery_discard: (args: { id: string }) => void recovery.delete(args.id),
+      install_evidence: () => ({ recents: false, recovery: recovery.size > 0, history: false, earlierSettings: false }),
+      originals_summary: () => ({ count: 0, bytes: 0 }),
+      originals_reveal: () => null,
+      originals_remove: () => ({ count: 0, bytes: 0 }),
       settings_set: (args: { patch: Record<string, unknown> }) => (settings = { ...settings, ...args.patch }),
       // Custom relays: no organization policy, and a keychain that keeps tokens for this page only.
       relay_policy_read: () => ({ policy: { state: 'none' }, secrets: true }),
