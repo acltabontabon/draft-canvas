@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { create, newCanvas, nextFrames } from './canvas';
 
+// Both CI engines have flaked here on the first attempt only, and the retry (the one attempt the
+// suite otherwise traces) passes. Keep the failing attempt's trace until the cause is known.
+test.use({ trace: 'retain-on-first-failure' });
+
 /**
  * Smart Routing on the live canvas.
  *
