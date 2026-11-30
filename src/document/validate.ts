@@ -95,7 +95,15 @@ import { INK_ID_PREFIX, parseInkStroke } from './ink';
 import { normalizeStyle } from './style';
 
 export type NormalizeResult =
-  | { ok: true; document: DraftDocument; repairs: string[] }
+  | {
+      ok: true;
+      document: DraftDocument;
+      repairs: string[];
+      /** The document format it was read in, when that was older than today's and it was migrated in
+       *  memory. Absent for a current-format document. Asked instead of reading `version` anywhere
+       *  but `migrate.ts`. */
+      migratedFrom?: number;
+    }
   /** `reason: 'newer'` — written by a later version of Draft Canvas: nothing is wrong with the file. */
   | { ok: false; error: string; reason?: 'newer' };
 
@@ -327,11 +335,13 @@ export function parseDocument(input: unknown): NormalizeResult {
   }
 
   let migrated: Record<string, unknown>;
+  let migratedFrom: number | undefined;
   const repairs: string[] = [];
   try {
     const result = migrateToCurrent(raw);
     migrated = result.doc;
     if (result.applied.length > 0) {
+      migratedFrom = result.applied[0];
       repairs.push(`${UPGRADED} v${result.applied[0]} to v${CURRENT_VERSION}.`);
     }
   } catch (error) {
@@ -342,7 +352,8 @@ export function parseDocument(input: unknown): NormalizeResult {
     };
   }
 
-  return normalizeDocument(migrated, repairs);
+  const normalized = normalizeDocument(migrated, repairs);
+  return normalized.ok && migratedFrom !== undefined ? { ...normalized, migratedFrom } : normalized;
 }
 
 /** Whether `at` can be when something was made or edited: not later than a day from `now`. */

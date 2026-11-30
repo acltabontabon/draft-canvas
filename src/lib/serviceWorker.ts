@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
+import { shellActivatedHere } from './shellFence';
 
 /** A long-lived tab still hears about a deploy: the browser otherwise only checks on navigation. */
 const UPDATE_CHECK_MS = 60 * 60 * 1000;
@@ -40,7 +41,9 @@ export function initServiceWorker(
       // of them activates it — mid-edit, undo history and all.
       onNeedReload: () => {
         if (requestedHere) window.location.reload();
-        else callbacks.onUpdatedElsewhere();
+        // This tab took the shell over itself, right after opening storage at its new version: the
+        // page is that build already, so there is nothing to tell it.
+        else if (!shellActivatedHere()) callbacks.onUpdatedElsewhere();
       },
       onRegisteredSW: (_url, registration) => {
         if (!registration) return;

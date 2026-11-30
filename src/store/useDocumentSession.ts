@@ -135,6 +135,9 @@ export function arriveWith(document: DraftDocument, context: { reopening: boolea
   else ui.clearOpenFit(document.metadata.id);
 }
 
+/** What a cross-tab conflict can be settled with — see `DocumentSession.resolveConflict`. */
+export type ConflictChoice = 'both' | 'keep' | 'discard';
+
 export interface DocumentSession {
   /** A protected link lives in memory only; locking discards its decrypted document. */
   sharedLink?: {
@@ -177,10 +180,11 @@ export interface DocumentSession {
    *  nothing is made if unsaved work keeps the canvas open, or if something newer was asked for meanwhile. */
   replaceWithNew: (starter?: 'example' | DraftDocument) => Promise<void>;
   /**
-   * After another tab deleted or changed the open canvas: `keep` saves this tab's copy over it;
+   * After another tab deleted or changed the open canvas: `both` saves this tab's copy as a new
+   * diagram, opens it, and leaves the stored one as it is; `keep` saves this tab's copy over it;
    * `discard` reloads the stored copy, or closes the canvas when it was deleted.
    */
-  resolveConflict: (choice: 'keep' | 'discard') => Promise<void>;
+  resolveConflict: (choice: ConflictChoice) => Promise<void>;
   /** After a failed save: writes what is waiting again. Resolves whether it reached storage. */
   retrySave: () => Promise<boolean>;
   /**
@@ -954,10 +958,34 @@ export function useDocumentSession(): DocumentSession {
   }, [closeDocument, openDocument, openFromShareHash, urlRouting]);
 
   const resolveConflict = useCallback(
-    async (choice: 'keep' | 'discard') => {
+    async (choice: ConflictChoice) => {
       const controller = autosave.current;
       if (!controller || !openId) return;
       const { useEditorStore, fileWithLiveViewport } = await loadEditorStore();
+      if (choice === 'both' && repository) {
+        // Nothing is replaced on either side: this tab's work becomes a diagram of its own, written
+        // before the conflict is let go, so a copy that can't be written leaves the choice on screen.
+        // The stored copy — another tab's work, or a 1.x tab's reloaded edits — stays as it is.
+        const mine = fileWithLiveViewport(useEditorStore.getState());
+        const copy = cloneDocumentAsNew(mine, titleWithSuffix(mine.metadata.title, ' copy'));
+        try {
+          await repository.save(copy);
+        } catch (error) {
+          logDiagnostic(error, { operation: 'keep-both', documentId: openId });
+          notify(storageFailureNotice('keep your copy', error), 'error');
+          return;
+        }
+        if (useCollabStore.getState().role === 'host') {
+          const bridge = await import('./collabBridge');
+          bridge.stopHosting('ended');
+        }
+        await controller.resolveConflict('discard');
+        discardReloadStash(openId);
+        await openDocument(copy.metadata.id);
+        notify(`Kept both. Your changes are in “${copy.metadata.title}”; the other copy is unchanged.`);
+        await refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
+        return;
+      }
       if (choice === 'keep') {
         const saved = await controller.resolveConflict('keep', fileWithLiveViewport(useEditorStore.getState()));
         if (!saved) notify('Your changes still couldn’t be saved to this browser. Export the diagram to keep a copy.', 'error');

@@ -19,6 +19,7 @@ to run are in [Contributing](../../CONTRIBUTING.md); implementation rules in
 | `npm test` / `test:watch` / `test:coverage` | Unit and integration tests; watch mode; V8 coverage |
 | `npm run e2e:install` | Install Playwright browsers once |
 | `npm run e2e` / `e2e:offline` / `e2e:web` | Editor, offline production-build and assembled-site browser suites |
+| `npm run e2e:fence` | The 2.0 upgrade fence against real v1.1.0, v1.9.4 and v1.22.1 builds, made once from their tags into `node_modules/.cache/draft-canvas-fence/` |
 | `npm run e2e:desktop` | Desktop browser suite against a fake shell (no Rust needed) |
 | `npm run e2e:mcp` | Real MCP sidecar to editor round trip; run after `desktop:check` |
 | `npm run desktop:dev` / `desktop:build` | Desktop app with hot reload (web side on :5198); a desktop installer |

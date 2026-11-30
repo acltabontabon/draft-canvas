@@ -29,6 +29,7 @@ import { PREVIEW } from '../../product';
 import { hostKind } from '../../host/hostInfo';
 import { worthBackingUp } from '../../storage/backupStatus';
 import { offersHandoff } from '../../storage/handoff';
+import { BLOCKED_BY_OLDER_TAB, onStorageBlocked } from '../../storage/upgradeFence';
 import { ProjectSidebar } from './ProjectSidebar';
 import { headingFor, visibleCanvases, type LibrarySort } from './libraryFilter';
 import { useFocusAfterDelete } from './useFocusAfterDelete';
@@ -552,15 +553,23 @@ const SLOW_STORAGE_MS = 4000;
  */
 function StorageOpening() {
   const [slow, setSlow] = useState(false);
+  // Known for certain, not guessed from the time: a tab older than 1.10 is holding storage open.
+  const [blocked, setBlocked] = useState(false);
   useEffect(() => {
     const id = window.setTimeout(() => setSlow(true), SLOW_STORAGE_MS);
-    return () => window.clearTimeout(id);
+    const stop = onStorageBlocked(setBlocked);
+    return () => {
+      window.clearTimeout(id);
+      stop();
+    };
   }, []);
   return (
     <p className="dc-muted dc-library-empty" role="status">
-      {slow
-        ? 'Still opening local storage… If Draft Canvas is open in another tab, close or reload that tab.'
-        : 'Opening local storage…'}
+      {blocked
+        ? BLOCKED_BY_OLDER_TAB
+        : slow
+          ? 'Still opening local storage… If Draft Canvas is open in another tab, close or reload that tab.'
+          : 'Opening local storage…'}
     </p>
   );
 }
