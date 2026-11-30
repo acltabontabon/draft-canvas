@@ -72,7 +72,7 @@ describe('source verification before executing release code', () => {
     const result = verify('refs/tags/v9.0.0');
     expect(result.status).not.toBe(0);
     expect(result.stdout).toBe('');
-    expect(result.stderr).toContain('outside the reviewed history of trunk');
+    expect(result.stderr).toContain('outside the reviewed history of the trusted branches');
   });
 
   it('accepts a source from another listed branch, and only from a listed one', () => {
