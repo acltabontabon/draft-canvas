@@ -196,7 +196,15 @@ pub fn write_atomic(
             return Ok(WriteOutcome::Conflict);
         }
     }
-    let real = write_held(target, bytes)?;
+    let real = match write_held(target, bytes) {
+        Ok(real) => real,
+        // A save that knows what it expects to replace hears about a change as it would from the
+        // stamp check: the page then offers what it offers for any outside edit.
+        Err(e) if expected_stamp.is_some() && e.reason.as_deref() == Some(CHANGED_WHILE_SAVING) => {
+            return Ok(WriteOutcome::Conflict)
+        }
+        Err(e) => return Err(e),
+    };
     let stamp = stamp_after_write(&real, bytes).map_err(io_err)?;
     Ok(WriteOutcome::Saved { stamp })
 }
@@ -228,7 +236,7 @@ pub fn write_in_place(target: &Path, bytes: &[u8]) -> Result<(), AppError> {
             });
         }
     }
-    replace_contents(target, bytes, Kind::User, true).map_err(io_err)
+    replace_contents(target, bytes, Kind::User, true).map_err(|e| save_error(target, &e))
 }
 
 /// The swap itself, under `target`'s writing lock. Returns the path actually written.
@@ -242,7 +250,7 @@ fn write_held(target: &Path, bytes: &[u8]) -> Result<PathBuf, AppError> {
             WriteBlock::Denied(e) => io_err(e),
         });
     }
-    replace_contents(&real, bytes, Kind::User, true).map_err(io_err)?;
+    replace_contents(&real, bytes, Kind::User, true).map_err(|e| save_error(target, &e))?;
     Ok(real)
 }
 
@@ -295,7 +303,7 @@ pub fn create_new_atomic(target: &Path, bytes: &[u8]) -> Result<String, AppError
     if fs::symlink_metadata(target).is_ok() {
         return Err(AppError::already_exists(target));
     }
-    replace_contents(target, bytes, Kind::User, false).map_err(io_err)?;
+    replace_contents(target, bytes, Kind::User, false).map_err(|e| save_error(target, &e))?;
     stamp_after_write(target, bytes).map_err(io_err)
 }
 
@@ -512,6 +520,11 @@ pub fn write_private(target: &Path, bytes: &[u8], subject: Subject<'_>) -> Resul
         .map_err(|e| AppError::from_io(&e, Verb::Save, subject))
 }
 
+/// `write_private` for callers that word their own failure (`originals::keep`).
+pub(crate) fn write_private_io(target: &Path, bytes: &[u8]) -> io::Result<()> {
+    replace_contents(target, bytes, Kind::Private, true)
+}
+
 /// `write_private` for files that live in one folder and are written one after the other (a recovery
 /// copy and its label): each is swapped in as usual, and the folder is flushed once at the end rather
 /// than after each. A crash before that flush can keep any one of the swaps without the others, so a
@@ -605,8 +618,14 @@ fn replace_contents_in(
         .unwrap_or_else(|| Path::new("."));
     let existing = fs::metadata(target).ok();
     let temp = temp_path(dir, target);
-    let result = write_temp(&temp, bytes, kind, existing.as_ref())
-        .and_then(|()| install(&temp, target, existing.is_some(), clobber));
+    let result = write_temp(&temp, bytes, kind, existing.as_ref()).and_then(|()| {
+        // Every write of a person's file passes here, whoever asked for it: a save, Save As, an
+        // export, an agent, a docs image. The app's own files (`Kind::Private`) are never 1.x's.
+        if matches!(kind, Kind::User) {
+            guard_original(target)?;
+        }
+        install(&temp, target, existing.is_some(), clobber)
+    });
     match &result {
         Ok(()) if flush_folder => sync_dir(dir),
         Ok(()) => {}
@@ -622,6 +641,248 @@ fn replace_contents_in(
         }
     }
     result
+}
+
+// --- keeping the original ----------------------------------------------------------------------
+
+/// Why a write was refused before its swap. Carried inside an `io::Error` up to the caller, which
+/// words it (`save_error`); the file is untouched either way.
+#[derive(Debug)]
+enum Refusal {
+    /// The file changed between being read here and the swap.
+    Changed,
+    /// The file is a 1.x document and its bytes couldn't be kept first.
+    NotKept(io::Error),
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refusal::Changed => f.write_str("the file changed while it was being saved"),
+            Refusal::NotKept(e) => write!(f, "the original couldn't be kept: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+fn refusal(e: &io::Error) -> Option<&Refusal> {
+    e.get_ref()?.downcast_ref::<Refusal>()
+}
+
+fn changed() -> io::Error {
+    io::Error::other(Refusal::Changed)
+}
+
+/// `AppError::reason` for a write refused because the file changed under it.
+pub const CHANGED_WHILE_SAVING: &str = "changedWhileSaving";
+/// `AppError::reason` for a write refused because a 1.x original couldn't be kept.
+pub const ORIGINAL_NOT_KEPT: &str = "originalNotKept";
+
+/// The words for a failed write of a person's file.
+fn save_error(target: &Path, e: &io::Error) -> AppError {
+    let name = file_name(target);
+    let at = Some(crate::paths::display_path(target));
+    match refusal(e) {
+        Some(Refusal::Changed) => {
+            // `Io`, not `Conflict`, which the page reads as a diagram history's refusal; `reason`
+            // tells it apart.
+            let mut err = AppError::new(
+                crate::errors::ErrorKind::Io,
+                format!(
+                    "{name} changed on disk while Draft Canvas was saving it, so it was not replaced. Save again to replace it."
+                ),
+            )
+            .at(at);
+            err.reason = Some(CHANGED_WHILE_SAVING.to_string());
+            err
+        }
+        Some(Refusal::NotKept(inner)) => {
+            let mut err = AppError::from_io(inner, Verb::Save, Subject::Path(target));
+            err.message = format!(
+                "{name} was made with an earlier version of Draft Canvas, and Draft Canvas couldn't keep a copy of it as it was before replacing it, so nothing was changed. Check that the disk has space and try again."
+            );
+            err.reason = Some(ORIGINAL_NOT_KEPT.to_string());
+            err
+        }
+        None => AppError::from_io(e, Verb::Save, Subject::Path(target)),
+    }
+}
+
+/// What a file is, as far as a swap can tell: which file (device and inode, or volume and file id),
+/// how long, and when it was last written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Identity {
+    Absent,
+    Present {
+        dev: u64,
+        ino: u64,
+        size: u64,
+        mtime_ns: u128,
+    },
+}
+
+#[cfg(unix)]
+fn identity_from(meta: &fs::Metadata, _file: Option<&File>, _path: &Path) -> io::Result<Identity> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(Identity::Present {
+        dev: meta.dev(),
+        ino: meta.ino(),
+        size: meta.len(),
+        mtime_ns: mtime_ns(meta),
+    })
+}
+
+/// std's `MetadataExt` has no stable file id on Windows; the handle is asked instead. A path is
+/// opened without following a link, as `symlink_metadata` reads it.
+#[cfg(windows)]
+fn identity_from(meta: &fs::Metadata, file: Option<&File>, path: &Path) -> io::Result<Identity> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+    let opened;
+    let handle = match file {
+        Some(file) => file.as_raw_handle(),
+        None => {
+            opened = OpenOptions::new()
+                .access_mode(0)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(path)?;
+            opened.as_raw_handle()
+        }
+    };
+    // SAFETY: the handle belongs to a `File` that outlives the call; `info` is plain data.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(handle as _, &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Identity::Present {
+        dev: u64::from(info.dwVolumeSerialNumber),
+        ino: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+        size: meta.len(),
+        mtime_ns: mtime_ns(meta),
+    })
+}
+
+/// The entry at `path` itself, a link not followed.
+fn identity_at(path: &Path) -> io::Result<Identity> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => identity_from(&meta, None, path),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Identity::Absent),
+        Err(e) => Err(e),
+    }
+}
+
+struct Seen {
+    identity: Identity,
+    /// The bytes, when they are a 1.x document.
+    v1: Option<(Vec<u8>, u64)>,
+}
+
+/// Reads what `target` holds now, to know whether it is a 1.x document. Only a regular file is read:
+/// a link at `target` is replaced by the swap and the file it names is left alone, so nothing of it
+/// is lost. A file being written while it is read here is a change.
+fn read_current(target: &Path) -> io::Result<Seen> {
+    let meta = match fs::symlink_metadata(target) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Ok(Seen {
+                identity: Identity::Absent,
+                v1: None,
+            })
+        }
+        Err(e) => return Err(e),
+    };
+    let at_path = identity_from(&meta, None, target)?;
+    if !meta.file_type().is_file() || !crate::originals::readable_by_v1(meta.len()) {
+        return Ok(Seen {
+            identity: at_path,
+            v1: None,
+        });
+    }
+    let file = match File::open(target) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(changed()),
+        Err(e) => return Err(e),
+    };
+    let before = identity_from(&file.metadata()?, Some(&file), target)?;
+    if before != at_path {
+        return Err(changed());
+    }
+    // A diagram is a JSON object: anything else (an image an export replaces) is not read further.
+    let mut head = [0u8; 512];
+    let mut filled = 0;
+    while filled < head.len() {
+        match (&file).read(&mut head[filled..])? {
+            0 => break,
+            n => filled += n,
+        }
+    }
+    let opens_an_object = head[..filled]
+        .strip_prefix(b"\xEF\xBB\xBF")
+        .unwrap_or(&head[..filled])
+        .iter()
+        .find(|b| !b.is_ascii_whitespace())
+        == Some(&b'{');
+    let mut v1 = None;
+    if opens_an_object {
+        let mut bytes = head[..filled].to_vec();
+        (&file)
+            .take(MAX_DOC_BYTES + 1 - filled as u64)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 <= MAX_DOC_BYTES && crate::originals::is_v1_document(&bytes) {
+            let mtime_ms = (mtime_ns(&meta) / 1_000_000) as u64;
+            v1 = Some((bytes, mtime_ms));
+        }
+    }
+    let after = identity_from(&file.metadata()?, Some(&file), target)?;
+    if after != before {
+        return Err(changed());
+    }
+    Ok(Seen {
+        identity: after,
+        v1,
+    })
+}
+
+/// The step every write of a person's file takes inside its writing lock, after the new contents are
+/// in their temp file and right before the swap:
+/// 1. read what the file holds now;
+/// 2. if it is a 1.x document (v34 or older), keep its exact bytes (`originals::keep`, flushed);
+/// 3. check the file is still the one that was read: same file, size and modification time, and, when
+///    it was kept, the same bytes;
+/// 4. only then does the caller swap.
+///
+/// A change or a failure refuses the write and leaves the file as it is. Nothing is remembered between
+/// writes: a file is read again every time, so a 1.x document that appears at a path later (a Git
+/// checkout, a sync) is kept too.
+///
+/// What this cannot close: a program that doesn't take this lock (an editor, Git, a sync client) can
+/// still write the file between step 3 and the rename, and that write is then replaced unkept. The
+/// window is a few system calls wide; there is no portable way to make a rename conditional on what
+/// it replaces.
+fn guard_original(target: &Path) -> io::Result<()> {
+    let seen = read_current(target)?;
+    if let Some((bytes, mtime_ms)) = &seen.v1 {
+        crate::originals::keep(target, bytes, *mtime_ms)
+            .map_err(|e| io::Error::other(Refusal::NotKept(e)))?;
+    }
+    #[cfg(test)]
+    swap_hook::run(target);
+    if identity_at(target)? != seen.identity {
+        return Err(changed());
+    }
+    if let Some((bytes, _)) = &seen.v1 {
+        // Same size and time, other bytes: written within the disk's timestamp resolution.
+        match fs::read(target) {
+            Ok(now) if now == *bytes => {}
+            _ => return Err(changed()),
+        }
+    }
+    Ok(())
 }
 
 /// Same folder as the target (a rename across volumes isn't atomic). The name is capped so a long
@@ -1351,5 +1612,355 @@ mod properties {
             prop_assert!(stamp_matches(&path, &current).unwrap());
             prop_assert!(!original.is_empty());
         }
+    }
+}
+
+/// Lets a test act as another program in the moment between `guard_original`'s read and the swap.
+#[cfg(test)]
+pub(crate) mod swap_hook {
+    use std::cell::RefCell;
+    use std::path::Path;
+
+    type Hook = Box<dyn FnOnce(&Path)>;
+
+    thread_local! {
+        static NEXT: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    /// Runs `hook` once, on this thread's next write of a person's file.
+    pub fn once(hook: impl FnOnce(&Path) + 'static) {
+        NEXT.with(|next| *next.borrow_mut() = Some(Box::new(hook)));
+    }
+
+    pub(super) fn run(target: &Path) {
+        if let Some(hook) = NEXT.with(|next| next.borrow_mut().take()) {
+            hook(target);
+        }
+    }
+}
+
+#[cfg(test)]
+mod originals_tests {
+    use super::*;
+    use crate::originals::{testing, Source};
+    use tempfile::{tempdir, TempDir};
+
+    const V34: &str =
+        r#"{"format":"draft-canvas","version":34,"metadata":{"title":"Shop"},"nodes":[]}"#;
+    const V34_OTHER: &str =
+        r#"{"format":"draft-canvas","version":34,"metadata":{"title":"Checkout"},"nodes":[1]}"#;
+    const V40: &str =
+        r#"{"format":"draft-canvas","version":40,"metadata":{"title":"Shop"},"nodes":[]}"#;
+
+    struct Fixture {
+        dir: TempDir,
+        _guard: testing::Guard,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let dir = tempdir().unwrap();
+            let guard = testing::use_folder(&dir.path().join("data").join("originals"));
+            fs::create_dir(dir.path().join("work")).unwrap();
+            Self { dir, _guard: guard }
+        }
+
+        fn work(&self, name: &str) -> PathBuf {
+            self.dir.path().join("work").join(name)
+        }
+
+        fn originals(&self) -> PathBuf {
+            self.dir.path().join("data").join("originals")
+        }
+
+        /// Every kept copy: its bytes and where they came from.
+        fn kept(&self) -> Vec<(Vec<u8>, Vec<Source>)> {
+            let Ok(entries) = fs::read_dir(self.originals()) else {
+                return Vec::new();
+            };
+            let mut out = Vec::new();
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let Some(hash) = name.strip_suffix(".draftcanvas") else {
+                    continue;
+                };
+                let bytes = fs::read(entry.path()).unwrap();
+                assert_eq!(crate::util::sha256_hex(&bytes), hash);
+                #[derive(serde::Deserialize)]
+                struct List {
+                    sources: Vec<Source>,
+                }
+                let list: List = serde_json::from_slice(
+                    &fs::read(self.originals().join(format!("{hash}.json"))).unwrap(),
+                )
+                .unwrap();
+                out.push((bytes, list.sources));
+            }
+            out
+        }
+
+        fn leftovers(&self) -> Vec<String> {
+            fs::read_dir(self.dir.path().join("work"))
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.contains(".dctmp-"))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn a_save_over_a_v34_file_keeps_its_exact_bytes_first() {
+        let fx = Fixture::new();
+        let path = fx.work("shop.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        let read = read_document(&path).unwrap();
+        let outcome = write_atomic(&path, V40.as_bytes(), Some(&read.stamp)).unwrap();
+        assert!(matches!(outcome, WriteOutcome::Saved { .. }));
+        assert_eq!(fs::read_to_string(&path).unwrap(), V40);
+        let kept = fx.kept();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].0, V34.as_bytes());
+        let source = &kept[0].1[0];
+        assert_eq!(source.path, path.to_string_lossy());
+        assert_eq!(source.size, V34.len() as u64);
+        assert!(source.mtime > 0 && source.saved_at > 0);
+        // The next save replaces a 2.x file: nothing more is kept.
+        let read = read_document(&path).unwrap();
+        write_atomic(
+            &path,
+            V40.replace("Shop", "Store").as_bytes(),
+            Some(&read.stamp),
+        )
+        .unwrap();
+        assert_eq!(fx.kept().len(), 1);
+    }
+
+    /// The agent broker's background write (`agent/broker.rs`, `write_in_background`): the text an
+    /// agent's change produced, written over the file `diagram_context` read, against its stamp.
+    #[test]
+    fn an_agent_broker_write_keeps_the_original() {
+        let fx = Fixture::new();
+        let path = fx.work("orders.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        let stamp = read_document(&path).unwrap().stamp;
+        let outcome = write_atomic(&path, V40.as_bytes(), Some(&stamp)).unwrap();
+        assert!(matches!(outcome, WriteOutcome::Saved { .. }));
+        assert_eq!(fx.kept()[0].0, V34.as_bytes());
+    }
+
+    #[test]
+    fn save_as_over_a_v34_file_keeps_it() {
+        let fx = Fixture::new();
+        let path = fx.work("older.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        write_unconditional(&path, V40.as_bytes()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), V40);
+        assert_eq!(fx.kept().len(), 1);
+        assert_eq!(fx.kept()[0].0, V34.as_bytes());
+    }
+
+    #[test]
+    fn only_1x_documents_are_kept() {
+        let fx = Fixture::new();
+        let newer = fx.work("newer.draftcanvas");
+        fs::write(&newer, V40).unwrap();
+        write_unconditional(&newer, V40.replace("Shop", "S").as_bytes()).unwrap();
+        // A new file, an export over an image, a docs image in place.
+        write_unconditional(&fx.work("new.draftcanvas"), V40.as_bytes()).unwrap();
+        fs::write(fx.work("shot.png"), b"\x89PNG\r\n").unwrap();
+        write_unstamped(&fx.work("shot.png"), b"\x89PNG\r\n2").unwrap();
+        fs::write(fx.work("a.svg"), "<svg/>").unwrap();
+        write_in_place(&fx.work("a.svg"), b"<svg></svg>").unwrap();
+        assert!(fx.kept().is_empty());
+        assert!(!fx.originals().exists());
+    }
+
+    #[test]
+    fn identical_bytes_from_two_paths_are_stored_once_with_both_paths() {
+        let fx = Fixture::new();
+        let (a, b) = (fx.work("a.draftcanvas"), fx.work("b.draftcanvas"));
+        fs::write(&a, V34).unwrap();
+        fs::write(&b, V34).unwrap();
+        write_unconditional(&a, V40.as_bytes()).unwrap();
+        write_unconditional(&b, V40.as_bytes()).unwrap();
+        let kept = fx.kept();
+        assert_eq!(kept.len(), 1);
+        let paths: Vec<&str> = kept[0].1.iter().map(|s| s.path.as_str()).collect();
+        assert_eq!(paths, [a.to_string_lossy(), b.to_string_lossy()]);
+    }
+
+    /// Every race below: another program changes the file after it was read and kept, before the
+    /// swap. The write is refused, what the other program wrote stays, and the original is kept.
+    fn refused_with_theirs_left(fx: &Fixture, path: &Path, theirs: &str) {
+        let stamp = read_document(path).unwrap().stamp;
+        let outcome = write_atomic(path, V40.as_bytes(), Some(&stamp)).unwrap();
+        assert_eq!(outcome, WriteOutcome::Conflict);
+        assert_eq!(fs::read_to_string(path).unwrap(), theirs);
+        assert_eq!(fx.kept()[0].0, V34.as_bytes());
+        assert!(fx.leftovers().is_empty(), "{:?}", fx.leftovers());
+    }
+
+    #[test]
+    fn a_git_checkout_between_read_and_swap_refuses_the_write() {
+        let fx = Fixture::new();
+        let path = fx.work("shop.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        // Git checks a file out by unlinking it and creating it anew.
+        swap_hook::once(|target| {
+            fs::remove_file(target).unwrap();
+            fs::write(target, V34_OTHER).unwrap();
+        });
+        refused_with_theirs_left(&fx, &path, V34_OTHER);
+        // Saving again now keeps the checked-out bytes too.
+        write_unconditional(&path, V40.as_bytes()).unwrap();
+        assert_eq!(fx.kept().len(), 2);
+    }
+
+    #[test]
+    fn an_editors_replace_by_rename_between_read_and_swap_refuses_the_write() {
+        let fx = Fixture::new();
+        let path = fx.work("shop.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        let side = fx.work("shop.draftcanvas~");
+        swap_hook::once(move |target| {
+            fs::write(&side, V34_OTHER).unwrap();
+            fs::rename(&side, target).unwrap();
+        });
+        refused_with_theirs_left(&fx, &path, V34_OTHER);
+    }
+
+    #[test]
+    fn a_truncate_and_write_between_read_and_swap_refuses_the_write() {
+        let fx = Fixture::new();
+        let path = fx.work("shop.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        swap_hook::once(|target| {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(target)
+                .unwrap();
+            file.write_all(V34_OTHER.as_bytes()).unwrap();
+        });
+        refused_with_theirs_left(&fx, &path, V34_OTHER);
+    }
+
+    /// Same file, same length, same modification time: only the bytes differ, as a write within
+    /// the disk's timestamp resolution leaves it.
+    #[test]
+    fn a_same_size_rewrite_within_the_timestamp_is_still_caught() {
+        let fx = Fixture::new();
+        let path = fx.work("shop.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        let theirs = V34.replace("Shop", "Shoe");
+        let written = theirs.clone();
+        swap_hook::once(move |target| {
+            let when = fs::metadata(target).unwrap().modified().unwrap();
+            let mut file = OpenOptions::new().write(true).open(target).unwrap();
+            file.write_all(written.as_bytes()).unwrap();
+            file.set_modified(when).unwrap();
+        });
+        refused_with_theirs_left(&fx, &path, &theirs);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_swapped_in_between_read_and_swap_refuses_the_write() {
+        let fx = Fixture::new();
+        let path = fx.work("shop.draftcanvas");
+        let elsewhere = fx.work("elsewhere.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        fs::write(&elsewhere, V34_OTHER).unwrap();
+        let to = elsewhere.clone();
+        swap_hook::once(move |target| {
+            fs::remove_file(target).unwrap();
+            std::os::unix::fs::symlink(&to, target).unwrap();
+        });
+        let stamp = read_document(&path).unwrap().stamp;
+        assert_eq!(
+            write_atomic(&path, V40.as_bytes(), Some(&stamp)).unwrap(),
+            WriteOutcome::Conflict
+        );
+        assert!(fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read_to_string(&elsewhere).unwrap(), V34_OTHER);
+        assert_eq!(fx.kept()[0].0, V34.as_bytes());
+        assert!(fx.leftovers().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_document_behind_a_link_is_kept_under_its_real_path() {
+        let fx = Fixture::new();
+        let real = fx.work("real.draftcanvas");
+        let link = fx.work("link.draftcanvas");
+        fs::write(&real, V34).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_unconditional(&link, V40.as_bytes()).unwrap();
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        let kept = fx.kept();
+        assert_eq!(kept[0].0, V34.as_bytes());
+        assert_eq!(
+            kept[0].1[0].path,
+            dunce::canonicalize(&real).unwrap().to_string_lossy()
+        );
+    }
+
+    #[test]
+    fn a_write_with_no_stamp_hears_about_the_change_as_an_error() {
+        let fx = Fixture::new();
+        let path = fx.work("shop.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        swap_hook::once(|target| fs::write(target, V34_OTHER).unwrap());
+        let err = write_unconditional(&path, V40.as_bytes()).unwrap_err();
+        assert_eq!(err.reason.as_deref(), Some(CHANGED_WHILE_SAVING));
+        assert!(err.message.contains("shop.draftcanvas"), "{}", err.message);
+        assert_eq!(fs::read_to_string(&path).unwrap(), V34_OTHER);
+        assert!(fx.leftovers().is_empty());
+    }
+
+    #[test]
+    fn a_failure_to_keep_the_original_blocks_the_swap() {
+        let fx = Fixture::new();
+        // Something that isn't a folder where the folder should be.
+        fs::create_dir_all(fx.originals().parent().unwrap()).unwrap();
+        fs::write(fx.originals(), "in the way").unwrap();
+        let path = fx.work("shop.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        let stamp = read_document(&path).unwrap().stamp;
+        let err = write_atomic(&path, V40.as_bytes(), Some(&stamp)).unwrap_err();
+        assert_eq!(err.reason.as_deref(), Some(ORIGINAL_NOT_KEPT));
+        assert_eq!(fs::read_to_string(&path).unwrap(), V34);
+        assert!(fx.leftovers().is_empty());
+        // A 2.x file is not held up by it.
+        let newer = fx.work("newer.draftcanvas");
+        fs::write(&newer, V40).unwrap();
+        write_unconditional(&newer, V40.replace("Shop", "S").as_bytes()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kept_copies_are_private_to_the_account() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = Fixture::new();
+        let path = fx.work("shop.draftcanvas");
+        fs::write(&path, V34).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        write_unconditional(&path, V40.as_bytes()).unwrap();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&fx.originals()), 0o700);
+        let entries: Vec<_> = fs::read_dir(fx.originals()).unwrap().flatten().collect();
+        assert_eq!(entries.len(), 2);
+        for entry in entries {
+            assert_eq!(mode(&entry.path()), 0o600, "{:?}", entry.file_name());
+        }
+        // The document keeps its own permissions.
+        assert_eq!(mode(&path), 0o644);
     }
 }

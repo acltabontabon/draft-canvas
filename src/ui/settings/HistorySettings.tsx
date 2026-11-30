@@ -25,7 +25,7 @@ const INTERVALS: { label: string; seconds: number }[] = [
   { label: '5 minutes', seconds: 300 },
 ];
 
-function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -75,7 +75,7 @@ function TextPref({ prefKey, label, placeholder }: { prefKey: string; label: str
 }
 
 /** A destructive action asked twice, with what it does and does not do said before the second press. */
-function ConfirmAction({ label, confirmLabel, warning, onConfirm, disabled }: { label: string; confirmLabel: string; warning: ReactNode; onConfirm: () => Promise<void> | void; disabled?: boolean }) {
+export function ConfirmAction({ label, confirmLabel, warning, onConfirm, disabled }: { label: string; confirmLabel: string; warning: ReactNode; onConfirm: () => Promise<void> | void; disabled?: boolean }) {
   const [asking, setAsking] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -107,8 +107,11 @@ function ConfirmAction({ label, confirmLabel, warning, onConfirm, disabled }: { 
   );
 }
 
-/** `children`: sections only one platform has (the desktop's publishing), placed before Storage. */
-export function HistorySettings({ children }: { children?: ReactNode } = {}) {
+/**
+ * `children`: sections only one platform has (the desktop's publishing), placed before Storage.
+ * `storage`: rows only one platform has, at the end of Storage (the desktop's copies from before 2.0).
+ */
+export function HistorySettings({ children, storage }: { children?: ReactNode; storage?: ReactNode } = {}) {
   const [enabled, setEnabled] = useState(historyEnabled);
   const [usage, setUsage] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -294,6 +297,7 @@ export function HistorySettings({ children }: { children?: ReactNode } = {}) {
           }
           control={<span className="dc-muted">{usage === null ? '—' : formatBytes(usage)}</span>}
         />
+        {storage}
       </SettingsSection>
     </SettingsPage>
   );

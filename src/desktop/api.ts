@@ -201,6 +201,29 @@ export interface RecoveryEntry {
   bytes: number;
 }
 
+/**
+ * What `install_evidence` found of a workspace an earlier build left (`src-tauri/src/evidence.rs`).
+ * Looked at only: nothing is opened, pruned or rewritten to answer.
+ */
+export interface InstallEvidence {
+  /** `recents.json` lists at least one file or project. */
+  recents: boolean;
+  /** At least one recovery copy is waiting. */
+  recovery: boolean;
+  /** At least one diagram history exists. */
+  history: boolean;
+  /** `settings.json` was written by an earlier build. */
+  earlierSettings: boolean;
+}
+
+/** The copies of 1.x documents kept before 2.x replaced them (`src-tauri/src/originals.rs`). */
+export interface OriginalsSummary {
+  /** Distinct documents kept. */
+  count: number;
+  /** Their size on disk. */
+  bytes: number;
+}
+
 export type CloseBehavior = 'ask' | 'tray' | 'quit';
 
 /**
@@ -568,6 +591,16 @@ export interface DesktopApi {
   recoveryList(): Promise<RecoveryEntry[]>;
   recoveryRead(id: string): Promise<string>;
   recoveryDiscard(id: string): Promise<void>;
+
+  /** Whether this install already holds a workspace from an earlier build (the 2.0 welcome). */
+  installEvidence(): Promise<InstallEvidence>;
+  // Copies from before 2.0: every 1.x document the app replaced, kept as it was in the app's data
+  // folder. Never removed except by `originalsRemove`, after the person confirms it in Settings.
+  originalsSummary(): Promise<OriginalsSummary>;
+  /** Shows the folder in the file manager. */
+  originalsReveal(): Promise<void>;
+  /** Removes every kept copy; resolves to what is left (nothing, unless something failed). */
+  originalsRemove(): Promise<OriginalsSummary>;
 
   // Canvas Evolution's diagram histories (`src-tauri/src/history/`): bare Git repositories in the
   // app's own data folder, named by id only. `historyStore.ts` wraps these as a `VersionStore`.

@@ -7,11 +7,13 @@ mod dialogs;
 mod docio;
 mod docs;
 mod errors;
+mod evidence;
 mod explorer;
 mod grants;
 mod history;
 mod lifecycle;
 mod menu;
+mod originals;
 mod paths;
 #[cfg(windows)]
 mod process_tree;
@@ -103,6 +105,10 @@ pub fn run() {
             commands::recovery::recovery_list,
             commands::recovery::recovery_read,
             commands::recovery::recovery_discard,
+            commands::originals::install_evidence,
+            commands::originals::originals_summary,
+            commands::originals::originals_reveal,
+            commands::originals::originals_remove,
             commands::history::history_list,
             commands::history::history_create,
             commands::history::history_remove,
@@ -201,7 +207,11 @@ pub fn run() {
         eprintln!("Draft Canvas couldn't find its settings folder");
         std::process::exit(1);
     };
+    // Before anything can write a document: a 1.x file is never replaced without its copy.
+    let version = app.package_info().version.to_string();
+    originals::configure(&data_dir, &version);
     let state = AppState::new(&config_dir, &data_dir);
+    state.settings.set_app_version(&version);
     // Connections of documents that are gone do not wait to be found by a document that takes
     // their place.
     sources::drop_orphans(&state);

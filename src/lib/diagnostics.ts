@@ -24,7 +24,7 @@ const OPERATIONS = new Set([
   'desktop-action', 'desktop-agent-activate', 'desktop-agent-clients', 'desktop-agent-configure', 'desktop-agent-connect-client',
   'desktop-agent-install-skill', 'desktop-agent-proposal-get', 'desktop-agent-proposal-list', 'desktop-agent-save',
   'desktop-agent-remove-skill', 'desktop-agent-skills', 'desktop-agent-status',
-  'desktop-boot', 'desktop-check-stamp', 'desktop-source-open-in-editor', 'desktop-docs', 'desktop-open-external',
+  'desktop-boot', 'desktop-check-stamp', 'desktop-install-evidence', 'desktop-originals-summary', 'desktop-source-open-in-editor', 'desktop-docs', 'desktop-open-external',
   'desktop-project-scan', 'desktop-quit', 'desktop-recents', 'desktop-recovery', 'desktop-recovery-discard',
   'desktop-report-state', 'desktop-relay-policy', 'desktop-snapshot', 'desktop-update',
 ]);

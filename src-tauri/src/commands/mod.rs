@@ -10,6 +10,7 @@ pub mod documents;
 pub mod explorer;
 pub mod history;
 pub mod host;
+pub mod originals;
 pub mod peek;
 pub mod projects;
 pub mod raw;
