@@ -8,13 +8,15 @@
  */
 import { DEFAULT_SCHEDULE, type SchedulerConfig } from '../../evolution/scheduler';
 import type { HistoryBackend } from '../../evolution/backend';
-import { HistoryError, type Signature } from '../../evolution/contracts';
+import { HistoryError, type RefEntry, type Signature, type VersionStore } from '../../evolution/contracts';
 import { copyIdOf, type CopyKey } from '../../evolution/identity';
 import { randomId } from '../../evolution/hash';
 import { copyLock, hasWebLocks, processLocks, webLocks } from '../../evolution/locks';
 import { hostKind } from '../../host/hostInfo';
 import { readPreference, writePreference } from '../../lib/preferences';
+import { sha256Hex } from '../../lib/sha256';
 import { getRepository } from '../../storage';
+import { historyKeyOf } from '../../storage/transfer/plan';
 import { useCollabStore } from '../collabStore';
 import { documentLoadCount, fileOf, isInteracting, useEditorStore } from '../editorStore';
 import { useUiStore } from '../uiStore';
@@ -152,6 +154,77 @@ export async function duplicateHistory(from: CopyKey, to: CopyKey, copy: { docum
   if (created) await created.writeMeta({ ...(await created.meta()), documentId: copy.documentId, title: copy.title, alternatives: original.alternatives, lineage: { repoId: source.repoId, oid: main.oid } });
   await backend.putBinding({ copyId: copyIdOf(to), repoId: imported.repoId, altId: source.altId, documentId: copy.documentId, lastSeen: null, at: Date.now() });
   return true;
+}
+
+/** The refs a history is copied by: its branches and its milestones. */
+async function transferRefs(store: VersionStore): Promise<RefEntry[]> {
+  return [...(await store.listRefs('refs/heads')), ...(await store.listRefs('refs/tags/milestone'))];
+}
+
+/**
+ * Bring to Stable, Preview's side: a library diagram's history, identified by where its branches
+ * and milestones point (`historyKeyOf`), and read as a bundle only if Stable asks for it.
+ */
+export async function historyForTransfer(documentId: string): Promise<{ key: string; bytes: () => Promise<Uint8Array> } | null> {
+  const backend = backendFactory();
+  const binding = await backend.binding(copyIdOf({ kind: 'library', documentId }));
+  if (!binding) return null;
+  const store = await backend.open(binding.repoId);
+  if (!store) return null;
+  const refs = await transferRefs(store);
+  if (!refs.some((entry) => entry.ref === 'refs/heads/main')) return null;
+  return { key: historyKeyOf(refs), bytes: () => backend.exportBundle(binding.repoId, refs) };
+}
+
+/**
+ * Bring to Stable, Stable's side: a history from Preview, imported into a repository named after the
+ * diagram it belongs to and the history's own key, and bound to that diagram only. So:
+ *   - a repeat finds the repository it made (and binds it, if a crash came between);
+ *   - a history grown in Preview replaces what an earlier transfer brought, but only while Stable has
+ *     recorded nothing in it since (its refs still read as `previous.key`);
+ *   - a diagram whose history is Stable's own, or was moved on, keeps it (`kept`).
+ * Never attached to a diagram by its document id.
+ */
+export async function importTransferredHistory(input: {
+  bytes: Uint8Array;
+  key: string;
+  destinationId: string;
+  documentId: string;
+  title: string;
+  previous?: { key: string; repoId: string };
+}): Promise<{ outcome: 'added' | 'already' | 'kept'; repoId?: string }> {
+  const backend = backendFactory();
+  const copyId = copyIdOf({ kind: 'library', documentId: input.destinationId });
+  const repoId = `xfer_${sha256Hex(`${copyId}\n${input.key}`).slice(0, 32)}`;
+  const binding = await backend.binding(copyId);
+  const bind = () => backend.putBinding({ copyId, repoId, altId: null, documentId: input.destinationId, lastSeen: null, at: Date.now() });
+  const mayReplace = async () => {
+    if (!binding) return input.previous === undefined;
+    if (!input.previous || binding.repoId !== input.previous.repoId) return binding.repoId === repoId;
+    const earlier = await backend.open(input.previous.repoId);
+    return !earlier || historyKeyOf(await transferRefs(earlier)) === input.previous.key;
+  };
+  if (await backend.open(repoId)) {
+    if (binding?.repoId !== repoId) {
+      if (!(await mayReplace())) return { outcome: 'kept' };
+      await bind();
+    }
+    return { outcome: 'already', repoId };
+  }
+  if (!(await mayReplace())) return { outcome: 'kept' };
+  const imported = await backend.importBundle(input.bytes, { repoId, documentId: input.documentId, title: input.title, createdAt: Date.now(), alternatives: [] });
+  if (imported.repoId !== repoId) throw new Error('The history was stored under another name.');
+  await bind();
+  // The earlier transfer's copy, superseded and untouched: nothing else is bound to it.
+  if (input.previous && input.previous.repoId !== repoId && binding?.repoId === input.previous.repoId) {
+    await backend.remove(input.previous.repoId).catch(() => undefined);
+  }
+  return { outcome: 'added', repoId };
+}
+
+/** Whether a history repository exists on this device. */
+export async function historyExists(repoId: string): Promise<boolean> {
+  return (await backendFactory().open(repoId)) !== undefined;
 }
 
 /** Whether a working copy has history on this device. */

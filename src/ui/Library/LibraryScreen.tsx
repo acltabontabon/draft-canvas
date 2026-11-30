@@ -151,7 +151,7 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   ) : // Draft Canvas Preview on the web, once: its storage is its own origin's, apart from Stable's. A
     // desktop prerelease shares the installed app's data, so it gets no such introduction.
     PREVIEW && !__DESKTOP__ && hostKind() === null ? (
-      <PreviewIntro />
+      <PreviewIntro hasDiagrams={session.library.length > 0} />
     ) : null;
 
   const finishImport = async (result: NormalizeResult) => {
@@ -350,6 +350,12 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
             <Button variant="quiet" icon="upload" onClick={() => fileInput.current?.click()}>
               Import
             </Button>
+            {/* Draft Canvas Preview's way to copy diagrams to Stable (`BringToStable.tsx`). */}
+            {PREVIEW && !__DESKTOP__ && hostKind() === null && session.repository && session.library.length > 0 && (
+              <Button variant="quiet" icon="forward" onClick={() => useUiStore.getState().setBringToStableOpen(true)}>
+                Bring to Stable…
+              </Button>
+            )}
           </div>
         </div>
 

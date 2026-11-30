@@ -24,6 +24,7 @@ import { createId } from '../document/ids';
 import { cleanTitle } from '../document/sanitize';
 import { isLibraryShape, libraryShapeOf } from '../document/shape';
 import type { DraftDocument, DraftSummary, Project } from '../document/types';
+import type { Receipt } from './transfer/plan';
 import { isRecord } from '../lib/isRecord';
 import { setStorageBlocked } from './upgradeFence';
 
@@ -554,6 +555,54 @@ export class IndexedDbRepository implements DraftRepository {
     }
   }
 
+  /** Bring to Stable: the receipts stored under these keys (`storage/transfer/plan.ts`). */
+  async transferReceipts(keys: string[]): Promise<Map<string, Receipt>> {
+    const tx = this.db.transaction('transfers', 'readonly');
+    const rows = await Promise.all(keys.map((key) => tx.store.get(receiptKey(key))));
+    await tx.done;
+    const found = new Map<string, Receipt>();
+    rows.forEach((row, index) => {
+      if (isReceipt(row) && row.key === keys[index]) found.set(keys[index]!, row);
+    });
+    return found;
+  }
+
+  /**
+   * A diagram brought from Preview and its receipt, in one transaction: both are stored or neither.
+   * Its id must still be free (another tab may have taken it since the plan); the receipt's
+   * generation is raised over an earlier one under the same key, whose diagram has since gone.
+   */
+  async saveTransferred(document: DraftDocument, receipt: Receipt): Promise<void> {
+    const id = document.metadata.id;
+    const tx = this.db.transaction(['documents', 'bodies', 'originals', 'transfers'] as const, 'readwrite');
+    const transfers = tx.objectStore('transfers');
+    const bodyWrites: BodyWrite[] = [];
+    try {
+      // Each await below is an IndexedDB request answered inside this transaction, so it stays active.
+      const [taken, earlier] = await Promise.all([tx.objectStore('documents').get(id), transfers.get(receiptKey(receipt.key))]);
+      if (taken) throw new DocumentConflictError('changed');
+      const summary = tx.objectStore('documents').put({ ...summarize(document), contentStamp: createId('s') });
+      const body = putBody(tx as unknown as BodyTransaction, plainBody(document));
+      bodyWrites.push(body);
+      const generation = isReceipt(earlier) ? earlier.generation + 1 : 1;
+      const stored = transfers.put({ ...receipt, generation }, receiptKey(receipt.key));
+      await Promise.all([summary, body.settled, stored, tx.done]);
+      requestPersistenceOnce();
+    } catch (error) {
+      try { tx.abort(); } catch { /* Already finished or aborted. */ }
+      await tx.done.catch(() => {});
+      throw saveError(error, bodyWrites);
+    }
+  }
+
+  /** What a transfer's history became, recorded on its receipt. */
+  async recordTransferredHistory(key: string, history: NonNullable<Receipt['history']>): Promise<void> {
+    const tx = this.db.transaction('transfers', 'readwrite');
+    const row = await tx.store.get(receiptKey(key));
+    if (isReceipt(row)) await tx.store.put({ ...row, history }, receiptKey(key));
+    await tx.done;
+  }
+
   /**
    * Same write `save()` does, plus one extra step: the row is read back inside the same transaction
    * and checked — it is the write that was just made, and it parses — before the transaction is
@@ -979,4 +1028,16 @@ function sameBody(a: BodyRow, b: BodyRow): boolean {
     return a.iv.length === b.iv.length && a.iv.every((byte, i) => byte === b.iv[i]);
   }
   return isLegacyBody(a) && isLegacyBody(b);
+}
+
+/** Where a transfer's receipt is kept in `transfers`. */
+const receiptKey = (key: string) => `receipt:${key}`;
+
+function isReceipt(value: unknown): value is Receipt {
+  if (!isRecord(value)) return false;
+  const { key, generation, destinationId, at, history } = value;
+  if (typeof key !== 'string' || typeof destinationId !== 'string' || typeof at !== 'number') return false;
+  if (typeof generation !== 'number' || !Number.isInteger(generation) || generation < 1) return false;
+  if (history === undefined) return true;
+  return isRecord(history) && typeof history.key === 'string' && typeof history.repoId === 'string' && typeof history.at === 'number';
 }

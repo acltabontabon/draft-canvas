@@ -2,7 +2,7 @@ import { mayTakeDown } from '../traffic';
 import { useLivingStore } from '../store/livingStore';
 import { startReview } from '../store/living/review';
 import { startOutage } from './outage';
-import { PRODUCT } from '../product';
+import { PREVIEW, PRODUCT } from '../product';
 import { openLink } from '../host/openLink';
 import { fitPadding } from '../lib/fitPadding';
 import { ALL_PRESETS, DEV_PRESETS, PRESET_KEYWORDS, type Preset } from '../lib/presets';
@@ -1124,6 +1124,17 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       run: (inner) => inner.ui.setAboutOpen(true),
     },
   );
+  // Draft Canvas Preview on the web: copy diagrams to Stable (`ui/Library/BringToStable.tsx`).
+  if (PREVIEW && !__DESKTOP__ && !hostKind()) {
+    commands.push({
+      id: 'bring-to-stable',
+      title: 'Bring diagrams to Stable…',
+      group: 'canvas',
+      keywords: ['preview', 'stable', 'copy', 'transfer', 'move'],
+      hint: 'Copies them to app.draftcanvas.dev',
+      run: (inner) => inner.ui.setBringToStableOpen(true),
+    });
+  }
   return commands;
 }
 
