@@ -3,7 +3,7 @@
 
 image:
   repository: ghcr.io/acltabontabon/draft-canvas-relay
-  # Required: a release, such as 1.23.0 (images are tagged X.Y.Z, X.Y and latest).
+  # Required: a release, such as 2.0.0 (images are tagged X.Y.Z, X.Y and latest).
   tag: ""
   pullPolicy: IfNotPresent
 

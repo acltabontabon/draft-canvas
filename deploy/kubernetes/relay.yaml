@@ -2,7 +2,7 @@
 # an ingress-nginx Ingress and a NetworkPolicy. No namespace is set; apply with -n.
 #
 #   kubectl -n collab create secret generic draft-canvas-relay-config --from-file=relay.toml
-#   # replace VERSION below with a release, such as 1.23.0, then:
+#   # replace VERSION below with a release, such as 2.0.0, then:
 #   kubectl -n collab apply -f relay.yaml
 #
 # relay.toml (see relay/relay.example.toml) holds token hashes, never tokens. Behind the Ingress,

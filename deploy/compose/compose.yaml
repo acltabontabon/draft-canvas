@@ -13,7 +13,7 @@ name: draft-canvas-relay
 services:
   relay:
     # Pin a release: images are tagged X.Y.Z, X.Y and (for stable releases) latest.
-    image: ghcr.io/acltabontabon/draft-canvas-relay:${RELAY_VERSION:?set RELAY_VERSION to a release, such as 1.23.0}
+    image: ghcr.io/acltabontabon/draft-canvas-relay:${RELAY_VERSION:?set RELAY_VERSION to a release, such as 2.0.0}
     restart: unless-stopped
     # The relay keeps everything in memory and writes nothing.
     read_only: true

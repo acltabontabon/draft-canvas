@@ -12,7 +12,7 @@ name: draft-canvas-relay
 
 services:
   relay:
-    image: ghcr.io/acltabontabon/draft-canvas-relay:${RELAY_VERSION:?set RELAY_VERSION to a release, such as 1.23.0}
+    image: ghcr.io/acltabontabon/draft-canvas-relay:${RELAY_VERSION:?set RELAY_VERSION to a release, such as 2.0.0}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
