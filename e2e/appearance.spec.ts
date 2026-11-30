@@ -203,7 +203,11 @@ test('the diagram is framed in the canvas that is left even when React Flow meas
     .toBeGreaterThan(8);
 });
 
-test('closing Appearance after changing rooms keeps the current room in view', async ({ page }) => {
+test('closing Appearance after changing rooms keeps the current room in view', async ({ page, browserName }) => {
+  // Quarantined on WebKit: flaky in CI (failed on 4 SHAs in the week to 2026-11-30, passing on re-run;
+  // `expect.poll(viewport).not.toBe(rootCamera)` times out because the panel's fit never moves the camera).
+  // Tracked in the weekly flaky-test report, see the PR that added this line. Remove once the fit is deterministic in WebKit.
+  test.skip(browserName === 'webkit', 'Flaky in WebKit CI: the panel fit sometimes never moves the camera');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await newCanvas(page, 'Appearance across rooms');
   await create(page, 'Service', { x: 300, y: 240 });
