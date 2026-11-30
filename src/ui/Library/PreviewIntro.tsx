@@ -3,7 +3,7 @@ import { readPreference, writePreference } from '../../lib/preferences';
 import { PRODUCT } from '../../product';
 import { useUiStore } from '../../store/uiStore';
 import { Button } from '../common/Button';
-import { PREVIEW_INTRO_PREFERENCE, READY_FOR_STABLE_PREFERENCE, stableCanTakeThis } from './transferPreferences';
+import { BROUGHT_AT_PREFERENCE, PREVIEW_INTRO_PREFERENCE, READY_FOR_STABLE_PREFERENCE, stableCanTakeThis } from './transferPreferences';
 import './preview-intro.css';
 
 
@@ -51,7 +51,8 @@ export function PreviewIntro({ hasDiagrams = false }: { hasDiagrams?: boolean })
 
 /** Once Stable can take Preview's diagrams: one quiet offer to bring them, until put away. */
 function ReadyForStable() {
-  const [dismissed, setDismissed] = useState(() => readPreference(READY_FOR_STABLE_PREFERENCE) === PRODUCT.version);
+  // Put away for this version, or already acted on: Bring to Stable stays in the Library and ⌘K.
+  const [dismissed, setDismissed] = useState(() => readPreference(READY_FOR_STABLE_PREFERENCE) === PRODUCT.version || readPreference(BROUGHT_AT_PREFERENCE) !== null);
   if (dismissed || !stableCanTakeThis()) return null;
   const dismiss = () => {
     writePreference(READY_FOR_STABLE_PREFERENCE, PRODUCT.version);
