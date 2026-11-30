@@ -569,6 +569,11 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    # One release at a time decides "Latest", reading the releases list right before it does, so two
+    # releases finishing together cannot both claim it (scripts/release-channel.mjs).
+    concurrency:
+      group: release-latest
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -577,6 +582,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22.22.2
+      # The rules that decide "Latest" come from the default branch, never from the tag being
+      # released. Checked out after the release's own checkout, which would clean it away.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: desktop-package-${{ github.run_id }}-*
@@ -608,8 +621,13 @@ jobs:
           if [ "$PREVIEW" = true ]; then
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
           else
-            # A stable release stays a draft until all installers and update signatures passed.
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+            # A stable release stays a draft until all installers and update signatures passed. It is
+            # "Latest" only when it is newer than every other published stable release: a 1.x fix
+            # published after 2.0 must not take the badge, or Homebrew, from 2.0.
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+            node -e 'const fs=require("fs");const f=process.argv[1];fs.writeFileSync(f,JSON.stringify(JSON.parse(fs.readFileSync(f,"utf8")).flat()))' "$RUNNER_TEMP/releases.json"
+            latest="$(node trusted/scripts/release-channel.mjs latest --tag "$TAG" --releases "$RUNNER_TEMP/releases.json" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).latest')"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$latest"
           fi
 
   # The relay's container image, from exactly the archives just published (checked against
