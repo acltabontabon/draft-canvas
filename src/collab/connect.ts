@@ -3,6 +3,7 @@
  * which nothing outside `collab/` may import (`tests/privacy.test.ts`). The interface asks for an
  * invite or answers one; it never touches a peer connection itself.
  */
+import { channelOf, relayFor } from '../lib/channel';
 import { MAX_GUEST_MESSAGE_BYTES } from './protocol';
 import { CollabCodeError, decodeInvite, invitePayloadFromHash, inviteFragment, INVITE_LIFETIME_MS } from './transport/invite';
 import type { VettedEndpoint } from './relayPolicy';
@@ -67,11 +68,16 @@ export function followOwner(payload: string, server: string): IceConfig {
 }
 
 /**
- * Where knocks are relayed (`__COLLAB_RELAY__`, set at build time), or `null` when this build has
- * none — then only direct invites work. Only `ws:`/`wss:` addresses count.
+ * Where knocks are relayed, or `null` when there is no relay — then only direct invites work. Only
+ * `ws:`/`wss:` addresses count. The hosted channels each have their own relay, decided by where the
+ * page was loaded (`lib/channel.ts`); a self-hosted copy keeps the one it was built with
+ * (`__COLLAB_RELAY__`). A desktop development build keeps its built relay too, the local one.
  */
 export function relayUrl(): string | null {
-  const url = typeof __COLLAB_RELAY__ === 'string' ? __COLLAB_RELAY__.trim() : '';
+  const built = typeof __COLLAB_RELAY__ === 'string' ? __COLLAB_RELAY__ : '';
+  const origin = typeof location === 'undefined' ? '' : location.origin;
+  const desktop = __DESKTOP__ && !import.meta.env.DEV;
+  const url = relayFor(channelOf(origin, __APP_VERSION__, desktop), built).trim();
   return /^wss?:\/\/[^\s]+$/.test(url) ? url : null;
 }
 
