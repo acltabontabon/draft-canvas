@@ -68,6 +68,8 @@ A session on a custom relay stays on it. If the relay can't be reached, Draft Ca
 keeps trying; it never switches to a direct connection or another relay. Each person's canvas keeps
 working meanwhile, and their changes are sent when the relay is back.
 
+![Olive and Gus in a session through a relay on this device. The relay restarts; Gus keeps drawing, both canvases say they are reconnecting, and when the relay is back Gus's new shape arrives on Olive's canvas.](../media/guides/relay-recovery.gif)
+
 ## Join a session
 
 1. Open the link you were sent.
