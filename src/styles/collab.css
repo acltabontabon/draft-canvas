@@ -1903,3 +1903,14 @@
     animation: none;
   }
 }
+
+.dc-collab-textrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+/* Inside Collaborate's centred column the form reads left to right, like its fields elsewhere. */
+.dc-collab-centred .dc-collab-relay-setup {
+  text-align: left;
+}

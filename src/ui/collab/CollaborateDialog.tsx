@@ -241,11 +241,18 @@ function Start() {
             />
           </div>
         ) : (
-          policy.unknownRelays && (
-            <button type="button" className="dc-collab-textbutton" onClick={() => setConnecting(true)}>
-              Use your own relay…
-            </button>
-          )
+          <div className="dc-collab-textrow">
+            {policy.unknownRelays && (
+              <button type="button" className="dc-collab-textbutton" onClick={() => setConnecting(true)}>
+                Use your own relay…
+              </button>
+            )}
+            {usable.length > 0 && (
+              <button type="button" className="dc-collab-textbutton" onClick={() => useUiStore.getState().setCollabSettingsOpen(true)}>
+                Manage relays
+              </button>
+            )}
+          </div>
         ))}
         {problem && (
           <p className="dc-collab-error" role="alert">

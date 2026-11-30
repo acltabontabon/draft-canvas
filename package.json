@@ -32,6 +32,7 @@
     "site:preview": "npm run build:web && node scripts/stage-subpath.mjs && node scripts/serve-web.mjs",
     "lint": "oxlint",
     "test": "vitest run",
+    "relay:conformance": "cargo build --release --locked --manifest-path relay/Cargo.toml && vitest run --config tests/relay-conformance/vitest.config.ts",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "e2e:offline": "playwright test --config=playwright.dist.config.ts",

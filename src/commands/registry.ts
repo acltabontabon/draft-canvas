@@ -1043,6 +1043,14 @@ export function canvasCommands(ctx: CommandContext): Command[] {
             run: (inner: CommandContext) => inner.ui.setCollabOpen(true),
           },
         ]),
+    {
+      id: 'collaboration-settings',
+      title: 'Collaboration settings…',
+      group: 'canvas',
+      keywords: ['relay', 'custom relay', 'byor', 'bring your own relay', 'self-hosted', 'peer to peer', 'collaborate', 'access token'],
+      hint: 'How sessions connect, and your relays',
+      run: (inner) => inner.ui.setCollabSettingsOpen(true),
+    },
     ...(useCollabStore.getState().role === 'off'
       ? [
           {

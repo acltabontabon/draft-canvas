@@ -110,7 +110,8 @@ class CarryTransport implements CollabTransport {
     });
     const listen = { signal: this.lifetime.signal };
     socket.addEventListener('message', (event) => this.onFrame((event as MessageEvent).data), listen);
-    socket.addEventListener('close', () => this.finish(this.closing ?? (this.confirmed ? 'connection-lost' : 'unreachable')), listen);
+    // Paired already, so the relay was reached: whatever ends it now is a lost connection.
+    socket.addEventListener('close', () => this.finish(this.closing ?? 'connection-lost'), listen);
     this.confirmTimer = this.clock.setTimeout(() => {
       this.confirmTimer = null;
       if (!this.confirmed) this.close('confirm-timeout');

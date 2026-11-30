@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ENDPOINT_PROBLEMS, endpointHost, endpointIsLocal, parseEndpoint } from '../../collab/relayEndpoint';
 import { vetRelay } from '../../collab/relayPolicy';
 import { TOKEN_PATTERN, useRelayStore, type RelayProfile } from '../../store/relayStore';
@@ -87,15 +87,17 @@ export function RelayConnect({ onConnected, autoFocus = false, initial = '', sub
               ? 'A relay on this device. Its connection isn’t encrypted in transit, so use it only for testing.'
               : null;
 
+  // A group, not a form: it is placed inside other forms (Collaborate's own), and a form can't hold
+  // another. Enter in either field connects, as submitting would.
+  const onEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (!disabled) void connect();
+  };
+  const disabled = address.trim() === '' || step.kind === 'testing' || (step.kind === 'token' && !TOKEN_PATTERN.test(token.trim()));
+
   return (
-    <form
-      className="dc-relay-connect"
-      aria-describedby={message ? statusId : undefined}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void connect();
-      }}
-    >
+    <div className="dc-relay-connect" role="group" aria-label="Use your own relay" aria-describedby={message ? statusId : undefined}>
       <label className="dc-collab-field" htmlFor={addressId}>
         <span>Relay address</span>
         <input
@@ -107,6 +109,7 @@ export function RelayConnect({ onConnected, autoFocus = false, initial = '', sub
           autoFocus={autoFocus}
           placeholder="https://relay.example.com"
           aria-invalid={step.kind === 'failed' ? true : undefined}
+          onKeyDown={onEnter}
           onChange={(event) => {
             setAddress(event.target.value);
             if (step.kind !== 'testing') setStep({ kind: 'idle' });
@@ -117,7 +120,7 @@ export function RelayConnect({ onConnected, autoFocus = false, initial = '', sub
         <div className="dc-relay-connect-token">
           <label className="dc-collab-field" htmlFor={tokenId}>
             <span>Access token</span>
-            <input ref={tokenInput} id={tokenId} type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} />
+            <input ref={tokenInput} id={tokenId} type="password" autoComplete="off" spellCheck={false} value={token} onKeyDown={onEnter} onChange={(event) => setToken(event.target.value)} />
           </label>
           <label className="dc-collab-check">
             <input type="checkbox" checked={keepToken} onChange={(event) => setKeepToken(event.target.checked)} />
@@ -126,12 +129,7 @@ export function RelayConnect({ onConnected, autoFocus = false, initial = '', sub
         </div>
       )}
       <div className="dc-relay-connect-row">
-        <Button
-          type="submit"
-          variant="solid"
-          disabled={address.trim() === '' || step.kind === 'testing' || (step.kind === 'token' && !TOKEN_PATTERN.test(token.trim()))}
-          aria-busy={step.kind === 'testing'}
-        >
+        <Button type="button" variant="solid" disabled={disabled} aria-busy={step.kind === 'testing'} onClick={() => void connect()}>
           {step.kind === 'testing' ? 'Connecting…' : submitLabel}
         </Button>
         {message && (
@@ -151,6 +149,6 @@ export function RelayConnect({ onConnected, autoFocus = false, initial = '', sub
           <code>{step.detail}</code>
         </details>
       )}
-    </form>
+    </div>
   );
 }

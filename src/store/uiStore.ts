@@ -580,6 +580,8 @@ export interface UiStore {
   joinInvite: string | null;
   /** "Join a live session": the dialog a session link is pasted into (how the desktop app joins). */
   joinLinkOpen: boolean;
+  /** Settings → Collaboration, as the web shows it: the page alone (the desktop opens its own Settings there). */
+  collabSettingsOpen: boolean;
   /**
    * Set while a diagram opened from a share link (`src/share/`) is on screen. It is nobody's file:
    * not in the library, never autosaved, and `editorStore.apply`/`applyToFile` refuse every change
@@ -1005,6 +1007,7 @@ export interface UiStore {
   setCollabOpen: (open: boolean) => void;
   setJoinInvite: (payload: string | null) => void;
   setJoinLinkOpen: (open: boolean) => void;
+  setCollabSettingsOpen: (open: boolean) => void;
   setQuickConnect: (state: QuickConnectState | null) => void;
   setContextMenu: (state: ContextMenuState | null) => void;
   setAttachArmedTarget: (nodeId: string | null) => void;
@@ -1232,6 +1235,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   collabOpen: false,
   joinInvite: null,
   joinLinkOpen: false,
+  collabSettingsOpen: false,
   readOnly: null,
   historyLens: false,
   toasts: [],
@@ -1352,6 +1356,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setCollabOpen: (collabOpen) => set({ collabOpen }),
   setJoinInvite: (joinInvite) => set({ joinInvite }),
   setJoinLinkOpen: (joinLinkOpen) => set({ joinLinkOpen }),
+  setCollabSettingsOpen: (collabSettingsOpen) => set({ collabSettingsOpen }),
   setQuickConnect: (quickConnect) => set({ quickConnect }),
   setContextMenu: (contextMenu) => set({ contextMenu }),
   setAttachArmedTarget: (attachArmedTarget) =>

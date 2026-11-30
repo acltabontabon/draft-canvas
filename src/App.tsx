@@ -28,6 +28,7 @@ import { SharedUnlockScreen } from './ui/Editor/SharedUnlockScreen';
 const loadEditor = () => import('./ui/Editor/EditorScreen');
 // Only for a page opened from an invite link: the collaboration code stays out of everyone else's load.
 const JoinChunk = retryableLazy(() => import('./ui/collab/JoinDialog').then((module) => ({ default: module.JoinDialog })));
+const CollabSettingsChunk = retryableLazy(() => import('./ui/collab/CollaborationSettingsDialog').then((module) => ({ default: module.CollaborationSettingsDialog })));
 const JoinLinkChunk = retryableLazy(() => import('./ui/collab/JoinLinkDialog').then((module) => ({ default: module.JoinLinkDialog })));
 // Retryable: `lazy()` alone remembers a failed fetch for good, so after one offline open (or a deploy
 // that replaced the chunk under an old tab) every later open would crash the same way.
@@ -130,6 +131,7 @@ function Shell() {
   // app only — an invite opens in a browser, never in the desktop app's own window.
   const joinInvite = useUiStore((state) => state.joinInvite);
   const joinLinkOpen = useUiStore((state) => state.joinLinkOpen);
+  const collabSettingsOpen = useUiStore((state) => state.collabSettingsOpen);
   useEffect(() => {
     if (hostKind()) return;
     const arrive = () => {
@@ -213,6 +215,13 @@ function Shell() {
         <PanelBoundary onError={panelFailed('join-link', JoinLinkChunk, 'Joining couldn’t open. Try again.', () => useUiStore.getState().setJoinLinkOpen(false))}>
           <Suspense fallback={null}>
             <JoinLinkChunk.Component />
+          </Suspense>
+        </PanelBoundary>
+      )}
+      {collabSettingsOpen && (
+        <PanelBoundary onError={panelFailed('collab-settings', CollabSettingsChunk, 'Collaboration settings couldn’t open. Try again.', () => useUiStore.getState().setCollabSettingsOpen(false))}>
+          <Suspense fallback={null}>
+            <CollabSettingsChunk.Component />
           </Suspense>
         </PanelBoundary>
       )}
