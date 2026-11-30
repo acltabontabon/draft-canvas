@@ -197,6 +197,14 @@ What is known stays on the device; what the person decided about the drawing is 
   after a storage error may add extra copies.
 - Desktop saves replace the file atomically, and unsaved work is kept as recovery copies in the app's
   data folder. Neither replaces an exported backup.
+- Before any desktop write replaces a 1.x document (format v34 or older), `docio` keeps its exact
+  bytes in the app's local data folder, `originals/<sha256>.draftcanvas`, with a list of every path
+  they came from. It happens inside the file's writing lock, right before the rename: read the file,
+  keep it if it is 1.x's (flushed to disk), check the file is still the one read (same file, size,
+  modification time and, when kept, bytes), then swap. A change or a failure refuses the write and
+  leaves the file as it is. A program that doesn't take the lock (an editor, Git, a sync client) can
+  still write in the moment between that last check and the rename; that write is then replaced
+  without a copy. Copies are removed only from **Settings → History → Storage**.
 
 **Docs images.** `export/docs/` draws the picture a Markdown page shows with the export renderer, in
 the app where text is measured, never with the diagram embedded. The SVG (`name.svg` beside

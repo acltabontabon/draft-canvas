@@ -7,10 +7,12 @@ use crate::errors::{AppError, Subject, Verb};
 use crate::sources::editor::SourceEditor;
 use crate::util::lock;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 const VERSION: u32 = 1;
 
@@ -69,6 +71,17 @@ pub struct Settings {
     /// The editor a source's file is opened in, when the person chose one. Off until they do.
     #[serde(skip_serializing_if = "SourceEditor::is_none")]
     pub source_editor: SourceEditor,
+    /// The version of the app that last wrote the file. 1.x never wrote it, and drops it when it
+    /// writes the file, so its absence means an earlier build wrote what is here
+    /// (`SettingsStore::written_by_earlier_build`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub written_by: Option<String>,
+    /// Everything this version doesn't read, written back exactly as it was found: fields 1.x keeps
+    /// that 2.x no longer uses (`codeFolders`, `codeFolderOf`), or a later version's. 1.x and 2.x
+    /// share this file, and a 2.x write must not cost a person going back to 1.x what 1.x had.
+    /// Never read for meaning, and never shown to the page.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Which document a connection belongs to, as Rust knows it: never an id the page supplied.
@@ -161,6 +174,8 @@ impl Default for Settings {
             agent_access: false,
             sources: Vec::new(),
             source_editor: SourceEditor::None,
+            written_by: None,
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -285,6 +300,16 @@ pub struct SettingsPatch {
 pub struct SettingsStore {
     file: PathBuf,
     cache: Mutex<Option<Settings>>,
+    /// The running app's version, put on the file whenever it is written. Unset in tests.
+    app_version: OnceLock<String>,
+    /// What the file was when this run first read it, before this run wrote anything.
+    first_read: OnceLock<FirstRead>,
+}
+
+#[derive(Debug, Clone)]
+struct FirstRead {
+    existed: bool,
+    written_by: Option<String>,
 }
 
 impl SettingsStore {
@@ -292,7 +317,30 @@ impl SettingsStore {
         Self {
             file: config_dir.join("settings.json"),
             cache: Mutex::new(None),
+            app_version: OnceLock::new(),
+            first_read: OnceLock::new(),
         }
+    }
+
+    /// Every write from now on records `version` as the writer.
+    pub fn set_app_version(&self, version: &str) {
+        let _ = self.app_version.set(version.to_string());
+    }
+
+    /// Whether this run found a `settings.json` that an earlier build wrote: one without a writer
+    /// (1.x, or 2.x before it recorded one), or with a writer older than `current`. Answered from
+    /// the file as this run first read it, so a write this run already made doesn't hide it. A file
+    /// that can't be read at all says nothing either way.
+    pub fn written_by_earlier_build(&self, current: &str) -> bool {
+        self.read(|_| ());
+        let Some(first) = self.first_read.get() else {
+            return false;
+        };
+        first.existed
+            && match &first.written_by {
+                None => true,
+                Some(writer) => is_earlier(writer, current),
+            }
     }
 
     pub fn get(&self) -> Settings {
@@ -363,13 +411,29 @@ impl SettingsStore {
     fn load(&self) -> Result<Settings, AppError> {
         let bytes = match fs::read(&self.file) {
             Ok(bytes) => bytes,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                self.remember_first_read(false, None);
+                return Ok(Settings::default());
+            }
             Err(e) => return Err(AppError::from_io(&e, Verb::Open, Subject::Preferences)),
         };
         Ok(match serde_json::from_slice::<Settings>(&bytes) {
-            Ok(settings) if settings.v == VERSION => settings.migrate(),
-            _ => self.set_aside(),
+            Ok(settings) if settings.v == VERSION => {
+                self.remember_first_read(true, settings.written_by.clone());
+                settings.migrate()
+            }
+            _ => {
+                self.remember_first_read(true, None);
+                self.set_aside()
+            }
         })
+    }
+
+    fn remember_first_read(&self, existed: bool, written_by: Option<String>) {
+        let _ = self.first_read.set(FirstRead {
+            existed,
+            written_by,
+        });
     }
 
     fn set_aside(&self) -> Settings {
@@ -384,8 +448,27 @@ impl SettingsStore {
             fs::create_dir_all(dir)
                 .map_err(|e| AppError::from_io(&e, Verb::Save, Subject::Preferences))?;
         }
-        let json = serde_json::to_vec_pretty(settings).map_err(|_| AppError::internal())?;
+        let json = match self.app_version.get() {
+            Some(version) => {
+                let mut stamped = settings.clone();
+                stamped.written_by = Some(version.clone());
+                serde_json::to_vec_pretty(&stamped)
+            }
+            None => serde_json::to_vec_pretty(settings),
+        }
+        .map_err(|_| AppError::internal())?;
         write_private(&self.file, &json, Subject::Preferences)
+    }
+}
+
+/// Whether `writer` is a version before `current`. Versions that aren't semver are only told apart.
+fn is_earlier(writer: &str, current: &str) -> bool {
+    match (
+        semver::Version::parse(writer),
+        semver::Version::parse(current),
+    ) {
+        (Ok(writer), Ok(current)) => writer < current,
+        _ => writer != current,
     }
 }
 
@@ -716,10 +799,10 @@ mod tests {
         );
     }
 
-    /// The lists an earlier build kept for a reader of code that agents used are not carried over:
-    /// allowing an agent to read a folder was never a connection of a diagram to it.
+    /// The lists 1.x kept for a reader of code that agents used are not connections: allowing an
+    /// agent to read a folder was never a connection of a diagram to it.
     #[test]
-    fn folders_once_allowed_to_agents_are_not_connections_and_are_dropped() {
+    fn folders_once_allowed_to_agents_are_not_connections() {
         let dir = tempdir().unwrap();
         fs::write(
             dir.path().join("settings.json"),
@@ -728,9 +811,12 @@ mod tests {
         .unwrap();
         let store = SettingsStore::new(dir.path());
         assert!(store.get().sources.is_empty());
+        // Kept for 1.x, which still reads them, and nothing else.
         store.update(|_| {}).unwrap();
-        let stored = fs::read_to_string(dir.path().join("settings.json")).unwrap();
-        assert!(!stored.contains("codeFolder") && !stored.contains("/work/shop"));
+        let stored: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.path().join("settings.json")).unwrap()).unwrap();
+        assert_eq!(stored["codeFolders"], json!(["/work/shop"]));
+        assert!(SettingsStore::new(dir.path()).get().sources.is_empty());
     }
 
     /// A `settings.json` somebody edited by hand, or another program wrote. Nothing in it may
@@ -806,6 +892,88 @@ mod tests {
             let settings = SettingsStore::new(dir.path()).get();
             assert!(settings.agent_access && settings.sources.is_empty());
         }
+    }
+
+    /// A `settings.json` exactly as 1.22 writes it, saved by 2.x and read by 1.x again: every field
+    /// 1.x knows comes back as it was.
+    #[test]
+    fn a_1x_settings_file_survives_a_2x_write() {
+        let dir = tempdir().unwrap();
+        let written_by_1x = json!({
+            "v": 1,
+            "closeBehavior": "tray",
+            "autoCheckUpdates": false,
+            "projects": [{"path": "/work/shop", "name": "shop", "agent": true}],
+            "lastDir": "/work",
+            "agentAccess": true,
+            "codeFolders": ["/work/shop", "/work/payments"],
+            "codeFolderOf": {"d_one": "/work/shop"},
+            "aFieldFromTheFuture": {"nested": [1, 2, 3]},
+        });
+        fs::write(
+            dir.path().join("settings.json"),
+            serde_json::to_vec_pretty(&written_by_1x).unwrap(),
+        )
+        .unwrap();
+        let store = SettingsStore::new(dir.path());
+        store.set_app_version("2.0.0-beta.1");
+        store
+            .update(|s| s.last_dir = Some("/work/shop".into()))
+            .unwrap();
+        let stored: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.path().join("settings.json")).unwrap()).unwrap();
+        let mut expected = written_by_1x.clone();
+        expected["lastDir"] = json!("/work/shop");
+        expected["writtenBy"] = json!("2.0.0-beta.1");
+        assert_eq!(stored, expected);
+        // And again: nothing doubles or drifts.
+        let again = SettingsStore::new(dir.path());
+        again.update(|_| {}).unwrap();
+        let stored_again: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.path().join("settings.json")).unwrap()).unwrap();
+        assert_eq!(stored_again, expected);
+        // The page still sees only its three fields.
+        assert_eq!(
+            serde_json::to_value(again.get().public()).unwrap(),
+            json!({"closeBehavior": "tray", "autoCheckUpdates": false, "sourceEditor": "none"})
+        );
+    }
+
+    #[test]
+    fn a_file_from_an_earlier_build_is_told_from_this_ones() {
+        let found = |contents: Option<&str>, current: &str| {
+            let dir = tempdir().unwrap();
+            if let Some(contents) = contents {
+                fs::write(dir.path().join("settings.json"), contents).unwrap();
+            }
+            let store = SettingsStore::new(dir.path());
+            store.set_app_version(current);
+            // A write this run makes first doesn't change the answer.
+            store.update(|s| s.last_dir = Some("/x".into())).unwrap();
+            store.written_by_earlier_build(current)
+        };
+        assert!(!found(None, "2.0.0"));
+        assert!(found(Some(r#"{"v":1,"closeBehavior":"tray"}"#), "2.0.0"));
+        assert!(found(
+            Some(r#"{"v":1,"writtenBy":"2.0.0-beta.2"}"#),
+            "2.0.0"
+        ));
+        assert!(found(
+            Some(r#"{"v":1,"writtenBy":"1.22.1"}"#),
+            "2.0.0-beta.1"
+        ));
+        assert!(!found(Some(r#"{"v":1,"writtenBy":"2.0.0"}"#), "2.0.0"));
+        assert!(!found(Some(r#"{"v":1,"writtenBy":"2.1.0"}"#), "2.0.0"));
+        // A damaged file was still written by someone before this run.
+        assert!(found(Some("not json"), "2.0.0"));
+        // The file this run wrote says so.
+        let dir = tempdir().unwrap();
+        let store = SettingsStore::new(dir.path());
+        store.set_app_version("2.0.0");
+        store.update(|_| {}).unwrap();
+        let later = SettingsStore::new(dir.path());
+        assert!(!later.written_by_earlier_build("2.0.0"));
+        assert!(later.written_by_earlier_build("2.0.1"));
     }
 
     #[test]

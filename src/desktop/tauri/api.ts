@@ -116,6 +116,11 @@ export function createTauriApi(): DesktopApi {
     },
     recoveryDiscard: (id) => call('recovery_discard', { id }),
 
+    installEvidence: () => call('install_evidence'),
+    originalsSummary: () => call('originals_summary'),
+    originalsReveal: () => call('originals_reveal'),
+    originalsRemove: () => call('originals_remove'),
+
     historyList: () => call('history_list'),
     historyCreate: (meta) => call('history_create', { meta }),
     historyRemove: (repo) => call('history_remove', { repo }),

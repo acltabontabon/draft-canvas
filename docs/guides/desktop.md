@@ -37,6 +37,10 @@ ready-made one.
 - If the original file can't be opened, its recovery copy opens as a Quick Draft from Home.
 - If another app changes the file, it reloads when you have no unsaved edits; otherwise Draft Canvas
   asks before overwriting.
+- The first time Draft Canvas 2.0 saves over a diagram made with 1.x, it keeps an exact copy of the
+  file as it was, in the app's data folder. Draft Canvas 1.x can open the copy. **Settings → History →
+  Storage** shows how many are kept, with **Show folder** and **Remove…**; nothing removes them
+  otherwise.
 
 To bring a diagram over from the web app, export it with **Save an editable file → Editable** and
 open the file. Encrypted `.dcenc` files open only in the web app.
