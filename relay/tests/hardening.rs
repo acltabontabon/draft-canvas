@@ -18,6 +18,7 @@ async fn keeps_rooms_nobody_hosts_out_of_the_owners_budget() {
     let (relay, token) = start_token(|s| {
         s.require = Require::Hosts;
         s.limits.max_rooms = 2;
+        s.limits.max_lobbies_per_client = 4;
     })
     .await;
     let mut waiting = Vec::new();

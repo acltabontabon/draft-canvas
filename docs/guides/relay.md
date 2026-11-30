@@ -184,6 +184,10 @@ so one heavy or misbehaving client can't starve other sessions: a channel whose 
 closed on its own after 30 seconds. Defaults suit a small team's server; `check-config` prints what
 the limits you choose could use at most.
 
+Limits "per client" count an address, so people behind one NAT share them. If a whole office
+reaches the relay from one address, raise the `_per_client` limits and `connects_per_minute`; if
+it comes through your own proxy, list the proxy in `trusted_proxies` instead.
+
 ## Upgrades and rollback
 
 The relay keeps nothing on disk. To upgrade, start the new version and stop the old one. On

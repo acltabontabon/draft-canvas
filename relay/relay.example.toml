@@ -95,7 +95,7 @@ max_rooms = 256
 # taken the quietest is closed (4429) to make room. One goes idle like any room, and knocking on
 # an empty room doesn't count as activity.
 max_lobbies = 64
-max_lobbies_per_client = 4
+max_lobbies_per_client = 8
 # Owner claims remembered (each kept 12 h after its owner was last connected), and of those made
 # by one client.
 #
@@ -106,13 +106,13 @@ max_lobbies_per_client = 4
 # session; it can only keep the room. Restart when sessions are idle, or have owners start new
 # sessions after a restart.
 max_claims = 4096
-max_claims_per_client = 16
+max_claims_per_client = 64
 # Carry channels at once, across all rooms: one per collaborator in a session.
 max_channels = 256
 # Of those, in one room; also what hello tells clients as limits.channels.
 channels_per_room = 12
 # Of those, opened by one client (an owner opens one per collaborator, across its rooms).
-max_channels_per_client = 24
+max_channels_per_client = 64
 # A paired channel that carries no frame either way for this long is closed (1001 "idle"); the
 # app's own ping crosses every few seconds, so only an abandoned channel is. A channel also closes
 # with its room (when the room expires) and when its room's claim runs out.
@@ -123,6 +123,10 @@ pipe_frames = 4
 # Connections one client may hold before their WebSocket upgrade (requests in flight, sockets
 # that never finish a request). Trusted proxies are exempt; the limits above count their clients.
 max_http_per_client = 16
+# Every "per client" limit counts an address: people behind one NAT share them. For a whole office
+# behind one address, raise them and connects_per_minute; behind your own proxy, list it in
+# trusted_proxies instead, so each person is counted on their own.
+#
 # New sockets one client (an IPv4 address, or an IPv6 /64) may open per minute, across rooms.
 # Version 2 opens more per person than version 1 (rendezvous, a channel per collaborator, probes,
 # reconnects), hence double version 1's 60.

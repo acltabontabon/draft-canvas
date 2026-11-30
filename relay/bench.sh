@@ -15,7 +15,8 @@ cargo build --release --locked --quiet --example load
 BIN=target/release/draft-canvas-relay
 LOAD=target/release/examples/load
 WORK="$(mktemp -d)"
-trap 'kill "${RELAY:-0}" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+RELAY=""
+trap '[ -n "$RELAY" ] && kill "$RELAY" 2>/dev/null; rm -rf "$WORK"' EXIT
 
 cat >"$WORK/relay.toml" <<EOF
 host = "127.0.0.1"
@@ -31,7 +32,15 @@ max_connections = 4096
 max_pending_auth = 512
 max_rooms = 1024
 max_channels = 2048
+channels_per_room = 16
 connects_per_minute = 100000
+# Every simulated person connects from 127.0.0.1: the relay must see them as one client each would be.
+max_lobbies = 1024
+max_lobbies_per_client = 1024
+max_claims_per_client = 4096
+max_channels_per_client = 2048
+max_http_per_client = 4096
+max_guests_per_client = 32
 EOF
 
 start_relay() {
@@ -48,6 +57,7 @@ start_relay() {
 stop_relay() {
   kill -TERM "$RELAY" 2>/dev/null || true
   wait "$RELAY" 2>/dev/null || true
+  RELAY=""
 }
 
 # Samples the relay's RSS (KiB) and CPU % until the file $1 exists; writes "max_rss avg_cpu max_cpu".
@@ -97,7 +107,8 @@ run "One room" --rooms 1 --participants 3 --rate 20 --size 2048 --duration 15
 run "100 rooms" --rooms 100 --participants 3 --rate 10 --size 1024 --duration 20
 run "High-frequency edits" --rooms 10 --participants 4 --rate 60 --size 512 --duration 15
 run "Large frames" --rooms 5 --participants 2 --rate 5 --size 65536 --duration 15
-run "Slow consumers" --rooms 10 --participants 3 --rate 20 --size 4096 --slow 10 --duration 20
+# Longer than the relay's 30 s stall rule, so stopped readers are closed during the run.
+run "Slow consumers" --rooms 10 --participants 3 --rate 20 --size 4096 --slow 10 --duration 40
 run "Reconnect storm" --rooms 10 --participants 2 --rate 10 --size 1024 --storm 200 --duration 15
 sleep 10
 echo

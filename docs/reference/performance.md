@@ -138,14 +138,15 @@ like a DOM leak.
 workloads and samples its memory and CPU every half second; `relay/examples/load.rs` drives it and
 reports throughput and the latency each frame spends crossing the relay.
 
-Measured on an Apple M2 Pro (10 cores) with the release build, the relay used 3.2 MiB at rest and at
-most 23.5 MiB under the heaviest load: 100 rooms of four people (6,040 frames a second, 5.9 MiB/s),
-or 40 people sending 60 updates a second. A frame crossed it in 0.17–0.49 ms at the median, and under
-5 ms at the 99th percentile in every workload except reconnect storms (11 ms). Collaborators whose
-connection stopped reading did not raise memory beyond 11.3 MiB, and other rooms kept flowing.
-Running the same sustained load (150 people, 60 s) three times in a row left it at about 13 MiB
-after each run, with no room, channel or socket held: memory the allocator keeps for reuse, not
-growth. These are one machine's numbers; run the script on yours.
+Measured on an Apple M2 Pro (10 cores) with the release build, the relay used 3.3 MiB at rest and at
+most 31 MiB across every workload: 100 rooms of three people (6,034 frames a second, 5.9 MiB/s), 10
+rooms of four sending 60 updates a second (4,807 frames a second), 64 KiB frames, slow consumers,
+reconnect storms and a two-minute sustained run. A frame crossed it in 0.24–0.69 ms at the median
+and under 2 ms at the 99th percentile in every workload. Collaborators whose connection stopped
+reading held up nobody else. Running 100 rooms for 45 seconds four times in a row left it at
+24.9, 25.1, 25.5 and 25.5 MiB, with no room, channel or socket held: memory the allocator keeps for
+reuse, not growth. `bench.sh` raises the per-client limits, since every simulated person connects
+from one address. These are one machine's numbers; run the script on yours.
 
 ## Publishing results
 

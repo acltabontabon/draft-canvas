@@ -281,9 +281,11 @@ impl Default for Limits {
             max_rooms: 256,
             max_claims: 4096,
             max_lobbies: 64,
-            max_lobbies_per_client: 4,
-            max_claims_per_client: 16,
-            max_channels_per_client: 24,
+            // Per address: an office behind one NAT is one client, so these leave room for a
+            // team's sessions while still keeping one address from taking a whole budget.
+            max_lobbies_per_client: 8,
+            max_claims_per_client: 64,
+            max_channels_per_client: 64,
             channel_idle_ms: 10 * 60_000,
             max_http_per_client: 16,
             max_channels: 256,
