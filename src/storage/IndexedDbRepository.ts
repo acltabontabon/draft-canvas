@@ -1,12 +1,14 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { openDB, unwrap, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { requestPersistentStorage } from '../lib/storagePersistence';
 import { isPlausibleDate, parseDocument, realRepairs } from '../document/validate';
+import { isV1Format } from '../document/migrate';
 import { decryptDocument } from '../crypto/documentCipher';
 import { getMasterKey } from '../crypto/keyStore';
 import { isEncryptedBody, isLegacyBody, isPlainBody, type LegacyBody } from '../crypto/bodyShapes';
 import { PLAIN_STORAGE_VERSION, type EncryptedBody, type PlainBody } from '../crypto/types';
 import {
   DocumentConflictError,
+  OriginalNotKeptError,
   QuotaExceededError,
   StorageUnavailableError,
   isQuotaError,
@@ -23,9 +25,16 @@ import { cleanTitle } from '../document/sanitize';
 import { isLibraryShape, libraryShapeOf } from '../document/shape';
 import type { DraftDocument, DraftSummary, Project } from '../document/types';
 import { isRecord } from '../lib/isRecord';
+import { setStorageBlocked } from './upgradeFence';
 
 const DB_NAME = 'draft-canvas';
-const DB_VERSION = 4;
+/**
+ * 5 adds `originals` and `transfers` and changes nothing else. It is also a fence: a 1.x tab (1.10
+ * on) let go of the database when a newer version asks for it and cannot save again, and a new 1.x
+ * tab is refused the database outright. A 1.x "keep mine" saves with `overwrite`, past every stamp
+ * check, so nothing short of the version keeps it from writing over 2.x's work.
+ */
+export const DB_VERSION = 5;
 
 /** Ask for persistent storage once there's something worth protecting, not
  *  on every save — see `requestPersistentStorage`. */
@@ -74,6 +83,19 @@ function plainBody(document: DraftDocument): PlainBody {
   return { id: document.metadata.id, storageVersion: PLAIN_STORAGE_VERSION, stamp: createId('b'), document };
 }
 
+/**
+ * A `bodies` row exactly as 1.x left it, kept the moment 2.x first replaced it (see `putBody`). Kept
+ * as it was stored: an encrypted row stays ciphertext and IV, never decrypted to be kept.
+ */
+export interface OriginalRow {
+  docId: string;
+  keptAt: number;
+  row: BodyRow;
+}
+
+/** `[docId, rowIdentity]`, or `[docId, rowIdentity, n]` for a different row that met a taken key. */
+export type OriginalKey = [string, string] | [string, string, number];
+
 interface DraftDb extends DBSchema {
   // Preserve the v4 store opened by development builds. Links are dormant; diagrams remain usable.
   fileAssociations: { key: string; value: unknown };
@@ -93,7 +115,15 @@ interface DraftDb extends DBSchema {
     key: string;
     value: Project;
   };
+  originals: { key: OriginalKey; value: OriginalRow };
+  // Receipts of diagrams brought from Preview to Stable. Created with v5 so that work needs no
+  // version of its own; out-of-line keys, so it can choose them.
+  transfers: { key: IDBValidKey; value: unknown };
 }
+
+type BodyTransaction = IDBPTransaction<DraftDb, ('documents' | 'bodies' | 'originals')[], 'readwrite'>;
+
+const BODY_STORES = ['documents', 'bodies', 'originals'] as const;
 
 export class IndexedDbRepository implements DraftRepository {
   readonly kind = 'indexeddb' as const;
@@ -112,16 +142,37 @@ export class IndexedDbRepository implements DraftRepository {
   /** See `DraftRepository.takeLoadFailure`. */
   private readonly loadFailures = new Map<string, LoadFailure>();
 
-  private constructor(db: IDBPDatabase<DraftDb>) {
+  /** The version this open upgraded the database from (0: there was none), or null: no upgrade. */
+  readonly upgradedFrom: number | null;
+
+  private constructor(db: IDBPDatabase<DraftDb>, upgradedFrom: number | null) {
     this.db = db;
+    this.upgradedFrom = upgradedFrom;
+  }
+
+  /**
+   * Whether opening will upgrade the database: it is older than this build's version, or not there
+   * yet. Asked without opening it (opening would create it). A browser that can't list databases
+   * answers yes, so the caller prepares for an upgrade that may not come.
+   */
+  static async needsUpgrade(): Promise<boolean> {
+    if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') return true;
+    try {
+      const found = (await indexedDB.databases()).find((database) => database.name === DB_NAME);
+      return (found?.version ?? 0) < DB_VERSION;
+    } catch {
+      return true;
+    }
   }
 
   static async open(): Promise<IndexedDbRepository> {
     if (typeof indexedDB === 'undefined') throw new StorageUnavailableError();
     try {
       let opened: IDBPDatabase<DraftDb> | undefined;
+      let upgradedFrom: number | null = null;
       const db = await openDB<DraftDb>(DB_NAME, DB_VERSION, {
-        upgrade(database) {
+        upgrade(database, oldVersion) {
+          upgradedFrom = oldVersion;
           if (!database.objectStoreNames.contains('fileAssociations')) database.createObjectStore('fileAssociations', { keyPath: 'documentId' });
           if (!database.objectStoreNames.contains('documents')) {
             const store = database.createObjectStore('documents', { keyPath: 'id' });
@@ -136,9 +187,13 @@ export class IndexedDbRepository implements DraftRepository {
           if (!database.objectStoreNames.contains('projects')) {
             database.createObjectStore('projects', { keyPath: 'id' });
           }
+          if (!database.objectStoreNames.contains('originals')) database.createObjectStore('originals');
+          if (!database.objectStoreNames.contains('transfers')) database.createObjectStore('transfers');
         },
         blocked() {
+          // A tab older than 1.10 has no handler to let go: this open waits until it closes.
           console.warn('[draft-canvas] Another tab is holding an older database version open.');
+          setStorageBlocked(true);
         },
         blocking() {
           opened?.close();
@@ -151,11 +206,13 @@ export class IndexedDbRepository implements DraftRepository {
         },
       });
       opened = db;
+      setStorageBlocked(false);
       // Background images are gone: bytes stored for one must not linger on the device. The store
       // itself stays, since removing it takes a version an earlier build could no longer open.
       await db.clear('backgroundImages').catch(() => {});
-      return new IndexedDbRepository(db);
+      return new IndexedDbRepository(db, upgradedFrom);
     } catch (error) {
+      setStorageBlocked(false);
       throw new StorageUnavailableError(error);
     }
   }
@@ -197,13 +254,12 @@ export class IndexedDbRepository implements DraftRepository {
    * for an imported `.draftcanvas` file). Both are repaired here, in place, on
    * next open, rather than staying frozen in their old shape forever.
    *
-   * A real schema-version migration, or a versionless legacy row, is written
-   * straight back: "derive it once, then persist it" only holds if a load that
-   * never turns into an edit still ends up current on disk, rather than silently
-   * re-deriving the same work on every future open. A same-version repair (e.g. a
-   * dangling edge dropped) is left for the next real edit to persist, same as
-   * always — and so is an encrypted row's move to the plain shape: opening a
-   * diagram is not a reason to rewrite it.
+   * Only a versionless legacy row is written straight back (keeping it first, see `putBody`): its
+   * shape is one no build writes any more. A format migration is not: it is redone in memory on
+   * each open until the next real edit writes it, because the stored copy may be a 1.x diagram that
+   * a 1.x build, or a person going back to one, still needs exactly as it is. A same-version repair
+   * (a dangling edge dropped) waits for the next edit too, and so does an encrypted row's move to
+   * the plain shape: opening a diagram is not a reason to rewrite it.
    */
   async load(id: string): Promise<DraftDocument | null> {
     // Both stores are read from one transaction so the stamp recorded below always describes the
@@ -229,8 +285,8 @@ export class IndexedDbRepository implements DraftRepository {
     const read = await this.decodeBody(id, fetchedBody);
     if (!read) return null;
     this.stamps.set(id, summary?.contentStamp);
-    const { document, priorVersion } = read;
-    if (isLegacyBody(read.row) || priorVersion !== document.version) {
+    const { document } = read;
+    if (isLegacyBody(read.row)) {
       // Best-effort: the caller still gets the correctly migrated in-memory
       // document either way, and the next real edit persists it through the
       // ordinary `save()` path — a failure here only loses the "derive once"
@@ -281,15 +337,23 @@ export class IndexedDbRepository implements DraftRepository {
   }
 
   /**
+   * A stored diagram, decoded and migrated in memory, with nothing written and nothing this tab
+   * remembers about it changed: no stamp, no repair note, no load failure. What a backup reads.
+   */
+  async read(id: string): Promise<DraftDocument | null> {
+    return (await this.readBody(id, false))?.document ?? null;
+  }
+
+  /**
    * The read half of `load()` — decode the row, then validate and migrate in
    * memory — with none of its write-back. Split out so `backfillSummaries()`
    * can look at a body without also rewriting it.
    */
   private async readBody(
     id: string,
+    remember = true,
   ): Promise<{
     document: DraftDocument;
-    priorVersion: unknown;
     row: BodyRow;
   } | null> {
     let fetched;
@@ -300,7 +364,7 @@ export class IndexedDbRepository implements DraftRepository {
       return null;
     }
     if (!fetched) return null;
-    return this.decodeBody(id, fetched);
+    return this.decodeBody(id, fetched, remember);
   }
 
   /** Decode the row (plain, encrypted with the key an earlier build left, or legacy plaintext), then
@@ -310,15 +374,16 @@ export class IndexedDbRepository implements DraftRepository {
   private async decodeBody(
     id: string,
     row: BodyRow,
+    remember = true,
   ): Promise<{
     document: DraftDocument;
-    priorVersion: unknown;
     row: BodyRow;
     /** The stored diagram carries a date no diagram can have; `document`'s are the time of this read. */
     misdated: boolean;
   } | null> {
     let rawDocument: unknown;
-    this.loadFailures.set(id, 'unreadable');
+    const loadFailures = remember ? this.loadFailures : new Map<string, LoadFailure>();
+    loadFailures.set(id, 'unreadable');
     if (isPlainBody(row)) {
       rawDocument = row.document;
     } else if (isEncryptedBody(row)) {
@@ -344,16 +409,17 @@ export class IndexedDbRepository implements DraftRepository {
     const result = parseDocument(rawDocument);
     if (!result.ok) {
       console.warn(`[draft-canvas] Local record ${id} is unreadable: ${result.error}`);
-      this.loadFailures.set(id, result.reason === 'newer' ? 'newer' : 'unreadable');
+      loadFailures.set(id, result.reason === 'newer' ? 'newer' : 'unreadable');
       return null;
     }
-    this.loadFailures.delete(id);
+    loadFailures.delete(id);
 
-    const priorVersion = isRecord(rawDocument) ? rawDocument.version : undefined;
-    const changed = realRepairs(result.repairs);
-    if (changed.length > 0) this.repairs.set(id, changed);
-    else this.repairs.delete(id);
-    return { document: result.document, priorVersion, row, misdated: isMisdated(rawDocument) };
+    if (remember) {
+      const changed = realRepairs(result.repairs);
+      if (changed.length > 0) this.repairs.set(id, changed);
+      else this.repairs.delete(id);
+    }
+    return { document: result.document, row, misdated: isMisdated(rawDocument) };
   }
 
   /**
@@ -432,33 +498,40 @@ export class IndexedDbRepository implements DraftRepository {
     // keep them. The answer aborts a conflicting write or merges metadata within the transaction.
     // A camera position can wait for that answer: closing during a pan must never replace another
     // tab's content or change when the Library says its diagram was edited.
-    const tx = this.db.transaction(['documents', 'bodies'], 'readwrite');
+    const tx = this.db.transaction(BODY_STORES, 'readwrite');
     const documents = tx.objectStore('documents');
-    const bodies = tx.objectStore('bodies');
     const requests: Promise<unknown>[] = [];
+    const bodyWrites: BodyWrite[] = [];
     const write = (doc: DraftDocument) => {
       // A synchronous put failure (for example a clone error) must abort the summary already queued.
       // Keep each promise before queuing the next request, so that abort cannot reject an orphan.
       const summary = documents.put({ ...summarize(doc), contentStamp: stamp });
       requests.push(summary);
-      const body = bodies.put(plainBody(doc));
-      requests.push(body);
-      const result = Promise.all([summary, body]);
+      const body = putBody(tx, plainBody(doc));
+      bodyWrites.push(body);
+      requests.push(body.settled);
+      const result = Promise.all([summary, body.settled]);
       requests.push(result);
       return result;
     };
     try {
       const read = base || checked ? documents.get(id) : Promise.resolve(undefined);
       requests.push(read);
+      // A camera move waits for its answer anyway, so it also asks what the stored body is.
+      const storedBody = cameraOnly ? tx.objectStore('bodies').get(id) : undefined;
+      if (storedBody) requests.push(storedBody);
       const first = cameraOnly ? undefined : write(document);
       const before = await read;
       const conflict = conflictIn(before);
-      if (conflict) {
+      // Looking around a diagram from before 2.0 is not a reason to replace it: the row stays as 1.x
+      // wrote it until a real edit (which keeps it first). The camera is remembered from then on.
+      const keepsV1Row = cameraOnly && keepsOriginal(await storedBody);
+      if (conflict || keepsV1Row) {
         if (cameraOnly) {
           await tx.done;
           return;
         }
-        throw new DocumentConflictError(conflict);
+        throw new DocumentConflictError(conflict!);
       }
       const reconciled = base && before ? reconcileMetadata(document, base, before) : document;
       if (cameraOnly && before) {
@@ -475,8 +548,7 @@ export class IndexedDbRepository implements DraftRepository {
     } catch (error) {
       try { tx.abort(); } catch { /* A failed transaction may already have aborted. */ }
       await Promise.allSettled([...requests, tx.done]);
-      if (isQuotaError(error)) throw new QuotaExceededError(error);
-      throw error;
+      throw saveError(error, bodyWrites);
     } finally {
       if (this.writingStamps.get(id) === stamp) this.writingStamps.delete(id);
     }
@@ -491,28 +563,37 @@ export class IndexedDbRepository implements DraftRepository {
    */
   private async saveVerified(document: DraftDocument, readRow: BodyRow): Promise<void> {
     const body = plainBody(document);
-    const tx = this.db.transaction(['documents', 'bodies'], 'readwrite');
-    // Only if the row is still the one that was read: another tab may have saved real edits while
-    // this one migrated, and the migrated copy of the older row must not win.
-    const [current, summary] = await Promise.all([
-      tx.objectStore('bodies').get(document.metadata.id),
-      tx.objectStore('documents').get(document.metadata.id),
-    ]);
-    if (!current || !sameBody(current, readRow)) {
+    const tx = this.db.transaction(BODY_STORES, 'readwrite');
+    const bodyWrites: BodyWrite[] = [];
+    try {
+      // Only if the row is still the one that was read: another tab may have saved real edits while
+      // this one migrated, and the migrated copy of the older row must not win.
+      const [current, summary] = await Promise.all([
+        tx.objectStore('bodies').get(document.metadata.id),
+        tx.objectStore('documents').get(document.metadata.id),
+      ]);
+      if (!current || !sameBody(current, readRow)) {
+        await tx.done;
+        return;
+      }
+      // The same content in its current shape: an editor holding this row isn't looking at stale work.
+      const summaryPut = tx.objectStore('documents').put(withStamp(summarize(document), summary?.contentStamp));
+      const write = putBody(tx, body);
+      bodyWrites.push(write);
+      await Promise.all([summaryPut, write.settled]);
+      const written = await tx.objectStore('bodies').get(document.metadata.id);
+      if (!written || !sameBody(written, body) || !isPlainBody(written) || !parseDocument(written.document).ok) {
+        tx.abort();
+        throw new Error(
+          `Migrated record ${document.metadata.id} failed self-verification; leaving the original on disk untouched.`,
+        );
+      }
       await tx.done;
-      return;
+    } catch (error) {
+      try { tx.abort(); } catch { /* Already finished or aborted. */ }
+      await tx.done.catch(() => {});
+      throw saveError(error, bodyWrites);
     }
-    // The same content in its current shape: an editor holding this row isn't looking at stale work.
-    await tx.objectStore('documents').put(withStamp(summarize(document), summary?.contentStamp));
-    await tx.objectStore('bodies').put(body);
-    const written = await tx.objectStore('bodies').get(document.metadata.id);
-    if (!written || !sameBody(written, body) || !isPlainBody(written) || !parseDocument(written.document).ok) {
-      tx.abort();
-      throw new Error(
-        `Migrated record ${document.metadata.id} failed self-verification; leaving the original on disk untouched.`,
-      );
-    }
-    await tx.done;
     requestPersistenceOnce();
   }
 
@@ -539,9 +620,10 @@ export class IndexedDbRepository implements DraftRepository {
       }
       const { document } = read;
       const next = { ...document, metadata: change({ ...document.metadata, updatedAt: Date.now() }) };
+      const bodyWrites: BodyWrite[] = [];
+      const tx = this.db.transaction(BODY_STORES, 'readwrite');
       try {
         const body = plainBody(next);
-        const tx = this.db.transaction(['documents', 'bodies'], 'readwrite');
         const [summary, current] = await Promise.all([
           tx.objectStore('documents').get(id),
           tx.objectStore('bodies').get(id),
@@ -552,20 +634,67 @@ export class IndexedDbRepository implements DraftRepository {
           return;
         }
         if (sameBody(current, read.row)) {
-          await Promise.all([
-            tx.objectStore('documents').put(withStamp(summarize(next), summary.contentStamp)),
-            tx.objectStore('bodies').put(body),
-            tx.done,
-          ]);
+          const summaryPut = tx.objectStore('documents').put(withStamp(summarize(next), summary.contentStamp));
+          const write = putBody(tx, body);
+          bodyWrites.push(write);
+          await Promise.all([summaryPut, write.settled, tx.done]);
           return;
         }
         await tx.done;
       } catch (error) {
-        if (isQuotaError(error)) throw new QuotaExceededError(error);
-        throw error;
+        try { tx.abort(); } catch { /* Already finished or aborted. */ }
+        await tx.done.catch(() => {});
+        throw saveError(error, bodyWrites);
       }
     }
     throw new Error(`[draft-canvas] ${id} kept changing in another tab; the change was not saved.`);
+  }
+
+  /**
+   * How many copies from before 2.0 are kept, their stored size, and how many of them were
+   * encrypted by the build that wrote them. Read as stored: nothing is decrypted to count it.
+   */
+  async originalsSummary(): Promise<OriginalsSummary> {
+    const kept = await this.db.getAll('originals');
+    let bytes = 0;
+    let encrypted = 0;
+    for (const original of kept) {
+      bytes += storedSize(original.row);
+      if (isEncryptedBody(original.row)) encrypted += 1;
+    }
+    return { count: kept.length, bytes, encrypted };
+  }
+
+  /**
+   * Every kept copy's diagram exactly as its 1.x build wrote it, never migrated. An encrypted one is
+   * decrypted here, in memory, with the key that build left (outside any transaction), and the
+   * plaintext is handed to the caller only: nothing new is stored. One that cannot be read (no key,
+   * damaged) is returned without a document, so a download can say so.
+   */
+  async readOriginals(): Promise<KeptOriginal[]> {
+    const tx = this.db.transaction('originals', 'readonly');
+    const [keys, values] = await Promise.all([tx.store.getAllKeys(), tx.store.getAll(), tx.done]);
+    const result: KeptOriginal[] = [];
+    let key: CryptoKey | null | undefined;
+    for (let index = 0; index < values.length; index += 1) {
+      const original = values[index]!;
+      const { row } = original;
+      let document: unknown = null;
+      if (isEncryptedBody(row)) {
+        key ??= await getMasterKey().catch(() => null);
+        if (key) document = await decryptDocument(row, key).catch(() => null);
+      } else if (isRecord(row) && 'document' in row) {
+        document = row.document;
+      }
+      result.push({ key: keys[index]!, docId: original.docId, keptAt: original.keptAt, encrypted: isEncryptedBody(row), document });
+    }
+    return result;
+  }
+
+  /** Removes every kept copy from before 2.0. Never the key store: an encrypted row anywhere else
+   *  still needs it, and a person may still go back to the build that made it. */
+  async removeOriginals(): Promise<void> {
+    await this.db.clear('originals');
   }
 
   async remove(id: string): Promise<void> {
@@ -634,6 +763,192 @@ export class IndexedDbRepository implements DraftRepository {
       return null;
     }
   }
+}
+
+export interface OriginalsSummary {
+  count: number;
+  /** Bytes as stored: the ciphertext of an encrypted row, the JSON of a plain one. */
+  bytes: number;
+  /** How many were encrypted by the 1.x build that wrote them. */
+  encrypted: number;
+}
+
+export interface KeptOriginal {
+  key: OriginalKey;
+  docId: string;
+  keptAt: number;
+  encrypted: boolean;
+  /** The diagram as 1.x wrote it, unmigrated; null when it could not be read (no key, damaged). */
+  document: unknown;
+}
+
+/** One body write through `putBody`: settled once the body and, when one was owed, its original
+ *  are written; `keepingOriginal` says whether one was. */
+interface BodyWrite {
+  settled: Promise<void>;
+  keepingOriginal: boolean;
+}
+
+/**
+ * The one write that replaces a `bodies` row. `save`, `saveVerified` and `updateMetadata` all go
+ * through it; restore, import and handoff only add rows, and delete is explicit.
+ *
+ * 2.x never replaces a 1.x row without keeping its exact stored value: both happen in this
+ * transaction or neither does. So, on the transaction the caller opened:
+ *  1. the stored row is read first (`bodies.get`, queued before the put, so it answers with the row
+ *     as it was);
+ *  2. the new row is put;
+ *  3. in that read's own success event — no await in between, so the transaction cannot have gone
+ *     inactive — the read row is added to `originals` when it is in a 1.x format.
+ * A failure of any of them (a full disk, most likely) aborts the transaction: the body stays as it
+ * was, and the save fails with `OriginalNotKeptError`. Nothing async happens in the transaction:
+ * no hashing and no decryption — encrypted and legacy rows are v1 by construction, and a plain row's
+ * format is read straight off it.
+ *
+ * `originals.add` never replaces. A key already taken is compared with this row: the same row is
+ * already kept; a different one is kept under `[docId, rowIdentity, n]`.
+ */
+function putBody(tx: BodyTransaction, body: PlainBody): BodyWrite {
+  const bodies = rawStore(tx.objectStore('bodies'));
+  const originals = rawStore(tx.objectStore('originals'));
+  const write: BodyWrite = { settled: Promise.resolve(), keepingOriginal: false };
+  const stored = bodies.get(body.id);
+  // Thrown here, synchronously, like any put: the caller aborts what it already queued.
+  const put = bodies.put(body);
+  write.settled = new Promise<void>((resolve, reject) => {
+    let pending = 2;
+    const done = () => {
+      pending -= 1;
+      if (pending === 0) resolve();
+    };
+    stored.addEventListener('error', () => reject(stored.error ?? new DOMException('Read failed', 'AbortError')));
+    stored.addEventListener('success', () => {
+      const row = stored.result as BodyRow | undefined;
+      if (!row || !keepsOriginal(row)) {
+        done();
+        return;
+      }
+      write.keepingOriginal = true;
+      try {
+        keepOriginal(originals, row, done, reject);
+      } catch (error) {
+        // A synchronous refusal (a clone error) must not leave the body put to commit alone.
+        try { tx.abort(); } catch { /* Already aborting. */ }
+        reject(error);
+      }
+    });
+    put.addEventListener('success', done);
+    put.addEventListener('error', () => reject(put.error ?? new DOMException('Write failed', 'AbortError')));
+  });
+  return write;
+}
+
+/** The plain `IDBObjectStore` behind idb's wrapper, whose requests take event listeners: an error
+ *  can then be stopped from aborting the transaction. Unwrapped until it is the real one, since a
+ *  wrapper can itself be wrapped (a spy put on the database in tests does that). */
+function rawStore(store: object): IDBObjectStore {
+  const peel = unwrap as unknown as (value: object) => object | undefined;
+  let raw = store;
+  for (let next = peel(raw); next; next = peel(raw)) raw = next;
+  return raw as IDBObjectStore;
+}
+
+/** Adds `row` to `originals` under its identity, or beside a different row already kept there. */
+function keepOriginal(originals: IDBObjectStore, row: BodyRow, done: () => void, fail: (error: unknown) => void): void {
+  const identity = rowIdentity(row);
+  const value: OriginalRow = { docId: row.id, keptAt: Date.now(), row };
+  const add = originals.add(value, [row.id, identity]);
+  add.addEventListener('success', done);
+  add.addEventListener('error', (event) => {
+    if (add.error?.name !== 'ConstraintError') {
+      fail(add.error);
+      return;
+    }
+    // A taken key is not a failure yet: it may be this very row, kept by an earlier save that a later
+    // 1.x write then put back. Stop it aborting the transaction (or reaching `tx.done`), and compare.
+    event.preventDefault();
+    event.stopPropagation();
+    const range = IDBKeyRange.bound([row.id, identity], [row.id, identity, Infinity]);
+    const kept = originals.getAll(range);
+    const keys = originals.getAllKeys(range);
+    const failed = (request: IDBRequest) => () => fail(request.error);
+    kept.addEventListener('error', failed(kept));
+    keys.addEventListener('error', failed(keys));
+    // Requests answer in order, so both results are in when the second one is.
+    keys.addEventListener('success', () => {
+      if ((kept.result as OriginalRow[]).some((original) => sameStoredRow(original.row, row))) {
+        done();
+        return;
+      }
+      let next = 1;
+      for (const key of keys.result as OriginalKey[]) if (key.length === 3) next = Math.max(next, key[2] + 1);
+      const again = originals.add(value, [row.id, identity, next]);
+      again.addEventListener('success', done);
+      again.addEventListener('error', () => fail(again.error));
+    });
+  });
+}
+
+/** Whether replacing this stored row must keep it first: anything not written by 2.x. Encrypted and
+ *  legacy rows are 1.x by construction; a plain row is 1.x when its document's format is. */
+function keepsOriginal(row: BodyRow | undefined): boolean {
+  if (!row) return false;
+  if (isPlainBody(row)) return isV1Format(row.document);
+  return true;
+}
+
+/** What `sameBody` compares, as a key: a plain row's stamp, an encrypted row's IV, or `'legacy'`. */
+function rowIdentity(row: BodyRow): string {
+  if (isPlainBody(row)) return row.stamp;
+  if (isEncryptedBody(row)) return `iv:${[...row.iv].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+  return 'legacy';
+}
+
+/** Structural equality of two stored rows, bytes included. Synchronous: it runs in the transaction. */
+function sameStoredRow(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b) || isArrayBuffer(a) || isArrayBuffer(b)) {
+    const bytesA = bytesOf(a);
+    const bytesB = bytesOf(b);
+    if (!bytesA || !bytesB || bytesA.length !== bytesB.length) return false;
+    return bytesA.every((byte, index) => byte === bytesB[index]);
+  }
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
+    return Number.isNaN(a) && Number.isNaN(b);
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((key) => Object.hasOwn(b, key) && sameStoredRow((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
+
+function isArrayBuffer(value: unknown): value is ArrayBuffer {
+  return Object.prototype.toString.call(value) === '[object ArrayBuffer]';
+}
+
+function bytesOf(value: unknown): Uint8Array | null {
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (isArrayBuffer(value)) return new Uint8Array(value);
+  return null;
+}
+
+function storedSize(row: BodyRow): number {
+  if (isEncryptedBody(row)) return row.ciphertext.byteLength + row.iv.byteLength;
+  try {
+    return new TextEncoder().encode(JSON.stringify(row)).byteLength;
+  } catch {
+    return 0;
+  }
+}
+
+/** What a failed body write throws. A write that was keeping an original says so, whatever broke:
+ *  nothing was saved, and the person is told it was to keep the copy from before 2.0. */
+function saveError(error: unknown, writes: BodyWrite[]): unknown {
+  if (error instanceof DocumentConflictError) return error;
+  if (writes.some((write) => write.keepingOriginal)) return new OriginalNotKeptError(error);
+  if (isQuotaError(error)) return new QuotaExceededError(error);
+  return error;
 }
 
 function withStamp(summary: DraftSummary, stamp: string | undefined): DraftSummary {

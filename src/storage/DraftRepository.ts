@@ -18,6 +18,12 @@ export interface DraftRepository {
   list(): Promise<DraftSummary[]>;
   load(id: string): Promise<DraftDocument | null>;
   /**
+   * The stored diagram, read with no side effects at all: nothing written back, nothing this tab
+   * remembers about it changed. What a backup reads. Optional: a store whose `load` already has no
+   * side effects need not offer it.
+   */
+  read?(id: string): Promise<DraftDocument | null>;
+  /**
    * What the last `load(id)` had to repair to open it (a dropped dangling connector, text cut to a
    * limit), handed over once and then forgotten. Optional: a store that never repairs has nothing to
    * say. A routine format upgrade isn't listed — only what changed the diagram itself.
@@ -122,6 +128,21 @@ export class QuotaExceededError extends Error {
       'This browser is out of storage space. Export this diagram, then free space by deleting diagrams in the Library.',
     );
     this.name = 'QuotaExceededError';
+    this.cause = cause;
+  }
+}
+
+/**
+ * A save that would have replaced a diagram from before 2.0 could not keep a copy of it first (out
+ * of space, most likely), so nothing was written: the diagram is stored as it was, and the edit is
+ * still in this tab and its reload stash.
+ */
+export class OriginalNotKeptError extends Error {
+  constructor(cause?: unknown) {
+    super(
+      'Couldn’t keep a copy of this diagram from before Draft Canvas 2.0, so this change isn’t saved yet. Free some space, then retry, or export the diagram.',
+    );
+    this.name = 'OriginalNotKeptError';
     this.cause = cause;
   }
 }

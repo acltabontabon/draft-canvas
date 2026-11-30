@@ -60,38 +60,107 @@ sizes.
 ## Deploying
 
 `pages.yml` is the only deploy workflow. It deploys with Wrangler in this order: relay, `app/`,
-`site/`, then the `www.` redirect. The relay and `app/` deploy only for a release or a withdrawal;
-other runs deploy `site/` and the redirect.
+`site/`, then the `www.` redirect. A release deploys all four. Every other run deploys `site/` and the
+redirect beside the editor production is serving, unless it is an explicit rollback or bootstrap.
 
-All triggers share the `pages` concurrency group:
+**Ways in:**
 
-- **Release:** `release.yml` passes the verified artifact after CI and desktop acceptance.
+- **Release:** `release.yml` passes the verified artifact after CI and desktop acceptance, for a
+  stable tag that is newest in production ([release channels](releases.md#release-channels)).
 - **Site change:** `pages-site.yml` calls it on a push to `main` touching `www/`,
-  `scripts/assemble-web.mjs` or either deploy workflow. It skips while `package.json` names a version
-  that is not the latest published release; that release's deploy publishes the change instead.
-- **On demand:** run it from `main` (site only, unless `release-tag` is set). To withdraw a release,
-  follow the [withdrawal procedure](releases.md#withdrawal-and-recovery-procedure).
+  `scripts/assemble-web.mjs` or either deploy workflow. It waits until production serves the version
+  `package.json` names; that release's deploy publishes the change instead.
+- **On demand, from `main`:** pick `channel` (`production`, or `preview` for
+  `preview.draftcanvas.dev`). Then pick a mode:
+  - mode `site` (production only);
+  - mode `rollback` with `tag` (see the [withdrawal procedure](releases.md#withdrawal-and-recovery-procedure));
+  - mode `bootstrap` with `tag`, which is described below.
 
-Off a release tag, `pages.yml` builds the editor from the newest stable `vX.Y.Z` and the site and
-docs from the workflow commit. Its Chromium, Firefox and WebKit acceptance tests use that release's
-offline editor tests with the site's web tests and example fixtures. The relay and the editor's
-hosting files (`relay*.js`, `relay.jsonc`, `app.jsonc`, `app.headers`) come from the release wherever
-it has them. The build runs that release's unit tests except `tests/docs.test.ts`, which would hold
-the release's own Markdown to the commit's docs; the site build checks the published docs' links.
+  A Preview tag may come from `main` or `develop/2.x`; a production tag only from `main`.
+
+Off a release, `pages.yml` builds the editor from a published release: the one production serves, or
+the rollback or bootstrap `tag`. The site and docs come from the workflow commit.
+- **Acceptance tests:** Chromium, Firefox and WebKit, using that release's offline editor tests with
+  the site's web tests and example fixtures.
+- **From the release:** the relay and the editor's hosting files (`relay*.js`, `relay.jsonc`,
+  `app.jsonc`, `app.headers`).
+- **Unit tests:** the build runs that release's unit tests except `tests/docs.test.ts`, which would hold
+  the release's own Markdown to the commit's docs. The site build checks the published docs' links.
+
+### Draft Canvas Preview
+
+`app-preview.jsonc` and `relay-preview.jsonc` deploy the same verified editor build and relay as
+production, to `preview.draftcanvas.dev` and `relay-preview.draftcanvas.dev`.
+- **Its own Workers:** `draftcanvas-app-preview` and `draftcanvas-relay-preview`.
+- **Its own relay state:** the relay's Durable Object namespace belongs to its Worker, and it has its
+  own rate-limit namespace (`1002`).
+- **Its own pages:** `ALLOWED_ORIGINS` admits only the Preview origin and the desktop webview. The
+  production relay does not admit Preview, so Preview can never fall back to it.
+- **How the editor knows which it is:** it tells the channels apart by its own origin.
+
+The assembled editor also carries `version.json`, served uncached: its version, document format,
+IndexedDB versions, protocols and relay migrations.
+
+### The deploy boundary
+
+Only the last job, `cloudflare`, holds Cloudflare credentials, and it runs nothing the tag or the
+artifact supplies.
+- It checks out `main` once and installs Wrangler from that checkout's lockfile with
+  `--ignore-scripts`.
+- It runs `scripts/deploy-web.mjs`.
+- From the artifact it takes only static assets, Worker sources (bundled by Wrangler, never run) and
+  the Wrangler configs. Each config is checked first: the channel's own Worker name and custom domain
+  only, an allowlist of keys (no `build` command), and relay migrations that only extend the deployed
+  ones.
+
+Each deploy keeps a **GitHub Deployments record** (environment `production`, task `deploy:web`):
+- what it meant to deploy (version, editor commit, parts, relay migrations, any versions a rollback
+  withdraws);
+- `start:<part>` and `done:<part>` statuses around each Wrangler call;
+- `success` at the end. A failed or cancelled run is marked `error`.
+
+Every Worker version is deployed with `--tag vX.Y.Z --message <commit>`.
+
+Before deciding, the job reads the records and the tag of each Worker's live version. Where Cloudflare
+and the records differ, Cloudflare wins and is recorded as a `reconcile`.
+
+**Rules:**
+- No deploy goes below the highest version that may be live in any part it touches. That includes
+  runs that failed or stopped part-way. An older release is skipped, never deployed.
+- The same version may be finished only from the same commit.
+- A withdrawn version comes back only through another rollback.
+- A live Worker without a version tag, or a channel with no records, means its state is unknown.
+  Every deploy then refuses until a **bootstrap**: a dispatch with mode `bootstrap` and the release
+  production should be serving (`v1.22.1` the first time). It re-deploys that release through the
+  same verified path, so the state is known from then on.
+
+### Credentials and approvals
+
+- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` exist only as **environment secrets** of the
+  `production` environment, never at repository level.
+  - A reusable workflow's job that names an environment uses that environment's secret.
+  - Older tags' workflows name the retired `cloudflare` environment, which holds nothing, so a re-run
+    of one cannot deploy.
+- The same two secrets exist separately in the `preview` environment, which deploys only from `v*`
+  tags and `main`. Its token reaches only `draftcanvas-relay-preview` and `draftcanvas-app-preview`.
+- `production` requires a reviewer, and deploys only from `v*` tags and `main`.
+- The token is an account-owned API token with **Workers Editor** scoped to the specified Workers
+  (`draftcanvas-relay`, `draftcanvas-app`, `draftcanvas-site`, `draftcanvas-www`) and no zone
+  permission. A token that can edit other Workers, or the zone, stays out of CI.
+- Custom domains don't support per-Worker roles yet, so they are attached once by a maintainer. A
+  deploy that leaves a route unchanged needs only Editor on the Worker.
+- A tag ruleset limits who can create `v*` and `desktop-v*` tags.
 
 ### Cloudflare
 
 Each config in `www/cloudflare/` names its custom domain; `wrangler deploy` creates the DNS record and
-certificate, and applies the relay's Durable Object migration in `relay.jsonc`. Repository secrets:
+certificate when a maintainer first attaches it, and applies the relay's Durable Object migration in
+`relay.jsonc`. The deploy's credentials are described in
+[Credentials and approvals](#credentials-and-approvals).
 
-- `CLOUDFLARE_ACCOUNT_ID`: the account holding the `draftcanvas.dev` zone.
-- `CLOUDFLARE_API_TOKEN`: limited to that account and zone, with
-  **Account › Workers Scripts › Edit**, **Zone › Workers Routes › Edit**, **Zone › DNS › Edit** and
-  **Zone › Zone › Read**.
-
-Wrangler is pinned in `www/cloudflare/package.json` and its lockfile (`npm ci`, then
-`npx --no-install wrangler`). To upgrade, change the version and run `npm install --package-lock-only`
-there.
+Wrangler is pinned in `www/cloudflare/package.json` and its lockfile. The deploy installs it from
+`main` with `npm ci --ignore-scripts`. To upgrade, change the version and run
+`npm install --package-lock-only` there.
 
 `app.headers` becomes the editor's `_headers`. It forbids framing with a CSP header
 (`frame-ancestors 'none'`, which the build's CSP meta tag cannot enforce) and `X-Frame-Options: DENY`
@@ -135,6 +204,13 @@ relay on port 8791 for development and e2e that also admits `http://localhost:*`
 
 Builds read `VITE_COLLAB_RELAY` (default `wss://relay.draftcanvas.dev`; `ws://localhost:8791` under
 `npm run dev`; empty for none) and add it to the CSP's `connect-src`.
+
+One hosted build serves both web channels, and each has its own relay: a page loaded from exactly
+`app.draftcanvas.dev` uses `relay.draftcanvas.dev`, one from exactly `preview.draftcanvas.dev` uses
+`relay-preview.draftcanvas.dev`, and any other origin is self-hosted and uses the relay it was built
+with (`src/lib/channel.ts`). A build made with a hosted relay names both in its CSP. The desktop app
+is Preview when its version is a prerelease and Stable otherwise; its relay and the links it makes
+follow that channel.
 
 - **Your own relay:** deploy `relay.js` as your own Worker, or anything with the same contract, and
   set `ALLOWED_ORIGINS` to your editor's origin. Build with `VITE_COLLAB_RELAY=wss://…`; see

@@ -343,7 +343,12 @@ describe('standalone desktop release verification', () => {
     // The workflow's own revision first, then only what its script accepted, in every job.
     expect(refs[0]).toBe('${{ github.sha }}');
     expect(refs[1]).toBe('${{ steps.source.outputs.revision }}');
-    expect(new Set(refs.slice(2))).toEqual(new Set(['${{ needs.verify.outputs.revision }}']));
+    // Besides the release's own source, only the default branch's release rules, checked out apart
+    // into `trusted/` to decide GitHub's "Latest" (scripts/release-channel.mjs).
+    const trusted = '${{ github.event.repository.default_branch }}';
+    expect(refs.filter((ref) => ref === trusted)).toHaveLength(1);
+    expect(release).toContain(`ref: ${trusted}\n          path: trusted`);
+    expect(new Set(refs.slice(2).filter((ref) => ref !== trusted))).toEqual(new Set(['${{ needs.verify.outputs.revision }}']));
     // A rebuild can name a tag and nothing else: not a branch, a pull request or a bare commit.
     const selected = release.match(/          SOURCE_REF: (.+)/)![1]!;
     expect(selected).toContain("format('refs/tags/{0}', inputs.tag)");

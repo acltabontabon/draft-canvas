@@ -22,6 +22,7 @@ import { checksOf } from '../../store/checks';
 import { roomMayHaveOutage } from '../../store/outage';
 import { toggleOutage } from '../../commands/outage';
 import type { SaveFailure } from '../../storage/saveFailure';
+import type { ConflictChoice } from '../../store/useDocumentSession';
 import { CAMERA_MS } from '../../camera/moves';
 import { HistoryStatus } from './history/HistoryStatus';
 
@@ -42,6 +43,7 @@ import { HistoryStatus } from './history/HistoryStatus';
 const FAILURE_LABELS: Record<SaveFailure, string> = {
   full: 'Storage full — not saved',
   closed: 'Storage disconnected — not saved',
+  original: 'Couldn’t keep the 1.x copy — not saved',
   other: 'Couldn’t save',
 };
 
@@ -103,7 +105,7 @@ interface StatusBarProps {
   /** While presenting, only a conflict (if any) is shown — the rest of the bar stays hidden. */
   presenting?: boolean;
   /** See `DocumentSession.resolveConflict`. */
-  onResolveConflict?: (choice: 'keep' | 'discard') => void;
+  onResolveConflict?: (choice: ConflictChoice) => void;
   /** What a failed save offers instead of a dead end — see `DocumentSession.retrySave` and its neighbours. */
   onSaveFailure?: SaveFailureActions;
 }
@@ -114,10 +116,16 @@ export interface SaveFailureActions {
   leave: () => void;
 }
 
-function ConflictChoice({ conflict, onResolveConflict }: { conflict: 'changed' | 'deleted'; onResolveConflict: (choice: 'keep' | 'discard') => void }) {
+function ConflictChoices({ conflict, onResolveConflict }: { conflict: 'changed' | 'deleted'; onResolveConflict: (choice: ConflictChoice) => void }) {
   return (
     // Saving waits here until one copy is chosen, so the choice stays on screen, not in a toast.
+    // Keeping both comes first: it is the one choice that loses nothing on either side.
     <span className="dc-save-conflict" role="group" aria-label="Choose which copy to keep">
+      {conflict === 'changed' && (
+        <Button variant="quiet" onClick={() => onResolveConflict('both')}>
+          Keep both
+        </Button>
+      )}
       <Button variant="quiet" onClick={() => onResolveConflict('keep')}>
         {conflict === 'deleted' ? 'Keep this diagram' : 'Keep mine'}
       </Button>
@@ -243,7 +251,7 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
       <footer className="dc-status">
         <div className="dc-status-left">
           {conflict ? (
-            <ConflictChoice conflict={conflict} onResolveConflict={onResolveConflict!} />
+            <ConflictChoices conflict={conflict} onResolveConflict={onResolveConflict!} />
           ) : (
             <>
               <span className="dc-save" data-status="error" role="status">
@@ -281,7 +289,7 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
             <SaveMark save={save} durable={durable} />
           </span>
           {durable && <HistoryStatus />}
-          {save.conflict && onResolveConflict && <ConflictChoice conflict={save.conflict} onResolveConflict={onResolveConflict} />}
+          {save.conflict && onResolveConflict && <ConflictChoices conflict={save.conflict} onResolveConflict={onResolveConflict} />}
           {failed && <SaveFailureChoice failure={save.failure} actions={onSaveFailure!} />}
           {failed && save.message && <span className="dc-muted dc-status-hint">{save.message}</span>}
           {/* Announced separately from the label, which cycles Unsaved → Saving… → Saved on every

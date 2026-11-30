@@ -2317,3 +2317,19 @@
 .dc-relay-host:empty {
   display: none;
 }
+
+/* Settings → Storage → "Copies from before 2.0": its two actions, and the form a download asks for. */
+.dc-originals-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dc-originals-download {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 420px;
+  padding: 4px 0 8px;
+}

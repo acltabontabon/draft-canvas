@@ -16,9 +16,10 @@
  * separate from building so that a failure here is obviously an assembly failure.
  */
 
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { capabilitiesFromSources } from './release-channel.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const editorBuild = join(root, 'dist');
@@ -44,6 +45,20 @@ cpSync(editorBuild, join(out, 'app'), { recursive: true });
 // Only the hosted editor gets these headers; dist/ itself stays free of host-specific files.
 cpSync(join(cloudflareSource, 'app.headers'), join(out, 'app', '_headers'));
 
+// What this editor is, for the deploy to read from the live site before it decides
+// (scripts/deploy-web.mjs): its version and everything a rollback must not change. Hosted only, like
+// the headers; served uncached (app.headers).
+const sourceFiles = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? sourceFiles(join(dir, entry.name)) : /\.tsx?$/.test(entry.name) ? [join(dir, entry.name)] : []));
+const readSource = (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null);
+const databaseFiles = sourceFiles(join(root, 'src'))
+  .map((file) => file.slice(root.length + 1).split('\\').join('/'))
+  .filter((file) => /\bopenDB\b/.test(readSource(file)));
+writeFileSync(
+  join(out, 'app', 'version.json'),
+  `${JSON.stringify({ version: JSON.parse(readSource('package.json')).version, ...capabilitiesFromSources(readSource, databaseFiles) }, null, 2)}\n`,
+);
+
 mkdirSync(join(out, 'cloudflare'));
 // The deploy tooling's manifest and lockfile go with the configs, so the deploy installs the pinned
 // Wrangler from the lockfile rather than fetching a version by name.
@@ -66,6 +81,9 @@ const required = [
   ['cloudflare/app.jsonc', 'the deploy config for app.draftcanvas.dev'],
   ['cloudflare/www.jsonc', 'the deploy config for the www. redirect'],
   ['cloudflare/relay.jsonc', 'the deploy config for relay.draftcanvas.dev'],
+  ['cloudflare/app-preview.jsonc', 'the deploy config for preview.draftcanvas.dev'],
+  ['cloudflare/relay-preview.jsonc', 'the deploy config for relay-preview.draftcanvas.dev'],
+  ['app/version.json', 'what the deployed editor is, read by the deploy before it decides'],
   ['cloudflare/relay.js', 'the collaboration relay the editor connects to'],
   ['cloudflare/relay-room.js', "the relay's rules, which relay.js imports"],
   ['cloudflare/package.json', 'the manifest that pins Wrangler for the deploy'],
