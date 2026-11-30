@@ -34,6 +34,7 @@ can present and share.
 | [Diagrams in your docs](guides/diagrams-in-docs.md) | Put a diagram in a README and keep it current |
 | [Collaborating live](guides/collaborating.md) | Edit one canvas together in real time |
 | [Run your own relay](guides/relay.md) | Keep live sessions on your own infrastructure (BYOR) |
+| [Draft Canvas Preview](guides/preview.md) | Try what's next, and bring diagrams to Stable |
 
 ## Desktop and agents
 

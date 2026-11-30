@@ -580,6 +580,8 @@ export interface UiStore {
   joinInvite: string | null;
   /** "Join a live session": the dialog a session link is pasted into (how the desktop app joins). */
   joinLinkOpen: boolean;
+  /** Draft Canvas Preview's Bring to Stable dialog (`ui/Library/BringToStable.tsx`). Transient. */
+  bringToStableOpen: boolean;
   /** Settings → Collaboration, as the web shows it: the page alone (the desktop opens its own Settings there). */
   collabSettingsOpen: boolean;
   /**
@@ -1007,6 +1009,7 @@ export interface UiStore {
   setCollabOpen: (open: boolean) => void;
   setJoinInvite: (payload: string | null) => void;
   setJoinLinkOpen: (open: boolean) => void;
+  setBringToStableOpen: (open: boolean) => void;
   setCollabSettingsOpen: (open: boolean) => void;
   setQuickConnect: (state: QuickConnectState | null) => void;
   setContextMenu: (state: ContextMenuState | null) => void;
@@ -1235,6 +1238,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   collabOpen: false,
   joinInvite: null,
   joinLinkOpen: false,
+  bringToStableOpen: false,
   collabSettingsOpen: false,
   readOnly: null,
   historyLens: false,
@@ -1356,6 +1360,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setCollabOpen: (collabOpen) => set({ collabOpen }),
   setJoinInvite: (joinInvite) => set({ joinInvite }),
   setJoinLinkOpen: (joinLinkOpen) => set({ joinLinkOpen }),
+  setBringToStableOpen: (bringToStableOpen) => set({ bringToStableOpen }),
   setCollabSettingsOpen: (collabSettingsOpen) => set({ collabSettingsOpen }),
   setQuickConnect: (quickConnect) => set({ quickConnect }),
   setContextMenu: (contextMenu) => set({ contextMenu }),

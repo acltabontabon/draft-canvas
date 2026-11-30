@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { currentDesktopHost, hostKind, returnHome } from './host/hostInfo';
 import { useHostDocument } from './host/useHostDocument';
 import { useDocumentSession } from './store/useDocumentSession';
@@ -8,6 +8,8 @@ import { DrawingLoader } from './ui/common/DrawingLoader';
 import { ErrorBoundary } from './ui/common/ErrorBoundary';
 import { PanelBoundary } from './ui/common/PanelBoundary';
 import { retryableLazy } from './ui/common/retryableLazy';
+import { PRODUCT } from './product';
+import { TRANSFER_HASH } from './storage/transfer/protocol';
 import { loadFailureNotice } from './lib/staleChunk';
 import { Toasts } from './ui/common/Toasts';
 import { DiagnosticsDialog } from './ui/common/DiagnosticsDialog';
@@ -29,6 +31,9 @@ const loadEditor = () => import('./ui/Editor/EditorScreen');
 // Only for a page opened from an invite link: the collaboration code stays out of everyone else's load.
 const JoinChunk = retryableLazy(() => import('./ui/collab/JoinDialog').then((module) => ({ default: module.JoinDialog })));
 const CollabSettingsChunk = retryableLazy(() => import('./ui/collab/CollaborationSettingsDialog').then((module) => ({ default: module.CollaborationSettingsDialog })));
+// Bring to Stable: Preview's dialog, and Stable's side when Preview opened this tab to send diagrams.
+const BringToStableChunk = retryableLazy(() => import('./ui/Library/BringToStable').then((module) => ({ default: module.BringToStableDialog })));
+const FromPreviewChunk = retryableLazy(() => import('./ui/Library/FromPreview').then((module) => ({ default: module.FromPreview })));
 const JoinLinkChunk = retryableLazy(() => import('./ui/collab/JoinLinkDialog').then((module) => ({ default: module.JoinLinkDialog })));
 // Retryable: `lazy()` alone remembers a failed fetch for good, so after one offline open (or a deploy
 // that replaced the chunk under an old tab) every later open would crash the same way.
@@ -131,6 +136,11 @@ function Shell() {
   // app only — an invite opens in a browser, never in the desktop app's own window.
   const joinInvite = useUiStore((state) => state.joinInvite);
   const joinLinkOpen = useUiStore((state) => state.joinLinkOpen);
+  const bringToStableOpen = useUiStore((state) => state.bringToStableOpen);
+  // Read once: the receiver clears the address as soon as it has answered, and must stay mounted.
+  const [fromPreview] = useState(
+    () => !__DESKTOP__ && hostKind() === null && window.location.origin === PRODUCT.web.appOrigin && window.location.hash === TRANSFER_HASH,
+  );
   const collabSettingsOpen = useUiStore((state) => state.collabSettingsOpen);
   useEffect(() => {
     if (hostKind()) return;
@@ -215,6 +225,26 @@ function Shell() {
         <PanelBoundary onError={panelFailed('join-link', JoinLinkChunk, 'Joining couldn’t open. Try again.', () => useUiStore.getState().setJoinLinkOpen(false))}>
           <Suspense fallback={null}>
             <JoinLinkChunk.Component />
+          </Suspense>
+        </PanelBoundary>
+      )}
+      {bringToStableOpen && session.repository && (
+        <PanelBoundary onError={panelFailed('bring-to-stable', BringToStableChunk, 'Bring to Stable couldn’t open. Try again.', () => useUiStore.getState().setBringToStableOpen(false))}>
+          <Suspense fallback={null}>
+            <BringToStableChunk.Component repository={session.repository} library={session.library} onClose={() => useUiStore.getState().setBringToStableOpen(false)} />
+          </Suspense>
+        </PanelBoundary>
+      )}
+      {fromPreview && session.repository && (
+        <PanelBoundary onError={panelFailed('from-preview', FromPreviewChunk, 'Diagrams from Preview couldn’t be received. Try again from Preview.')}>
+          <Suspense fallback={null}>
+            <FromPreviewChunk.Component
+              repository={session.repository}
+              onReceived={async () => {
+                await session.refreshProjects();
+                await session.refreshLibrary();
+              }}
+            />
           </Suspense>
         </PanelBoundary>
       )}
