@@ -133,8 +133,10 @@ class CarryTransport implements CollabTransport {
     const bytes = message.length > MAX_MESSAGE_BYTES ? message.length : utf8Bytes(message);
     if (bytes > MAX_MESSAGE_BYTES) throw new RangeError(`A collaboration message may be at most ${MAX_MESSAGE_BYTES} bytes.`);
     if (priority === 'presence') {
-      // Dropped here or not at all: once it is sealed it holds a counter, and every frame after it needs it.
-      if (this.current !== 'open' || this.queue.length > 0 || this.pumping || this.socket.bufferedAmount > CARRY_LOW_WATERMARK) return false;
+      // Dropped here or not at all: once it is sealed it holds a counter, and every frame after it needs
+      // it. Only under real backpressure, though — a frame being sealed is not a backlog, and dropping
+      // then lost the last pointer position of a burst, leaving a cursor where it no longer was.
+      if (this.current !== 'open' || this.queuedBytes > CARRY_LOW_WATERMARK || this.socket.bufferedAmount > CARRY_LOW_WATERMARK) return false;
     }
     if (this.queuedBytes + bytes > CARRY_MAX_QUEUED_BYTES || queuedTotal + bytes > CARRY_MAX_QUEUED_TOTAL) {
       this.close('queue-overflow');

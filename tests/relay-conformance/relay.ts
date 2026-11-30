@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const PROTOCOL = 'draft-canvas.relay.v2';
 
@@ -42,7 +43,7 @@ export function configFor(options: RelayOptions): string {
 export function relayBinary(): string | null {
   const configured = process.env.RELAY_BIN?.trim();
   if (configured) return resolve(configured);
-  const built = resolve(__dirname, '../../relay/target/release/draft-canvas-relay');
+  const built = fileURLToPath(new URL('../../relay/target/release/draft-canvas-relay', import.meta.url));
   return existsSync(built) ? built : null;
 }
 
