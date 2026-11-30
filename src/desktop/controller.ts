@@ -687,8 +687,9 @@ export class DesktopController {
       case 'find-replace':
       case 'commands':
       case 'arrange':
-        // Only with a diagram open: Home has nothing for them to act on.
-        if (this.store.getSnapshot().doc.kind === 'none') return;
+        // Only with a diagram open: Home has nothing for them to act on. (A live session's copy is a
+        // canvas too, though no file of this shell's is open.)
+        if (this.session.kind === 'none') return;
         return this.ui.canvasCommand(command);
     }
   }
@@ -1026,14 +1027,16 @@ export class DesktopController {
    * diagram. Either way nothing is kept until it is drawn on: an untouched starter is one click from
    * coming back.
    */
-  async newQuickDraft(starter?: 'example' | DraftDocument): Promise<void> {
+  async newQuickDraft(starter?: 'example' | DraftDocument, options: { kept?: boolean } = {}): Promise<void> {
     this.store.getSnapshot().explorerSave?.cancel();
     await this.swap('Couldn’t start a Quick Draft', async () => {
       if (!(await this.settleBeforeLeaving())) return;
       const document = styled(starter === 'example' ? exampleCanvas() : starter ?? createDocument(QUICK_DRAFT_TITLE));
       if (starter === 'example') useUiStore.getState().setExampleDocumentId(document.metadata.id);
       this.session = { kind: 'quick', id: `q_${uuid()}` };
-      this.edited = false;
+      // A copy someone chose to keep (of a live session's diagram) is theirs from the start, edited or
+      // not: an untouched starter goes when it is left, and this must not.
+      this.edited = options.kept === true;
       this.load(serializeDocument(document), document.metadata.title, { baseline: true });
       this.publish();
     });
@@ -1582,8 +1585,10 @@ export class DesktopController {
   private async settleBeforeLeaving(): Promise<boolean> {
     await this.flushApp();
     const session = this.session;
-    // A joined copy is the owner's: nothing of it is this app's to keep or ask about.
-    if (session.kind === 'none' || session.kind === 'guest') return true;
+    if (session.kind === 'none') return true;
+    // A joined copy is the owner's: nothing of it is this app's to keep — but changes that haven't
+    // reached the owner yet would be lost by leaving, and that is said first.
+    if (session.kind === 'guest') return this.mayLeaveGuest();
     if (session.kind === 'quick' || session.kind === 'pending') {
       if (this.edited) await this.snapshotNow(true);
       else await this.discard(session.id);
@@ -1636,6 +1641,34 @@ export class DesktopController {
       entered = true;
     });
     return entered;
+  }
+
+  /**
+   * Leaving a joined copy: asked only when changes made here haven't reached the owner — in a session
+   * still running, or one that ended with them unsent. Keep a copy keeps them.
+   */
+  private async mayLeaveGuest(): Promise<boolean> {
+    const waiting = useCollabStore.getState().unconfirmed;
+    if (waiting <= 0) return true;
+    const choice = await this.api.ask(
+      'Leave the live session’s copy?',
+      `${waiting === 1 ? 'One change hasn’t' : `${waiting} changes haven’t`} reached the owner and will be lost. Keep a copy first to keep them.`,
+      ['Leave', 'Cancel'],
+    );
+    return choice === 0;
+  }
+
+  /**
+   * A joined copy that never made it onto the screen (the editor couldn't load, or something newer
+   * took its place) after the open file was settled: back to Home, so the canvas never shows a
+   * diagram the shell holds nothing of.
+   */
+  abandonGuest(): void {
+    if (this.session.kind !== 'guest') return;
+    const command: CommandMessage = { type: 'draft-canvas:command', command: 'close' };
+    this.link.deliver(command);
+    this.seq += 1;
+    this.onClosed();
   }
 
   /** Whether the canvas holds nothing of this shell's: Home, or a joined live session's copy. */
@@ -1778,17 +1811,8 @@ export class DesktopController {
       if (session.kind === 'guest') {
         // Nothing of the owner's diagram is this app's to keep — but changes not yet sent to the owner
         // would be lost by quitting, and that is said before it happens.
-        const waiting = isSharedEditing() ? useCollabStore.getState().unconfirmed : 0;
-        if (waiting > 0) {
-          await this.api.quitAck('prompting');
-          const choice = await this.api.ask(
-            'Leave the live session?',
-            `${waiting === 1 ? 'One change hasn’t' : `${waiting} changes haven’t`} reached the owner yet and will be lost.`,
-            ['Leave', 'Cancel'],
-          );
-          if (choice !== 0) return void (await this.api.quitAck('cancel'));
-        }
-        return void (await this.api.quitAck('ready'));
+        if (useCollabStore.getState().unconfirmed > 0) await this.api.quitAck('prompting');
+        return void (await this.api.quitAck((await this.mayLeaveGuest()) ? 'ready' : 'cancel'));
       }
       if (session.kind === 'quick' || session.kind === 'pending') {
         try {

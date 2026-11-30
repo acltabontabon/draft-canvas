@@ -19,8 +19,16 @@ export function collaborativeOpener(session: DocumentSession): (document: DraftD
   if (!onDesktop()) return session.openCollaborative;
   return async (document) => {
     const { getDesktopController } = await import('../../desktop/useDesktop');
-    if (!(await getDesktopController().enterGuest())) return false;
-    return session.openCollaborative(document);
+    const controller = getDesktopController();
+    if (!(await controller.enterGuest())) return false;
+    let opened = false;
+    try {
+      opened = await session.openCollaborative(document);
+    } finally {
+      // The shell let go of the file for a copy that never arrived: back to Home, not a canvas it ignores.
+      if (!opened) controller.abandonGuest();
+    }
+    return opened;
   };
 }
 
@@ -33,5 +41,5 @@ export async function keepCollaborativeCopy(session: DocumentSession): Promise<v
   if (!onDesktop()) return session.makeEditableCopy();
   const [{ fileOf, useEditorStore }, { getDesktopController }] = await Promise.all([import('../../store/editorStore'), import('../../desktop/useDesktop')]);
   const file = fileOf(useEditorStore.getState());
-  await getDesktopController().newQuickDraft(cloneDocumentAsNew(file, file.metadata.title));
+  await getDesktopController().newQuickDraft(cloneDocumentAsNew(file, file.metadata.title), { kept: true });
 }

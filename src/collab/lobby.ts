@@ -203,7 +203,7 @@ export class HostLobby {
       relay =
         typeof this.relayUrl === 'string'
           ? openRelay(this.relayUrl, this.link.room, 'host', this.hostSecret)
-          : openRelayV2(this.relayUrl.endpoint, this.link.room, 'host', { host: this.hostSecret, token: this.relayUrl.token });
+          : openRelayV2(this.relayUrl.endpoint, this.link.room, 'host', { host: this.hostSecret, token: this.relayUrl.token }, { carry: true });
     } catch (error) {
       return this.events.status('unavailable', error instanceof RelayError ? error.failure : undefined);
     }
@@ -437,8 +437,8 @@ export class HostLobby {
     } catch (error) {
       if (cancel.signal.aborted) return;
       const failure: RelayFailure | 'connect' = error instanceof RelayError ? error.failure : 'connect';
+      // One person's connection failing is theirs: the room stays open for everyone else.
       fail(failure === 'timeout' ? 'timeout' : 'connect');
-      if (error instanceof RelayError && FINAL_FAILURES.has(failure)) this.events.status('unavailable', failure);
     }
   }
 
@@ -527,7 +527,8 @@ export async function knock(
   if (carried !== (link.relay !== undefined) || (carried && relayUrl.endpoint !== link.relay)) throw new Error('This link and this relay don’t belong together.');
   const key = await roomKey(link);
   const exchange = await newExchange();
-  const relay = typeof relayUrl === 'string' ? openRelay(relayUrl, link.room, 'guest') : openRelayV2(relayUrl.endpoint, link.room, 'guest', { token: relayUrl.token });
+  const relay =
+    typeof relayUrl === 'string' ? openRelay(relayUrl, link.room, 'guest') : openRelayV2(relayUrl.endpoint, link.room, 'guest', { token: relayUrl.token }, { carry: true });
   let pair: CryptoKey | null = null;
   /** The owner's half of this knock's exchange, from its signed greeting: what a carried channel's keys pair with. */
   let ownerExchange = '';

@@ -24,6 +24,8 @@ const POLICY_VALUE: &str = "CollaborationPolicy";
 
 const MAX_POLICY_BYTES: u64 = 64 * 1024;
 const MAX_ENDPOINT: usize = 255;
+/// As many relays as the page's `readPolicy` takes.
+const MAX_POLICY_RELAYS: usize = 20;
 const KEYCHAIN_SERVICE: &str = "Draft Canvas relay access token";
 
 /// What reading the policy found. The page reads the text itself (`readPolicy`); anything but
@@ -135,53 +137,69 @@ pub struct Managed {
 /// The parts of a policy's text the shell acts on. Anything it can't read is the page's to refuse;
 /// here it means "no relay may be used", the safe reading.
 pub fn managed_from(text: &str) -> Managed {
+    // Read exactly as the page's `readPolicy` reads it: anything it would refuse, this refuses too, so
+    // a policy the page turns collaboration off for never leaves `wss:` open in the webview's CSP.
     let refused = Managed {
         only: Some(Vec::new()),
         peer_to_peer: false,
     };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+    let Ok(serde_json::Value::Object(root)) = serde_json::from_str::<serde_json::Value>(text) else {
         return refused;
     };
-    if value.get("schemaVersion").and_then(|v| v.as_u64()) != Some(1) {
+    if root.get("schemaVersion").and_then(|v| v.as_u64()) != Some(1)
+        || root
+            .keys()
+            .any(|key| key != "schemaVersion" && key != "collaboration")
+    {
         return refused;
     }
-    let collab = value
-        .get("collaboration")
-        .cloned()
-        .unwrap_or(serde_json::Value::Object(Default::default()));
-    let peer_to_peer = collab
-        .get("peerToPeer")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    if collab
-        .get("unknownRelays")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
-    {
-        return Managed {
-            only: None,
-            peer_to_peer,
-        };
+    let empty = serde_json::Map::new();
+    let collab = match root.get("collaboration") {
+        None => &empty,
+        Some(serde_json::Value::Object(collab)) => collab,
+        Some(_) => return refused,
+    };
+    const KNOWN: [&str; 4] = ["peerToPeer", "unknownRelays", "relays", "defaultRelay"];
+    if collab.keys().any(|key| !KNOWN.contains(&key.as_str())) {
+        return refused;
     }
+    let flag = |key: &str| match collab.get(key) {
+        None => Some(true),
+        Some(serde_json::Value::Bool(value)) => Some(*value),
+        Some(_) => None,
+    };
+    let (Some(peer_to_peer), Some(unknown_relays)) = (flag("peerToPeer"), flag("unknownRelays"))
+    else {
+        return refused;
+    };
     let mut only = Vec::new();
-    let listed = collab
-        .get("relays")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    for entry in listed
-        .iter()
-        .filter_map(|entry| entry.get("endpoint"))
-        .chain(collab.get("defaultRelay"))
-    {
-        match entry.as_str().and_then(canonical_endpoint) {
-            Some(endpoint) if !only.contains(&endpoint) => only.push(endpoint),
-            Some(_) => {}
-            None => return refused,
+    let mut take = |value: Option<&serde_json::Value>| -> bool {
+        match value.and_then(|v| v.as_str()).and_then(canonical_endpoint) {
+            Some(endpoint) => {
+                if !only.contains(&endpoint) {
+                    only.push(endpoint);
+                }
+                true
+            }
+            None => false,
         }
+    };
+    match collab.get("relays") {
+        None => {}
+        Some(serde_json::Value::Array(listed)) if listed.len() <= MAX_POLICY_RELAYS => {
+            for entry in listed {
+                if !entry.is_object() || !take(entry.get("endpoint")) {
+                    return refused;
+                }
+            }
+        }
+        Some(_) => return refused,
+    }
+    if collab.contains_key("defaultRelay") && !take(collab.get("defaultRelay")) {
+        return refused;
     }
     Managed {
-        only: Some(only),
+        only: (!unknown_relays).then_some(only),
         peer_to_peer,
     }
 }
@@ -657,6 +675,18 @@ mod tests {
             "nope",
             r#"{"schemaVersion":2}"#,
             r#"{"schemaVersion":1,"collaboration":{"unknownRelays":false,"relays":[{"endpoint":"http://x.example"}]}}"#,
+            // Whatever the page's reader refuses, so is it here: the CSP never stays wider than the app.
+            r#"[]"#,
+            r#"{"schemaVersion":1,"extra":true}"#,
+            r#"{"schemaVersion":1,"collaboration":[]}"#,
+            r#"{"schemaVersion":1,"collaboration":{"peerToPeer":"no"}}"#,
+            r#"{"schemaVersion":1,"collaboration":{"unknownRelays":0}}"#,
+            r#"{"schemaVersion":1,"collaboration":{"allowRelays":false}}"#,
+            r#"{"schemaVersion":1,"collaboration":{"relays":[{"name":"No address"}]}}"#,
+            r#"{"schemaVersion":1,"collaboration":{"relays":["wss://relay.example.com"]}}"#,
+            r#"{"schemaVersion":1,"collaboration":{"relays":{}}}"#,
+            r#"{"schemaVersion":1,"collaboration":{"defaultRelay":null}}"#,
+            r#"{"schemaVersion":1,"collaboration":{"unknownRelays":true,"defaultRelay":"ftp://x.example"}}"#,
         ] {
             let refused = managed_from(text);
             assert_eq!(refused.only.as_deref(), Some(&[][..]), "{text}");

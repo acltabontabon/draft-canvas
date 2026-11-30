@@ -2,8 +2,7 @@
  * Starting a relay to hold to the protocol (`docs/reference/relay-protocol.md`), and a small client for
  * talking to it. The official relay is the binary `RELAY_BIN` names (built from `relay/`); another
  * implementation can be tested the same way, by pointing `RELAY_BIN` at a command that takes the same
- * `serve --config <file>` arguments, or by running it yourself with the configuration `configFor`
- * writes and giving its address as `RELAY_URL`.
+ * `serve --config <file>` arguments and logs `{"event":"listening","address":"host:port"}` on stderr.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';

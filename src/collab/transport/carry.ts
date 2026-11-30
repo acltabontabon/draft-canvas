@@ -207,6 +207,8 @@ class CarryTransport implements CollabTransport {
     this.unopened += frame.length;
     // In arrival order, one at a time: the counter is taken when `open` is called.
     const opening = this.opener.open(frame);
+    // Handled where it is awaited, in order; this only keeps an early refusal from going unhandled meanwhile.
+    opening.catch(() => {});
     this.inbox = this.inbox.then(async () => {
       try {
         const { type, plaintext } = await opening;
@@ -241,7 +243,11 @@ class CarryTransport implements CollabTransport {
         this.nextId = (this.nextId + 1) >>> 0;
         for (const chunk of encodeFrames(entry.text, id, 'message', CARRY_MAX_PLAINTEXT)) {
           // A big message pauses between frames for the buffer to drain, never between seal and send.
-          while (this.socket.bufferedAmount > CARRY_HIGH_WATERMARK && this.live) await this.wait(DRAIN_POLL_MS);
+          // Watched while it waits: a relay that stops reading mid-message is a stall like any other.
+          while (this.socket.bufferedAmount > CARRY_HIGH_WATERMARK && this.live) {
+            this.watchBacklog();
+            await this.wait(DRAIN_POLL_MS);
+          }
           if (!this.live) return;
           const sealed = await this.sealer.seal(CARRY_FRAME_DATA, chunk);
           if (!this.live) return;

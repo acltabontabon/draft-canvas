@@ -13,7 +13,7 @@ import { HostSession } from '../collab/hostSession';
 import { withLocalView } from '../collab/localView';
 import type { EndReason, FollowState, PeerView, Presence, RejectReason, Role } from '../collab/protocol';
 import type { CollabTransport } from '../collab/connect';
-import { onPolicyChange, peerToPeerAllowed, vetRelay } from '../collab/relayPolicy';
+import { assertPeerToPeerAllowed, onPolicyChange, peerToPeerAllowed, PolicyRefusal, vetRelay } from '../collab/relayPolicy';
 import type { DraftDocument } from '../document/types';
 import { announce } from '../lib/announce';
 import { logDiagnostic } from '../lib/diagnostics';
@@ -185,6 +185,13 @@ export function startHosting(options: HostOptions): HostSession {
   if (guest) throw new Error('Leave the session you joined before sharing a canvas of your own.');
   // Nobody's file: everyone could edit it, and nothing would be saved.
   if (useUiStore.getState().readOnly) throw new Error('A read-only copy can’t be shared live. Make an editable copy first.');
+  // Asked when the session starts, not when its dialog was drawn: the policy may have changed since.
+  if (options.relay) {
+    const verdict = vetRelay(options.relay.endpoint);
+    if (!verdict.ok) throw new PolicyRefusal(verdict.message);
+  } else {
+    assertPeerToPeerAllowed();
+  }
   const editor = useEditorStore.getState();
   sharedDocumentId = editor.document.metadata.id;
   sharedCanvasOpen = true;

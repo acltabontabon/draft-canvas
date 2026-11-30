@@ -103,8 +103,8 @@ still decides who gets in. A token is never put in a session link.
 - Tokens are kept as SHA-256 hashes, compared in constant time and never logged. They are long and
   random by design; don't replace them with passwords.
 
-A relay bound to anything but loopback refuses to start in token mode with no tokens: choose tokens,
-or set `mode = "open"` knowingly.
+A relay in token mode with no tokens refuses to start: add tokens, or set `mode = "open"` knowingly
+(it warns, and on anything but loopback says who could use it).
 
 ## TLS, proxies and private networks
 
@@ -189,6 +189,11 @@ The relay keeps nothing on disk. To upgrade, start the new version and stop the 
 `shutdown_grace_secs`. Sessions reconnect on their own and carry on. To roll back, run the previous
 version. Clients and relays agree on a protocol version when they connect; an incompatible pair is
 told so rather than failing silently.
+
+A restarted relay remembers no rooms, so the first host to return claims each one. Someone who holds
+a session link (and a token, if the relay asks for one) could claim it before the owner, which
+stops the session from reconnecting through that room. They still can't read it or pass for the
+owner: guests check the owner's signature, so the owner starts a new session with a new link.
 
 ## Build your own
 

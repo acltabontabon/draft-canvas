@@ -123,12 +123,38 @@ describe('joining a live session in the desktop app', () => {
     await h.controller.enterGuest();
     const copy = createDocument('Owner’s diagram copy');
     copy.nodes.push(createNode({ type: 'service', text: 'Checkout', x: 0, y: 0 }));
-    await h.controller.newQuickDraft(copy);
+    await h.controller.newQuickDraft(copy, { kept: true });
     await h.settle();
-    expect(doc()).toMatchObject({ kind: 'quick' });
-    expect(h.loads().at(-1)!.text).toContain('Checkout');
-    h.edit(h.loads().at(-1)!.text.replace('Checkout', 'Checkout (mine)'));
     expect(doc()).toMatchObject({ kind: 'quick', dirty: true });
+    const loaded = h.loads().at(-1)!;
+    expect(loaded.text).toContain('Checkout');
+    h.link.onOpened({ text: loaded.text, seq: loaded.seq });
+
+    // Kept even untouched: leaving it for Home keeps a recovery copy, as for any draft with work in it.
+    await h.controller.returnHome();
+    h.link.onMessage({ type: 'draft-canvas:closed', seq: loaded.seq });
+    await h.settle();
+    expect([...h.recovery.values()].some((entry) => JSON.stringify(entry).includes('Checkout'))).toBe(true);
+  });
+
+  it('asks before leaving a copy with changes that haven’t reached the owner, and Cancel stays', async () => {
+    await h.controller.enterGuest();
+    useCollabStore.setState({ role: 'guest', status: 'live', unconfirmed: 1 });
+    h.answer(1);
+    await h.controller.newQuickDraft();
+    expect(h.asked.at(-1)).toMatchObject({ title: 'Leave the live session’s copy?', buttons: ['Leave', 'Cancel'] });
+    expect(doc()).toEqual({ kind: 'none' });
+    expect(h.loads().every((load) => !load.title.includes('Quick'))).toBe(true);
+  });
+
+  it('goes back to Home when the copy never made it onto the screen', async () => {
+    await openEditedFile();
+    h.answer(1);
+    await h.controller.enterGuest();
+    h.controller.abandonGuest();
+    await h.settle();
+    expect(doc()).toEqual({ kind: 'none' });
+    expect(h.delivered.some((message) => (message as { command?: string }).command === 'close')).toBe(true);
   });
 
   it('quits without a question, unless changes haven’t reached the owner yet', async () => {
@@ -142,7 +168,7 @@ describe('joining a live session in the desktop app', () => {
     h.answer(1);
     h.hostEvent({ type: 'quit-requested' });
     await h.settle();
-    expect(h.asked.at(-1)).toMatchObject({ title: 'Leave the live session?', buttons: ['Leave', 'Cancel'] });
+    expect(h.asked.at(-1)).toMatchObject({ title: 'Leave the live session’s copy?', buttons: ['Leave', 'Cancel'] });
     expect(h.api.quitAck.mock.calls.at(-1)![0]).toBe('cancel');
   });
 });

@@ -120,6 +120,10 @@ function merged(own: readonly RelayProfile[], policy: CollabPolicy): RelayProfil
 }
 
 const removed = new Set<string>();
+/** The one read of storage: actions that change profiles wait for it, so it can't overwrite them. */
+let loading: Promise<void> | null = null;
+/** The latest test of each endpoint: an older one finishing later doesn't overwrite it. */
+const testRuns = new Map<string, number>();
 
 export const useRelayStore = create<RelayState>((set, get) => {
   const ownProfiles = () => get().profiles.filter((profile) => profile.source !== 'policy');
@@ -134,14 +138,17 @@ export const useRelayStore = create<RelayState>((set, get) => {
     tokens: {},
     tokensPersist: false,
 
-    async load() {
-      if (get().loaded) return;
-      const own = (await readRelayProfiles()).filter((profile) => !removed.has(profile.id));
-      set({ loaded: true, profiles: merged(own, get().policy) });
-      await get().refreshTokens();
+    load() {
+      loading ??= (async () => {
+        const own = (await readRelayProfiles()).filter((profile) => !removed.has(profile.id));
+        set({ loaded: true, profiles: merged(own, get().policy) });
+        await get().refreshTokens();
+      })();
+      return loading;
     },
 
     async useRelay(input, name) {
+      await get().load();
       const vetted = vetRelay(input, get().policy);
       if (!vetted.ok) return { ok: false, message: vetted.message };
       const existing = get().profiles.find((profile) => profile.endpoint === vetted.endpoint);
@@ -160,6 +167,7 @@ export const useRelayStore = create<RelayState>((set, get) => {
     },
 
     async keep(endpoint) {
+      await get().load();
       const vetted = vetRelay(endpoint, get().policy);
       if (!vetted.ok || get().profiles.some((profile) => profile.endpoint === vetted.endpoint)) return;
       if (ownProfiles().length >= MAX_RELAY_PROFILES) return;
@@ -170,6 +178,7 @@ export const useRelayStore = create<RelayState>((set, get) => {
     },
 
     async addImported(file) {
+      await get().load();
       const vetted = vetRelay(file.endpoint, get().policy);
       if (!vetted.ok) return { ok: false, message: vetted.message };
       const existing = get().profiles.find((profile) => profile.endpoint === vetted.endpoint);
@@ -199,6 +208,8 @@ export const useRelayStore = create<RelayState>((set, get) => {
       const { [profile.endpoint]: _gone, ...tokens } = get().tokens;
       set({ profiles: merged(ownProfiles().filter((candidate) => candidate.id !== id), get().policy), tokens });
       if (get().preferredId === id) get().select(null);
+      // With no relay left to use, new sessions go back to peer to peer rather than to nothing.
+      if (!preferredRelay(get()) && get().method === 'relay') get().setMethod('direct');
     },
 
     select(id) {
@@ -231,6 +242,8 @@ export const useRelayStore = create<RelayState>((set, get) => {
         set({ tests: { ...get().tests, [endpoint]: failed } });
         return failed;
       }
+      const run = (testRuns.get(endpoint) ?? 0) + 1;
+      testRuns.set(endpoint, run);
       set({ tests: { ...get().tests, [endpoint]: { state: 'testing' } } });
       const saved = token ?? (await secrets.get(vetted.endpoint).catch(() => null)) ?? undefined;
       let result: ProbeResult;
@@ -253,7 +266,7 @@ export const useRelayStore = create<RelayState>((set, get) => {
             return next;
           })
         : get().profiles;
-      set({ tests: { ...get().tests, [endpoint]: outcome }, profiles });
+      if (testRuns.get(endpoint) === run) set({ tests: { ...get().tests, [endpoint]: outcome }, profiles });
       return outcome;
     },
 

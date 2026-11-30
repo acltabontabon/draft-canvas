@@ -171,7 +171,14 @@ function authFrame(endpoint: string, hello: RelayHello, credentials: RelayCreden
  * the relay has admitted it (its first event after `auth`), and a close reason naming why it ended —
  * one of `RelayFailure`, or the v1 reasons (`not-owner`, `host-taken`, …) a room's rules give.
  */
-export function openRelayV2(endpoint: VettedEndpoint, room: string, role: RelayRole, credentials: RelayCredentials, options: RelayV2Options = {}): RelayChannel {
+export function openRelayV2(
+  endpoint: VettedEndpoint,
+  room: string,
+  role: RelayRole,
+  credentials: RelayCredentials,
+  /** `carry`: refuse a relay that can't carry sessions at once, before anyone is invited to it. */
+  options: RelayV2Options & { carry?: boolean } = {},
+): RelayChannel {
   if (!ROOM.test(room)) throw new Error('Not a room id.');
   if (role === 'host' && !(credentials.host && SECRET.test(credentials.host))) throw new Error('A host needs its secret.');
   const events = new Set<(event: RelayEvent) => void>();
@@ -227,6 +234,7 @@ export function openRelayV2(endpoint: VettedEndpoint, room: string, role: RelayR
       hello = readHello(data);
       if (!hello) return fail(new RelayError('not-a-relay'));
       if (!hello.caps.includes('rendezvous')) return fail(new RelayError('incompatible'));
+      if (options.carry && !hello.caps.includes('carry')) return fail(new RelayError('no-carry'));
       const auth = authFrame(endpoint, hello, credentials);
       if (auth instanceof RelayError) return fail(auth);
       socket.send(auth);

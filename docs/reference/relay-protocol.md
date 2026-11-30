@@ -248,10 +248,12 @@ paired. A relay can infer how many people are in a session and when they are act
 
 1. Implement the endpoints, preamble, rendezvous, carry rules, limits and close codes above.
 2. Store nothing about a session's content; keep room and channel state in memory, bounded.
-3. Run the conformance suite against it:
+3. Run the conformance suite against it. `RELAY_BIN` names a command that takes the official relay's
+   `serve --config <file>` arguments (the suite writes the file, with port 0, and reads the address
+   from the `listening` line the relay logs):
 
    ```bash
-   RELAY_URL=ws://127.0.0.1:8080 npx vitest run tests/relay-conformance
+   RELAY_BIN=./my-relay npx vitest run --config tests/relay-conformance/vitest.config.ts
    ```
 
 4. Keep access tokens hashed, compare them in constant time, and never log them.

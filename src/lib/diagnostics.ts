@@ -26,7 +26,7 @@ const OPERATIONS = new Set([
   'desktop-agent-remove-skill', 'desktop-agent-skills', 'desktop-agent-status',
   'desktop-boot', 'desktop-check-stamp', 'desktop-source-open-in-editor', 'desktop-docs', 'desktop-open-external',
   'desktop-project-scan', 'desktop-quit', 'desktop-recents', 'desktop-recovery', 'desktop-recovery-discard',
-  'desktop-report-state', 'desktop-snapshot', 'desktop-update',
+  'desktop-report-state', 'desktop-relay-policy', 'desktop-snapshot', 'desktop-update',
 ]);
 const ERROR_NAMES = new Set(['Error', 'TypeError', 'RangeError', 'AbortError', 'QuotaExceededError', 'SecurityError', 'InvalidStateError']);
 const MAX_EVENTS = 20;

@@ -178,8 +178,19 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
       return;
     }
     const relayStore = useRelayStore.getState();
-    if (remember && !knownRelay) await relayStore.keep(link.relay);
-    if (given !== undefined && keepToken) await relayStore.setToken(link.relay, given);
+    // Not remembered if storage refuses; joining doesn't depend on it.
+    if (remember && !knownRelay) await relayStore.keep(link.relay).catch(() => {});
+    // A token is kept only once the relay has accepted it: hearing from the room means it did.
+    let tokenKept = given === undefined || !keepToken;
+    const keepTokenOnce = () => {
+      if (tokenKept || given === undefined) return;
+      tokenKept = true;
+      // A kept token keeps its relay too, so it is listed in Settings and can be forgotten there.
+      void relayStore
+        .keep(link.relay)
+        .then(() => relayStore.setToken(link.relay, given))
+        .catch(() => useUiStore.getState().notify('The access token couldn’t be kept on this device. You’ll be asked for it next time.', 'error'));
+    };
     const access: RelayAccess | null = given !== undefined ? { endpoint: verdict.endpoint, token: given } : await relayAccess(link.relay);
     if (!access) {
       setStage({ kind: 'failed', message: 'This relay can’t be used.' });
@@ -189,6 +200,7 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
     let pending: Awaited<ReturnType<typeof knock>>;
     try {
       pending = await knock(link, access, { name: trimmed }, '', (status) => {
+        if (status.kind === 'waiting' || status.kind === 'no-owner' || status.kind === 'joining') keepTokenOnce();
         if (status.kind === 'unavailable' && status.problem && TOKEN_PROBLEMS.has(status.problem)) setStage({ kind: 'token', problem: status.problem });
         else setStage({ kind: 'knocking', status });
       });
@@ -333,7 +345,7 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
             />
             <label className="dc-collab-check" id={`${codeId}-keep`}>
               <input type="checkbox" checked={keepToken} onChange={(event) => setKeepToken(event.target.checked)} />
-              {tokensPersist ? 'Keep it in this device’s keychain, for this relay only' : 'Remember it until this tab closes, for this relay only'}
+              {tokensPersist ? 'Remember this relay, with its token in this device’s keychain' : 'Remember this relay and its token until this tab closes'}
             </label>
             <div className="dc-collab-actions">
               <Button variant="quiet" onClick={close}>

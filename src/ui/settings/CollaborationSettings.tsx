@@ -198,7 +198,8 @@ function RelayRow({ profile, preferred, allowed }: { profile: RelayProfile; pref
                   await useRelayStore.getState().setToken(profile.endpoint, value);
                   setToken('');
                   setAskToken(false);
-                });
+                })
+                .catch(() => useUiStore.getState().notify('The access token couldn’t be kept on this device.', 'error'));
             }}
           >
             <label className="dc-collab-field" htmlFor={`${id}-token`}>

@@ -57,21 +57,26 @@ export function RelayConnect({ onConnected, autoFocus = false, initial = '', sub
     if (given !== undefined && !TOKEN_PATTERN.test(given)) return;
     setStep({ kind: 'testing' });
     const store = useRelayStore.getState();
-    const result = await store.test(vetted.endpoint, given);
-    if (!live.current) return;
-    if (result.state === 'failed') {
-      if (TOKEN_PROBLEMS.has(result.failure)) return setStep({ kind: 'token', problem: result.failure });
-      return setStep({ kind: 'failed', message: relayFailureMessage(result.failure, host), detail: result.detail });
+    try {
+      const result = await store.test(vetted.endpoint, given);
+      if (!live.current) return;
+      if (result.state === 'failed') {
+        if (TOKEN_PROBLEMS.has(result.failure)) return setStep({ kind: 'token', problem: result.failure });
+        return setStep({ kind: 'failed', message: relayFailureMessage(result.failure, host), detail: result.detail });
+      }
+      if (result.state !== 'ready') return;
+      const used = await store.useRelay(vetted.endpoint);
+      if (!live.current) return;
+      if (!used.ok) return setStep({ kind: 'failed', message: used.message });
+      // Kept only now: a token the relay refused is never stored.
+      if (given !== undefined && keepToken) await store.setToken(vetted.endpoint, given);
+      if (!live.current) return;
+      setStep({ kind: 'ready', host });
+      setToken('');
+      onConnected?.(used.profile);
+    } catch (error) {
+      if (live.current) setStep({ kind: 'failed', message: 'The relay couldn’t be kept on this device. Try again.', detail: error instanceof Error ? error.message : undefined });
     }
-    if (result.state !== 'ready') return;
-    const used = await store.useRelay(vetted.endpoint);
-    if (!live.current) return;
-    if (!used.ok) return setStep({ kind: 'failed', message: used.message });
-    // Kept only now: a token the relay refused is never stored.
-    if (given !== undefined && keepToken) await store.setToken(vetted.endpoint, given);
-    setStep({ kind: 'ready', host });
-    setToken('');
-    onConnected?.(used.profile);
   };
 
   const message =

@@ -202,13 +202,14 @@ describe('a session a custom relay carries', () => {
 
   it('refuses a relay that can’t carry sessions, or isn’t a relay at all, and never falls back', async () => {
     startRelay({ caps: ['rendezvous'] });
+    // The owner hears at once, before a link exists to send anyone.
     const owner = await openOwner();
-    await vi.waitFor(() => expect(owner.statuses.at(-1)?.[0]).toBe('open'));
-    const guest = await knockAt(owner);
-    await vi.waitFor(() => expect(owner.knocks()).toHaveLength(1));
-    await owner.lobby.allow(owner.knocks()[0]!.id, 'editor');
     await vi.waitFor(() => expect(owner.statuses.at(-1)).toEqual(['unavailable', 'no-carry']));
+    expect(owner.statuses.some(([status]) => status === 'open')).toBe(false);
+    // Someone holding an old link is told too, and nothing else is tried.
+    const guest = await knockAt(owner);
     expect(await guest.handle.transport).toBeNull();
+    expect(guest.statuses.at(-1)).toEqual({ kind: 'unavailable', problem: 'no-carry' });
     expect(peerConnections).toBe(0);
     await owner.lobby.close();
   });

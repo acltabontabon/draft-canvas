@@ -201,9 +201,13 @@ function LiveStatus({ role }: { role: 'host' | 'guest' }) {
             ? 'This copy isn’t saved anywhere.'
             : status === 'reconnecting'
               ? relay
-                ? `Reconnecting to your relay… Your changes wait here and are sent once you’re back.`
+                ? `Reconnecting to ${relay.name ?? relay.host}… Your changes wait here and are sent once you’re back.`
                 : 'Reconnecting… Your changes wait here and are sent once you’re back.'
-              : `${owner ? `${owner}’s` : 'The owner’s'} copy is the one that’s saved, with its history. ${relay ? `Connected ${through}, end-to-end encrypted.` : 'Direct peer-to-peer connection.'}`}
+              : status !== 'live'
+                ? relay
+                  ? `Connecting ${through}…`
+                  : 'Connecting…'
+                : `${owner ? `${owner}’s` : 'The owner’s'} copy is the one that’s saved, with its history. ${relay ? `Connected ${through}, end-to-end encrypted.` : 'Direct peer-to-peer connection.'}`}
         </span>
       </div>
     );
@@ -211,7 +215,7 @@ function LiveStatus({ role }: { role: 'host' | 'guest' }) {
   return (
     <span className="dc-muted dc-status-hint">
       {relay && rendezvous === 'connecting' && people === 0
-        ? 'Saved in this browser · reconnecting to your relay.'
+        ? `Saved in this browser · reconnecting to ${relay.name ?? relay.host}.`
         : people === 0
           ? `Saved in this browser · live session${relay ? ` ${through}` : ''}, nobody else here yet.`
           : `Saved in this browser · shared live with ${people} ${people === 1 ? 'person' : 'people'} ${through}${relay && connected ? ', end-to-end encrypted' : ''}.`}

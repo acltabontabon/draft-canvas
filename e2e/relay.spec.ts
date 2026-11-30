@@ -187,7 +187,7 @@ test('local editing carries on while the relay is down, and the session recovers
   await expect(guest.page.locator('.dc-editor')).toBeVisible({ timeout: 30_000 });
 
   await relay.stop();
-  await expect(guest.page.locator('.dc-status')).toContainText('Reconnecting to your relay', { timeout: 15_000 });
+  await expect(guest.page.locator('.dc-status')).toContainText(/Reconnecting to localhost:\d+/, { timeout: 15_000 });
   // Both keep editing their own copy meanwhile.
   await create(guest.page, 'Queue', { x: 520, y: 360 });
   await create(owner, 'Data Store', { x: 260, y: 460 });

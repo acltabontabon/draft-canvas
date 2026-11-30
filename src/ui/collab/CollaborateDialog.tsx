@@ -69,12 +69,15 @@ function Start() {
   const [ownServer, setOwnServer] = useState(() => network.server.trim() !== '');
   const serverId = useId();
   const relaySelectId = useId();
-  const { profiles, policy, preferred } = useRelayStore(useShallow((state) => ({ profiles: state.profiles, policy: state.policy, preferred: preferredRelay(state) })));
+  const { profiles, policy, preferred, loaded } = useRelayStore(
+    useShallow((state) => ({ profiles: state.profiles, policy: state.policy, preferred: preferredRelay(state), loaded: state.loaded })),
+  );
   const usable = profiles.filter((profile) => vetRelay(profile.endpoint, policy).ok);
   const directAllowed = peerToPeerAllowed(policy);
-  const [mode, setMode] = useState<StartMode>(() =>
-    effectiveMethod() === 'relay' && preferredRelay() ? 'relay' : !peerToPeerAllowed(useRelayStore.getState().policy) ? 'relay' : network.localOnly ? 'network' : 'link',
-  );
+  const [opening] = useState<StartMode>(() => (!peerToPeerAllowed(useRelayStore.getState().policy) ? 'relay' : network.localOnly ? 'network' : 'link'));
+  // What the person chose here; until they choose, the saved choice decides — once the saved relays are read.
+  const [chosen, setChosen] = useState<StartMode | null>(null);
+  const mode: StartMode = chosen ?? (loaded && effectiveMethod() === 'relay' && preferred ? 'relay' : opening);
   // Use your own relay: the address field, shown when asked for or when a relay is the only way.
   const [connecting, setConnecting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -101,14 +104,22 @@ function Start() {
       const access = await relayAccess(relay.endpoint);
       if (!access) return setProblem(relayFailureMessage('not-allowed', endpointHost(relay.endpoint)));
       useRelayStore.getState().setMethod('relay');
-      startHosting({ name: trimmed, shareSources: citesSources && shareSources, relay: { endpoint: relay.endpoint, host: endpointHost(relay.endpoint), name: relay.name } });
+      try {
+        startHosting({ name: trimmed, shareSources: citesSources && shareSources, relay: { endpoint: relay.endpoint, host: endpointHost(relay.endpoint), name: relay.name } });
+      } catch (error) {
+        return setProblem(error instanceof Error ? error.message : 'The session couldn’t start.');
+      }
       // Everything goes through the relay: knocks, then each person's session. Nothing peer to peer.
       openLobby(trimmed, access);
       return;
     }
     useRelayStore.getState().setMethod('direct');
     writeConnectionPreferences(ownServer ? network : { ...network, server: '' });
-    startHosting({ name: trimmed, shareSources: citesSources && shareSources });
+    try {
+      startHosting({ name: trimmed, shareSources: citesSources && shareSources });
+    } catch (error) {
+      return setProblem(error instanceof Error ? error.message : 'The session couldn’t start.');
+    }
     // The waiting room opens with the session: one link, and people knock to come in — through the
     // relay, so only when the owner chose "Anyone with the link". On "Only my network" nothing
     // outside the network is contacted: people come in by direct invite, or the desktop's local link.
@@ -117,7 +128,7 @@ function Start() {
   };
 
   const pick = (next: StartMode) => {
-    setMode(next);
+    setChosen(next);
     setProblem(null);
     if (next !== 'relay') setNetwork({ ...network, localOnly: next === 'network' });
   };
@@ -260,7 +271,7 @@ function Start() {
           </p>
         )}
         {citesSources && <ShareSourcesOption checked={shareSources} onChange={setShareSources} />}
-        <Button type="submit" variant="solid" icon="people" className="dc-collab-go" disabled={blocked || !available || !readName(name)}>
+        <Button type="submit" variant="solid" icon="people" className="dc-collab-go" disabled={!loaded || blocked || !available || !readName(name)}>
           Start session
         </Button>
       </form>

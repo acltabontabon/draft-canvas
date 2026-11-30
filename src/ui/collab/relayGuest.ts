@@ -93,6 +93,7 @@ export function rejoinByRelay(link: SessionLink, relayUrl: string | RelayAccess,
         }
         if (refused !== null && carried) {
           running = false;
+          if (!wanted()) return;
           leaveSessionKeepingView({ message: relayFailureMessage(refused, new URL(relayUrl.endpoint).host), tone: 'error' });
           return;
         }

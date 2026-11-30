@@ -16,6 +16,7 @@ import {
   vetRelay,
   type VettedEndpoint,
 } from '../../src/collab/relayPolicy';
+import { startLanSharing } from '../../src/collab/lan';
 import { openRelay } from '../../src/collab/transport/relay';
 import { openSocketTransport } from '../../src/collab/transport/socket';
 import { createHostOffer } from '../../src/collab/transport/webrtc';
@@ -93,6 +94,10 @@ describe('the gate', () => {
     expect(() => openRelay('wss://relay.example.test', 'A'.repeat(22), 'guest')).toThrow(PolicyRefusal);
     expect(() => openSocketTransport('ws://192.0.2.1/collab', 'token')).toThrow(PolicyRefusal);
     await expect(createHostOffer({ servers: [], localOnly: true })).rejects.toBeInstanceOf(PolicyRefusal);
+    // Local network sharing is peer to peer too, and is asked when it starts, not when its button was drawn.
+    const relay = { start: vi.fn(), stop: vi.fn(), send: vi.fn(), onEvent: vi.fn() };
+    await expect(startLanSharing(relay as never, {} as never)).rejects.toBeInstanceOf(PolicyRefusal);
+    expect(relay.start).not.toHaveBeenCalled();
   });
 
   it('can only be minted by the gate itself', () => {
