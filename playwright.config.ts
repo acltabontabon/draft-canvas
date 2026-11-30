@@ -14,7 +14,7 @@ export default defineConfig({
   // `web-deploy.spec.ts` is about the assembled artifact — site and editor, each served
   // as it is hosted — which this config cannot produce: it serves the app alone, from `vite dev`.
   // `playwright.web.config.ts` (`npm run e2e:web`).
-  testIgnore: ['offline.spec.ts', 'web-deploy.spec.ts', '**/e2e/desktop/**'],
+  testIgnore: ['offline.spec.ts', 'channels.spec.ts', 'web-deploy.spec.ts', '**/e2e/desktop/**'],
   // A cold `vite dev` compiles the editor chunk on the first test's clock — see `e2e/warm.ts`.
   globalSetup: './e2e/warm.ts',
   fullyParallel: false,

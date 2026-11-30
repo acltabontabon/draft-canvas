@@ -1,0 +1,78 @@
+/* Draft Canvas Preview's one-time welcome — see `PreviewIntro.tsx`. The moved-house notice's quiet
+   card, with an eyebrow naming the channel: an introduction, not a warning. */
+
+.dc-preview-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 24px;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-lg);
+  background:
+    radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--dc-library-action) 10%, transparent) 0%, transparent 60%),
+    var(--dc-surface);
+  color: var(--dc-text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* On Home it sits under the brand row, as wide as the shelf below it. */
+.dc-web-home .dc-preview-intro {
+  width: min(960px, 100%);
+  margin: 20px auto 0;
+}
+
+.dc-preview-intro-eyebrow {
+  margin: 0;
+  color: var(--dc-library-accent-text);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dc-preview-intro-title {
+  margin: 0 0 2px;
+  color: var(--dc-text);
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.dc-preview-intro-body {
+  margin: 0;
+  max-width: 68ch;
+}
+
+.dc-preview-intro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+.dc-preview-intro-link {
+  color: var(--dc-library-accent-text);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.dc-preview-intro-link--quiet {
+  color: var(--dc-text-muted);
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dc-preview-intro {
+    animation: dc-preview-intro-in var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+}
+
+@keyframes dc-preview-intro-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}

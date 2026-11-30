@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { APP_TITLE } from './product';
 import { initServiceWorker } from './lib/serviceWorker';
 import { flushAllAutosaves } from './storage/autosave';
 import { useUiStore } from './store/uiStore';
@@ -40,6 +41,9 @@ function warnUnsavedBeforeReload(reloadAnyway: () => void): void {
     run: reloadAnyway,
   });
 }
+
+// Preview names itself in the tab and window title from the first paint (the HTML says Stable's).
+document.title = APP_TITLE;
 
 // Offline app-shell caching. Registered after the initial render so
 // it never delays first paint; the returned activate function only ever runs
