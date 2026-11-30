@@ -20,8 +20,8 @@ anyone with access to the profile can read them.
 
 | Location | Contents |
 | --- | --- |
-| IndexedDB `draft-canvas` | Object stores `bodies`, `documents` (titles, thumbnails), `projects` (folders), `backgroundImages` (retired; emptied each time the app opens) and `fileAssociations` (unused; kept from development builds) |
-| IndexedDB `draft-canvas-keys` | Key for legacy encrypted records, read-only |
+| IndexedDB `draft-canvas` | Object stores `bodies`, `documents` (titles, thumbnails), `projects` (folders), `originals` (each diagram as 1.x last saved it, kept at its first 2.0 change; encrypted ones stay encrypted), `transfers` (reserved for bringing diagrams to Stable; holds hashes and ids only), `backgroundImages` (retired; emptied each time the app opens) and `fileAssociations` (unused; kept from development builds) |
+| IndexedDB `draft-canvas-keys` | Key for legacy encrypted records, read-only, never deleted |
 | IndexedDB `draft-canvas-starters` | Downloaded starters gallery and its style packs, when you load it; never your diagrams |
 | IndexedDB `draft-canvas-styles` | Styles you make in **Settings → Appearance**; never your diagrams |
 | IndexedDB `draft-canvas-history` | Each diagram's history, as Git objects, including content later deleted from the diagram (see [Diagram history](../guides/history.md#privacy)) |
@@ -197,6 +197,8 @@ past revision in full only if you turn on **Let agents read past revisions in fu
 - The app asks for persistent storage, but a browser may refuse and still clear the app's data.
 - When browser storage is full, saving stops and the app says so, with **Export** beside the message.
 - A crash or power loss can still lose unsaved edits. Keep backups.
+- Copies of diagrams from before 2.0 count toward storage. Download or remove them in **History
+  settings → Storage**; nothing deletes them automatically.
 
 ## Optional local diagnostic report
 

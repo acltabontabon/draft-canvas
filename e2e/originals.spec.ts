@@ -156,7 +156,7 @@ test('a page closed in the middle of keeping the original leaves the body and it
       const request = add.apply(this, args);
       if (this.name === 'originals' && sessionStorage.getItem('e2e:kill') === 'on') {
         // Say so, then hold the transaction open while the test closes the page under it.
-        console.log('e2e:original-queued');
+        console.warn('e2e:original-queued');
         const until = Date.now() + 3000;
         while (Date.now() < until) {
           /* busy: the transaction cannot commit while this runs */
