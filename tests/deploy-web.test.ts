@@ -49,7 +49,7 @@ function fakeSystem({ live = {} as Record<string, string | null>, failOn = '' } 
       if (args[0] === 'deploy') {
         const config = args[args.indexOf('--config') + 1] ?? '';
         if (config === failOn) throw new Error('wrangler failed');
-        liveTags[config.replace('.jsonc', '').replace('-preview', '')] = args[args.indexOf('--tag') + 1] ?? null;
+        liveTags[config.replace('.deploy.json', '').replace('-preview', '')] = args[args.indexOf('--tag') + 1] ?? null;
         return '';
       }
       throw new Error(`unexpected wrangler ${args.join(' ')}`);
@@ -79,7 +79,7 @@ describe('the web deploy', () => {
     expect(() => run(system)).toThrow(/bootstrap/);
     expect(wranglerCalls.some((c) => c[0] === 'deploy')).toBe(false);
     run(system, { mode: 'bootstrap' });
-    expect(wranglerCalls.filter((c) => c[0] === 'deploy').map((c) => c[2])).toEqual(['relay.jsonc', 'app.jsonc', 'site.jsonc', 'www.jsonc']);
+    expect(wranglerCalls.filter((c) => c[0] === 'deploy').map((c) => c[2])).toEqual(['relay.deploy.json', 'app.deploy.json', 'site.deploy.json', 'www.deploy.json']);
   });
 
   it('records each part before and after its Wrangler call, tagged with the version', () => {
@@ -92,11 +92,11 @@ describe('the web deploy', () => {
     expect(last.payload).toMatchObject({ kind: 'release', version: '1.22.2', parts: ['relay', 'app', 'site', 'www'], migrations: ['v1'] });
     expect(last.statuses.map((s) => s.description).reverse()).toEqual(['release 1.22.2', 'start:relay', 'done:relay', 'start:app', 'done:app', 'start:site', 'done:site', 'start:www', 'done:www', expect.stringMatching(/^release 1.22.2/)]);
     expect(last.statuses[0]!.state).toBe('success');
-    expect(wranglerCalls.filter((c) => c[0] === 'deploy').at(-1)).toEqual(['deploy', '--config', 'www.jsonc', '--tag', 'v1.22.2', '--message', COMMIT]);
+    expect(wranglerCalls.filter((c) => c[0] === 'deploy').at(-1)).toEqual(['deploy', '--config', 'www.deploy.json', '--tag', 'v1.22.2', '--message', COMMIT]);
   });
 
   it('leaves a failed run marked, and refuses anything older afterwards', () => {
-    const { system, deployments } = fakeSystem({ live: { relay: null, app: null, site: null, www: null }, failOn: 'app.jsonc' });
+    const { system, deployments } = fakeSystem({ live: { relay: null, app: null, site: null, www: null }, failOn: 'app.deploy.json' });
     writeFileSync(join(dir, 'verified-source.json'), JSON.stringify({ commit: COMMIT, version: '1.22.1' }));
     expect(() => run(system, { mode: 'bootstrap', tag: 'v1.22.1', version: '1.22.1' })).toThrow(/wrangler failed/);
     expect(markFailed(system, join(dir, 'record'))).toBe(true);
@@ -126,6 +126,21 @@ describe('the web deploy', () => {
     writeFileSync(config, readFileSync(config, 'utf8').replace('"name": "draftcanvas-app"', '"name": "draftcanvas-site"'));
     expect(() => run(system, { mode: 'bootstrap', tag: 'v1.22.1', version: '1.22.1' })).toThrow(/Worker name/);
     expect(wranglerCalls.some((c) => c[0] === 'deploy')).toBe(false);
+  });
+
+  it('hands Wrangler a release’s config without its domain route, so a deploy never touches the zone', () => {
+    // v1.22.1's artifact still names its custom domain; deploying it asked Cloudflare for zone access.
+    const config = join(dir, 'dist-web', 'cloudflare', 'relay.jsonc');
+    writeFileSync(config, readFileSync(config, 'utf8').replace(/\n\}\s*$/, ',\n  "routes": [{ "pattern": "relay.draftcanvas.dev", "custom_domain": true }]\n}\n'));
+    expect(readFileSync(config, 'utf8')).toContain('"custom_domain": true');
+    const { system } = fakeSystem({ live: { relay: null, app: null, site: null, www: null } });
+    writeFileSync(join(dir, 'verified-source.json'), JSON.stringify({ commit: COMMIT, version: '1.22.1' }));
+    run(system, { mode: 'bootstrap', tag: 'v1.22.1', version: '1.22.1' });
+    for (const part of ['relay', 'app', 'site', 'www']) {
+      const deployed = JSON.parse(readFileSync(join(dir, 'dist-web', 'cloudflare', `${part}.deploy.json`), 'utf8'));
+      expect(deployed.name, part).toBe(`draftcanvas-${part}`);
+      expect(deployed.routes, part).toBeUndefined();
+    }
   });
 
   it('refuses when Cloudflare cannot be read', () => {

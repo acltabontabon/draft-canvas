@@ -430,7 +430,13 @@ export function capabilitiesFromSources(read, databaseFiles) {
 //
 // The artifact's configs are data, checked against the trusted channel shape before Wrangler sees
 // them. Wrangler runs a config's `build.command` and can point a Worker anywhere, so only the keys
-// these Workers use are allowed, and the name and route must be the channel's own.
+// these Workers use are allowed, and the name must be the channel's own.
+//
+// Custom domains are attached once by a maintainer and never by a deploy. Wrangler puts a config's
+// custom-domain routes on every deploy, changed or not, and that needs zone access the deploy's
+// token does not have: the first production bootstrap stopped there. A config names no route; one
+// from a release made before that (v1.22.1 and earlier) may name only the channel's own domain, and
+// is deployed without it (`deployableConfig`).
 
 const ALLOWED_KEYS = new Set([
   'name',
@@ -490,9 +496,11 @@ export function configProblems(channelName, part, config, recordedMigrations = n
   }
   if (config.name !== expected.worker) problems.push(`Worker name is ${JSON.stringify(config.name)}, expected ${expected.worker}.`);
   if (config.workers_dev !== false) problems.push('workers_dev must be false.');
-  const routes = config.routes ?? [];
-  const domainOnly = Array.isArray(routes) && routes.length === 1 && routes[0]?.pattern === expected.domain && routes[0]?.custom_domain === true && Object.keys(routes[0]).length === 2;
-  if (!domainOnly) problems.push(`The only route must be the custom domain ${expected.domain}.`);
+  if (config.routes !== undefined) {
+    const routes = config.routes;
+    const ownDomain = Array.isArray(routes) && routes.length === 1 && routes[0]?.pattern === expected.domain && routes[0]?.custom_domain === true && Object.keys(routes[0]).length === 2;
+    if (!ownDomain) problems.push(`A config names no route (the custom domain ${expected.domain} is attached once, outside the deploy).`);
+  }
   if (config.main !== undefined && (typeof config.main !== 'string' || !/^[a-z0-9-]+\.js$/.test(config.main))) problems.push('main must be a .js file beside the config.');
   if (config.assets !== undefined) {
     const dir = config.assets?.directory;
@@ -510,6 +518,12 @@ export function configProblems(channelName, part, config, recordedMigrations = n
     problems.push(`Only the relay has Durable Objects.`);
   }
   return problems;
+}
+
+/** What Wrangler is given for a checked config: the same, without routes (see above). */
+export function deployableConfig(config) {
+  const { routes: _routes, ...rest } = config;
+  return rest;
 }
 
 // ---------------------------------------------------------------------------------------------

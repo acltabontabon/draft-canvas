@@ -1,6 +1,7 @@
 // preview.draftcanvas.dev — Draft Canvas Preview: the same verified editor build as
 // app.draftcanvas.dev, served from an origin of its own, so its browser storage (diagrams, settings,
 // history) is separate from Stable's. The editor tells the two apart by origin (src/channel.ts).
+// Its custom domain is attached once by a maintainer, never by a deploy (docs/reference/website.md).
 {
   "name": "draftcanvas-app-preview",
   "compatibility_date": "2026-10-01",
@@ -10,6 +11,5 @@
     "directory": "../app",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
-  },
-  "routes": [{ "pattern": "preview.draftcanvas.dev", "custom_domain": true }]
+  }
 }
