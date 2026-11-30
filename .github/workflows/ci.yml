@@ -195,7 +195,7 @@ jobs:
 
   # Split individual tests across four runners per engine, six for the slower WebKit suite.
   # Keep one worker per runner: parallel browsers on one CPU compete for frames and make
-  # interaction tests less stable. These 14 shards leave room for desktop and shared checks.
+  # interaction tests less stable. Firefox and WebKit use six shards to fit the journey timeout.
   # Retries stay on so a flaky test is *identified*: `--fail-on-flaky-tests` fails when a test only
   # passed on its retry, so a flake is fixed, not tolerated.
   e2e:
@@ -209,6 +209,8 @@ jobs:
         browser: [chromium, firefox, webkit]
         shard: [1, 2, 3, 4]
         include:
+          - { browser: firefox, shard: 5 }
+          - { browser: firefox, shard: 6 }
           - { browser: webkit, shard: 5 }
           - { browser: webkit, shard: 6 }
     env:
@@ -256,7 +258,7 @@ jobs:
       - run: chmod +x relay/target/release/draft-canvas-relay && relay/target/release/draft-canvas-relay --version
       - id: journeys
         timeout-minutes: 15
-        run: npm run e2e -- --fully-parallel --shard=${{ matrix.shard }}/${{ matrix.browser == 'webkit' && 6 || 4 }} --fail-on-flaky-tests
+        run: npm run e2e -- --fully-parallel --shard=${{ matrix.shard }}/${{ matrix.browser == 'chromium' && 4 || 6 }} --fail-on-flaky-tests
       # These small artifact suites run once per engine, not once per journey shard. They consume
       # the verified build above; neither needs the site's dependencies or a rebuild.
       - if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' && matrix.shard == 1 && matrix.browser == 'chromium' }}
