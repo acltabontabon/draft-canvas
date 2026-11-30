@@ -163,6 +163,10 @@ export async function reopenAfterReload(page: Page, title: string) {
  * `--dc-zoom`, which sizes the hit band on screen, follows the zoom only once it has held still
  * (`Canvas.tsx`'s `useZoomVariable`), so it matching the live zoom is what makes a click land where
  * the band is drawn rather than where it was.
+ *
+ * Given longer than an expectation's usual five seconds: WebKit on a CI runner has gone 2.6 s
+ * without drawing a frame during a flight, so one six-frame look took half of them, and a camera
+ * that had arrived was never looked at again. One that doesn't stop still fails here.
  */
 export async function cameraAtRest(page: Page) {
   // `page.evaluate` awaits the frames; `waitForFunction` would take the pending promise as truthy.
@@ -185,7 +189,7 @@ export async function cameraAtRest(page: Page) {
           const flags = ['data-depth-moving', 'data-zooming'].filter((name) => root.hasAttribute(name));
           return `--dc-zoom ${published} for ${transform}${flags.length > 0 ? ` (${flags.join(', ')})` : ''}`;
         }),
-      { message: 'the camera has come to rest and --dc-zoom has followed it' },
+      { message: 'the camera has come to rest and --dc-zoom has followed it', timeout: 20_000 },
     )
     .toBe('at rest');
 }
