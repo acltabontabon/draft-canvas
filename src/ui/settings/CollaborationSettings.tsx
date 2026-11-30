@@ -4,7 +4,7 @@ import { endpointHost } from '../../collab/relayEndpoint';
 import { collaborationAllowed, peerToPeerAllowed, POLICY_INVALID_MESSAGE, vetRelay } from '../../collab/relayPolicy';
 import { MAX_RELAY_FILE_BYTES, readRelayFile, relayFileName, RELAY_FILE_EXTENSION, serializeRelayFile, type RelayFileResult } from '../../collab/relayProfile';
 import { downloadText } from '../../export/download';
-import { effectiveMethod, preferredRelay, useRelayStore, type RelayProfile, type RelayTest } from '../../store/relayStore';
+import { effectiveMethod, preferredRelay, TOKEN_PATTERN, useRelayStore, type RelayProfile, type RelayTest } from '../../store/relayStore';
 import { useUiStore } from '../../store/uiStore';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
@@ -190,12 +190,13 @@ function RelayRow({ profile, preferred, allowed }: { profile: RelayProfile; pref
             onSubmit={(event) => {
               event.preventDefault();
               const value = token.trim();
+              if (!TOKEN_PATTERN.test(value)) return;
               void useRelayStore
                 .getState()
                 .test(profile.endpoint, value)
                 .then(async (result) => {
                   if (result.state !== 'ready') return;
-                  await useRelayStore.getState().setToken(profile.endpoint, value);
+                  if (result.auth === 'token') await useRelayStore.getState().setToken(profile.endpoint, value);
                   setToken('');
                   setAskToken(false);
                 })
@@ -206,7 +207,7 @@ function RelayRow({ profile, preferred, allowed }: { profile: RelayProfile; pref
               <span>Access token</span>
               <input id={`${id}-token`} type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} />
             </label>
-            <Button type="submit" variant="solid" disabled={token.trim().length < 8}>
+            <Button type="submit" variant="solid" disabled={!TOKEN_PATTERN.test(token.trim())}>
               Save token
             </Button>
           </form>
@@ -218,7 +219,15 @@ function RelayRow({ profile, preferred, allowed }: { profile: RelayProfile; pref
         </Button>
         {own && <Button variant="quiet" icon="pencil" aria-label={`Rename ${profile.name}`} title="Rename" onClick={() => setRenaming(true)} />}
         {hasToken ? (
-          <Button variant="quiet" icon="lock" aria-label={`Forget the access token for ${profile.name}`} title="Forget the access token" onClick={() => void useRelayStore.getState().clearToken(profile.endpoint)} />
+          <Button
+            variant="quiet"
+            icon="lock"
+            aria-label={`Forget the access token for ${profile.name}`}
+            title="Forget the access token"
+            onClick={() => {
+              void useRelayStore.getState().clearToken(profile.endpoint).catch(() => useUiStore.getState().notify('The access token couldn’t be removed from this device. Try again.', 'error'));
+            }}
+          />
         ) : (
           profile.auth === 'token' && !needsToken && <Button variant="quiet" icon="lock" aria-label={`Add an access token for ${profile.name}`} title="Add an access token" onClick={() => setAskToken(true)} />
         )}
@@ -229,7 +238,17 @@ function RelayRow({ profile, preferred, allowed }: { profile: RelayProfile; pref
           title={`Export as a ${RELAY_FILE_EXTENSION} file to share. It never contains a token.`}
           onClick={() => void downloadText(serializeRelayFile(profile), relayFileName(profile.name), 'application/json').catch(() => {})}
         />
-        {own && <Button variant="quiet" icon="trash" aria-label={`Remove ${profile.name}`} title="Remove" onClick={() => void useRelayStore.getState().remove(profile.id)} />}
+        {own && (
+          <Button
+            variant="quiet"
+            icon="trash"
+            aria-label={`Remove ${profile.name}`}
+            title="Remove"
+            onClick={() => {
+              void useRelayStore.getState().remove(profile.id).catch(() => useUiStore.getState().notify('The relay’s access token couldn’t be removed. Try again.', 'error'));
+            }}
+          />
+        )}
       </div>
     </div>
   );

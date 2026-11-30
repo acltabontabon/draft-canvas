@@ -127,6 +127,12 @@ const testRuns = new Map<string, number>();
 
 export const useRelayStore = create<RelayState>((set, get) => {
   const ownProfiles = () => get().profiles.filter((profile) => profile.source !== 'policy');
+  let tokenWrites = Promise.resolve();
+  const writeToken = (write: () => Promise<void>): Promise<void> => {
+    const next = tokenWrites.then(write);
+    tokenWrites = next.catch(() => {});
+    return next;
+  };
 
   return {
     loaded: false,
@@ -201,13 +207,17 @@ export const useRelayStore = create<RelayState>((set, get) => {
 
     async remove(id) {
       const profile = get().profiles.find((candidate) => candidate.id === id);
-      if (!profile || profile.source === 'policy') return;
+      if (!profile || profile.source === 'policy' || removed.has(id)) return;
       removed.add(id);
+      try {
+        // Leave the relay in Settings if its token could not be deleted, so forgetting can be retried.
+        await get().clearToken(profile.endpoint);
+      } catch (error) {
+        removed.delete(id);
+        throw error;
+      }
       await removeRelayProfile(id);
-      // A relay that is forgotten takes its token with it.
-      await secrets.remove(profile.endpoint).catch(() => {});
-      const { [profile.endpoint]: _gone, ...tokens } = get().tokens;
-      set({ profiles: merged(ownProfiles().filter((candidate) => candidate.id !== id), get().policy), tokens });
+      set({ profiles: merged(ownProfiles().filter((candidate) => candidate.id !== id), get().policy) });
       if (get().preferredId === id) get().select(null);
       // With no relay left to use, new sessions go back to peer to peer rather than to nothing.
       if (!preferredRelay(get()) && get().method === 'relay') get().setMethod('direct');
@@ -224,16 +234,27 @@ export const useRelayStore = create<RelayState>((set, get) => {
       set({ method });
     },
 
-    async setToken(endpoint, token) {
-      if (!vetRelay(endpoint, get().policy).ok) return;
-      await secrets.set(endpoint, token);
-      set({ tokens: { ...get().tokens, [endpoint]: true } });
+    setToken(endpoint, token) {
+      return writeToken(async () => {
+        const vetted = vetRelay(endpoint, get().policy);
+        if (!vetted.ok) throw new Error(vetted.message);
+        const profile = get().profiles.find((candidate) => candidate.endpoint === vetted.endpoint);
+        if (!profile || removed.has(profile.id)) throw new Error('Save the relay before keeping its access token.');
+        if (secrets.persistent && profile.source !== 'policy') {
+          const saved = await readRelayProfiles();
+          if (!saved.some((candidate) => candidate.id === profile.id)) throw new Error('The relay couldn’t be saved on this device.');
+        }
+        await secrets.set(vetted.endpoint, token);
+        set({ tokens: { ...get().tokens, [vetted.endpoint]: true } });
+      });
     },
 
-    async clearToken(endpoint) {
-      await secrets.remove(endpoint).catch(() => {});
-      const { [endpoint]: _gone, ...tokens } = get().tokens;
-      set({ tokens });
+    clearToken(endpoint) {
+      return writeToken(async () => {
+        await secrets.remove(endpoint);
+        const { [endpoint]: _gone, ...tokens } = get().tokens;
+        set({ tokens });
+      });
     },
 
     async test(endpoint, token) {

@@ -3,6 +3,7 @@ import type { RelayAccess } from '../../collab/lobby';
 import { ENDPOINT_PROBLEMS, endpointHost, endpointIsLocal, parseEndpoint } from '../../collab/relayEndpoint';
 import { vetRelay } from '../../collab/relayPolicy';
 import { TOKEN_PATTERN, useRelayStore } from '../../store/relayStore';
+import { useUiStore } from '../../store/uiStore';
 import { Button } from '../common/Button';
 import { relayFailureMessage } from './collabCopy';
 
@@ -71,7 +72,11 @@ export function RelayConnect({ onConnected, autoFocus = false, initial = '', sub
       if (!used.ok) return setStep({ kind: 'failed', message: used.message });
       // Kept only now: a token the relay refused is never stored.
       const accepted = result.auth === 'token' ? given : undefined;
-      if (accepted !== undefined && keepToken) await store.setToken(vetted.endpoint, accepted);
+      if (accepted !== undefined && keepToken) {
+        await store.setToken(vetted.endpoint, accepted).catch(() => {
+          useUiStore.getState().notify('The access token couldn’t be kept on this device. You’ll be asked for it next time.', 'error');
+        });
+      }
       if (!live.current) return;
       setStep({ kind: 'ready', host });
       setToken('');
