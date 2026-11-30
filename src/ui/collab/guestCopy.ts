@@ -3,10 +3,6 @@ import type { DraftDocument } from '../../document/types';
 import { hostKind } from '../../host/hostInfo';
 import type { DocumentSession } from '../../store/useDocumentSession';
 
-function onDesktop(): boolean {
-  return __DESKTOP__ && hostKind() === 'desktop';
-}
-
 /**
  * How a live session's copy is put on screen. In a browser, `openCollaborative` (never stored, never
  * autosaved). In the desktop app the canvas otherwise belongs to whatever file the shell has open, and
@@ -16,20 +12,23 @@ function onDesktop(): boolean {
  * chose to stay with their own diagram.
  */
 export function collaborativeOpener(session: DocumentSession): (document: DraftDocument) => Promise<boolean> {
-  if (!onDesktop()) return session.openCollaborative;
-  return async (document) => {
-    const { getDesktopController } = await import('../../desktop/useDesktop');
-    const controller = getDesktopController();
-    if (!(await controller.enterGuest())) return false;
-    let opened = false;
-    try {
-      opened = await session.openCollaborative(document);
-    } finally {
-      // The shell let go of the file for a copy that never arrived: back to Home, not a canvas it ignores.
-      if (!opened) controller.abandonGuest();
-    }
-    return opened;
-  };
+  // `__DESKTOP__` stands right around the import, so the web build drops it with the desktop code.
+  if (__DESKTOP__ && hostKind() === 'desktop') {
+    return async (document) => {
+      const { getDesktopController } = await import('../../desktop/useDesktop');
+      const controller = getDesktopController();
+      if (!(await controller.enterGuest())) return false;
+      let opened = false;
+      try {
+        opened = await session.openCollaborative(document);
+      } finally {
+        // The shell let go of the file for a copy that never arrived: back to Home, not a canvas it ignores.
+        if (!opened) controller.abandonGuest();
+      }
+      return opened;
+    };
+  }
+  return session.openCollaborative;
 }
 
 /**
@@ -38,8 +37,11 @@ export function collaborativeOpener(session: DocumentSession): (document: DraftD
  * until it is saved to a file.
  */
 export async function keepCollaborativeCopy(session: DocumentSession): Promise<void> {
-  if (!onDesktop()) return session.makeEditableCopy();
-  const [{ fileOf, useEditorStore }, { getDesktopController }] = await Promise.all([import('../../store/editorStore'), import('../../desktop/useDesktop')]);
-  const file = fileOf(useEditorStore.getState());
-  await getDesktopController().newQuickDraft(cloneDocumentAsNew(file, file.metadata.title), { kept: true });
+  if (__DESKTOP__ && hostKind() === 'desktop') {
+    const [{ fileOf, useEditorStore }, { getDesktopController }] = await Promise.all([import('../../store/editorStore'), import('../../desktop/useDesktop')]);
+    const file = fileOf(useEditorStore.getState());
+    await getDesktopController().newQuickDraft(cloneDocumentAsNew(file, file.metadata.title), { kept: true });
+    return;
+  }
+  return session.makeEditableCopy();
 }

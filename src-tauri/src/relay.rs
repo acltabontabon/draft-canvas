@@ -41,6 +41,9 @@ pub enum PolicyRead {
         location: String,
     },
     /// Present, but someone other than an administrator could change it, so it isn't trusted.
+    /// Only a policy file can be; Windows reads the policy from HKLM, which only administrators
+    /// write, so it never makes one (the page still reads the same type everywhere).
+    #[cfg_attr(windows, allow(dead_code))]
     Unprotected {
         location: String,
     },

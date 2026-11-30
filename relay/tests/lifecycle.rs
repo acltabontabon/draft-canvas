@@ -121,10 +121,8 @@ async fn reloads_tokens_from_the_file_and_closes_sockets_of_removed_ones() {
     let logs = relay.logs();
     assert!(logs.contains("kept the previous tokens"), "{logs}");
     assert!(logs.contains("line 3, column 1"), "{logs}");
-    assert!(
-        !logs.contains(&kept[4..]),
-        "a token reached the log:\n{logs}"
-    );
+    // Without the log: if this fails, the log holds the token.
+    assert!(!logs.contains(&kept[4..]), "a token reached the log");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -289,8 +287,14 @@ async fn logs_no_secrets_and_no_addresses_by_default() {
         !logs.contains("\"client\":"),
         "a client address reached the log"
     );
-    for secret in [&token, &owner, &room, "secret diagram"] {
-        assert!(!logs.contains(secret), "{secret} reached the log:\n{logs}");
+    // Named, never printed: a failure here must not put the secret into CI's own log.
+    for (name, secret) in [
+        ("the token", token.as_str()),
+        ("the owner secret", owner.as_str()),
+        ("the room id", room.as_str()),
+        ("diagram content", "secret diagram"),
+    ] {
+        assert!(!logs.contains(secret), "{name} reached the relay's log");
     }
     for event in [
         "listening",

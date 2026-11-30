@@ -133,6 +133,15 @@ export function connect(base: string, path: string, protocols: string[] = [PROTO
       done({ code: event.code, reason: event.reason });
       for (const wake of waiters.splice(0)) wake();
     });
+    // A handshake the server refused (a 401 instead of an upgrade) is a 1006 close. Node 22's
+    // WebSocket says only `error` for it and never `close`, so the suite hung there in CI.
+    let opened = false;
+    socket.addEventListener('open', () => (opened = true));
+    socket.addEventListener('error', () => {
+      if (opened) return;
+      done({ code: 1006, reason: '' });
+      for (const wake of waiters.splice(0)) wake();
+    });
   });
   let isClosed = false;
   void closed.then(() => (isClosed = true));
