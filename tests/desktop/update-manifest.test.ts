@@ -233,7 +233,8 @@ describe('a new major’s notice', () => {
   it('leads the notes of every version that starts a new major, and no other', () => {
     const log = changelog('2.1.0', '2.0.1', '2.0.0', '2.0.0-rc.1', '2.0.0-beta.1', '1.23.0-alpha.1', '1.22.1');
     for (const version of ['2.0.0-beta.1', '2.0.0-rc.1', '2.0.0']) {
-      expect(desktopNotes(log, version, `v${version}`)).toMatch(new RegExp(`^${majorNotice(2).replace(/[.()]/g, '\\$&')}\n\n### Desktop\n`));
+      const notes = desktopNotes(log, version, `v${version}`);
+      expect(notes.slice(0, notes.indexOf('\n- '))).toBe(`${majorNotice(2)}\n\n### Desktop\n`);
     }
     for (const version of ['2.0.1', '2.1.0', '1.22.1', '1.23.0-alpha.1']) {
       expect(desktopNotes(log, version, `v${version}`)).not.toContain('new chapter');
