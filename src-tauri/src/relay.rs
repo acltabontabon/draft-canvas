@@ -143,7 +143,8 @@ pub fn managed_from(text: &str) -> Managed {
         only: Some(Vec::new()),
         peer_to_peer: false,
     };
-    let Ok(serde_json::Value::Object(root)) = serde_json::from_str::<serde_json::Value>(text) else {
+    let Ok(serde_json::Value::Object(root)) = serde_json::from_str::<serde_json::Value>(text)
+    else {
         return refused;
     };
     if root.get("schemaVersion").and_then(|v| v.as_u64()) != Some(1)
