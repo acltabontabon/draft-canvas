@@ -25,6 +25,7 @@ import { importRepairsNotice } from '../common/importRepairs';
 import { MoveToProjectMenu } from './MoveToProjectMenu';
 import { MovedHouseNotice } from './MovedHouseNotice';
 import { PreviewIntro } from './PreviewIntro';
+import { WebMajorWelcome } from './MajorWelcome';
 import { PREVIEW } from '../../product';
 import { hostKind } from '../../host/hostInfo';
 import { worthBackingUp } from '../../storage/backupStatus';
@@ -152,6 +153,9 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     // desktop prerelease shares the installed app's data, so it gets no such introduction.
     PREVIEW && !__DESKTOP__ && hostKind() === null ? (
       <PreviewIntro hasDiagrams={session.library.length > 0} />
+    ) : // Stable after a new major version, once (`MajorWelcome.tsx`).
+    !__DESKTOP__ && hostKind() === null && session.repository ? (
+      <WebMajorWelcome repository={session.repository} />
     ) : null;
 
   const finishImport = async (result: NormalizeResult) => {
