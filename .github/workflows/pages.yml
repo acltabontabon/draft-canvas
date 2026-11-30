@@ -133,7 +133,7 @@ jobs:
             echo "::notice::The site links to Draft Canvas Preview $preview."
           fi
           # Production trusts only the default branch; Preview also the development line.
-          branches="$(node --input-type=module -e "const { CHANNELS } = await import('./scripts/release-channel.mjs'); console.log(CHANNELS[process.argv[1]].branches.join(','))" "$CHANNEL")"
+          branches="$(node --input-type=module -e "const { CHANNELS } = await import('./scripts/release-channel.mjs'); console.log(CHANNELS[process.env.CHANNEL].branches.join(','))")"
           revision="$(SOURCE_REF="refs/tags/$tag" TRUSTED_BRANCHES="$branches" node scripts/verify-source.mjs)"
           git checkout --quiet --detach "$revision"
           git restore --source="$site" --staged --worktree -- www docs SECURITY.md scripts/assemble-web.mjs
