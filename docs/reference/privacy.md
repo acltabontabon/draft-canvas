@@ -97,10 +97,14 @@ Only session members receive the diagram, and only the owner's copy is saved.
 | STUN (`stun.cloudflare.com` or yours) | IP addresses, to find a route; collaborators use one only if the owner does |
 | Relay (`relay.draftcanvas.dev`) | Encrypted join messages, a room id, IP addresses; never the diagram |
 | **Only my network** | No STUN and no relay |
+| Custom relay (yours or your organization's) | The whole session, encrypted end to end; it sees IP addresses, timing and sizes, never the diagram. No STUN and no Draft Canvas server |
+| Relay access token | Sent only to the relay it is for; kept in the desktop keychain, or in a browser tab's memory |
 | Invite links, reply codes | Network addresses after the `#`; one use, 30 minutes |
 | Desktop local network link | Plain HTTP, **not encrypted**; the 128-bit token is proved, never sent |
 | Presence | Names, pointers, selections; never stored |
 
+- A custom relay's address is part of a session link, after the `#`. A relay you haven't used is
+  shown before anything connects to it, and is remembered only if you choose.
 - The join messages' encryption key stays in the link's `#` fragment. The relay stores only a hash of
   the owner's secret, until 12 hours after the owner was last connected.
 - Share invites only with the intended recipients. Use the desktop local network option only on

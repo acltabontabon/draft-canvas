@@ -132,6 +132,22 @@ soaks exist to catch leaks such as memoized plans that keep scratch data through
 When waiting, use Playwright locators, not `page.waitForSelector`: its handle pins canvases and looks
 like a DOM leak.
 
+## The relay
+
+`relay/bench.sh` runs the [relay](../guides/relay.md) as its own process under representative
+workloads and samples its memory and CPU every half second; `relay/examples/load.rs` drives it and
+reports throughput and the latency each frame spends crossing the relay.
+
+Measured on an Apple M2 Pro (10 cores) with the release build, the relay used 3.3 MiB at rest and at
+most 31 MiB across every workload: 100 rooms of three people (6,034 frames a second, 5.9 MiB/s), 10
+rooms of four sending 60 updates a second (4,807 frames a second), 64 KiB frames, slow consumers,
+reconnect storms and a two-minute sustained run. A frame crossed it in 0.24–0.69 ms at the median
+and under 2 ms at the 99th percentile in every workload. Collaborators whose connection stopped
+reading held up nobody else. Running 100 rooms for 45 seconds four times in a row left it at
+24.9, 25.1, 25.5 and 25.5 MiB, with no room, channel or socket held: memory the allocator keeps for
+reuse, not growth. `bench.sh` raises the per-client limits, since every simulated person connects
+from one address. These are one machine's numbers; run the script on yours.
+
 ## Publishing results
 
 Run `npm run perf`, plus `perf:interaction` and `perf:lifecycle` for their sections, then

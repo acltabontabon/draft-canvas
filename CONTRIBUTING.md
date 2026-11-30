@@ -90,6 +90,8 @@ script is described in the [development reference](docs/reference/development.md
 | `src/storage/`, `src/export/`, `src/import/` | Persistence, export and import |
 | `src/host/`, `src/desktop/` | Host interfaces; the desktop app's screens and Tauri adapter |
 | `src-tauri/` | Native Rust shell, the local network relay, and the MCP sidecar (`mcp/`) |
+| `relay/` | `draft-canvas-relay`, the standalone relay for custom relays (Bring Your Own Relay): its own crate, image and lockfile |
+| `deploy/` | Docker Compose, Kubernetes and Helm examples for the relay |
 | `skills/draft-canvas/` | The agent skill the desktop app installs |
 | `www/` | Website and docs site (own lockfile); `www/cloudflare/` holds deploy config and the relay |
 | `tests/`, `e2e/` | Unit tests; browser tests (`e2e/desktop/` uses a fake desktop shell) |

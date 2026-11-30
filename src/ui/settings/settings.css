@@ -2172,3 +2172,148 @@
     font-size: 26px;
   }
 }
+
+/* ---- collaboration: relays ---------------------------------------------------------- */
+
+.dc-relay-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-inline-start: var(--dc-prefs-inset, 14px);
+}
+
+.dc-relay-row[data-preferred] {
+  background: var(--dc-prefs-tint);
+}
+
+.dc-relay-row[data-unavailable] .dc-relay-text {
+  opacity: 0.6;
+}
+
+.dc-relay-pick {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--dc-prefs-accent);
+}
+
+.dc-relay-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dc-relay-host {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dc-relay-badge {
+  padding: 1px 7px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-pill);
+  color: var(--dc-text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.dc-relay-status {
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dc-relay-status[data-tone='on'] {
+  color: var(--dc-text);
+}
+
+.dc-relay-status[data-tone='warn'] {
+  color: var(--dc-prefs-warn);
+}
+
+.dc-relay-status[data-tone='error'] {
+  color: var(--dc-danger);
+}
+
+.dc-relay-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.dc-relay-rename .dc-field input {
+  width: 100%;
+  max-width: 260px;
+}
+
+.dc-relay-token {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.dc-relay-token .dc-collab-field input {
+  max-width: 240px;
+}
+
+.dc-relay-add {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.dc-relay-add > .dc-relay-connect {
+  flex: 1;
+}
+
+.dc-relay-add-button {
+  margin-top: 10px;
+}
+
+.dc-relay-import {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: 10px;
+  background: var(--dc-surface);
+}
+
+.dc-relay-address {
+  font-family: var(--dc-mono);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.dc-relay-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .dc-relay-row {
+    flex-wrap: wrap;
+  }
+
+  .dc-relay-actions {
+    margin-inline-start: 26px;
+  }
+}
+
+.dc-relay-host:empty {
+  display: none;
+}

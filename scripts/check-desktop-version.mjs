@@ -32,6 +32,15 @@ if (cargoVersion !== '0.0.0') {
   problems.push(`src-tauri/Cargo.toml [package] version must stay "0.0.0" (found ${JSON.stringify(cargoVersion)}); the real version is package.json's.`);
 }
 
+// The relay is versioned the same way: build.rs reads DCR_BUILD_VERSION or package.json.
+if (existsSync(join(root, 'relay/Cargo.toml'))) {
+  const relay = read('relay/Cargo.toml');
+  const relayVersion = /^\s*version\s*=\s*"([^"]+)"/m.exec(relay.slice(relay.indexOf('[package]')))?.[1];
+  if (relayVersion !== '0.0.0') {
+    problems.push(`relay/Cargo.toml [package] version must stay "0.0.0" (found ${JSON.stringify(relayVersion)}); the relay takes package.json's version when it is built.`);
+  }
+}
+
 // The CLI refuses an @tauri-apps/api whose major.minor differs from the tauri crate it builds.
 const minor = (v) => v?.split('.').slice(0, 2).join('.');
 const apiVersion = json('package-lock.json').packages?.['node_modules/@tauri-apps/api']?.version;

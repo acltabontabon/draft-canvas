@@ -76,7 +76,7 @@ proposes on the canvas. Set it up in **Settings → AI agents**: see
 
 ## Settings
 
-**Settings…** (`⌘,`) has seven pages:
+**Settings…** (`⌘,`) has eight pages:
 
 | Page | Holds |
 | --- | --- |
@@ -84,11 +84,16 @@ proposes on the canvas. Set it up in **Settings → AI agents**: see
 | **Appearance** | Your style, and using it in the open diagram |
 | **Canvas** | Next-shape suggestions. **Canvas Settings…** in the menu bar and the sliders button in the status bar open this page |
 | **History** | Recording and publishing each diagram's history; see [Diagram history](history.md#settings) |
+| **Collaboration** | Peer-to-peer or a custom relay, and your relays; see [Use your own relay](collaborating.md#use-your-own-relay) |
 | **AI agents** | Agent access; see [Connect an AI agent](connect-an-ai-agent.md) |
 | **Updates** | Update checks |
 | **Support** | A [diagnostic report](saving-and-sharing.md#if-something-looks-wrong) for bug reports |
 
 Licences are under **About Draft Canvas**.
+
+Relay access tokens are kept in the system keychain (macOS Keychain, Windows Credential Manager), one
+per relay. On managed computers an [organization policy](relay.md#organization-policy) may limit which
+relays can be used; Collaboration then says which settings are your organization's.
 
 ## Updates
 

@@ -1,4 +1,4 @@
-import { HostLobby } from '../../collab/lobby';
+import { HostLobby, type RelayAccess } from '../../collab/lobby';
 import { relayUrl } from '../../collab/connect';
 import type { Role } from '../../collab/protocol';
 import { newOwnerIdentity, newSessionLink, rendezvousAvailable, sessionPayload } from '../../collab/rendezvous';
@@ -27,16 +27,20 @@ function linkBase(): string {
   return here.toString();
 }
 
-/** Opens the waiting room for a session that just started. Without the relay, direct invites still work. */
-export function openLobby(owner: string): void {
+/**
+ * Opens the waiting room for a session that just started. Without the app's relay, direct invites
+ * still work. With `relay`, the session runs through that custom relay and nowhere else: knocks, and
+ * then everything, go through it, and there is no direct invite to fall back to.
+ */
+export function openLobby(owner: string, relay?: RelayAccess): void {
   closeLobby();
-  const url = relayUrl();
+  const url = relay ?? relayUrl();
   if (!url || !rendezvousAvailable()) {
-    useCollabStore.setState({ rendezvous: 'unavailable', sessionLink: null, knocks: [] });
+    useCollabStore.setState({ rendezvous: 'unavailable', sessionLink: null, knocks: [], relayProblem: null });
     return;
   }
   const generation = ++opening;
-  useCollabStore.setState({ rendezvous: 'connecting', sessionLink: null, knocks: [] });
+  useCollabStore.setState({ rendezvous: 'connecting', sessionLink: null, knocks: [], relayProblem: null });
   void newOwnerIdentity().then(
     (identity) => {
       if (generation === opening && useCollabStore.getState().role === 'host') start(owner, url, identity);
@@ -50,20 +54,25 @@ export function openLobby(owner: string): void {
 /** Bumped by every open and close, so an identity still being made for an older session is dropped. */
 let opening = 0;
 
-function start(owner: string, url: string, identity: Awaited<ReturnType<typeof newOwnerIdentity>>): void {
-  const link = newSessionLink(identity);
+function start(owner: string, url: string | RelayAccess, identity: Awaited<ReturnType<typeof newOwnerIdentity>>): void {
+  const carried = typeof url !== 'string';
+  const link = newSessionLink(identity, carried ? url.endpoint : undefined);
   const base = new URL(linkBase());
   base.hash = new URLSearchParams({ join: sessionPayload(link) }).toString();
   const seen = new Set<string>();
   const current = new HostLobby(link, identity, url, owner, readConnectionPreferences(), {
-    status: (status) => {
+    status: (status, problem) => {
       if (lobby !== current) return;
       // Locally recorded only, as a category: the relay couldn't be reached (no address, no room id).
       if (status === 'unavailable' && useCollabStore.getState().rendezvous !== 'unavailable') logDiagnostic(new Error('relay'), { operation: 'collab-relay' });
       // The link appears once the relay holds the room for this owner, and stays through reconnects:
       // handed out sooner, someone holding it could claim the room first and keep the owner out.
       const shown = useCollabStore.getState().sessionLink !== null;
-      useCollabStore.setState({ rendezvous: status, sessionLink: status === 'open' || (status === 'connecting' && shown) ? base.toString() : null });
+      useCollabStore.setState({
+        rendezvous: status,
+        sessionLink: status === 'open' || (status === 'connecting' && shown) ? base.toString() : null,
+        relayProblem: carried && status === 'unavailable' ? (problem ?? 'unreachable') : null,
+      });
     },
     knocks: (knocks) => {
       if (lobby !== current) return;
@@ -105,7 +114,9 @@ function start(owner: string, url: string, identity: Awaited<ReturnType<typeof n
         .notify(
           reason === 'timeout'
             ? `${name} didn’t finish connecting. They can open the link again.`
-            : `Couldn’t connect ${name}. On different networks, some office networks block direct connections — a direct invite from Collaborate may work.`,
+            : carried
+              ? `Couldn’t connect ${name} through the relay. They can open the link again.`
+              : `Couldn’t connect ${name}. On different networks, some office networks block direct connections — a direct invite from Collaborate may work.`,
           'error',
         );
     },

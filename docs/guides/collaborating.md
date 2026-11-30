@@ -15,6 +15,8 @@ one that is saved. A session holds the owner and up to 10 collaborators.
      and people ask to join.
    - **Only my network** contacts nothing outside your network. There is no session link: you invite
      people one at a time, and they must be on your network.
+   - **Through a custom relay** runs the whole session through a relay you choose, encrypted end to
+     end. It appears once you have one; see [Use your own relay](#use-your-own-relay).
 4. If the diagram cites or lists a [connected source](connected-sources.md), decide whether to
    tick **Include source references**: file paths and names from your source. It is off every
    time. Off, they stay on this device.
@@ -37,6 +39,37 @@ or as a notice while you present. Choose **Can edit** or **Can view**, then **Le
 If the link doesn't work for someone, choose **Invite one person directly** under it. You send them a
 one-time link; they send back a reply code for you to paste.
 
+## Use your own relay
+
+Bring Your Own Relay (BYOR) runs a session through a relay that you, your organization or someone
+you trust runs, instead of connecting browsers directly. Everything in the session goes through it,
+encrypted end to end so it can't read any of it. Use it when sessions must stay on your company's
+network or VPN, or when direct connections are blocked. To run one, see
+[Run your own relay](relay.md).
+
+1. In **Collaborate**, choose **Use your own relay…**.
+2. Paste the relay's address (`relay.example.com` or `https://relay.example.com` both work) and
+   choose **Connect**.
+3. If the relay needs an access token, paste the one you were given. On the desktop it is kept in the
+   system keychain, for that relay only; in a browser, until you close the tab.
+4. Choose **Through …** under **Who can join?**, then **Start session**.
+
+![The Collaborate dialog with a relay address pasted under Who can join?, and Connect.](../media/guides/relay-connect.png)
+
+The relay is saved, named after its address. **Settings → Collaboration** (`⌘K`: **Collaboration
+settings…**) lists your relays: choose which new sessions use, **Test**, rename, export, remove,
+**Add a relay** or **Import** a `.draftrelay` file someone sent you. An imported relay is shown
+before it is kept, and never used until you choose it. Changing it never moves a session that is
+already running.
+
+![Settings → Collaboration: how new sessions connect, two saved relays, the one in use marked Ready, and what a relay can see.](../media/guides/relay-settings.png)
+
+A session on a custom relay stays on it. If the relay can't be reached, Draft Canvas says so and
+keeps trying; it never switches to a direct connection or another relay. Each person's canvas keeps
+working meanwhile, and their changes are sent when the relay is back.
+
+![Olive and Gus in a session through a relay on this device. The relay restarts; Gus keeps drawing, both canvases say they are reconnecting, and when the relay is back Gus's new shape arrives on Olive's canvas.](../media/guides/relay-recovery.gif)
+
 ## Join a session
 
 1. Open the link you were sent.
@@ -46,6 +79,15 @@ one-time link; they send back a reply code for you to paste.
 ![The Join a live session dialog with a name tag and Ask to join.](../media/guides/collab-join.png)
 
 With a direct invite, you get a reply code instead. Send it back to the owner.
+
+A link to a session on a custom relay names that relay. If you haven't used it before, Draft Canvas
+shows its address before connecting to anything; tick **Remember this relay** to save it. If the
+relay needs an access token, you're asked for one.
+
+In the desktop app, run **Join a live session…** in `⌘K` and paste the link. The desktop app joins
+sessions on custom relays; other links open in your browser. Joining first closes the diagram you
+have open, asking to save it as leaving it always does, and nothing of the owner's diagram is saved
+on your computer unless you choose **Keep a copy**.
 
 Your copy is never saved. When the session ends for you, your canvas closes behind a card that says
 why. Choose **Keep a copy** to carry on with an editable copy in this browser, or **Back to home**.
@@ -136,6 +178,12 @@ stops when you turn it off or end the session.
 | **Too many edits are waiting to be shared** | Up to 8,192 edits or 32 MiB can wait for the connection. Past that, the latest edit is taken back; earlier ones are kept and sent on reconnection. Wait before editing more. |
 | **Your copy of Draft Canvas and the owner's don't match** | Whoever is behind updates the app. |
 | **This diagram is too large to share live** | The limit is 16 MB. Share an export instead. |
+| **Couldn't reach the relay at …** | Check the address, and that you're on the network or VPN the relay is on. A relay whose certificate your device doesn't trust can't be reached either. |
+| **This relay needs an access token** / **didn't accept the access token** | Ask whoever runs the relay for a token, then paste it. |
+| **The relay doesn't allow this app** | Whoever runs the relay adds your web app's address to its allowed origins. |
+| **Something answered at …, but it isn't a Draft Canvas relay** | Check the address: it may be a website or a proxy's page. |
+| **Reconnecting to your relay…** | Keep working; your changes are sent when the relay is back. |
+| **Your organization doesn't allow this relay** | Your device's policy limits which relays can be used. Ask your administrator. |
 
 ## Privacy
 
@@ -143,6 +191,9 @@ stops when you turn it off or end the session.
 - With **Anyone with the link**, a small Draft Canvas relay passes along encrypted join requests, and
   a public STUN server helps browsers find each other. Both see IP addresses, never the diagram.
 - Direct invite links and reply codes contain IP addresses: send them only to the people you mean.
+- On a custom relay, everything goes through that relay, encrypted end to end between each person
+  and the owner. The relay sees IP addresses, when people are connected and how much they send,
+  never the diagram. No Draft Canvas server or STUN server is contacted.
 - The desktop app's local network link is the only unencrypted option.
 - Source references (the files and lines your shapes cite, and the diagram's
   [connected sources](connected-sources.md)) stay with the owner unless the owner ticks **Include

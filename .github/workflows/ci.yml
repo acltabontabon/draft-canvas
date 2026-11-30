@@ -41,6 +41,7 @@ jobs:
       revision: ${{ steps.source.outputs.revision }}
       full: ${{ steps.plan.outputs.full }}
       desktop: ${{ steps.plan.outputs.desktop }}
+      relay: ${{ steps.plan.outputs.relay }}
       reused: ${{ steps.reuse.outputs.reused }}
       performance: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
     steps:
@@ -153,6 +154,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The collaboration relay. Mandatory on every full run: its binary (artifact relay-linux-x64) is
+  # what the browser suites test collaboration against, so it is built even when only the app
+  # changed; its own checks (Rust, image, charts) run when the plan's relay scope says so.
+  relay:
+    needs: source
+    if: needs.source.outputs.full == 'true' && needs.source.outputs.reused != 'true'
+    uses: ./.github/workflows/relay-ci.yml
+    with:
+      ref: ${{ needs.source.outputs.revision }}
+      checks: ${{ needs.source.outputs.relay == 'true' }}
+
   shared:
     needs: source
     if: needs.source.outputs.full == 'true' && needs.source.outputs.reused != 'true'
@@ -185,11 +197,11 @@ jobs:
 
   # Split individual tests across four runners per engine, six for the slower WebKit suite.
   # Keep one worker per runner: parallel browsers on one CPU compete for frames and make
-  # interaction tests less stable. These 14 shards leave room for desktop and shared checks.
+  # interaction tests less stable. Firefox and WebKit use six shards to fit the journey timeout.
   # Retries stay on so a flaky test is *identified*: `--fail-on-flaky-tests` fails when a test only
   # passed on its retry, so a flake is fixed, not tolerated.
   e2e:
-    needs: [source, build]
+    needs: [source, build, relay]
     if: needs.source.outputs.full == 'true' && needs.source.outputs.reused != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -199,6 +211,8 @@ jobs:
         browser: [chromium, firefox, webkit]
         shard: [1, 2, 3, 4]
         include:
+          - { browser: firefox, shard: 5 }
+          - { browser: firefox, shard: 6 }
           - { browser: webkit, shard: 5 }
           - { browser: webkit, shard: 6 }
     env:
@@ -238,9 +252,15 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact-name }}
       - run: tar -xf verified-web.tar
+      # Where the relay suites look for it. A missing artifact fails here; nothing is skipped.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: relay-linux-x64
+          path: relay/target/release
+      - run: chmod +x relay/target/release/draft-canvas-relay && relay/target/release/draft-canvas-relay --version
       - id: journeys
         timeout-minutes: 15
-        run: npm run e2e -- --fully-parallel --shard=${{ matrix.shard }}/${{ matrix.browser == 'webkit' && 6 || 4 }} --fail-on-flaky-tests
+        run: npm run e2e -- --fully-parallel --shard=${{ matrix.shard }}/${{ matrix.browser == 'chromium' && 4 || 6 }} --fail-on-flaky-tests
       # These small artifact suites run once per engine, not once per journey shard. They consume
       # the verified build above; neither needs the site's dependencies or a rebuild.
       - if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' && matrix.shard == 1 && matrix.browser == 'chromium' }}
@@ -285,7 +305,7 @@ jobs:
 
   # Keep verify as the final gate for shared checks, desktop acceptance and every browser shard.
   verify:
-    needs: [source, workflows, build, shared, docs, e2e, desktop, security, performance]
+    needs: [source, workflows, build, relay, shared, docs, e2e, desktop, security, performance]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -294,6 +314,7 @@ jobs:
         env:
           FULL: ${{ needs.source.outputs.full }}
           DESKTOP: ${{ needs.source.outputs.desktop }}
+          RELAY: ${{ needs.source.outputs.relay }}
           REUSED: ${{ needs.source.outputs.reused }}
           PERFORMANCE: ${{ needs.source.outputs.performance }}
           RESULTS: ${{ toJSON(needs) }}
@@ -305,6 +326,9 @@ jobs:
           const desktop = process.env.DESKTOP;
           if (desktop !== 'true' && desktop !== 'false') throw new Error('Missing desktop scope');
           if (desktop === 'true' && full !== 'true') throw new Error('Desktop checks require full CI');
+          const relay = process.env.RELAY;
+          if (relay !== 'true' && relay !== 'false') throw new Error('Missing relay scope');
+          if (relay === 'true' && full !== 'true') throw new Error('Relay checks require full CI');
           const reused = process.env.REUSED;
           if (reused !== 'true' && reused !== 'false') throw new Error('Missing CI reuse decision');
           const performance = process.env.PERFORMANCE;
@@ -315,7 +339,7 @@ jobs:
           const required = new Set(['source', 'workflows', ...(full === 'true' ? ['security'] : []),
             ...(performance === 'true' ? ['performance'] : []),
             ...(reused === 'true' ? [] : full === 'true'
-              ? ['build', 'shared', 'e2e', ...(desktop === 'true' ? ['desktop'] : [])] : ['docs'])]);
+              ? ['build', 'relay', 'shared', 'e2e', ...(desktop === 'true' ? ['desktop'] : [])] : ['docs'])]);
           for (const [job, { result }] of Object.entries(results)) {
             const expected = required.has(job) ? 'success' : 'skipped';
             if (result !== expected) throw new Error(`${job}: expected ${expected}, got ${result}`);

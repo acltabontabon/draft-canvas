@@ -14,6 +14,12 @@ declare const __APP_VERSION__: string;
  */
 declare const __COLLAB_RELAY__: string;
 
+/**
+ * A self-hosted web build's collaboration policy, as JSON, or `''` for none (`VITE_COLLAB_POLICY`; see
+ * `collabPolicy` in vite.config.ts and `src/collab/relayPolicy.ts`).
+ */
+declare const __COLLAB_POLICY__: string;
+
 /** This build's What's New, read out of CHANGELOG.md by vite.config.ts — see `releaseHighlights` there. */
 declare module 'virtual:release-highlights' {
   const releases: import('./releases/types').ProductRelease[];

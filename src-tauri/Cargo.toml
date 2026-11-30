@@ -50,6 +50,8 @@ subtle = "2.6.1"
 serde = { version = "1", features = ["derive"] }
 # `raw_value` keeps the servers Draft Canvas leaves alone in Junie's mcp.json exactly as written (`agent/clients.rs`).
 serde_json = { version = "1", features = ["raw_value"] }
+# Relay endpoints read the way the page's `URL` reads them (`relay.rs`); already in the tree through Tauri.
+url = "2.5"
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
@@ -78,12 +80,14 @@ flate2 = "1.1"
 rustix = { version = "1.1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_Security_Credentials"] }
 
 # Same major versions Tauri already resolves, for the "edited" dot and proxy icon on the window.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3"
 objc2-foundation = "0.3"
+# Relay access tokens in the login keychain (`relay.rs`); already in the tree, under rustls.
+security-framework = "3"
 # Whether the folder holding the app can be written to before an update tries (`updater/backend.rs`).
 libc = "0.2"
 

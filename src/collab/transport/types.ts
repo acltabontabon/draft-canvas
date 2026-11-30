@@ -7,11 +7,12 @@
 export type TransportState = 'connecting' | 'open' | 'degraded' | 'closed';
 export type SendPriority = 'commit' | 'presence';
 export interface CollabTransport {
-  readonly kind: 'webrtc' | 'socket' | 'loopback';
+  readonly kind: 'webrtc' | 'socket' | 'relay' | 'loopback';
   readonly state: TransportState;
   /**
    * What this connection's far end is authenticated by, the same text at both ends: for WebRTC, the
-   * owner's DTLS certificate fingerprint, which the browser checks in the handshake. A proof of a
+   * owner's DTLS certificate fingerprint, which the browser checks in the handshake; for a session a
+   * custom relay carries, a secret derived with the channel's keys (`Exchange.carry`). A proof of a
    * resume key is made over it, so one made for this connection is no use on any other. Absent where
    * the connection authenticates nothing (the local network socket, a test's loopback).
    */

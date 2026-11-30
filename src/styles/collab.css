@@ -1787,3 +1787,130 @@
     animation-delay: 0ms !important;
   }
 }
+
+/* ---------------------------------------------------- custom relays (BYOR) -- */
+
+/* A relay the session can run through: its own row under the two peer-to-peer choices. */
+.dc-collab-option[data-wide] {
+  grid-column: 1 / -1;
+}
+
+.dc-collab-option .dc-select {
+  margin-top: 4px;
+  max-width: 100%;
+}
+
+/* Use your own relay: one address, a token only when the relay asks, one button. */
+.dc-relay-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dc-relay-connect .dc-collab-field input {
+  max-width: none;
+}
+
+.dc-relay-connect-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.dc-relay-connect-row > p {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.dc-relay-connect-row .dc-collab-hint[data-tone='on'] {
+  color: var(--dc-text-muted);
+}
+
+.dc-relay-connect-token {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: dc-relay-reveal var(--dc-dur, 160ms) var(--dc-ease-out, ease-out);
+}
+
+.dc-relay-connect-detail {
+  color: var(--dc-text-faint);
+  font-size: 11.5px;
+}
+
+.dc-relay-connect-detail summary {
+  cursor: pointer;
+  width: max-content;
+}
+
+.dc-relay-connect-detail code {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--dc-mono);
+  word-break: break-all;
+}
+
+.dc-collab-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dc-collab-check input {
+  margin: 0;
+  accent-color: var(--dc-selection);
+}
+
+/* Before someone connects to a relay an invitation chose: where it goes, said once and plainly. */
+.dc-collab-relay-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius);
+  background: var(--dc-surface);
+  text-align: left;
+}
+
+.dc-collab-relay-note p {
+  margin: 0;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dc-collab-relay-note strong {
+  color: var(--dc-text);
+  font-weight: 600;
+  word-break: break-all;
+}
+
+@keyframes dc-relay-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-relay-connect-token {
+    animation: none;
+  }
+}
+
+.dc-collab-textrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+/* Inside Collaborate's centred column the form reads left to right, like its fields elsewhere. */
+.dc-collab-centred .dc-collab-relay-setup {
+  text-align: left;
+}

@@ -1349,7 +1349,8 @@ describe('from the app', () => {
     await h.settle();
     expect(h.ui.canvasCommand).not.toHaveBeenCalled();
 
-    h.store.update({ doc: { kind: 'quick', dirty: false } });
+    await h.controller.newQuickDraft();
+    await h.settle();
     for (const command of ['commands', 'arrange', 'find-replace', 'canvas-settings'] as const) h.hostEvent({ type: 'menu', command });
     await h.settle();
     expect(vi.mocked(h.ui.canvasCommand).mock.calls.map(([command]) => command)).toEqual(['commands', 'arrange', 'find-replace', 'canvas-settings']);

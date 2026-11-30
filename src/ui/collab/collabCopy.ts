@@ -140,3 +140,47 @@ export function writeConnectionPreferences(preferences: ConnectionPreferences): 
   writePreference(NETWORK_KEY, preferences.localOnly ? 'local' : 'internet');
   writePreference(SERVER_KEY, preferences.server.trim().slice(0, 64));
 }
+
+/* ------------------------------------------------------------ custom relays -- */
+
+/**
+ * Why a custom relay couldn't be used, said without networking words. A browser can't tell a wrong
+ * address from a closed firewall, a VPN that's off or a certificate this device doesn't trust — all it
+ * sees is a connection that never opened — so `unreachable` names the likely causes rather than
+ * guessing one.
+ */
+export function relayFailureMessage(failure: string, host: string): string {
+  switch (failure) {
+    case 'unreachable':
+      return `Draft Canvas couldn’t reach the relay at ${host}. Check your network or VPN connection and the address, then try again.`;
+    case 'not-a-relay':
+      return `Something answered at ${host}, but it isn’t a Draft Canvas relay. Check the address.`;
+    case 'incompatible':
+      return `The relay at ${host} speaks a different version of the relay protocol. It, or this app, may need an update.`;
+    case 'needs-token':
+      return 'This relay needs an access token.';
+    case 'unauthorized':
+      return 'The relay didn’t accept the access token. Check it, or ask whoever runs the relay for a new one.';
+    case 'token-expired':
+      return 'The access token has expired. Ask whoever runs the relay for a new one.';
+    case 'origin':
+      return `The relay at ${host} doesn’t allow this app. Whoever runs it can allow it.`;
+    case 'no-carry':
+      return `The relay at ${host} can’t carry sessions.`;
+    case 'busy':
+      return 'The relay is busy right now. Try again in a minute.';
+    case 'timeout':
+      return 'The relay took too long to answer. Try again.';
+    case 'restarting':
+      return 'The relay is restarting. Try again in a moment.';
+    case 'not-allowed':
+      return 'Your organization doesn’t allow this relay.';
+    case 'not-owner':
+      return 'Someone else already holds this session’s room on the relay. Start the session again.';
+    default:
+      return `Couldn’t use the relay at ${host}.`;
+  }
+}
+
+/** What a relay can see, in one sentence, wherever someone is about to use one. */
+export const RELAY_SEES = 'It sees IP addresses and when people are connected, never the diagram.';

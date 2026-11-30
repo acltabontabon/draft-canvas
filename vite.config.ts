@@ -5,6 +5,9 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { whatsNew } from './scripts/changelog.mjs';
+// With their extensions: the config is loaded by Node itself, which resolves no other way.
+import { endpointOrigin } from './src/collab/relayEndpoint.ts';
+import { readPolicy } from './src/collab/relayPolicy.ts';
 
 /**
  * About → What's New, read out of CHANGELOG.md at build time — never a second copy of the words, and
@@ -70,19 +73,56 @@ function collabRelay(mode: string, command: 'serve' | 'build'): string {
 }
 
 /**
+ * An organization's collaboration policy for a self-hosted web build (`__COLLAB_POLICY__`), from
+ * `VITE_COLLAB_POLICY`: the policy's JSON, or the path of a file holding it. Read with the app's own
+ * reader (`src/collab/relayPolicy.ts`), and refused here if it is invalid — a build must not ship a
+ * policy that turns collaboration off by accident. Empty means no policy.
+ */
+function collabPolicy(mode: string): string {
+  const configured = (loadEnv(mode, process.cwd(), 'VITE_COLLAB_POLICY').VITE_COLLAB_POLICY ?? '').trim();
+  if (configured === '') return '';
+  const text = configured.startsWith('{') ? configured : readFileSync(configured, 'utf8');
+  const policy = readPolicy(text, 'build');
+  if (policy.state.kind === 'invalid') throw new Error(`VITE_COLLAB_POLICY can't be used: ${policy.state.problem}`);
+  return JSON.stringify(JSON.parse(text));
+}
+
+/**
+ * Where collaboration may connect, as `connect-src` sources: the relay that introduces people for
+ * peer-to-peer sessions, by its exact origin, and custom relays (Bring Your Own Relay).
+ *
+ * A custom relay can be anywhere its organization runs it, and a page's CSP can't learn new addresses
+ * after it loads, so an app that lets people add their own relays allows `wss:` — encrypted WebSockets
+ * to any host — plus this device's loopback for local testing. Which relay a session actually uses is
+ * then checked by the app itself (`relayPolicy.ts`), not by the browser; SECURITY.md says so. A build
+ * whose policy forbids unknown relays names exactly the relays it allows instead, and that list is
+ * enforced by the browser again. Nothing else in the policy widens: no other scheme, no HTTP.
+ */
+function collabSources(relay: string, policyText: string): string[] {
+  const sources = relay ? [new URL(relay).origin] : [];
+  const policy = policyText ? readPolicy(policyText, 'build') : null;
+  if (policy && !policy.unknownRelays) {
+    for (const allowed of policy.relays) sources.push(endpointOrigin(allowed.endpoint));
+  } else {
+    sources.push('wss:', 'ws://localhost:*', 'ws://127.0.0.1:*');
+  }
+  return [...new Set(sources)];
+}
+
+/**
  * The privacy promise, enforced by the browser rather than by good intentions.
  *
- * `connect-src` names `'self'` and the collaboration relay, and nothing else: no fetch, XHR,
- * WebSocket or beacon can reach any other origin — if a dependency ever tried to phone home with
- * canvas content, the browser would refuse. The relay only ever carries messages the two browsers
- * have already encrypted with a key it never sees. The one same-origin exception is the offline
- * Service Worker (Phase 6): it fetches its own precached shell assets and checks for a newer build
- * of the app itself, never anything you've drawn.
+ * `connect-src` names `'self'` and collaboration's relays (`collabSources`), and nothing else: no
+ * fetch, XHR or beacon can reach any other origin, and no WebSocket any address but an encrypted one —
+ * if a dependency ever tried to phone home with canvas content over HTTP, the browser would refuse.
+ * Every relay only ever carries messages the browsers have already encrypted with keys it never sees.
+ * The one same-origin exception is the offline Service Worker (Phase 6): it fetches its own precached
+ * shell assets and checks for a newer build of the app itself, never anything you've drawn.
  *
  * It is injected only into the production build: the same directive would block
  * Vite's hot-reload socket during development.
  */
-const contentSecurityPolicyFor = (relay: string) => [
+const contentSecurityPolicyFor = (sources: string[]) => [
   "default-src 'self'",
   "script-src 'self'",
   // 'unsafe-inline' for styles stays: React Flow positions nodes, edges and its viewport through
@@ -93,14 +133,12 @@ const contentSecurityPolicyFor = (relay: string) => [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  relay ? `connect-src 'self' ${new URL(relay).origin}` : "connect-src 'self'",
+  sources.length > 0 ? `connect-src 'self' ${sources.join(' ')}` : "connect-src 'self'",
   "form-action 'none'",
   "base-uri 'self'",
   "object-src 'none'",
 ].join('; ')
   // The opt-in starters gallery (`src/gallery/remote.ts`) reads public files from GitHub's raw host.
-  // Added here rather than in the list, which the desktop's local-network guest page reuses
-  // (`src-tauri/src/collab/server.rs`): a page served over the LAN never reaches the internet.
   .replace("connect-src 'self'", "connect-src 'self' https://raw.githubusercontent.com");
 
 /**
@@ -125,7 +163,7 @@ function thirdPartyLicenses(): Plugin {
   };
 }
 
-function contentSecurityPolicy(relay: string): Plugin {
+function contentSecurityPolicy(sources: string[]): Plugin {
   return {
     name: 'draft-canvas:csp',
     apply: 'build',
@@ -134,7 +172,7 @@ function contentSecurityPolicy(relay: string): Plugin {
       handler: (html) =>
         html.replace(
           '<head>',
-          `<head>\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicyFor(relay)}" />`,
+          `<head>\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicyFor(sources)}" />`,
         ),
     },
   };
@@ -182,6 +220,7 @@ function workerSafeEntities(): Plugin {
 export default defineConfig(({ mode, command }) => {
   const desktop = mode === 'desktop';
   const relay = collabRelay(mode, command);
+  const policy = collabPolicy(mode);
   return {
     base: './',
     // The dev server pre-bundles the highlighter once for the page and the agent's worker alike, and a
@@ -194,6 +233,7 @@ export default defineConfig(({ mode, command }) => {
       __DESKTOP__: JSON.stringify(desktop),
       __APP_VERSION__: JSON.stringify(appVersion(desktop)),
       __COLLAB_RELAY__: JSON.stringify(relay),
+      __COLLAB_POLICY__: JSON.stringify(policy),
     },
     plugins: [
       react(),
@@ -202,7 +242,7 @@ export default defineConfig(({ mode, command }) => {
       ...(desktop
         ? [withoutServiceWorker()]
         : [
-            contentSecurityPolicy(relay),
+            contentSecurityPolicy(collabSources(relay, policy)),
             // Offline app-shell caching (Phase 6). `generateSW` means Workbox builds
             // the whole Service Worker from this config — no hand-written SW source,
             // so the plugin stays a devDependency and no new runtime dependency is

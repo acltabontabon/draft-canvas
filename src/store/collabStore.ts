@@ -66,6 +66,23 @@ export interface CollabState {
    * is told it. Changing it never changes the owner's file.
    */
   sharesSources: boolean;
+  /**
+   * The custom relay that carries this session (Bring Your Own Relay), or `null` when the session is
+   * direct, peer to peer. `host` is what people are shown; the endpoint is the canonical address.
+   */
+  relay: SessionRelay | null;
+  /**
+   * The owner's: why a custom relay refused for good (`RelayFailure` in `collab/transport/relayV2.ts`,
+   * or `not-owner`), while `rendezvous` is `unavailable` because of it.
+   */
+  relayProblem: string | null;
+}
+
+export interface SessionRelay {
+  endpoint: string;
+  host: string;
+  /** What the person calls it, if it is one of their saved relays. */
+  name?: string;
 }
 
 export interface KnockView {
@@ -99,6 +116,8 @@ export const COLLAB_AT_REST: CollabState = {
   rendezvous: 'off',
   authors: {},
   sharesSources: false,
+  relay: null,
+  relayProblem: null,
 };
 
 export const useCollabStore = create<CollabState>(() => COLLAB_AT_REST);

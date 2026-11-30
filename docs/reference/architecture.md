@@ -229,7 +229,24 @@ provisional until committed, and join the normal undo history
 ## Live collaboration
 
 - The owner's editor holds the authoritative file and saves it as usual. Others connect over WebRTC,
-  or through the desktop app's LAN relay.
+  through the desktop app's LAN relay, or through a custom relay (Bring Your Own Relay).
+- One engine (`HostSession`, `GuestSession`) runs every session; transports differ underneath it:
+
+  ```
+  HostSession / GuestSession        diff, apply, sanitize, presence, resume
+            │  CollabTransport      whole messages, a state, a binding
+   ┌────────┼─────────────┬───────────────────┐
+   WebRTC   LAN socket    carry channel        loopback (tests)
+   (peer)   (desktop)     (custom relay, E2EE)
+  ```
+
+- A custom relay speaks [protocol version 2](relay-protocol.md): the same sealed knock as the
+  introducing relay, then one carry channel per collaborator, encrypted with keys from the knock
+  (`collab/carryCipher.ts`, `transport/carry.ts`). The official relay is `relay/`; Draft Canvas runs
+  none that carry sessions.
+- Every collaboration socket asks one gate when it opens (`collab/relayPolicy.ts`): an organization's
+  policy, and the canonical relay endpoint (`collab/relayEndpoint.ts`). Relays a person uses are a
+  device preference (`store/relayStore.ts`), never part of a diagram.
 - The rendezvous relay forwards only the connection handshake, sealed with a key from the link's
   fragment; direct invites work without it. What it keeps is in
   [Website](website.md#the-collaboration-relay).

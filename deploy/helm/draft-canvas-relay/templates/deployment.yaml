@@ -1,0 +1,97 @@
+{{- $config := include "relay.configSecret" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "relay.fullname" . }}
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+spec:
+  # Always one, never configurable: sessions live in this one process's memory.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "relay.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "relay.selectorLabels" . | nindent 8 }}
+      annotations:
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if and .Values.config.toml (not .Values.config.existingSecret) }}
+        # A changed inline config restarts the pod; an existing Secret's tokens reload on SIGHUP.
+        checksum/config: {{ .Values.config.toml | sha256sum }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: relay
+          image: "{{ .Values.image.repository }}:{{ required "image.tag must be set to a relay release, such as 2.0.0" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [serve, --host, 0.0.0.0]
+          env:
+            {{- if $config }}
+            - name: DCR_CONFIG
+              value: /etc/draft-canvas-relay/relay.toml
+            {{- end }}
+            {{- range $name, $value := .Values.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          ports:
+            - name: relay
+              containerPort: 8080
+          {{- if $config }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/draft-canvas-relay
+              readOnly: true
+          {{- end }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          {{- $base := .Values.env.DCR_BASE_PATH | default "" }}
+          livenessProbe:
+            httpGet:
+              path: {{ printf "%s/health" $base }}
+              port: relay
+            periodSeconds: 20
+          readinessProbe:
+            # 503 while draining, so the Service stops sending new sockets at once.
+            httpGet:
+              path: {{ printf "%s/ready" $base }}
+              port: relay
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      {{- if $config }}
+      volumes:
+        - name: config
+          secret:
+            secretName: {{ $config }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

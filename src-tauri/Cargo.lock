@@ -1065,6 +1065,7 @@ dependencies = [
  "objc2-foundation",
  "proptest",
  "rustix",
+ "security-framework",
  "semver",
  "serde",
  "serde_json",
@@ -1085,6 +1086,7 @@ dependencies = [
  "toml_edit 0.25.20+spec-1.1.0",
  "ts-rs",
  "tungstenite",
+ "url",
  "uuid",
  "windows-sys 0.61.2",
 ]
