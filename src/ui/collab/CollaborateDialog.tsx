@@ -1,5 +1,9 @@
-import { lazy, Suspense, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_STUN, peerConnectionsAvailable } from '../../collab/connect';
+import type { RelayAccess } from '../../collab/lobby';
+import { endpointHost } from '../../collab/relayEndpoint';
+import { collaborationAllowed, peerToPeerAllowed, POLICY_INVALID_MESSAGE, vetRelay } from '../../collab/relayPolicy';
+import { effectiveMethod, preferredRelay, relayAccess, useRelayStore } from '../../store/relayStore';
 import { MAX_COLLABORATORS, readName, type PeerView, type Role } from '../../collab/protocol';
 import { hasSourceReferences } from '../../document/sources';
 import { leaveSessionKeepingView, setCollaboratorRole, setSessionSharesSources, startHosting, stopHosting } from '../../store/collabBridge';
@@ -13,7 +17,21 @@ import { Icon, type IconName } from '../common/Icon';
 import { Modal } from '../common/Modal';
 import { ShareSourcesOption } from '../common/ShareSourcesOption';
 import { canShareLink, copyText, looksLikeCode, pasteText, shareLink } from './clipboard';
-import { END_MESSAGES, isLookalike, LINK_LABELS, LOOKALIKE_WARNING, readConnectionPreferences, readDisplayName, returningNote, ROLE_LABELS, writeConnectionPreferences, writeDisplayName } from './collabCopy';
+import {
+  END_MESSAGES,
+  isLookalike,
+  LINK_LABELS,
+  LOOKALIKE_WARNING,
+  readConnectionPreferences,
+  readDisplayName,
+  RELAY_SEES,
+  relayFailureMessage,
+  returningNote,
+  ROLE_LABELS,
+  writeConnectionPreferences,
+  writeDisplayName,
+} from './collabCopy';
+import { RelayConnect } from './RelayConnect';
 import { useInviteStore } from './inviteStore';
 import { openLobby } from './lobbyStore';
 import { answerKnock } from '../../store/collabBridge';
@@ -44,25 +62,71 @@ export function CollaborateDialog() {
   );
 }
 
+type StartMode = 'link' | 'network' | 'relay';
+
 function Start() {
   const [name, setName] = useState(readDisplayName);
   const [network, setNetwork] = useState(() => readConnectionPreferences());
   const [ownServer, setOwnServer] = useState(() => network.server.trim() !== '');
   const serverId = useId();
-  // The desktop app can always host: its local network link needs no peer connections.
-  const available = peerConnectionsAvailable() || onDesktop();
+  const relaySelectId = useId();
+  const { profiles, policy, preferred, loaded, method } = useRelayStore(
+    useShallow((state) => ({ profiles: state.profiles, policy: state.policy, preferred: preferredRelay(state), loaded: state.loaded, method: effectiveMethod(state) })),
+  );
+  const usable = profiles.filter((profile) => vetRelay(profile.endpoint, policy).ok);
+  const directAllowed = peerToPeerAllowed(policy);
+  // What the person chose here; until they choose, the saved choice decides — once the saved relays are read.
+  const [chosen, setChosen] = useState<StartMode | null>(null);
+  const mode: StartMode = directAllowed ? chosen ?? (method === 'relay' ? 'relay' : network.localOnly ? 'network' : 'link') : 'relay';
+  // Use your own relay: the address field, shown when asked for or when a relay is the only way.
+  const [connecting, setConnecting] = useState(false);
+  const setupAccess = useRef<RelayAccess | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    void useRelayStore.getState().load();
+  }, []);
+  const relay = mode === 'relay' ? preferred : null;
+  // The desktop app can always host: its local network link needs no peer connections. A custom relay needs none at all.
+  const available = mode === 'relay' ? relay !== null : peerConnectionsAvailable() || onDesktop();
   // Asked only of a diagram that cites or lists a source, and off every time a session is started.
   const [citesSources] = useState(() => hasSourceReferences(fileOf(useEditorStore.getState())));
   const [shareSources, setShareSources] = useState(false);
+  const blocked = !collaborationAllowed(policy);
 
-  const start = () => {
+  const start = async () => {
     // As every collaborator will read it: the greeting is signed over this exact name, and one they
     // read differently (doubled spaces, an invisible character, past the length limit) never verifies.
     const trimmed = readName(name);
     if (!trimmed) return;
     writeDisplayName(trimmed);
+    if (mode === 'relay') {
+      if (!relay) return;
+      // Asked again now: a policy may have changed since the relay was chosen.
+      const saved = await relayAccess(relay.endpoint);
+      if (!saved) return setProblem(relayFailureMessage('not-allowed', endpointHost(relay.endpoint)));
+      const tested = setupAccess.current;
+      const access = tested?.endpoint === saved.endpoint && tested.token ? tested : saved;
+      if (relay.auth === 'token' && !access.token) {
+        setConnecting(true);
+        return setProblem(relayFailureMessage('needs-token', endpointHost(relay.endpoint)));
+      }
+      useRelayStore.getState().setMethod('relay');
+      try {
+        startHosting({ name: trimmed, shareSources: citesSources && shareSources, relay: { endpoint: relay.endpoint, host: endpointHost(relay.endpoint), name: relay.name } });
+      } catch (error) {
+        return setProblem(error instanceof Error ? error.message : 'The session couldn’t start.');
+      }
+      // Everything goes through the relay: knocks, then each person's session. Nothing peer to peer.
+      openLobby(trimmed, access);
+      return;
+    }
+    useRelayStore.getState().setMethod('direct');
     writeConnectionPreferences(ownServer ? network : { ...network, server: '' });
-    startHosting({ name: trimmed, shareSources: citesSources && shareSources });
+    try {
+      startHosting({ name: trimmed, shareSources: citesSources && shareSources });
+    } catch (error) {
+      return setProblem(error instanceof Error ? error.message : 'The session couldn’t start.');
+    }
     // The waiting room opens with the session: one link, and people knock to come in — through the
     // relay, so only when the owner chose "Anyone with the link". On "Only my network" nothing
     // outside the network is contacted: people come in by direct invite, or the desktop's local link.
@@ -70,7 +134,17 @@ function Start() {
     else openLobby(trimmed);
   };
 
-  const privacy = network.localOnly ? (
+  const pick = (next: StartMode) => {
+    setChosen(next);
+    setProblem(null);
+    if (next !== 'relay') setNetwork({ ...network, localOnly: next === 'network' });
+  };
+
+  const privacy = mode === 'relay' ? (
+    <span>
+      {relay ? `Everything goes through ${relay.name}, encrypted end to end between you and each person you let in. ${RELAY_SEES}` : 'Your relay carries the whole session, encrypted end to end.'}
+    </span>
+  ) : network.localOnly ? (
     <span>Nothing leaves your network — no relay, no STUN server. Your diagram goes straight from your browser to theirs, encrypted.</span>
   ) : (
     <>
@@ -114,41 +188,100 @@ function Start() {
           <span aria-hidden="true">3</span>You let them in
         </li>
       </ol>
-      {!available && (
+      {blocked ? (
         <p className="dc-collab-error" role="alert">
-          This browser can’t make direct connections, so it can’t host a session. Try a current Chrome, Edge, Firefox or
-          Safari.
+          {policy.state.kind === 'invalid' ? POLICY_INVALID_MESSAGE : 'Your organization has turned off live sessions on this device.'}
         </p>
+      ) : (
+        !available &&
+        mode !== 'relay' && (
+          <p className="dc-collab-error" role="alert">
+            This browser can’t make direct connections, so it can’t host a session. Try a current Chrome, Edge, Firefox or
+            Safari.
+          </p>
+        )
       )}
       <form
         className="dc-collab-form"
         onSubmit={(event) => {
           event.preventDefault();
-          start();
+          void start();
         }}
       >
         <NameTag value={name} onChange={setName} />
-        <fieldset className="dc-collab-choice">
+        <fieldset className="dc-collab-choice" disabled={blocked}>
           <legend>Who can join?</legend>
-          <Choice
-            name="collab-network"
-            checked={!network.localOnly}
-            icon="globe"
-            title="Anyone with the link"
-            detail="Any home or office. You decide who gets in."
-            onSelect={() => setNetwork({ ...network, localOnly: false })}
-          />
-          <Choice
-            name="collab-network"
-            checked={network.localOnly}
-            icon="lock"
-            title="Only my network"
-            detail="Same Wi‑Fi only. You invite people one by one."
-            onSelect={() => setNetwork({ ...network, localOnly: true })}
-          />
+          {directAllowed && (
+            <>
+              <Choice name="collab-network" checked={mode === 'link'} icon="globe" title="Anyone with the link" detail="Any home or office. You decide who gets in." onSelect={() => pick('link')} />
+              <Choice name="collab-network" checked={mode === 'network'} icon="lock" title="Only my network" detail="Same Wi‑Fi only. You invite people one by one." onSelect={() => pick('network')} />
+            </>
+          )}
+          {usable.length > 0 && (
+            <Choice
+              wide
+              name="collab-network"
+              checked={mode === 'relay'}
+              icon="relay"
+              title={preferred && mode === 'relay' ? `Through ${preferred.name}` : 'Through a custom relay'}
+              detail="Anyone with the link, through a relay you choose. Encrypted end to end."
+              onSelect={() => {
+                pick('relay');
+                if (!preferred && usable[0]) useRelayStore.getState().select(usable[0].id);
+              }}
+            >
+              {mode === 'relay' && (usable.length > 1 || !preferred) && (
+                <select
+                  id={relaySelectId}
+                  className="dc-select"
+                  aria-label="Relay"
+                  value={preferred?.id ?? ''}
+                  onChange={(event) => useRelayStore.getState().select(event.target.value)}
+                >
+                  {!preferred && <option value="" disabled>Choose a relay</option>}
+                  {usable.map((profile) => (
+                    <option key={profile.id} value={profile.id}>
+                      {profile.name === endpointHost(profile.endpoint) ? profile.name : `${profile.name} · ${endpointHost(profile.endpoint)}`}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Choice>
+          )}
         </fieldset>
+        {!blocked && ((connecting || (mode === 'relay' && usable.length === 0 && policy.unknownRelays)) ? (
+          <div className="dc-collab-relay-setup">
+            <RelayConnect
+              autoFocus={connecting}
+              initial={relay?.endpoint}
+              onConnected={(access) => {
+                setupAccess.current = access;
+                setConnecting(false);
+                pick('relay');
+              }}
+            />
+          </div>
+        ) : (
+          <div className="dc-collab-textrow">
+            {policy.unknownRelays && (
+              <button type="button" className="dc-collab-textbutton" onClick={() => setConnecting(true)}>
+                Use your own relay…
+              </button>
+            )}
+            {usable.length > 0 && (
+              <button type="button" className="dc-collab-textbutton" onClick={() => useUiStore.getState().setCollabSettingsOpen(true)}>
+                Manage relays
+              </button>
+            )}
+          </div>
+        ))}
+        {problem && (
+          <p className="dc-collab-error" role="alert">
+            {problem}
+          </p>
+        )}
         {citesSources && <ShareSourcesOption checked={shareSources} onChange={setShareSources} />}
-        <Button type="submit" variant="solid" icon="people" className="dc-collab-go" disabled={!available || !readName(name)}>
+        <Button type="submit" variant="solid" icon="people" className="dc-collab-go" disabled={!loaded || blocked || !available || !readName(name)}>
           Start session
         </Button>
       </form>
@@ -157,14 +290,33 @@ function Start() {
 }
 
 /** One of a few big, plain choices: a radio button the size of its explanation. */
-function Choice({ name, checked, icon, title, detail, onSelect }: { name: string; checked: boolean; icon: IconName; title: string; detail: string; onSelect: () => void }) {
+function Choice({
+  name,
+  checked,
+  icon,
+  title,
+  detail,
+  onSelect,
+  wide = false,
+  children,
+}: {
+  name: string;
+  checked: boolean;
+  icon: IconName;
+  title: string;
+  detail: string;
+  onSelect: () => void;
+  wide?: boolean;
+  children?: ReactNode;
+}) {
   return (
-    <label className="dc-collab-option" data-checked={checked ? 'true' : undefined}>
+    <label className="dc-collab-option" data-checked={checked ? 'true' : undefined} data-wide={wide ? '' : undefined}>
       <input type="radio" name={name} checked={checked} onChange={onSelect} />
       <Icon name={icon} />
       <span className="dc-collab-option-text">
         <span className="dc-collab-option-title">{title}</span>
         <span className="dc-collab-option-detail">{detail}</span>
+        {children}
       </span>
     </label>
   );
@@ -190,16 +342,23 @@ function Hosting({ onClose }: { onClose: () => void }) {
   const scene = useHostScene();
   const present = peers.filter((peer) => peer.link !== 'gone');
   const full = present.length >= MAX_COLLABORATORS;
+  const relay = useCollabStore((state) => state.relay);
   return (
     <div className="dc-collab">
       <SessionScene
         owner={{ name: selfName, color: 0, you: true }}
         people={scene}
         privacy={
-          <span>
-            The link only introduces your browsers. Your diagram never passes through the relay — it goes straight between
-            browsers, encrypted — and none of it is stored.
-          </span>
+          relay ? (
+            <span>
+              Everything goes through {relay.name ?? relay.host}, encrypted end to end between you and each person you let in. {RELAY_SEES}
+            </span>
+          ) : (
+            <span>
+              The link only introduces your browsers. Your diagram never passes through the relay — it goes straight between
+              browsers, encrypted — and none of it is stored.
+            </span>
+          )
         }
       />
       <Knocks />
@@ -238,7 +397,8 @@ function Hosting({ onClose }: { onClose: () => void }) {
           {!full && <EmptySeat first={present.length === 0} room={MAX_COLLABORATORS - present.length} />}
         </div>
       </section>
-      {LanShare && (
+      {/* A session on a custom relay stays on it: no local network link beside it. */}
+      {LanShare && !relay && (
         <Suspense fallback={null}>
           <LanShare />
         </Suspense>
@@ -303,6 +463,38 @@ function EmptySeat({ first, room }: { first: boolean; room: number }) {
  */
 function InviteCard({ full }: { full: boolean }) {
   const rendezvous = useCollabStore((state) => state.rendezvous);
+  const relay = useCollabStore((state) => state.relay);
+  const relayProblem = useCollabStore((state) => state.relayProblem);
+  if (relay) return <RelayInviteCard full={full} rendezvous={rendezvous} relay={relay} problem={relayProblem} />;
+  return <DirectInviteCard full={full} rendezvous={rendezvous} />;
+}
+
+/**
+ * How people get into a session a custom relay carries: its one link, and only that. There is no direct
+ * invite to fall back to — that would take the session off the relay its owner chose.
+ */
+function RelayInviteCard({ full, rendezvous, relay, problem }: { full: boolean; rendezvous: string; relay: { host: string; name?: string }; problem: string | null }) {
+  return (
+    <section className="dc-collab-card" aria-labelledby="dc-collab-invite">
+      <h3 id="dc-collab-invite" className="dc-collab-card-title">
+        Invite people
+      </h3>
+      {rendezvous === 'unavailable' ? (
+        <p className="dc-collab-error" role="alert">
+          {relayFailureMessage(problem ?? 'unreachable', relay.host)}
+        </p>
+      ) : rendezvous === 'connecting' && !useCollabStore.getState().sessionLink ? (
+        <p className="dc-collab-hint dc-collab-waiting" aria-live="polite">
+          Connecting to {relay.name ?? relay.host}…
+        </p>
+      ) : (
+        <SessionLink full={full} />
+      )}
+    </section>
+  );
+}
+
+function DirectInviteCard({ full, rendezvous }: { full: boolean; rendezvous: string }) {
   // An invite already under way keeps the card on it.
   const [direct, setDirect] = useState(() => useInviteStore.getState().stage.kind !== 'idle');
   const linkPossible = rendezvous === 'connecting' || rendezvous === 'open';
@@ -635,6 +827,7 @@ function Joined({ onClose }: { onClose: () => void }) {
   const { selfName, selfColor, access, status, endReason } = useCollabStore(
     useShallow((state) => ({ selfName: state.selfName, selfColor: state.selfColor, access: state.access, status: state.status, endReason: state.endReason })),
   );
+  const relay = useCollabStore((state) => state.relay);
   const present = peers.filter((peer) => peer.link !== 'gone');
   const owner = present.find((peer) => peer.role === 'owner');
   const others = present.filter((peer) => peer.role !== 'owner');
@@ -648,7 +841,15 @@ function Joined({ onClose }: { onClose: () => void }) {
         <SessionScene
           owner={{ name: owner?.name ?? 'Owner', color: owner?.color ?? 0 }}
           people={scene}
-          privacy={<span>You’re connected straight to the owner’s browser, encrypted. The diagram never passes through Draft Canvas.</span>}
+          privacy={
+            relay ? (
+              <span>
+                You’re connected to the owner through {relay.name ?? relay.host}, encrypted end to end. {RELAY_SEES}
+              </span>
+            ) : (
+              <span>You’re connected straight to the owner’s browser, encrypted. The diagram never passes through Draft Canvas.</span>
+            )
+          }
         />
       )}
       {status === 'ended' && endReason ? (
@@ -657,8 +858,9 @@ function Joined({ onClose }: { onClose: () => void }) {
         </p>
       ) : status === 'reconnecting' ? (
         <p className="dc-collab-hint" role="status">
-          Reconnecting to the owner… Your edits wait and are sent once you’re back. If this doesn’t recover, ask them to
-          re-invite you.
+          {relay
+            ? `Reconnecting through ${relay.name ?? relay.host}… Your edits wait and are sent once you’re back.`
+            : 'Reconnecting to the owner… Your edits wait and are sent once you’re back. If this doesn’t recover, ask them to re-invite you.'}
         </p>
       ) : (
         <p className="dc-collab-lead">

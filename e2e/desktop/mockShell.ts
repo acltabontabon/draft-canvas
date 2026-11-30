@@ -88,6 +88,7 @@ export async function installMockShell(page: Page): Promise<void> {
     }
     const files = new Map<string, Held>();
     const recovery = new Map<string, { entry: Record<string, unknown>; text: string }>();
+    const relaySecrets = new Map<string, string>();
     const docsImages = new Map<string, string>();
     /** The note's JSON, as the shell lifts it out (`docs.rs`'s `marker_of`). */
     const noteOf = (svg: string) => {
@@ -509,6 +510,11 @@ export async function installMockShell(page: Page): Promise<void> {
       recovery_read: (args: { id: string }) => ({ text: recovery.get(args.id)!.text }),
       recovery_discard: (args: { id: string }) => void recovery.delete(args.id),
       settings_set: (args: { patch: Record<string, unknown> }) => (settings = { ...settings, ...args.patch }),
+      // Custom relays: no organization policy, and a keychain that keeps tokens for this page only.
+      relay_policy_read: () => ({ policy: { state: 'none' }, secrets: true }),
+      relay_secret_get: (args: { endpoint: string }) => relaySecrets.get(args.endpoint) ?? null,
+      relay_secret_set: (args: { endpoint: string; token: string }) => void relaySecrets.set(args.endpoint, args.token),
+      relay_secret_delete: (args: { endpoint: string }) => void relaySecrets.delete(args.endpoint),
       ask: (args: { title: string; message: string; buttons: string[] }) => {
         asked.push(args);
         return answers.shift() ?? args.buttons.length - 1;

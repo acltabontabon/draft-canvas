@@ -640,6 +640,7 @@ describe('a role changed while the collaborator’s copy is still opening', () =
     });
     settle(pair.pump);
     const [peer] = owner.peers().filter((candidate) => candidate.role !== 'owner');
+    expect(useCollabStore.getState().status).toBe('joining');
     owner.setRole(peer!.id, 'viewer');
     settle(pair.pump);
     // Their own canvas is still on screen: not this session's to make read-only.
@@ -648,6 +649,7 @@ describe('a role changed while the collaborator’s copy is still opening', () =
     finishOpening();
     await Promise.resolve();
     await Promise.resolve();
+    expect(useCollabStore.getState().status).toBe('live');
     expect(useCollabStore.getState().access).toBe('viewer');
     expect(useUiStore.getState().readOnly).toMatchObject({ collaborative: true });
     owner.end();

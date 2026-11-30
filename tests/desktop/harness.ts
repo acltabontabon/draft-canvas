@@ -429,6 +429,10 @@ export function createHarness() {
     collabLanStop: vi.fn(async () => {}),
     collabLanSend: vi.fn(async (_connId: string, _text: string) => {}),
     collabLanClose: vi.fn(async (_connId: string, _reason: string) => {}),
+    relaySecretGet: vi.fn(async (_endpoint: string): Promise<string | null> => null),
+    relaySecretSet: vi.fn(async (_endpoint: string, _token: string) => {}),
+    relaySecretDelete: vi.fn(async (_endpoint: string) => {}),
+    relayPolicyRead: vi.fn(async () => ({ policy: { state: 'none' as const }, secrets: true })),
     // No connected sources in this harness: `tests/sources/` has a shell of its own for them.
     sourceConnect: vi.fn(async (_doc: SourceDocument, _sourceId: string) => null),
     sourceReconnect: vi.fn(async (_doc: SourceDocument, _sourceId: string, _commit?: string) => null),

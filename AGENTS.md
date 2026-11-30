@@ -847,6 +847,30 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Remote changes enter the editor only through `editorStore.applyRemote`: no history entry, and never
   while a gesture is held (the session waits). While shared, history entries record `keys` and undo is
   selective (`collab/selective.ts`). A guest's copy is opened with `openCollaborative` and never autosaved.
+  In the desktop app it is opened through `ui/collab/guestCopy.ts`: the shell's controller settles the
+  open file and holds a `guest` session, so no edit of it reaches a file, recovery copy or history, and
+  **Keep a copy** makes a Quick Draft.
+
+### Custom relays (Bring Your Own Relay)
+
+- A custom relay carries a whole session over protocol v2 (`docs/reference/relay-protocol.md`), end to
+  end encrypted (`collab/carryCipher.ts`, `transport/carry.ts`). The hosted relay stays v1 and only
+  introduces people. A carried session never falls back to WebRTC, STUN or any other relay.
+- Every collaboration socket asks `collab/relayPolicy.ts` when it opens: `transport/relayV2.ts` opens
+  nothing but a `VettedEndpoint`, which only `vetRelay` makes, and the peer-to-peer transports call
+  `assertPeerToPeerAllowed`. Never open a socket another way. Endpoints are canonical
+  (`collab/relayEndpoint.ts`) wherever they are stored, linked or bound into keys.
+- Never claim encryption before key confirmation: a carry transport is `open` only after both
+  confirms, and status copy says "end-to-end encrypted" only of a live, confirmed connection.
+- Presence may be dropped only before it is sealed; a sealed frame holds a counter every later frame
+  needs. Durable messages are never dropped: a connection that can't keep them moving ends.
+- Relays a person uses are a device preference (`store/relayStore.ts`, IndexedDB
+  `draft-canvas-relays`), never part of a diagram. Tokens live in the desktop keychain
+  (`src-tauri/src/relay.rs`) or a tab's memory, keyed by exact endpoint; never in links, profiles,
+  exports or logs. `.draftrelay` files are read by `readRelayFile` and never carry a secret.
+- The relay is `relay/` (its own crate and lockfile). `tests/relay-conformance/` holds any relay, and
+  the app's own client, to the protocol: `npm run relay:conformance`. Browser journeys
+  (`e2e/relay.spec.ts`) run against the real binary.
 
 ### Agent integration
 

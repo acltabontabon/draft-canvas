@@ -10,6 +10,14 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **Bring your own relay** — Run a live session through a relay you, your organization or someone
+  you trust runs: paste its address in **Collaborate**, connect, start. The whole session goes
+  through it, encrypted end to end, and never through Draft Canvas. The relay is one small program
+  to deploy with Docker, Kubernetes or as a binary, no account needed. See
+  [Run your own relay](docs/guides/relay.md). <!-- highlight -->
+- **Your relays** — **Settings → Collaboration** keeps the relays you use, tests them, and imports or
+  exports a `.draftrelay` file to hand one to your team. Access tokens never leave the keychain or
+  the tab they were entered in.
 - **Keep a diagram matched to its source** — A diagram connected to a source is looked at again
   by itself, and the Sources chip says when something you drew reads differently there: **3 to
   review**. Review each change on the canvas, drawn over the diagram, and **Apply** it, **Keep as
@@ -157,6 +165,15 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   remain. The tool contract is now 4. Sequences are still sent and read as Mermaid text.
 
 ### Desktop
+
+#### Added
+
+- **Join live sessions** — **Join a live session…** opens a session link on a custom relay right in
+  the app. The diagram you had open is closed first, as opening any other is, and nothing of the
+  owner's diagram is saved on your computer unless you keep a copy.
+- **Organization policy** — Administrators can limit live sessions to their own relays and turn
+  peer-to-peer off with a policy on the machine. See
+  [Organization policy](docs/guides/relay.md#organization-policy).
 
 #### Changed
 

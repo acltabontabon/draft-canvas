@@ -21,7 +21,7 @@ export interface MoveTarget {
 }
 
 /** The pages of Settings, in rail order (see `settings/SettingsDialog.tsx`). */
-export type SettingsCategory = 'general' | 'appearance' | 'canvas' | 'history' | 'agents' | 'updates' | 'support';
+export type SettingsCategory = 'general' | 'appearance' | 'canvas' | 'history' | 'collaboration' | 'agents' | 'updates' | 'support';
 
 /** What the open document is, for the status bar, the window title and Home. */
 export type DesktopDoc =

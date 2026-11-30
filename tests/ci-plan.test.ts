@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const script = fileURLToPath(new URL('../scripts/ci-plan.mjs', import.meta.url));
@@ -98,6 +99,34 @@ describe('CI scope from the complete tested changeset', () => {
     expect(output).toContain('desktop=false\n');
   });
 
+  it.each(['relay/src/conn.rs', 'relay/Cargo.lock', 'relay/Dockerfile', 'deploy/helm/draft-canvas-relay/values.yaml',
+    'deploy/compose/compose.yaml', 'src/collab/transport/carry.ts', 'tests/relay-conformance/protocol.conformance.ts',
+    '.github/workflows/relay-ci.yml', '.github/workflows/desktop-release.yml', '.github/dependabot.yml',
+    'scripts/dependency-audit.ts', 'scripts/third-party-licenses.mjs', 'scripts/ci-plan.mjs', 'tests/ci-plan.test.ts'])
+  ('runs the relay checks for %s', (path) => {
+    write(path);
+    commit();
+    const output = plan().output;
+    expect(output).toContain('full=true\n');
+    expect(output).toContain('relay=true\n');
+  });
+
+  it.each(['src/app.ts', 'src/ui/collab/JoinDialog.tsx', 'www/index.html', 'e2e/editing.spec.ts', 'src-tauri/src/lib.rs'])
+  ('builds the relay without its own checks for %s', (path) => {
+    write(path);
+    commit();
+    const output = plan().output;
+    expect(output).toContain('full=true\n');
+    expect(output).toContain('relay=false\n');
+  });
+
+  it('never asks for relay checks without full CI', () => {
+    write('docs/guides/collaboration.md');
+    commit();
+    expect(plan().output).toContain('full=false\ndesktop=false\nrelay=false\n');
+    expect(plan('push', { ref: 'refs/tags/v1.0.0' }).output).toContain('relay=true\n');
+  });
+
   it('includes desktop changes from earlier commits and both sides of a rename', () => {
     write('src/app.ts');
     commit();
@@ -168,20 +197,20 @@ describe('CI scope from the complete tested changeset', () => {
     commit();
     const result = plan();
     expect(result.status).toBe(0);
-    expect(result.output).toBe('full=true\ndesktop=true\n');
+    expect(result.output).toBe('full=true\ndesktop=true\nrelay=false\n');
   });
 });
 
 describe('the final CI verification gate', () => {
   // Execute the gate shipped in the workflow, so moving coverage cannot silently weaken it.
   const gate = workflow.match(/node <<'NODE'\n([\s\S]*?)\n          NODE/)![1]!;
-  const results = (full: boolean, desktop = full, performance = false) => Object.fromEntries(['source', 'workflows', 'build', 'shared',
+  const results = (full: boolean, desktop = full, performance = false) => Object.fromEntries(['source', 'workflows', 'build', 'relay', 'shared',
     'docs', 'e2e', 'desktop', 'security', 'performance'].map((job) => [job, {
     result: (job === 'performance' ? performance : job === 'desktop' ? desktop
       : job === 'source' || job === 'workflows' || (full ? job !== 'docs' : job === 'docs')) ? 'success' : 'skipped',
   }]));
-  const verify = (full: string, checks = results(full === 'true'), desktop = full, reused = 'false', performance = 'false') => spawnSync(process.execPath, ['-e', gate], {
-    encoding: 'utf8', env: { ...process.env, FULL: full, DESKTOP: desktop, REUSED: reused, PERFORMANCE: performance, RESULTS: JSON.stringify(checks) },
+  const verify = (full: string, checks = results(full === 'true'), desktop = full, reused = 'false', performance = 'false', relay = full) => spawnSync(process.execPath, ['-e', gate], {
+    encoding: 'utf8', env: { ...process.env, FULL: full, DESKTOP: desktop, RELAY: relay, REUSED: reused, PERFORMANCE: performance, RESULTS: JSON.stringify(checks) },
   }).status;
 
   it('accepts full verification and intentional documentation skips', () => {
@@ -189,7 +218,7 @@ describe('the final CI verification gate', () => {
     expect(verify('false')).toBe(0);
   });
 
-  it.each(['build', 'shared', 'e2e', 'desktop', 'security', 'workflows'])
+  it.each(['build', 'relay', 'shared', 'e2e', 'desktop', 'security', 'workflows'])
   ('rejects a failure, cancellation or unexpected skip in %s', (job) => {
     for (const result of ['failure', 'cancelled', 'skipped']) {
       const checks = results(true);
@@ -223,17 +252,42 @@ describe('the final CI verification gate', () => {
   it('accepts reuse only with fresh workflow validation and applicable security checks', () => {
     for (const full of ['true', 'false']) {
       const checks = results(full === 'true');
-      for (const job of ['build', 'shared', 'docs', 'e2e', 'desktop', 'performance']) checks[job] = { result: 'skipped' };
+      for (const job of ['build', 'relay', 'shared', 'docs', 'e2e', 'desktop', 'performance']) checks[job] = { result: 'skipped' };
       expect(verify(full, checks, full, 'true')).toBe(0);
       checks.workflows = { result: 'skipped' };
       expect(verify(full, checks, full, 'true')).not.toBe(0);
     }
     const checks = results(true);
-    for (const job of ['build', 'shared', 'e2e', 'desktop', 'performance']) checks[job] = { result: 'skipped' };
+    for (const job of ['build', 'relay', 'shared', 'e2e', 'desktop', 'performance']) checks[job] = { result: 'skipped' };
     checks.security = { result: 'skipped' };
     expect(verify('true', checks, 'true', 'true')).not.toBe(0);
     expect(verify('true', results(true), 'true', '')).not.toBe(0);
     expect(verify('true', results(true), 'true', 'true')).not.toBe(0);
+  });
+
+  // The relay job builds the binary the browser suites need, so it runs on every full run whatever
+  // the relay scope says; the scope only decides how much it checks.
+  it('requires the relay job on every full run, whatever the relay scope', () => {
+    expect(verify('true', results(true), 'true', 'false', 'false', 'false')).toBe(0);
+    expect(verify('true', results(true), 'true', 'false', 'false', 'true')).toBe(0);
+    const checks = results(true);
+    checks.relay = { result: 'skipped' };
+    expect(verify('true', checks, 'true', 'false', 'false', 'false')).not.toBe(0);
+    expect(verify('true', results(true), 'true', 'false', 'false', '')).not.toBe(0);
+    expect(verify('false', results(false), 'false', 'false', 'false', 'true')).not.toBe(0);
+    const docs = results(false);
+    docs.relay = { result: 'success' };
+    expect(verify('false', docs)).not.toBe(0);
+  });
+
+  it('hands the relay binary to every browser shard', () => {
+    expect(workflow).toContain('    needs: [source, build, relay]\n');
+    expect(workflow).toContain('          name: relay-linux-x64\n          path: relay/target/release\n');
+    expect(workflow).toContain("    if: needs.source.outputs.full == 'true' && needs.source.outputs.reused != 'true'\n    uses: ./.github/workflows/relay-ci.yml");
+    const relay = readFileSync(new URL('../.github/workflows/relay-ci.yml', import.meta.url), 'utf8');
+    expect(relay).toContain('          name: relay-linux-x64\n          path: relay-bin/draft-canvas-relay\n          if-no-files-found: error\n');
+    // The binary is built whether or not the relay's own checks run.
+    expect(relay).toMatch(/- name: Build the release binary\n        run:/);
   });
 
   it('requires the lightweight docs check and a known scope', () => {
@@ -282,6 +336,64 @@ describe('standalone desktop release verification', () => {
     expect(selected).toBeGreaterThan(validate);
     expect(shared.indexOf('uses: actions/setup-node@')).toBeGreaterThan(selected);
     expect(shared.indexOf('run: npm ci')).toBeGreaterThan(selected);
+  });
+
+  it('validates a release’s source before any job builds or runs it', () => {
+    const refs = [...release.matchAll(/          ref: (.+)/g)].map((match) => match[1]);
+    // The workflow's own revision first, then only what its script accepted, in every job.
+    expect(refs[0]).toBe('${{ github.sha }}');
+    expect(refs[1]).toBe('${{ steps.source.outputs.revision }}');
+    expect(new Set(refs.slice(2))).toEqual(new Set(['${{ needs.verify.outputs.revision }}']));
+    // A rebuild can name a tag and nothing else: not a branch, a pull request or a bare commit.
+    const selected = release.match(/          SOURCE_REF: (.+)/)![1]!;
+    expect(selected).toContain("format('refs/tags/{0}', inputs.tag)");
+    expect(selected.replaceAll("format('refs/tags/{0}', inputs.tag)", '')).not.toMatch(/\|\| inputs\.tag\b|&& inputs\.tag\b/);
+    const validate = release.indexOf('node scripts/verify-source.mjs');
+    expect(validate).toBeGreaterThan(0);
+    expect(release.indexOf('ref: ${{ steps.source.outputs.revision }}')).toBeGreaterThan(validate);
+    expect(release.indexOf('uses: actions/setup-node@')).toBeGreaterThan(validate);
+  });
+
+  it.each([
+    ['a release from before the command-line tool and the relay', {}, {}, 'false', 'false'],
+    ['a release with the command-line tool and no relay', { 'cli:build': 'x' }, {}, 'true', 'false'],
+    ['a release with both', { 'cli:build': 'x' }, { 'relay/Cargo.toml': '' }, 'true', 'true'],
+  ])('builds only the parts the source has: %s', (_, scripts, files: Record<string, string>, cli, relay) => {
+    const step = release.match(/      - id: parts\n        run: \|\n((?:          .*\n)+)/)![1]!;
+    const dir = mkdtempSync(join(tmpdir(), 'release-parts-'));
+    try {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts }));
+      for (const [path, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), text);
+      }
+      const output = join(dir, 'output');
+      writeFileSync(output, '');
+      expect(spawnSync('bash', ['-eo', 'pipefail', '-c', step], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output } }).status).toBe(0);
+      expect(readFileSync(output, 'utf8')).toBe(`cli=${cli}\nrelay=${relay}\n`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('publishes without a part only when the source has none, never when one failed to build', () => {
+    const expression = release.match(/\n  publish:\n[\s\S]*?    if: >-\n      \$\{\{ ([\s\S]*?) \}\}\n/)![1]!.replaceAll('!cancelled()', 'true');
+    const publishes = (has: { cli: boolean; relay: boolean }, results: { cli: string; relay: string }) => {
+      const needs = {
+        verify: { result: 'success', outputs: { cli: String(has.cli), relay: String(has.relay) } },
+        build: { result: 'success' }, cli: { result: results.cli }, relay: { result: results.relay },
+      };
+      // The expression is this repository's own workflow text, in operators JavaScript shares.
+      return runInNewContext(expression, { needs }) as boolean;
+    };
+    expect(publishes({ cli: true, relay: true }, { cli: 'success', relay: 'success' })).toBe(true);
+    expect(publishes({ cli: false, relay: false }, { cli: 'skipped', relay: 'skipped' })).toBe(true);
+    expect(publishes({ cli: true, relay: false }, { cli: 'success', relay: 'skipped' })).toBe(true);
+    for (const result of ['failure', 'cancelled', 'skipped']) {
+      expect(publishes({ cli: true, relay: true }, { cli: result, relay: 'success' })).toBe(false);
+      expect(publishes({ cli: true, relay: true }, { cli: 'success', relay: result })).toBe(false);
+    }
+    expect(publishes({ cli: false, relay: false }, { cli: 'failure', relay: 'skipped' })).toBe(false);
   });
 
   it.each(['true', 'false'])('requires all desktop jobs with shared scope %s', (scope) => {
@@ -345,8 +457,23 @@ describe('standalone desktop release verification', () => {
     expect(verify('a'.repeat(40), 'skipped')).toBe(0);
     expect(verify('a'.repeat(40), 'failure')).not.toBe(0);
     expect(release).toContain(
-      "  security:\n    needs: verify\n    if: inputs.verified-commit == ''\n    uses: ./.github/workflows/security.yml\n    with:\n      ref: ${{ needs.verify.outputs.commit }}\n",
+      "  security:\n    needs: verify\n    if: inputs.verified-commit == ''\n    uses: ./.github/workflows/security.yml\n    with:\n      ref: ${{ needs.verify.outputs.revision }}\n",
     );
+  });
+
+  // The relay ships beside the installers: checksummed and attested by `publish`, then its image
+  // is pushed from exactly those files, from tags only.
+  it('publishes the relay archives with the installers and its image only from tags', () => {
+    expect(release).toContain('    needs: [verify, build, cli, relay]\n');
+    expect(release).toContain("needs.relay.result == 'success'");
+    expect(release).toContain('"installers/Draft-Canvas_${VERSION}_relay_linux_${ARCH}.tar.gz"');
+    expect(release).toMatch(/arch: x64\n[\s\S]*?target: x86_64-unknown-linux-musl[\s\S]*?arch: arm64\n[\s\S]*?target: aarch64-unknown-linux-musl/);
+    expect(release).toContain("    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.verify.outputs.relay == 'true' && github.ref_type == 'tag' }}\n");
+    expect(release).toMatch(/relay-image:[\s\S]*?packages: write[\s\S]*?sha256sum --check --strict[\s\S]*?gh attestation verify[\s\S]*?severity-cutoff: critical[\s\S]*?push-to-registry: true/);
+    expect(release).toContain('--target runtime-prebuilt');
+    expect(release).toMatch(/cargo build --manifest-path relay\/Cargo.toml --release --locked/);
+    const orchestrator = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+    expect(orchestrator).toMatch(/  desktop:\n[\s\S]*?packages: write\n    uses: .\/.github\/workflows\/desktop-release.yml/);
   });
 
   it('builds and checks Rust from the committed lock in CI', () => {

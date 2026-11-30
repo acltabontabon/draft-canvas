@@ -6,6 +6,7 @@ import {
   type AgentSettings,
   type AppErrorKind,
   type CollabLanStarted,
+  type RelayShellState,
   type DesktopApi,
   type DesktopSettings,
   type HostBoot,
@@ -190,6 +191,10 @@ export function createTauriApi(): DesktopApi {
     collabLanStop: (options) => call<void>('collab_lan_stop', options ? { token: options.token } : {}),
     collabLanSend: (connId, text, options) => callRaw<void>('collab_lan_send', options?.presence ? { connId, presence: true } : { connId }, utf8.encode(text)),
     collabLanClose: (connId, reason) => call<void>('collab_lan_close', { connId, reason }),
+    relaySecretGet: (endpoint) => call<string | null>('relay_secret_get', { endpoint }),
+    relaySecretSet: (endpoint, token) => call<void>('relay_secret_set', { endpoint, token }),
+    relaySecretDelete: (endpoint) => call<void>('relay_secret_delete', { endpoint }),
+    relayPolicyRead: () => call<RelayShellState>('relay_policy_read', {}),
 
     sourceConnect: (doc, sourceId) => call('source_connect', { doc, sourceId }),
     sourceReconnect: (doc, sourceId, commit) => call('source_reconnect', { doc, sourceId, commit: commit ?? null }),

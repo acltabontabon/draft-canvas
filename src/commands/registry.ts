@@ -1039,10 +1039,30 @@ export function canvasCommands(ctx: CommandContext): Command[] {
             title: useCollabStore.getState().role === 'off' ? 'Collaborate…' : 'Live session…',
             group: 'canvas' as const,
             keywords: ['collaborate', 'live', 'invite', 'share', 'together', 'real time', 'multiplayer', 'session', 'people'],
-            hint: useCollabStore.getState().role === 'off' ? 'Edit together, live — your diagram never goes through a server' : 'People, invites and roles',
+            hint: useCollabStore.getState().role === 'off' ? 'Edit together, live — peer to peer, or through a relay you choose' : 'People, invites and roles',
             run: (inner: CommandContext) => inner.ui.setCollabOpen(true),
           },
         ]),
+    {
+      id: 'collaboration-settings',
+      title: 'Collaboration settings…',
+      group: 'canvas',
+      keywords: ['relay', 'custom relay', 'byor', 'bring your own relay', 'self-hosted', 'peer to peer', 'collaborate', 'access token'],
+      hint: 'How sessions connect, and your relays',
+      run: (inner) => inner.ui.setCollabSettingsOpen(true),
+    },
+    ...(useCollabStore.getState().role === 'off'
+      ? [
+          {
+            id: 'join-session',
+            title: 'Join a live session…',
+            group: 'canvas' as const,
+            keywords: ['join', 'session', 'link', 'invite', 'collaborate', 'live', 'relay'],
+            hint: 'Paste a session link you were sent',
+            run: (inner: CommandContext) => inner.ui.setJoinLinkOpen(true),
+          },
+        ]
+      : []),
     ...collabCommands(),
     {
       id: 'settings',

@@ -36,10 +36,13 @@ async function connect({ duringCommit }: { duringCommit?: (openId: string | null
   registerDesktopHost({ channel: host.channel, returnHome: () => void controller.returnHome() });
   await controller.start();
   let session: ReturnType<typeof useDocumentSession> | null = null;
+  // The diagram on screen: set by the commit that shows it, not merely by asking for it.
+  let shown: string | null = null;
   function App() {
     const current = useDocumentSession();
     session = current;
     useHostDocument(current, host.channel);
+    useLayoutEffect(() => void (shown = current.openId), [current.openId]);
     // After the app's own effects in the same commit, as the editor's unmounting is.
     useLayoutEffect(() => duringCommit?.(current.openId), [current.openId]);
     return null;
@@ -49,6 +52,10 @@ async function connect({ duringCommit }: { duringCommit?: (openId: string | null
     const handle = h.addFile(name);
     await controller.openHandle(handle);
     await waitFor(() => expect(store.getSnapshot().doc).toMatchObject({ kind: 'file', name, dirty: false }));
+    // The shell hears the file opened a moment before React shows it. Back pressed in between is
+    // batched with the open: the canvas never appears, so nothing says it closed. Nobody can press
+    // Back on a canvas that isn't there, and a test that did waited for a close that never came.
+    await waitFor(() => expect(shown).not.toBeNull());
     return handle;
   };
   return { h, controller, store, notices, session: () => session!, open };

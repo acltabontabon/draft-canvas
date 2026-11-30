@@ -7,6 +7,7 @@ import { MoveToProjectDialog } from '../MoveToProjectDialog';
 import { RenameFileDialog } from '../RenameFileDialog';
 import { UpdatePanel } from '../Updates';
 import { DesktopExplorer } from '../DesktopExplorer';
+import { CollaborationSettings } from '../../../ui/settings/CollaborationSettings';
 import { AgentSettings } from './AgentSettings';
 import { AppearanceSettingsPage, CanvasSettingsPage } from './CanvasSettingsPage';
 import { GeneralSettings } from './GeneralSettings';
@@ -86,6 +87,7 @@ const CATEGORIES: readonly [SettingsCategoryEntry<SettingsCategory>, ...Settings
   { id: 'appearance', label: 'Appearance', icon: 'palette', Page: AppearanceSettingsPage },
   { id: 'canvas', label: 'Canvas', icon: 'pencil', Page: CanvasSettingsPage },
   { id: 'history', label: 'History', icon: 'timeline', Page: DesktopHistorySettings },
+  { id: 'collaboration', label: 'Collaboration', icon: 'people', Page: CollaborationSettings },
   { id: 'agents', label: 'AI agents', icon: 'agent', Page: AgentSettings },
   { id: 'updates', label: 'Updates', icon: 'refresh', Page: UpdateSettings },
   { id: 'support', label: 'Support', icon: 'help', Page: SupportSettings },

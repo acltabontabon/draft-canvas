@@ -108,3 +108,9 @@ export type HostEvent = { "type": "open", handle: string, name: string, displayP
  */
 created: boolean, } | { "type": "agent-changed" } | { "type": "collab-lan-open", connId: string, } | { "type": "collab-lan-message", connId: string, text: string, } | { "type": "collab-lan-close", connId: string, reason: string, } | { "type": "collab-lan-stopped", reason: string, token: string, } | { "type": "sources-changed", handles: Array<string>, others: boolean, };
 export type CollabLanStarted = { port: number, addresses: Array<string>, };
+export type RelayPolicyRead = { "state": "none" } | { "state": "present", text: string, location: string, } | { "state": "unprotected", location: string, } | { "state": "unreadable", location: string, problem: string, };
+export type RelayShellState = { policy: RelayPolicyRead,
+/**
+ * Whether this platform has a keychain tokens can be kept in.
+ */
+secrets: boolean, };
