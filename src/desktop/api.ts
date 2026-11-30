@@ -11,9 +11,9 @@ import type { Snapshot as UpdateSnapshot, HostEvent as WireHostEvent } from './w
 export type { UpdateInfo, Phase as UpdatePhase, Snapshot as UpdateSnapshot } from './wire';
 /** The agent context is refined by the bridge protocol beyond Rust's JSON value envelope. */
 export type HostEvent = Exclude<WireHostEvent, { type: 'agent-request' }> | (Omit<Extract<WireHostEvent, { type: 'agent-request' }>, 'args' | 'context'> & { args: Record<string, unknown>; context: AgentContext });
-import type { CollabLanStarted, DocsPublished, DocsStatus, MarkdownFile, MarkdownSaveResult, ExplorerStart, ExplorerDirectory, ExplorerLocation, ExplorerSaveResult, MovedFile, OpenedDoc, SavedAs, SaveResult, ProjectInfo, Scan as ProjectScan } from './wire';
+import type { CollabLanStarted, RelayShellState, DocsPublished, DocsStatus, MarkdownFile, MarkdownSaveResult, ExplorerStart, ExplorerDirectory, ExplorerLocation, ExplorerSaveResult, MovedFile, OpenedDoc, SavedAs, SaveResult, ProjectInfo, Scan as ProjectScan } from './wire';
 export type { DocsImage, DocsPublished, DocsStatus, MarkdownFile, MarkdownSaveResult } from './wire';
-export type { CollabLanStarted, ExplorerSaveResult, ExplorerStart, ExplorerDirectory, ExplorerEntry, ExplorerLocation, MovedFile, OpenedDoc, SavedAs, SaveResult, ProjectInfo, ProjectFile, Scan as ProjectScan } from './wire';
+export type { CollabLanStarted, RelayShellState, ExplorerSaveResult, ExplorerStart, ExplorerDirectory, ExplorerEntry, ExplorerLocation, MovedFile, OpenedDoc, SavedAs, SaveResult, ProjectInfo, ProjectFile, Scan as ProjectScan } from './wire';
 
 import type {
   Binding,
@@ -688,6 +688,12 @@ export interface DesktopApi {
   collabLanSend(connId: string, text: string, options?: { presence?: boolean }): Promise<void>;
   /** Closes one guest once everything already sent to it has gone. */
   collabLanClose(connId: string, reason: string): Promise<void>;
+  /** The access token kept in the platform keychain for exactly this canonical relay endpoint, if any. */
+  relaySecretGet(endpoint: string): Promise<string | null>;
+  relaySecretSet(endpoint: string, token: string): Promise<void>;
+  relaySecretDelete(endpoint: string): Promise<void>;
+  /** The organization's collaboration policy as configured on this machine, and whether tokens can be kept. */
+  relayPolicyRead(): Promise<RelayShellState>;
 
   // --- Connected sources (`src-tauri/src/sources/`) ---
   // A source is a folder the person picked, held by the shell under the document (`SourceDocument`)

@@ -55,6 +55,7 @@ import { shapeStartFields } from '../../store/styleStore';
 import { useCollabStore } from '../../store/collabStore';
 import { END_MESSAGES } from '../collab/collabCopy';
 import { PresenceDock } from '../collab/PresenceDock';
+import { keepCollaborativeCopy } from '../collab/guestCopy';
 import { SessionEnded } from '../collab/SessionEnded';
 import type { DocumentSession } from '../../store/useDocumentSession';
 import { isWalkId, WALK_OF_DIAGRAM, WALK_OF_SELECTION, walkOfDiagram, walkOfSelection, walkToPresent } from '../../presentation/walk';
@@ -782,7 +783,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
                   Export a copy
                 </Button>
               ) : (
-                <Button variant="quiet" onClick={() => void session.makeEditableCopy()}>
+                <Button variant="quiet" onClick={() => void keepCollaborativeCopy(session)}>
                   Make an editable copy
                 </Button>
               )}
@@ -939,7 +940,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
         <SessionEnded
           // As the banner offers it: over the local network link's plain-http page, an export.
           exportOnly={!window.isSecureContext}
-          onKeep={() => (window.isSecureContext ? void session.makeEditableCopy() : setExportOpen(true))}
+          onKeep={() => (window.isSecureContext ? void keepCollaborativeCopy(session) : setExportOpen(true))}
           onHome={() => returnHome(session.closeDocument)}
         />
       )}

@@ -133,7 +133,7 @@ const contentSecurityPolicyFor = (sources: string[]) => [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  ['connect-src', "'self'", ...sources].join(' '),
+  sources.length > 0 ? `connect-src 'self' ${sources.join(' ')}` : "connect-src 'self'",
   "form-action 'none'",
   "base-uri 'self'",
   "object-src 'none'",

@@ -33,6 +33,8 @@ fn desktop_wire_types_match_rust() {
         crate::state::MenuCommand::decl(&config),
         crate::state::HostEvent::decl(&config),
         crate::collab::Started::decl(&config),
+        crate::relay::PolicyRead::decl(&config),
+        crate::commands::relay::RelayState::decl(&config),
     ];
     let generated = format!(
         "// Generated from Rust by npm run desktop:bindings. Do not edit.\n{}\n",

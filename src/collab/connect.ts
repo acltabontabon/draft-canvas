@@ -5,12 +5,24 @@
  */
 import { MAX_GUEST_MESSAGE_BYTES } from './protocol';
 import { CollabCodeError, decodeInvite, invitePayloadFromHash, inviteFragment, INVITE_LIFETIME_MS } from './transport/invite';
+import type { VettedEndpoint } from './relayPolicy';
+import { probeRelay, type ProbeResult } from './transport/relayV2';
 import type { IceConfig } from './transport/types';
 import { createHostOffer, joinFromInvite, peerConnectionsAvailable, type HostOffer, type JoinResult } from './transport/webrtc';
 
 export type { CollabTransport, TransportState } from './transport/types';
+export type { RelayAuth, RelayFailure, ProbeResult } from './transport/relayV2';
+export { RelayError } from './transport/relayV2';
 export type { HostOffer, JoinResult };
 export { CollabCodeError, invitePayloadFromHash, INVITE_LIFETIME_MS, peerConnectionsAvailable };
+
+/**
+ * Tests a custom relay: reachable, speaks protocol version 2, can carry sessions, and accepts `token`
+ * if it asks for one. Sends nothing about any diagram or session, and no token unless the relay asks.
+ */
+export function testRelay(endpoint: VettedEndpoint, token: string | undefined): Promise<ProbeResult> {
+  return probeRelay(endpoint, token);
+}
 
 /**
  * The public STUN server used to find a route between two networks, unless the person turns it off

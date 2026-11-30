@@ -54,8 +54,8 @@ export interface CollabPolicy {
 
 export const NO_POLICY: CollabPolicy = Object.freeze<CollabPolicy>({ state: { kind: 'none' }, peerToPeer: true, unknownRelays: true, relays: [], defaultRelay: null });
 
-/** What an invalid policy leaves: nothing. */
-function lockedOut(source: PolicySource, problem: string): CollabPolicy {
+/** What an invalid policy leaves: nothing. Also what a policy the shell couldn't trust or read means. */
+export function lockedOut(source: PolicySource, problem: string): CollabPolicy {
   return { state: { kind: 'invalid', source, problem }, peerToPeer: false, unknownRelays: false, relays: [], defaultRelay: null };
 }
 

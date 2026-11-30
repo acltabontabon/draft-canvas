@@ -173,17 +173,23 @@ function SaveFailureChoice({ failure, actions }: { failure: SaveFailure | undefi
 /**
  * A live session changes what is true about saving, and the bar is where that promise is kept: a
  * collaborator's copy is saved nowhere (the owner's is), and an owner's canvas reaches the people in
- * the session — still through no server.
+ * the session, and how it is connected: peer to peer, or through the custom relay that carries it.
  */
 function LiveStatus({ role }: { role: 'host' | 'guest' }) {
-  const { unconfirmed, status, owner, people } = useCollabStore(
+  const { unconfirmed, status, owner, people, connected, relay, rendezvous } = useCollabStore(
     useShallow((state) => ({
       unconfirmed: state.unconfirmed,
       status: state.status,
       owner: state.peers.find((peer) => peer.role === 'owner')?.name,
       people: state.peers.filter((peer) => peer.link !== 'gone').length,
+      connected: state.peers.some((peer) => peer.link === 'live'),
+      relay: state.relay,
+      rendezvous: state.rendezvous,
     })),
   );
+  // Said only of what is true: a relay-carried connection is "end-to-end encrypted" once its keys are
+  // confirmed, which a live link (welcomed through it) means.
+  const through = relay ? `through ${relay.name ?? relay.host}` : 'peer to peer';
   if (role === 'guest') {
     return (
       <div className="dc-status-left">
@@ -193,16 +199,22 @@ function LiveStatus({ role }: { role: 'host' | 'guest' }) {
         <span className="dc-muted dc-status-hint">
           {status === 'ended'
             ? 'This copy isn’t saved anywhere.'
-            : `${owner ? `${owner}’s` : 'The owner’s'} copy is the one that’s saved, with its history. Nothing goes through a server.`}
+            : status === 'reconnecting'
+              ? relay
+                ? `Reconnecting to your relay… Your changes wait here and are sent once you’re back.`
+                : 'Reconnecting… Your changes wait here and are sent once you’re back.'
+              : `${owner ? `${owner}’s` : 'The owner’s'} copy is the one that’s saved, with its history. ${relay ? `Connected ${through}, end-to-end encrypted.` : 'Direct peer-to-peer connection.'}`}
         </span>
       </div>
     );
   }
   return (
     <span className="dc-muted dc-status-hint">
-      {people === 0
-        ? 'Saved in this browser · live session, nobody else here yet.'
-        : `Saved in this browser · shared live with ${people} ${people === 1 ? 'person' : 'people'}, through no server.`}
+      {relay && rendezvous === 'connecting' && people === 0
+        ? 'Saved in this browser · reconnecting to your relay.'
+        : people === 0
+          ? `Saved in this browser · live session${relay ? ` ${through}` : ''}, nobody else here yet.`
+          : `Saved in this browser · shared live with ${people} ${people === 1 ? 'person' : 'people'} ${through}${relay && connected ? ', end-to-end encrypted' : ''}.`}
     </span>
   );
 }

@@ -578,6 +578,8 @@ export interface UiStore {
    * waiting for the person to say who they are and join. Transient: never stored.
    */
   joinInvite: string | null;
+  /** "Join a live session": the dialog a session link is pasted into (how the desktop app joins). */
+  joinLinkOpen: boolean;
   /**
    * Set while a diagram opened from a share link (`src/share/`) is on screen. It is nobody's file:
    * not in the library, never autosaved, and `editorStore.apply`/`applyToFile` refuse every change
@@ -1002,6 +1004,7 @@ export interface UiStore {
   setDiagnosticsOpen: (open: boolean) => void;
   setCollabOpen: (open: boolean) => void;
   setJoinInvite: (payload: string | null) => void;
+  setJoinLinkOpen: (open: boolean) => void;
   setQuickConnect: (state: QuickConnectState | null) => void;
   setContextMenu: (state: ContextMenuState | null) => void;
   setAttachArmedTarget: (nodeId: string | null) => void;
@@ -1228,6 +1231,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   diagnosticsOpen: false,
   collabOpen: false,
   joinInvite: null,
+  joinLinkOpen: false,
   readOnly: null,
   historyLens: false,
   toasts: [],
@@ -1347,6 +1351,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setDiagnosticsOpen: (diagnosticsOpen) => set({ diagnosticsOpen }),
   setCollabOpen: (collabOpen) => set({ collabOpen }),
   setJoinInvite: (joinInvite) => set({ joinInvite }),
+  setJoinLinkOpen: (joinLinkOpen) => set({ joinLinkOpen }),
   setQuickConnect: (quickConnect) => set({ quickConnect }),
   setContextMenu: (contextMenu) => set({ contextMenu }),
   setAttachArmedTarget: (attachArmedTarget) =>

@@ -1,6 +1,6 @@
 import { useUiStore } from '../store/uiStore';
 import { deviceStyle } from '../store/styleStore';
-import { isSharedEditing } from '../store/collabStore';
+import { isSharedEditing, useCollabStore } from '../store/collabStore';
 import { attachHistory, noteExternalChange, rebindHistoryCopy } from '../store/evolution/bridge';
 import type { CopyKey } from '../evolution/identity';
 import { createDocument } from '../document/factory';
@@ -98,7 +98,7 @@ function historyKeyOf(session: Session): CopyKey | null {
 /** A session as connected sources know it: `null` when nothing is open. */
 function sourceDocumentOf(session: Session): OpenSourceDocument | null {
   const copy = historyKeyOf(session);
-  if (!copy || session.kind === 'none') return null;
+  if (!copy || session.kind === 'none' || session.kind === 'guest') return null;
   return { key: sourceKeyOf(copy), doc: session.kind === 'file' ? { handle: session.handle } : { draft: session.id } };
 }
 
@@ -123,7 +123,14 @@ type Session =
    * Quick Draft's, since until it is saved that is exactly what it is.
    */
   | { kind: 'pending'; id: string; project: Handle; relPath: string }
-  | { kind: 'file'; handle: Handle; name: string; displayPath: string; stamp: string; readOnly: boolean; recoveryId: string };
+  | { kind: 'file'; handle: Handle; name: string; displayPath: string; stamp: string; readOnly: boolean; recoveryId: string }
+  /**
+   * Someone else's diagram, joined live: the owner's file is the one that is saved. It is no file of
+   * this app's, so nothing the canvas does reaches the shell — no working copy, no recovery entry, no
+   * history, never dirty, never saved — and it is never restored on the next launch. Keeping it is an
+   * explicit "Keep a copy", which makes a Quick Draft (`newQuickDraft`).
+   */
+  | { kind: 'guest' };
 
 /** The app was last heard from this long ago is when a snapshot is taken: quiet for `SNAPSHOT_QUIET_MS`, or `SNAPSHOT_MAX_MS` into a steady stream of edits. */
 const SNAPSHOT_QUIET_MS = 1500;
@@ -707,6 +714,9 @@ export class DesktopController {
         this.agentReplies.get(message.id)?.(message.reply);
         return;
       case 'draft-canvas:closed':
+        // A joined copy leaving the screen is the end of it, whatever load it followed: it came from
+        // no load of this shell's.
+        if (this.session.kind === 'guest') return this.onClosed();
         // A close of a load this has since replaced is not about what is open now. Heard anyway, the
         // close Back made, drawn slowly, emptied the session under the Quick Draft ⌘N had opened since:
         // its edits were dropped, ⌘S and Back did nothing, and quitting lost it without a word.
@@ -720,7 +730,7 @@ export class DesktopController {
   }
 
   private onChange(text: string, baseSeq: number | undefined): void {
-    if (this.session.kind === 'none') return;
+    if (this.holdsNothing) return;
     if (baseSeq !== undefined && baseSeq < this.seq) return;
     this.latestText = text;
     if (this.session.kind === 'quick' || this.session.kind === 'pending') this.edited = true;
@@ -825,7 +835,7 @@ export class DesktopController {
    * pending without letting go of the field.
    */
   private flushApp({ keepFocus = false }: { keepFocus?: boolean } = {}): Promise<void> {
-    if (this.session.kind === 'none') return Promise.resolve();
+    if (this.holdsNothing) return Promise.resolve();
     const id = ++this.flushCount;
     return new Promise((resolve) => {
       const done = () => {
@@ -1148,7 +1158,7 @@ export class DesktopController {
     await this.flushApp();
     if (waitForRename) await waitForRename;
     const session = this.session;
-    if (session.kind === 'none') return;
+    if (session.kind === 'none' || session.kind === 'guest') return;
     if (session.kind === 'quick' || session.kind === 'pending') {
       // Every Cmd/Ctrl+S before the first save opens the dialog — a pending canvas's folder is only
       // ever a suggestion for it, never a reason to skip it.
@@ -1260,7 +1270,7 @@ export class DesktopController {
     const waitForRename = this.renaming;
     await this.flushApp();
     if (waitForRename) await waitForRename;
-    if (this.session.kind === 'none') return;
+    if (this.holdsNothing) return;
     await this.guard('Couldn’t save', () => this.saveAsFlow());
   }
 
@@ -1268,7 +1278,7 @@ export class DesktopController {
   private async saveAsFlow(): Promise<void> {
     const session = this.session;
     const text = this.latestText ?? this.savedText;
-    if (session.kind === 'none' || text === null) return;
+    if (session.kind === 'none' || session.kind === 'guest' || text === null) return;
     const saved = await this.api.saveAs(
       this.suggestedName(text),
       encoder.encode(text),
@@ -1572,7 +1582,8 @@ export class DesktopController {
   private async settleBeforeLeaving(): Promise<boolean> {
     await this.flushApp();
     const session = this.session;
-    if (session.kind === 'none') return true;
+    // A joined copy is the owner's: nothing of it is this app's to keep or ask about.
+    if (session.kind === 'none' || session.kind === 'guest') return true;
     if (session.kind === 'quick' || session.kind === 'pending') {
       if (this.edited) await this.snapshotNow(true);
       else await this.discard(session.id);
@@ -1596,6 +1607,40 @@ export class DesktopController {
     }
     await this.discard(session.recoveryId);
     return true;
+  }
+
+  /**
+   * Makes way for a live session's copy, joined from someone else: whatever is open is settled first
+   * (a file with unsaved changes asks, as leaving it always does), then the shell holds nothing, so no
+   * edit of the joined copy can reach any file, recovery entry or history here. False when the person
+   * chose to stay with what they had (Cancel), and then nothing is opened over it.
+   *
+   * Called only when the owner's copy has arrived, not while knocking: until then the canvas on screen
+   * is still the person's own, and its edits must still be kept.
+   */
+  async enterGuest(): Promise<boolean> {
+    this.store.getSnapshot().explorerSave?.cancel();
+    let entered = false;
+    await this.swap('Couldn’t open the live session', async () => {
+      if (!(await this.settleBeforeLeaving())) return;
+      // A new number, so anything still on its way from what was open is recognised as stale.
+      this.seq += 1;
+      this.session = { kind: 'guest' };
+      this.savedText = null;
+      this.latestText = null;
+      this.edited = false;
+      this.outside = null;
+      this.clearSnapshotTimer();
+      this.snapshotFirstAt = null;
+      this.publish();
+      entered = true;
+    });
+    return entered;
+  }
+
+  /** Whether the canvas holds nothing of this shell's: Home, or a joined live session's copy. */
+  private get holdsNothing(): boolean {
+    return this.session.kind === 'none' || this.session.kind === 'guest';
   }
 
   /** Back to Home from the open document. */
@@ -1664,7 +1709,7 @@ export class DesktopController {
     const session = this.session;
     const id = this.recoveryId;
     const text = this.latestText;
-    if (session.kind === 'none' || !id || text === null || !this.dirty) return;
+    if (session.kind === 'none' || session.kind === 'guest' || !id || text === null || !this.dirty) return;
     try {
       const fileless = session.kind === 'quick' || session.kind === 'pending';
       await this.api.recoveryWrite(
@@ -1730,6 +1775,21 @@ export class DesktopController {
       await this.flushApp();
       const session = this.session;
       if (session.kind === 'none') return void (await this.api.quitAck('ready'));
+      if (session.kind === 'guest') {
+        // Nothing of the owner's diagram is this app's to keep — but changes not yet sent to the owner
+        // would be lost by quitting, and that is said before it happens.
+        const waiting = isSharedEditing() ? useCollabStore.getState().unconfirmed : 0;
+        if (waiting > 0) {
+          await this.api.quitAck('prompting');
+          const choice = await this.api.ask(
+            'Leave the live session?',
+            `${waiting === 1 ? 'One change hasn’t' : `${waiting} changes haven’t`} reached the owner yet and will be lost.`,
+            ['Leave', 'Cancel'],
+          );
+          if (choice !== 0) return void (await this.api.quitAck('cancel'));
+        }
+        return void (await this.api.quitAck('ready'));
+      }
       if (session.kind === 'quick' || session.kind === 'pending') {
         try {
           if (this.edited) await this.snapshotNow(true);

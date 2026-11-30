@@ -1,4 +1,5 @@
 import { setFileSaver } from '../export/download';
+import { installDesktopRelays } from './relay';
 import { registerDesktopHost } from '../host/hostInfo';
 import { startArrange } from '../commands/arrange';
 import { logDiagnostic } from '../lib/diagnostics';
@@ -89,6 +90,8 @@ export async function bootDesktop(): Promise<void> {
     registerDesktopHost({ channel, returnHome: () => void controller.returnHome() });
     setFileSaver(fileSaverFor(api));
     await controller.start();
+    // Before anything can start or join a session: the policy decides which connections may be made.
+    await installDesktopRelays(api);
     // History is kept by the shell here, for whatever working copy the controller has open: set up
     // once the shell has answered, still before anything renders. Set up before, it outlived a
     // fallback, and the web app that came up recorded every diagram's history through a shell that

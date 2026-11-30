@@ -19,6 +19,7 @@ mod project;
 mod quit;
 mod recents;
 mod recovery;
+mod relay;
 mod settings;
 mod sources;
 mod state;
@@ -35,6 +36,15 @@ use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    // An organization's policy that names the only relays allowed is the webview's to enforce, not
+    // only the page's: its `connect-src` is narrowed to exactly them before the window exists.
+    let managed = relay::managed();
+    if let Some(tauri::utils::config::Csp::Policy(csp)) =
+        context.config_mut().app.security.csp.as_mut()
+    {
+        *csp = relay::managed_csp(csp, &managed);
+    }
     let app = tauri::Builder::default()
         // First, so a second launch is forwarded to the running app before anything else starts.
         .plugin(tauri_plugin_single_instance::init(
@@ -161,6 +171,10 @@ pub fn run() {
             commands::collab::collab_lan_stop,
             commands::collab::collab_lan_send,
             commands::collab::collab_lan_close,
+            commands::relay::relay_secret_get,
+            commands::relay::relay_secret_set,
+            commands::relay::relay_secret_delete,
+            commands::relay::relay_policy_read,
             commands::sources::source_connect,
             commands::sources::source_reconnect,
             commands::sources::source_resolve,
@@ -176,7 +190,7 @@ pub fn run() {
             commands::sources::source_pending,
         ])
         .setup(lifecycle::setup)
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Draft Canvas couldn't start");
 
     // Managed before the event loop runs, not in `setup`: a file double-clicked while the app is
