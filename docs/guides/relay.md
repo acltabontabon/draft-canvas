@@ -156,6 +156,8 @@ JSON file:
 - Imported `.draftrelay` files and invitation links can't get round it.
 - The public web app at app.draftcanvas.dev can't be managed this way.
 
+![Settings → Collaboration on a managed device: peer-to-peer turned off and one relay, set by the organization.](../media/guides/relay-managed.png)
+
 A policy is a guard-rail for managed devices, not protection against the person who administers the
 device.
 

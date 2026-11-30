@@ -54,11 +54,15 @@ network or VPN, or when direct connections are blocked. To run one, see
    system keychain, for that relay only; in a browser, until you close the tab.
 4. Choose **Through …** under **Who can join?**, then **Start session**.
 
+![The Collaborate dialog with a relay address pasted under Who can join?, and Connect.](../media/guides/relay-connect.png)
+
 The relay is saved, named after its address. **Settings → Collaboration** (`⌘K`: **Collaboration
 settings…**) lists your relays: choose which new sessions use, **Test**, rename, export, remove,
 **Add a relay** or **Import** a `.draftrelay` file someone sent you. An imported relay is shown
 before it is kept, and never used until you choose it. Changing it never moves a session that is
 already running.
+
+![Settings → Collaboration: how new sessions connect, two saved relays, the one in use marked Ready, and what a relay can see.](../media/guides/relay-settings.png)
 
 A session on a custom relay stays on it. If the relay can't be reached, Draft Canvas says so and
 keeps trying; it never switches to a direct connection or another relay. Each person's canvas keeps
