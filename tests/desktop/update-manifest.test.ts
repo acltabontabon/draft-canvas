@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -150,23 +151,57 @@ describe('the update manifest', () => {
 });
 
 describe('the channels installed copies read', () => {
-  it('puts a stable release on both, so alphas move on to it', () => {
-    expect(channelsToWrite({ version: '1.10.0' })).toEqual(['stable', 'alpha']);
-    expect(channelsToWrite({ version: '1.10.0', existing: { stable: { version: '1.9.4' }, alpha: { version: '1.10.0-alpha.3' } } })).toEqual([
-      'stable',
-      'alpha',
-    ]);
+  const at = (stable?: string, alpha?: string, preview?: string) => ({
+    ...(stable && { stable: { version: stable } }),
+    ...(alpha && { alpha: { version: alpha } }),
+    ...(preview && { preview: { version: preview } }),
   });
 
-  it('puts a prerelease on alpha only: stable installs never see it', () => {
-    expect(channelsToWrite({ version: '1.10.0-alpha.1' })).toEqual(['alpha']);
-    expect(channelsToWrite({ version: '1.10.0-alpha.2', existing: { alpha: { version: '1.10.0-alpha.1' } } })).toEqual(['alpha']);
+  it('puts a stable release on all three, so prereleases of every line move on to it', () => {
+    expect(channelsToWrite({ version: '1.10.0' })).toEqual(['stable', 'alpha', 'preview']);
+    expect(channelsToWrite({ version: '2.0.0', existing: at('1.22.2', '1.23.0-alpha.1', '2.0.0-rc.1') })).toEqual(['stable', 'alpha', 'preview']);
+  });
+
+  it('puts a 1.x prerelease on alpha only, and only until a newer release is there', () => {
+    // Before 2.0: an alpha moves alpha on, and nothing else.
+    expect(channelsToWrite({ version: '1.23.0-alpha.1', existing: at('1.22.1', '1.22.1') })).toEqual(['alpha']);
+    expect(channelsToWrite({ version: '1.23.0-alpha.2', existing: at('1.22.1', '1.23.0-alpha.1', '2.0.0-beta.1') })).toEqual(['alpha']);
+    // After 2.0, alpha.json already offers it, and an older alpha never takes its place.
+    expect(channelsToWrite({ version: '1.23.0-alpha.3', existing: at('2.0.0', '2.0.0', '2.0.0') })).toEqual([]);
+  });
+
+  it('puts a 2.x prerelease on preview only: stable and 1.x prerelease installs never see it', () => {
+    expect(channelsToWrite({ version: '2.0.0-beta.1' })).toEqual(['preview']);
+    expect(channelsToWrite({ version: '2.0.0-beta.1', existing: at('1.22.1', '1.22.1') })).toEqual(['preview']);
+    expect(channelsToWrite({ version: '2.0.0-beta.2', existing: at('1.22.1', '1.23.0-alpha.1', '2.0.0-beta.1') })).toEqual(['preview']);
+    expect(channelsToWrite({ version: '2.1.0-rc.1', existing: at('2.0.0', '2.0.0', '2.0.0') })).toEqual(['preview']);
+  });
+
+  it('moves no channel for a 1.x release after 2.0', () => {
+    expect(channelsToWrite({ version: '1.22.3', existing: at('2.0.0', '2.0.0', '2.0.1-beta.1') })).toEqual([]);
+    // While 2.0 is in beta, a 1.x release moves stable and alpha, and leaves the newer preview alone.
+    expect(channelsToWrite({ version: '1.22.2', existing: at('1.22.1', '1.22.1', '2.0.0-beta.1') })).toEqual(['stable', 'alpha']);
   });
 
   it('only ever moves forward, unless forced', () => {
     expect(channelsToWrite({ version: '1.10.0-alpha.2', existing: { alpha: { version: '1.10.0' } } })).toEqual([]);
-    expect(channelsToWrite({ version: '1.9.5', existing: { stable: { version: '1.10.0' }, alpha: { version: '1.10.0' } } })).toEqual([]);
-    expect(channelsToWrite({ version: '1.9.5', existing: { stable: { version: '1.10.0' } }, force: true })).toEqual(['stable', 'alpha']);
+    expect(channelsToWrite({ version: '1.9.5', existing: at('1.10.0', '1.10.0', '1.10.0') })).toEqual([]);
+    expect(channelsToWrite({ version: '1.9.5', existing: at('1.10.0'), force: true })).toEqual(['stable', 'alpha', 'preview']);
+    expect(channelsToWrite({ version: '2.0.0-beta.1', existing: at(undefined, undefined, '2.0.0-beta.2'), force: true })).toEqual(['preview']);
+    expect(() => channelsToWrite({ version: 'v2.0.0' })).toThrow(/not a semantic version/);
+  });
+
+  it('creates preview.json when the channel release has none yet', () => {
+    // What the workflow runs, both when deciding and again just before each upload.
+    const existing = mkdtempSync(join(tmpdir(), 'dc-channels-'));
+    writeFileSync(join(existing, 'stable.json'), JSON.stringify({ version: '1.22.1' }));
+    writeFileSync(join(existing, 'alpha.json'), JSON.stringify({ version: '1.22.1' }));
+    const channels = (version: string) =>
+      execFileSync(process.execPath, [join(__dirname, '../../scripts/update-manifest.mjs'), 'channels', version, '--existing', existing], { encoding: 'utf8' });
+    expect(channels('2.0.0-beta.1')).toBe('preview.json\n');
+    writeFileSync(join(existing, 'preview.json'), JSON.stringify({ version: '2.0.0-beta.1' }));
+    expect(channels('2.0.0-beta.1')).toBe('');
+    expect(channels('2.0.0')).toBe('stable.json\nalpha.json\npreview.json\n');
   });
 
   it('compares versions by precedence, not as text', () => {

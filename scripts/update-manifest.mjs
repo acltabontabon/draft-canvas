@@ -5,11 +5,13 @@
 //
 //   https://github.com/acltabontabon/draft-canvas/releases/download/desktop-updates/{{channel}}.json
 //
-//   stable.json  the newest stable release. Stable installs read this, so they never see a prerelease.
-//   alpha.json   the newest release of any kind. Prerelease installs read this, so an alpha moves on to
-//                newer alphas and then to the release they led up to.
+//   stable.json   the newest stable release. Stable installs read this, so they never see a prerelease.
+//   preview.json  the newest 2.x+ prerelease or stable release. Preview installs (2.x+ prereleases)
+//                 read this, so a beta moves on to newer betas and then to the release they led up to.
+//   alpha.json    the newest 1.x prerelease or stable release. Installed 1.x prereleases read this, and
+//                 always will: it never carries a 2.x prerelease, so they move on only to a stable one.
 //
-// `desktop-updates` is one rolling GitHub release holding nothing but those two files. It exists
+// `desktop-updates` is one rolling GitHub release holding nothing but those files. It exists
 // because GitHub's own "latest" release is the web app's. Each desktop release also carries the
 // manifest it was built with, as its own `latest.json`, which never changes afterwards.
 //
@@ -52,7 +54,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const REPO = 'acltabontabon/draft-canvas';
 /** The rolling release installed copies read, and the address they read it at. */
 export const CHANNELS_TAG = 'desktop-updates';
-export const CHANNELS = ['stable', 'alpha'];
+export const CHANNELS = ['stable', 'alpha', 'preview'];
 export const ENDPOINT = `https://github.com/${REPO}/releases/download/${CHANNELS_TAG}/{{channel}}.json`;
 
 // ---- what a release must contain -----------------------------------------------------------------
@@ -277,13 +279,20 @@ export function manifestProblems(manifest, { version, pubkey, artifacts = null, 
 }
 
 /**
- * Which channels a release is written to. A stable release goes to both — stable installs get it, and
- * alphas move on to it — and a prerelease to alpha only. A channel only ever moves forward; `force`
- * exists for pointing back at an older release on purpose, when a newer one was bad. `existing` maps a
- * channel to the manifest it holds now, if any.
+ * Which channels a release is written to:
+ *
+ *   1.x prerelease   alpha
+ *   2.x+ prerelease  preview — never alpha, which installed 1.x prereleases read, nor stable
+ *   stable release   stable, alpha and preview, so prereleases of every line move on to it
+ *
+ * Each channel only ever moves forward, so a 1.x release after 2.0 moves none of them. `force` exists
+ * for pointing back at an older release on purpose, when a newer one was bad. `existing` maps a channel
+ * to the manifest it holds now, if any; a missing one is created.
  */
 export function channelsToWrite({ version, existing = {}, force = false }) {
-  const wanted = isPrerelease(version) ? ['alpha'] : ['stable', 'alpha'];
+  const parsed = parseVersion(version);
+  if (!parsed) throw new Error(`"${version}" is not a semantic version`);
+  const wanted = parsed.pre.length === 0 ? ['stable', 'alpha', 'preview'] : parsed.major < 2 ? ['alpha'] : ['preview'];
   return wanted.filter((channel) => {
     const current = existing[channel]?.version;
     if (force || !current || !parseVersion(current)) return true;
@@ -415,7 +424,8 @@ function main() {
       return;
     }
     case 'channels': {
-      // Prints the channel files to write, one per line, for the workflow to act on.
+      // Prints the channel files to write, one per line, for the workflow to act on. The workflow runs
+      // this again just before each upload, against what the channel holds by then.
       const [version] = positional;
       if (!version) fail('Usage: channels <version> --existing <dir> [--force]');
       const existing = {};
