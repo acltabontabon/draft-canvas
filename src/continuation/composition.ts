@@ -308,3 +308,43 @@ function isPlainlyFree(doc: Pick<DraftDocument, 'nodes' | 'edges'>, slot: Bounds
   }
   return !connectorClearance(doc, slot).some((line) => rectsOverlap(slot, line));
 }
+
+/**
+ * The kind most Data Stores in this view already are, when the view says so plainly — #19. A
+ * suggested Data Store takes it, as a convention of this drawing and never as a fact anyone checked.
+ *
+ * Every Data Store shape in the room counts (`type === 'database'`), whatever its kind: Generic, a
+ * Cache, a Table all weigh against SQL and NoSQL alike. SQL or NoSQL is the convention only when at
+ * least two stores are that kind and they are more than half of all of them. A tie, a plurality, a
+ * single match or a majority of anything else is no convention, and the suggestion stays Generic.
+ * Only the room it is given: the store lens hands each view its own shapes, so a nested view never
+ * counts the stores of the one around it.
+ *
+ * Kept per `nodes` array, so it is worked out once per change to the room's shapes and never while a
+ * shape is being dragged (a drag writes the document only when it ends).
+ */
+export interface StoreConvention {
+  kind: 'sql' | 'nosql';
+  matching: number;
+  total: number;
+}
+
+const conventions = new WeakMap<readonly DraftNode[], StoreConvention | null>();
+
+export function storeConventionOf(nodes: readonly DraftNode[]): StoreConvention | undefined {
+  const known = conventions.get(nodes);
+  if (known !== undefined) return known ?? undefined;
+  let total = 0;
+  let sql = 0;
+  let nosql = 0;
+  for (const node of nodes) {
+    if (node.type !== 'database') continue;
+    total += 1;
+    if (node.databaseKind === 'sql') sql += 1;
+    else if (node.databaseKind === 'nosql') nosql += 1;
+  }
+  const strict = (count: number) => count >= 2 && count * 2 > total;
+  const found: StoreConvention | null = strict(sql) ? { kind: 'sql', matching: sql, total } : strict(nosql) ? { kind: 'nosql', matching: nosql, total } : null;
+  conventions.set(nodes, found);
+  return found ?? undefined;
+}

@@ -1730,7 +1730,10 @@ function sameOffer(a: ContinuationOffer | null, b: ContinuationOffer | null): bo
     a.trigger === b.trigger &&
     a.id === b.id &&
     a.anchorId === b.anchorId &&
-    a.neighborhoodKey === b.neighborhoodKey
+    a.neighborhoodKey === b.neighborhoodKey &&
+    // A suggestion that took something from the room (`basis`) is a different suggestion once the
+    // room says something else — though nothing at this shape changed.
+    a.basis === b.basis
   );
 }
 

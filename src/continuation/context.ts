@@ -1,5 +1,6 @@
 import { categoryOf } from '../document/connectorSemantics';
 import { incidenceOf } from '../document/incidence';
+import { storeConventionOf } from './composition';
 import type { DraftDocument, DraftNodeType, ViewLevel } from '../document/types';
 import type { IncidentEdge, Neighborhood } from './types';
 
@@ -50,7 +51,17 @@ export function neighborhoodOf(
     outOfOut.set(neighbor.id, bucket);
   }
   const category = categoryOf(node);
-  return { node, category, out, in: incoming, outOfOut, level, key: neighborhoodKey(category, level, out, incoming) };
+  const storeConvention = storeConventionOf(doc.nodes);
+  return {
+    node,
+    category,
+    out,
+    in: incoming,
+    outOfOut,
+    level,
+    key: neighborhoodKey(category, level, out, incoming),
+    ...(storeConvention ? { storeConvention } : {}),
+  };
 }
 
 /**

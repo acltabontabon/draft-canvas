@@ -456,9 +456,12 @@ export interface DraftNode {
   technology?: string;
   /**
    * `'technology'`: the kind (`serviceKind`/`databaseKind`/`queueKind`) was set by `technology`
-   * rather than picked, so a later technology may change it again. Absent: picked, or the default.
+   * rather than picked, so a later technology may change it again. `'inferred'`: a suggestion chose
+   * it from what the view around it already uses (two of three Data Stores here are SQL) — a
+   * convention, never a fact anyone checked — so a technology set later may still change it.
+   * Picking a kind clears either. Absent: picked, or the default.
    */
-  kindOrigin?: 'technology';
+  kindOrigin?: 'technology' | 'inferred';
   /**
    * Whether `text` is a system-managed placeholder or a name the user chose — the same
    * "may this be silently recomputed?" question `DraftEdge.semanticsOrigin` answers for an edge's

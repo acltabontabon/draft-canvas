@@ -13,6 +13,7 @@ import type {
   ServiceKind,
   ViewLevel,
 } from '../document/types';
+import type { StoreConvention } from './composition';
 
 /**
  * When a continuation is being asked for. `'select'` is the quiet case — a single node is
@@ -65,6 +66,12 @@ export interface Neighborhood {
   level?: ViewLevel;
   /** Stable fingerprint of the neighborhood — what a dismissal is pinned to. */
   key: string;
+  /**
+   * The kind most Data Stores in this view already are, when it says so plainly
+   * (`composition.ts`'s `storeConventionOf`). Room-wide, so deliberately not part of `key`: adding a
+   * store elsewhere must not bring back every suggestion dismissed at this shape.
+   */
+  storeConvention?: StoreConvention;
 }
 
 export interface FragmentNodeSpec {
@@ -81,6 +88,8 @@ export interface FragmentNodeSpec {
   /** `'auto'` keeps a derived name live (it follows kind changes like a factory default). */
   textOrigin?: DraftNode['textOrigin'];
   accent?: Accent;
+  /** `'inferred'`: the kind was taken from the view around it, not picked (`DraftNode.kindOrigin`). */
+  kindOrigin?: 'inferred';
 }
 
 /** A node already on the canvas that a fragment connects to instead of creating. */
@@ -165,6 +174,12 @@ export interface ContinuationRule {
    * move — ranking boosts this rule when that sibling exists (see `rank.ts`).
    */
   branches?: boolean;
+  /**
+   * What the drawing around it made this suggestion take, in a few plain words, when anything did:
+   * "Like 2 of the 3 Data Stores in this view". Generated, so kept apart from the authored `reason`;
+   * it describes a convention, never a fact anyone checked.
+   */
+  basis?(nb: Neighborhood): string | undefined;
 }
 
 /** The engine's output — presentation-agnostic. */
@@ -188,6 +203,8 @@ export interface Continuation {
    * of the graph.
    */
   reason?: string;
+  /** What the drawing around it made this suggestion take, when anything did (`ContinuationRule.basis`). */
+  basis?: string;
   fragment: Fragment;
   /** Carried from the rule for ranking — see `ContinuationRule.branches`. */
   branches?: boolean;

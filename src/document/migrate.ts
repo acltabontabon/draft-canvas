@@ -984,9 +984,11 @@ const MIGRATIONS: Record<number, Migration> = {
   // refuses the file rather than dropping what the person decided on save, and offering again every
   // change they had already declined.
   39: (document) => document,
-  // Optional `captionAt` on connectors: where along its line Tidy up moved a crowded caption. A
-  // diagram without it means what it always did. The version moves so an older build refuses the
-  // file rather than dropping the move on save, and the words falling back onto what they crowded.
+  // Optional `captionAt` on connectors (where along its line Tidy up moved a crowded caption) and
+  // `kindOrigin: 'inferred'` on shapes (a kind a suggestion took from the view around it). A diagram
+  // without them means what it always did. The version moves so an older build refuses the file
+  // rather than dropping both on save: the words falling back onto what they crowded, and an inferred
+  // kind turning into one the person picked.
   40: (document) => document,
 };
 

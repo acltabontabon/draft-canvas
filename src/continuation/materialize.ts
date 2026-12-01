@@ -136,6 +136,7 @@ export function materialize(
       actorKind: spec.actorKind,
       componentKind: spec.componentKind,
       deliveryRole: spec.deliveryRole,
+      kindOrigin: spec.kindOrigin,
       // Stays inside the anchor's boundary only if it actually fits there — a companion poking
       // out of a boundary would silently *mean* something (membership) it visibly isn't.
       parentId: enclosingParentId(doc, hostParent?.id, { ...position, ...size }),

@@ -511,8 +511,8 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
         node.replicas = Math.min(replicas, LIMITS.maxReplicas);
       }
     }
-    if ((type === 'service' || type === 'database' || type === 'queue') && candidate.kindOrigin === 'technology') {
-      node.kindOrigin = 'technology';
+    if ((type === 'service' || type === 'database' || type === 'queue') && (candidate.kindOrigin === 'technology' || candidate.kindOrigin === 'inferred')) {
+      node.kindOrigin = candidate.kindOrigin;
     }
     if (type === 'database') {
       node.databaseKind = oneOf<DatabaseKind>(candidate.databaseKind, DATABASE_KINDS, 'generic');

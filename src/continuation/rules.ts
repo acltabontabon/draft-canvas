@@ -1,7 +1,7 @@
 import { ACTOR_CATEGORIES, baseCategory } from '../document/connectorSemantics';
 import type { EdgeSemantic } from '../document/types';
 import { DELIVERY_SEMANTICS, defineChain, defineFanOut, hasInboundEvidence, hasInboundWrite, hasOutboundSemantic, isExplicit } from './families';
-import type { ContinuationRule, Neighborhood } from './types';
+import type { ContinuationRule, FragmentNodeSpec, Neighborhood } from './types';
 
 /**
  * The shipped rules. Each is something a developer would have drawn next anyway, already has
@@ -38,6 +38,21 @@ import type { ContinuationRule, Neighborhood } from './types';
  * everywhere else, which is every canvas that has never said what it is.
  */
 const NOT_IN_AN_OVERVIEW = ['context'] as const;
+
+/**
+ * A suggested Data Store takes the kind most of the view's Data Stores already are, when the view
+ * says so plainly (`storeConventionOf`), and is marked as inferred so a technology set later can
+ * still change it. Otherwise it is Generic. Its name stays "Data Store"; the kind shows on the shape.
+ */
+const conventionalStore = (nb: Neighborhood): Omit<FragmentNodeSpec, 'key'> =>
+  nb.storeConvention ? { type: 'database', databaseKind: nb.storeConvention.kind, kindOrigin: 'inferred' } : { type: 'database' };
+
+/** Why a suggested Data Store took a kind: what the view around it already holds, said as that. */
+const conventionBasis = (nb: Neighborhood): string | undefined => {
+  const found = nb.storeConvention;
+  if (!found) return undefined;
+  return `${found.kind === 'sql' ? 'SQL' : 'NoSQL'}, like ${found.matching} of the ${found.total} Data Stores in this view.`;
+};
 
 const TOPIC_FAN_OUT_QUEUE: ContinuationRule = {
   id: 'topic-fan-out-queue',
@@ -367,7 +382,8 @@ const SERVICE_NEXT = defineFanOut(
       tier: 'secondary',
       label: 'Data Store',
       reason: 'Services usually own their data.',
-      node: { type: 'database' },
+      node: conventionalStore,
+      basis: conventionBasis,
       silentAt: NOT_IN_AN_OVERVIEW,
     },
     {
@@ -538,7 +554,8 @@ const COMPONENT_NEXT = defineFanOut(
       tier: 'secondary',
       label: 'Data Store',
       reason: 'What it reads and writes.',
-      node: { type: 'database' },
+      node: conventionalStore,
+      basis: conventionBasis,
     },
   ],
   { surfaces: 'invoke', levels: ['component'] },
