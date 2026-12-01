@@ -244,7 +244,8 @@ describe('Tidy up with crowded words', () => {
       canvasCommands(ctx).find((command) => command.id === 'tidy')!.run(ctx);
       await vi.waitFor(() => expect(notify).toHaveBeenCalled());
       const [message] = notify.mock.calls[0] as [string];
-      expect(message).toMatch(/^Nothing Tidy up can safely change\. 1 caption is still crowded\./);
+      // One count for the room: e1, which it tried, and e2, whose shapes are held.
+      expect(message).toBe('Nothing Tidy up can safely change. 2 captions are still crowded. Rearranging may fix them.');
       expect(message).not.toContain('Already tidy');
     });
   });

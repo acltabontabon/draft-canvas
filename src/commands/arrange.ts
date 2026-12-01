@@ -141,11 +141,19 @@ function nothingToTidy(host: LayoutHost, scoped: boolean, nothing: TidyNothing):
   }
   const reads: readonly ArrangeFix[] = scoped ? [] : nothing.reads;
   const list = fixesList(reads);
-  // Crowded words it could not move are not "tidy": it says what is left, and how bad, no worse.
-  if (nothing.captionsLeft) {
-    const left = nothing.captionsLeft === 1 ? '1 caption is still crowded.' : `${nothing.captionsLeft} captions are still crowded.`;
-    if (list) host.ui.notify(`Nothing Tidy up can safely change. ${left} Rearranging may fix ${list}.`, 'info', { label: 'Show fix', run: () => void startCheckLayout(host) });
-    else host.ui.notify(`Nothing Tidy up can safely change. ${left}`, 'info', { label: 'Rearrange', run: rearrange });
+  // Crowded words it could not move are not "tidy": it says what is left, and how bad, no worse. One
+  // count for the room — those out of its reach (held shapes) as much as those it tried.
+  const crowdedInRoom = reads.filter((read) => read.kind === 'crowded-caption').length;
+  const left = Math.max(nothing.captionsLeft ?? 0, crowdedInRoom);
+  if (left) {
+    const still = left === 1 ? '1 caption is still crowded.' : `${left} captions are still crowded.`;
+    const others = fixesList(reads.filter((read) => read.kind !== 'crowded-caption'));
+    if (crowdedInRoom || others) {
+      const what = [others, crowdedInRoom ? (left === 1 ? 'it' : 'them') : ''].filter(Boolean).join(' and ');
+      host.ui.notify(`Nothing Tidy up can safely change. ${still} Rearranging may fix ${what}.`, 'info', { label: 'Show fix', run: () => void startCheckLayout(host) });
+    } else {
+      host.ui.notify(`Nothing Tidy up can safely change. ${still}`, 'info', { label: 'Rearrange', run: rearrange });
+    }
     return;
   }
   if (!list) {

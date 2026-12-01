@@ -93,6 +93,24 @@ describe('#181 — the flow already drawn decides which way a continuation goes'
     expect(flowDirectionAt(doc, link(doc, 'orders', undefined, { type: 'database', ...defaultSizeFor('database') }))).toBe('below');
   });
 
+  it('puts a new Data Store below with the others when that spot is clear, and keeps its line straight when it is not', () => {
+    // Its store sits below and a little to the left, its line drawn out of the Service's left side:
+    // the spot straight below is free.
+    const base = drawn(
+      [service('gateway', -480, 0, { serviceKind: 'gateway' }), service('orders', 0, 0), store('db', -160, 420)],
+      [['gateway', 'orders'], ['orders', 'db']],
+    );
+    const clear = { ...base, edges: base.edges.map((e) => (e.target === 'db' ? { ...e, sourceAnchor: { side: 'left' as const, offset: 0.5 } } : e)) };
+    expect(compassBetween(node(clear, 'orders'), placed(clear, 'orders', 'service-data-store'))).toBe('below');
+    // Straight below is where the line to the store already runs: a straight line to the right beats
+    // a bent one below (`materialize`'s soft obstacles), so it goes right.
+    const taken = drawn(
+      [service('gateway', -480, 0, { serviceKind: 'gateway' }), service('orders', 0, 0), store('db', 20, 400)],
+      [['gateway', 'orders'], ['orders', 'db']],
+    );
+    expect(compassBetween(node(taken, 'orders'), placed(taken, 'orders', 'service-data-store'))).toBe('right');
+  });
+
   it('says nothing about a neighbour that work runs to and from', () => {
     const doc = drawn([service('a', 0, 0), service('b', 480, 0)], [['a', 'b', 'calls'], ['b', 'a', 'calls']]);
     expect(flowDirectionAt(doc, link(doc, 'a', 'calls', { type: 'service', ...defaultSizeFor('service') }))).toBeUndefined();
