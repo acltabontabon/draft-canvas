@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **40** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **41** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -114,6 +114,16 @@ the same shape.
   readable id or with an id already listed. Where a source is, what was read from it and what was
   decided about it are kept on the device, never in the file. An id means something only inside
   the diagram that lists it: a duplicate keeps the list, and no connection.
+- A connector may carry `captionAt`: where along its line its caption or label would rather sit,
+  as a share of the drawn route's length from the source end. It is a preference, not a position:
+  the router starts the words there and still moves them off anything in the way, and still decides
+  which side of the line they go. It is kept between 0.02 and 0.98, to three decimals, and dropped
+  when it is not a number. Only Tidy up sets it; reversing the connector turns it round, and
+  reconnecting an end or resetting the route clears it. It came with v41.
+- `kindOrigin` on a Service, Data Store or Queue may also be `inferred`: a suggestion took the kind
+  from the view around it (most Data Stores there are SQL), as a convention of the drawing and not
+  a checked fact. Like `technology`, it lets a technology set later change the kind; picking a kind
+  clears it. It came with v41.
 - Compensating actions are ordinary `compensates` connectors, and `compensationFor` links one to the
   interaction it counteracts. An invalid link is removed and the action kept. Older unlinked ones
   stay unlinked: migration never guesses which operation they counteract.

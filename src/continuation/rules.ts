@@ -1,7 +1,8 @@
 import { ACTOR_CATEGORIES, baseCategory } from '../document/connectorSemantics';
 import type { EdgeSemantic } from '../document/types';
+import { waitingQueue } from './composition';
 import { DELIVERY_SEMANTICS, defineChain, defineFanOut, hasInboundEvidence, hasInboundWrite, hasOutboundSemantic, isExplicit } from './families';
-import type { ContinuationRule, Neighborhood } from './types';
+import type { ContinuationRule, FragmentNodeSpec, Neighborhood } from './types';
 
 /**
  * The shipped rules. Each is something a developer would have drawn next anyway, already has
@@ -38,6 +39,21 @@ import type { ContinuationRule, Neighborhood } from './types';
  * everywhere else, which is every canvas that has never said what it is.
  */
 const NOT_IN_AN_OVERVIEW = ['context'] as const;
+
+/**
+ * A suggested Data Store takes the kind most of the view's Data Stores already are, when the view
+ * says so plainly (`storeConventionOf`), and is marked as inferred so a technology set later can
+ * still change it. Otherwise it is Generic. Its name stays "Data Store"; the kind shows on the shape.
+ */
+const conventionalStore = (nb: Neighborhood): Omit<FragmentNodeSpec, 'key'> =>
+  nb.storeConvention ? { type: 'database', databaseKind: nb.storeConvention.kind, kindOrigin: 'inferred' } : { type: 'database' };
+
+/** Why a suggested Data Store took a kind: what the view around it already holds, said as that. */
+const conventionBasis = (nb: Neighborhood): string | undefined => {
+  const found = nb.storeConvention;
+  if (!found) return undefined;
+  return `${found.kind === 'sql' ? 'SQL' : 'NoSQL'}, like ${found.matching} of the ${found.total} Data Stores in this view.`;
+};
 
 const TOPIC_FAN_OUT_QUEUE: ContinuationRule = {
   id: 'topic-fan-out-queue',
@@ -367,7 +383,8 @@ const SERVICE_NEXT = defineFanOut(
       tier: 'secondary',
       label: 'Data Store',
       reason: 'Services usually own their data.',
-      node: { type: 'database' },
+      node: conventionalStore,
+      basis: conventionBasis,
       silentAt: NOT_IN_AN_OVERVIEW,
     },
     {
@@ -538,11 +555,59 @@ const COMPONENT_NEXT = defineFanOut(
       tier: 'secondary',
       label: 'Data Store',
       reason: 'What it reads and writes.',
-      node: { type: 'database' },
+      node: conventionalStore,
+      basis: conventionBasis,
     },
   ],
   { surfaces: 'invoke', levels: ['component'] },
 );
+
+/**
+ * A Service handing work off to be done later: a Queue, and the Worker that processes it — #21.
+ * Only ever asked for (`]` or Quick Connect), never on a selection alone, and quiet in a system
+ * overview. Every connector reads the matrix as a hand-drawn one would: the Service sends the Queue a
+ * `command`, the Worker `consumes` from it.
+ *
+ * When the Service already hands work to exactly one Queue that nothing processes yet
+ * (`waitingQueue`), the fragment completes that one — a Worker for it, and the connector — rather than
+ * drawing a second Queue beside it, and the pill says so. Anything less clear-cut draws both, and no
+ * connector already drawn is ever changed.
+ */
+const SERVICE_QUEUE_WORKER: ContinuationRule = {
+  id: 'service-queue-worker',
+  tier: 'secondary',
+  label: 'Queue → Worker',
+  reason: 'Hand work to a queue, and the worker that processes it.',
+  silentAt: NOT_IN_AN_OVERVIEW,
+  when: (nb, trigger) => nb.category === 'service' && isExplicit(trigger),
+  fragment: (nb) => {
+    const queue = waitingQueue(nb);
+    if (queue) {
+      return {
+        nodes: [{ key: 'worker', type: 'service', serviceKind: 'worker' }],
+        edges: [{ from: 'queue', to: 'worker' }],
+        existing: [{ key: 'queue', nodeId: queue.id }],
+      };
+    }
+    return {
+      nodes: [
+        { key: 'queue', type: 'queue', queueKind: 'queue' },
+        { key: 'worker', type: 'service', serviceKind: 'worker' },
+      ],
+      edges: [
+        { from: 'anchor', to: 'queue' },
+        { from: 'queue', to: 'worker' },
+      ],
+    };
+  },
+  labelFor: (nb) => {
+    const queue = waitingQueue(nb);
+    if (!queue) return undefined;
+    const name = queue.text?.trim();
+    return name ? `Worker for ${name}` : 'Worker for the queue';
+  },
+  repeatable: isExplicit,
+};
 
 export const RULES: readonly ContinuationRule[] = [
   TOPIC_FAN_OUT_QUEUE,
@@ -558,6 +623,7 @@ export const RULES: readonly ContinuationRule[] = [
   ADAPTER_PORT,
   TABLE_NEXT_STAGE,
   ...SERVICE_NEXT,
+  SERVICE_QUEUE_WORKER,
   SERVICE_SEARCH_INDEX,
   ...WORKER_INDEXES,
   ...ACTOR_NEXT,

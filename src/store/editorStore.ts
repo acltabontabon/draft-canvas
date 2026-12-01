@@ -5,7 +5,7 @@ import { decodeClipboard, encodeClipboard } from '../document/clipboardCodec';
 // UI feedback for document limits and rejected reconnects stays outside document operations.
 import type { ArrangePreset } from '../agent/layoutPlan';
 import type { Job, JobResult } from '../agent/jobs';
-import { editingLockedIn, PRESENTATION_AT_REST, useUiStore, type ArrangePreview, type TidyNothing, type TidyPreview } from './uiStore';
+import { editingLockedIn, PRESENTATION_AT_REST, useUiStore, type ArrangePreview, type ContinuationOffer, type TidyNothing, type TidyPreview } from './uiStore';
 import { edgeIndex, nodeIndex, selectSequenceMessage } from './selectors';
 import {
   createAttachment,
@@ -18,7 +18,7 @@ import {
   type CreateNodeInput,
 } from '../document/factory';
 import { familyKindOf } from '../document/dataStoreGeometry';
-import { gapForCaption, horizontalAnchorsFor, RULES, type MaterializedContinuation } from '../continuation';
+import { gapForCaption, horizontalAnchorsFor, previewSignature, revalidateOffer, RULES, type MaterializedContinuation } from '../continuation';
 import { EMPTY_PLACES } from '../depth/history';
 import { effectiveLevel } from '../depth/level';
 import {
@@ -578,7 +578,9 @@ export interface EditorStore {
    * next offer can chain from it) and new nodes settle in. The offer itself is cleared here, not
    * by the caller, so every accept path — Tab, click, ⌘K — leaves the UI in the same state.
    */
-  acceptContinuation: (offer: MaterializedContinuation) => void;
+  /** Adds what a continuation previews. A ghost's offer (`trigger: 'select'`) is checked against the
+   *  live drawing first and refreshed instead when it no longer adds the same (`revalidateOffer`). */
+  acceptContinuation: (offer: MaterializedContinuation & Partial<Pick<ContinuationOffer, 'trigger' | 'alternatives' | 'signature'>>) => void;
   connect: (
     source: string,
     target: string,
@@ -2476,6 +2478,24 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     for (const node of offer.nodes) present.add(node.id);
     if (!present.has(offer.anchorId) || !offer.edges.every((e) => present.has(e.source) && present.has(e.target))) return;
     if (!roomFor(offer.nodes.length, offer.edges.length)) return;
+    // A ghost is worked out a render ahead and may have been on screen a while: asked again here, in
+    // the same update as the commit. What changed since is shown instead, and waits to be accepted
+    // again; nothing materially different from what was seen is ever committed. A Quick Connect row
+    // is worked out the moment it is picked, so it has nothing to fall behind.
+    if (offer.trigger === 'select') {
+      const check = revalidateOffer(state.document, offer, { level: viewLevel(state) });
+      if (check.kind !== 'same') {
+        const ui = useUiStore.getState();
+        if (check.kind === 'gone') {
+          ui.setContinuation(null);
+          ui.noteContinuation('That suggestion no longer fits.');
+        } else {
+          ui.setContinuation({ ...check.fresh, trigger: 'select', alternatives: offer.alternatives, signature: previewSignature(state.document, check.fresh) });
+          ui.noteContinuation('The suggestion changed. Check it, then press Tab again.');
+        }
+        return;
+      }
+    }
     // Selects where the sentence now ends — not every node the fragment added — so the next offer
     // chains from the tail. Flows are never touched: a continuation is drawing, not narrating.
     state.apply(offer.actionLabel, (doc) => addEdges(addNodes(doc, offer.nodes), offer.edges), {
@@ -2982,7 +3002,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (sourceId === edge.source && targetId === edge.target) return;
     state.apply('Set compensation participants', (doc) => ({ ...doc, edges: doc.edges.map((item) => {
       if (item.id !== id) return item;
-      const { sourceAnchor: _sourceAnchor, targetAnchor: _targetAnchor, waypoints: _waypoints, routeMode: _routeMode, ...rest } = item;
+      const { sourceAnchor: _sourceAnchor, targetAnchor: _targetAnchor, waypoints: _waypoints, routeMode: _routeMode, captionAt: _captionAt, ...rest } = item;
       return { ...rest, source: sourceId, target: targetId };
     }) }));
   },
@@ -3183,12 +3203,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // that routing never moves one — so "Tidy connectors" stays safe to run
     // without first checking what it will do. Everything else Smart Routing
     // would tidy is derived per render and needs nothing persisted to undo.
-    // Bends the user dragged in go too — they are the most manual routing there is.
+    // Bends the user dragged in go too — they are the most manual routing there is. A caption spot
+    // chosen along a line that is being redrawn goes with it.
     const manual = state.document.edges.filter((edge) => edge.routeMode || edge.waypoints);
     if (manual.length === 0) return;
     const ids = new Set(manual.map((edge) => edge.id));
     // One pass over the edges, not one `updateEdge` (and one new edges array) per manual connector.
-    state.apply('Tidy connectors', (doc) => updateEdges(doc, ids, { routeMode: undefined, waypoints: undefined }));
+    state.apply('Tidy connectors', (doc) => updateEdges(doc, ids, { routeMode: undefined, waypoints: undefined, captionAt: undefined }));
   },
 
   autoAttachEnds(ids, end) {
@@ -3230,15 +3251,20 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (done === null || done.kind !== 'tidy') return null;
     if (roomChanged(current)) return null;
     const result = done.result;
-    if (result.kind === 'unchanged') return { nothing: true, stopped: result.partial, reads: result.reads };
+    const crowded = (left: number, unchecked: number) => ({ ...(left ? { captionsLeft: left } : {}), ...(unchecked ? { captionsUnchecked: unchecked } : {}) });
+    if (result.kind === 'unchanged') return { nothing: true, stopped: result.partial, reads: result.reads, ...crowded(result.captionsLeft, result.captionsUnchecked) };
     const view = reuseOf(current.document, result.plan.view);
-    if (view === current.document) return { nothing: true, stopped: result.plan.partial, reads: [] };
+    if (view === current.document) return { nothing: true, stopped: result.plan.partial, reads: [], ...crowded(result.plan.captionsLeft, result.plan.captionsUnchecked) };
     return {
       path: current.path,
       base: current.document,
       view,
       moved: result.plan.moved,
       reattached: result.plan.reattached,
+      ...(result.plan.captions ? { captions: result.plan.captions } : {}),
+      ...(result.plan.captionLines ? { captionLines: result.plan.captionLines } : {}),
+      ...(result.plan.captionShapes ? { captionShapes: result.plan.captionShapes } : {}),
+      ...crowded(result.plan.captionsLeft, result.plan.captionsUnchecked),
       scoped: Boolean(scope),
       partial: result.plan.partial,
       sketches: inkOf(current.document).length,

@@ -50,7 +50,10 @@ export interface FanOutTarget {
   tier: ContinuationTier;
   label: string;
   reason: string;
-  node: Omit<FragmentNodeSpec, 'key'>;
+  /** The shape it adds — or, for a row whose shape depends on the drawing around it, how to pick it. */
+  node: Omit<FragmentNodeSpec, 'key'> | ((nb: Neighborhood) => Omit<FragmentNodeSpec, 'key'>);
+  /** See `ContinuationRule.basis`. */
+  basis?: (nb: Neighborhood) => string | undefined;
   /**
    * Where this one row alone is out of place, when the family as a whole is not. A Service's next
    * move is a Data Store or another Service depending only on the altitude being drawn at, and
@@ -138,10 +141,11 @@ export function defineFanOut(
     label: target.label,
     reason: target.reason,
     when,
-    fragment: () => ({
-      nodes: [{ key: 'target', ...target.node }],
+    fragment: (nb: Neighborhood) => ({
+      nodes: [{ key: 'target', ...(typeof target.node === 'function' ? target.node(nb) : target.node) }],
       edges: [{ from: 'anchor', to: 'target' }],
     }),
+    ...(target.basis ? { basis: target.basis } : {}),
     // A second Queue off a Topic is still the point when asked — so every target repeats on an explicit ask.
     repeatable: isExplicit,
     ...options,

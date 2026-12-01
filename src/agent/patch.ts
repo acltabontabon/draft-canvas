@@ -30,6 +30,7 @@ import {
 import { OPEN_POINT_KINDS } from '../document/types';
 import { capabilityFor, categoryOf, inferRelationship, isEligibleForReinference, isSyncPairing, resolveTransparentCategory } from '../document/connectorSemantics';
 import { withoutJoin } from '../document/evidence';
+import { normalizeCaptionAt } from '../document/captionAt';
 import { createAttachment } from '../document/factory';
 import { deleteFlow, setFlowVariantOf } from '../document/flow';
 import {
@@ -867,12 +868,15 @@ function repoint(view: DraftDocument, edge: DraftEdge, ends: { source: string; t
   delete moved.sourceAnchor;
   delete moved.targetAnchor;
   delete moved.waypoints;
+  delete moved.captionAt;
   if (reversed) {
     // Reversing swaps the anchors with the ends, exactly as `reverseEdge` does — and keeps the line.
     if (edge.targetAnchor) moved.sourceAnchor = edge.targetAnchor;
     if (edge.sourceAnchor) moved.targetAnchor = edge.sourceAnchor;
     if (edge.waypoints) moved.waypoints = [...edge.waypoints].reverse();
+    if (edge.captionAt !== undefined) moved.captionAt = normalizeCaptionAt(1 - edge.captionAt);
   } else {
+    if (ends.source === edge.source && ends.target === edge.target && edge.captionAt !== undefined) moved.captionAt = edge.captionAt;
     // A bent line drawn to the old end would lead the new one the long way round; it routes afresh.
     if (ends.source === edge.source && ends.target === edge.target && edge.waypoints) moved.waypoints = edge.waypoints;
     if (ends.source === edge.source && edge.sourceAnchor) moved.sourceAnchor = edge.sourceAnchor;
@@ -2004,6 +2008,7 @@ function automaticRoute(view: DraftDocument, id: string): DraftDocument {
   delete fresh.sourceAnchor;
   delete fresh.targetAnchor;
   delete fresh.routeMode;
+  delete fresh.captionAt;
   return { ...view, edges: view.edges.map((e) => (e.id === id ? fresh : e)) };
 }
 

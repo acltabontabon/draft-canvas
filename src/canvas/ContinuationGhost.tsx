@@ -120,7 +120,7 @@ function GhostBody({ offer, anchor }: { offer: ContinuationOffer; anchor: DraftN
         <div
           className="dc-ghost-pill"
           // Why it is on offer, and how to wave it away — the key is otherwise hinted nowhere on the canvas.
-          title={[offer.reason, 'Esc to dismiss'].filter(Boolean).join('\n')}
+          title={[offer.reason, offer.basis, 'Esc to dismiss'].filter(Boolean).join('\n')}
           // Positioned here and animated on opacity alone: a running `transform` animation replaces the
           // inline one, which parked the pill at the layer's origin for the length of the fade. The
           // scale keeps its words readable zoomed out (`--dc-ghost-pill-scale` in `canvas.css`).

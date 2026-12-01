@@ -327,3 +327,38 @@ export function translateWaypoints(points: readonly Point[], dx: number, dy: num
 export function responseWaypoints(points: readonly Point[], shift: number): Point[] {
   return translateWaypoints([...points].reverse(), shift, shift);
 }
+
+/** The point a share `t` (0–1) of a polyline's length along it, from its first point. */
+export function pointAtFraction(points: readonly { x: number; y: number }[], t: number): { x: number; y: number } {
+  if (points.length === 0) return { x: 0, y: 0 };
+  let length = 0;
+  for (let i = 1; i < points.length; i += 1) length += Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y);
+  let left = Math.min(1, Math.max(0, t)) * length;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const span = Math.hypot(b.x - a.x, b.y - a.y);
+    if (left <= span && span > 0) return { x: a.x + ((b.x - a.x) * left) / span, y: a.y + ((b.y - a.y) * left) / span };
+    left -= span;
+  }
+  return { ...points[points.length - 1]! };
+}
+
+/** Where along a polyline the point nearest `p` falls, as a share (0–1) of its length — the inverse
+ *  of `pointAtFraction` for a point on the line. */
+export function fractionAlong(points: readonly { x: number; y: number }[], p: { x: number; y: number }): number {
+  let length = 0;
+  let best = { distance: Infinity, at: 0 };
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const span = Math.hypot(dx, dy);
+    const u = span === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (span * span)));
+    const distance = Math.hypot(a.x + dx * u - p.x, a.y + dy * u - p.y);
+    if (distance < best.distance) best = { distance, at: length + span * u };
+    length += span;
+  }
+  return length === 0 ? 0.5 : best.at / length;
+}

@@ -194,9 +194,18 @@ pairing the matrix does not offer, or marks unusual, is dropped.
 - Medium ones show only when asked with `]` / `[`, or in the picker a connector dropped on empty
   canvas opens.
 - The `service-*`, `actor-*`, `person-*` and `component-*` rules (`surfaces: 'invoke'`) appear only
-  when asked from the keyboard.
+  when asked from the keyboard. `service-queue-worker` is the exception: it is in the picker too,
+  after the standing choices, since it adds two shapes.
+- `service-queue-worker` completes a Queue instead of drawing one when the Service already sends work
+  to exactly one Queue that nothing consumes from, whichever way the consumer is drawn. Its pill then
+  reads "Worker for" that Queue.
+- `service-data-store` and `component-data-store` suggest SQL or NoSQL only when at least two of the
+  view's Data Stores are that kind and they are more than half of all of them; otherwise Generic. The
+  shape is marked `kindOrigin: 'inferred'`.
 
-The Reason column is each suggestion's tooltip and screen-reader text.
+The Reason column is each suggestion's tooltip and screen-reader text. A suggestion that took
+something from the drawing adds one more line saying what: "SQL, like 2 of the 3 Data Stores in
+this view."
 
 <!-- continuation-rules:start — generated from `src/continuation/rules.ts`; `tests/continuation.test.ts` fails on drift -->
 | Rule | Tier | Adds | Reason |
@@ -222,6 +231,7 @@ The Reason column is each suggestion's tooltip and screen-reader text.
 | `service-service` | secondary | Service | Call another service. |
 | `service-cache` | secondary | Cache | Keep hot reads close. |
 | `service-external` | secondary | External System | Call a system outside this one. |
+| `service-queue-worker` | secondary | Queue → Worker | Hand work to a queue, and the worker that processes it. |
 | `service-search-index` | secondary | Search Index | Queries its data store can’t answer. |
 | `worker-indexes` | secondary | Search Index | This worker doesn’t index anything yet. |
 | `actor-gateway` | secondary | Gateway | Requests usually enter through a gateway. |

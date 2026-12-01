@@ -7,6 +7,7 @@
 import { reconnectProblem } from './reconnect';
 import { repairCompensationLinks } from './compensation';
 import { withoutJoin } from './evidence';
+import { normalizeCaptionAt } from './captionAt';
 import { createId } from './ids';
 import { addInk, reissueInk } from './ink';
 import { OPEN_POINT_ID_PREFIX, pruneOpenPoints } from './openPoints';
@@ -275,6 +276,8 @@ export function reconnectEdge(
     const next: DraftEdge = withoutJoin(endpoint === 'source' ? { ...edge, source: newNodeId } : { ...edge, target: newNodeId });
     if (anchor) next[anchorKey] = anchor;
     else delete next[anchorKey];
+    // A spot chosen on the old line says nothing about the new one.
+    if (!sameNode) delete next.captionAt;
     return next;
   });
   return changed ? withEdges(doc, edges) : doc;
@@ -344,6 +347,8 @@ export function reverseEdge(doc: DraftDocument, id: string): DraftDocument {
     const next: DraftEdge = withoutJoin({ ...edge, source: edge.target, target: edge.source });
     // The line keeps its shape; only the direction it is read in turns round.
     if (edge.waypoints) next.waypoints = [...edge.waypoints].reverse();
+    // So do its words: the same spot on the line, measured from the other end now.
+    if (edge.captionAt !== undefined) next.captionAt = normalizeCaptionAt(1 - edge.captionAt);
     // Absent stays absent — never write an `undefined` own-property a serializer would emit.
     if (edge.targetAnchor) next.sourceAnchor = edge.targetAnchor;
     else delete next.sourceAnchor;
@@ -1440,14 +1445,14 @@ export function detachFromEdge(
  *  independently-drifting magic number. */
 export const COMPANION_GAP = 32;
 
-function rectsOverlap(a: Bounds, b: Bounds): boolean {
+export function rectsOverlap(a: Bounds, b: Bounds): boolean {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
 /** Whether `inner` fits entirely within `outer` — a companion that fits inside its host's own
  *  boundary stays there rather than implying it left. Shared by placement (which boundary-contained
  *  candidates to prefer) and by whoever assigns the resulting node's `parentId`. */
-function containsRect(
+export function containsRect(
   outer: Pick<DraftNode, 'x' | 'y' | 'width' | 'height'>,
   inner: Bounds,
 ): boolean {
@@ -1471,9 +1476,14 @@ export function enclosingParentId(doc: DraftDocument, parentId: string | undefin
   return parent?.type === 'group' && containsRect(parent, rect) ? parent.id : undefined;
 }
 
-/** Which of the two "primary" companion candidates — directly right, or directly below — a search
- *  should try first. The rest of the fixed candidate list stays in its existing order regardless. */
-export type CompanionDirection = 'right' | 'below';
+/**
+ * Which way a search for a companion's spot looks first. `'right'` and `'below'` are the two
+ * directions every command has always used, and their candidate lists are unchanged; `'left'` and
+ * `'above'` mirror them, for a continuation that follows a flow already running that way
+ * (`continuation/composition.ts`). Both of those fall back to the `'right'` list, in order, when
+ * everything their way is taken — a fixed alternative, not a search for the nearest free spot.
+ */
+export type CompanionDirection = 'right' | 'below' | 'left' | 'above';
 
 export interface PlaceNearOptions {
   /** Try this primary direction's candidate first (default `'right'`, today's only behaviour). */
@@ -1547,11 +1557,7 @@ export function tryPlaceNear(
   const foreignBoundaries = doc.nodes.filter(
     (n) => n.type === 'group' && n.id !== host.id && n !== options.parent && !containsRect(n, host),
   );
-  const candidates = orderCandidates(
-    companionCandidates(host, size, gap, options.direction, options.align),
-    options.parent,
-    options.avoid,
-  );
+  const candidates = candidatesFor(host, size, gap, options);
   const chosen = candidates.find(
     (rect) => !obstacles.some((n) => rectsOverlap(rect, n)) && !foreignBoundaries.some((n) => rectsOverlap(rect, n)),
   );
@@ -1575,6 +1581,25 @@ export function placeNear(
     tryPlaceNear(doc, host, size, gap, options) ??
     clampCompanion(companionCandidates(host, size, gap, options.direction, options.align)[0]!, host, size)
   );
+}
+
+/**
+ * Every candidate a search tries, best first: the requested direction's list, ordered by
+ * `orderCandidates`, then — for `'left'` and `'above'` only — the ordinary `'right'` list, ordered
+ * the same way, as a fixed alternative when everything the flow's way is taken. Each list is ordered
+ * on its own, so a right-hand spot is never preferred to a left-hand one merely for being off a line.
+ */
+function candidatesFor(
+  host: Pick<DraftNode, 'x' | 'y' | 'width' | 'height'>,
+  size: { width: number; height: number },
+  gap: number,
+  options: PlaceNearOptions,
+): Bounds[] {
+  const own = orderCandidates(companionCandidates(host, size, gap, options.direction, options.align), options.parent, options.avoid);
+  if (options.direction !== 'left' && options.direction !== 'above') return own;
+  const seen = new Set(own.map((c) => `${c.x},${c.y}`));
+  const ordinary = companionCandidates(host, size, gap, 'right', options.align).filter((c) => !seen.has(`${c.x},${c.y}`));
+  return [...own, ...orderCandidates(ordinary, options.parent, options.avoid)];
 }
 
 /**
@@ -1618,7 +1643,7 @@ export function companionRegion(
   direction: CompanionDirection = 'right',
   align?: PlaceAlignment,
 ): Bounds {
-  return boundsOf(companionCandidates(host, size, gap, direction, align))!;
+  return boundsOf(candidatesFor(host, size, gap, { direction, align }))!;
 }
 
 function companionCandidates(
@@ -1638,9 +1663,19 @@ function companionCandidates(
   const belowRight = { x: host.x + host.width + gap, y: host.y + host.height + COMPANION_GAP, ...size };
   const aboveRight = { x: host.x + host.width + gap, y: host.y - size.height - COMPANION_GAP, ...size };
   const furtherBelow = { x: columnX, y: host.y + host.height + COMPANION_GAP * 2 + size.height, ...size };
-  return direction === 'below'
-    ? [below, right, belowRight, aboveRight, furtherBelow]
-    : [right, below, belowRight, aboveRight, furtherBelow];
+  if (direction === 'below') return [below, right, belowRight, aboveRight, furtherBelow];
+  if (direction === 'right') return [right, below, belowRight, aboveRight, furtherBelow];
+  // The mirrored lists, for a flow already running left or up: the same five shapes of search,
+  // turned to face the way the diagram reads.
+  const leftX = host.x - gap - size.width;
+  const left = { x: leftX, y: rightY, ...size };
+  const above = { x: columnX, y: host.y - COMPANION_GAP - size.height, ...size };
+  const belowLeft = { x: leftX, y: host.y + host.height + COMPANION_GAP, ...size };
+  const aboveLeft = { x: leftX, y: host.y - size.height - COMPANION_GAP, ...size };
+  const furtherAbove = { x: columnX, y: host.y - COMPANION_GAP * 2 - size.height * 2, ...size };
+  return direction === 'left'
+    ? [left, below, belowLeft, aboveLeft, furtherBelow]
+    : [above, right, aboveRight, aboveLeft, furtherAbove];
 }
 
 /** Room left between a shape moved off a neighbour it was dropped on and that neighbour: enough to

@@ -68,6 +68,8 @@ export interface EdgeRouteInputs {
   spread?: EdgeSpread;
   /** Runs moved onto their own tracks by `separation.ts`, per line (`RouteOptions.tracks`). */
   tracks?: { request?: readonly Track[]; response?: readonly Track[] };
+  /** Where along its line the words would rather sit (`DraftEdge.captionAt`). */
+  captionAt?: number;
 }
 
 export interface EdgeRoutes {
@@ -99,6 +101,7 @@ function keyOf(inputs: EdgeRouteInputs): string {
     inputs.fallback ?? true,
     inputs.spread ?? null,
     inputs.tracks ?? null,
+    inputs.captionAt ?? null,
   ])}\u0000${obstacleKey(inputs.obstacles)}`;
 }
 
@@ -154,6 +157,7 @@ export function computeEdgeRoutes(inputs: EdgeRouteInputs): EdgeRoutes {
     fallback,
     spread: inputs.spread,
     tracks: inputs.tracks?.request,
+    captionAt: inputs.captionAt,
   };
   const placed = routeBetween(source, target, routing, requestOptions);
   if (!inputs.hasResponse) return { request: placed, response: null, responseLabel: null };
@@ -272,8 +276,12 @@ function connectorInputsWithin(
     obstacles: overrides.obstacles ?? obstaclesForEdge(obstacleNodes, edge.source, edge.target, scope),
     waypoints: edge.waypoints,
     ...withSpread(endpointPlan(doc.nodes, doc.edges, scope).spreadFor(edge.id)),
+    ...withCaptionAt(edge.captionAt),
   };
 }
+
+/** The preference only when there is one, so inputs without stay byte-identical. */
+export const withCaptionAt = (captionAt: number | undefined) => (captionAt !== undefined ? { captionAt } : {});
 
 const withSpread = (spread: EdgeSpread | undefined) => (spread ? { spread } : {});
 

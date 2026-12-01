@@ -135,7 +135,21 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Arrange your way** — The Arrange preview has **Spacing** (Snug, Standard or Roomy) and always
   offers both reading directions. `⌘K` has **Arrange left to right**, **Arrange top down**,
   **Arrange with more room** and **Arrange snug**.
-- **File format 40** — Every 1.x diagram opens with its meaning unchanged. Diagrams saved by this
+- **Suggestions that follow your drawing** — The next-shape suggestion goes the way the work
+  through a shape already runs, left or up as well as right or down, and takes the next clear spot
+  in a row or column of branches you already drew. Nothing you drew moves. See
+  [Connect shapes](docs/guides/shapes-and-connectors.md#connect-shapes). <!-- highlight -->
+- **Queue → Worker** — From a Service, `]` and the connector picker offer a Queue and the Worker that
+  processes it. When the Service already sends work to a Queue nothing processes yet, it offers a
+  **Worker for** that Queue instead.
+- **Data Stores that match** — A suggested Data Store is SQL or NoSQL when most of the view's Data
+  Stores already are, and its tooltip says so. Setting a technology later can still change it.
+- **Tidy up clears crowded captions** — A caption a shape, another caption, a line or an arrowhead
+  crowds is moved along its own line, or, if that can't help, its connector is re-routed or a shape
+  nudged a little. Pinned ends, bends you drew and held shapes stay as they are. A caption it can't
+  clear is named, and **Check layout** counts crowded captions too. See
+  [Tidy up](docs/guides/shapes-and-connectors.md#tidy-up). <!-- highlight -->
+- **File format 41** — Every 1.x diagram opens with its meaning unchanged. Diagrams saved by this
   version do not open in 1.x. Before its first save here, each 1.x diagram is kept exactly as it
   was.
 
@@ -163,7 +177,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Editing together** — Two people can change the same shape or connector at the same moment and
   both keep their change when they changed different things about it: one renames it while the
   other moves it. Undo takes back only the detail you changed. Everyone in a session needs this
-  version.
+  version: copies on different file formats are told so, in either direction, and don't join.
+- **Accepting a suggestion** — What you accept is what the suggestion showed. If the diagram changed
+  under it, such as someone else giving that Queue its Worker, it shows again as it is now, ready
+  for `Tab`.
 
 #### Removed
 

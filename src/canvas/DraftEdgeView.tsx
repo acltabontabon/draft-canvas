@@ -74,7 +74,7 @@ import { isImeKeyEvent } from '../lib/isEditableTarget';
 import { EdgeBendHandles, type BendPreview } from './EdgeBendHandles';
 import { stepPolyline, translateWaypoints } from '../edges/waypoints';
 import { connectorOverlayOf, type LabelSide } from './connectorOverlay';
-import { computeEdgeRoutes, edgeRoutes, routedCaption, routedLabel, searchAllowed, type EdgeRouteInputs, type EdgeRoutes } from '../edges/edgeRoutes';
+import { computeEdgeRoutes, edgeRoutes, routedCaption, routedLabel, searchAllowed, withCaptionAt, type EdgeRouteInputs, type EdgeRoutes } from '../edges/edgeRoutes';
 import { endpointPlan } from '../edges/endpoints';
 import { sequenceAnchorRect } from '../edges/sequenceAnchors';
 import { separationPlan } from '../edges/separation';
@@ -727,6 +727,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     ...(spread ? { spread: dragOverride ? { [dragOverride.endpoint === 'source' ? 'target' : 'source']: spread[dragOverride.endpoint === 'source' ? 'target' : 'source'] } : spread } : {}),
     // Tracks were planned for the shapes at rest; a gesture's frames go without them.
     ...(tracks && !transient ? { tracks } : {}),
+    // Where Tidy up moved its words along the line, if it did — as every renderer routes it.
+    ...withCaptionAt(edge.captionAt),
   };
   const routes = unmoved ? known.routes : transient ? computeEdgeRoutes(routeRequest) : edgeRoutes(routeRequest);
   if (!unmoved) LAST_ROUTES.set(id, { inputs: routeInputs, routes });
