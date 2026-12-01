@@ -585,7 +585,7 @@ export function pastDeadline(): boolean {
 }
 
 /** The units an assessment of `count` drawn lines is charged: every pair of them is compared. */
-const assessmentCost = (count: number) => Math.ceil((count * (count - 1)) / 2 / PAIRS_PER_UNIT);
+export const assessmentCost = (count: number) => Math.ceil((count * (count - 1)) / 2 / PAIRS_PER_UNIT);
 
 /**
  * Whether the budget can pay for an assessment of `count` lines. One it can't is charged all the same,

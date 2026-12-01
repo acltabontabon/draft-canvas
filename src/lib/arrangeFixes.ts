@@ -40,5 +40,5 @@ export function fixesNote(fixes: readonly ArrangeFix[] | undefined): string {
  */
 export function crowdedNote(count: number, why: 'left' | 'unchecked'): string {
   if (why === 'unchecked') return count === 1 ? '1 crowded caption wasn’t checked yet.' : `${count} crowded captions weren’t checked yet.`;
-  return count === 1 ? '1 caption is still crowded: there’s no clear spot near its line.' : `${count} captions are still crowded: there’s no clear spot near their lines.`;
+  return count === 1 ? '1 caption is still crowded: Tidy up found no safe change that clears it.' : `${count} captions are still crowded: Tidy up found no safe change that clears them.`;
 }

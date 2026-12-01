@@ -208,12 +208,12 @@ describe('Tidy up with crowded words', () => {
     expect(tidySummary({ moved: 1, reattached: 0, captions: 2, captionLines: 1, captionShapes: 1 })).toBe(
       '1 shape nudged to straighten a connector, 2 captions moved clear, 1 connector re-attached to clear its caption, 1 shape nudged to clear a caption',
     );
-    expect(layoutNotes({ scoped: false, captionsLeft: 2 }, 'tidy')).toEqual(['2 captions are still crowded: there’s no clear spot near their lines.']);
+    expect(layoutNotes({ scoped: false, captionsLeft: 2 }, 'tidy')).toEqual(['2 captions are still crowded: Tidy up found no safe change that clears them.']);
     expect(layoutNotes({ scoped: false, partial: true, captionsUnchecked: 1 }, 'tidy')).toEqual([
       'Stopped early on a large diagram. Apply it, then run Tidy up again to continue.',
       '1 crowded caption wasn’t checked yet.',
     ]);
-    expect(crowdedNote(1, 'left')).toBe('1 caption is still crowded: there’s no clear spot near its line.');
+    expect(crowdedNote(1, 'left')).toBe('1 caption is still crowded: Tidy up found no safe change that clears it.');
   });
 
   describe('in the editor', () => {
@@ -327,6 +327,17 @@ describe('the work it takes', () => {
     expect(plan.plan).toMatchObject({ captions: 40, captionsLeft: 0, captionsUnchecked: 0, partial: false });
     expect(plan.plan.used).toBeLessThanOrEqual(tidyBudget(80));
   });
+
+  it('never spends Tidy up’s whole budget on captions: a 300-shape diagram still finishes', async () => {
+    const { buildDocumentForNodeCount } = await import('../benchmark/workloads/generator');
+    const doc = buildDocumentForNodeCount(300);
+    const plan = planTidy(doc);
+    const said = plan.kind === 'plan' ? plan.plan : plan;
+    // It stops before a verification it can't pay for, and names what it didn't get to, rather than
+    // turning an ordinary Tidy up into "stopped early on a large diagram".
+    expect(said.partial).toBe(false);
+    expect(said.used).toBeLessThanOrEqual(tidyBudget(doc.edges.length) / 2);
+  }, 30_000);
 
   it('costs one drawing of each connector when nothing is crowded: no assessment, no repair', async () => {
     const { withBudget } = await import('../src/agent/route');

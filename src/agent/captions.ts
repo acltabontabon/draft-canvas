@@ -30,6 +30,7 @@ import { arrowheadBox } from '../edges/routing';
 import { STRAIGHTEN_LIMIT } from '../edges/straighten';
 import { fractionAlong } from '../edges/waypoints';
 import {
+  assessmentCost,
   assessRoutes,
   captionProblem,
   charge,
@@ -38,6 +39,7 @@ import {
   pastDeadline,
   preservesReadability,
   repairAnchors,
+  workLeft,
   type Box,
   type CaptionSize,
   type Other,
@@ -61,6 +63,11 @@ const MAX_SPOTS = 12;
 const NUDGES = [8, 16, 24, STRAIGHTEN_LIMIT] as const;
 /** How far words may sit from their own line and still read as its words. */
 const ASSOCIATED = 24;
+/** Whole-view verifications one caption may spend in a pass: the screens before them keep most
+ *  candidates from ever reaching one, and this keeps the rest from eating Tidy up's budget. */
+const MAX_VERIFY = 4;
+/** Shape positions one caption may try, smallest moves first. */
+const MAX_NUDGE_SCREENS = 12;
 
 export interface CaptionRepair {
   view: DraftDocument;
@@ -178,13 +185,25 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
   let examined = new Set<string>();
   let converged = false;
   let cut = false;
+  // A verification draws every connector and compares every pair: what one costs, in budget units.
+  const verifyCost = () => drawing.view.edges.length + assessmentCost(drawing.view.edges.length);
+  // Caption repair never spends the budget the rest of Tidy up was given down to nothing: it stops
+  // before a verification it can't pay for, and says which captions it never got to.
+  const affordable = (times = 1) => workLeft() >= verifyCost() * times;
+  let verifications = 0;
+  let outOfRoom = false;
 
   /**
    * The whole view drawn again with one change — label groups, trunks and lanes worked out afresh —
    * and kept only when `id`'s words come out clear and nothing, in scope or not, reads worse.
    */
   const verify = (id: string, next: DraftDocument): Drawing | null => {
-    if (pastDeadline()) return null;
+    if (verifications >= MAX_VERIFY || pastDeadline()) return null;
+    if (!affordable()) {
+      outOfRoom = true;
+      return null;
+    }
+    verifications += 1;
     const after = drawingOf(next);
     if (after.crowded.has(id)) return null;
     for (const other of after.crowded) if (!drawing.crowded.has(other)) return null;
@@ -196,7 +215,7 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
 
   const moveWords = (edge: DraftEdge, drawn: Other): Drawing | null => {
     for (const t of spotsAlong(edge, drawn)) {
-      if (pastDeadline()) return null;
+      if (outOfRoom || verifications >= MAX_VERIFY || pastDeadline()) return null;
       const candidate = { ...edge, captionAt: t };
       // Screened against the drawing as it is: this one connector drawn with its words moved.
       const screened = drawnRoute(candidate, drawing.view.nodes, drawing.view.edges, JUDGE_WORDS, drawing.byId);
@@ -215,6 +234,8 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
 
   const reroute = (edge: DraftEdge): Drawing | null => {
     if (edge.sourceAnchor || edge.targetAnchor || edge.waypoints?.length || edge.routeMode === 'direct') return null;
+    // A re-attach searches and assesses on its own account: only with room left for it and its check.
+    if (outOfRoom || verifications >= MAX_VERIFY || !affordable(3)) return null;
     const copy = { ...edge };
     repairAnchors([copy], drawing.view.nodes, JUDGE_WORDS, drawing.view.edges.map((e) => (e.id === edge.id ? copy : e)));
     if (!copy.sourceAnchor && !copy.targetAnchor) return null;
@@ -231,6 +252,7 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
     const flat = drawn.points;
     const along = runAt(flat, chip);
     const axes: Array<'x' | 'y'> = along === 'x' ? ['y', 'x'] : ['x', 'y'];
+    let screens = 0;
     for (const id of [edge.source, edge.target]) {
       const node = drawing.byId.get(id);
       if (!node || !mayNudge(node, scope)) continue;
@@ -238,12 +260,18 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
         if (standsLevel(drawing.view, node, axis)) continue;
         for (const step of NUDGES) {
           for (const sign of [1, -1] as const) {
-            if (pastDeadline()) return null;
+            if (outOfRoom || verifications >= MAX_VERIFY || screens >= MAX_NUDGE_SCREENS || pastDeadline()) return null;
             const to = axis === 'x' ? { x: node.x + sign * step, y: node.y } : { x: node.x, y: node.y + sign * step };
             if (!keepsItsPlace(drawing.view, node, to)) continue;
+            screens += 1;
             charge(1);
             const next = moveNodes(drawing.view, new Map([[id, to]]));
             if (next === drawing.view || bendsAdded(drawing, next, id)) continue;
+            // Screened first: this connector's own words, drawn with the shape moved, against the rest
+            // as they are. Only a move that clears them is worth a whole-view verification.
+            const nextById = new Map(next.nodes.map((n) => [n.id, n]));
+            const screened = drawnRoute(edge, next.nodes, next.edges, JUDGE_WORDS, nextById);
+            if (!screened?.chip || captionProblem(edge.id, screened, next.nodes, others().filter((o) => o.id !== edge.id), drawing.arrowheads)) continue;
             const verified = verify(edge.id, next);
             if (verified) {
               moved.add(id);
@@ -259,7 +287,8 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
   for (;;) {
     let changed = false;
     for (const id of inScopeOf(drawing, scope)) {
-      if (pastDeadline()) {
+      // Not even one verification left to pay for: stop here, and say which were never looked at.
+      if (pastDeadline() || !affordable()) {
         cut = true;
         break;
       }
@@ -268,12 +297,13 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
       const edge = drawing.view.edges.find((e) => e.id === id);
       const drawn = drawing.drawn.get(id);
       if (!edge || !drawn) continue;
+      verifications = 0;
       const next = moveWords(edge, drawn) ?? reroute(edge) ?? nudge(edge, drawn);
       if (next) {
         drawing = next;
         changed = true;
         examined = new Set();
-      } else if (pastDeadline()) {
+      } else if (outOfRoom || pastDeadline()) {
         cut = true;
         break;
       } else {
