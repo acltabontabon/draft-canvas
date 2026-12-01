@@ -1,0 +1,32 @@
+name: Close issues
+
+# GitHub closes the issues a pull request names ("Closes #181") only when it merges into the default
+# branch. 2.x is built on `develop/2.x`, so this does it for pull requests merged there.
+#
+# `pull_request_target` runs this file as it is on the base branch, with a token that may close
+# issues. Nothing from the pull request is checked out or run: its title and body are read as data
+# by scripts/closing-issues.mjs, from the base branch.
+on:
+  pull_request_target:
+    types: [closed]
+    branches: ['develop/**']
+
+permissions: {}
+
+jobs:
+  close:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
+      - name: Close the issues it closes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/closing-issues.mjs
