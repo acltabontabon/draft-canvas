@@ -49,7 +49,7 @@ export function moveInside(file: DraftDocument, path: DepthPath, ownerId: unknow
     const source = ids.has(edge.source) ? owner.id : edge.source;
     const target = ids.has(edge.target) ? owner.id : edge.target;
     if (source === target) throw new AgentError('UNSUPPORTED', `Relationship "${edge.id}" would become a self-loop at the overview. Edit it explicitly before moving its shapes.`);
-    return withoutJoin({ ...edge, source, target, sourceAnchor: undefined, targetAnchor: undefined, waypoints: undefined, routing: 'smoothstep' as const });
+    return withoutJoin({ ...edge, source, target, sourceAnchor: undefined, targetAnchor: undefined, waypoints: undefined, captionAt: undefined, routing: 'smoothstep' as const });
   });
   const pairs = new Set<string>();
   for (const edge of outerEdges) {
@@ -134,8 +134,9 @@ export function moveOutside(
     const moved: DraftEdge = edge.source !== (ids.has(edge.source) ? edge.source : owner.id) || edge.target !== (ids.has(edge.target) ? edge.target : owner.id) ? withoutJoin({ ...edge, source: ids.has(edge.source) ? edge.source : owner.id, target: ids.has(edge.target) ? edge.target : owner.id, routing: 'smoothstep' }) : { ...edge, routing: 'smoothstep' };
     delete moved.sourceAnchor;
     delete moved.targetAnchor;
-    // Bends drawn to the shape left behind lead nowhere now.
+    // Bends drawn to the shape left behind lead nowhere now, and a caption spot on that line with them.
     delete moved.waypoints;
+    delete moved.captionAt;
     return moved;
   });
   const pairs = new Set(parent.edges.filter((e) => e.semantic !== 'compensates').map((e) => `${e.source}|${e.target}`));

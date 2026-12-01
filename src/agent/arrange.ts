@@ -513,6 +513,7 @@ function restyled(edge: DraftEdge, connectors: ArrangeRequest['connectors']): Dr
   if (connectors !== 'keep') {
     delete next.routeMode;
     delete next.waypoints;
+    delete next.captionAt;
   }
   if (connectors === 'orthogonal') next.routing = 'smoothstep';
   return next;

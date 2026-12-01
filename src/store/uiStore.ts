@@ -168,9 +168,17 @@ export interface TidyPreview {
   base: DraftDocument;
   /** That room after tidying. */
   view: DraftDocument;
-  /** How many shapes it nudges and how many connectors it re-attaches, for the bar's summary. */
+  /** How many shapes it nudges, connectors it re-attaches and captions it moves, for the bar's summary. */
   moved: number;
   reattached: number;
+  captions?: number;
+  /** Connectors re-attached, and shapes nudged, to clear a crowded caption. */
+  captionLines?: number;
+  captionShapes?: number;
+  /** Crowded captions it found no safe way to clear, which the bar says. */
+  captionsLeft?: number;
+  /** Crowded captions not looked at again because the work budget ran out. */
+  captionsUnchecked?: number;
   /** Whether only the selection was tidied. */
   scoped: boolean;
   /** The work budget was spent before every repair was tried (a large diagram): running Tidy up
@@ -189,6 +197,10 @@ export interface TidyNothing {
   stopped: boolean;
   /** What reads badly all the same (`agent/proportion.ts`): laying the room out again may fix it. */
   reads: ArrangeFix[];
+  /** Crowded captions Tidy up found no safe way to clear: it is not "already tidy" then. */
+  captionsLeft?: number;
+  /** Crowded captions it never got to, having stopped early. */
+  captionsUnchecked?: number;
 }
 
 /**

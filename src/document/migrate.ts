@@ -984,6 +984,10 @@ const MIGRATIONS: Record<number, Migration> = {
   // refuses the file rather than dropping what the person decided on save, and offering again every
   // change they had already declined.
   39: (document) => document,
+  // Optional `captionAt` on connectors: where along its line Tidy up moved a crowded caption. A
+  // diagram without it means what it always did. The version moves so an older build refuses the
+  // file rather than dropping the move on save, and the words falling back onto what they crowded.
+  40: (document) => document,
 };
 
 /**

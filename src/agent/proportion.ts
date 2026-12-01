@@ -1,11 +1,12 @@
 import { categoryOf } from '../document/connectorSemantics';
-import type { DraftEdge, DraftNode } from '../document/types';
+import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { connectorCaptionText } from '../edges/captionText';
 import { connectorRoutes } from '../edges/connectorRoutes';
 import { routedLabel } from '../edges/edgeRoutes';
 import { labelGroupPlan } from '../edges/labelGroups';
 import { fittedConnectorCaption, layoutEdgeLabel } from '../edges/labelLayout';
 import { nameLineCount, type DescribeContext } from '../nodes/describe';
+import { crowdedCaptions } from './captions';
 import { arrangedSize } from './place';
 import { checkFit, renderedBoundsOf, smallestFontPresent } from './quality';
 
@@ -18,6 +19,8 @@ import { checkFit, renderedBoundsOf, smallestFontPresent } from './quality';
  * - `stacked-name`: a name wrapped into a column of short lines, where a wider box holds it in fewer;
  * - `hidden-caption`: a connector's label or relationship caption cut short or left out, because the
  *   line it sits on is too short for it;
+ * - `crowded-caption`: a connector's words drawn under a shape, on another connector's words, or with
+ *   another connector's line or arrowhead through them (`captions.ts`, what Tidy up repairs);
  * - `heavy-header`: a boundary whose header band is most of it, its contents a strip at the bottom;
  * - `sparse`: so much space between shapes that the whole view, fitted to a screen, draws its
  *   smallest text too small to read.
@@ -25,7 +28,7 @@ import { checkFit, renderedBoundsOf, smallestFontPresent } from './quality';
  * Measures, not errors: nothing here refuses or repairs a layout. They exist to be compared across a
  * proposed arrangement (`resolvedBy`), so a person is told only about problems the proposal fixes.
  */
-export type ProportionKind = 'stacked-name' | 'hidden-caption' | 'heavy-header' | 'sparse';
+export type ProportionKind = 'stacked-name' | 'hidden-caption' | 'crowded-caption' | 'heavy-header' | 'sparse';
 
 export interface ProportionFinding {
   kind: ProportionKind;
@@ -87,6 +90,11 @@ export function proportionFindings(
     const fitted = fittedConnectorCaption(caption.text, ctx.measurer, route.labelRoom);
     if (!fitted || fitted.truncated) findings.push({ kind: 'hidden-caption', id: edge.id });
   }
+
+  // One finding per connector: words cut short are already reported, and saying they are crowded too
+  // would count one problem twice.
+  const cut = new Set(findings.filter((finding) => finding.kind === 'hidden-caption').map((finding) => finding.id));
+  for (const id of crowdedCaptions(view as DraftDocument)) if (!cut.has(id)) findings.push({ kind: 'crowded-caption', id });
 
   for (const group of view.nodes) {
     if (group.type !== 'group') continue;

@@ -8,7 +8,7 @@
  * | Unit                | Fields merged as one                                         |
  * | ------------------- | ------------------------------------------------------------ |
  * | connector ends      | source, target, both anchors, portal                         |
- * | connector path      | routing, routeMode, waypoints                                |
+ * | connector path      | routing, routeMode, waypoints, captionAt                     |
  * | geometry            | x, y, width, height                                          |
  * | containment         | parentId, and which room it is in                            |
  * | junction link       | link, and the label it shares with its group                 |
@@ -78,7 +78,7 @@ const NODE_UNITS: Record<string, readonly string[]> = {
 
 const EDGE_UNITS: Record<string, readonly string[]> = {
   ends: ['source', 'target', 'sourceAnchor', 'targetAnchor', 'portal'],
-  path: ['routing', 'routeMode', 'waypoints'],
+  path: ['routing', 'routeMode', 'waypoints', 'captionAt'],
 };
 
 function unitsFor(kind: 'node' | 'edge', value: Record<string, unknown>): Map<string, string[]> {

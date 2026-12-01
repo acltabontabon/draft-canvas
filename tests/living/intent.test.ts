@@ -44,7 +44,8 @@ describe('kept and leftOut in a file', () => {
   });
 
   it('survives a save and a load, and moves the version so an older build refuses the file', () => {
-    expect(CURRENT_VERSION).toBe(40);
+    // v40 moved for `kept` and `leftOut`; a later format still holds them.
+    expect(CURRENT_VERSION).toBeGreaterThanOrEqual(40);
     const reopened = parseDocument(serializeDocument(owned()));
     expect(reopened.ok).toBe(true);
     if (!reopened.ok) return;
@@ -56,7 +57,8 @@ describe('kept and leftOut in a file', () => {
 
   it('opens a v39 file as it was', () => {
     const old = { ...JSON.parse(serializeDocument(createDocument('Old'))), version: 39 };
-    expect(migrateToCurrent(old).applied).toEqual([39]);
+    // Every step from v39 to the current format, each of them a no-op for this file.
+    expect(migrateToCurrent(old).applied).toEqual(Array.from({ length: CURRENT_VERSION - 39 }, (_, i) => 39 + i));
   });
 
   it('is written with the source and compared with it', () => {

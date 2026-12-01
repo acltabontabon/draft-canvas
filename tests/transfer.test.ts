@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { createDocument, createNode } from '../src/document/factory';
-import type { DraftDocument } from '../src/document/types';
+import { CURRENT_VERSION, type DraftDocument } from '../src/document/types';
 import { parseDocument } from '../src/document/validate';
 import { historyText } from '../src/evolution/snapshot';
 import { serializeDocument } from '../src/export/project';
@@ -14,7 +14,7 @@ import { bringToStable, type Candidate, type CandidateStyle, type SendOutcome } 
 
 const PREVIEW = 'https://preview.draftcanvas.dev';
 const STABLE = 'https://app.draftcanvas.dev';
-const FORMATS = { min: 1, max: 40 };
+const FORMATS = { min: 1, max: CURRENT_VERSION };
 
 /** Stable's storage in memory, with failures on demand. */
 class MemoryStore implements TransferStore {

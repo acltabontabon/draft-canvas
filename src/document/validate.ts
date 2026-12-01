@@ -21,6 +21,7 @@ import { repairCompensationLinks } from './compensation';
 import { migrateToCurrent, UnsupportedVersionError } from './migrate';
 import { defaultSizeFor } from './factory';
 import { anchorOnShape } from './queueGeometry';
+import { normalizeCaptionAt } from './captionAt';
 import {
   ACCENTS,
   ACTOR_KINDS,
@@ -780,6 +781,8 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
     // Carried through copy/paste for the same reason as `routeMode` above.
     const waypoints = parseWaypoints(candidate.waypoints);
     if (waypoints) edge.waypoints = waypoints;
+    const captionAt = normalizeCaptionAt(candidate.captionAt);
+    if (captionAt !== undefined) edge.captionAt = captionAt;
 
     // An end pinned where its shape has no point (a Junction's "left@2", which agent layouts once
     // wrote) is moved onto the one it has, so the connector is drawn rather than dropped.

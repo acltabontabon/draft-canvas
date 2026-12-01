@@ -7,6 +7,7 @@
 import { reconnectProblem } from './reconnect';
 import { repairCompensationLinks } from './compensation';
 import { withoutJoin } from './evidence';
+import { normalizeCaptionAt } from './captionAt';
 import { createId } from './ids';
 import { addInk, reissueInk } from './ink';
 import { OPEN_POINT_ID_PREFIX, pruneOpenPoints } from './openPoints';
@@ -275,6 +276,8 @@ export function reconnectEdge(
     const next: DraftEdge = withoutJoin(endpoint === 'source' ? { ...edge, source: newNodeId } : { ...edge, target: newNodeId });
     if (anchor) next[anchorKey] = anchor;
     else delete next[anchorKey];
+    // A spot chosen on the old line says nothing about the new one.
+    if (!sameNode) delete next.captionAt;
     return next;
   });
   return changed ? withEdges(doc, edges) : doc;
@@ -344,6 +347,8 @@ export function reverseEdge(doc: DraftDocument, id: string): DraftDocument {
     const next: DraftEdge = withoutJoin({ ...edge, source: edge.target, target: edge.source });
     // The line keeps its shape; only the direction it is read in turns round.
     if (edge.waypoints) next.waypoints = [...edge.waypoints].reverse();
+    // So do its words: the same spot on the line, measured from the other end now.
+    if (edge.captionAt !== undefined) next.captionAt = normalizeCaptionAt(1 - edge.captionAt);
     // Absent stays absent — never write an `undefined` own-property a serializer would emit.
     if (edge.targetAnchor) next.sourceAnchor = edge.targetAnchor;
     else delete next.sourceAnchor;

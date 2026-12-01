@@ -12,7 +12,7 @@ import {
 import { compensationDisplayLabel } from '../document/compensation';
 import { anchorBandOf, anchorOnShape, bandReach, bandSpan, middlePointsOnly, type AnchorBand } from '../document/queueGeometry';
 import { centerOf, clamp } from '../lib/math';
-import { longestRunMidpoint, orthogonalThrough, polylineMidpoint, polylinePath, responseWaypoints, smoothPath, stepPolyline } from './waypoints';
+import { longestRunMidpoint, orthogonalThrough, pointAtFraction, polylineMidpoint, polylinePath, responseWaypoints, smoothPath, stepPolyline } from './waypoints';
 import { edgeLabelSize, LABEL_PADDING_X, LABEL_PADDING_Y } from './labelLayout';
 import { MAX_POPS, orthogonalRoute, polylineClear, type RouteStatus } from './pathfinder';
 
@@ -702,6 +702,12 @@ export interface RouteOptions {
   spread?: RouteAnchors;
   /** Inner runs moved onto their own tracks, clear of other connectors' (`separation.ts`). */
   tracks?: readonly Track[];
+  /**
+   * Where along the drawn line the words would rather start (`DraftEdge.captionAt`): a share of its
+   * length from the source end. Placement then runs as it does for any label point — onto a straight
+   * run, off shapes, bends and the arrowhead — so a spot that has become blocked is moved like any.
+   */
+  captionAt?: number;
 }
 
 /**
@@ -1650,7 +1656,7 @@ function wordsBox(point: { x: number; y: number; side: Side }, width: number, he
 
 /** The box a line's arrowhead covers at its last vertex: its length back along the last stretch,
  *  its width across. */
-function arrowheadBox(vertices: readonly PathVertex[]): Rect | null {
+export function arrowheadBox(vertices: readonly { x: number; y: number }[]): Rect | null {
   const tip = vertices[vertices.length - 1];
   if (!tip) return null;
   for (let i = vertices.length - 2; i >= 0; i -= 1) {
@@ -1867,7 +1873,19 @@ export function routeBetween(
 ): RoutedEdge {
   const initial = withTracks(drawBetween(sourceRect, targetRect, routing, resolveEnds(sourceRect, targetRect, routing, options), options), routing, options);
   const route = clearAutomaticEntry(initial, sourceRect, targetRect, routing, options);
-  return placedClear(route, sourceRect, targetRect, options);
+  return placedClear(atPreferredCaption(route, sourceRect, targetRect, options), sourceRect, targetRect, options);
+}
+
+/** `route` with its label point started where `captionAt` asks, when it asks — placed by the same
+ *  `placeLabel` every label point goes through, then cleared like any other (`placedClear`). A
+ *  gesture's frames keep the router's own point: they are redrawn on the next frame anyway. */
+function atPreferredCaption(route: RoutedEdge, sourceRect: Rect, targetRect: Rect, options: RouteOptions | undefined): RoutedEdge {
+  const t = options?.captionAt;
+  if (t === undefined || options?.mode === 'gesture') return route;
+  const point = pointAtFraction(flattenPath(route.d), t);
+  const label = placeLabel(route.d, point, sourceRect, targetRect, labelSideFor(sourceRect, targetRect, route.source.side, route.target.side, point), Boolean(options?.label));
+  const { labelRoom: _measuredElsewhere, ...rest } = route;
+  return { ...rest, labelX: label.x, labelY: label.y, labelSide: label.side, ...(label.room !== undefined ? { labelRoom: label.room } : {}) };
 }
 
 /** `route` with its words moved clear of shapes, its own line and any of `others` (lines that must

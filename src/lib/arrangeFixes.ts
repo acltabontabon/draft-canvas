@@ -1,13 +1,14 @@
 /** One thing an arrangement fixes: the kind, and the shape, connector or boundary (none for `sparse`).
  *  The kinds are `agent/proportion.ts`'s. */
 export interface ArrangeFix {
-  kind: 'stacked-name' | 'hidden-caption' | 'heavy-header' | 'sparse';
+  kind: 'stacked-name' | 'hidden-caption' | 'crowded-caption' | 'heavy-header' | 'sparse';
   id: string;
 }
 
 const FIX_WORDS: Record<ArrangeFix['kind'], [one: string, many: string]> = {
   'stacked-name': ['stacked name', 'stacked names'],
   'hidden-caption': ['cut-off caption', 'cut-off captions'],
+  'crowded-caption': ['crowded caption', 'crowded captions'],
   'heavy-header': ['top-heavy boundary', 'top-heavy boundaries'],
   // About the whole view, so never counted: one phrase that says what is wrong with it.
   sparse: ['an overview too small to read', 'an overview too small to read'],
@@ -31,4 +32,13 @@ export function fixesList(fixes: readonly ArrangeFix[] | undefined): string {
 export function fixesNote(fixes: readonly ArrangeFix[] | undefined): string {
   const list = fixesList(fixes);
   return list ? `Fixes ${list}` : '';
+}
+
+/**
+ * Crowded captions Tidy up leaves as they are, said plainly: `left` is one it looked at and found no
+ * safe spot for; `unchecked` one it never got to before it stopped early.
+ */
+export function crowdedNote(count: number, why: 'left' | 'unchecked'): string {
+  if (why === 'unchecked') return count === 1 ? '1 crowded caption wasn’t checked yet.' : `${count} crowded captions weren’t checked yet.`;
+  return count === 1 ? '1 caption is still crowded: there’s no clear spot near its line.' : `${count} captions are still crowded: there’s no clear spot near their lines.`;
 }

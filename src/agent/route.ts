@@ -17,14 +17,15 @@ import { isCollapsedCompensation, visibleEdges } from '../document/compensation'
 import { crossingsBetween, isDetour, runsOf } from './routeMetrics';
 import type { DraftEdge, DraftNode, Side } from '../document/types';
 import { routingPlan } from '../edges/bundles';
-import { labelChipBox, labelGroupPlan } from '../edges/labelGroups';
+import { labelGroupPlan } from '../edges/labelGroups';
+import { connectorWords } from '../edges/captionBox';
+import { categoryOf } from '../document/connectorSemantics';
 import { obstaclesForEdge } from '../edges/obstacles';
 import { connectorRoutes } from '../edges/connectorRoutes';
-import { routedLabel } from '../edges/edgeRoutes';
 import { stepPolyline } from '../edges/waypoints';
 import { boundaryHeaderTextBox, sizingContext } from '../nodes/describe';
 import { getMeasurer } from '../render/text/measure';
-import { anchorsHold, labelChipSide, labelLaneOffset, labelSideAwayFromResponse, laneIndex, responseAwayAt, routeEdge } from '../edges/routing';
+import { anchorsHold, laneIndex, routeEdge } from '../edges/routing';
 
 export interface Box {
   x: number;
@@ -125,11 +126,6 @@ export const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a
 
 const inset = (n: Box, by: number): Box => ({ x: n.x + by, y: n.y + by, width: n.width - by * 2, height: n.height - by * 2 });
 
-/** `captionAnchor` (`edges/routing.ts`): a caption's baseline sits this far off a horizontal line… */
-const CAPTION_DROP = 14;
-/** …with its words rising this far above the baseline, and this tall in all (connector caption type). */
-const CAPTION_RISE = 9;
-const CAPTION_TEXT = 12;
 
 export interface Drawn {
   points: Point[];
@@ -234,39 +230,27 @@ export function drawnRoute(edge: DraftEdge, nodes: readonly DraftNode[], edges: 
   if (!routes) return null;
   const route = routes.request;
   let chip: Box | null = null;
-  const words = routedLabel(edge);
+  let own = false;
   const size = caption?.(edge);
   if (size && size.width > 0) {
-    const group = labelGroupPlan(nodes, edges, 'transient').groupFor(edge.id);
-    if (group) {
-      if (group.members[0] === edge.id) chip = labelChipBox(group.side, group.x, group.y, size.width, size.height);
-    } else {
-      const lane = laneIndex(edges).get(edge.id)?.offset ?? 0;
-      const nudge = labelLaneOffset(route.source.side, route.target.side, lane);
-      // What the chip shows (`routedLabel`): a named recovery action's name is a chip like a label,
-      // placed by the chip rule, where it was judged by the caption rule for want of a label.
-      if (words) {
-        // The side the renderers draw it on: away from the reply line, when there is one.
-        const side = labelChipSide(route.labelSide, responseAwayAt(route, routes.response, lane));
-        chip = labelChipBox(side, route.labelX + nudge.x, route.labelY + nudge.y, size.width, size.height);
-      } else {
-        // A relationship caption (no label of its own) is drawn by `captionAnchor`, not as a chip: on a
-        // shared trunk's one point when it collapses there, under a horizontal line whichever side a
-        // chip would have taken, and off whichever side a request/response pair's reply line takes —
-        // which a single connector's reply has too (`responseAwayAt`), so this asks the same helpers.
-        const at = route.trunkLabel ?? { x: route.labelX + nudge.x, y: route.labelY + nudge.y };
-        const chipSide = route.trunkLabel ? (route.trunkLabelSide ?? route.labelSide) : route.labelSide;
-        const side = labelSideAwayFromResponse(chipSide, responseAwayAt(route, routes.response, lane));
-        if (side === 'left' || side === 'right') chip = labelChipBox(side, at.x, at.y, size.width, size.height);
-        else {
-          const baseline = side === 'top' ? at.y - CAPTION_DROP : at.y + CAPTION_DROP;
-          chip = { x: at.x - size.width / 2, y: baseline - CAPTION_RISE - (size.height - CAPTION_TEXT) / 2, width: size.width, height: size.height };
-        }
-      }
+    // The words as the canvas and the export draw them (`edges/captionBox.ts`): the same chip or
+    // caption box, on the same side, fitted to the same room — so a layout is judged by what people
+    // will see. A follower in a label group draws none; the group's first member draws the one label.
+    const source = nodeMap.get(edge.source);
+    const target = nodeMap.get(edge.target);
+    const words = connectorWords(edge, routes, {
+      lane: laneIndex(edges).get(edge.id)?.offset ?? 0,
+      source: source ? categoryOf(source) : undefined,
+      target: target ? categoryOf(target) : undefined,
+      group: labelGroupPlan(nodes, edges, 'transient').groupFor(edge.id),
+    });
+    if (words) {
+      chip = words.box;
+      own = words.label;
     }
   }
   const unresolved = route.status === 'blocked' || route.status === 'budget' ? { status: route.status } : {};
-  return { points: pathPoints(route.d), chip, ...(chip && words ? { ownChip: true } : {}), ...(spine ? { spine: spine.id } : {}), ...unresolved };
+  return { points: pathPoints(route.d), chip, ...(chip && own ? { ownChip: true } : {}), ...(spine ? { spine: spine.id } : {}), ...unresolved };
 }
 
 /** Two captions that may legitimately share a spot: one label drawn for a group, or one relationship
@@ -360,6 +344,35 @@ export function routeProblem(
   const nodeMap = byId ?? new Map(nodes.map((n) => [n.id, n]));
   const drawn = drawnRoute(edge, nodes, edges, caption, nodeMap);
   return drawn ? problemOf(edge, drawn, nodes, others, nodeMap) : undefined;
+}
+
+/**
+ * What crowds a connector's own words, as drawn (`drawn.chip`) — or nothing. Only the words: a shape
+ * under them (its own ends included, since words over a name hide the name), another connector's
+ * words on them, another connector's line through them, or another connector's arrowhead on them.
+ * Words two connectors share on purpose (a label group, a caption collapsed on a trunk) never crowd
+ * each other. What Tidy up repairs and Check layout reports (`agent/captions.ts`).
+ */
+export function captionProblem(
+  id: string,
+  drawn: Drawn,
+  nodes: readonly DraftNode[],
+  others: readonly Other[],
+  arrowheads: ReadonlyMap<string, Box>,
+): RouteProblem['kind'] | 'label-arrowhead' | undefined {
+  const chip = drawn.chip;
+  if (!chip) return undefined;
+  const self = { ...drawn, id };
+  if (nodes.some((n) => n.type !== 'group' && drawnParts(n).some((part) => overlaps(chip, inset(part, CAPTION_INSET))))) return 'label-over-node';
+  const words = inset(chip, CHIP_GRAZE);
+  for (const other of others) {
+    if (other.id === id || captionsTogether(self, other)) continue;
+    if (other.chip && overlaps(chip, other.chip)) return 'label-collision';
+    if (!together(self, other) && words.width > 0 && words.height > 0 && other.points.some((p, k) => k > 0 && segmentHitsBox(other.points[k - 1] as Point, p, words))) return 'label-crossed';
+    const head = arrowheads.get(other.id);
+    if (head && !together(self, other) && overlaps(words, head)) return 'label-arrowhead';
+  }
+  return undefined;
 }
 
 /** Judge an already drawn route so whole-view checks do not route it a second time. */
@@ -602,7 +615,7 @@ const ROUGH_ROUTE_UNITS = 2;
 /** How many pairs of drawn lines compare as cheaply as one connector is drawn (see `charge`). */
 const PAIRS_PER_UNIT = 64;
 
-interface RouteAssessment {
+export interface RouteAssessment {
   problems: Map<string, RouteProblem>;
   unresolved: Set<string>;
   crossings: number;
@@ -615,7 +628,7 @@ interface RouteAssessment {
 }
 
 /** Score the complete view: shared corridors can move connectors that share neither endpoint. */
-function assessRoutes(nodes: readonly DraftNode[], edges: readonly DraftEdge[], drawn: readonly Other[], byId: Map<string, DraftNode>): RouteAssessment {
+export function assessRoutes(nodes: readonly DraftNode[], edges: readonly DraftEdge[], drawn: readonly Other[], byId: Map<string, DraftNode>): RouteAssessment {
   const problems = new Map<string, RouteProblem>();
   const unresolved = new Set<string>();
   const crossed = new Set<string>();
@@ -659,7 +672,7 @@ function assessRoutes(nodes: readonly DraftNode[], edges: readonly DraftEdge[], 
 }
 
 /** A repair may never make a previously readable connector unreadable, including outside its scope. */
-function preservesReadability(before: RouteAssessment, after: RouteAssessment): boolean {
+export function preservesReadability(before: RouteAssessment, after: RouteAssessment): boolean {
   for (const id of after.unresolved) if (!before.unresolved.has(id)) return false;
   for (const [id, problem] of after.problems) {
     const old = before.problems.get(id);

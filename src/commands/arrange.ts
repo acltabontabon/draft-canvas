@@ -9,7 +9,7 @@
  */
 
 import type { ArrangePreset } from '../agent/layoutPlan';
-import { fixesList, type ArrangeFix } from '../lib/arrangeFixes';
+import { crowdedNote, fixesList, type ArrangeFix } from '../lib/arrangeFixes';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore, type ArrangeDirection, type ArrangePreview, type LayoutBusy, type TidyNothing } from '../store/uiStore';
 import { ARRANGE_FAILED, notifyLoadFailure } from '../ui/common/notifyLoadFailure';
@@ -135,11 +135,19 @@ function nothingToTidy(host: LayoutHost, scoped: boolean, nothing: TidyNothing):
   if (useUiStore.getState().readOnly) return;
   const rearrange = () => void startArrange({}, host);
   if (nothing.stopped) {
-    host.ui.notify('Tidy up stopped early on a large diagram before it found anything to change. Select part of it and tidy that.', 'info', scoped ? undefined : { label: 'Rearrange', run: rearrange });
+    const unchecked = nothing.captionsUnchecked ? ` ${crowdedNote(nothing.captionsUnchecked, 'unchecked')}` : '';
+    host.ui.notify(`Tidy up stopped early on a large diagram before it found anything to change. Select part of it and tidy that.${unchecked}`, 'info', scoped ? undefined : { label: 'Rearrange', run: rearrange });
     return;
   }
   const reads: readonly ArrangeFix[] = scoped ? [] : nothing.reads;
   const list = fixesList(reads);
+  // Crowded words it could not move are not "tidy": it says what is left, and how bad, no worse.
+  if (nothing.captionsLeft) {
+    const left = nothing.captionsLeft === 1 ? '1 caption is still crowded.' : `${nothing.captionsLeft} captions are still crowded.`;
+    if (list) host.ui.notify(`Nothing Tidy up can safely change. ${left} Rearranging may fix ${list}.`, 'info', { label: 'Show fix', run: () => void startCheckLayout(host) });
+    else host.ui.notify(`Nothing Tidy up can safely change. ${left}`, 'info', { label: 'Rearrange', run: rearrange });
+    return;
+  }
   if (!list) {
     host.ui.notify('Already tidy.', 'info', { label: 'Rearrange', run: rearrange });
     return;

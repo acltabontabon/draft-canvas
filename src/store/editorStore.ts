@@ -2982,7 +2982,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (sourceId === edge.source && targetId === edge.target) return;
     state.apply('Set compensation participants', (doc) => ({ ...doc, edges: doc.edges.map((item) => {
       if (item.id !== id) return item;
-      const { sourceAnchor: _sourceAnchor, targetAnchor: _targetAnchor, waypoints: _waypoints, routeMode: _routeMode, ...rest } = item;
+      const { sourceAnchor: _sourceAnchor, targetAnchor: _targetAnchor, waypoints: _waypoints, routeMode: _routeMode, captionAt: _captionAt, ...rest } = item;
       return { ...rest, source: sourceId, target: targetId };
     }) }));
   },
@@ -3183,12 +3183,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // that routing never moves one — so "Tidy connectors" stays safe to run
     // without first checking what it will do. Everything else Smart Routing
     // would tidy is derived per render and needs nothing persisted to undo.
-    // Bends the user dragged in go too — they are the most manual routing there is.
+    // Bends the user dragged in go too — they are the most manual routing there is. A caption spot
+    // chosen along a line that is being redrawn goes with it.
     const manual = state.document.edges.filter((edge) => edge.routeMode || edge.waypoints);
     if (manual.length === 0) return;
     const ids = new Set(manual.map((edge) => edge.id));
     // One pass over the edges, not one `updateEdge` (and one new edges array) per manual connector.
-    state.apply('Tidy connectors', (doc) => updateEdges(doc, ids, { routeMode: undefined, waypoints: undefined }));
+    state.apply('Tidy connectors', (doc) => updateEdges(doc, ids, { routeMode: undefined, waypoints: undefined, captionAt: undefined }));
   },
 
   autoAttachEnds(ids, end) {
@@ -3230,15 +3231,20 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (done === null || done.kind !== 'tidy') return null;
     if (roomChanged(current)) return null;
     const result = done.result;
-    if (result.kind === 'unchanged') return { nothing: true, stopped: result.partial, reads: result.reads };
+    const crowded = (left: number, unchecked: number) => ({ ...(left ? { captionsLeft: left } : {}), ...(unchecked ? { captionsUnchecked: unchecked } : {}) });
+    if (result.kind === 'unchanged') return { nothing: true, stopped: result.partial, reads: result.reads, ...crowded(result.captionsLeft, result.captionsUnchecked) };
     const view = reuseOf(current.document, result.plan.view);
-    if (view === current.document) return { nothing: true, stopped: result.plan.partial, reads: [] };
+    if (view === current.document) return { nothing: true, stopped: result.plan.partial, reads: [], ...crowded(result.plan.captionsLeft, result.plan.captionsUnchecked) };
     return {
       path: current.path,
       base: current.document,
       view,
       moved: result.plan.moved,
       reattached: result.plan.reattached,
+      ...(result.plan.captions ? { captions: result.plan.captions } : {}),
+      ...(result.plan.captionLines ? { captionLines: result.plan.captionLines } : {}),
+      ...(result.plan.captionShapes ? { captionShapes: result.plan.captionShapes } : {}),
+      ...crowded(result.plan.captionsLeft, result.plan.captionsUnchecked),
       scoped: Boolean(scope),
       partial: result.plan.partial,
       sketches: inkOf(current.document).length,

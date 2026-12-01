@@ -16,7 +16,7 @@ export type NodeKept = 'kind' | 'name' | 'presence' | 'technology';
 export type EdgeKept = 'meaning' | 'presence';
 
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 40;
+export const CURRENT_VERSION = 41;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -922,6 +922,16 @@ export interface DraftEdge {
    * bend the person dragged, or a path they drew by hand between two shapes (Smart Ink).
    */
   waypoints?: DraftPoint[];
+  /**
+   * Where along its line this connector's caption or label would rather sit: a share of the drawn
+   * route's length, measured from the source end, between 0 and 1. A preference, never a position —
+   * the router starts the words there and still moves them off any shape, bend or arrowhead in the
+   * way, and still chooses which side of the line they go (`edges/routing.ts`). Relative, so it
+   * keeps its meaning when shapes move and the route reshapes. Set only by Tidy up, to move crowded
+   * words clear (#183); absent means the router's own choice, exactly as before this field existed.
+   * Cleared whenever the route is reset or an end is reconnected.
+   */
+  captionAt?: number;
   /**
    * Drawn as a portal: a short labelled stub leaving the source ("→ Billing") and one arriving at
    * the target ("← Checkout"), with no line between them. For a connector that would otherwise

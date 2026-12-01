@@ -1,25 +1,23 @@
 import { CONNECTOR_STYLE, connectorStrokePath, styledConnectorPath } from '../render/connectorStyle';
 import type { DraftEdge, DraftNode, OpenPoint } from '../document/types';
 import { MARKER_SIZE, describeMarker, type OccupiedRect } from '../openPoints/marker';
-import type { Shape, TextAlign } from '../render/displayList';
+import type { Shape } from '../render/displayList';
 import { builtinStyle, type ResolvedStyle } from '../render/style/resolve';
 import { sketchArrowPath } from '../render/roughness/roughArrow';
 import { markerRef, originRef } from '../render/svg/markers';
 import type { Theme } from '../render/theme/tokens';
 import { FONTS, LINE_HEIGHTS } from '../render/text/fonts';
-import { baselineOf, layoutText, type TextLayout } from '../render/text/layout';
+import { layoutText, type TextLayout } from '../render/text/layout';
 import type { TextMeasurer } from '../render/text/measure';
 import type { PersonalityPreset } from '../theme/usePersonality';
 import {
   LABEL_LINE_GAP,
   RESPONSE_SEED_SUFFIX,
   arrowSeed,
-  captionAnchor as captionBaseline,
   captionAwayForLane,
   endTangent,
   labelChipSide,
   labelLaneOffset,
-  labelSideAwayFromResponse,
   rectOf,
   responseAwayAt,
   responseLabelAnchor,
@@ -35,7 +33,7 @@ import { badgeCrowds, badgePoint } from './badgePoint';
 import { describeAttachmentChips } from './attachmentChips';
 import { connectorMarkRow, markRowAttachmentsWidth } from './connectorMarks';
 import { bridgePath } from './bridge';
-import { computeEdgeRoutes, routedCaption, routedLabel, type EdgeRoutes } from './edgeRoutes';
+import { computeEdgeRoutes, routedCaption, routedLabel, withCaptionAt, type EdgeRoutes } from './edgeRoutes';
 import { sequenceAnchorRect } from './sequenceAnchors';
 
 const captionOf = (caption: string | undefined) => (caption ? { caption } : {});
@@ -46,6 +44,7 @@ import { categoryOf } from '../document/connectorSemantics';
 import { connectorCaptionText } from './captionText';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y, LABEL_PADDING_X, LABEL_PADDING_Y, LABEL_STEP_GAP, LABEL_STEP_SIZE, LABEL_STEP_TEXT, RECOVERY_LABEL_GAP, fittedConnectorCaption, labelChipSize, layoutEdgeLabel, layoutEdgeResponse, layoutRecoveryLabel } from './labelLayout';
 import { compensationLabelParts } from './compensationMarker';
+import { captionAnchor } from './captionBox';
 import { PORTAL_RING, portalName, portalOf, portalWordsRect, slotPoint } from './portal';
 import type { PortalSlots } from './portalPlan';
 import { compensationDisplayLabel } from '../document/compensation';
@@ -145,27 +144,8 @@ export function labelChipRect(side: Side, x: number, y: number, w: number, h: nu
   }
 }
 
-/**
- * The caption's box, for the exporter and for anything that must know where the canvas's caption
- * sits: derived from `routing.ts`'s `captionAnchor` — the baseline the canvas draws at — so the two
- * can't disagree. They used to be two formulas (a baseline 14 off the line on screen, a box 6 off
- * it in the export), and a caption above its line exported several pixels lower than it showed.
- * A vertical line's caption sits beside it, centred on the point.
- */
-export function captionAnchor(
-  side: Side,
-  x: number,
-  y: number,
-  layout: TextLayout,
-  responseAway = 0,
-): { x: number; y: number; align: TextAlign } {
-  const height = layout.height;
-  const at = labelSideAwayFromResponse(side, responseAway);
-  if (at === 'right') return { x: x + LABEL_LINE_GAP, y: y - height / 2, align: 'start' };
-  if (at === 'left') return { x: x - LABEL_LINE_GAP, y: y - height / 2, align: 'end' };
-  const baseline = captionBaseline(side, x, y, responseAway).y;
-  return { x, y: baseline - baselineOf(layout, 0), align: 'middle' };
-}
+/** The caption's box: one function for the canvas, the export and every readability check. */
+export { captionAnchor };
 
 /** The condition chip's one line, laid out once for both renderers. */
 function layoutConditionChip(text: string, measurer?: TextMeasurer): TextLayout {
@@ -248,6 +228,7 @@ function routesOf(edge: DraftEdge, nodes: Map<string, DraftNode>, ctx: EdgeDescr
     waypoints: edge.waypoints,
     ...(ctx.spread ? { spread: ctx.spread } : {}),
     ...(ctx.tracks ? { tracks: ctx.tracks } : {}),
+    ...withCaptionAt(edge.captionAt),
   });
 }
 

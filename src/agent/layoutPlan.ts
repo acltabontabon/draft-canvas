@@ -118,6 +118,15 @@ export interface TidyPlan {
   view: DraftDocument;
   moved: number;
   reattached: number;
+  /** Connectors whose words were moved along their own line to clear what crowded them. */
+  captions: number;
+  /** Connectors re-routed, and shapes nudged, to clear crowded words. */
+  captionLines: number;
+  captionShapes: number;
+  /** Crowded words no safe repair could clear. */
+  captionsLeft: number;
+  /** Crowded words not looked at again after the last change: the budget ran out first. */
+  captionsUnchecked: number;
   scoped: boolean;
   /** The work budget was spent before every repair was tried. */
   partial: boolean;
@@ -133,7 +142,7 @@ export type TidyPlanResult =
   | { kind: 'plan'; plan: TidyPlan }
   /** Nothing to tidy. `reads` is what reads badly all the same (`proportion.ts`) — a whole room only,
    *  since the findings are about the whole view — which laying it out again may fix. */
-  | { kind: 'unchanged'; partial: boolean; timedOut?: true; reads: ArrangeFix[]; used: number };
+  | { kind: 'unchanged'; partial: boolean; timedOut?: true; reads: ArrangeFix[]; used: number; captionsLeft: number; captionsUnchecked: number };
 
 /** `view` with every node, connector and field that came back equal to `base`'s replaced by `base`'s
  *  own object — a result from another thread is a copy, and the editor keeps what didn't change by
@@ -292,11 +301,33 @@ function tidyWithin(doc: DraftDocument, scope: readonly string[] | undefined): T
   const tidied = bounded.value;
   if (tidied.view === doc) {
     const reads = scope || bounded.partial ? [] : proportionFindings(doc, measureContext()).map(({ kind, id }) => ({ kind, id }));
-    return { kind: 'unchanged', partial: bounded.partial, reads, used: bounded.used, ...timedOutOf(bounded) };
+    return {
+      kind: 'unchanged',
+      partial: bounded.partial,
+      reads,
+      used: bounded.used,
+      captionsLeft: tidied.captionsLeft.length,
+      captionsUnchecked: tidied.captionsUnchecked.length,
+      ...timedOutOf(bounded),
+    };
   }
   return {
     kind: 'plan',
-    plan: { view: tidied.view, moved: tidied.moved.length, reattached: tidied.reattached.length, scoped: Boolean(scope), partial: bounded.partial, used: bounded.used, ...held, ...timedOutOf(bounded) },
+    plan: {
+      view: tidied.view,
+      moved: tidied.moved.length,
+      reattached: tidied.reattached.length,
+      captions: tidied.captions.length,
+      captionLines: tidied.captionLines.length,
+      captionShapes: tidied.captionShapes.length,
+      captionsLeft: tidied.captionsLeft.length,
+      captionsUnchecked: tidied.captionsUnchecked.length,
+      scoped: Boolean(scope),
+      partial: bounded.partial,
+      used: bounded.used,
+      ...held,
+      ...timedOutOf(bounded),
+    },
   };
 }
 
@@ -311,6 +342,6 @@ function sameLayout(a: DraftDocument, b: DraftDocument): boolean {
     return o && o.x === n.x && o.y === n.y && o.width === n.width && o.height === n.height && o.parentId === n.parentId;
   }) && a.edges.every((e) => {
     const o = edges.get(e.id);
-    return o && anchor(o.sourceAnchor) === anchor(e.sourceAnchor) && anchor(o.targetAnchor) === anchor(e.targetAnchor) && o.routeMode === e.routeMode && o.waypoints === e.waypoints;
+    return o && anchor(o.sourceAnchor) === anchor(e.sourceAnchor) && anchor(o.targetAnchor) === anchor(e.targetAnchor) && o.routeMode === e.routeMode && o.waypoints === e.waypoints && o.captionAt === e.captionAt;
   });
 }
