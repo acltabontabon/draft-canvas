@@ -3,6 +3,8 @@ import { capabilityFor, categoryOf, inferRelationship } from '../document/connec
 import { relationshipCaptionLabel } from '../document/edgeSemantics';
 import { BOUNDARY_HEADER_BAND } from '../document/boundaryHeader';
 import { createEdge, createNode, defaultSizeFor } from '../document/factory';
+import type { Bounds } from '../document/geometry';
+import { incidenceOf } from '../document/incidence';
 import {
   addNodes,
   anchorOffsetY,
@@ -19,6 +21,7 @@ import { LABEL_ARROW_CLEARANCE, chooseSides, type Rect } from '../edges/routing'
 import { FONTS } from '../render/text/fonts';
 import { getMeasurer } from '../render/text/measure';
 import { derivedName } from './naming';
+import { compassBetween, flowDirectionAt, siblingSlot } from './composition';
 import type { Continuation, MaterializedContinuation } from './types';
 
 export interface MaterializeOptions {
@@ -57,23 +60,28 @@ export function materialize(
     existing.set(ref.key, node);
   }
   const parent = anchor.parentId ? doc.nodes.find((n) => n.id === anchor.parentId) : undefined;
-  // Which way the diagram is already flowing at this anchor, so a continuation's placement reads
-  // as "the next step in the same direction" rather than always defaulting to the right regardless
-  // of context — computed once from the anchor's own edges, not re-derived per fragment node.
-  const direction = preferredDirection(doc, anchor);
+  // What placement falls back to wherever the drawing gives no clear direction: the way the
+  // anchor's own connectors meet it, right or below — what every continuation did before #181.
+  const fallback = preferredDirection(doc, anchor);
 
   const byKey = new Map<string, DraftNode>();
   const resolve = (ref: string) => (ref === 'anchor' ? anchor : (byKey.get(ref) ?? existing.get(ref)));
   const nodes: DraftNode[] = [];
+  // The way each node placed here went from its own host, so the next link of a chain carries on.
+  const went = new Map<string, CompanionDirection | undefined>();
+  const existingHosts = new Set<DraftNode>(existing.values());
   let working = doc;
-  let host: DraftNode = anchor;
+  let previous: DraftNode = anchor;
 
   for (const [index, spec] of continuation.fragment.nodes.entries()) {
     const size = defaultSizeFor(spec.type, familyKindOf(spec));
-    // The gap must clear the caption the connector *into* this node will carry — the same rule
-    // `addConsumer`/`addDeadLetterQueue` follow, so "after 3 attempts" never overlaps either box.
+    // The connector into this node decides everything about where it goes: which shape it hangs
+    // off, the relation it will carry, the caption that must fit, and which way the work there
+    // already flows. Taken from this node's own connector — never the fragment's first — so a
+    // chain whose links mean different things places each link by its own meaning.
     const inbound = continuation.fragment.edges.find((e) => e.to === spec.key);
     const hostForGap = inbound ? resolve(inbound.from) : undefined;
+    const host = hostForGap ?? previous;
     const semantic = hostForGap ? (inbound?.semantic ?? capabilityFor(categoryOf(hostForGap), categoryOf(spec))?.defaultRelation) : undefined;
     const caption =
       semantic && hostForGap
@@ -85,6 +93,12 @@ export function materialize(
         : undefined;
 
     const gap = gapForCaption(caption);
+    const link = { host, node: { ...spec, ...size }, semantic: inbound?.semantic };
+    // A shape already drawn is read for the flow through it; a node placed a moment ago by this
+    // fragment has no connectors yet, so the chain carries on the way that node went.
+    const direction = (went.has(host.id) ? went.get(host.id) : flowDirectionAt(doc, link)) ?? fallback;
+    // A Worker for a Queue already drawn belongs with that Queue — and in that Queue's boundary.
+    const hostParent = existingHosts.has(host) ? (host.parentId ? doc.nodes.find((n) => n.id === host.parentId) : undefined) : parent;
     // The two ends of the connector into this node, level: its anchor is a Queue's tube or a Data
     // Store's glyph, not its box's middle, so top-aligning the boxes drew most suggestions' connectors
     // with a jog — and a jog is where a caption loses its room.
@@ -96,15 +110,16 @@ export function materialize(
     // routes the canvas already cached: a `working` that differs by a node re-routes every connector
     // in the diagram on each fragment node (half a second at 1000 nodes). The boundary's title row
     // is on the list too: a shape set down in it reads as part of the heading.
-    const avoid = [
-      ...connectorClearance(doc, companionRegion(host, size, gap, direction, align)),
-      ...(parent ? [{ x: parent.x, y: parent.y, width: parent.width, height: BOUNDARY_HEADER_BAND }] : []),
-    ];
+    const region = companionRegion(host, size, gap, direction, align);
+    const avoid = [...connectorClearance(doc, region), ...titleRowsOver(doc, region)];
 
+    // A drop is where the person chose; otherwise the next slot of a steady row or column the
+    // anchor's branches already stand in (#182), and only then the ordinary search.
     const position =
       index === 0 && options.at
         ? { x: Math.round(options.at.x), y: Math.round(options.at.y) }
-        : tryPlaceNear(working, host, size, gap, { direction, parent, avoid, align });
+        : ((index === 0 && host === anchor ? siblingSlot(doc, link, size, anchorOffsetY) : undefined) ??
+          tryPlaceNear(working, host, size, gap, { direction, parent: hostParent, avoid, align }));
     if (!position) return undefined;
 
     const derived = spec.text === undefined ? derivedName(hostForGap, spec) : undefined;
@@ -123,15 +138,16 @@ export function materialize(
       deliveryRole: spec.deliveryRole,
       // Stays inside the anchor's boundary only if it actually fits there — a companion poking
       // out of a boundary would silently *mean* something (membership) it visibly isn't.
-      parentId: enclosingParentId(doc, parent?.id, { ...position, ...size }),
+      parentId: enclosingParentId(doc, hostParent?.id, { ...position, ...size }),
     });
     // A derived name is still a default: it stays `auto`, so changing the kind renames it as usual.
     const textOrigin = spec.textOrigin ?? (derived !== undefined ? 'auto' : undefined);
     const node = textOrigin ? { ...created, textOrigin } : created;
     byKey.set(spec.key, node);
     nodes.push(node);
+    went.set(node.id, compassBetween(host, node));
     working = addNodes(working, [node]);
-    host = node;
+    previous = node;
   }
 
   const edges: DraftEdge[] = [];
@@ -191,11 +207,10 @@ function toRect(n: Pick<DraftNode, 'x' | 'y' | 'width' | 'height'>): Rect {
 function preferredDirection(doc: DraftDocument, anchor: DraftNode): CompanionDirection {
   let horizontal = 0;
   let vertical = 0;
-  for (const edge of doc.edges) {
+  const { byId, incident } = incidenceOf(doc);
+  for (const edge of incident(anchor.id)) {
     const fromAnchor = edge.source === anchor.id;
-    const toAnchor = edge.target === anchor.id;
-    if (!fromAnchor && !toAnchor) continue;
-    const other = doc.nodes.find((n) => n.id === (fromAnchor ? edge.target : edge.source));
+    const other = byId.get(fromAnchor ? edge.target : edge.source);
     if (!other) continue;
     const sides = fromAnchor ? chooseSides(toRect(anchor), toRect(other)) : chooseSides(toRect(other), toRect(anchor));
     const anchorSide = fromAnchor ? sides.source : sides.target;
@@ -266,4 +281,16 @@ export function gapForCaption(caption: string | undefined): number {
   if (!caption) return COMPANION_GAP;
   const width = getMeasurer().width(caption, FONTS.connectorCaption);
   return Math.max(COMPANION_GAP, width + CAPTION_CLEARANCE * 2);
+}
+
+/** The title row of every boundary reaching into `region`: a shape set down in one reads as part of
+ *  the heading, whichever boundary it is — not only the anchor's own. */
+function titleRowsOver(doc: DraftDocument, region: Bounds): Bounds[] {
+  const rows: Bounds[] = [];
+  for (const node of doc.nodes) {
+    if (node.type !== 'group') continue;
+    const row = { x: node.x, y: node.y, width: node.width, height: BOUNDARY_HEADER_BAND };
+    if (row.x < region.x + region.width && row.x + row.width > region.x && row.y < region.y + region.height && row.y + row.height > region.y) rows.push(row);
+  }
+  return rows;
 }

@@ -216,7 +216,9 @@ describe('the dependency rules are kept', () => {
     ['layout', (to: string) => layerOf(to) === 'document' || to === 'src/edges/bundles.ts'],
     ['collab', within('document', 'depth', 'lib')],
     ['history', (to: string) => within('document', 'depth')(to) || to === 'src/collab/selective.ts'],
-    ['continuation', within('document', 'render', 'edges')],
+    // Which way work travels along a connector is the outage walk's reading, and a continuation
+    // following the flow already drawn (`continuation/composition.ts`) must not work it out a second way.
+    ['continuation', (to: string) => within('document', 'render', 'edges')(to) || to === 'src/traffic/classify.ts'],
     ['openPoints', within('document', 'depth', 'render')],
     // Canvas Evolution's domain runs in the history worker: the model, the room tree, the canonical
     // serializer, and only the pure comparison helpers of collaboration — never collab's sessions,
