@@ -363,16 +363,35 @@ export function captionProblem(
   const chip = drawn.chip;
   if (!chip) return undefined;
   const self = { ...drawn, id };
-  if (nodes.some((n) => n.type !== 'group' && drawnParts(n).some((part) => overlaps(chip, inset(part, CAPTION_INSET))))) return 'label-over-node';
+  if (nodes.some((n) => n.type !== 'group' && overlaps(chip, n) && drawnParts(n).some((part) => overlaps(chip, inset(part, CAPTION_INSET))))) return 'label-over-node';
   const words = inset(chip, CHIP_GRAZE);
   for (const other of others) {
-    if (other.id === id || captionsTogether(self, other)) continue;
+    // Most connectors are nowhere near these words: one box test, kept per drawn connector, rules them out.
+    if (other.id === id || !overlaps(chip, reachOf(other, arrowheads.get(other.id)))) continue;
+    if (captionsTogether(self, other)) continue;
     if (other.chip && overlaps(chip, other.chip)) return 'label-collision';
     if (!together(self, other) && words.width > 0 && words.height > 0 && other.points.some((p, k) => k > 0 && segmentHitsBox(other.points[k - 1] as Point, p, words))) return 'label-crossed';
     const head = arrowheads.get(other.id);
     if (head && !together(self, other) && overlaps(words, head)) return 'label-arrowhead';
   }
   return undefined;
+}
+
+/** Everything a drawn connector covers — its line, its words and its arrowhead — as one box, kept per
+ *  drawn connector so a whole view's words are checked against it without walking every line. */
+const reaches = new WeakMap<Other, Box>();
+function reachOf(other: Other, head: Box | undefined): Box {
+  const known = reaches.get(other);
+  if (known) return known;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const take = (x: number, y: number) => {
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  };
+  for (const p of other.points) take(p.x, p.y);
+  for (const box of [other.chip, head]) if (box) { take(box.x, box.y); take(box.x + box.width, box.y + box.height); }
+  const reach = x0 === Infinity ? { x: 0, y: 0, width: 0, height: 0 } : { x: x0 - 1, y: y0 - 1, width: x1 - x0 + 2, height: y1 - y0 + 2 };
+  reaches.set(other, reach);
+  return reach;
 }
 
 /** Judge an already drawn route so whole-view checks do not route it a second time. */

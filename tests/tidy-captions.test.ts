@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { crowdedCaptions, repairCaptions } from '../src/agent/captions';
-import { planTidy } from '../src/agent/layoutPlan';
+import { planTidy, tidyBudget } from '../src/agent/layoutPlan';
 import { measureContext } from '../src/agent/place';
 import { captionProblem } from '../src/agent/route';
 import { tidyView } from '../src/agent/tidy';
@@ -303,5 +303,36 @@ describe('a caption’s preferred spot in the file', () => {
     const after = labelGroupPlan(moved.nodes, moved.edges, 'transient');
     expect(after.groupFor('g0')).toBeUndefined();
     if (before) expect(after.groupFor('g1')?.members ?? []).not.toContain('g0');
+  });
+});
+
+describe('the work it takes', () => {
+  /** `rows` labelled connectors, each with an unlabelled one running straight through its words. */
+  function crowded(rows: number): DraftDocument {
+    const nodes = [];
+    const edges = [];
+    for (let r = 0; r < rows; r += 1) {
+      const y = r * 260;
+      nodes.push(service(`a${r}`, 0, y), service(`b${r}`, 1000, y), service(`c${r}`, 520, y - 110, 60, 30), service(`d${r}`, 520, y + 120, 60, 30));
+      edges.push(createEdge({ id: `h${r}`, source: `a${r}`, target: `b${r}`, label: 'after 3 attempts' }), createEdge({ id: `v${r}`, source: `c${r}`, target: `d${r}` }));
+    }
+    return addEdges(addNodes(createDocument('Crowded'), nodes), edges);
+  }
+
+  it('clears 40 crowded captions within Tidy up’s budget, and finishes', () => {
+    const plan = planTidy(crowded(40));
+    expect(plan.kind).toBe('plan');
+    if (plan.kind !== 'plan') return;
+    expect(plan.plan).toMatchObject({ captions: 40, captionsLeft: 0, captionsUnchecked: 0, partial: false });
+    expect(plan.plan.used).toBeLessThanOrEqual(tidyBudget(80));
+  });
+
+  it('costs one drawing of each connector when nothing is crowded: no assessment, no repair', async () => {
+    const { withBudget } = await import('../src/agent/route');
+    const doc = crowded(10);
+    const clear = { ...doc, edges: doc.edges.filter((e) => !e.id.startsWith('v')) };
+    const bounded = withBudget({ work: 1_000_000 }, () => repairCaptions(clear, undefined));
+    expect(bounded.value.view).toBe(clear);
+    expect(bounded.used).toBe(clear.edges.length);
   });
 });

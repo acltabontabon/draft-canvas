@@ -167,7 +167,11 @@ function spotsAlong(edge: DraftEdge, drawn: Other): number[] {
 }
 
 export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> | undefined): CaptionRepair {
-  let drawing = drawingOf(view);
+  // Found first, judged only if there is something to repair: a whole-view assessment is the costliest
+  // step here, and a room whose words all read well needs none.
+  let drawing = drawingOf(view, false);
+  if (inScopeOf(drawing, scope).length === 0) return { view, captions: [], reattached: [], moved: [], left: [], unchecked: [], converged: true };
+  drawing = { ...drawing, assessment: assessRoutes(view.nodes, view.edges, [...drawing.drawn.values()], drawing.byId) };
   const captions = new Set<string>();
   const reattached = new Set<string>();
   const moved = new Set<string>();
