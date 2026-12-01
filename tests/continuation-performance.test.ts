@@ -96,3 +96,23 @@ describe('useContinuation on a large diagram', () => {
     expect(perRun).toBeLessThan(10);
   });
 });
+
+describe('reading the composition around an anchor on a large diagram', () => {
+  it('indexes who touches whom once per change, and reads a Service’s alternatives from it in milliseconds', async () => {
+    const { incidenceOf } = await import('../src/document/incidence');
+    const { doc } = largeDocument(1000);
+    // Built once per document write; every reader during that write shares it.
+    const index = incidenceOf(doc);
+    expect(incidenceOf(doc)).toBe(index);
+    // A Service anchor: its direction, its siblings and Queue → Worker all read the index.
+    const service = 'n0';
+    for (const candidate of continuationSets(doc, service).explicit) materialize(doc, candidate);
+    const runs = 50;
+    const start = performance.now();
+    for (let i = 0; i < runs; i++) for (const candidate of continuationSets(doc, service).explicit) materialize(doc, candidate);
+    const perRun = (performance.now() - start) / runs;
+    // Measured at about 0.5 ms a run on a quiet machine, the same as before these readings existed.
+    // The ceiling is the hook's own, with the same room for a slow shared runner.
+    expect(perRun).toBeLessThan(10);
+  });
+});

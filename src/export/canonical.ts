@@ -164,6 +164,7 @@ const EDGE_KEYS = [
   'targetAnchor',
   'routeMode',
   'waypoints',
+  'captionAt',
   'semanticsOrigin',
   'attachments',
   'evidence',

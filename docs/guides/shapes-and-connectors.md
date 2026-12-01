@@ -101,6 +101,19 @@ and in exported images.
 - Click a connector to change its relationship. Drag an end to reconnect it.
 - A caption too long for its line is cut short: hover it to read all of it.
 
+The next-shape suggestion (`Tab` to accept, `]` for others) follows what you already drew:
+
+- It goes the way the work through a shape already runs: left or up as well as right or down. A
+  shape's own data reads apart from its main flow, so a Data Store still goes where its others are.
+- When a shape's branches stand in a steady row or column, the next one takes the next clear spot
+  in it. Nothing you drew moves.
+- A suggested Data Store is SQL or NoSQL only when most Data Stores in the view already are; its
+  tooltip says so. Setting a technology later can still change it.
+- From a Service, `]` and the picker offer **Queue → Worker**. If the Service already sends work to
+  one Queue that nothing processes, the suggestion is **Worker for** that Queue instead.
+- Where your drawing says nothing clear, suggestions go to the right or below, as always. If one
+  has changed by the time you accept it, it shows again as it is now, ready for `Tab`.
+
 ## Pinned and automatic ends
 
 An automatic end follows its shape and moves to whichever side gives the cleanest line. A pinned end
@@ -296,6 +309,12 @@ or back. A boundary the line crosses stretches with what it holds. The drag is o
 nudges a shape up to 32 pixels to straighten a small step in a connector, and re-attaches a
 connector drawn through a shape so it goes round.
 
+It also clears a caption that a shape, another caption, another line or an arrowhead crowds. It
+moves the words along their own line first, and only if that can't help does it re-route an
+automatic connector or nudge a shape. Pinned ends, bends you drew and held shapes stay as they are.
+A caption it can't clear is named in the bar, and Tidy up never calls the diagram tidy while one is
+left.
+
 It previews first: **Apply** (`Enter`) is one undo step, **Cancel** (`Esc`) changes nothing.
 **Tidy up selection** touches only the selected shapes and their connectors.
 
@@ -325,8 +344,8 @@ lays out only the selected shapes.
 Holding a boundary holds what is inside it, and holding a shape in a boundary holds the boundary.
 You can still drag held shapes; **Let go** frees them.
 
-**Check layout** in `⌘K` finds names, captions, boundaries and spacing that read badly, and opens
-Arrange's preview with the fixes marked.
+**Check layout** in `⌘K` finds names, captions (cut short or crowded), boundaries and spacing that
+read badly, and opens Arrange's preview with the fixes marked.
 
 On a large diagram, Tidy up and Arrange run in the background with a **Cancel**. If the bar says
 "Stopped early on a large diagram", apply what it found and run it again.

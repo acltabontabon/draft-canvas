@@ -110,6 +110,8 @@ const EDGE_FIELDS = {
   targetAnchor: 'layout',
   routeMode: 'layout',
   waypoints: 'layout',
+  // Where the words sit along the line: never what the connector joins or means.
+  captionAt: 'layout',
   portal: 'navigation',
   semanticsOrigin: 'property',
   attachments: 'property',
@@ -145,7 +147,7 @@ export function classOfField(field: string): FieldClass {
  * Pure geometry: a change to only these is a move, a resize or a reroute. `routing` is layout too,
  * but it is a choice of line style someone made, so a review still lists it.
  */
-export const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(['x', 'y', 'width', 'height', 'z', 'sourceAnchor', 'targetAnchor', 'routeMode', 'waypoints']);
+export const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(['x', 'y', 'width', 'height', 'z', 'sourceAnchor', 'targetAnchor', 'routeMode', 'waypoints', 'captionAt']);
 
 /**
  * What a shape says about the architecture: what it is, what it is called, what it is built with

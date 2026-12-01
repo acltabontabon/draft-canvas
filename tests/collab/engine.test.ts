@@ -128,6 +128,42 @@ describe('the handshake', () => {
     }
   });
 
+  it('a newer copy refuses an owner on an older document format, and sends it nothing', () => {
+    // The owner's check covers an older collaborator. This is the other direction: an owner whose
+    // build reads an older format would drop every field it has never heard of from each change.
+    const clock = manualClock();
+    const { a, b, pump, sent } = loopbackPair();
+    const guest = guestOf(clock);
+    guest.session.connect(b);
+    settle(pump);
+    const older = { ...base(), version: CURRENT_VERSION - 1 };
+    a.send(encode({ t: 'welcome', v: PROTOCOL_VERSION, session: 's', peer: 'p', key: 'k'.repeat(32), role: 'editor', seq: 0, snapshot: older, peers: [] }), 'commit');
+    settle(pump);
+    expect(guest.state.reasons).toContain('version');
+    expect(guest.state.file).toBeNull();
+    expect(sent.b.some((text) => text.includes('"t":"patch"'))).toBe(false);
+  });
+
+  it('joins an owner on the same format, and keeps what only this format holds through a change', () => {
+    const clock = manualClock();
+    const file = addEdges(addNodes(base(), [createNode({ id: 'n_b', type: 'service', text: 'B', x: 400, y: 0 })]), [
+      createEdge({ id: 'e_ab', source: 'n_a', target: 'n_b' }),
+    ]);
+    const { host, state: owner } = ownerOf(file, clock);
+    const { a, b, pump } = loopbackPair();
+    host.attach(a, { role: 'editor' });
+    const guest = guestOf(clock);
+    guest.session.connect(b);
+    settle(pump);
+    expect(guest.state.file).not.toBeNull();
+    const moved = { ...guest.state.file!, edges: guest.state.file!.edges.map((e) => ({ ...e, captionAt: 0.3 })) };
+    guest.state.file = moved;
+    guest.session.localChanged();
+    clock.advance(1000);
+    settle(pump);
+    expect(owner.file.edges[0]!.captionAt).toBe(0.3);
+  });
+
   it('closes a connection that never says hello', () => {
     const clock = manualClock();
     const { host } = ownerOf(base(), clock);

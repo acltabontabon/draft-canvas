@@ -1,4 +1,6 @@
 import { categoryOf } from '../document/connectorSemantics';
+import { incidenceOf } from '../document/incidence';
+import { storeConventionOf } from './composition';
 import type { DraftDocument, DraftNodeType, ViewLevel } from '../document/types';
 import type { IncidentEdge, Neighborhood } from './types';
 
@@ -8,8 +10,10 @@ export const ANCHOR_TYPES: ReadonlySet<DraftNodeType> = new Set<DraftNodeType>([
 
 /**
  * One node, its one-hop surroundings, and the connectors leaving its outbound neighbors — the only
- * graph context a rule is ever given. At most two passes over the edges; nothing is indexed,
- * memoized, or walked further, so the cost is trivially bounded and there is nothing to invalidate.
+ * graph context a rule is ever given. Read off the document's shared incidence index
+ * (`document/incidence.ts`), built once per write, so each call costs the degree of the node and its
+ * outbound neighbors rather than a scan of every connector. Connectors keep the order they were drawn
+ * in, as they always have here.
  *
  * Returns `undefined` when the node does not exist.
  */
@@ -21,31 +25,51 @@ export function neighborhoodOf(
    *  down, which only the caller can work out. */
   level?: ViewLevel,
 ): Neighborhood | undefined {
-  const node = doc.nodes.find((n) => n.id === nodeId);
+  const { byId, incident } = incidenceOf(doc);
+  const node = byId.get(nodeId);
   if (!node) return undefined;
-  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
   const out: Neighborhood['out'] = [];
   const incoming: Neighborhood['in'] = [];
-  for (const edge of doc.edges) {
+  for (const edge of incident(nodeId)) {
     if (edge.source === nodeId) {
       const other = byId.get(edge.target);
       if (other) out.push({ edge, other, category: categoryOf(other) });
-    } else if (edge.target === nodeId) {
+    } else {
       const other = byId.get(edge.source);
       if (other) incoming.push({ edge, other, category: categoryOf(other) });
     }
   }
   const outOfOut = new Map<string, IncidentEdge[]>();
-  if (out.length > 0) {
-    for (const { other } of out) outOfOut.set(other.id, []);
-    for (const edge of doc.edges) {
-      const bucket = outOfOut.get(edge.source);
-      const other = bucket && edge.target !== nodeId ? byId.get(edge.target) : undefined;
-      if (bucket && other) bucket.push({ edge, other, category: categoryOf(other) });
+  const inOfOut = new Map<string, IncidentEdge[]>();
+  for (const { other: neighbor } of out) {
+    if (outOfOut.has(neighbor.id)) continue;
+    const leaving: IncidentEdge[] = [];
+    const arriving: IncidentEdge[] = [];
+    for (const edge of incident(neighbor.id)) {
+      if (edge.source === neighbor.id && edge.target !== nodeId) {
+        const other = byId.get(edge.target);
+        if (other) leaving.push({ edge, other, category: categoryOf(other) });
+      } else if (edge.target === neighbor.id && edge.source !== nodeId && edge.source !== neighbor.id) {
+        const other = byId.get(edge.source);
+        if (other) arriving.push({ edge, other, category: categoryOf(other) });
+      }
     }
+    outOfOut.set(neighbor.id, leaving);
+    inOfOut.set(neighbor.id, arriving);
   }
   const category = categoryOf(node);
-  return { node, category, out, in: incoming, outOfOut, level, key: neighborhoodKey(category, level, out, incoming) };
+  const storeConvention = storeConventionOf(doc.nodes);
+  return {
+    node,
+    category,
+    out,
+    in: incoming,
+    outOfOut,
+    inOfOut,
+    level,
+    key: neighborhoodKey(category, level, out, incoming),
+    ...(storeConvention ? { storeConvention } : {}),
+  };
 }
 
 /**

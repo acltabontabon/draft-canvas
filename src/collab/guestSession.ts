@@ -500,7 +500,7 @@ export class GuestSession {
     if (this.sessionId !== null && message.session !== this.sessionId) return this.refuseLink();
     // Anyone who was in the session knows its id: only the owner can answer a proof with one of its own.
     if (this.expectProof && !(message.proof !== undefined && this.ownerProof !== null && sameSecret(message.proof, this.ownerProof))) return this.refuseLink();
-    if (message.v !== PROTOCOL_VERSION) return this.finish('version');
+    if (message.v !== PROTOCOL_VERSION || !sameFormat(message.snapshot)) return this.finish('version');
     const parsed = parseDocument(message.snapshot);
     if (!parsed.ok) return this.finish('protocol');
     this.welcomed = true;
@@ -583,6 +583,7 @@ export class GuestSession {
     this.localChanged();
     const replica = this.replica;
     if (message.t === 'snapshot') {
+      if (!sameFormat(message.snapshot)) return this.finish('version');
       const parsed = parseDocument(message.snapshot);
       if (!parsed.ok || !replica) return this.finish('protocol');
       replica.reset(parsed.document, message.seq);
@@ -717,4 +718,16 @@ export class GuestSession {
     this.transport.send(text, priority);
     return text;
   }
+}
+
+/**
+ * Whether the owner's copy is in this build's own document format. The owner refuses a collaborator
+ * whose build reads an older format (`hostSession.ts`), and this is the same check from the other
+ * side: an owner on an older build would quietly drop every field this one writes that it has never
+ * heard of (a caption Tidy up moved, a kind marked inferred) from each change it took in. Its copy
+ * says its format, stamped by validation, so the session simply doesn't start, and both people are
+ * told their copies don't match.
+ */
+function sameFormat(snapshot: unknown): boolean {
+  return typeof snapshot === 'object' && snapshot !== null && (snapshot as { version?: unknown }).version === CURRENT_VERSION;
 }

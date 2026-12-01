@@ -241,7 +241,11 @@ test.describe('editing', () => {
 
     const menu = page.locator('.dc-quick-connect');
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole('menuitem')).toHaveCount(4);
+    // The four standing choices, then the one pattern a Service is offered here: after them, so a
+    // fresh drag's first row is still a single shape.
+    await expect(menu.getByRole('menuitem')).toHaveCount(5);
+    await expect(menu.getByRole('menuitem').first()).toHaveText('Service');
+    await expect(menu.getByRole('menuitem').last()).toHaveText('Queue → Worker');
 
     await menu.getByRole('menuitem', { name: 'Data Store', exact: true }).click();
     await expect(menu).toBeHidden();
