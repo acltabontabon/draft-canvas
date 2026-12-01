@@ -377,6 +377,12 @@ export interface ContinuationOffer extends MaterializedContinuation {
    * included). Only `'select'` offers carry it; one entry or none means there is nothing to cycle.
    */
   alternatives?: readonly string[];
+  /**
+   * What the preview would add, as it was shown (`previewSignature`): accepting checks the live
+   * drawing still gives exactly this (`revalidateOffer`) and refreshes the ghost instead when it
+   * doesn't. Only on offers shown ahead of being accepted — the selection's ghost and `]`.
+   */
+  signature?: string;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { ACTOR_CATEGORIES, baseCategory } from '../document/connectorSemantics';
 import type { EdgeSemantic } from '../document/types';
+import { waitingQueue } from './composition';
 import { DELIVERY_SEMANTICS, defineChain, defineFanOut, hasInboundEvidence, hasInboundWrite, hasOutboundSemantic, isExplicit } from './families';
 import type { ContinuationRule, FragmentNodeSpec, Neighborhood } from './types';
 
@@ -561,6 +562,53 @@ const COMPONENT_NEXT = defineFanOut(
   { surfaces: 'invoke', levels: ['component'] },
 );
 
+/**
+ * A Service handing work off to be done later: a Queue, and the Worker that processes it — #21.
+ * Only ever asked for (`]` or Quick Connect), never on a selection alone, and quiet in a system
+ * overview. Every connector reads the matrix as a hand-drawn one would: the Service sends the Queue a
+ * `command`, the Worker `consumes` from it.
+ *
+ * When the Service already hands work to exactly one Queue that nothing processes yet
+ * (`waitingQueue`), the fragment completes that one — a Worker for it, and the connector — rather than
+ * drawing a second Queue beside it, and the pill says so. Anything less clear-cut draws both, and no
+ * connector already drawn is ever changed.
+ */
+const SERVICE_QUEUE_WORKER: ContinuationRule = {
+  id: 'service-queue-worker',
+  tier: 'secondary',
+  label: 'Queue → Worker',
+  reason: 'Hand work to a queue, and the worker that processes it.',
+  silentAt: NOT_IN_AN_OVERVIEW,
+  when: (nb, trigger) => nb.category === 'service' && isExplicit(trigger),
+  fragment: (nb) => {
+    const queue = waitingQueue(nb);
+    if (queue) {
+      return {
+        nodes: [{ key: 'worker', type: 'service', serviceKind: 'worker' }],
+        edges: [{ from: 'queue', to: 'worker' }],
+        existing: [{ key: 'queue', nodeId: queue.id }],
+      };
+    }
+    return {
+      nodes: [
+        { key: 'queue', type: 'queue', queueKind: 'queue' },
+        { key: 'worker', type: 'service', serviceKind: 'worker' },
+      ],
+      edges: [
+        { from: 'anchor', to: 'queue' },
+        { from: 'queue', to: 'worker' },
+      ],
+    };
+  },
+  labelFor: (nb) => {
+    const queue = waitingQueue(nb);
+    if (!queue) return undefined;
+    const name = queue.text?.trim();
+    return name ? `Worker for ${name}` : 'Worker for the queue';
+  },
+  repeatable: isExplicit,
+};
+
 export const RULES: readonly ContinuationRule[] = [
   TOPIC_FAN_OUT_QUEUE,
   TOPIC_SUBSCRIBER,
@@ -575,6 +623,7 @@ export const RULES: readonly ContinuationRule[] = [
   ADAPTER_PORT,
   TABLE_NEXT_STAGE,
   ...SERVICE_NEXT,
+  SERVICE_QUEUE_WORKER,
   SERVICE_SEARCH_INDEX,
   ...WORKER_INDEXES,
   ...ACTOR_NEXT,

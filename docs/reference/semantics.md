@@ -222,6 +222,7 @@ The Reason column is each suggestion's tooltip and screen-reader text.
 | `service-service` | secondary | Service | Call another service. |
 | `service-cache` | secondary | Cache | Keep hot reads close. |
 | `service-external` | secondary | External System | Call a system outside this one. |
+| `service-queue-worker` | secondary | Queue → Worker | Hand work to a queue, and the worker that processes it. |
 | `service-search-index` | secondary | Search Index | Queries its data store can’t answer. |
 | `worker-indexes` | secondary | Search Index | This worker doesn’t index anything yet. |
 | `actor-gateway` | secondary | Gateway | Requests usually enter through a gateway. |

@@ -19,8 +19,9 @@ export type QuickConnectItem =
 
 /**
  * The rows for a picker in this state: the engine's offers for the source first (already ordered,
- * best first), then the standing presets minus any a suggestion already stands in for. A picker
- * with no source (a double-click on empty canvas) is presets only — there is nothing to continue.
+ * best first), then the standing presets minus any a suggestion already stands in for — unless the
+ * best offer adds several shapes, which then comes after the presets. A picker with no source (a
+ * double-click on empty canvas) is presets only — there is nothing to continue.
  *
  * Dismissals are deliberately not consulted here. Escape on a ghost means "stop offering this
  * unprompted"; a picker the user opened by dragging a connector out is a list they asked for, and
@@ -51,7 +52,10 @@ export function quickConnectItems(
     preset,
     node: { key: 'n', type: preset.type, text: preset.text, accent: preset.accent },
   }));
-  return [...suggestions, ...presets];
+  // A pattern of several shapes is chosen, never fallen into: when no single shape is suggested
+  // ahead of it, the standing choices come first, so Enter on a fresh drag still adds one shape.
+  const leadsWithOne = suggestions.length > 0 && suggestions[0]!.kind === 'continuation' && suggestions[0]!.continuation.fragment.nodes.length <= 1;
+  return leadsWithOne || suggestions.length === 0 ? [...suggestions, ...presets] : [...presets, ...suggestions];
 }
 
 /**

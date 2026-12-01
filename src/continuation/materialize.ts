@@ -70,6 +70,9 @@ export function materialize(
   // The way each node placed here went from its own host, so the next link of a chain carries on.
   const went = new Map<string, CompanionDirection | undefined>();
   const existingHosts = new Set<DraftNode>(existing.values());
+  // The straight run from each host to the node placed beside it: this fragment's own lines, which a
+  // later node of it must not sit on either. Cheap — boxes between centres, no routing.
+  const ownLines: Bounds[] = [];
   let working = doc;
   let previous: DraftNode = anchor;
 
@@ -111,7 +114,7 @@ export function materialize(
     // in the diagram on each fragment node (half a second at 1000 nodes). The boundary's title row
     // is on the list too: a shape set down in it reads as part of the heading.
     const region = companionRegion(host, size, gap, direction, align);
-    const avoid = [...connectorClearance(doc, region), ...titleRowsOver(doc, region)];
+    const avoid = [...connectorClearance(doc, region), ...titleRowsOver(doc, region), ...ownLines];
 
     // A drop is where the person chose; otherwise the next slot of a steady row or column the
     // anchor's branches already stand in (#182), and only then the ordinary search.
@@ -147,6 +150,7 @@ export function materialize(
     byKey.set(spec.key, node);
     nodes.push(node);
     went.set(node.id, compassBetween(host, node));
+    ownLines.push(runBetween(host, node));
     working = addNodes(working, [node]);
     previous = node;
   }
@@ -294,4 +298,15 @@ function titleRowsOver(doc: DraftDocument, region: Bounds): Bounds[] {
     if (row.x < region.x + region.width && row.x + row.width > region.x && row.y < region.y + region.height && row.y + row.height > region.y) rows.push(row);
   }
   return rows;
+}
+
+/** The box a straight line from one shape's centre to another's runs through, a little thick. */
+function runBetween(a: Bounds, b: Bounds): Bounds {
+  const ax = a.x + a.width / 2;
+  const ay = a.y + a.height / 2;
+  const bx = b.x + b.width / 2;
+  const by = b.y + b.height / 2;
+  const x = Math.min(ax, bx) - 4;
+  const y = Math.min(ay, by) - 4;
+  return { x, y, width: Math.abs(bx - ax) + 8, height: Math.abs(by - ay) + 8 };
 }

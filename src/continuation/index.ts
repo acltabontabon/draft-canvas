@@ -12,13 +12,19 @@
  *   going quiet. Never changes a candidate.
  * - `engine.ts` — generate → matrix validity → suppression → derived confidence → `rank.ts`.
  *   The capability matrix, never a rule, decides what is technically allowed.
+ * - `composition.ts` — how the drawing around an anchor reads: which way its flow runs, the row or
+ *   column its branches stand in, the Data Store kind its view already uses, a Queue still waiting
+ *   for a worker. Readings only; nothing here moves a shape.
  * - `materialize.ts` (+ `naming.ts`) — one candidate as real, positioned elements, so the preview
  *   and the accepted result are the same objects.
+ * - `preview.ts` — what a preview would add, as one comparable string, and the check at accept time
+ *   that it still would.
  *
  * Silence is the default outcome: only high confidence shows unprompted; the rest waits to be
  * asked for. This module never learns what a ghost is, or how alternatives are cycled — see
- * `canvas/`. Layering matches the rest of the app: `document/`, `edges/routing`, `edges/clearance`
- * and `render/text` only, nothing from `store/` or `canvas/`. See `docs/reference/architecture.md`.
+ * `canvas/`. Layering matches the rest of the app: `document/`, `edges/routing`, `edges/clearance`,
+ * `render/text` and the outage walk's reading of a connector (`traffic/classify`) only, nothing from
+ * `store/` or `canvas/`. See `docs/reference/architecture.md`.
  */
 
 export { AMBIGUOUS, ambiguityFor, ambiguityOf } from './ambiguity';
@@ -26,6 +32,7 @@ export { ANCHOR_TYPES, neighborhoodOf } from './context';
 export { continuationSets, continuationsFor } from './engine';
 export { dismissalKey } from './dismissal';
 export { gapForCaption, horizontalAnchorsFor, materialize } from './materialize';
+export { previewSignature, revalidateOffer, type Revalidation } from './preview';
 export { RULES } from './rules';
 export type {
   Continuation,

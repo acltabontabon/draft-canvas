@@ -40,15 +40,22 @@ export function neighborhoodOf(
     }
   }
   const outOfOut = new Map<string, IncidentEdge[]>();
+  const inOfOut = new Map<string, IncidentEdge[]>();
   for (const { other: neighbor } of out) {
     if (outOfOut.has(neighbor.id)) continue;
-    const bucket: IncidentEdge[] = [];
+    const leaving: IncidentEdge[] = [];
+    const arriving: IncidentEdge[] = [];
     for (const edge of incident(neighbor.id)) {
-      if (edge.source !== neighbor.id || edge.target === nodeId) continue;
-      const other = byId.get(edge.target);
-      if (other) bucket.push({ edge, other, category: categoryOf(other) });
+      if (edge.source === neighbor.id && edge.target !== nodeId) {
+        const other = byId.get(edge.target);
+        if (other) leaving.push({ edge, other, category: categoryOf(other) });
+      } else if (edge.target === neighbor.id && edge.source !== nodeId && edge.source !== neighbor.id) {
+        const other = byId.get(edge.source);
+        if (other) arriving.push({ edge, other, category: categoryOf(other) });
+      }
     }
-    outOfOut.set(neighbor.id, bucket);
+    outOfOut.set(neighbor.id, leaving);
+    inOfOut.set(neighbor.id, arriving);
   }
   const category = categoryOf(node);
   const storeConvention = storeConventionOf(doc.nodes);
@@ -58,6 +65,7 @@ export function neighborhoodOf(
     out,
     in: incoming,
     outOfOut,
+    inOfOut,
     level,
     key: neighborhoodKey(category, level, out, incoming),
     ...(storeConvention ? { storeConvention } : {}),

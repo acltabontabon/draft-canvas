@@ -348,3 +348,40 @@ export function storeConventionOf(nodes: readonly DraftNode[]): StoreConvention 
   conventions.set(nodes, found);
   return found ?? undefined;
 }
+
+/**
+ * The one Queue this Service already hands work to that nothing processes yet — what "Queue → Worker"
+ * completes instead of drawing a second Queue (#21). Read as work, not as arrows: the Service's
+ * connector to it must send work into it (`publish`), and the Queue must have no connector handing
+ * work out of it to anything (`deliver`), whichever way that connector is drawn — a Worker drawn
+ * pulling from it counts. A dead-letter queue, a Topic or a Stream is not this. Its other
+ * connectors (a dead-letter route, a dependency) say nothing either way.
+ *
+ * `undefined` unless exactly one Queue qualifies: with two, which one the person means is a guess,
+ * and the suggestion draws its own Queue rather than make it.
+ */
+export function waitingQueue(nb: {
+  node: DraftNode;
+  out: readonly { edge: DraftEdge; other: DraftNode }[];
+  in: readonly { edge: DraftEdge; other: DraftNode }[];
+  outOfOut: ReadonlyMap<string, readonly { edge: DraftEdge; other: DraftNode }[]>;
+  inOfOut: ReadonlyMap<string, readonly { edge: DraftEdge; other: DraftNode }[]>;
+}): DraftNode | undefined {
+  const fed = new Map<string, DraftNode>();
+  for (const { edge, other } of nb.out) {
+    if (other.type !== 'queue' || (other.queueKind ?? 'queue') !== 'queue' || other.deliveryRole !== undefined) continue;
+    const read = classifyConnector(edge, nb.node, other);
+    if (read.class === 'publish' && read.from === nb.node.id) fed.set(other.id, other);
+  }
+  const waiting = [...fed.values()].filter((queue) => {
+    const around = [
+      ...(nb.outOfOut.get(queue.id) ?? []).map(({ edge, other }) => classifyConnector(edge, queue, other)),
+      ...(nb.inOfOut.get(queue.id) ?? []).map(({ edge, other }) => classifyConnector(edge, other, queue)),
+      // The Service itself taking work back out of it.
+      ...nb.in.filter(({ other }) => other.id === queue.id).map(({ edge }) => classifyConnector(edge, queue, nb.node)),
+      ...nb.out.filter(({ other }) => other.id === queue.id).map(({ edge }) => classifyConnector(edge, nb.node, queue)),
+    ];
+    return !around.some((read) => read.class === 'deliver' && read.from === queue.id);
+  });
+  return waiting.length === 1 ? waiting[0] : undefined;
+}

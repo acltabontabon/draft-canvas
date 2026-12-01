@@ -5,7 +5,7 @@ import { decodeClipboard, encodeClipboard } from '../document/clipboardCodec';
 // UI feedback for document limits and rejected reconnects stays outside document operations.
 import type { ArrangePreset } from '../agent/layoutPlan';
 import type { Job, JobResult } from '../agent/jobs';
-import { editingLockedIn, PRESENTATION_AT_REST, useUiStore, type ArrangePreview, type TidyNothing, type TidyPreview } from './uiStore';
+import { editingLockedIn, PRESENTATION_AT_REST, useUiStore, type ArrangePreview, type ContinuationOffer, type TidyNothing, type TidyPreview } from './uiStore';
 import { edgeIndex, nodeIndex, selectSequenceMessage } from './selectors';
 import {
   createAttachment,
@@ -18,7 +18,7 @@ import {
   type CreateNodeInput,
 } from '../document/factory';
 import { familyKindOf } from '../document/dataStoreGeometry';
-import { gapForCaption, horizontalAnchorsFor, RULES, type MaterializedContinuation } from '../continuation';
+import { gapForCaption, horizontalAnchorsFor, previewSignature, revalidateOffer, RULES, type MaterializedContinuation } from '../continuation';
 import { EMPTY_PLACES } from '../depth/history';
 import { effectiveLevel } from '../depth/level';
 import {
@@ -578,7 +578,9 @@ export interface EditorStore {
    * next offer can chain from it) and new nodes settle in. The offer itself is cleared here, not
    * by the caller, so every accept path — Tab, click, ⌘K — leaves the UI in the same state.
    */
-  acceptContinuation: (offer: MaterializedContinuation) => void;
+  /** Adds what a continuation previews. A ghost's offer (`trigger: 'select'`) is checked against the
+   *  live drawing first and refreshed instead when it no longer adds the same (`revalidateOffer`). */
+  acceptContinuation: (offer: MaterializedContinuation & Partial<Pick<ContinuationOffer, 'trigger' | 'alternatives' | 'signature'>>) => void;
   connect: (
     source: string,
     target: string,
@@ -2476,6 +2478,24 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     for (const node of offer.nodes) present.add(node.id);
     if (!present.has(offer.anchorId) || !offer.edges.every((e) => present.has(e.source) && present.has(e.target))) return;
     if (!roomFor(offer.nodes.length, offer.edges.length)) return;
+    // A ghost is worked out a render ahead and may have been on screen a while: asked again here, in
+    // the same update as the commit. What changed since is shown instead, and waits to be accepted
+    // again; nothing materially different from what was seen is ever committed. A Quick Connect row
+    // is worked out the moment it is picked, so it has nothing to fall behind.
+    if (offer.trigger === 'select') {
+      const check = revalidateOffer(state.document, offer, { level: viewLevel(state) });
+      if (check.kind !== 'same') {
+        const ui = useUiStore.getState();
+        if (check.kind === 'gone') {
+          ui.setContinuation(null);
+          ui.noteContinuation('That suggestion no longer fits.');
+        } else {
+          ui.setContinuation({ ...check.fresh, trigger: 'select', alternatives: offer.alternatives, signature: previewSignature(state.document, check.fresh) });
+          ui.noteContinuation('The suggestion changed. Check it, then press Tab again.');
+        }
+        return;
+      }
+    }
     // Selects where the sentence now ends — not every node the fragment added — so the next offer
     // chains from the tail. Flows are never touched: a continuation is drawing, not narrating.
     state.apply(offer.actionLabel, (doc) => addEdges(addNodes(doc, offer.nodes), offer.edges), {
