@@ -16,7 +16,8 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   diagrams** too, with a way back. See
   [Search the library](docs/guides/keyboard-and-commands.md#search-the-library).
 - **Related diagrams** — Quick Look lists other diagrams that name the same parts or are
-  connected to the same source, each saying which, and lets you dismiss one.
+  connected to the same source, each saying which, and lets you dismiss one. **Connections** shows
+  one diagram with what relates to it, grouped by why, one step out at a time.
 - **Versions in Quick Look** — Quick Look lists a diagram's saved versions, shows one as it was,
   and opens it as a copy, without opening or changing the diagram. See
   [From the Library](docs/guides/history.md#from-the-library).

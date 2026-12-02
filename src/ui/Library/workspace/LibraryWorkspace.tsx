@@ -14,6 +14,7 @@ import type { WorkspaceActions } from './actions';
 import { Cards } from './Cards';
 import { Menu, type MenuItem } from './Menu';
 import { counts as countsOf, dayLabel, duplicateKey, duplicatesOf, listing, SMART, titleOf, type Scope, type Sort, type TimeRange } from './model';
+import { Connections } from './Connections';
 import { Folio } from './Folio';
 import { QuickLook } from './QuickLook';
 import { Rail } from './Rail';
@@ -105,7 +106,8 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   const viewScope = view.scope as Scope;
   // A saved search lists what it finds everywhere, narrowed by anything typed on top of it.
   const saved = viewScope.kind === 'collection' ? snapshot.collections.find((collection) => collection.id === viewScope.id)?.rule : undefined;
-  const scope: Scope = saved ? { kind: 'everything' } : viewScope;
+  // Connections lists nothing of its own: typing there searches everything.
+  const scope: Scope = saved || viewScope.kind === 'connections' ? { kind: 'everything' } : viewScope;
   const query = [saved?.query.trim(), view.query.trim()].filter(Boolean).join(' ');
   const filters = saved ? { projects: saved.projects, range: saved.range } : (view.filters as { projects: string[]; range: TimeRange });
   useEffect(() => {
@@ -181,6 +183,13 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   }, [shown.entries]);
 
   const railFloats = () => narrow && floating;
+  // Connections are entered from a list and left back to it.
+  const [connectionsFrom, setConnectionsFrom] = useState<Scope>({ kind: 'everything' });
+  const showConnections = (entry: LibraryEntry) => {
+    if (viewScope.kind !== 'connections') setConnectionsFrom(viewScope);
+    setLook(null);
+    go({ kind: 'connections', id: entry.id });
+  };
   const go = (next: Scope) => {
     setView({ scope: next, focused: 0, scrollTop: 0 });
     if (scroller.current) scroller.current.scrollTop = 0;
@@ -268,6 +277,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
     const items: (MenuItem | 'separator')[] = [
       { label: 'Open', run: () => open(entry) },
       { label: 'Quick Look', run: () => quickLook(entry) },
+      ...(entry.organizable !== false ? [{ label: 'Show connections', run: () => showConnections(entry) }] : []),
       ...(targets.length > 0
         ? ([
             'separator',
@@ -374,7 +384,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
         ? (snapshot.collections.find((collection) => collection.id === viewScope.id)?.name ?? 'Collection')
         : viewScope.kind === 'smart'
           ? (SMART.find((smart) => smart.id === viewScope.id)?.label ?? 'Library')
-          : { everything: 'Everything', recent: 'Recent', pinned: 'Pinned', drafts: 'Drafts', archive: 'Archive', deleted: 'Recently deleted' }[viewScope.kind];
+          : { everything: 'Everything', recent: 'Recent', pinned: 'Pinned', drafts: 'Drafts', archive: 'Archive', deleted: 'Recently deleted', connections: 'Connections' }[viewScope.kind];
   // A smart place says the rule it lists by, and, until every diagram is read, that it can't say more.
   const unread = snapshot.coverage.reduce((sum, root) => sum + Math.max(0, root.listed - root.read), 0);
   const smartRule =
@@ -564,7 +574,9 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
             </button>
           )}
           {saved && <p className="dc-ws-scope-rule">A saved search: it lists whatever matches {saved.query ? `“${saved.query}”` : 'its filters'}, as diagrams change.</p>}
-          {scope.kind === 'deleted' ? (
+          {viewScope.kind === 'connections' && !query ? (
+            <Connections start={viewScope.id} snapshot={snapshot} onOpen={open} onClose={() => go(connectionsFrom)} />
+          ) : scope.kind === 'deleted' ? (
             <RecentlyDeleted items={deleted} projectName={projectName} onRestore={(item) => void restoreItem(item)} onPurge={(item) => void purgeItem(item)} />
           ) : shown.entries.length === 0 ? (
             <div className="dc-ws-empty">
@@ -636,6 +648,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
           from={look.from}
           projectName={projectName}
           onMove={(at) => setLook({ at, from: null })}
+          onConnections={showConnections}
           onOpen={(entry) => {
             setLook(null);
             open(entry);

@@ -9,10 +9,8 @@ import { usePreviewLook } from '../usePreviewLook';
 import type { DraftDocument } from '../../../document/types';
 import { parseDocument } from '../../../document/validate';
 import { titleKey } from '../../../library/titles';
+import { relatedKey, relationsOf } from './relations';
 import { versionsOf, versionText, type Version } from './versions';
-
-/** The key a dismissed related diagram is kept under (`UserMeta.dismissed`). */
-const relatedKey = (id: string) => `rel:${id}`.slice(0, 120);
 import { titleKindOf, titleOf } from './model';
 
 interface QuickLookProps {
@@ -23,6 +21,8 @@ interface QuickLookProps {
   projectName: (id: string | undefined) => string | undefined;
   onMove: (at: number) => void;
   onOpen: (entry: LibraryEntry) => void;
+  /** Shows what relates to this diagram, in the Library's Connections. */
+  onConnections?: (entry: LibraryEntry) => void;
   /** Opens a saved version as a new diagram beside this one (the host's own way to make one). */
   onOpenVersion?: (entry: LibraryEntry, document: DraftDocument, at: number) => void;
   onClose: () => void;
@@ -34,7 +34,7 @@ interface QuickLookProps {
  * closes it and focus goes back to the card. It grows from its tile, and appears with no motion
  * at all where reduced motion is asked for.
  */
-export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onOpenVersion, onClose }: QuickLookProps) {
+export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onConnections, onOpenVersion, onClose }: QuickLookProps) {
   useFocusReturn(true);
   const host = useLibraryHost();
   const { look, key } = usePreviewLook();
@@ -42,37 +42,24 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onOp
   const [image, setImage] = useState<{ id: string; image: PreviewImage | null } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
-  // Related (#288): the same part names, or the same connected source, each with its reason. Shown
-  // only when there is one; a dismissed one stays dismissed for this diagram.
+  // Related (#288): the same part names or the same connected source, each with its reason. Shown
+  // only when there is one; a dismissed one stays dismissed for this diagram. Project neighbours
+  // are left to Connections: in Quick Look they would say only what the card already does.
   const [related, setRelated] = useState<{ id: string; rows: { entry: LibraryEntry; why: string }[] } | null>(null);
   useEffect(() => {
     if (!host || !entry || entry.organizable === false) return;
     let live = true;
     const id = entry.id;
-    void host.related(id).then((found) => {
+    void relationsOf(host, entry).then((relations) => {
       if (!live) return;
-      const snapshot = host.snapshot();
-      const byId = new Map(snapshot.entries.map((candidate) => [candidate.id, candidate]));
-      const dismissed = new Set(entry.meta.dismissed ?? []);
-      const reasons = new Map<string, string[]>();
-      for (const item of found) {
-        const words = item.names.slice(0, 3).join(', ');
-        reasons.set(item.id, [`names ${item.count} of the same parts (${words}${item.count > 3 ? ', …' : ''})`]);
+      const rows = new Map<string, { entry: LibraryEntry; why: string[] }>();
+      for (const relation of relations) {
+        if (relation.kind === 'project') continue;
+        const row = rows.get(relation.entry.id) ?? { entry: relation.entry, why: [] };
+        row.why.push(relation.why);
+        rows.set(relation.entry.id, row);
       }
-      const mine = new Set(entry.facts?.sources ?? []);
-      if (mine.size > 0) {
-        for (const other of snapshot.entries) {
-          if (other.id === id || !other.available || other.meta.deleted !== undefined) continue;
-          const both = (other.facts?.sources ?? []).filter((name) => mine.has(name));
-          if (both.length > 0) reasons.set(other.id, [...(reasons.get(other.id) ?? []), `connected to ${both.join(', ')}, as this is`]);
-        }
-      }
-      const rows = [...reasons.entries()]
-        .filter(([otherId]) => !dismissed.has(relatedKey(otherId)) && byId.has(otherId))
-        .map(([otherId, why]) => ({ entry: byId.get(otherId)!, why: why.join('; ') }))
-        .sort((a, b) => b.why.length - a.why.length || (a.entry.id < b.entry.id ? -1 : 1))
-        .slice(0, 5);
-      setRelated({ id, rows });
+      setRelated({ id, rows: [...rows.values()].slice(0, 5).map((row) => ({ entry: row.entry, why: row.why.join('; ') })) });
     });
     return () => {
       live = false;
@@ -252,6 +239,11 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onOp
             <Button ref={openRef} variant="solid" icon="forward" onClick={() => onOpen(entry)}>
               Open
             </Button>
+            {entry.organizable !== false && onConnections && (
+              <Button variant="quiet" icon="flow" onClick={() => onConnections(entry)}>
+                Connections
+              </Button>
+            )}
             {entry.organizable !== false && (
               <Button variant="quiet" icon="timeline" aria-expanded={versions?.id === entry.id} onClick={() => (versions?.id === entry.id ? (setVersions(null), setPast(null)) : showVersions())}>
                 Versions

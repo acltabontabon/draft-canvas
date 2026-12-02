@@ -900,6 +900,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   postings of each name's rarest word) and on the page from `Facts.sources`: exact shared part
   names, two or more, and shared connected sources, each said as what it is ("names 2 of the same
   parts"), never as identity or a dependency. Dismissals are `dismissed` keys (`rel:<id>`).
+  `workspace/relations.ts` is the one place they are worked out, for Quick Look and Connections
+  alike. Connections is lists grouped by why around one diagram, stepped through one at a time:
+  never a whole-library graph, never a layout that moves by itself.
 - A project's folio (`Folio`: where it starts, its cover, its pin) is library metadata keyed by
   project, never in the project or its files: the desktop shell's `SetFolio`, a browser's
   `patchFolio` in `draft-canvas-library`'s `state`. Its entry ids are checked against what is

@@ -84,6 +84,11 @@ connected to the same source, and says which. The same name is not proof of the 
 name too common to tell diagrams apart is left out, and **×** stops one being offered for this
 diagram.
 
+**Connections** (in Quick Look, or **Show connections** in a card's menu) puts one diagram in the
+middle and what relates to it beside it, grouped by why: names the same parts, connected to the same
+source, in the same project. Choose one to put it in the middle; **Back** retraces, **Reset** returns
+to where you started, and **Back to the list** leaves. Choose the middle one to open it.
+
 ## Keep it in order
 
 Right-click a card, or choose its **⋯** button, for:

@@ -275,6 +275,41 @@ test.describe('Home screen', () => {
     await expect(page.getByText(/had open last isn’t in this browser any more/)).toBeVisible();
   });
 
+  test('Connections centres one diagram, groups what relates by why, and steps out and back', async ({ page }, testInfo) => {
+    const service = (id: string, text: string, x: number) => ({ id, type: 'service', x, y: 100, width: 160, height: 70, z: 0, text });
+    const file = (id: string, title: string, names: string[]) => {
+      const path = testInfo.outputPath(`${id}.draftcanvas`);
+      writeFileSync(path, JSON.stringify({ format: 'draft-canvas', version: 1, metadata: { id, title, createdAt: 1, updatedAt: 2 }, nodes: names.map((name, i) => service(`${id}-${i}`, name, i * 300)), edges: [], viewport: { x: 0, y: 0, zoom: 1 } }));
+      return path;
+    };
+    await page.goto('/');
+    for (const path of [file('checkout', 'Checkout', ['Orders', 'Payments', 'Cart']), file('billing', 'Billing', ['Payments', 'Orders', 'Invoices']), file('ledger', 'Ledger', ['Invoices', 'Payments', 'Accounts'])]) {
+      await page.locator('input[type="file"]').first().setInputFiles(path);
+      await expect(page.locator('.dc-editor')).toBeVisible();
+      await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    }
+    await openGallery(page);
+    const connections = page.getByRole('region', { name: /^Connections of/ });
+    await expect(async () => {
+      await page.locator('.dc-ws-card', { hasText: 'Checkout' }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Show connections' }).click();
+      await expect(connections.getByRole('group', { name: /Names the same parts/ }).getByRole('button', { name: /^Billing/ })).toBeVisible({ timeout: 1_500 });
+    }).toPass({ timeout: 20_000 });
+    await expect(connections).toHaveAccessibleName('Connections of Checkout');
+    await expect(connections.getByRole('group', { name: /Names the same parts/ })).toContainText('names 2 of the same parts (Payments, Orders)');
+
+    // One step out: Billing in the middle, and Ledger beside it; Back returns, Back to the list leaves.
+    await connections.getByRole('group', { name: /Names the same parts/ }).getByRole('button', { name: /^Billing/ }).click();
+    await expect(connections).toHaveAccessibleName('Connections of Billing');
+    await expect(connections.getByRole('group', { name: /Names the same parts/ })).toContainText('Ledger');
+    const result = await new AxeBuilder({ page }).include('.dc-ws-connections').analyze();
+    expect(result.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')).toEqual([]);
+    await connections.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(connections).toHaveAccessibleName('Connections of Checkout');
+    await connections.getByRole('button', { name: 'Back to the list' }).click();
+    await expect(page.locator('.dc-ws-card')).toHaveCount(3);
+  });
+
   test('a diagram is renamed, duplicated and deleted from the Home shelf', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Quick Draft' }).click();

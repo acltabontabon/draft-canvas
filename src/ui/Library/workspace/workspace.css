@@ -956,3 +956,116 @@
   font: inherit;
   cursor: pointer;
 }
+
+/* Connections: one diagram in the middle, what relates to it in columns by why. */
+.dc-ws-connections-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 16px;
+}
+
+.dc-ws-connections-hint {
+  flex: 1;
+  min-width: 200px;
+  color: var(--dc-text-faint);
+  font-size: 12px;
+}
+
+.dc-ws-connections-body {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.dc-ws-connections-card,
+.dc-ws-connections-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dc-ws-connections-card:focus-visible,
+.dc-ws-connections-item:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+.dc-ws-connections-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 22px;
+}
+
+.dc-ws-connections-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--dc-text-faint);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.dc-ws-connections-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-ws-connections-item {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.dc-ws-connections-item .dc-diagram-preview {
+  flex: none;
+  width: 96px;
+}
+
+.dc-ws-connections-item .dc-gallery-preview {
+  height: 64px;
+}
+
+.dc-ws-connections-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dc-ws-connections-name {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-ws-connections-meta,
+.dc-ws-connections-note {
+  margin: 0;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .dc-ws-connections-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
