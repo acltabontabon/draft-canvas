@@ -8,7 +8,7 @@
  * reading on its own thread.
  */
 
-import type { FromWorker, Port, Priority, ReadItem, ReadResult, SearchResult, ToWorker } from './protocol';
+import type { FromWorker, Port, Priority, ReadItem, ReadResult, RelatedResult, SearchResult, ToWorker } from './protocol';
 import type { PreviewLook } from './preview';
 import { serveLibrary } from './serve';
 import type { CatalogRow, Derived } from './types';
@@ -55,6 +55,7 @@ export class LibraryClient {
   private nextJob = 1;
   private readonly reading = new Map<number, (reply: ReadReply) => void>();
   private readonly searching = new Map<number, (reply: SearchReply | null) => void>();
+  private readonly relating = new Map<number, (related: RelatedResult[]) => void>();
   private readonly rendering = new Map<number, (reply: RenderReply) => void>();
 
   constructor(spawn: () => ClientPort | null = spawnWorker) {
@@ -86,6 +87,12 @@ export class LibraryClient {
       const resolve = this.reading.get(message.job);
       this.reading.delete(message.job);
       resolve?.({ results: message.results, dropped: message.dropped === true });
+      return;
+    }
+    if (message.kind === 'related') {
+      const resolve = this.relating.get(message.job);
+      this.relating.delete(message.job);
+      resolve?.(message.related);
       return;
     }
     const resolve = this.searching.get(message.job);
@@ -139,11 +146,22 @@ export class LibraryClient {
     });
   }
 
+  /** Diagrams naming the same parts as `id`; none where its words were never read. */
+  related(id: string, limit = 8): Promise<RelatedResult[]> {
+    const job = this.nextJob++;
+    return new Promise((resolve) => {
+      this.relating.set(job, resolve);
+      this.send({ kind: 'related', job, id, limit });
+    });
+  }
+
   close(): void {
     this.port.onmessage = null;
     this.port.terminate?.();
     for (const resolve of this.reading.values()) resolve({ results: [], dropped: true });
     for (const resolve of this.searching.values()) resolve(null);
+    for (const resolve of this.relating.values()) resolve([]);
+    this.relating.clear();
     for (const resolve of this.rendering.values()) resolve({ failed: 'unsupported' });
     this.reading.clear();
     this.searching.clear();

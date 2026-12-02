@@ -1,3 +1,4 @@
+import { cloneDocumentAsNew } from '../../document/factory';
 import { useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import type { LibraryEntry } from '../../library/types';
@@ -79,6 +80,8 @@ export function DeskLibrary({ state, controller, onClose, onAddProject }: { stat
       },
       noteOf: (entry) => awarenessWords(livingOf(entry)) || null,
       needsAttention: (entry) => (livingOf(entry)?.pending ?? 0) > 0,
+      // A saved version opens as a new Quick Draft; the file it came from is untouched.
+      openVersionCopy: (_entry, document, title) => void controller.newQuickDraft(cloneDocumentAsNew(document, title)),
       header: (
         <Button variant="quiet" icon="folder" onPointerEnter={warmExplorer} onFocus={warmExplorer} onClick={onAddProject}>
           Add project…

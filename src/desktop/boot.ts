@@ -2,6 +2,7 @@ import { setFileSaver } from '../export/download';
 import { DesktopLibrary } from './libraryHost';
 import { setEntryOpener, setLibraryHost } from '../host/library';
 import { installDesktopRelays } from './relay';
+import { launchChoice } from '../lib/launch';
 import { registerDesktopHost } from '../host/hostInfo';
 import { startArrange } from '../commands/arrange';
 import { logDiagnostic } from '../lib/diagnostics';
@@ -159,6 +160,9 @@ export async function bootDesktop(): Promise<void> {
       },
       choose: () => desktopStore.update({ settingsOpen: true, settingsCategory: 'general' }),
     });
+    // "When Draft Canvas opens: the last diagram" (Settings → General): only once everything above
+    // is in place, and only when nothing was opened in the meantime (a file opened with the app wins).
+    if (launchChoice() === 'last') void controller.restoreLast();
   } catch (error) {
     logDiagnostic(error, { operation: 'desktop-boot' });
     // No shell, so nothing opens a source's file: a reference is plain text, as in a browser.

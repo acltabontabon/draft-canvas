@@ -39,7 +39,14 @@ interface SearchJob {
   archived?: boolean;
 }
 
-type Job = ReadJob | SearchJob | RenderJob;
+interface RelatedJob {
+  kind: 'related';
+  job: number;
+  id: string;
+  limit?: number;
+}
+
+type Job = ReadJob | SearchJob | RenderJob | RelatedJob;
 
 /** The SHA-256 of a text, as hex: the platform's digest where there is one, the plain one otherwise. */
 async function digest(text: string): Promise<string> {
@@ -117,6 +124,10 @@ export function serveLibrary(port: Port<ToWorker, FromWorker>, index = new Searc
       port.postMessage(outcome.ok ? { kind: 'render', job: job.job, id: job.id, svg: outcome.svg, width: outcome.width, height: outcome.height, background: outcome.background } : { kind: 'render', job: job.job, id: job.id, failed: outcome.reason });
       return true;
     }
+    if (job.kind === 'related') {
+      port.postMessage({ kind: 'related', job: job.job, related: index.related(job.id, { limit: job.limit }) });
+      return true;
+    }
     if (job.kind === 'search') {
       const result = index.search(job.query, { limit: job.limit, archived: job.archived });
       port.postMessage({ kind: 'search', job: job.job, result, listed: index.size, read: index.readCount });
@@ -181,6 +192,10 @@ export function serveLibrary(port: Port<ToWorker, FromWorker>, index = new Searc
         return;
       case 'render':
         enqueue(1, { kind: 'render', job: data.job, id: data.id, input: data.input, look: data.look });
+        return;
+      case 'related':
+        // Asked by someone looking at one diagram: as soon as a search.
+        enqueue(0, { kind: 'related', job: data.job, id: data.id, limit: data.limit });
         return;
     }
   };

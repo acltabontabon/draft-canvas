@@ -4,6 +4,7 @@
  */
 
 import type { SearchReply } from './client';
+import type { RelatedResult } from './searchIndex';
 import type { MetaPatch, SavedSearch } from './meta';
 import type { PreviewLook } from './preview';
 import type { DeletedItem, FolioChange, LibraryEntry, LibrarySnapshot, PreviewImage } from './types';
@@ -23,6 +24,8 @@ export interface LibraryHost {
   /** Reads these entries next: they are on screen. */
   prioritize(ids: readonly string[]): void;
   search(query: string, options?: { limit?: number; archived?: boolean }): Promise<SearchReply | null>;
+  /** Diagrams that name the same parts as this one, with which (#288): a fact about names, never identity. */
+  related(id: string): Promise<RelatedResult[]>;
   /** An object URL of an entry's preview drawn in this look, or `null` for its silhouette. */
   preview(id: string, look: PreviewLook, lookKey: string): Promise<PreviewImage | null>;
   update(patches: readonly MetaPatch[]): Promise<boolean>;

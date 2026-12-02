@@ -16,6 +16,16 @@ The clock shows words only when it needs you: **Continue history?**, **History p
 **History paused: storage full** or **History unavailable**. In each case your diagram is still
 saved.
 
+## From the Library
+
+Without opening a diagram, select it in the Library, press `Space` for Quick Look and choose
+**Versions**: its saved versions are listed, newest first. Choose one to see it as it was; **Open
+this version as a copy** opens it as a new diagram beside the one it came from, which stays as it
+is. Nothing is restored or replaced from here.
+
+A diagram that has no history on this device shows none. In the desktop app a project file's
+versions are found when exactly one copy of it kept a history; open the file to see the rest.
+
 ## The timeline
 
 Open it from the clock, or with **Show the timeline** in `⌘K`. It docks at the foot of the editor;

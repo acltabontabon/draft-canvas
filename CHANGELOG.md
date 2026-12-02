@@ -15,12 +15,18 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   shape opens its diagram on it, in the view it is drawn in. In a diagram, `⌘K` reaches **Other
   diagrams** too, with a way back. See
   [Search the library](docs/guides/keyboard-and-commands.md#search-the-library).
+- **Related diagrams** — Quick Look lists other diagrams that name the same parts or are
+  connected to the same source, each saying which, and lets you dismiss one. **Connections** shows
+  one diagram with what relates to it, grouped by why, one step out at a time.
+- **Versions in Quick Look** — Quick Look lists a diagram's saved versions, shows one as it was,
+  and opens it as a copy, without opening or changing the diagram. See
+  [From the Library](docs/guides/history.md#from-the-library).
 - **Projects as folios** — A project opens on the diagram you choose with **Start here**, shows
   the cover you pick on Home, says what it holds and what it is connected to, and can be pinned.
   Nothing on disk moves. See [Projects](docs/guides/library.md#projects).
 - **Home, at a glance** — Home shows **Continue working** and **Projects** together, no tabs to
   switch: pinned diagrams first, then what you worked on last, each called by its name or by what
-  it draws.
+  it draws. Draft Canvas can also open on the diagram you had open last.
 - **A library that keeps itself in order** — An unnamed diagram is called by what it draws, with a
   name to keep or dismiss in Quick Look. **Smart** places list unfinished thoughts, architectures,
   interactions, diagrams connected to code, ones with changes to review, older ones and duplicates,

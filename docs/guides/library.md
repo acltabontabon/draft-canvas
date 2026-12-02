@@ -7,6 +7,11 @@ Home shows two rows together: **Continue working**, with pinned diagrams first a
 worked on last, and **Projects**. Choose **View all** to open the Library. **Home** at the top left
 goes back.
 
+Draft Canvas can open on the diagram you had open last instead of Home: in the desktop app, choose
+**Settings → General → When Draft Canvas opens**; in a browser, search Home for **Open the last
+diagram when Draft Canvas starts**. A link or a file you open with Draft Canvas still comes first,
+and if that diagram is gone it opens on Home and says so.
+
 ## Find a diagram
 
 Type in **Find a diagram, a shape, a project** to narrow the list as you type. It matches names
@@ -71,7 +76,18 @@ Choosing these never moves, renames or changes a file.
 
 Select a card and press `Space` for **Quick Look**: the whole diagram, larger, with where it is
 kept and when it last changed. `←` and `→` move through the list, **Open** opens the diagram, and
-`Space` or `Esc` closes Quick Look.
+`Space` or `Esc` closes Quick Look. **Versions** lists the versions its history saved; see
+[From the Library](history.md#from-the-library).
+
+Under **Related**, Quick Look lists other diagrams that name two or more of the same parts, or are
+connected to the same source, and says which. The same name is not proof of the same thing, so a
+name too common to tell diagrams apart is left out, and **×** stops one being offered for this
+diagram.
+
+**Connections** (in Quick Look, or **Show connections** in a card's menu) puts one diagram in the
+middle and what relates to it beside it, grouped by why: names the same parts, connected to the same
+source, in the same project. Choose one to put it in the middle; **Back** retraces, **Reset** returns
+to where you started, and **Back to the list** leaves. Choose the middle one to open it.
 
 ## Keep it in order
 

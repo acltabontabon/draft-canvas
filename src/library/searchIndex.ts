@@ -56,6 +56,13 @@ export interface SearchOptions {
   archived?: boolean;
 }
 
+/** A diagram naming the same parts, and which (up to five, in the asking diagram's words). */
+export interface RelatedResult {
+  id: string;
+  names: string[];
+  count: number;
+}
+
 export interface SearchResult {
   hits: SearchHit[];
   /** How many matched before the limit. */
@@ -277,6 +284,55 @@ export class SearchIndex {
         }
       }
     });
+  }
+
+  /**
+   * Diagrams that name the same parts as `id` (#288): exact names (folded), at least two shared,
+   * found through the postings of each name's rarest word, so the work is bounded by how often the
+   * names occur and not by the library's size. A name in more than `common` diagrams says nothing
+   * about two of them and is left out. Same name is not same thing: callers say "names", never
+   * "depends on".
+   */
+  related(id: string, options: { limit?: number; common?: number } = {}): RelatedResult[] {
+    const doc = this.docOf(id);
+    if (!doc || !doc.read) return [];
+    const limit = options.limit ?? 8;
+    const common = options.common ?? Math.max(25, Math.floor(this.size / 10));
+    const refs = doc.labelRefs.split(NL);
+    const folded = doc.labelFolded.split(NL).slice(1, -1);
+    // Its own names (not details), each once, longest first, at most 40.
+    const names = new Map<string, string>();
+    folded.forEach((name, at) => {
+      const ref = refs[at]?.split(SEP);
+      if (ref?.[3] === '0' && name.length >= 3 && !names.has(name)) names.set(name, ref[0]!);
+    });
+    const mine = [...names.entries()].sort((a, b) => b[0].length - a[0].length || compareText(a[0], b[0])).slice(0, 40);
+    const shared = new Map<number, string[]>();
+    for (const [name, text] of mine) {
+      const ids = tokensOf(name).map((token) => this.tokenIds.get(token)).filter((tokenId): tokenId is number => tokenId !== undefined);
+      if (ids.length === 0) continue;
+      const postings = ids.map((tokenId) => this.postings[LABEL]![tokenId]).filter((posting): posting is Posting => posting !== undefined);
+      const rarest = postings.sort((a, b) => a.n - b.n)[0];
+      if (!rarest) continue;
+      const holders: number[] = [];
+      for (let i = 0; i < rarest.n && holders.length <= common; i += 1) {
+        const slot = rarest.slots[i]!;
+        const other = this.slots[slot];
+        if (!other || other.id === id || holders.includes(slot)) continue;
+        if (other.labelFolded.includes(`${NL}${name}${NL}`)) holders.push(slot);
+      }
+      if (holders.length > common) continue;
+      for (const slot of holders) {
+        const list = shared.get(slot) ?? [];
+        list.push(text);
+        shared.set(slot, list);
+      }
+    }
+    return [...shared.entries()]
+      .filter(([, list]) => list.length >= 2)
+      .map(([slot, list]) => ({ id: this.slots[slot]!.id, names: list.slice(0, 5), count: list.length }))
+      .sort((a, b) => b.count - a.count || compareText(a.id, b.id))
+      .slice(0, limit);
   }
 
   search(query: string, options: SearchOptions = {}): SearchResult {

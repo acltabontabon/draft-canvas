@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { launchChoice, setLaunchChoice, type LaunchChoice } from '../../../lib/launch';
 import type { CloseBehavior } from '../../api';
 import { useDesktopController, useDesktopState } from '../../useDesktop';
 import { ChoiceRow, SettingsPage, SettingsSection } from '../../../ui/settings/layout';
@@ -14,8 +16,30 @@ export function GeneralSettings() {
     { value: 'ask', label: 'Ask me next time', description: 'Hide the window, then ask which behavior to keep.' },
   ];
 
+  const [launch, setLaunch] = useState<LaunchChoice>(launchChoice);
+  const launchChoices: { value: LaunchChoice; label: string; description: string }[] = [
+    { value: 'home', label: 'Home', description: 'Start from Home, with your recent work and projects.' },
+    { value: 'last', label: 'The diagram open last', description: 'Carry on where you left off. A file opened with Draft Canvas comes first.' },
+  ];
+
   return (
     <SettingsPage title="General">
+      <SettingsSection title="When Draft Canvas opens" group list>
+        {launchChoices.map((choice) => (
+          <ChoiceRow
+            key={choice.value}
+            type="radio"
+            name="launch"
+            label={choice.label}
+            description={choice.description}
+            checked={launch === choice.value}
+            onChange={() => {
+              setLaunchChoice(choice.value);
+              setLaunch(choice.value);
+            }}
+          />
+        ))}
+      </SettingsSection>
       <SettingsSection title="When you close the window" group list>
         {choices.map((choice) => (
           <ChoiceRow

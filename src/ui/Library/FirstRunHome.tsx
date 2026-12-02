@@ -116,7 +116,9 @@ export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount
   const remove = (entry: DraftSummary) => {
     const host = libraryHost();
     const libraryEntry = host?.entry(entry.id);
-    if (!host || !libraryEntry || !host.removable(libraryEntry)) {
+    // Not listed yet (made a moment ago, while the library waited) is still a browser diagram the
+    // library can keep a tombstone for; only a library that can't write asks and deletes for good.
+    if (!host || host.snapshot().readOnly || (libraryEntry && !host.removable(libraryEntry))) {
       setDeleting(entry);
       return;
     }

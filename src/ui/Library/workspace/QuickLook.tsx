@@ -6,7 +6,11 @@ import { relativeTime } from '../../../lib/relativeTime';
 import { Button } from '../../common/Button';
 import { useFocusReturn } from '../../common/useFocusReturn';
 import { usePreviewLook } from '../usePreviewLook';
+import type { DraftDocument } from '../../../document/types';
+import { parseDocument } from '../../../document/validate';
 import { titleKey } from '../../../library/titles';
+import { relatedKey, relationsOf } from './relations';
+import { versionsOf, versionText, type Version } from './versions';
 import { titleKindOf, titleOf } from './model';
 
 interface QuickLookProps {
@@ -17,6 +21,10 @@ interface QuickLookProps {
   projectName: (id: string | undefined) => string | undefined;
   onMove: (at: number) => void;
   onOpen: (entry: LibraryEntry) => void;
+  /** Shows what relates to this diagram, in the Library's Connections. */
+  onConnections?: (entry: LibraryEntry) => void;
+  /** Opens a saved version as a new diagram beside this one (the host's own way to make one). */
+  onOpenVersion?: (entry: LibraryEntry, document: DraftDocument, at: number) => void;
   onClose: () => void;
 }
 
@@ -26,7 +34,7 @@ interface QuickLookProps {
  * closes it and focus goes back to the card. It grows from its tile, and appears with no motion
  * at all where reduced motion is asked for.
  */
-export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onClose }: QuickLookProps) {
+export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onConnections, onOpenVersion, onClose }: QuickLookProps) {
   useFocusReturn(true);
   const host = useLibraryHost();
   const { look, key } = usePreviewLook();
@@ -34,6 +42,64 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onCl
   const [image, setImage] = useState<{ id: string; image: PreviewImage | null } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
+  // Related (#288): the same part names or the same connected source, each with its reason. Shown
+  // only when there is one; a dismissed one stays dismissed for this diagram. Project neighbours
+  // are left to Connections: in Quick Look they would say only what the card already does.
+  const [related, setRelated] = useState<{ id: string; rows: { entry: LibraryEntry; why: string }[] } | null>(null);
+  useEffect(() => {
+    if (!host || !entry || entry.organizable === false) return;
+    let live = true;
+    const id = entry.id;
+    void relationsOf(host, entry).then((relations) => {
+      if (!live) return;
+      const rows = new Map<string, { entry: LibraryEntry; why: string[] }>();
+      for (const relation of relations) {
+        if (relation.kind === 'project') continue;
+        const row = rows.get(relation.entry.id) ?? { entry: relation.entry, why: [] };
+        row.why.push(relation.why);
+        rows.set(relation.entry.id, row);
+      }
+      setRelated({ id, rows: [...rows.values()].slice(0, 5).map((row) => ({ entry: row.entry, why: row.why.join('; ') })) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [host, entry]);
+
+  // Versions: asked for, then listed; one picked is drawn here as it was, read-only.
+  const [versions, setVersions] = useState<{ id: string; list: Version[] | null } | null>(null);
+  const [past, setPast] = useState<{ id: string; version: Version; url: string; document: DraftDocument } | null>(null);
+  useEffect(() => {
+    setVersions(null);
+    setPast(null);
+  }, [entry?.id]);
+  useEffect(() => () => {
+    if (past) URL.revokeObjectURL(past.url);
+  }, [past]);
+  const showVersions = () => {
+    if (!entry) return;
+    const id = entry.id;
+    setVersions({ id, list: null });
+    void versionsOf(entry).then((list) => setVersions((now) => (now?.id === id ? { id, list } : now)));
+  };
+  const showVersion = async (version: Version) => {
+    if (!entry) return;
+    const id = entry.id;
+    const text = await versionText(entry, version.oid);
+    let parsed: unknown = null;
+    try {
+      parsed = text === null ? null : JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+    const read = parsed === null ? null : parseDocument(parsed);
+    if (!read?.ok) return;
+    // The one diagram asked for, drawn on demand: Quick Look may draw on the page, a tile never does.
+    const { renderDocumentSvg } = await import('../../../render/svg/document');
+    const svg = renderDocumentSvg(read.document, { theme: look.theme, deviceStyle: look.deviceStyle, preset: look.preset }).svg;
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    setPast((now) => (entry.id === id ? { id, version, url, document: read.document } : (URL.revokeObjectURL(url), now)));
+  };
 
   useEffect(() => {
     if (!host || !entry) return;
@@ -95,8 +161,39 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onCl
         aria-label={`Quick Look: ${titleOf(entry)}`}
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <div className="dc-ws-quicklook-picture" style={shown?.background ? { backgroundColor: shown.background } : undefined}>
-          {shown ? <img src={shown.url} alt={`The whole of ${titleOf(entry)}`} /> : <span className="dc-ws-quicklook-wait">{image ? 'This diagram can’t be shown here.' : 'Drawing it…'}</span>}
+        <div className="dc-ws-quicklook-picture" style={!past && shown?.background ? { backgroundColor: shown.background } : undefined}>
+          {past && past.id === entry.id ? (
+            <img src={past.url} alt={`${titleOf(entry)} as it was ${relativeTime(past.version.at)}`} />
+          ) : shown ? (
+            <img src={shown.url} alt={`The whole of ${titleOf(entry)}`} />
+          ) : (
+            <span className="dc-ws-quicklook-wait">{image ? 'This diagram can’t be shown here.' : 'Drawing it…'}</span>
+          )}
+          {versions?.id === entry.id && (
+            <aside className="dc-ws-versions" aria-label="Saved versions">
+              {versions.list === null ? (
+                <p className="dc-ws-versions-note">Reading its history…</p>
+              ) : versions.list.length === 0 ? (
+                <p className="dc-ws-versions-note">No saved versions of this diagram on this device.</p>
+              ) : (
+                <ul>
+                  <li>
+                    <button type="button" aria-current={!past ? 'true' : undefined} onClick={() => setPast(null)}>
+                      <span>As it is now</span>
+                    </button>
+                  </li>
+                  {versions.list.map((version) => (
+                    <li key={version.oid}>
+                      <button type="button" aria-current={past?.version.oid === version.oid ? 'true' : undefined} onClick={() => void showVersion(version)}>
+                        <span>{new Date(version.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                        {version.message && <span className="dc-ws-versions-message">{version.message}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </aside>
+          )}
         </div>
         <div className="dc-ws-quicklook-text">
           <h2 className="dc-ws-quicklook-title" data-derived={titleKindOf(entry) === 'authored' ? undefined : ''}>
@@ -115,10 +212,48 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onCl
             </p>
           )}
           <p className="dc-ws-quicklook-meta">{meta}</p>
+          {related?.id === entry.id && related.rows.length > 0 && host && (
+            <section className="dc-ws-related" aria-label="Related diagrams">
+              <h3 className="dc-ws-related-title">Related</h3>
+              <ul>
+                {related.rows.map((row) => (
+                  <li key={row.entry.id}>
+                    <button type="button" className="dc-ws-related-open" onClick={() => onOpen(row.entry)}>
+                      <span className="dc-ws-related-name">{titleOf(row.entry)}</span> <span className="dc-ws-related-why">{row.why}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="dc-ws-related-dismiss"
+                      aria-label={`Not related: ${titleOf(row.entry)}`}
+                      title="Not related"
+                      onClick={() => void host.update([{ op: 'dismiss', ids: [entry.id], key: relatedKey(row.entry.id) }])}
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <div className="dc-ws-quicklook-actions">
             <Button ref={openRef} variant="solid" icon="forward" onClick={() => onOpen(entry)}>
               Open
             </Button>
+            {entry.organizable !== false && onConnections && (
+              <Button variant="quiet" icon="flow" onClick={() => onConnections(entry)}>
+                Connections
+              </Button>
+            )}
+            {entry.organizable !== false && (
+              <Button variant="quiet" icon="timeline" aria-expanded={versions?.id === entry.id} onClick={() => (versions?.id === entry.id ? (setVersions(null), setPast(null)) : showVersions())}>
+                Versions
+              </Button>
+            )}
+            {past && past.id === entry.id && onOpenVersion && (
+              <Button variant="quiet" icon="copy" onClick={() => onOpenVersion(entry, past.document, past.version.at)}>
+                Open this version as a copy
+              </Button>
+            )}
             <Button variant="quiet" onClick={onClose}>
               Close
             </Button>

@@ -20,7 +20,9 @@ export type Scope =
   | { kind: 'collection'; id: string }
   /** Recently deleted: listed by the host (`LibraryHost.deleted`), not from the snapshot. */
   | { kind: 'deleted' }
-  | { kind: 'smart'; id: SmartId };
+  | { kind: 'smart'; id: SmartId }
+  /** Connections around one diagram (`Connections.tsx`): not a list of the snapshot either. */
+  | { kind: 'connections'; id: string };
 
 /** What a smart place needs beyond an entry: what the host knows (changes waiting) and the copies found. */
 export interface ScopeContext {
@@ -147,6 +149,8 @@ export function inScope(entry: LibraryEntry, scope: Scope, now: number, context:
       return false;
     case 'smart':
       return !archived(entry) && inSmart(entry, scope.id, now, context);
+    case 'connections':
+      return false;
   }
 }
 
