@@ -77,11 +77,7 @@ beforeEach(() => {
   storage.drop = () => {};
   storage.fail = false;
   useUiStore.setState({
-    librarySearchQuery: '',
     libraryBrowsing: false,
-    libraryView: { kind: 'recent' },
-    librarySort: 'updatedAt',
-    moveMenuOpenFor: null,
   });
 });
 
@@ -139,16 +135,4 @@ describe('focus after deleting a diagram', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('lands on the row that took its place in the gallery', async () => {
-    useUiStore.setState({ libraryBrowsing: true });
-    render(<Screen titles={['Checkout', 'Orders', 'Billing']} />);
-    const trash = await confirmDelete('Checkout');
-    expect(document.activeElement).toBe(trash);
-
-    act(() => storage.drop());
-    const rows = document.querySelectorAll('.dc-library-item');
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.textContent).toContain('Orders');
-    expect(document.activeElement).toBe(rows[0]);
   });
-});

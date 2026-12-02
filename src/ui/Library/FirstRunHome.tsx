@@ -17,8 +17,9 @@ import { DeleteDialog, RenameDialog } from './DiagramDialogs';
 import { DiagramPreview } from './DiagramPreview';
 import { MOD_SYMBOL } from '../../lib/platform';
 import { useUiStore } from '../../store/uiStore';
-import { ProjectNameDialog } from './ProjectSidebar';
-import type { LibraryView } from './libraryFilter';
+import { ProjectNameDialog } from './ProjectDialogs';
+/** Where a shelf's "View all" opens the Library. */
+type LibraryView = { kind: 'recent' | 'all' | 'unorganized' | 'project'; projectId?: string };
 import { useFocusAfterDelete } from './useFocusAfterDelete';
 import './home-shelf.css';
 

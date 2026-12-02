@@ -1481,6 +1481,11 @@ export class DesktopController {
     return this.renameFile(this.session.handle, newStem);
   }
 
+  /** "Show in folder" from the Library, for a project's file that's only ever been listed, not opened. */
+  async revealProjectFile(project: Handle, relPath: string): Promise<void> {
+    await this.guard('Couldn’t show the file', async () => this.api.reveal(await this.api.projectGrantFile(project, relPath)));
+  }
+
   /** "Rename file…" from Find a Diagram, for a file that's only ever been scanned, not opened. */
   async renameProjectFile(project: Handle, relPath: string, newStem: string): Promise<RenamedFile> {
     const handle = await this.api.projectGrantFile(project, relPath);

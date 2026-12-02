@@ -44,8 +44,10 @@ export class Previews {
   }
 
   /** The diagram's preview, or `null` when it has none (a silhouette is shown). */
-  async get(id: string, revision: string, look: PreviewLook, lookKey: string): Promise<PreviewImage | null> {
-    const key = Previews.keyOf(revision, lookKey);
+  async get(entryId: string, revision: string, look: PreviewLook, lookKey: string): Promise<PreviewImage | null> {
+    // The whole drawing (Quick Look) is kept apart from a tile's framed one.
+    const id = look.whole ? `${entryId}#whole` : entryId;
+    const key = Previews.keyOf(revision, look.whole ? `${lookKey}.whole` : lookKey);
     const held = this.urls.get(id);
     if (held?.key === key) {
       // Most recently asked for last.
@@ -91,12 +93,13 @@ export class Previews {
       while (this.waiting.size > 0) {
         const batch = [...this.waiting.entries()].slice(0, FETCH_BATCH);
         for (const [id] of batch) this.waiting.delete(id);
-        const inputs = await this.inputs(batch.map(([id]) => id)).catch(() => new Map<string, unknown>());
+        const entryOf = (id: string) => id.replace(/#whole$/, '');
+        const inputs = await this.inputs([...new Set(batch.map(([id]) => entryOf(id)))]).catch(() => new Map<string, unknown>());
         await Promise.all(
           batch.map(async ([id, wait]) => {
             const settle = (image: PreviewImage | null) => wait.resolvers.forEach((resolve) => resolve(image));
-            if (!inputs.has(id)) return settle(null);
-            const reply = await this.client.render(id, inputs.get(id), wait.look);
+            if (!inputs.has(entryOf(id))) return settle(null);
+            const reply = await this.client.render(id, inputs.get(entryOf(id)), wait.look);
             if ('failed' in reply) {
               if (reply.failed !== 'unsupported') this.failed.add(wait.key);
               return settle(null);

@@ -882,6 +882,12 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   (`ui/Editor/usePendingFocus.ts`) through `navigateToElement`, and never lands on another element.
   `uiStore.cameFrom` is the one step back to the diagram a search left. All three are transient.
   Nothing destructive runs from search.
+- The Library is one `ui/Library/workspace/LibraryWorkspace.tsx` for both hosts, fed by the host's
+  `LibraryHost`; what differs (files, dialogs, drag to a project) comes in as `WorkspaceActions`,
+  never a second Library. Which entries a view lists is `workspace/model.ts`, pure. The view itself
+  (`uiStore.libraryWorkspace`) is transient; pins, archive and collections are library metadata
+  patches with **Undo**, never a write to a diagram. The rail, filters, list view and selection
+  appear only when asked for; no bulk action deletes anything.
 - `LIBRARY_BUDGET` (`benchmark/budgets.ts`) holds at 10,000 diagrams: `npm run perf:library -- --sizes 10000`
   before and after any change to `src/library/`, with the table in the pull request.
 

@@ -48,6 +48,17 @@ export interface FlowTrace {
 export type StylePanelTab = 'styles' | 'canvas' | 'drawing';
 
 export type ToastAction = { label: string; run: () => void };
+
+/** What the Library shows and where it was left (`ui/Library/workspace/model.ts` for the shapes). */
+export interface LibraryWorkspaceView {
+  scope: { kind: 'everything' | 'recent' | 'pinned' | 'drafts' | 'archive' } | { kind: 'project'; id: string; folder?: string } | { kind: 'collection'; id: string };
+  filters: { projects: readonly string[]; range: 'any' | 'today' | 'week' | 'month' | 'older' };
+  query: string;
+  /** Whether the filter chips are showing. */
+  filtering: boolean;
+  focused: number;
+  scrollTop: number;
+}
 /**
  * A toast's optional button — e.g. "Undo" for something that was just removed — and, for the rare
  * question with more than one answer (a join request while presenting), the other answers beside it.
@@ -996,18 +1007,13 @@ export interface UiStore {
     from: { x: number; y: number; width: number; height: number } | null;
   } | null;
 
-  /** The homepage search box's current query — see `LibraryScreen.tsx`. Matches
-   *  against canvas title and project name (see that file's search-filter comment
-   *  for the future, content-indexing extension point this deliberately defers). */
-  librarySearchQuery: string;
   /** The web gallery stays open when returning from a diagram opened there. */
   libraryBrowsing: boolean;
-  /** The homepage's chosen sort for the visible canvas list. */
-  librarySort: 'updatedAt' | 'createdAt' | 'name';
-  /** Which slice of the library the homepage is showing — the sidebar's selection. */
-  libraryView: { kind: 'recent' | 'all' | 'unorganized' | 'project'; projectId?: string };
-  /** The canvas id whose "move to project" popover is open, if any — see `MoveToProjectMenu.tsx`. */
-  moveMenuOpenFor: string | null;
+  /**
+   * Where the Library was left (`ui/Library/workspace/`): what it showed and where, kept across a trip
+   * to the editor and back. Transient; the view mode, rail and sort are also kept as preferences.
+   */
+  libraryWorkspace: LibraryWorkspaceView;
   /** Whether the library's search (`ui/Library/search/UniversalSearch.tsx`) is open. Transient. */
   universalSearchOpen: boolean;
   /**
@@ -1171,12 +1177,9 @@ export interface UiStore {
   setSettleNodeIds: (ids: readonly string[]) => void;
   /** Marks the elements a change brought in, and those an undo or redo changed; both expire together. */
   markCanvasChange: (arriving: readonly string[], changed: readonly string[]) => void;
-  setLibrarySearchQuery: (query: string) => void;
   setLibraryBrowsing: (browsing: boolean) => void;
-  setLibrarySort: (sort: UiStore['librarySort']) => void;
-  setLibraryView: (view: UiStore['libraryView']) => void;
-  setMoveMenuOpenFor: (id: string | null) => void;
   setUniversalSearchOpen: (open: boolean) => void;
+  setLibraryWorkspace: (patch: Partial<LibraryWorkspaceView>) => void;
   setPendingFocus: (focus: UiStore['pendingFocus']) => void;
   setCameFrom: (cameFrom: UiStore['cameFrom']) => void;
   /** Opens the pre-permission dialog and resolves once the user answers — `true` for "Allow
@@ -1366,12 +1369,16 @@ export const useUiStore = create<UiStore>((set, get) => ({
   depthPlateFocusId: null,
   depthShapeHoverId: null,
   overviewOfferDismissed: false,
-  librarySearchQuery: '',
   libraryBrowsing: false,
-  librarySort: 'updatedAt',
-  libraryView: { kind: 'recent' },
-  moveMenuOpenFor: null,
   universalSearchOpen: false,
+  libraryWorkspace: {
+    scope: { kind: 'everything' },
+    filters: { projects: [], range: 'any' },
+    query: '',
+    filtering: false,
+    focused: 0,
+    scrollTop: 0,
+  },
   pendingFocus: null,
   cameFrom: null,
   clipboardPermissionRequest: null,
@@ -1706,12 +1713,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
       if (get().arrivingIds === arrivingIds && get().changedIds === changedIds) set({ arrivingIds: NO_IDS, changedIds: NO_IDS });
     }, CHANGE_MARK_MS);
   },
-  setLibrarySearchQuery: (librarySearchQuery) => set({ librarySearchQuery }),
   setLibraryBrowsing: (libraryBrowsing) => set({ libraryBrowsing }),
-  setLibrarySort: (librarySort) => set({ librarySort }),
-  setLibraryView: (libraryView) => set({ libraryView }),
-  setMoveMenuOpenFor: (moveMenuOpenFor) => set({ moveMenuOpenFor }),
   setUniversalSearchOpen: (universalSearchOpen) => set({ universalSearchOpen }),
+  setLibraryWorkspace: (patch) => set((state) => ({ libraryWorkspace: { ...state.libraryWorkspace, ...patch } })),
   setPendingFocus: (pendingFocus) => set({ pendingFocus }),
   setCameFrom: (cameFrom) => set({ cameFrom }),
   requestClipboardPermission: () =>

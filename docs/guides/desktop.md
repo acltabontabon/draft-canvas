@@ -53,20 +53,21 @@ open the file. Encrypted `.dcenc` files open only in the web app.
 
 ![The folder explorer with navigation and a diagram preview.](../media/guides/desktop-explorer.png)
 
-A project is an ordinary folder of `.draftcanvas` files. **New canvas here** adds a diagram to the
-current folder, and **Find a diagram** (`⌘F` on Home) searches projects, recent files and drafts.
+A project is an ordinary folder of `.draftcanvas` files, and it is in [the Library](library.md)
+with your recent files and Quick Drafts. `⌘F` on Home opens the Library to find a diagram, and
 `⌘K` searches inside diagrams too; see
-[Search the library](keyboard-and-commands.md#search-the-library).
-**Remove from Home** forgets a project; its files stay.
+[Search the library](keyboard-and-commands.md#search-the-library). In a project's view,
+**New canvas here** adds a diagram to the folder you are in, and **Remove from Home** forgets the
+project; its files stay.
 
-To move a diagram to another project, point at its tile on Home or in **Find a diagram** and choose
-**Move to a project**, or drag the tile onto a project's name. For the open diagram, use **File →
-Move to Project…**. It lands in the project's top folder. If the project has a diagram with that
+To move a diagram to another project, point at its tile on Home and choose **Move to a project**,
+or in the Library right-click its card and choose **Move to project…**, or drag the card onto a
+project in the rail (**Browse**). For the open diagram, use **File → Move to Project…**. It lands in the project's top folder. If the project has a diagram with that
 name, Draft Canvas asks first: **Keep both** numbers the moved one, and nothing is replaced.
 
 ![Move "checkout": the project it is in now, and Payments asking to keep both copies.](../media/guides/desktop-move.png)
 
-![A diagram dragged onto the Fulfilment project in Find a diagram.](../media/guides/desktop-move-drag.png)
+![A diagram dragged onto the Fulfilment project in the Library's rail.](../media/guides/desktop-move-drag.png)
 
 ## Menu bar and system tray
 
@@ -125,7 +126,7 @@ Uninstalling keeps your diagrams and recovery data.
 | `⌘N` / `⌘⇧N` | New Quick Draft / New File |
 | `⌘O` / `⌘⇧O` | Open / Add project |
 | `⌘S` / `⌘⇧S` | Save / Save As |
-| `⌘F` on Home | Find a diagram |
+| `⌘F` on Home | Find a diagram in the Library |
 | `⌘W` / `⌘Q` | Close window / quit |
 | `⌘,` | Settings |
 

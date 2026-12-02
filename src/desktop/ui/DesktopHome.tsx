@@ -10,15 +10,15 @@ import { LibraryBrand } from '../../ui/Library/LibraryBrand';
 import { DesktopMajorWelcome } from '../../ui/Library/MajorWelcome';
 import { LivingCanvas } from '../../ui/Library/LivingCanvas';
 import type { ProjectFile } from '../api';
-import { recallBrowse } from '../browseMemory';
 import { desktopStore } from '../store';
 import type { DesktopController } from '../controller';
 import type { DesktopState, ProjectState } from '../store';
 import { useDesktopController, useDesktopState } from '../useDesktop';
-import { DeskBrowse, type BrowseScope, type BrowseTile } from './DeskBrowse';
+import { DeskLibrary } from './DeskLibrary';
+import type { BrowseScope, BrowseTile } from './tiles';
 import { DocTile } from './DocTile';
 import { warmExplorer } from './DesktopExplorer';
-import { draftTile, everythingTiles, recentTile } from './tiles';
+import { draftTile, recentTile } from './tiles';
 import { UpdateChip } from './Updates';
 import './desktop.css';
 
@@ -68,7 +68,23 @@ export function DesktopHome() {
   const setAddingProject = (open: boolean) => desktopStore.update({ explorerMode: open ? 'project' : null });
   const [activeId, setActiveId] = useState<string | null>(null);
   // Reopening Browse (after a diagram closed and Home remounted) lands back where it was left.
-  const [browse, setBrowse] = useState<BrowseScope | null>(() => recallBrowse()?.scope ?? null);
+  const browsing = useUiStore((state) => state.libraryBrowsing);
+  const browse = browsing ? true : null;
+  /** Opens the Library on a place: Home's "View all" for a row, a project, a search. */
+  const setBrowse = (scope: BrowseScope | null) => {
+    const ui = useUiStore.getState();
+    if (scope === null) {
+      ui.setLibraryBrowsing(false);
+      return;
+    }
+    ui.setLibraryWorkspace({
+      scope: typeof scope === 'object' ? { kind: 'project', id: scope.project, folder: scope.relPath || undefined } : { kind: scope === 'unsaved' ? 'drafts' : scope === 'recent' ? 'recent' : 'everything' },
+      query: '',
+      focused: 0,
+      scrollTop: 0,
+    });
+    ui.setLibraryBrowsing(true);
+  };
   // Browsing unmounts the shelf; coming back is a new one to measure and observe.
   const capacity = useCapacity(shelfRef, TILE_WIDTH, browse !== null || !state.listed);
 
@@ -97,7 +113,7 @@ export function DesktopHome() {
       if (hasDiagrams && event.key === 'f' && (mac ? event.metaKey : event.ctrlKey) && !document.querySelector('[role="dialog"]')) {
         event.preventDefault();
         setBrowse('all');
-        requestAnimationFrame(() => rootRef.current?.querySelector<HTMLInputElement>('.dc-browse-search input')?.focus());
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.dc-ws-search input')?.focus());
         return;
       }
       if (event.key !== 'Enter' || event.repeat || event.defaultPrevented || isImeKeyEvent(event)) return;
@@ -166,15 +182,7 @@ export function DesktopHome() {
       <div className="dc-desk" ref={rootRef} data-browsing="">
         <div className="dc-desk-canvas" aria-hidden="true" />
         <UpdateChip placement="home" />
-        <DeskBrowse
-          state={state}
-          controller={controller}
-          scope={browse}
-          groupsFor={(current) => groupsFor(current, controller)}
-          onClose={() => setBrowse(null)}
-          onAddProject={() => setAddingProject(true)}
-          mac={mac}
-        />
+        <DeskLibrary state={state} controller={controller} onClose={() => setBrowse(null)} onAddProject={() => setAddingProject(true)} />
         {search}
       </div>
     );
@@ -406,15 +414,6 @@ function sourcesFor(
   return sources;
 }
 
-/** The tiles for every group, shared by Home's row and the browse view so each diagram looks the same in both. */
-function groupsFor(state: DesktopState, controller: DesktopController) {
-  return {
-    unsaved: state.recovery.map((entry) => draftTile(entry, controller)),
-    // Projects have their own list now; a Recent written by an earlier version may still name some.
-    recent: state.recents.filter((item) => item.kind === 'file').map((item) => recentTile(item, controller)),
-    everything: everythingTiles(state, controller),
-  };
-}
 
 /** A project in Home's row: a stack of its diagrams, the newest drawn on top; it opens in the browse view. */
 function projectCard(project: ProjectState, open: () => void, controller: DesktopController): TileSpec {

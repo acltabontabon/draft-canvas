@@ -48,11 +48,12 @@ test.describe('Searching the library', () => {
     await example(page);
     await page.getByRole('button', { name: /Quick Draft/ }).first().click();
     await expect(page.locator('.react-flow')).toBeVisible();
-    await page.keyboard.press('ControlOrMeta+k');
     const palette = page.getByRole('dialog', { name: 'Commands' });
     const input = palette.getByRole('combobox');
     await expect(async () => {
-      await input.fill('');
+      // ⌘K pressed before the editor listens for it opens nothing: asked again until it does.
+      if (!(await palette.isVisible())) await page.keyboard.press('ControlOrMeta+k');
+      await input.fill('', { timeout: 1_000 });
       await input.fill('order writ');
       await expect(palette.getByRole('option', { name: /Order writer/ })).toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 15_000 });

@@ -97,7 +97,30 @@ export async function bootDesktop(): Promise<void> {
     const library = new DesktopLibrary(api);
     setLibraryHost(library);
     controller.onDiskChanged((projects, overflow) => library.diskChanged(projects, overflow));
-    setEntryOpener((entry) => (entry.draft ? controller.recover(entry.draft) : entry.relPath ? controller.openProjectFile(entry.root, entry.relPath) : Promise.resolve()));
+    setEntryOpener((entry) => {
+      const recent = DesktopLibrary.recentHandle(entry);
+      if (recent) return controller.openHandle(recent);
+      return entry.draft ? controller.recover(entry.draft) : entry.relPath ? controller.openProjectFile(entry.root, entry.relPath) : Promise.resolve();
+    });
+    // Files opened outside any project, as Home's Recent row has them; and a project added or
+    // forgotten lists the library again.
+    let projects = desktopStore.getSnapshot().projects.map((project) => project.info.handle).join('|');
+    // A project the controller listed again (after a move, a rename, a new canvas) is looked at again.
+    const listed = new Map(desktopStore.getSnapshot().projects.map((project) => [project.info.handle, project.files]));
+    const feed = () => {
+      const state = desktopStore.getSnapshot();
+      const changed = state.projects.filter((project) => listed.has(project.info.handle) && listed.get(project.info.handle) !== project.files).map((project) => project.info.handle);
+      for (const project of state.projects) listed.set(project.info.handle, project.files);
+      if (changed.length > 0) library.diskChanged(changed, false);
+      library.setRecents(state.recents.filter((item) => item.kind === 'file').map((item) => ({ handle: item.handle, name: item.name, lastOpenedMs: item.lastOpenedMs })));
+      const now = state.projects.map((project) => project.info.handle).join('|');
+      if (now !== projects) {
+        projects = now;
+        void library.relist().then(() => library.refresh());
+      }
+    };
+    desktopStore.subscribe(feed);
+    feed();
     void library.start();
     // Before anything can start or join a session: the policy decides which connections may be made.
     await installDesktopRelays(api);

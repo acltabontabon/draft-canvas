@@ -50,38 +50,40 @@ test('panning and zooming stay inside the canvas without scrolling the page or c
   expect(await status.boundingBox()).toEqual(statusBounds);
 });
 
-test('the library folder trigger toggles its menu closed', async ({ page }) => {
+test('a card’s More menu opens, and Escape closes it back to the button', async ({ page }) => {
   await newCanvas(page, 'Menu toggle');
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await openGallery(page);
-  const trigger = page.getByRole('button', { name: 'Move Menu toggle to a project' });
-  await trigger.click();
-  await expect(page.getByRole('menu', { name: 'Move to project' })).toBeVisible();
-  await trigger.click();
-  await expect(page.getByRole('menu', { name: 'Move to project' })).toBeHidden();
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  const more = page.getByRole('button', { name: 'More for Menu toggle' });
+  await page.locator('.dc-ws-card', { hasText: 'Menu toggle' }).hover();
+  await more.click();
+  await expect(page.getByRole('menu', { name: 'Actions for Menu toggle' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toBeHidden();
+  await expect(more).toBeFocused();
 });
 
-test('keyboard navigation scrolls the project menu to the highlighted row', async ({ page }) => {
+test('keyboard reaches the last of many projects in the move menu, scrolled into view', async ({ page }) => {
   await newCanvas(page, 'Many projects');
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await openGallery(page);
+  await page.getByRole('button', { name: 'Browse', exact: true }).click();
   for (let i = 0; i < 12; i += 1) {
-    await page.getByRole('button', { name: 'New project', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: 'New project', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New project', exact: true });
     await dialog.getByLabel('Name').fill(`Project ${String(i).padStart(2, '0')}`);
     await dialog.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(page.getByRole('heading', { name: `Project ${String(i).padStart(2, '0')}`, exact: true })).toBeVisible();
+    await expect(dialog).toBeHidden();
   }
-  await page.getByRole('button', { name: 'All diagrams', exact: true }).click();
-  await page.getByRole('button', { name: 'Move Many projects to a project' }).click();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Everything/ }).click();
+  await page.locator('.dc-ws-card', { hasText: 'Many projects' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to project…' }).click();
   const menu = page.getByRole('menu', { name: 'Move to project' });
   await page.keyboard.press('End');
-  await expect(menu.locator('[data-highlighted="true"]')).toHaveText('Project 11');
-  await expect.poll(() => menu.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  await expect(menu.locator('[data-highlighted="true"]')).toBeInViewport();
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Project 11' })).toBeFocused();
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Project 11' })).toBeInViewport();
   await page.keyboard.press('Home');
-  await expect.poll(() => menu.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(4);
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'No project' })).toBeFocused();
 });
 
 test('Appearance opens beside the canvas from the status bar and the right-click, with no command to type', async ({ page }) => {
@@ -193,18 +195,22 @@ test('long diagram and project names stay readable in narrow layouts', async ({ 
   expect(errors).toEqual([]);
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await openGallery(page);
+  // One line under the drawing: a name too long for it is in full on hover and to a screen reader,
+  // and nothing is pushed off the side.
   const name = page.locator('.dc-library-item-title');
   await expect(name).toHaveText(title);
-  await expect.poll(() => name.evaluate((element) => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1)).toBe(true);
-  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await expect(name).toHaveAttribute('title', title);
+  await expect(page.getByRole('button', { name: new RegExp(`^${title}`) })).toBeVisible();
+  await expect.poll(() => page.locator('.dc-ws-main').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: 'New project', exact: true }).click();
   const project = 'LongProjectName'.repeat(6);
   const dialog = page.getByRole('dialog', { name: 'New project', exact: true });
   await dialog.getByLabel('Name').fill(project);
   await dialog.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.getByRole('heading', { name: project, exact: true })).toBeVisible();
-  const projectName = page.locator('.dc-sidebar-project-name');
-  await expect(projectName).toHaveText(project);
-  await expect.poll(() => projectName.evaluate((element) => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+  const projectName = page.getByRole('navigation', { name: 'Library' }).locator('.dc-ws-rail-label', { hasText: project });
+  await expect(projectName).toHaveAttribute('title', project);
 });
 
 test('a long edited shape name grows its box and stays complete after reload', async ({ page }) => {

@@ -95,7 +95,7 @@
 
 /* Only mounted while Home's own stage is showing (Browse renders in its place, see DesktopHome.tsx),
    so this fires exactly on arriving here from Browse or the editor — never on switching its own tabs.
-   `dc-screen-in` is defined once, in app.css, and shared with `.dc-editor` and `.dc-browse`. */
+   `dc-screen-in` is defined once, in app.css, and shared with `.dc-editor`. */
 @media (prefers-reduced-motion: no-preference) {
   .dc-desk-stage {
   animation: dc-screen-in var(--dc-dur) var(--dc-ease-out) both;
@@ -471,11 +471,6 @@
   transform: translate(calc(-4px * var(--tile-scale)), calc(4px * var(--tile-scale))) scale(0.6);
 }
 
-/* The browse view draws at the standard size whatever Home's row does. */
-.dc-browse .dc-desk-tile[data-kind='project'] .dc-starter-glyph:not(.dc-desk-stack) {
-  transform: translate(-4px, 4px) scale(0.6);
-}
-
 .dc-desk-stack-sheet {
   fill: var(--dc-canvas);
   stroke: currentColor;
@@ -564,317 +559,6 @@
   height: 26px;
   color: var(--dc-text-muted);
   font-size: 12px;
-}
-
-/* ---- browsing: everything, grouped, searchable --------------------------- */
-
-.dc-browse {
-  width: min(1120px, 100%);
-  margin: 0 auto;
-  padding: 0 clamp(20px, 4vw, 48px) 72px;
-}
-
-/* Mounts fresh each time Browse opens (Home's stage takes its place when it closes) — see the note
-   by `.dc-desk-stage` above. */
-@media (prefers-reduced-motion: no-preference) {
-  .dc-browse {
-  animation: dc-screen-in var(--dc-dur) var(--dc-ease-out) both;
-  }
-}
-
-/* The search and the scopes stay put while the groups scroll under them. */
-.dc-browse-head,
-.dc-browse-scopes {
-  position: sticky;
-  z-index: 3;
-  background: color-mix(in srgb, var(--dc-canvas) 92%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-}
-
-.dc-browse-head {
-  top: 48px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 0;
-}
-
-.dc-browse-back {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px 0 6px;
-  border: 0;
-  border-radius: var(--dc-radius);
-  background: transparent;
-  color: var(--dc-text-muted);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.dc-browse-back:hover {
-  background: var(--dc-surface-hover);
-  color: var(--dc-text);
-}
-
-.dc-browse-search {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  height: 38px;
-  margin: 0;
-  padding: 0 8px 0 13px;
-  border: 1px solid var(--dc-border);
-  border-radius: 10px;
-  background: var(--dc-surface);
-  color: var(--dc-text-faint);
-  transition:
-  border-color var(--dc-dur-fast) ease,
-  box-shadow var(--dc-dur) ease;
-}
-
-.dc-browse-search:focus-within {
-  border-color: var(--dc-selection);
-  box-shadow: 0 0 0 4px var(--dc-selection-soft);
-}
-
-.dc-browse-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--dc-text);
-  font: inherit;
-  font-size: 14px;
-}
-
-.dc-browse-search input::-webkit-search-cancel-button {
-  display: none;
-}
-
-.dc-browse-search kbd {
-  padding: 0 6px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius-sm);
-  font-family: var(--dc-font);
-  font-size: 11px;
-  line-height: 18px;
-}
-
-.dc-browse-add {
-  flex: none;
-}
-
-.dc-browse-scopes {
-  top: 0;
-  display: flex;
-  gap: 6px;
-  padding: 4px 0 14px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--dc-border) 70%, transparent);
-}
-
-.dc-browse-scopes::-webkit-scrollbar {
-  display: none;
-}
-
-.dc-browse-scope {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid transparent;
-  border-radius: var(--dc-radius-pill);
-  background: transparent;
-  color: var(--dc-text-muted);
-  font: inherit;
-  font-size: 12.5px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.dc-browse-scope:hover {
-  background: var(--dc-surface-hover);
-  color: var(--dc-text);
-}
-
-.dc-browse-scope[aria-pressed='true'] {
-  border-color: color-mix(in srgb, var(--dc-selection) 45%, var(--dc-border));
-  background: var(--dc-selection-soft);
-  color: var(--dc-text);
-}
-
-.dc-browse-count {
-  color: var(--dc-text-faint);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.dc-browse-summary {
-  margin: 28px 0 0;
-  color: var(--dc-text-muted);
-  font-size: 13px;
-}
-
-.dc-browse-group {
-  margin-top: 24px;
-}
-
-.dc-browse-group-head {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  min-width: 0;
-  margin-bottom: 18px;
-}
-
-.dc-browse-group-head h2 {
-  flex: none;
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.dc-browse-meta {
-  min-width: 0;
-  color: var(--dc-text-faint);
-  font-size: 12.5px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-/* The right end of a group's head: its actions, then how the list is sorted. */
-.dc-browse-tools {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  align-self: center;
-  gap: 14px;
-  margin-left: auto;
-}
-
-/* A group's own actions, out of the way until the group is under the pointer or focus. */
-.dc-browse-actions {
-  display: inline-flex;
-  flex: none;
-  gap: 2px;
-  opacity: 0.55;
-  transition: opacity var(--dc-dur-fast) ease;
-}
-
-/* The sort sits in the head as a quiet trough, a size smaller than a form's: it's read more than used. */
-.dc-browse-tools .dc-segmented {
-  align-self: center;
-  border-color: color-mix(in srgb, var(--dc-border) 70%, transparent);
-  background: transparent;
-}
-
-.dc-browse-tools .dc-segmented-option {
-  height: 22px;
-  padding: 0 10px;
-  font-size: 12px;
-}
-
-.dc-browse-group:hover .dc-browse-actions,
-.dc-browse-group:focus-within .dc-browse-actions {
-  opacity: 1;
-}
-
-.dc-browse-action {
-  font-size: 12px;
-}
-
-.dc-browse-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
-  gap: 22px 16px;
-  justify-items: center;
-}
-
-.dc-browse-more,
-.dc-browse-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--dc-selection);
-  font: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.dc-browse-more {
-  display: block;
-  margin: 22px auto 0;
-}
-
-.dc-browse-more:hover,
-.dc-browse-link:hover {
-  text-decoration: underline;
-}
-
-.dc-browse-empty {
-  margin: 0;
-  color: var(--dc-text-faint);
-  font-size: 13px;
-}
-
-.dc-browse-note {
-  margin: 10px 0 0;
-  color: var(--dc-text-faint);
-  font-size: 12px;
-}
-
-/* The folder trail under the scope tabs, inside a project: quiet text, the current folder unclickable. */
-.dc-browse-crumbs {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 10px 0 0;
-  color: var(--dc-text-faint);
-  font-size: 12.5px;
-}
-
-.dc-browse-crumb-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.dc-browse-crumb-item svg {
-  opacity: 0.5;
-}
-
-.dc-browse-crumb {
-  padding: 2px 4px;
-  border: 0;
-  border-radius: var(--dc-radius-sm);
-  background: none;
-  color: var(--dc-text-muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.dc-browse-crumb:hover {
-  background: var(--dc-surface-hover);
-  color: var(--dc-text);
-}
-
-.dc-browse-crumb-current {
-  padding: 2px 4px;
-  color: var(--dc-text);
-  font-weight: 500;
 }
 
 /* ---- "Rename file…" -------------------------------------------------------- */
@@ -1105,17 +789,6 @@
 .dc-move-ghost[data-placed] {
   visibility: visible;
 }
-
-.dc-move-ghost .dc-browse {
-  width: auto;
-  padding: 0;
-  animation: none;
-}
-
-.dc-move-ghost .dc-browse-grid {
-  display: block;
-}
-
 .dc-move-ghost .dc-desk-tile {
   border-radius: var(--dc-radius-lg);
   background: var(--dc-surface);
@@ -1132,39 +805,7 @@
   opacity: 0.35;
   pointer-events: none;
 }
-
-.dc-browse-scope[data-drop='accepts'] {
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--dc-selection) 55%, var(--dc-border));
-  color: var(--dc-text);
-}
-
-.dc-browse-scope[data-drop='armed'] {
-  border-style: solid;
-  border-color: var(--dc-selection);
-  background: var(--dc-selection);
-  color: var(--dc-canvas);
-  transform: scale(1.06);
-}
-
-.dc-browse-scope[data-drop='armed'] .dc-browse-count {
-  color: inherit;
-  opacity: 0.8;
-}
-
-.dc-browse-scope[data-drop='refuses'] {
-  opacity: 0.45;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .dc-browse-scope {
-    transition:
-      transform 140ms var(--dc-ease-out),
-      background-color 140ms var(--dc-ease-out),
-      border-color 140ms var(--dc-ease-out),
-      opacity 140ms var(--dc-ease-out);
-  }
-
   .dc-desk-tile[data-drag-source],
   .dc-desk-tile[data-moving] {
     transition: opacity var(--dc-dur) var(--dc-ease-out);
@@ -1184,28 +825,12 @@
   }
 }
 
-@media (max-width: 720px) {
-  .dc-browse {
-  padding: 0 20px 56px;
-  }
-
-  .dc-browse-add {
-  display: none;
-  }
-}
-
 .dc-desk-label {
   animation-delay: 200ms;
 }
 
 .dc-desk-tile {
   animation-delay: calc(300ms + var(--i, 0) * 45ms);
-}
-
-/* Browsing isn't an entrance: a grid of results is there at once, each drawing fading in as it's read. */
-.dc-browse .dc-desk-tile {
-  animation: dc-fade-in 140ms ease both;
-  animation-delay: 0s;
 }
 
 /* A short window: the same diagram, closer together, so the shelf stays in view. */
