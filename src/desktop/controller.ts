@@ -874,6 +874,34 @@ export class DesktopController {
     await this.swap('Couldn’t open the file', async () => this.switchTo(await this.api.openHandle(handle)));
   }
 
+  /**
+   * Opens what was open last, for "When Draft Canvas opens: the last diagram": the newest of the
+   * files opened lately and the Quick Drafts. Nothing when something is open already; a file that
+   * isn't where it was is said, not an error dialog.
+   */
+  async restoreLast(): Promise<void> {
+    if (this.session.kind !== 'none') return;
+    const state = this.store.getSnapshot();
+    const recent = state.recents.filter((item) => item.kind === 'file').sort((a, b) => b.lastOpenedMs - a.lastOpenedMs)[0];
+    const draft = state.recovery.filter((entry) => entry.id.startsWith('q_')).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (draft && (!recent || draft.updatedAt > recent.lastOpenedMs)) {
+      await this.recover(draft.id);
+      return;
+    }
+    if (!recent) return;
+    await this.swap('Couldn’t open the file', async () => {
+      if (this.session.kind !== 'none') return;
+      let opened: OpenedDoc;
+      try {
+        opened = await this.api.openHandle(recent.handle);
+      } catch {
+        this.ui.notify(`${recent.name} isn’t where it was, so Draft Canvas opened on Home.`);
+        return;
+      }
+      await this.switchTo(opened);
+    });
+  }
+
   async openProjectFile(project: Handle, relPath: string): Promise<void> {
     await this.swap('Couldn’t open the file', async () => this.switchTo(await this.api.projectOpenFile(project, relPath)));
   }

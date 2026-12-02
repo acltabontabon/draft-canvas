@@ -168,3 +168,23 @@ describe('folios', () => {
     expect(readFolios({ p2: { entry: 7, pinned: 'yes' }, p3: 'odd' })).toEqual(new Map([['p2', { pinned: false }]]));
   });
 });
+
+describe('related diagrams', () => {
+  it('are those naming two or more of the same parts, exactly, with the names said', async () => {
+    const { SearchIndex } = await import('../../src/library/searchIndex');
+    const index = new SearchIndex();
+    const named = (title: string, names: string[]) => {
+      const doc = draw(title, names.map((text, i) => ({ type: 'service' as const, x: i * 300, y: 0, text })));
+      return { ...extractDocument(doc).derived, contentHash: title } as Derived;
+    };
+    index.put({ id: 'checkout', name: 'Checkout', activity: 0 }, named('Checkout', ['Orders', 'Payments', 'Cart']));
+    index.put({ id: 'billing', name: 'Billing', activity: 0 }, named('Billing', ['Payments', 'Orders', 'Invoices']));
+    index.put({ id: 'one', name: 'One', activity: 0 }, named('One', ['Orders', 'Search']));
+    index.put({ id: 'near', name: 'Near', activity: 0 }, named('Near', ['Order', 'Payment']));
+    const found = index.related('checkout');
+    expect(found).toEqual([{ id: 'billing', names: ['Payments', 'Orders'], count: 2 }]);
+    // A name in too many diagrams says nothing about two of them.
+    expect(index.related('checkout', { common: 1 })).toEqual([]);
+    expect(index.related('nobody')).toEqual([]);
+  });
+});

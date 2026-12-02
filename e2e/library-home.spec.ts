@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { openGallery, openStarter } from './library';
@@ -221,6 +222,92 @@ test.describe('Home screen', () => {
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(names).toHaveText(['Older', 'Newer']);
     await expect(page.locator('.dc-home-draft-meta').first()).toContainText('Pinned');
+  });
+
+  test('Quick Look lists diagrams naming the same parts, says which, and forgets one dismissed', async ({ page }, testInfo) => {
+    const service = (id: string, text: string, x: number) => ({ id, type: 'service', x, y: 100, width: 160, height: 70, z: 0, text });
+    const file = (id: string, title: string, names: string[]) => {
+      const path = testInfo.outputPath(`${id}.draftcanvas`);
+      writeFileSync(path, JSON.stringify({ format: 'draft-canvas', version: 1, metadata: { id, title, createdAt: 1, updatedAt: 2 }, nodes: names.map((name, i) => service(`${id}-${i}`, name, i * 300)), edges: [], viewport: { x: 0, y: 0, zoom: 1 } }));
+      return path;
+    };
+    await page.goto('/');
+    for (const path of [file('checkout', 'Checkout', ['Orders', 'Payments', 'Cart']), file('billing', 'Billing', ['Payments', 'Orders', 'Invoices'])]) {
+      await page.locator('input[type="file"]').first().setInputFiles(path);
+      await expect(page.locator('.dc-editor')).toBeVisible();
+      await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    }
+    await openGallery(page);
+    // Read in the background on Home and in the Library: asked until it has been.
+    await expect(async () => {
+      await page.locator('.dc-ws-card-open', { hasText: 'Checkout' }).focus();
+      await page.keyboard.press('Space');
+      await expect(page.getByRole('region', { name: 'Related diagrams' })).toBeVisible({ timeout: 1_500 });
+    }).toPass({ timeout: 20_000 });
+    const related = page.getByRole('region', { name: 'Related diagrams' });
+    await expect(related).toContainText('Billing');
+    await expect(related).toContainText('names 2 of the same parts (Payments, Orders)');
+    await related.getByRole('button', { name: 'Not related: Billing' }).click();
+    await expect(related).toHaveCount(0);
+  });
+
+  test('opens where it left off when asked to, and on Home when that diagram is gone', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Quick Draft' }).click();
+    await page.getByLabel('Diagram title').fill('Resume me');
+    await page.getByLabel('Diagram title').blur();
+    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await page.getByRole('button', { name: 'Search the library' }).click();
+    const search = page.getByRole('dialog', { name: 'Search the library' });
+    await search.getByRole('combobox').fill('when draft canvas starts');
+    await search.getByRole('option', { name: /Open the last diagram when Draft Canvas starts/ }).click();
+
+    await page.goto('/');
+    await expect(page.locator('.dc-editor')).toBeVisible();
+    await expect(page.getByLabel('Diagram title')).toHaveValue('Resume me');
+
+    // Gone (deleted), it opens on Home and says why.
+    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await page.getByRole('button', { name: 'Delete Resume me', exact: true }).click();
+    await expect(page.getByText('Moved Resume me to Recently deleted')).toBeVisible();
+    await page.goto('/');
+    await expect(page.locator('.dc-web-scene')).toBeVisible();
+    await expect(page.getByText(/had open last isn’t in this browser any more/)).toBeVisible();
+  });
+
+  test('Connections centres one diagram, groups what relates by why, and steps out and back', async ({ page }, testInfo) => {
+    const service = (id: string, text: string, x: number) => ({ id, type: 'service', x, y: 100, width: 160, height: 70, z: 0, text });
+    const file = (id: string, title: string, names: string[]) => {
+      const path = testInfo.outputPath(`${id}.draftcanvas`);
+      writeFileSync(path, JSON.stringify({ format: 'draft-canvas', version: 1, metadata: { id, title, createdAt: 1, updatedAt: 2 }, nodes: names.map((name, i) => service(`${id}-${i}`, name, i * 300)), edges: [], viewport: { x: 0, y: 0, zoom: 1 } }));
+      return path;
+    };
+    await page.goto('/');
+    for (const path of [file('checkout', 'Checkout', ['Orders', 'Payments', 'Cart']), file('billing', 'Billing', ['Payments', 'Orders', 'Invoices']), file('ledger', 'Ledger', ['Invoices', 'Payments', 'Accounts'])]) {
+      await page.locator('input[type="file"]').first().setInputFiles(path);
+      await expect(page.locator('.dc-editor')).toBeVisible();
+      await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    }
+    await openGallery(page);
+    const connections = page.getByRole('region', { name: /^Connections of/ });
+    await expect(async () => {
+      await page.locator('.dc-ws-card', { hasText: 'Checkout' }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Show connections' }).click();
+      await expect(connections.getByRole('group', { name: /Names the same parts/ }).getByRole('button', { name: /^Billing/ })).toBeVisible({ timeout: 1_500 });
+    }).toPass({ timeout: 20_000 });
+    await expect(connections).toHaveAccessibleName('Connections of Checkout');
+    await expect(connections.getByRole('group', { name: /Names the same parts/ })).toContainText('names 2 of the same parts (Payments, Orders)');
+
+    // One step out: Billing in the middle, and Ledger beside it; Back returns, Back to the list leaves.
+    await connections.getByRole('group', { name: /Names the same parts/ }).getByRole('button', { name: /^Billing/ }).click();
+    await expect(connections).toHaveAccessibleName('Connections of Billing');
+    await expect(connections.getByRole('group', { name: /Names the same parts/ })).toContainText('Ledger');
+    const result = await new AxeBuilder({ page }).include('.dc-ws-connections').analyze();
+    expect(result.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')).toEqual([]);
+    await connections.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(connections).toHaveAccessibleName('Connections of Checkout');
+    await connections.getByRole('button', { name: 'Back to the list' }).click();
+    await expect(page.locator('.dc-ws-card')).toHaveCount(3);
   });
 
   test('a diagram is renamed, duplicated and deleted from the Home shelf', async ({ page }) => {

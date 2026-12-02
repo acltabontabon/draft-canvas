@@ -115,6 +115,7 @@ function fakeHost(snapshot: LibrarySnapshot) {
     restore: async (ids) => host.update([{ op: 'undelete', ids: [...ids] }]),
     purge: async () => [],
     setFolio: async () => true,
+    related: async () => [],
     close: () => {},
   };
   return host;

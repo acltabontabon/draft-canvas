@@ -1,4 +1,5 @@
 import type { PointerEvent, ReactNode } from 'react';
+import type { DraftDocument } from '../../../document/types';
 import type { LibraryEntry } from '../../../library/types';
 
 /**
@@ -29,6 +30,8 @@ export interface WorkspaceActions {
   reveal?(entry: LibraryEntry): void;
   /** What a tile's meta line adds for an entry, as a fact ("3 changes to review"), if anything. */
   noteOf?(entry: LibraryEntry): string | null;
+  /** A saved version (Quick Look's Versions) opened as a new diagram, beside the one it came from. */
+  openVersionCopy?(entry: LibraryEntry, document: DraftDocument, title: string): void;
   /** Whether changes read from its sources wait to be reviewed: what Needs attention lists. */
   needsAttention?(entry: LibraryEntry): boolean;
   /** Controls the header carries for this host (back up, restore, import; add a project). */
