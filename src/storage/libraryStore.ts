@@ -239,6 +239,49 @@ export async function deleteCollection(id: string): Promise<boolean> {
   }
 }
 
+/** The browser diagrams in Recently deleted; empty when the library's store can't be read. */
+export async function readDeletedIds(): Promise<Set<string>> {
+  const db = await metaDb();
+  const ids = new Set<string>();
+  if (!db) return ids;
+  try {
+    const tx = db.transaction('entries', 'readonly');
+    for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) {
+      if (readMeta(cursor.value).deleted !== undefined) ids.add(String(cursor.key));
+    }
+    await tx.done;
+  } catch {
+    // Unreadable: nothing is hidden, so a deleted diagram shows again rather than going missing.
+    ids.clear();
+  }
+  return ids;
+}
+
+/**
+ * Takes these diagrams out of Recently deleted to be deleted for good: in one transaction, only
+ * those still marked deleted, and their records go with the mark. A restore that got there first
+ * cleared the mark, so its diagram is not claimed; one that comes after finds nothing to restore.
+ * Returns the ids claimed; only those may be deleted.
+ */
+export async function claimDeleted(ids: readonly string[]): Promise<string[]> {
+  const db = await metaDb();
+  if (!db) return [];
+  try {
+    const tx = db.transaction('entries', 'readwrite');
+    const claimed: string[] = [];
+    for (const id of ids) {
+      if (readMeta(await tx.store.get(id)).deleted === undefined) continue;
+      await tx.store.delete(id);
+      claimed.push(id);
+    }
+    await tx.done;
+    if (claimed.length > 0) announce();
+    return claimed;
+  } catch {
+    return [];
+  }
+}
+
 /** Drops what was decided about diagrams that no longer exist (a permanent delete). */
 export async function forgetEntries(ids: readonly string[]): Promise<void> {
   const db = await metaDb();

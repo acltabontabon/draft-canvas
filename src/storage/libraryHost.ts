@@ -15,10 +15,12 @@ import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from './previews';
 import type { Collection, MetaPatch } from '../library/meta';
-import type { CatalogRow, Derived, LibraryEntry, LibrarySnapshot, UserMeta } from '../library/types';
+import { DELETED_KEPT_MS, type CatalogRow, type DeletedItem, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import type { DraftRepository } from './DraftRepository';
 import {
+  claimDeleted,
   clearLibraryCache,
+  forgetEntries,
   createCollection,
   deleteCollection,
   renameCollection,
@@ -81,10 +83,60 @@ export class WebLibrary implements LibraryHost {
   }
 
   /** Lists the library and starts reading what has not been read. Resolves once listed. */
-  async start(): Promise<void> {
+  /** Told which diagrams were deleted for good, to forget what else was kept for them. */
+  onPurged: (ids: readonly string[]) => void = () => {};
+
+  async start(now = Date.now()): Promise<void> {
     await this.relist();
     this.stopListening = onLibraryChanged(() => void this.relist());
+    // What has been in Recently deleted for 30 days goes now, and only once the library's own store
+    // was read: a store that can't be read marks nothing deleted, so nothing goes.
+    const expired = [...this.entries.values()].filter((entry) => entry.meta.deletedAt !== undefined && now - entry.meta.deletedAt >= DELETED_KEPT_MS);
+    if (!this.readOnly && expired.length > 0) await this.purge(expired.map((entry) => entry.id));
     void this.readOn();
+  }
+
+  removable(entry: LibraryEntry): boolean {
+    return !this.readOnly && entry.origin === 'browser';
+  }
+
+  remove(ids: readonly string[]): Promise<boolean> {
+    return this.update([{ op: 'delete', ids: [...ids] }]);
+  }
+
+  restore(ids: readonly string[]): Promise<boolean> {
+    return this.update([{ op: 'undelete', ids: [...ids] }]);
+  }
+
+  async deleted(): Promise<DeletedItem[]> {
+    return [...this.entries.values()]
+      .filter((entry) => entry.meta.deleted !== undefined)
+      .map((entry) => {
+        const at = entry.meta.deletedAt ?? entry.updatedAt;
+        return { id: entry.id, title: entry.meta.manualTitle ?? entry.name, deletedAt: at, expiresAt: at + DELETED_KEPT_MS, ...(entry.project ? { project: entry.project } : {}) };
+      })
+      .sort((a, b) => b.deletedAt - a.deletedAt || (a.id < b.id ? -1 : 1));
+  }
+
+  /** Deletes for good what is still in Recently deleted: claimed first, then the diagram itself. */
+  async purge(ids: readonly string[]): Promise<string[]> {
+    if (this.readOnly) return [];
+    const claimed = await claimDeleted(ids);
+    const gone: string[] = [];
+    for (const id of claimed) {
+      try {
+        await this.repository.remove(id);
+        gone.push(id);
+      } catch {
+        // Claimed but still there: it shows again as an ordinary diagram, never lost.
+      }
+    }
+    if (gone.length > 0) {
+      await forgetEntries(gone);
+      this.onPurged(gone);
+    }
+    await this.relist();
+    return gone;
   }
 
   close(): void {
@@ -265,8 +317,12 @@ export class WebLibrary implements LibraryHost {
     if (entry && entry.revision === revision) this.entries.set(id, { ...entry, derivedState: state });
   }
 
-  search(query: string, options: { limit?: number; archived?: boolean } = {}): Promise<SearchReply | null> {
-    return this.client.search(query, options);
+  /** Diagrams in Recently deleted are left out of what search finds. */
+  async search(query: string, options: { limit?: number; archived?: boolean } = {}): Promise<SearchReply | null> {
+    const reply = await this.client.search(query, options);
+    if (!reply) return reply;
+    const hits = reply.result.hits.filter((hit) => this.entries.get(hit.id)?.meta.deleted === undefined);
+    return hits.length === reply.result.hits.length ? reply : { ...reply, result: { ...reply.result, hits, total: reply.result.total - (reply.result.hits.length - hits.length) } };
   }
 
   /** Applies decisions; the list and the search index follow at once. */

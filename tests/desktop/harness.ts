@@ -21,6 +21,7 @@ import {
   type ProjectInfo,
   type QuitDecision,
   type RecentItem,
+  type DeletedDraft,
   type RecoveryEntry,
   type SavedAs,
   type SaveResult,
@@ -82,6 +83,7 @@ export function createHarness() {
   };
   const files = new Map<string, FakeFile>();
   const recovery = new Map<string, { entry: RecoveryEntry; text: string }>();
+  const deleted = new Map<string, { entry: RecoveryEntry; text: string; deletedAtMs: number }>();
   /**
    * The docs pictures in the (one, shared) folder, by file name: `payments.svg`, `payments.ledger.svg`.
    * A diagram's are those named after it, as the shell lists them.
@@ -335,6 +337,9 @@ export function createHarness() {
       files.set(newHandle, { ...file, name, displayPath });
       return { handle: newHandle, name, displayPath };
     }),
+    projectTrashFile: vi.fn(async (project: string, relPath: string) => {
+      if (!folder(project).files.delete(relPath)) throw new DesktopError('NotFound', `${relPath} isn't there any more.`);
+    }),
     recentsList: vi.fn(async (): Promise<RecentItem[]> => []),
     recentsRemove: vi.fn(async () => {}),
     recentsClear: vi.fn(async () => {}),
@@ -359,6 +364,26 @@ export function createHarness() {
     recoveryList: vi.fn(async () => [...recovery.values()].map((held) => held.entry)),
     recoveryRead: vi.fn(async (id: string) => recovery.get(id)!.text),
     recoveryDiscard: vi.fn(async (id: string) => void recovery.delete(id)),
+    // Recently deleted: what the shell keeps of a trashed Quick Draft, with when it went.
+    recoveryTrash: vi.fn(async (id: string) => {
+      const held = recovery.get(id);
+      if (!held) throw new DesktopError('NotFound', 'That draft no longer exists.');
+      recovery.delete(id);
+      deleted.set(id, { ...held, deletedAtMs: Date.now() });
+    }),
+    recoveryDeleted: vi.fn(async (): Promise<DeletedDraft[]> =>
+      [...deleted.entries()]
+        .map(([id, held]) => ({ id, title: held.entry.title, deletedAtMs: held.deletedAtMs, expiresAtMs: held.deletedAtMs + 30 * 24 * 60 * 60 * 1000 }))
+        .sort((a, b) => b.deletedAtMs - a.deletedAtMs)),
+    recoveryRestore: vi.fn(async (id: string) => {
+      const held = deleted.get(id);
+      if (!held) throw new DesktopError('NotFound', 'That draft no longer exists.');
+      deleted.delete(id);
+      const to = recovery.has(id) ? `q_${crypto.randomUUID()}` : id;
+      recovery.set(to, { entry: { ...held.entry, id: to }, text: held.text });
+      return { id: to };
+    }),
+    recoveryPurge: vi.fn(async (id: string) => deleted.delete(id)),
     installEvidence: vi.fn(async () => ({ recents: false, recovery: recovery.size > 0, history: false, earlierSettings: false })),
     originalsSummary: vi.fn(async () => ({ count: 0, bytes: 0 })),
     originalsReveal: vi.fn(async () => {}),

@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
+import { useLibraryHost } from '../../host/library';
 import type { Awareness } from '../../living/contract';
 import { awarenessWords } from '../../living/review';
 import { reviewWhenRead } from '../../store/living/review';
@@ -13,7 +14,7 @@ import { Button } from '../common/Button';
 import { Modal } from '../common/LazyModal';
 import { notifyLoadFailure } from '../common/notifyLoadFailure';
 import { FirstRunHome } from './FirstRunHome';
-import { DeleteDialog, RenameDialog } from './DiagramDialogs';
+import { RenameDialog } from './DiagramDialogs';
 import { LibraryBrand } from './LibraryBrand';
 import { LocalNote } from './LocalNote';
 import { backUpLibrary, looksLikeBackup, restoreLibrary } from './backupActions';
@@ -59,7 +60,6 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   const restoreInput = useRef<HTMLInputElement>(null);
   /** A browser project being made, renamed or deleted from the Library. */
   const [projectAsk, setProjectAsk] = useState<{ kind: 'new' } | { kind: 'rename' | 'delete'; project: Project } | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<DraftSummary | null>(null);
   const [renaming, setRenaming] = useState<DraftSummary | null>(null);
   const [securePendingFile, setSecurePendingFile] = useState<File | null>(null);
   // What each diagram's connected sources said when last read on this device: one pass over what is kept.
@@ -82,7 +82,13 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   useRelativeTimeTick();
 
   // Nothing stored at all: not an empty library but a first run, which gets its own screen.
-  const firstRun = session.library.length === 0 && session.projects.length === 0;
+  // Something in Recently deleted keeps the Library reachable, even with nothing else left; and the
+  // library's own list counts too, which hears of a restore before the session's list does.
+  const libraryHostNow = useLibraryHost();
+  const subscribe = (listener: () => void) => libraryHostNow?.subscribe(listener) ?? (() => {});
+  const deletedCount = useSyncExternalStore(subscribe, () => libraryHostNow?.snapshot().entries.filter((entry) => entry.meta.deleted !== undefined).length ?? 0);
+  const listedCount = useSyncExternalStore(subscribe, () => libraryHostNow?.snapshot().entries.length ?? 0);
+  const firstRun = session.library.length === 0 && session.projects.length === 0 && listedCount === 0;
   useEffect(() => {
     if (firstRun && browsing) setBrowsing(false);
   }, [firstRun, browsing, setBrowsing]);
@@ -250,9 +256,9 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   if (!browsing || firstRun) {
     return (
       <div style={{ display: 'contents' }} {...dropProps}>
-        <FirstRunHome session={session} notice={movedNotice} onImport={() => fileInput.current?.click()} onBrowse={(next, search) => {
+        <FirstRunHome session={session} notice={movedNotice} deletedCount={deletedCount} onImport={() => fileInput.current?.click()} onBrowse={(next, search) => {
           setWorkspace({
-            scope: next.kind === 'project' && next.projectId ? { kind: 'project', id: next.projectId } : { kind: next.kind === 'recent' ? 'recent' : next.kind === 'unorganized' ? 'drafts' : 'everything' },
+            scope: next.kind === 'project' && next.projectId ? { kind: 'project', id: next.projectId } : { kind: next.kind === 'recent' ? 'recent' : next.kind === 'unorganized' ? 'drafts' : next.kind === 'deleted' ? 'deleted' : 'everything' },
             query: '',
             focused: 0,
             scrollTop: 0,
@@ -279,7 +285,6 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
         .map((project) => ({ label: project.name, checked: entry.project === project.id, run: () => void session.moveDocumentToProject(entry.id, project.id) })),
     ],
     newProject: () => setProjectAsk({ kind: 'new' }),
-    remove: (entry) => setConfirmDelete(summaryOf(entry.id)),
     noteOf: (entry) => awarenessWords(awareness.get(entry.id)) || null,
     // Changes waiting from its sources: it opens on reviewing them, as the card said.
     beforeOpen: (entry) => {
@@ -365,18 +370,6 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
             void session.deleteProject(projectAsk.project.id);
             setWorkspace({ scope: { kind: 'everything' } });
             setProjectAsk(null);
-          }}
-        />
-      )}
-
-      {confirmDelete && (
-        <DeleteDialog
-          entry={confirmDelete}
-          onClose={() => setConfirmDelete(null)}
-          onConfirm={() => {
-            // The Library keeps focus on the card that takes the deleted one's place.
-            void session.deleteDocument(confirmDelete.id);
-            setConfirmDelete(null);
           }}
         />
       )}

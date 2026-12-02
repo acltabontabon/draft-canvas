@@ -95,6 +95,7 @@ export function createTauriApi(): DesktopApi {
     projectForget: (handle) => call('project_forget', { handle }),
     projectSaveNew: (projectHandle, name, bytes, draft) => callRaw('project_save_new', { projectHandle, name, ...(draft ? { draft } : {}) }, bytes),
     projectMoveFile: (handle, projectHandle, keepBoth) => call('project_move_file', { handle, projectHandle, keepBoth }),
+    projectTrashFile: (projectHandle, relPath) => call('project_trash_file', { projectHandle, relPath }),
 
     explorerOpen: (startIn) => call('explorer_open', { startIn }),
     explorerList: (session, handle, showHidden, query, offset) => call('explorer_list', { session, handle, showHidden, query, offset }),
@@ -115,6 +116,10 @@ export function createTauriApi(): DesktopApi {
       return (await call<{ text: string }>('recovery_read', { id })).text;
     },
     recoveryDiscard: (id) => call('recovery_discard', { id }),
+    recoveryTrash: (id) => call('recovery_trash', { id }),
+    recoveryDeleted: () => call('recovery_deleted'),
+    recoveryRestore: (id) => call('recovery_restore', { id }),
+    recoveryPurge: (id) => call('recovery_purge', { id }),
 
     installEvidence: () => call('install_evidence'),
     originalsSummary: () => call('originals_summary'),

@@ -1346,3 +1346,10 @@
     transition: none;
   }
 }
+
+/* Recently deleted, below the shelf while it holds something: quiet, like "View all". */
+.dc-desk-deleted {
+  align-self: flex-start;
+  margin-top: 18px;
+  padding-left: 0;
+}

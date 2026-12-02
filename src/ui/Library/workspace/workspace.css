@@ -708,3 +708,46 @@
   box-shadow: var(--dc-shadow-panel);
   pointer-events: none;
 }
+
+/* Recently deleted: one row a diagram, what it was and when it goes, then Restore and Delete now. */
+.dc-ws-deleted-note {
+  margin: 4px 0 16px;
+  color: var(--dc-text-muted);
+  font-size: 13px;
+}
+
+.dc-ws-deleted-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-ws-deleted-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--dc-border);
+}
+
+.dc-ws-deleted-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dc-ws-deleted-title {
+  overflow: hidden;
+  color: var(--dc-text);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-ws-deleted-meta {
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}

@@ -535,7 +535,7 @@ test('clearing Recent hides its tab and selects a remaining project', async ({ p
   await expect(page.getByRole('group', { name: 'Projects', exact: true }).getByRole('button', { name: 'Show the Payments project' })).toBeVisible();
 });
 
-test('removing the last recent selects Drafts, then discarding the last draft selects Projects', async ({ page }) => {
+test('removing the last recent selects Drafts, then deleting the last draft selects Projects', async ({ page }) => {
   await page.goto('/');
   const text = await documentText(page, 'Flow', 2);
   await page.addInitScript((text) => {
@@ -548,9 +548,9 @@ test('removing the last recent selects Drafts, then discarding the last draft se
   await expect(page.getByRole('tab', { name: 'Recent' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Drafts' })).toHaveAttribute('aria-selected', 'true');
 
-  await page.evaluate(() => window.__shell.answer(0));
+  // To Recently deleted, unasked, with Undo.
   await page.getByRole('tab', { name: 'Drafts' }).click();
-  await page.getByRole('button', { name: 'Discard Auth rework' }).click();
+  await page.getByRole('button', { name: 'Delete Auth rework' }).click();
   await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
   await expect(page.locator('.dc-desk')).toHaveAttribute('data-mode', 'first');
@@ -1518,4 +1518,48 @@ test('Settings installs the agent skill where the chosen agent reads skills, and
   await expect(settings.getByRole('button', { name: 'Install skill' })).toBeVisible();
   const removes = await page.evaluate(() => window.__shell.calls().filter((call) => call.command === 'agent_remove_skill').map((call) => call.args));
   expect(removes).toEqual([{ target: 'agents' }]);
+});
+
+test('a Quick Draft deleted from Home waits in Recently deleted and comes back; a project file goes to the Trash only after asking', async ({ page }) => {
+  await page.goto('/');
+  const text = await documentText(page, 'Flow', 1);
+  await page.addInitScript((text) => {
+    window.__shell.seed({
+      drafts: [{ title: 'Auth rework', text, ago: 60_000 }],
+      projects: [{ name: 'Shop', diagrams: [{ path: 'checkout.draftcanvas', text, ago: 60_000 }] }],
+    });
+  }, text);
+  await reloadSeeded(page);
+
+  // No question for a draft: it goes to Recently deleted, with Undo.
+  const draft = page.locator('.dc-desk-row').getByRole('button', { name: 'Delete Auth rework' });
+  await page.locator('.dc-desk-row .dc-desk-tile', { hasText: 'Auth rework' }).hover();
+  await draft.click();
+  await expect(page.getByText('Moved Auth rework to Recently deleted')).toBeVisible();
+  await expect(page.locator('.dc-desk-row .dc-desk-tile', { hasText: 'Auth rework' })).toHaveCount(0);
+  expect(await page.evaluate(() => window.__shell.asked().length)).toBe(0);
+
+  // Home leads there while it holds something; it lists when each goes for good, and Restore puts it back.
+  await page.getByRole('button', { name: /^Recently deleted 1/ }).click();
+  if (!(await page.getByRole('navigation', { name: 'Library' }).isVisible())) await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  const deleted = page.getByRole('region', { name: 'Recently deleted' });
+  await expect(deleted).toContainText('Auth rework');
+  await expect(deleted).toContainText(/goes for good on/);
+  await deleted.getByRole('button', { name: 'Restore Auth rework' }).click();
+  await expect(deleted.getByText('Nothing has been deleted.')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Drafts/ }).click();
+  await expect(page.locator('.dc-ws-card', { hasText: 'Auth rework' })).toHaveCount(1);
+
+  // A file is the person's: asked first, with its path, then to the Trash; Cancel leaves it.
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Shop/ }).click();
+  const checkout = page.locator('.dc-ws-card', { hasText: 'checkout' });
+  await checkout.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to Trash…' }).click();
+  await expect.poll(() => page.evaluate(() => window.__shell.asked().at(-1)?.message ?? '')).toContain('checkout.draftcanvas');
+  await expect(checkout).toHaveCount(1);
+  await page.evaluate(() => window.__shell.answer(0));
+  await checkout.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to Trash…' }).click();
+  await expect(checkout).toHaveCount(0);
+  await expect(page.getByText(/Moved checkout to the (Trash|Recycle Bin)/)).toBeVisible();
 });

@@ -203,6 +203,14 @@ export interface RecoveryEntry {
   bytes: number;
 }
 
+/** A Quick Draft in Recently deleted (`recovery/deleted/`): kept until `expiresAtMs`, 30 days after it went. */
+export interface DeletedDraft {
+  id: string;
+  title: string;
+  deletedAtMs: number;
+  expiresAtMs: number;
+}
+
 /**
  * What `install_evidence` found of a workspace an earlier build left (`src-tauri/src/evidence.rs`).
  * Looked at only: nothing is opened, pruned or rewritten to answer.
@@ -566,6 +574,8 @@ export interface DesktopApi {
   /** "Move to Project…": moves a file into a project's top folder under its own name. A name already
    * taken there is `AlreadyExists`; `keepBoth` takes the next free one ("Checkout 2") instead. */
   projectMoveFile(handle: Handle, projectHandle: Handle, keepBoth: boolean): Promise<MovedFile>;
+  /** Moves a project's diagram file to the system's Trash. */
+  projectTrashFile(project: Handle, relPath: string): Promise<void>;
 
   // Temporary explorer sessions. Browsing never adds a project or recent file.
   explorerOpen(startIn?: StartLocation): Promise<ExplorerStart>;
@@ -593,6 +603,14 @@ export interface DesktopApi {
   recoveryList(): Promise<RecoveryEntry[]>;
   recoveryRead(id: string): Promise<string>;
   recoveryDiscard(id: string): Promise<void>;
+  /** Moves a Quick Draft to Recently deleted (`recovery/deleted/`), kept 30 days. */
+  recoveryTrash(id: string): Promise<void>;
+  /** Quick Drafts in Recently deleted, newest first; those past 30 days are deleted on the way. */
+  recoveryDeleted(): Promise<DeletedDraft[]>;
+  /** Puts a deleted Quick Draft back on Home; the id it has now (a new one if its old id was taken). */
+  recoveryRestore(id: string): Promise<{ id: string }>;
+  /** Deletes a draft in Recently deleted for good; false when it was no longer there (restored meanwhile). */
+  recoveryPurge(id: string): Promise<boolean>;
 
   /** Whether this install already holds a workspace from an earlier build (the 2.0 welcome). */
   installEvidence(): Promise<InstallEvidence>;

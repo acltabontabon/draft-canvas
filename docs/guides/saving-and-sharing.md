@@ -15,7 +15,8 @@ or **Load the other tab's**.
 
 If a save fails, the status bar says why and offers **Retry**, **Export** and **Leave without
 saving**. **Export** downloads the diagram as it is on screen. To free space, export first, then
-delete diagrams you no longer need from the Library.
+delete diagrams you no longer need from the Library and delete them for good from **Recently
+deleted** ([The Library](library.md#delete-and-restore)).
 
 ## Back up the browser library
 

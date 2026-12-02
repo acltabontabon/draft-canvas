@@ -5,6 +5,7 @@ import { Button } from '../../ui/common/Button';
 import { UniversalSearch } from '../../ui/Library/search/UniversalSearch';
 import { useSearchShortcut } from '../../ui/Library/search/useSearchShortcut';
 import { useUiStore } from '../../store/uiStore';
+import { useLibraryHost } from '../../host/library';
 import { Icon } from '../../ui/common/Icon';
 import { LibraryBrand } from '../../ui/Library/LibraryBrand';
 import { DesktopMajorWelcome } from '../../ui/Library/MajorWelcome';
@@ -83,6 +84,23 @@ export function DesktopHome() {
       focused: 0,
       scrollTop: 0,
     });
+    ui.setLibraryBrowsing(true);
+  };
+  // Something in Recently deleted: a way there, only while it holds something.
+  const host = useLibraryHost();
+  const [deletedCount, setDeletedCount] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void host?.deleted().then((items) => {
+      if (live) setDeletedCount(items.length);
+    });
+    return () => {
+      live = false;
+    };
+  }, [host, state.recovery]);
+  const showDeleted = () => {
+    const ui = useUiStore.getState();
+    ui.setLibraryWorkspace({ scope: { kind: 'deleted' }, query: '', focused: 0, scrollTop: 0 });
     ui.setLibraryBrowsing(true);
   };
   // Browsing unmounts the shelf; coming back is a new one to measure and observe.
@@ -325,6 +343,12 @@ export function DesktopHome() {
               {active?.aside && active.tiles.length > 0 && <div className="dc-desk-aside">{active.aside}</div>}
             </section>
           </>
+        )}
+        {deletedCount > 0 && (
+          <button type="button" className="dc-desk-view-all dc-desk-deleted" onClick={showDeleted}>
+            Recently deleted <span>{deletedCount}</span>
+            <Icon name="forward" size={13} />
+          </button>
         )}
       </main>
       {search}

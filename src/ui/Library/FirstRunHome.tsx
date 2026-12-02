@@ -17,9 +17,10 @@ import { DeleteDialog, RenameDialog } from './DiagramDialogs';
 import { DiagramPreview } from './DiagramPreview';
 import { MOD_SYMBOL } from '../../lib/platform';
 import { useUiStore } from '../../store/uiStore';
+import { libraryHost } from '../../host/library';
 import { ProjectNameDialog } from './ProjectDialogs';
 /** Where a shelf's "View all" opens the Library. */
-type LibraryView = { kind: 'recent' | 'all' | 'unorganized' | 'project'; projectId?: string };
+type LibraryView = { kind: 'recent' | 'all' | 'unorganized' | 'project' | 'deleted'; projectId?: string };
 import { useFocusAfterDelete } from './useFocusAfterDelete';
 import './home-shelf.css';
 
@@ -27,7 +28,9 @@ type HomeView = 'drafts' | 'recent' | 'projects';
 
 /** The web welcome and returning Home use a browser sketchbook and compact gallery shelf.
  * Browser diagrams are local drafts; Recent orders them by their most recent edit. */
-export function FirstRunHome({ session, notice, onImport, onBrowse }: {
+export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount = 0 }: {
+  /** Diagrams in Recently deleted: a way there is shown only while there are some. */
+  deletedCount?: number;
   session: DocumentSession;
   /** Shown under the brand row — the old address's moved-house notice. */
   notice?: ReactNode;
@@ -97,6 +100,26 @@ export function FirstRunHome({ session, notice, onImport, onBrowse }: {
     const tiles = rowRef.current?.querySelectorAll<HTMLButtonElement>('.dc-home-draft') ?? [];
     return tiles[Math.min(index, tiles.length - 1)] ?? sheetRef.current;
   });
+
+  // Deleting goes to Recently deleted, with Undo; only where the library's own store can't be used
+  // is it asked about and deleted for good, as before.
+  const remove = (entry: DraftSummary) => {
+    const host = libraryHost();
+    const libraryEntry = host?.entry(entry.id);
+    if (!host || !libraryEntry || !host.removable(libraryEntry)) {
+      setDeleting(entry);
+      return;
+    }
+    const moved = host.remove([entry.id]).then(async (done) => {
+      if (!done) {
+        useUiStore.getState().notify('That couldn’t be moved to Recently deleted.', 'error');
+        return;
+      }
+      await session.refreshLibrary();
+      useUiStore.getState().notify(`Moved ${entry.title} to Recently deleted`, 'info', { label: 'Undo', run: () => void host.restore([entry.id]).then(() => session.refreshLibrary()) });
+    });
+    focusAfterDelete(entry.id, recent.findIndex((candidate) => candidate.id === entry.id), moved);
+  };
   const focusRow = () => rowRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -193,7 +216,7 @@ export function FirstRunHome({ session, notice, onImport, onBrowse }: {
               <div className="dc-home-card-actions">
                 <Button icon="pencil" variant="quiet" aria-label={`Rename ${entry.title}`} title="Rename" onPointerEnter={warmModal} onFocus={warmModal} onClick={() => setRenaming(entry)} />
                 <Button icon="copy" variant="quiet" aria-label={`Duplicate ${entry.title}`} title="Duplicate" onClick={() => void session.duplicateDocument(entry.id)} />
-                <Button icon="trash" variant="quiet" aria-label={`Delete ${entry.title}`} title="Delete" onPointerEnter={warmModal} onFocus={warmModal} onClick={() => setDeleting(entry)} />
+                <Button icon="trash" variant="quiet" aria-label={`Delete ${entry.title}`} title="Delete" onPointerEnter={warmModal} onFocus={warmModal} onClick={() => remove(entry)} />
               </div>
             </div>)}
             {active.id === 'projects' && session.projects.length === 0 && <div className="dc-home-project-welcome">
@@ -204,6 +227,7 @@ export function FirstRunHome({ session, notice, onImport, onBrowse }: {
           </div>
         </section>
         {(!session.durable || hasDiagrams) && <div className={session.durable ? 'dc-home-status' : 'dc-home-warn'}><LocalNote durable={session.durable} repository={session.repository} backupWorthwhile={worthBackingUp(session.library)} /></div>}
+        {deletedCount > 0 && <button type="button" className="dc-home-view-all dc-home-deleted" onClick={() => onBrowse({ kind: 'deleted' })}>Recently deleted <span>{deletedCount}</span><Icon name="forward" size={13} /></button>}
       </main>
       {creating && <ProjectNameDialog title="New project" submitLabel="Create" submitIcon="plus" initialValue="" onClose={() => setCreating(false)}
         onSubmit={(name) => { void session.createProject(name); setCreating(false); }} />}
