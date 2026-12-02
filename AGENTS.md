@@ -896,6 +896,10 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   **Use this name** (a library title) and refused through `dismissed`. A saved search is a
   collection with a `rule`, held to the same bounds in TypeScript (`readSavedSearch`) and Rust
   (`SavedSearch::is_plausible`).
+- A project's folio (`Folio`: where it starts, its cover, its pin) is library metadata keyed by
+  project, never in the project or its files: the desktop shell's `SetFolio`, a browser's
+  `patchFolio` in `draft-canvas-library`'s `state`. Its entry ids are checked against what is
+  listed when shown; one that is gone is said to be gone and never replaced by a guess.
 - Deleting is to Recently deleted, 30 days (`DELETED_KEPT_MS`), through `LibraryHost.remove`,
   `restore` and `purge`. A browser's tombstone is library metadata (`deleted`, `deletedAt`); the
   `draft-canvas` rows are untouched, so its schema stays v5 and an older build shows the diagram.

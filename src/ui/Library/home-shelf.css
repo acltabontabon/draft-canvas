@@ -258,3 +258,19 @@
   align-self: flex-start;
   margin-top: 18px;
 }
+
+/* A project is a folio: its cover on a small stack of the sheets behind it. */
+.dc-home-folio[data-stack='2'] .dc-gallery-preview,
+.dc-home-folio[data-stack='3'] .dc-gallery-preview {
+  box-shadow:
+    4px 4px 0 -1px var(--dc-surface),
+    4px 4px 0 0 var(--dc-border);
+}
+
+.dc-home-folio[data-stack='3'] .dc-gallery-preview {
+  box-shadow:
+    4px 4px 0 -1px var(--dc-surface),
+    4px 4px 0 0 var(--dc-border),
+    8px 8px 0 -1px var(--dc-surface),
+    8px 8px 0 0 var(--dc-border);
+}

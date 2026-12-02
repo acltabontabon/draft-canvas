@@ -52,6 +52,21 @@ merged or deleted; **Not a duplicate** in a card's menu stops it being offered.
 While searching or filtering, **Save as collection…** keeps the search as a collection that lists
 whatever matches as diagrams change.
 
+## Projects
+
+A project's view starts with what is known about it: how many diagrams it holds, when one was last
+edited and which sources they are connected to, said as facts. In the desktop app it says how many
+have been found so far while a large folder is still being read.
+
+- **Start here** in a diagram's menu makes it the one the project opens on: it is shown at the top
+  of the project, larger, with **Open**. If it is moved away, the project says so and asks for
+  another; nothing is guessed.
+- **Use as cover** picks the drawing a project shows on Home; otherwise it shows the diagram it
+  starts at, or its newest.
+- **Pin project** keeps a project first, in the rail and on Home.
+
+Choosing these never moves, renames or changes a file.
+
 ## Look without opening
 
 Select a card and press `Space` for **Quick Look**: the whole diagram, larger, with where it is

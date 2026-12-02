@@ -79,7 +79,8 @@ export function Rail({ snapshot, counts, scope, onScope, onNewCollection, onNewP
       {(snapshot.projects.length > 0 || onNewProject) && (
         <div className="dc-ws-rail-group">
           <h2 className="dc-ws-rail-heading">Projects</h2>
-          {[...snapshot.projects].sort((a, b) => compareText(fold(a.name), fold(b.name))).map((project) => (
+          {/* Pinned projects first, then by name. */}
+          {[...snapshot.projects].sort((a, b) => Number(b.folio?.pinned === true) - Number(a.folio?.pinned === true) || compareText(fold(a.name), fold(b.name))).map((project) => (
             <div key={project.id}>
               {item(`project:${project.id}`, project.name, 'folder', () => onScope({ kind: 'project', id: project.id }), dropTargets ? { 'data-drop-project': project.id, ...(dropState?.(project.id) ? { 'data-drop': dropState(project.id)! } : {}) } : undefined)}
               {scope.kind === 'project' && scope.id === project.id && folders.length > 0 && (
