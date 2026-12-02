@@ -71,7 +71,8 @@ Choosing these never moves, renames or changes a file.
 
 Select a card and press `Space` for **Quick Look**: the whole diagram, larger, with where it is
 kept and when it last changed. `←` and `→` move through the list, **Open** opens the diagram, and
-`Space` or `Esc` closes Quick Look.
+`Space` or `Esc` closes Quick Look. **Versions** lists the versions its history saved; see
+[From the Library](history.md#from-the-library).
 
 ## Keep it in order
 

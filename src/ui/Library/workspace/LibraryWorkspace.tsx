@@ -13,7 +13,7 @@ import { coverageLine } from '../search/results';
 import type { WorkspaceActions } from './actions';
 import { Cards } from './Cards';
 import { Menu, type MenuItem } from './Menu';
-import { counts as countsOf, duplicateKey, duplicatesOf, listing, SMART, titleOf, type Scope, type Sort, type TimeRange } from './model';
+import { counts as countsOf, dayLabel, duplicateKey, duplicatesOf, listing, SMART, titleOf, type Scope, type Sort, type TimeRange } from './model';
 import { Folio } from './Folio';
 import { QuickLook } from './QuickLook';
 import { Rail } from './Rail';
@@ -640,6 +640,14 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
             setLook(null);
             open(entry);
           }}
+          onOpenVersion={
+            actions.openVersionCopy
+              ? (entry, document, at) => {
+                  setLook(null);
+                  actions.openVersionCopy!(entry, document, `${titleOf(entry)} (as of ${dayLabel(at)})`);
+                }
+              : undefined
+          }
           onClose={() => setLook(null)}
         />
       )}

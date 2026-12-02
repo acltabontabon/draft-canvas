@@ -6,6 +6,7 @@ import { reviewWhenRead } from '../../store/living/review';
 import { readSecureProjectFile } from '../../export/secureProject';
 import { IMPORT_ACCEPT, routeImportFile, unsupportedNotice } from '../../import/route';
 import type { DraftSummary, Project } from '../../document/types';
+import { cloneDocumentAsNew } from '../../document/factory';
 import type { LibraryEntry } from '../../library/types';
 import type { NormalizeResult } from '../../document/validate';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
@@ -290,6 +291,8 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     newProject: () => setProjectAsk({ kind: 'new' }),
     noteOf: (entry) => awarenessWords(awareness.get(entry.id)) || null,
     needsAttention,
+    // A copy with an id of its own: the diagram it came from is untouched.
+    openVersionCopy: (_entry, document, title) => void session.adoptDocument(cloneDocumentAsNew(document, title)),
     // Changes waiting from its sources: it opens on reviewing them, as the card said.
     beforeOpen: (entry) => {
       if ((awareness.get(entry.id)?.pending ?? 0) > 0) reviewWhenRead();

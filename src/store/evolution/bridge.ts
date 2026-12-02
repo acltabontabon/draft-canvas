@@ -98,6 +98,11 @@ export function installHistoryBackend(factory: () => HistoryBackend, copyKey?: (
 
 let hostCopyKeyOf: (() => CopyKey | null) | null = null;
 
+/** This host's histories, for reading only from outside the editor (the Library's Versions). */
+export function libraryHistoryBackend(): HistoryBackend {
+  return backendFactory();
+}
+
 /** The working copy a host shell has open (the desktop's file or draft), when a shell says. */
 export function hostCopyKey(): CopyKey | null {
   return hostCopyKeyOf?.() ?? null;

@@ -15,6 +15,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   shape opens its diagram on it, in the view it is drawn in. In a diagram, `⌘K` reaches **Other
   diagrams** too, with a way back. See
   [Search the library](docs/guides/keyboard-and-commands.md#search-the-library).
+- **Versions in Quick Look** — Quick Look lists a diagram's saved versions, shows one as it was,
+  and opens it as a copy, without opening or changing the diagram. See
+  [From the Library](docs/guides/history.md#from-the-library).
 - **Projects as folios** — A project opens on the diagram you choose with **Start here**, shows
   the cover you pick on Home, says what it holds and what it is connected to, and can be pinned.
   Nothing on disk moves. See [Projects](docs/guides/library.md#projects).
