@@ -4,8 +4,8 @@
 // merges into the default branch. 2.x is built on `develop/2.x`, so its pull requests left every
 // issue they finished open. `.github/workflows/close-issues.yml` runs this when one of them merges.
 //
-// Self-contained, Node built-ins only: the workflow runs it from the base branch, never from the
-// pull request, and reads the pull request's text only as data. The parsing is a pure function,
+// Self-contained, Node built-ins only: the workflow runs it from the branch the pull request merged
+// into, and reads the pull request's text only as data. The parsing is a pure function,
 // tested in tests/closing-issues.test.ts; the CLI at the bottom reads the event and calls `gh`
 // without a shell.
 

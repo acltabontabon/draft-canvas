@@ -32,8 +32,11 @@ describe('the workflow', () => {
   const workflow = readFileSync(resolve(__dirname, '../.github/workflows/close-issues.yml'), 'utf8');
 
   it('runs only for a merge into a development branch, with nothing but the right to close issues', () => {
-    expect(workflow).toMatch(/pull_request_target:\s*\n\s*types: \[closed\]\s*\n\s*branches: \['develop\/\*\*'\]/);
-    expect(workflow).toContain('if: github.event.pull_request.merged == true');
+    // `pull_request_target` is always taken from the default branch, so on `develop/2.x` it never ran.
+    expect(workflow).toMatch(/^\s{2}pull_request:\s*\n\s*types: \[closed\]\s*\n\s*branches: \['develop\/\*\*'\]/m);
+    expect(workflow).not.toMatch(/^\s*pull_request_target:/m);
+    // Merged, and from a branch of this repository: a fork's run has a read-only token, and is skipped.
+    expect(workflow).toContain('if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository');
     expect(workflow).toMatch(/^permissions: \{\}$/m);
     expect(workflow).toMatch(/permissions:\s*\n\s*contents: read\s*\n\s*issues: write/);
   });
