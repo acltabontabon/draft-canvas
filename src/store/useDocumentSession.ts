@@ -18,6 +18,7 @@ import { storageFailureNotice } from '../storage/saveFailure';
 import { getRepository, reconcileMetadata, type DraftRepository } from '../storage';
 import { IndexedDbRepository, onStorageSuperseded } from '../storage/IndexedDbRepository';
 import { onLibraryChanged, readDeletedIds } from '../storage/libraryStore';
+import { lastOpened, launchChoice, rememberOpened } from '../lib/launch';
 import { useCollabStore } from './collabStore';
 import { useUiStore } from './uiStore';
 import { deviceStyle } from './styleStore';
@@ -892,6 +893,11 @@ export function useDocumentSession(): DocumentSession {
     } else clearDocUrl();
   }, [openId, urlRouting]);
 
+  // The diagram open last, for "When Draft Canvas opens: the last diagram" (`lib/launch.ts`).
+  useEffect(() => {
+    if (openId && !sharedRef.current && !hostKind()) rememberOpened(openId);
+  }, [openId]);
+
   // Arriving at an address that names a canvas: open it once the Library is readable.
   const arrived = useRef(false);
   useEffect(() => {
@@ -907,7 +913,22 @@ export function useDocumentSession(): DocumentSession {
     }
     const id = docIdFromLocation();
     if (!id) {
-      arrivalSettled.current = true;
+      // Nothing asked for: Home, or the diagram open last when the person chose that. A link to
+      // join, a transfer or anything else in the address is a request of its own and is left to it.
+      const last = launchChoice() === 'last' && !window.location.hash ? lastOpened() : null;
+      if (!last) {
+        arrivalSettled.current = true;
+        return;
+      }
+      void Promise.all([repository.has(last), readDeletedIds()])
+        .then(async ([found, deleted]) => {
+          if (found && !deleted.has(last)) return openDocument(last);
+          notify('The diagram you had open last isn’t in this browser any more, so Draft Canvas opened on Home.');
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          arrivalSettled.current = true;
+        });
       return;
     }
     void repository

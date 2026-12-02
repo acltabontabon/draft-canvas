@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { useLibraryHost } from '../../host/library';
+import { launchChoice, setLaunchChoice, type LaunchChoice } from '../../lib/launch';
 import type { Awareness } from '../../living/contract';
 import { awarenessWords } from '../../living/review';
 import { reviewWhenRead } from '../../store/living/review';
@@ -178,14 +179,24 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     },
   };
 
+  const [launch, setLaunch] = useState<LaunchChoice>(launchChoice);
+  const chooseLaunch = (choice: LaunchChoice) => {
+    setLaunchChoice(choice);
+    setLaunch(choice);
+    useUiStore.getState().notify(choice === 'last' ? 'Draft Canvas will open the diagram you had open last.' : 'Draft Canvas will open on Home.');
+  };
   // The library's search (⌘K): the same on Home and in the gallery, with the few commands Home has.
   const searchCommands = useMemo<SearchCommand[]>(
     () => [
       { id: 'quick-draft', title: 'New Quick Draft', keywords: 'new canvas diagram blank', run: () => void session.newDocument() },
       { id: 'example', title: 'Try an example', keywords: 'starter sample', run: () => void session.newDocument(undefined, 'example') },
       { id: 'import', title: 'Import a file…', keywords: 'open upload mermaid', run: () => fileInput.current?.click() },
+      // What this browser opens on (`lib/launch.ts`): said as what choosing it will do.
+      launch === 'last'
+        ? { id: 'launch-home', title: 'Open on Home when Draft Canvas starts', keywords: 'startup launch restore last diagram home', run: () => chooseLaunch('home') }
+        : { id: 'launch-last', title: 'Open the last diagram when Draft Canvas starts', keywords: 'startup launch restore continue where left off', run: () => chooseLaunch('last') },
     ],
-    [session],
+    [session, launch],
   );
   useSearchShortcut();
   const search = (

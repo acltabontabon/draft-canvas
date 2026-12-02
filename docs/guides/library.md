@@ -7,6 +7,11 @@ Home shows two rows together: **Continue working**, with pinned diagrams first a
 worked on last, and **Projects**. Choose **View all** to open the Library. **Home** at the top left
 goes back.
 
+Draft Canvas can open on the diagram you had open last instead of Home: in the desktop app, choose
+**Settings → General → When Draft Canvas opens**; in a browser, search Home for **Open the last
+diagram when Draft Canvas starts**. A link or a file you open with Draft Canvas still comes first,
+and if that diagram is gone it opens on Home and says so.
+
 ## Find a diagram
 
 Type in **Find a diagram, a shape, a project** to narrow the list as you type. It matches names

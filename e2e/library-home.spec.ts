@@ -251,6 +251,30 @@ test.describe('Home screen', () => {
     await expect(related).toHaveCount(0);
   });
 
+  test('opens where it left off when asked to, and on Home when that diagram is gone', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Quick Draft' }).click();
+    await page.getByLabel('Diagram title').fill('Resume me');
+    await page.getByLabel('Diagram title').blur();
+    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await page.getByRole('button', { name: 'Search the library' }).click();
+    const search = page.getByRole('dialog', { name: 'Search the library' });
+    await search.getByRole('combobox').fill('when draft canvas starts');
+    await search.getByRole('option', { name: /Open the last diagram when Draft Canvas starts/ }).click();
+
+    await page.goto('/');
+    await expect(page.locator('.dc-editor')).toBeVisible();
+    await expect(page.getByLabel('Diagram title')).toHaveValue('Resume me');
+
+    // Gone (deleted), it opens on Home and says why.
+    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await page.getByRole('button', { name: 'Delete Resume me', exact: true }).click();
+    await expect(page.getByText('Moved Resume me to Recently deleted')).toBeVisible();
+    await page.goto('/');
+    await expect(page.locator('.dc-web-scene')).toBeVisible();
+    await expect(page.getByText(/had open last isn’t in this browser any more/)).toBeVisible();
+  });
+
   test('a diagram is renamed, duplicated and deleted from the Home shelf', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Quick Draft' }).click();

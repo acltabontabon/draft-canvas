@@ -1569,3 +1569,21 @@ test('a Quick Draft deleted from Home waits in Recently deleted and comes back; 
   await expect(checkout).toHaveCount(0);
   await expect(page.getByText(/Moved checkout to the (Trash|Recycle Bin)/)).toBeVisible();
 });
+
+test('opens the diagram open last when asked to in Settings', async ({ page }) => {
+  await page.goto('/');
+  const text = await documentText(page, 'Flow', 2);
+  await page.addInitScript((text) => {
+    window.__shell.seed({ recents: [{ name: 'payment-flow', text, ago: 60_000 }, { name: 'older-flow', text, ago: 600_000 }] });
+  }, text);
+  await reloadSeeded(page);
+  await expect(page.locator('.dc-desk')).toBeVisible();
+
+  const settings = await openSettings(page, 'General');
+  await settings.getByRole('radio', { name: /The diagram open last/ }).check();
+  await page.keyboard.press('Escape');
+
+  await reloadSeeded(page);
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await expect(page.locator('.dc-status-left')).toContainText('payment-flow');
+});

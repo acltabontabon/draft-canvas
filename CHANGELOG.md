@@ -25,7 +25,7 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   Nothing on disk moves. See [Projects](docs/guides/library.md#projects).
 - **Home, at a glance** — Home shows **Continue working** and **Projects** together, no tabs to
   switch: pinned diagrams first, then what you worked on last, each called by its name or by what
-  it draws.
+  it draws. Draft Canvas can also open on the diagram you had open last.
 - **A library that keeps itself in order** — An unnamed diagram is called by what it draws, with a
   name to keep or dismiss in Quick Look. **Smart** places list unfinished thoughts, architectures,
   interactions, diagrams connected to code, ones with changes to review, older ones and duplicates,
