@@ -17,7 +17,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { isRecord } from '../lib/isRecord';
 import { applyPatch, cleanCollectionName, isEmptyMeta, META_LIMITS, mergeMeta, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
-import { EXTRACTOR_VERSION, type Derived, type UserMeta } from '../library/types';
+import { EXTRACTOR_VERSION, type Derived, type Folio, type FolioChange, type UserMeta } from '../library/types';
 
 const META_DB = 'draft-canvas-library';
 const CACHE_DB = 'draft-canvas-library-cache';
@@ -26,8 +26,11 @@ const CHANNEL = 'draft-canvas-library';
 interface MetaDb extends DBSchema {
   entries: { key: string; value: UserMeta };
   collections: { key: string; value: Collection };
-  /** `seq`: the last sequence number given out. `epoch`: the cache epoch now current. */
-  state: { key: 'seq' | 'epoch'; value: number };
+  /**
+   * `seq`: the last sequence number given out. `epoch`: the cache epoch now current. `folios`: each
+   * project's folio by project id (`readFolios` reads it back).
+   */
+  state: { key: 'seq' | 'epoch' | 'folios'; value: unknown };
 }
 
 interface CachedRecord {
@@ -58,6 +61,7 @@ export const PREVIEW_CACHE = { count: 4_000, bytes: 128 * 1024 * 1024 } as const
 export interface LibraryState {
   meta: Map<string, UserMeta>;
   collections: Collection[];
+  folios: Map<string, Folio>;
   seq: number;
   epoch: number;
 }
@@ -122,12 +126,13 @@ export async function readLibraryState(): Promise<LibraryState | null> {
   if (!db) return null;
   try {
     const tx = db.transaction(['entries', 'collections', 'state'], 'readonly');
-    const [keys, values, collections, seq, epoch] = await Promise.all([
+    const [keys, values, collections, seq, epoch, folios] = await Promise.all([
       tx.objectStore('entries').getAllKeys(),
       tx.objectStore('entries').getAll(),
       tx.objectStore('collections').getAll(),
       tx.objectStore('state').get('seq'),
       tx.objectStore('state').get('epoch'),
+      tx.objectStore('state').get('folios'),
     ]);
     const meta = new Map<string, UserMeta>();
     keys.forEach((key, i) => {
@@ -137,6 +142,7 @@ export async function readLibraryState(): Promise<LibraryState | null> {
     return {
       meta,
       collections: collections.map(readCollection).filter((c): c is Collection => c !== null),
+      folios: readFolios(folios),
       seq: typeof seq === 'number' ? seq : 0,
       epoch: typeof epoch === 'number' ? epoch : 0,
     };
@@ -156,7 +162,8 @@ export async function patchLibrary(patches: readonly MetaPatch[], now = Date.now
     const tx = db.transaction(['entries', 'state'], 'readwrite');
     const entries = tx.objectStore('entries');
     const state = tx.objectStore('state');
-    let seq = (await state.get('seq')) ?? 0;
+    const stored = await state.get('seq');
+    let seq = typeof stored === 'number' ? stored : 0;
     const changed = new Map<string, UserMeta>();
     for (const patch of patches) {
       seq += 1;
@@ -233,6 +240,48 @@ export async function deleteCollection(id: string): Promise<boolean> {
       if (isEmptyMeta(next)) await cursor.delete();
       else await cursor.update(next);
     }
+    await tx.done;
+    announce();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stored folios, held to their shape and bounds; anything else is dropped. */
+export function readFolios(raw: unknown): Map<string, Folio> {
+  const folios = new Map<string, Folio>();
+  if (!isRecord(raw)) return folios;
+  for (const [project, value] of Object.entries(raw).slice(0, 500)) {
+    if (!isRecord(value) || project.length > 64) continue;
+    const id = (field: unknown) => (typeof field === 'string' && field.length > 0 && field.length <= 128 ? field : undefined);
+    const entry = id(value.entry);
+    const cover = id(value.cover);
+    folios.set(project, { pinned: value.pinned === true, ...(entry ? { entry } : {}), ...(cover ? { cover } : {}) });
+  }
+  return folios;
+}
+
+/** Changes one project's folio in one transaction. Nothing about the project or its diagrams changes. */
+export async function patchFolio(project: string, change: FolioChange): Promise<boolean> {
+  const db = await metaDb();
+  if (!db || project.length > 64) return false;
+  try {
+    const tx = db.transaction('state', 'readwrite');
+    const folios = readFolios(await tx.store.get('folios'));
+    const next: Folio = { ...(folios.get(project) ?? { pinned: false }) };
+    if (change.entry !== undefined) {
+      if (change.entry) next.entry = change.entry;
+      else delete next.entry;
+    }
+    if (change.cover !== undefined) {
+      if (change.cover) next.cover = change.cover;
+      else delete next.cover;
+    }
+    if (change.pinned !== undefined) next.pinned = change.pinned;
+    if (!next.entry && !next.cover && !next.pinned) folios.delete(project);
+    else folios.set(project, next);
+    await tx.store.put(Object.fromEntries(folios), 'folios');
     await tx.done;
     announce();
     return true;
@@ -398,7 +447,8 @@ export async function clearLibraryCache(): Promise<number | null> {
   if (!db) return null;
   try {
     const tx = db.transaction('state', 'readwrite');
-    const epoch = ((await tx.store.get('epoch')) ?? 0) + 1;
+    const was = await tx.store.get('epoch');
+    const epoch = (typeof was === 'number' ? was : 0) + 1;
     await tx.store.put(epoch, 'epoch');
     await tx.done;
     const cache = await cacheDb();

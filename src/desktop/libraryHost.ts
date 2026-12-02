@@ -15,7 +15,7 @@ import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from '../storage/previews';
 import { applyPatch, cleanCollectionName, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
-import { EXTRACTOR_VERSION, type CatalogRow, type DeletedItem, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
+import { EXTRACTOR_VERSION, type CatalogRow, type DeletedItem, type Folio, type FolioChange, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import { isRecord } from '../lib/isRecord';
 import type { DeskEntry, DesktopApi, LibraryCacheRecord, LibraryListing, LibraryPatch, LibraryRootState, LibraryUserMeta } from './api';
 
@@ -96,6 +96,7 @@ export class DesktopLibrary implements LibraryHost {
   private collections: Collection[] = [];
   private epoch = 0;
   private readOnly = false;
+  private folios = new Map<string, Folio>();
   private paused = false;
   /** A refresh or disk change heard while paused, looked at on resume. */
   private missed = false;
@@ -199,7 +200,12 @@ export class DesktopLibrary implements LibraryHost {
       listed: state.coverage.listed,
       read: entries.filter((entry) => entry.root === state.root && entry.derivedState === 'fresh').length,
     }));
-    const projects = [...this.roots.values()].filter(({ state }) => state.root !== DRAFTS).map(({ state }) => ({ id: state.root, name: state.name }));
+    const projects = [...this.roots.values()]
+      .filter(({ state }) => state.root !== DRAFTS)
+      .map(({ state }) => {
+        const folio = this.folios.get(state.root);
+        return { id: state.root, name: state.name, ...(folio ? { folio } : {}) };
+      });
     this.snapshotCache = { entries, projects, collections: this.collections, coverage, readOnly: this.readOnly };
     return this.snapshotCache;
   }
@@ -272,6 +278,9 @@ export class DesktopLibrary implements LibraryHost {
     this.readOnly = listing.readOnly;
     this.epoch = listing.epoch;
     this.collections = listing.collections.map(readCollection).filter((collection): collection is Collection => collection !== null);
+    this.folios = new Map(
+      listing.folios.map((folio) => [folio.root, { pinned: folio.pinned, ...(folio.entry ? { entry: folio.entry } : {}), ...(folio.cover ? { cover: folio.cover } : {}) }]),
+    );
     this.roots = new Map(listing.roots.map((state) => [state.root, { state, scanning: this.roots.get(state.root)?.scanning ?? false }]));
     for (const { state } of this.roots.values()) this.client.current(state.root, state.generation, this.epoch);
     const gone = [...this.entries.keys()].filter((id) => !listing.entries.some((desk) => desk.id === id));
@@ -550,6 +559,11 @@ export class DesktopLibrary implements LibraryHost {
   renameCollection(id: string, name: string): Promise<boolean> {
     const clean = cleanCollectionName(name);
     return clean ? this.collections_([{ op: 'renameCollection', id, name: clean }]) : Promise.resolve(false);
+  }
+
+  /** Kept in the shell's library metadata under the project's folder (`SetFolio`), never in it. */
+  setFolio(project: string, change: FolioChange): Promise<boolean> {
+    return this.collections_([{ op: 'setFolio', root: project, ...change }]);
   }
 
   deleteCollection(id: string): Promise<boolean> {

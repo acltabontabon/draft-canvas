@@ -16,10 +16,11 @@ import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from './previews';
 import type { Collection, MetaPatch, SavedSearch } from '../library/meta';
-import { DELETED_KEPT_MS, type CatalogRow, type DeletedItem, type Derived, type Facts, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
+import { DELETED_KEPT_MS, type CatalogRow, type DeletedItem, type Derived, type Facts, type Folio, type FolioChange, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import type { DraftRepository } from './DraftRepository';
 import {
   claimDeleted,
+  patchFolio,
   clearLibraryCache,
   forgetEntries,
   createCollection,
@@ -47,6 +48,7 @@ export class WebLibrary implements LibraryHost {
   private loaded = false;
   private projects = new Map<string, Project>();
   private collections: Collection[] = [];
+  private folios = new Map<string, Folio>();
   private epoch = 0;
   private readOnly = false;
   private paused = false;
@@ -97,6 +99,12 @@ export class WebLibrary implements LibraryHost {
     const expired = [...this.entries.values()].filter((entry) => entry.meta.deletedAt !== undefined && now - entry.meta.deletedAt >= DELETED_KEPT_MS);
     if (!this.readOnly && expired.length > 0) await this.purge(expired.map((entry) => entry.id));
     void this.readOn();
+  }
+
+  async setFolio(project: string, change: FolioChange): Promise<boolean> {
+    const done = !this.readOnly && (await patchFolio(project, change));
+    if (done) await this.relist();
+    return done;
   }
 
   removable(entry: LibraryEntry): boolean {
@@ -165,7 +173,10 @@ export class WebLibrary implements LibraryHost {
     const read = entries.filter((entry) => entry.derivedState === 'fresh').length;
     this.snapshotCache = {
       entries,
-      projects: [...this.projects.values()].map((project) => ({ id: project.id, name: project.name })),
+      projects: [...this.projects.values()].map((project) => {
+        const folio = this.folios.get(project.id);
+        return { id: project.id, name: project.name, ...(folio ? { folio } : {}) };
+      }),
       collections: this.collections,
       coverage: [{ root: ROOT, state: 'complete', listed: entries.length, read }],
       readOnly: this.readOnly,
@@ -201,6 +212,7 @@ export class WebLibrary implements LibraryHost {
     if (this.closed) return;
     this.readOnly = state === null;
     this.collections = state?.collections ?? [];
+    this.folios = state?.folios ?? new Map();
     this.projects = new Map(projects.map((project) => [project.id, project]));
     if (state && state.epoch !== this.epoch) {
       this.epoch = state.epoch;

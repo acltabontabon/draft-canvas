@@ -775,3 +775,70 @@
   color: var(--dc-text-muted);
   font-size: 13px;
 }
+
+/* A project's folio: where it starts, and what is known about it. */
+.dc-ws-folio {
+  margin: 14px 0 6px;
+}
+
+.dc-ws-folio-start {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  gap: 22px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.dc-ws-folio-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.dc-ws-folio-open:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+.dc-ws-folio-start-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dc-ws-folio-eyebrow {
+  color: var(--dc-text-faint);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.dc-ws-folio-title {
+  overflow: hidden;
+  font-family: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-size: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-ws-folio-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.dc-ws-folio-facts,
+.dc-ws-folio-note {
+  margin: 0;
+  color: var(--dc-text-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .dc-ws-folio-start {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

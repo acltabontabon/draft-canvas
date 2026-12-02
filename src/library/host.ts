@@ -6,7 +6,7 @@
 import type { SearchReply } from './client';
 import type { MetaPatch, SavedSearch } from './meta';
 import type { PreviewLook } from './preview';
-import type { DeletedItem, LibraryEntry, LibrarySnapshot, PreviewImage } from './types';
+import type { DeletedItem, FolioChange, LibraryEntry, LibrarySnapshot, PreviewImage } from './types';
 
 export interface LibraryHost {
   snapshot(): LibrarySnapshot;
@@ -32,6 +32,8 @@ export interface LibraryHost {
   renameCollection(id: string, name: string): Promise<boolean>;
   deleteCollection(id: string): Promise<boolean>;
   clearCache(): Promise<boolean>;
+  /** A project's folio: where it starts, its cover, its pin. Never moves or changes a file. */
+  setFolio(project: string, change: FolioChange): Promise<boolean>;
   /**
    * Recently deleted: what can go there (a browser's diagram, a desktop Quick Draft; never a file,
    * which goes to the system's Trash), what is there newest first, putting back, and deleting for

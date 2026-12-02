@@ -104,7 +104,7 @@ describe('facts and smart places', () => {
     meta: {},
     ...extra,
   });
-  const facts = (hash: string, extra = {}) => ({ contentHash: hash, architecture: false, interactions: false, code: false, ...extra });
+  const facts = (hash: string, extra = {}) => ({ contentHash: hash, architecture: false, interactions: false, code: false, sources: [], ...extra });
   const snapshot = (entries: LibraryEntry[]): LibrarySnapshot => ({ entries, projects: [], collections: [], coverage: [], readOnly: false });
 
   it('lists each smart place by its rule, and a diagram not read yet in none', () => {
@@ -154,5 +154,17 @@ describe('saved searches', () => {
     const state = (await readLibraryState())!;
     expect(state.collections).toEqual([{ id: made.id, name: 'Payments', rule: { query: 'payments', projects: [], range: 'week' } }]);
     expect(readCollection({ id: 'c', name: 'Odd', rule: { query: 'x', projects: [], range: 'forever' } })).toEqual({ id: 'c', name: 'Odd' });
+  });
+});
+
+describe('folios', () => {
+  it('are kept per project, set and cleared field by field, and a strange one is not read back', async () => {
+    const { patchFolio, readFolios } = await import('../../src/storage/libraryStore');
+    expect(await patchFolio('p1', { entry: 'd1', pinned: true })).toBe(true);
+    expect(await patchFolio('p1', { cover: 'd2' })).toBe(true);
+    expect((await readLibraryState())!.folios.get('p1')).toEqual({ entry: 'd1', cover: 'd2', pinned: true });
+    await patchFolio('p1', { entry: null, cover: null, pinned: false });
+    expect((await readLibraryState())!.folios.has('p1')).toBe(false);
+    expect(readFolios({ p2: { entry: 7, pinned: 'yes' }, p3: 'odd' })).toEqual(new Map([['p2', { pinned: false }]]));
   });
 });

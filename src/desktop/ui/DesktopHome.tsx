@@ -352,6 +352,7 @@ function sourcesFor(
   const draftEntry = new Map(entries.filter((entry) => entry.draft).map((entry) => [entry.draft!, entry]));
   const live = (entry: LibraryEntry) => entry.available && entry.meta.archived === undefined && entry.meta.deleted === undefined;
   const projectName = (root: string) => state.projects.find((project) => project.info.handle === root)?.info.name;
+  const folioOf = (root: string) => snapshot?.projects.find((project) => project.id === root)?.folio;
 
   // Drafts by what the library calls them; pinned ones keep their pin's order.
   const drafts = state.recovery.map((entry) => {
@@ -392,7 +393,14 @@ function sourcesFor(
     id: 'projects',
     label: 'Projects',
     empty: 'Link a folder to keep diagrams together as a project.',
-    tiles: state.projects.map((project) => projectCard(project, () => showAll({ project: project.info.handle, relPath: '' }), controller)),
+    // Pinned projects first; each covered by its chosen cover, else where it starts, else its newest.
+    tiles: [...state.projects]
+      .sort((a, b) => Number(folioOf(b.info.handle)?.pinned === true) - Number(folioOf(a.info.handle)?.pinned === true))
+      .map((project) => {
+        const folio = folioOf(project.info.handle);
+        const chosen = entries.find((entry) => entry.id === folio?.cover && entry.available) ?? entries.find((entry) => entry.id === folio?.entry && entry.available);
+        return projectCard(project, () => showAll({ project: project.info.handle, relPath: '' }), controller, chosen?.relPath);
+      }),
     more: {
       label: `All ${state.projects.length}`,
       description: `Every project, and every diagram in them`,
@@ -405,16 +413,18 @@ function sourcesFor(
 
 
 /** A project in Home's row: a stack of its diagrams, the newest drawn on top; it opens in the browse view. */
-function projectCard(project: ProjectState, open: () => void, controller: DesktopController): TileSpec {
+function projectCard(project: ProjectState, open: () => void, controller: DesktopController, coverPath?: string): TileSpec {
   const { info } = project;
-  const newest = project.files.reduce<ProjectFile | null>((best, file) => (!best || file.mtimeMs > best.mtimeMs ? file : best), null);
+  const latest = project.files.reduce<ProjectFile | null>((best, file) => (!best || file.mtimeMs > best.mtimeMs ? file : best), null);
+  // The folio's cover when it is listed; else the newest drawing, as before.
+  const newest = project.files.find((file) => file.relPath === coverPath) ?? latest;
   const meta =
     project.status === 'missing'
       ? 'Not found'
       : project.status !== 'ready'
         ? ' '
-        : newest
-          ? `${project.files.length} ${project.files.length === 1 ? 'diagram' : 'diagrams'} · ${relativeTime(newest.mtimeMs)}`
+        : latest
+          ? `${project.files.length} ${project.files.length === 1 ? 'diagram' : 'diagrams'} · ${relativeTime(latest.mtimeMs)}`
           : 'No diagrams yet';
   return {
     entryKey: `projects:${info.handle}`,

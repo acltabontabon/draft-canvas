@@ -60,4 +60,46 @@ test.describe('Projects', () => {
     await rail(page).getByRole('button', { name: /^Drafts/ }).click();
     await expect(card(page, 'Checkout Flow')).toBeVisible();
   });
+
+  test('a project is a folio: it starts where someone chose, says what it holds, and pins', async ({ page }) => {
+    await page.goto('/');
+    await newCanvas(page, 'Overview');
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await newCanvas(page, 'Checkout');
+    await page.getByRole('button', { name: 'Browse', exact: true }).click();
+    for (const name of ['Payments', 'Shipping']) {
+      await rail(page).getByRole('button', { name: 'New project', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'New project' });
+      await dialog.getByLabel('Name').fill(name);
+      await dialog.getByRole('button', { name: 'Create' }).click();
+    }
+    await rail(page).getByRole('button', { name: /^Everything/ }).click();
+    for (const name of ['Overview', 'Checkout']) {
+      await card(page, name).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Move to project…' }).click();
+      await page.getByRole('menu', { name: 'Move to project' }).getByRole('menuitemcheckbox', { name: 'Shipping' }).click();
+    }
+
+    // A plain project says what it holds and asks for nothing.
+    await rail(page).getByRole('button', { name: /^Shipping/ }).click();
+    const about = page.getByRole('region', { name: 'About Shipping' });
+    await expect(about).toContainText('2 diagrams');
+    await expect(about.getByText('Start here')).toHaveCount(0);
+
+    // Start here: chosen from a card's menu, opened from the top of the project, the file untouched.
+    await card(page, 'Overview').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Start here' }).click();
+    await expect(about.getByText('Start here', { exact: true })).toBeVisible();
+    await about.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.getByLabel('Diagram title')).toHaveValue('Overview');
+    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await expect(page.getByRole('heading', { name: 'Shipping', exact: true })).toBeVisible();
+
+    // Pinned, it comes first among projects, before Payments.
+    await about.getByRole('button', { name: 'Pin project' }).click();
+    await expect(about.getByRole('button', { name: 'Unpin project' })).toBeVisible();
+    await expect(rail(page).locator('[data-drop-project], .dc-ws-rail-item').filter({ hasText: /^(Payments|Shipping)/ }).first()).toContainText('Shipping');
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page.getByRole('group', { name: 'Projects', exact: true }).locator('.dc-home-draft-name').first()).toHaveText('Shipping');
+  });
 });
