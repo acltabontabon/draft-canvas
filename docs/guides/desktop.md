@@ -55,6 +55,8 @@ open the file. Encrypted `.dcenc` files open only in the web app.
 
 A project is an ordinary folder of `.draftcanvas` files. **New canvas here** adds a diagram to the
 current folder, and **Find a diagram** (`⌘F` on Home) searches projects, recent files and drafts.
+`⌘K` searches inside diagrams too; see
+[Search the library](keyboard-and-commands.md#search-the-library).
 **Remove from Home** forgets a project; its files stay.
 
 To move a diagram to another project, point at its tile on Home or in **Find a diagram** and choose

@@ -11,7 +11,7 @@ import { historyContent } from '../document/content';
 import { libraryShapeOf } from '../document/shape';
 import type { DraftDocument, DraftNode } from '../document/types';
 import { parseDocument } from '../document/validate';
-import { walkGraphs, type DepthPath } from '../depth/tree';
+import { ownerAt, walkGraphs, type DepthPath } from '../depth/tree';
 import { fold } from './tokens';
 import { DERIVED_LIMITS, EXTRACTOR_VERSION, type Derived, type Label } from './types';
 
@@ -56,7 +56,7 @@ function kindsOf(node: DraftNode, into: Set<string>): void {
 }
 
 /** Every room's words, names before details, room by room, until the caps. */
-function labelsOf(file: DraftDocument): { labels: Label[]; rooms: DepthPath[] } {
+function labelsOf(file: DraftDocument): { labels: Label[]; rooms: DepthPath[]; roomNames: string[] } {
   const rooms: DepthPath[] = [];
   const names: Label[] = [];
   const details: Label[] = [];
@@ -86,6 +86,7 @@ function labelsOf(file: DraftDocument): { labels: Label[]; rooms: DepthPath[] } 
   return {
     labels: kept.map(([text, elementId, room, detail]) => [text, elementId, renumber.get(room)!, detail] as const),
     rooms: used.map((room) => rooms[room]!),
+    roomNames: used.map((room) => (rooms[room]!.length === 0 ? '' : plain(ownerAt(file, rooms[room]!)?.text ?? ''))),
   };
 }
 

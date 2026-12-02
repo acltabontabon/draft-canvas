@@ -21,6 +21,7 @@ import { useUiStore } from '../../store/uiStore';
 import { Icon } from '../common/Icon';
 import { handOffFocus, useFocusReturn } from '../common/useFocusReturn';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
+import { useOtherDiagrams } from './useOtherDiagrams';
 
 interface CommandPaletteProps {
   createAt: (preset: Preset, position: { x: number; y: number }) => DraftNode | null;
@@ -113,6 +114,9 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
     return mode === 'present' ? junctions : [...jumpCommands(document, { file, path }), ...junctions];
   }, [stage, searching, mode, document, path, outer]);
 
+  // Other diagrams found by the library's search, under this diagram's own rows; not while presenting.
+  const others = useOtherDiagrams(query, !stage && searching && mode !== 'present');
+
   const rows = useMemo<RankedEntry<Entry>[]>(() => {
     if (stage) return rank(query, stage.options);
     if (!commands) return [];
@@ -135,8 +139,10 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
       groupOf(entry) === 'jump' ? -JUMP_RANK_PENALTY : frequencyBonus(entry.id),
     );
     let shown = 0;
-    return ranked.filter((row) => (groupOf(row.entry) === 'jump' ? shown++ < JUMP_LIMIT : true));
-  }, [stage, query, commands, jumps]);
+    const here = ranked.filter((row) => (groupOf(row.entry) === 'jump' ? shown++ < JUMP_LIMIT : true));
+    // Already ranked by the library's own tiers, so listed as found rather than ranked again.
+    return [...here, ...others.rows.map((entry) => ({ entry, score: 0, indices: [] }))];
+  }, [stage, query, commands, jumps, others.rows]);
 
   // Nothing else may keep competing for the keyboard. (State starts fresh on its own: the body
   // only exists while the palette is open.)
@@ -197,7 +203,7 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
         return;
       }
       // Only a real command earns a place in history — a jump target is a place, not an action.
-      if (!root.startsWith('jump-')) recordUse(root);
+      if (!root.startsWith('jump-') && !root.startsWith('elsewhere-')) recordUse(root);
     },
     [buildContext, returnFocusTo, setOpen],
   );
@@ -390,6 +396,7 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
             <kbd>Esc</kbd> {stage ? 'back' : 'close'}
           </span>
           <span className="dc-palette-footer-spacer" />
+          {others.coverage && <span className="dc-palette-coverage">{others.coverage}</span>}
           <span>
             <kbd>{MOD_SYMBOL}</kbd>
             <kbd>K</kbd>

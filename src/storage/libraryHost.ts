@@ -107,6 +107,7 @@ export class WebLibrary implements LibraryHost {
     const read = entries.filter((entry) => entry.derivedState === 'fresh').length;
     this.snapshotCache = {
       entries,
+      projects: [...this.projects.values()].map((project) => ({ id: project.id, name: project.name })),
       collections: this.collections,
       coverage: [{ root: ROOT, state: 'complete', listed: entries.length, read }],
       readOnly: this.readOnly,
@@ -162,6 +163,7 @@ export class WebLibrary implements LibraryHost {
         root: ROOT,
         origin: 'browser',
         name: summary.title,
+        documentId: summary.id,
         project: summary.projectId,
         updatedAt: summary.updatedAt,
         createdAt: summary.createdAt,
@@ -188,6 +190,10 @@ export class WebLibrary implements LibraryHost {
   /** Stops reading diagrams (a diagram is open); `resume` carries on where it stopped. */
   pause(): void {
     this.paused = true;
+  }
+
+  readingPaused(): boolean {
+    return this.paused;
   }
 
   resume(): void {

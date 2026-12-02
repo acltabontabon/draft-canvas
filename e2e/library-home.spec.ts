@@ -35,7 +35,7 @@ test.describe('Home screen', () => {
     await expect(page.getByRole('heading', { name: /A little space.*A clearer picture/ })).toBeVisible();
     await expect(page.getByRole('tablist')).toHaveCount(0);
     await expect(page.getByRole('group', { name: 'Starters' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Find a diagram' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Search the library' })).toHaveCount(0);
     await expect(page.locator('.dc-home-shelf-head')).toHaveCSS('border-bottom-width', '1px');
     await expect(page.getByRole('button', { name: 'New project', exact: true })).toBeVisible();
   });
@@ -51,7 +51,7 @@ test.describe('Home screen', () => {
     await dialog.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Show the Architecture project' })).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Find a diagram' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Search the library' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show the Architecture project' }).click();
     await expect(page.getByRole('heading', { name: 'Architecture', exact: true })).toBeVisible();
     await expect(page.getByRole('searchbox')).toHaveCount(0);
@@ -65,7 +65,7 @@ test.describe('Home screen', () => {
     await expect(page.locator('.dc-node')).toHaveCount(6);
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await expect(page.getByRole('tab')).toHaveText(['Drafts', 'Recent', 'Projects']);
-    await expect(page.getByRole('button', { name: 'Find a diagram' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Search the library' })).toBeVisible();
     await page.getByRole('button', { name: 'Quick Draft' }).focus();
     await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('tab', { name: 'Drafts' })).toBeFocused();
@@ -90,7 +90,13 @@ test.describe('Home screen', () => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Try an example' }).click();
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
-    await page.getByRole('button', { name: 'Find a diagram' }).click();
+    // The header's search is the library's own (⌘K); `/` still opens the gallery's search.
+    await page.getByRole('button', { name: 'Search the library' }).click();
+    await expect(page.getByRole('dialog', { name: 'Search the library' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Search the library' })).toHaveCount(0);
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('/');
     const search = page.getByPlaceholder('Search diagrams…');
     await expect(search).toBeFocused();
     await search.fill('store');
@@ -139,7 +145,7 @@ test.describe('Home screen', () => {
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(page.locator('.dc-web-scene')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Find a diagram' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Search the library' })).toHaveCount(0);
     await expect(page.locator('.dc-home-shelf-head')).toBeVisible();
   });
 

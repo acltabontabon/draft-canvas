@@ -15,6 +15,8 @@ import { LocalNote } from './LocalNote';
 import { WebHomeScene } from './WebHomeScene';
 import { DeleteDialog, RenameDialog } from './DiagramDialogs';
 import { DiagramPreview } from './DiagramPreview';
+import { MOD_SYMBOL } from '../../lib/platform';
+import { useUiStore } from '../../store/uiStore';
 import { ProjectNameDialog } from './ProjectSidebar';
 import type { LibraryView } from './libraryFilter';
 import { useFocusAfterDelete } from './useFocusAfterDelete';
@@ -123,7 +125,7 @@ export function FirstRunHome({ session, notice, onImport, onBrowse }: {
       <main className="dc-home-inner">
         <header className="dc-home-head">
           <LibraryBrand />
-          {hasDiagrams && <Button variant="quiet" icon="search" title="Find a diagram" onClick={() => onBrowse({ kind: 'all' }, true)} />}
+          {hasDiagrams && <Button variant="quiet" icon="search" title={`Search the library (${MOD_SYMBOL}K)`} aria-label="Search the library" onClick={() => useUiStore.getState().setUniversalSearchOpen(true)} />}
         </header>
         {notice}
         <WebHomeScene

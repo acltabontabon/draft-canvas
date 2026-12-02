@@ -26,6 +26,8 @@ export type CommandGroup =
   | 'flow'
   | 'openPoints'
   | 'jump'
+  /** Diagrams other than this one, found by the library's search (`ui/Editor/useOtherDiagrams.ts`). */
+  | 'elsewhere'
   | 'view'
   | 'canvas';
 
@@ -49,6 +51,7 @@ export const GROUP_LABELS: Record<CommandGroup, string> = {
   flow: 'Flows',
   openPoints: 'Open points',
   jump: 'Jump to',
+  elsewhere: 'Other diagrams',
   view: 'View',
   canvas: 'Canvas',
 };

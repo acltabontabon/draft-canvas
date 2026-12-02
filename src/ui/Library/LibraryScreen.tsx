@@ -34,6 +34,9 @@ import { BLOCKED_BY_OLDER_TAB, onStorageBlocked } from '../../storage/upgradeFen
 import { ProjectSidebar } from './ProjectSidebar';
 import { headingFor, visibleCanvases, type LibrarySort } from './libraryFilter';
 import { useFocusAfterDelete } from './useFocusAfterDelete';
+import { UniversalSearch } from './search/UniversalSearch';
+import type { SearchCommand } from './search/results';
+import { useSearchShortcut } from './search/useSearchShortcut';
 
 /**
  * The web Home and Canvas Gallery: local diagrams, optionally grouped into projects.
@@ -227,6 +230,27 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     },
   };
 
+  // The library's search (⌘K): the same on Home and in the gallery, with the few commands Home has.
+  const searchCommands = useMemo<SearchCommand[]>(
+    () => [
+      { id: 'quick-draft', title: 'New Quick Draft', keywords: 'new canvas diagram blank', run: () => void session.newDocument() },
+      { id: 'example', title: 'Try an example', keywords: 'starter sample', run: () => void session.newDocument(undefined, 'example') },
+      { id: 'import', title: 'Import a file…', keywords: 'open upload mermaid', run: () => fileInput.current?.click() },
+    ],
+    [session],
+  );
+  useSearchShortcut();
+  const search = (
+    <UniversalSearch
+      commands={searchCommands}
+      onOpenProject={(projectId) => {
+        setView({ kind: 'project', projectId });
+        setSearchQuery('');
+        setBrowsing(true);
+      }}
+    />
+  );
+
   const fileInputElement = (
     <input
       ref={fileInput}
@@ -297,6 +321,7 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
         }} />
         {fileInputElement}
         {secureImport}
+        {search}
       </div>
     );
   }
@@ -365,6 +390,7 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
 
         {fileInputElement}
         {restoreInputElement}
+        {search}
 
         <div className="dc-library-body">
           <section className="dc-library-list" ref={listRef}>
