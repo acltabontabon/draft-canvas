@@ -16,7 +16,7 @@ import { notifyLoadFailure } from '../common/notifyLoadFailure';
 import { FirstRunHome } from './FirstRunHome';
 import { relativeTime } from '../../lib/relativeTime';
 import { DeleteDialog, RenameDialog } from './DiagramDialogs';
-import { DocumentPreview } from './DocumentPreview';
+import { DiagramPreview } from './DiagramPreview';
 import { GalleryHeading } from './GalleryHeading';
 import { LibraryBrand } from './LibraryBrand';
 import { LocalNote } from './LocalNote';
@@ -426,7 +426,7 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
                       void session.openDocument(entry.id);
                     }}
                   >
-                    <DocumentPreview shape={entry.shape} />
+                    <DiagramPreview entryId={entry.id} shape={entry.shape} />
                     <span className="dc-library-item-text">
                       <span className="dc-library-item-title">{entry.title}</span>
                       {/* Element and connector counts used to live here. They said nothing anyone

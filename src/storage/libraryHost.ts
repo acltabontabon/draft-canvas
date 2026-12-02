@@ -11,6 +11,9 @@
 
 import type { DraftSummary, Project } from '../document/types';
 import { LibraryClient, type SearchReply } from '../library/client';
+import type { LibraryHost } from '../library/host';
+import type { PreviewLook } from '../library/preview';
+import { Previews, type PreviewImage } from './previews';
 import type { Collection, MetaPatch } from '../library/meta';
 import type { CatalogRow, Derived, LibraryEntry, LibrarySnapshot, UserMeta } from '../library/types';
 import type { DraftRepository } from './DraftRepository';
@@ -29,7 +32,7 @@ const ROOT = 'browser';
 
 const revisionOf = (summary: DraftSummary) => summary.contentStamp ?? `u:${summary.updatedAt}`;
 
-export class WebLibrary {
+export class WebLibrary implements LibraryHost {
   private entries = new Map<string, LibraryEntry>();
   /** The revision each kept derived record was read from. The records themselves go to the worker: the page keeps no diagram's words. */
   private fresh = new Map<string, string>();
@@ -39,6 +42,8 @@ export class WebLibrary {
   private epoch = 0;
   private readOnly = false;
   private paused = false;
+  /** A refresh asked for while paused, done on resume. */
+  private missed = false;
   private reading = false;
   private closed = false;
   /** Read next, before the rest: diagrams just saved or on screen. */
@@ -50,9 +55,26 @@ export class WebLibrary {
   private readonly repository: DraftRepository;
   private readonly client: LibraryClient;
 
+  private readonly previews: Previews;
+
   constructor(repository: DraftRepository, client: LibraryClient = new LibraryClient()) {
     this.repository = repository;
     this.client = client;
+    this.previews = new Previews(client, async (ids) => (await repository.peekBodies?.(ids)) ?? new Map());
+  }
+
+  /** While a diagram is open nothing is listed or read: a save there is looked at back on Home. */
+  refresh(): Promise<void> {
+    if (this.paused) {
+      this.missed = true;
+      return Promise.resolve();
+    }
+    return this.relist();
+  }
+
+  preview(id: string, look: PreviewLook, lookKey: string): Promise<PreviewImage | null> {
+    const entry = this.entries.get(id);
+    return entry ? this.previews.get(id, entry.revision, look, lookKey) : Promise.resolve(null);
   }
 
   /** Lists the library and starts reading what has not been read. Resolves once listed. */
@@ -65,8 +87,13 @@ export class WebLibrary {
   close(): void {
     this.closed = true;
     this.stopListening();
+    this.previews.close();
     this.client.close();
     this.listeners.clear();
+  }
+
+  entry(id: string): LibraryEntry | undefined {
+    return this.entries.get(id);
   }
 
   subscribe(listener: (snapshot: LibrarySnapshot) => void): () => void {
@@ -165,7 +192,10 @@ export class WebLibrary {
 
   resume(): void {
     this.paused = false;
-    void this.readOn();
+    if (this.missed) {
+      this.missed = false;
+      void this.relist();
+    } else void this.readOn();
   }
 
   /** Reads these next, ahead of the rest: a diagram just saved, or entries on screen. */

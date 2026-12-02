@@ -178,6 +178,7 @@ describe('the dependency rules are kept', () => {
   // `edges/bundles`. `collab/` imports `document/`, `depth/` and `lib/`. `history/` imports
   // `document/` and `depth/`, plus `collab/selective`'s `changeKeys`. `continuation/` also imports
   // `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/`."
+  const LIBRARY_FROM_ELSEWHERE = ['src/lib/sha256.ts', 'src/lib/isRecord.ts', 'src/render/svg/document.ts', 'src/render/text/measure.ts', 'src/nodes/technology.ts'];
   it.each([
     ['document', within('lib')],
     ['depth', within('document')],
@@ -226,7 +227,9 @@ describe('the dependency rules are kept', () => {
     ['evolution', (to: string) => within('document', 'depth')(to) || EVOLUTION_FROM_ELSEWHERE.includes(to)],
     // The library reads diagrams in its worker: the file, its rooms and the one SHA-256, nothing of
     // the editor, so the worker loads without a page around it.
-    ['library', (to: string) => within('document', 'depth')(to) || to === 'src/lib/sha256.ts' || to === 'src/lib/isRecord.ts'],
+    // Its worker also draws previews with the one renderer (`library/preview.ts`), the text measurer
+    // the canvas uses and the technology logos; never a renderer of its own.
+    ['library', (to: string) => within('document', 'depth')(to) || LIBRARY_FROM_ELSEWHERE.includes(to)],
   ] as const)('%s/ imports only what it is allowed to', (layer, allowed) => {
     expect(strays(layer, allowed)).toEqual([]);
   });

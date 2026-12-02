@@ -1693,3 +1693,31 @@
   color: var(--dc-text-faint);
   font-variant-numeric: tabular-nums;
 }
+
+/* A file drawn as it looks, by the library (`DocTile.tsx`): over the silhouette once ready, whole,
+   on its own canvas colour, faded in once. */
+.dc-desk-tile-image {
+  position: absolute;
+  inset: 5px;
+  width: calc(100% - 10px);
+  height: calc(100% - 10px);
+  object-fit: contain;
+  border-radius: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dc-dur-slow) ease;
+}
+
+.dc-starter-swatch[data-painted] > .dc-desk-tile-image {
+  opacity: 1;
+}
+
+.dc-starter-swatch[data-painted] > .dc-starter-glyph {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-desk-tile-image {
+    transition: none;
+  }
+}

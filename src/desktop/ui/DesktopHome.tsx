@@ -424,6 +424,7 @@ function projectCard(project: ProjectState, open: () => void, controller: Deskto
           thumbnail: {
             key: `project:${info.handle}:${newest.relPath}:${newest.mtimeMs}:${newest.size}`,
             load: () => controller.peek({ kind: 'project', project: info.handle, relPath: newest.relPath }),
+            place: { root: info.handle, relPath: newest.relPath },
           },
         }
       : {}),
