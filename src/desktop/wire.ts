@@ -166,7 +166,8 @@ name: string, mtimeMs: number, size: number,
  * nothing has been listed.
  */
 revision: string, available: boolean, documentId?: string, meta: UserMeta, derived?: LibraryDerived, };
-export type LibraryCollection = { id: string, name: string, };
+export type LibrarySavedSearch = { query: string, projects: Array<string>, range: string, };
+export type LibraryCollection = { id: string, name: string, rule?: LibrarySavedSearch, };
 export type LibraryFolio = { root: string, entry?: string, cover?: string, pinned: boolean, };
 export type LibraryListing = { readOnly: boolean, epoch: number, seq: number, roots: Array<LibraryRootState>, entries: Array<DeskEntry>, collections: Array<LibraryCollection>, folios: Array<LibraryFolio>, };
 export type ScanDelta = { root: string, generation: number, coverage: LibraryCoverage, added: Array<DeskEntry>,
@@ -196,6 +197,10 @@ export type LibraryCachePut = { stored: number,
  * The root's generation or the cache's epoch moved on since the job began: nothing was kept.
  */
 stale: boolean, };
-export type LibraryPatch = { "op": "pin", entry: string, } | { "op": "unpin", entry: string, } | { "op": "archive", entry: string, } | { "op": "unarchive", entry: string, } | { "op": "addTo", entry: string, collection: string, } | { "op": "removeFrom", entry: string, collection: string, } | { "op": "setTitle", entry: string, text: string | null, } | { "op": "opened", entry: string, } | { "op": "edited", entry: string, } | { "op": "dismiss", entry: string, key: string, } | { "op": "createCollection", id: string, name: string, } | { "op": "renameCollection", id: string, name: string, } | { "op": "deleteCollection", id: string, } | { "op": "setFolio", root: string, entry?: string | null, cover?: string | null, pinned?: boolean, };
+export type LibraryPatch = { "op": "pin", entry: string, } | { "op": "unpin", entry: string, } | { "op": "archive", entry: string, } | { "op": "unarchive", entry: string, } | { "op": "addTo", entry: string, collection: string, } | { "op": "removeFrom", entry: string, collection: string, } | { "op": "setTitle", entry: string, text: string | null, } | { "op": "opened", entry: string, } | { "op": "edited", entry: string, } | { "op": "dismiss", entry: string, key: string, } | { "op": "createCollection", id: string, name: string,
+/**
+ * A saved search (`SavedSearch`), when the collection is one.
+ */
+rule?: LibrarySavedSearch, } | { "op": "renameCollection", id: string, name: string, } | { "op": "deleteCollection", id: string, } | { "op": "setFolio", root: string, entry?: string | null, cover?: string | null, pinned?: boolean, };
 export type LibraryMetaUpdated = { seq: number, readOnly: boolean, };
 export type LibraryCleared = { epoch: number, };

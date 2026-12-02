@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use store::{
     is_entry_id, is_key, new_entry_id, plain_text, Binding, Collection, EntryRec, Folio, Held,
-    Meta, RootRec, Store, MAX_COLLECTIONS, MAX_COLLECTION_NAME_CHARS, MAX_DISMISSED,
+    Meta, RootRec, SavedSearch, Store, MAX_COLLECTIONS, MAX_COLLECTION_NAME_CHARS, MAX_DISMISSED,
     MAX_DOCUMENT_ID_CHARS, MAX_EDITED_DAYS, MAX_ENTRIES, MAX_PENDING_DIRS, MAX_TITLE_CHARS,
 };
 
@@ -210,6 +210,9 @@ pub struct DeskEntry {
 pub struct CollectionInfo {
     pub id: String,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rule: Option<SavedSearch>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -365,6 +368,10 @@ pub enum Patch {
     CreateCollection {
         id: String,
         name: String,
+        /// A saved search (`SavedSearch`), when the collection is one.
+        #[serde(default)]
+        #[ts(optional)]
+        rule: Option<SavedSearch>,
     },
     RenameCollection {
         id: String,
@@ -871,6 +878,7 @@ impl Library {
                 .map(|(id, c)| CollectionInfo {
                     id: id.clone(),
                     name: c.name.clone(),
+                    rule: c.rule.clone(),
                 })
                 .collect(),
             folios: meta
@@ -1847,7 +1855,14 @@ fn apply_patch(meta: &mut Meta, linked: &[Linked], seq: u64, patch: Patch) -> Re
             let extra = dismissed.len().saturating_sub(MAX_DISMISSED);
             dismissed.drain(..extra);
         }
-        Patch::CreateCollection { id, name: text } => {
+        Patch::CreateCollection {
+            id,
+            name: text,
+            rule,
+        } => {
+            if rule.as_ref().is_some_and(|rule| !rule.is_plausible()) {
+                return Err(AppError::bad_request("a saved search"));
+            }
             if !is_key(&id) {
                 return Err(AppError::bad_request("a collection id"));
             }
@@ -1858,12 +1873,14 @@ fn apply_patch(meta: &mut Meta, linked: &[Linked], seq: u64, patch: Patch) -> Re
                     "The library already has as many collections as it can keep.",
                 ));
             }
-            meta.collections.insert(id, Collection { name, seq });
+            meta.collections.insert(id, Collection { name, seq, rule });
         }
         Patch::RenameCollection { id, name: text } => {
             collection(meta, &id)?;
             let name = name(&text)?;
-            meta.collections.insert(id, Collection { name, seq });
+            // A renamed saved search finds what it found before.
+            let rule = meta.collections.get(&id).and_then(|c| c.rule.clone());
+            meta.collections.insert(id, Collection { name, seq, rule });
         }
         Patch::DeleteCollection { id } => {
             meta.collections.remove(&id);

@@ -13,7 +13,11 @@ import type { DraftDocument, DraftNode } from '../document/types';
 import { parseDocument } from '../document/validate';
 import { ownerAt, walkGraphs, type DepthPath } from '../depth/tree';
 import { fold } from './tokens';
+import { suggestTitle } from './titles';
 import { DERIVED_LIMITS, EXTRACTOR_VERSION, type Derived, type Label } from './types';
+import { C4_TEXT_TYPES } from '../document/types';
+
+const PARTS = new Set<string>(C4_TEXT_TYPES);
 
 /** A diagram read for the library, before its fingerprint is worked out (`contentHash`). */
 export interface Extracted {
@@ -110,13 +114,16 @@ export function extractDocument(file: DraftDocument): Extracted {
   let edges = 0;
   let flows = 0;
   let rooms = 0;
+  let parts = 0;
   walkGraphs(file, (graph) => {
     rooms += 1;
     nodes += graph.nodes.length;
+    for (const node of graph.nodes) if (PARTS.has(node.type)) parts += 1;
     edges += graph.edges.length;
     flows += graph.flows.length;
     for (const node of graph.nodes) kindsOf(node, kinds);
   });
+  const suggestion = suggestTitle(file);
   // What is drawn, without what only names or dates the file: copies and re-imports match.
   const { metadata: _metadata, ...drawn } = historyContent(file);
   return {
@@ -129,6 +136,8 @@ export function extractDocument(file: DraftDocument): Extracted {
       counts: { nodes, edges, flows, rooms },
       shape: libraryShapeOf(file.nodes, file.edges),
       sources: (file.sources ?? []).map((source) => source.name).slice(0, DERIVED_LIMITS.sources),
+      parts,
+      ...(suggestion ? { suggestion } : {}),
     },
     canonical: canonicalJson(drawn),
   };

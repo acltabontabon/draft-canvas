@@ -50,6 +50,7 @@ const derived = (title: string, labels: string[], kinds: string[] = []): Derived
   shape: { v: 1, nodes: [], edges: [] } as unknown as Derived['shape'],
   contentHash: 'x',
   sources: [],
+  parts: 0,
 });
 
 const row = (id: string, name: string, extra: Partial<CatalogRow> = {}): CatalogRow => ({ id, name, activity: 0, ...extra });

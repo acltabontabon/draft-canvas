@@ -16,7 +16,7 @@
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { isRecord } from '../lib/isRecord';
-import { applyPatch, cleanCollectionName, isEmptyMeta, META_LIMITS, mergeMeta, readMeta, type Collection, type MetaPatch } from '../library/meta';
+import { applyPatch, cleanCollectionName, isEmptyMeta, META_LIMITS, mergeMeta, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
 import { EXTRACTOR_VERSION, type Derived, type UserMeta } from '../library/types';
 
 const META_DB = 'draft-canvas-library';
@@ -136,7 +136,7 @@ export async function readLibraryState(): Promise<LibraryState | null> {
     });
     return {
       meta,
-      collections: collections.filter((c) => isRecord(c) && typeof c.id === 'string' && typeof c.name === 'string'),
+      collections: collections.map(readCollection).filter((c): c is Collection => c !== null),
       seq: typeof seq === 'number' ? seq : 0,
       epoch: typeof epoch === 'number' ? epoch : 0,
     };
@@ -179,14 +179,14 @@ export async function patchLibrary(patches: readonly MetaPatch[], now = Date.now
   }
 }
 
-export async function createCollection(name: string): Promise<Collection | null> {
+export async function createCollection(name: string, rule?: SavedSearch): Promise<Collection | null> {
   const clean = cleanCollectionName(name);
   const db = await metaDb();
   if (!clean || !db) return null;
   try {
     const tx = db.transaction('collections', 'readwrite');
     if ((await tx.store.count()) >= META_LIMITS.collections) return null;
-    const collection = { id: `c_${crypto.randomUUID().replace(/-/g, '')}`, name: clean };
+    const collection: Collection = { id: `c_${crypto.randomUUID().replace(/-/g, '')}`, name: clean, ...(rule ? { rule } : {}) };
     await tx.store.put(collection);
     await tx.done;
     announce();
@@ -202,8 +202,10 @@ export async function renameCollection(id: string, name: string): Promise<boolea
   if (!clean || !db) return false;
   try {
     const tx = db.transaction('collections', 'readwrite');
-    if (!(await tx.store.get(id))) return false;
-    await tx.store.put({ id, name: clean });
+    const here = readCollection(await tx.store.get(id));
+    if (!here) return false;
+    // A renamed saved search finds what it found before.
+    await tx.store.put({ ...here, name: clean });
     await tx.done;
     announce();
     return true;
@@ -435,9 +437,8 @@ export function readLibraryBackup(raw: unknown): LibraryBackup | null {
     if (!isEmptyMeta(read)) entries[id] = read;
   }
   const collections = raw.collections
-    .filter((c): c is Record<string, unknown> => isRecord(c) && typeof c.id === 'string' && c.id.length <= 64 && typeof c.name === 'string')
-    .map((c) => ({ id: c.id as string, name: cleanCollectionName(c.name as string) }))
-    .filter((c) => c.name)
+    .map(readCollection)
+    .filter((c): c is Collection => c !== null)
     .slice(0, META_LIMITS.collections);
   return { v: 1, entries, collections };
 }
@@ -460,7 +461,7 @@ export async function importLibrary(backup: LibraryBackup, ids: ReadonlyMap<stri
       else if (here.name !== collection.name) {
         const id = `c_${crypto.randomUUID().replace(/-/g, '')}`;
         renamed.set(collection.id, id);
-        await collections.put({ id, name: cleanCollectionName(`${collection.name} (restored)`) });
+        await collections.put({ ...collection, id, name: cleanCollectionName(`${collection.name} (restored)`) });
       }
     }
     const entries = tx.objectStore('entries');

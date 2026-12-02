@@ -195,9 +195,10 @@ jobs:
       # Published guides are part of the site; validate rendering without rebuilding the editor.
       - run: npm run site:build
 
-  # Split individual tests across four runners per engine, six for the slower WebKit suite.
+  # Split individual tests across four runners for Chromium and seven for Firefox and WebKit.
   # Keep one worker per runner: parallel browsers on one CPU compete for frames and make
-  # interaction tests less stable. Firefox and WebKit use six shards to fit the journey timeout.
+  # interaction tests less stable. Firefox and WebKit use seven shards to fit the journey timeout:
+  # with six, a WebKit shard took 14 of its 15 minutes and the library's journeys pushed it over.
   # Retries stay on so a flaky test is *identified*: `--fail-on-flaky-tests` fails when a test only
   # passed on its retry, so a flake is fixed, not tolerated.
   e2e:
@@ -213,8 +214,10 @@ jobs:
         include:
           - { browser: firefox, shard: 5 }
           - { browser: firefox, shard: 6 }
+          - { browser: firefox, shard: 7 }
           - { browser: webkit, shard: 5 }
           - { browser: webkit, shard: 6 }
+          - { browser: webkit, shard: 7 }
     env:
       PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
       DC_TEST_BUILT: '1'
@@ -260,7 +263,7 @@ jobs:
       - run: chmod +x relay/target/release/draft-canvas-relay && relay/target/release/draft-canvas-relay --version
       - id: journeys
         timeout-minutes: 15
-        run: npm run e2e -- --fully-parallel --shard=${{ matrix.shard }}/${{ matrix.browser == 'chromium' && 4 || 6 }} --fail-on-flaky-tests
+        run: npm run e2e -- --fully-parallel --shard=${{ matrix.shard }}/${{ matrix.browser == 'chromium' && 4 || 7 }} --fail-on-flaky-tests
       # These small artifact suites run once per engine, not once per journey shard. They consume
       # the verified build above; neither needs the site's dependencies or a rebuild.
       - if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' && matrix.shard == 1 && matrix.browser == 'chromium' }}

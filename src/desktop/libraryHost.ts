@@ -10,10 +10,11 @@
  */
 
 import { LibraryClient, type SearchReply } from '../library/client';
+import { factsOf } from '../library/facts';
 import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from '../storage/previews';
-import { applyPatch, cleanCollectionName, readMeta, type Collection, type MetaPatch } from '../library/meta';
+import { applyPatch, cleanCollectionName, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
 import { EXTRACTOR_VERSION, type CatalogRow, type DeletedItem, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import { isRecord } from '../lib/isRecord';
 import type { DeskEntry, DesktopApi, LibraryCacheRecord, LibraryListing, LibraryPatch, LibraryRootState, LibraryUserMeta } from './api';
@@ -238,6 +239,7 @@ export class DesktopLibrary implements LibraryHost {
       available: desk.available,
       revision: desk.revision,
       derivedState: policy === 'namesOnly' ? 'namesOnly' : derived ? 'fresh' : 'pending',
+      ...(derived && policy !== 'namesOnly' ? { facts: factsOf(derived) } : {}),
       meta: metaFromShell(desk.meta),
     };
   }
@@ -269,7 +271,7 @@ export class DesktopLibrary implements LibraryHost {
     if (this.closed) return;
     this.readOnly = listing.readOnly;
     this.epoch = listing.epoch;
-    this.collections = listing.collections;
+    this.collections = listing.collections.map(readCollection).filter((collection): collection is Collection => collection !== null);
     this.roots = new Map(listing.roots.map((state) => [state.root, { state, scanning: this.roots.get(state.root)?.scanning ?? false }]));
     for (const { state } of this.roots.values()) this.client.current(state.root, state.generation, this.epoch);
     const gone = [...this.entries.keys()].filter((id) => !listing.entries.some((desk) => desk.id === id));
@@ -471,7 +473,7 @@ export class DesktopLibrary implements LibraryHost {
           records.push({ id: result.id, revision: result.revision, record: result.derived });
           this.mark(result.id, 'fresh', result.revision);
           const read = this.entries.get(result.id);
-          if (read) this.entries.set(result.id, { ...read, shape: result.derived.shape });
+          if (read) this.entries.set(result.id, { ...read, shape: result.derived.shape, facts: factsOf(result.derived) });
         } else this.mark(result.id, result.failed ?? 'unreadable', result.revision);
       }
       if (records.length > 0) {
@@ -539,10 +541,10 @@ export class DesktopLibrary implements LibraryHost {
     return true;
   }
 
-  async createCollection(name: string): Promise<{ id: string; name: string } | null> {
+  async createCollection(name: string, rule?: SavedSearch): Promise<{ id: string; name: string } | null> {
     const clean = cleanCollectionName(name);
     const id = `c_${crypto.randomUUID().replace(/-/g, '')}`;
-    return clean && (await this.collections_([{ op: 'createCollection', id, name: clean }])) ? { id, name: clean } : null;
+    return clean && (await this.collections_([{ op: 'createCollection', id, name: clean, ...(rule ? { rule } : {}) }])) ? { id, name: clean } : null;
   }
 
   renameCollection(id: string, name: string): Promise<boolean> {

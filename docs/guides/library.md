@@ -22,6 +22,34 @@ For results from every place at once, with shapes you can open directly, press `
 
 The Library remembers where you were when you open a diagram and come back.
 
+## Names, smart places and duplicates
+
+A diagram nobody named is called by what it draws, in grey: a title written on the canvas (a Text
+heading, or a line starting with `#`), else its one flow's name, else its two most connected parts,
+such as **Auth / Token endpoint**. One that draws nothing nameable is **Untitled draft** and the
+day it was made. Quick Look offers the name with **Use this name** or **Dismiss**; using it names
+the diagram in the Library and leaves the file as it is. A name someone gave always wins.
+
+**Smart** in the rail lists diagrams by a rule, each saying its rule at the top, and shows only
+places that hold something:
+
+| Place | Lists |
+| --- | --- |
+| Unfinished thoughts | Diagrams nobody has named yet, in no project |
+| Architecture | Three or more parts and two or more connectors |
+| Interactions | A flow or a sequence |
+| Connected to code | One or more connected sources |
+| Needs attention | Changes read from their sources waiting to be reviewed |
+| From a while ago | Not opened or edited in 90 days |
+| Duplicates | The same drawing kept more than once |
+
+Until every diagram has been read, a place says how many are still to read. **Duplicates** says
+whether two are copies of one diagram or draw the same under different names, and nothing there is
+merged or deleted; **Not a duplicate** in a card's menu stops it being offered.
+
+While searching or filtering, **Save as collection…** keeps the search as a collection that lists
+whatever matches as diagrams change.
+
 ## Look without opening
 
 Select a card and press `Space` for **Quick Look**: the whole diagram, larger, with where it is

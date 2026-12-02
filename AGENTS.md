@@ -888,6 +888,14 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   (`uiStore.libraryWorkspace`) is transient; pins, archive and collections are library metadata
   patches with **Undo**, never a write to a diagram. The rail, filters, list view and selection
   appear only when asked for; no bulk action deletes anything for good.
+- A name worked out from a drawing (`library/titles.ts`), the smart places and duplicates read only
+  `Facts` (`library/facts.ts`), the little the page keeps of a derived record as it arrives: a
+  suggested name, the content hash and three traits. They are deterministic and conservative: a
+  diagram not read yet is in no smart place, which says nothing about it, and nothing found here is
+  written into a diagram. A name someone gave always wins; a suggestion is kept only through
+  **Use this name** (a library title) and refused through `dismissed`. A saved search is a
+  collection with a `rule`, held to the same bounds in TypeScript (`readSavedSearch`) and Rust
+  (`SavedSearch::is_plausible`).
 - Deleting is to Recently deleted, 30 days (`DELETED_KEPT_MS`), through `LibraryHost.remove`,
   `restore` and `purge`. A browser's tombstone is library metadata (`deleted`, `deletedAt`); the
   `draft-canvas` rows are untouched, so its schema stays v5 and an older build shows the diagram.
