@@ -14,6 +14,7 @@ import type { WorkspaceActions } from './actions';
 import { Cards } from './Cards';
 import { Menu, type MenuItem } from './Menu';
 import { counts as countsOf, duplicateKey, duplicatesOf, listing, SMART, titleOf, type Scope, type Sort, type TimeRange } from './model';
+import { Folio } from './Folio';
 import { QuickLook } from './QuickLook';
 import { Rail } from './Rail';
 import { RecentlyDeleted } from './RecentlyDeleted';
@@ -286,6 +287,17 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
       ].filter(Boolean) as MenuItem[];
       if (own.length > 0) items.push('separator', ...own);
     }
+    // In a project: the diagram it starts at, and the one on its cover. Nothing moves on disk.
+    const folio = entry.project ? snapshot.projects.find((project) => project.id === entry.project)?.folio : undefined;
+    if (one && entry.project && entry.organizable !== false && host) {
+      const project = entry.project;
+      const starts = folio?.entry === entry.id;
+      items.push(
+        'separator',
+        { label: starts ? 'No longer start here' : 'Start here', run: () => void host.setFolio(project, { entry: starts ? null : entry.id }) },
+        { label: folio?.cover === entry.id ? 'No longer the cover' : 'Use as cover', run: () => void host.setFolio(project, { cover: folio?.cover === entry.id ? null : entry.id }) },
+      );
+    }
     // A copy kept on purpose: said once, for every drawing of that content it was offered with.
     const copy = duplicates.get(entry.id);
     if (one && copy && scope.kind === 'smart' && scope.id === 'duplicates') {
@@ -524,6 +536,18 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
           )}
           <h2 className="dc-ws-scope">{scopeLabel}</h2>
           {smartRule && <p className="dc-ws-scope-rule">{smartRule}</p>}
+          {viewScope.kind === 'project' && !viewScope.folder && !query && host && (() => {
+            const project = snapshot.projects.find((candidate) => candidate.id === viewScope.id);
+            return project ? (
+              <Folio
+                project={project}
+                snapshot={snapshot}
+                onOpen={open}
+                onPin={(pinned) => void host.setFolio(project.id, { pinned })}
+                onClearStart={() => void host.setFolio(project.id, { entry: null })}
+              />
+            ) : null;
+          })()}
           {scope.kind === 'project' && actions.projectTools && <div className="dc-ws-project-tools">{actions.projectTools(scope.id, scope.folder)}</div>}
           {(summary || coverage) && (
             <p className="dc-ws-summary" role="status">

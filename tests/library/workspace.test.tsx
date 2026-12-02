@@ -114,6 +114,7 @@ function fakeHost(snapshot: LibrarySnapshot) {
       current.entries.filter((e) => e.meta.deleted !== undefined).map((e) => ({ id: e.id, title: e.name, deletedAt: NOW, expiresAt: NOW + 30 * 86_400_000 })),
     restore: async (ids) => host.update([{ op: 'undelete', ids: [...ids] }]),
     purge: async () => [],
+    setFolio: async () => true,
     close: () => {},
   };
   return host;

@@ -67,6 +67,11 @@ export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount
     const activity = (summary: DraftSummary) => Math.max(summary.updatedAt, byId.get(summary.id)?.meta.openedAt ?? 0);
     return [...session.library].sort((a, b) => pinned(b) - pinned(a) || activity(b) - activity(a) || (a.id < b.id ? -1 : 1));
   }, [session.library, snapshot]);
+  // Pinned projects first, then as they were.
+  const projects = useMemo(() => {
+    const pinned = (id: string) => snapshot?.projects.find((project) => project.id === id)?.folio?.pinned === true;
+    return [...session.projects].sort((a, b) => Number(pinned(b.id)) - Number(pinned(a.id)));
+  }, [session.projects, snapshot]);
   const nameOf = (summary: DraftSummary) => {
     const entry = snapshot?.entries.find((candidate) => candidate.id === summary.id);
     return entry ? titleOf(entry) : summary.title;
@@ -227,10 +232,13 @@ export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount
               </div>
             </header>
             <div className="dc-home-shelf-row" ref={projectRowRef} style={{ gridTemplateColumns: `repeat(${capacity}, minmax(0, 1fr))` }}>
-              {session.projects.slice(0, capacity).map((project) => {
+              {projects.slice(0, capacity).map((project) => {
                 const diagrams = recent.filter((entry) => entry.projectId === project.id);
-                return <button type="button" className="dc-home-draft" key={project.id} aria-label={`Show the ${project.name} project`} onKeyDown={onTileKey} onClick={() => onBrowse({ kind: 'project', projectId: project.id })}>
-                  {diagrams[0] ? <DiagramPreview entryId={diagrams[0].id} shape={diagrams[0].shape} /> : <span className="dc-gallery-preview"><Icon name="folder" size={38} /></span>}
+                // Its cover: the one chosen, else where it starts, else its newest drawing.
+                const folio = snapshot?.projects.find((candidate) => candidate.id === project.id)?.folio;
+                const cover = diagrams.find((entry) => entry.id === folio?.cover) ?? diagrams.find((entry) => entry.id === folio?.entry) ?? [...diagrams].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+                return <button type="button" className="dc-home-draft dc-home-folio" data-stack={Math.min(diagrams.length, 3)} key={project.id} aria-label={`Show the ${project.name} project`} onKeyDown={onTileKey} onClick={() => onBrowse({ kind: 'project', projectId: project.id })}>
+                  {cover ? <DiagramPreview entryId={cover.id} shape={cover.shape} /> : <span className="dc-gallery-preview"><Icon name="folder" size={38} /></span>}
                   <span className="dc-home-draft-name">{project.name}</span><span className="dc-home-draft-meta">{diagrams.length ? `${diagrams.length} ${diagrams.length === 1 ? 'diagram' : 'diagrams'}` : 'No diagrams yet'}</span>
                 </button>;
               })}

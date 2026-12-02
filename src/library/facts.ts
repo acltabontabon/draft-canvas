@@ -13,5 +13,6 @@ export function factsOf(derived: Derived): Facts {
     architecture: (derived.parts ?? 0) >= 3 && derived.counts.edges >= 2,
     interactions: derived.counts.flows > 0 || derived.kinds.includes('sequence'),
     code: derived.sources.length > 0,
+    sources: derived.sources.slice(0, 8),
   };
 }

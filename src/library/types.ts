@@ -80,6 +80,8 @@ export interface Facts {
   interactions: boolean;
   /** One or more connected sources. */
   code: boolean;
+  /** Their names, as the diagram lists them: names only, never where they are. */
+  sources: string[];
 }
 
 /** Why an entry has no fresh derived record. */
@@ -193,10 +195,34 @@ export interface PreviewImage {
 export interface LibrarySnapshot {
   entries: readonly LibraryEntry[];
   /** Projects: a browser project, or a desktop project folder. */
-  projects: readonly { id: string; name: string }[];
+  projects: readonly LibraryProject[];
   collections: readonly Collection[];
   /** One per root: the browser's storage, or each linked project and the drafts. */
   coverage: readonly Coverage[];
   /** Decisions can't be stored (storage blocked, or written by a newer version): nothing can change. */
   readOnly: boolean;
+}
+
+/**
+ * A project's folio (#285): the diagram it starts at, the one on its cover and whether it is pinned.
+ * Entry ids, kept by the library apart from the project and its files, so nothing moves or changes
+ * on disk when they are chosen.
+ */
+export interface Folio {
+  entry?: string;
+  cover?: string;
+  pinned: boolean;
+}
+
+export interface LibraryProject {
+  id: string;
+  name: string;
+  folio?: Folio;
+}
+
+/** A change to a folio: a field given is set (`null` clears it), one left out stays. */
+export interface FolioChange {
+  entry?: string | null;
+  cover?: string | null;
+  pinned?: boolean;
 }
