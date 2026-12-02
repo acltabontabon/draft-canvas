@@ -19,6 +19,8 @@ export function useLibraryLifecycle(session: DocumentSession): void {
     return () => setLibraryHost(null);
   }, [repository]);
 
+  // The browser's diagrams changed (an import, a delete, a save): list again, on Home only. While a
+  // diagram is open the library waits (`refresh` while paused is kept for later).
   const library = session.library;
   useEffect(() => {
     if (hostKind() !== 'desktop') void libraryHost()?.refresh();
@@ -29,9 +31,6 @@ export function useLibraryLifecycle(session: DocumentSession): void {
     const host = libraryHost();
     if (!host) return;
     if (open) host.pause();
-    else {
-      host.resume();
-      void host.refresh();
-    }
+    else host.resume();
   }, [open]);
 }

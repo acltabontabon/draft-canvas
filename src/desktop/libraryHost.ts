@@ -79,6 +79,8 @@ export class DesktopLibrary implements LibraryHost {
   private epoch = 0;
   private readOnly = false;
   private paused = false;
+  /** A refresh or disk change heard while paused, looked at on resume. */
+  private missed = false;
   private reading = false;
   private closed = false;
   private relistWanted = false;
@@ -114,7 +116,12 @@ export class DesktopLibrary implements LibraryHost {
   }
 
   /** Lists the roots again: on coming back to Home, after a save. */
+  /** While a diagram is open nothing is listed or read: what changed is looked at back on Home. */
   refresh(): Promise<void> {
+    if (this.paused) {
+      this.missed = true;
+      return Promise.resolve();
+    }
     return this.scanAll();
   }
 
@@ -285,6 +292,10 @@ export class DesktopLibrary implements LibraryHost {
 
   /** The shell said these projects changed on disk (`disk-changed`); all of them when it lost count. */
   diskChanged(projects: readonly string[] | undefined, overflow: boolean | undefined): void {
+    if (this.paused) {
+      this.missed = true;
+      return;
+    }
     const roots = overflow || !projects ? [...this.roots.keys()] : projects.filter((root) => this.roots.has(root));
     void (async () => {
       for (const root of roots) await this.scan(root);
@@ -293,10 +304,16 @@ export class DesktopLibrary implements LibraryHost {
 
   pause(): void {
     this.paused = true;
+    // A draft saved while open changes no watched folder: always look again back on Home.
+    this.missed = true;
   }
 
   resume(): void {
     this.paused = false;
+    if (this.missed) {
+      this.missed = false;
+      void this.scanAll();
+    }
     void this.readOn();
   }
 

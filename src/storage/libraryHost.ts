@@ -42,6 +42,8 @@ export class WebLibrary implements LibraryHost {
   private epoch = 0;
   private readOnly = false;
   private paused = false;
+  /** A refresh asked for while paused, done on resume. */
+  private missed = false;
   private reading = false;
   private closed = false;
   /** Read next, before the rest: diagrams just saved or on screen. */
@@ -61,7 +63,12 @@ export class WebLibrary implements LibraryHost {
     this.previews = new Previews(client, async (ids) => (await repository.peekBodies?.(ids)) ?? new Map());
   }
 
+  /** While a diagram is open nothing is listed or read: a save there is looked at back on Home. */
   refresh(): Promise<void> {
+    if (this.paused) {
+      this.missed = true;
+      return Promise.resolve();
+    }
     return this.relist();
   }
 
@@ -185,7 +192,10 @@ export class WebLibrary implements LibraryHost {
 
   resume(): void {
     this.paused = false;
-    void this.readOn();
+    if (this.missed) {
+      this.missed = false;
+      void this.relist();
+    } else void this.readOn();
   }
 
   /** Reads these next, ahead of the rest: a diagram just saved, or entries on screen. */
