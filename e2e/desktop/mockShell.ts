@@ -210,7 +210,9 @@ export async function installMockShell(page: Page): Promise<void> {
       epoch: 0,
       generations: new Map<string, number>(),
       policies: new Map<string, 'full' | 'namesOnly'>(),
-      entries: new Map<string, { root: string; place: string | undefined; meta: Record<string, unknown> }>(),
+      // `wasDraft`: the quick draft an unavailable entry was, so a draft restored from Recently deleted
+      // is the same entry again (`Library::draft_restored`).
+      entries: new Map<string, { root: string; place: string | undefined; wasDraft?: string; meta: Record<string, unknown> }>(),
       records: new Map<string, { revision: string; record: unknown }>(),
       collections: new Map<string, string>(),
     };
@@ -226,6 +228,18 @@ export async function installMockShell(page: Page): Promise<void> {
       policy: library.policies.get(root) ?? 'full',
       coverage: { state: 'complete', listed: libraryPlaces(root).size, truncatedDirs: [] },
     });
+    const unbind = (entry: { root: string; place: string | undefined; wasDraft?: string }) => {
+      if (entry.root === 'drafts' && entry.place !== undefined) entry.wasDraft = entry.place;
+      entry.place = undefined;
+    };
+    /** Recently deleted: quick drafts the person deleted, kept 30 days (`recovery/deleted/`). */
+    const deletedDrafts = new Map<string, { entry: Record<string, unknown>; text: string; deletedAtMs: number }>();
+    const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+    const quickDraft = (id: string) => {
+      if (!/^q_[0-9a-f-]{36}$/.test(id)) throw { kind: 'InvalidHandle', message: 'Draft Canvas no longer has access to that file. Open it again from the Open menu.' };
+      return id;
+    };
+    const draftGone = () => ({ kind: 'NotFound', message: 'That draft no longer exists.' });
     const deskEntry = (id: string) => {
       const entry = library.entries.get(id)!;
       const held = entry.place === undefined ? undefined : libraryPlaces(entry.root).get(entry.place);
@@ -331,6 +345,18 @@ export async function installMockShell(page: Page): Promise<void> {
         const handle = grantInProject(args.projectHandle, args.relPath, file.text);
         granted.set(handle, { project: args.projectHandle, relPath: args.relPath });
         return handle;
+      },
+      project_trash_file: (args: { projectHandle: string; relPath: string }) => {
+        const project = folder(args.projectHandle);
+        const plain = args.relPath.split('/').every((name) => name !== '' && name !== '.' && name !== '..' && !name.includes('\\'));
+        if (!plain || !args.relPath.toLowerCase().endsWith('.draftcanvas')) {
+          throw { kind: 'InvalidPath', message: 'That file isn’t inside the project folder that is open.' };
+        }
+        if (!project.files.delete(args.relPath)) throw { kind: 'NotFound', message: 'Draft Canvas couldn’t find that file.' };
+        const displayPath = `${project.info.displayPath}/${args.relPath}`;
+        const at = recents.findIndex((item) => item.displayPath === displayPath);
+        if (at >= 0) recents.splice(at, 1);
+        return null;
       },
       project_move_file: (args: { handle: string; projectHandle: string; keepBoth: boolean }) => {
         const file = files.get(args.handle);
@@ -546,7 +572,7 @@ export async function installMockShell(page: Page): Promise<void> {
           added.push(id);
         }
         const unavailable = [...library.entries].filter(([, entry]) => entry.root === args.root && entry.place !== undefined && !places.has(entry.place)).map(([id]) => id);
-        for (const id of unavailable) library.entries.get(id)!.place = undefined;
+        for (const id of unavailable) unbind(library.entries.get(id)!);
         return {
           root: args.root,
           generation: library.generations.get(args.root) ?? 0,
@@ -632,6 +658,40 @@ export async function installMockShell(page: Page): Promise<void> {
       recovery_list: () => [...recovery.values()].map((held) => held.entry),
       recovery_read: (args: { id: string }) => ({ text: recovery.get(args.id)!.text }),
       recovery_discard: (args: { id: string }) => void recovery.delete(args.id),
+      recovery_trash: (args: { id: string }) => {
+        const held = recovery.get(quickDraft(args.id));
+        if (!held) throw draftGone();
+        recovery.delete(args.id);
+        deletedDrafts.set(args.id, { ...held, deletedAtMs: Date.now() });
+        // The library entry is unavailable, with what was decided about it kept.
+        for (const entry of library.entries.values()) if (entry.root === 'drafts' && entry.place === args.id) unbind(entry);
+        return null;
+      },
+      recovery_deleted: () => {
+        const now = Date.now();
+        for (const [id, held] of deletedDrafts) if (held.deletedAtMs + RETENTION_MS <= now) deletedDrafts.delete(id);
+        return [...deletedDrafts]
+          .map(([id, held]) => ({ id, title: held.entry.title as string, deletedAtMs: held.deletedAtMs, expiresAtMs: held.deletedAtMs + RETENTION_MS }))
+          .sort((a, b) => b.deletedAtMs - a.deletedAtMs || (a.id < b.id ? -1 : 1));
+      },
+      recovery_restore: (args: { id: string }) => {
+        const held = deletedDrafts.get(quickDraft(args.id));
+        if (!held) throw draftGone();
+        deletedDrafts.delete(args.id);
+        const to = recovery.has(args.id) ? `q_${crypto.randomUUID()}` : args.id;
+        recovery.set(to, { text: held.text, entry: { ...held.entry, id: to } });
+        const was = [...library.entries.values()].find((entry) => entry.place === undefined && entry.wasDraft === args.id);
+        if (was) {
+          // A scan that found the restored draft first made it an entry of its own: that one goes.
+          for (const [id, entry] of library.entries) {
+            if (entry !== was && entry.root === 'drafts' && entry.place === to && Object.keys(entry.meta).length === 0) library.entries.delete(id);
+          }
+          was.place = to;
+          delete was.wasDraft;
+        }
+        return { id: to };
+      },
+      recovery_purge: (args: { id: string }) => deletedDrafts.delete(quickDraft(args.id)),
       install_evidence: () => ({ recents: false, recovery: recovery.size > 0, history: false, earlierSettings: false }),
       originals_summary: () => ({ count: 0, bytes: 0 }),
       originals_reveal: () => null,

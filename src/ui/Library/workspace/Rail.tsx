@@ -20,6 +20,8 @@ interface RailProps {
   onNewCollection: (name: string) => void;
   onNewProject?: () => void;
   onCollectionMenu: (id: string, anchor: HTMLElement) => void;
+  /** What is in Recently deleted: the rail lists it only while there is something there. */
+  deletedCount: number;
   /** Projects take dropped cards (`[data-drop-project]`), when the host moves files that way. */
   dropTargets?: boolean;
   dropState?: (project: string) => string | undefined;
@@ -29,7 +31,7 @@ interface RailProps {
  * The Library's rail, shown on request (Browse): the built-in places, then projects and the
  * collections a person made. A project shows its folders once it is the one being looked at.
  */
-export function Rail({ snapshot, counts, scope, onScope, onNewCollection, onNewProject, onCollectionMenu, dropTargets, dropState }: RailProps) {
+export function Rail({ snapshot, counts, scope, onScope, onNewCollection, onNewProject, onCollectionMenu, deletedCount, dropTargets, dropState }: RailProps) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const current = scopeKey(scope);
@@ -46,7 +48,16 @@ export function Rail({ snapshot, counts, scope, onScope, onNewCollection, onNewP
   const folders = scope.kind === 'project' ? foldersIn(snapshot, scope.id, scope.folder) : [];
   return (
     <nav className="dc-ws-rail" aria-label="Library">
-      <div className="dc-ws-rail-group">{BUILT_IN.map((place) => item(place.kind, place.label, place.icon, () => onScope({ kind: place.kind })))}</div>
+      <div className="dc-ws-rail-group">
+        {BUILT_IN.map((place) => item(place.kind, place.label, place.icon, () => onScope({ kind: place.kind })))}
+        {(deletedCount > 0 || scope.kind === 'deleted') && (
+          <button type="button" className="dc-ws-rail-item" aria-current={current === 'deleted' ? 'page' : undefined} onClick={() => onScope({ kind: 'deleted' })}>
+            <Icon name="trash" size={14} />
+            <span className="dc-ws-rail-label">Recently deleted</span>
+            {deletedCount > 0 && <span className="dc-ws-rail-count">{deletedCount}</span>}
+          </button>
+        )}
+      </div>
       {(snapshot.projects.length > 0 || onNewProject) && (
         <div className="dc-ws-rail-group">
           <h2 className="dc-ws-rail-heading">Projects</h2>

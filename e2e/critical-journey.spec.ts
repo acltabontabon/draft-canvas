@@ -263,8 +263,9 @@ test.describe('Draft Canvas', () => {
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
 
     await page.locator('.dc-ws-card', { hasText: 'Payment Flow' }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Delete…' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    await expect(page.locator('.dc-ws-card', { hasText: 'Payment Flow' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
     // The last canvas gone returns to the Living Canvas and the project invitation.
     await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
     await expect(page.getByRole('tablist')).toHaveCount(0);

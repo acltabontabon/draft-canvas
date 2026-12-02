@@ -1143,6 +1143,53 @@ export class DesktopController {
     await this.refreshRecovery();
   }
 
+  /**
+   * A Quick Draft to Recently deleted (`recovery/deleted/`), kept 30 days, with Undo. Unsaved changes
+   * to a file are no draft of their own: those are asked about and discarded as before.
+   */
+  async trashDraft(id: string): Promise<void> {
+    const entry = this.store.getSnapshot().recovery.find((candidate) => candidate.id === id);
+    if (!entry) return;
+    if (!id.startsWith('q_')) return this.discardRecovery(id);
+    await this.guard('Couldn’t delete the draft', async () => {
+      await this.api.recoveryTrash(id);
+      this.ui.notify(`Moved ${entry.title} to Recently deleted`, { label: 'Undo', run: () => void this.restoreDraft(id) });
+    });
+    await this.refreshRecovery();
+  }
+
+  /** A Quick Draft back from Recently deleted, onto Home. */
+  async restoreDraft(id: string): Promise<void> {
+    await this.guard('Couldn’t restore the draft', () => this.api.recoveryRestore(id));
+    await this.refreshRecovery();
+  }
+
+  /** Home's drafts listed again: after Recently deleted took or gave one back. */
+  refreshDrafts(): Promise<void> {
+    return this.refreshRecovery();
+  }
+
+  /**
+   * A project's diagram to the system's Trash, after asking with its path. The file is the person's:
+   * moved back out of the Trash into its folder, the project shows it again.
+   */
+  async trashProjectFile(project: Handle, relPath: string): Promise<boolean> {
+    const source = this.projects.find((candidate) => candidate.info.handle === project);
+    const name = relPath.slice(relPath.lastIndexOf('/') + 1).replace(/\.draftcanvas$/, '');
+    const where = source ? `${source.info.displayPath}/${relPath}` : relPath;
+    const bin = this.store.getSnapshot().platform === 'windows' ? 'Recycle Bin' : 'Trash';
+    let moved = false;
+    await this.guard(`Couldn’t move the file to the ${bin}`, async () => {
+      const choice = await this.api.ask(`Move “${name}” to the ${bin}?`, `${where} will be moved to the ${bin}. To get it back, move it out of the ${bin} into this folder again; it shows here once it is.`, [`Move to ${bin}`, 'Cancel']);
+      if (choice !== 0) return;
+      await this.api.projectTrashFile(project, relPath);
+      moved = true;
+      this.ui.notify(`Moved ${name} to the ${bin}`);
+    });
+    if (moved) await this.scanProjects([project], { again: true });
+    return moved;
+  }
+
   // ─── Saving ─────────────────────────────────────────────────────────────────────────
 
   /**

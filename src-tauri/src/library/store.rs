@@ -142,6 +142,10 @@ pub struct Binding {
     /// A quick draft's recovery id (`q_…`): a draft is bound by its copy, not by where that lives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<String>,
+    /// The quick draft an unavailable entry was bound to, so a draft put back from Recently deleted
+    /// (`Library::draft_restored`) is this entry again. Never set while bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was_draft: Option<String>,
     /// A draft's title, or the file name an unavailable entry last had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -246,6 +250,9 @@ fn plausible(meta: &Meta) -> bool {
     let binding = |b: &Binding| {
         b.path.as_deref().is_none_or(plausible_path)
             && b.draft
+                .as_deref()
+                .is_none_or(|d| d.starts_with("q_") && crate::recovery::is_valid_id(d))
+            && b.was_draft
                 .as_deref()
                 .is_none_or(|d| d.starts_with("q_") && crate::recovery::is_valid_id(d))
             && b.title

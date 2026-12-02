@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { openEntry, useLibraryHost } from '../../../host/library';
 import type { SearchHit } from '../../../library/searchIndex';
-import type { LibraryEntry, LibrarySnapshot } from '../../../library/types';
+import type { DeletedItem, LibraryEntry, LibrarySnapshot } from '../../../library/types';
 import { MOD_SYMBOL } from '../../../lib/platform';
 import { readPreference, writePreference } from '../../../lib/preferences';
 import { useUiStore } from '../../../store/uiStore';
@@ -15,6 +15,7 @@ import { Menu, type MenuItem } from './Menu';
 import { counts as countsOf, listing, titleOf, type Scope, type Sort, type TimeRange } from './model';
 import { QuickLook } from './QuickLook';
 import { Rail } from './Rail';
+import { RecentlyDeleted } from './RecentlyDeleted';
 import { SelectionBar } from './SelectionBar';
 import './workspace.css';
 
@@ -93,6 +94,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   const [look, setLook] = useState<{ at: number; from: DOMRect | null } | null>(null);
   /** Naming a collection: a new one (for these entries, if any) or one renamed. */
   const [naming, setNaming] = useState<{ kind: 'new'; for: readonly LibraryEntry[] } | { kind: 'rename'; id: string; name: string } | null>(null);
+  const [deleted, setDeleted] = useState<readonly DeletedItem[]>([]);
   const [hits, setHits] = useState<{ query: string; ids: string[]; why: Map<string, string>; read: number; listed: number } | null>(null);
   const scroller = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -118,6 +120,18 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
       live = false;
     };
   }, [host, query, snapshot]);
+  // What is in Recently deleted, looked at again whenever the library changes.
+  const [deletedRead, setDeletedRead] = useState(0);
+  useEffect(() => {
+    if (!host) return;
+    let live = true;
+    void host.deleted().then((items) => {
+      if (live) setDeleted(items);
+    });
+    return () => {
+      live = false;
+    };
+  }, [host, snapshot, deletedRead]);
   const found = query && hits?.query === query ? hits : null;
   const shown = useMemo(() => listing(snapshot, scope, view.filters as { projects: string[]; range: TimeRange }, sort, now, query ? (found?.ids ?? []) : undefined), [snapshot, scope, view.filters, sort, now, query, found]);
   const counts = useMemo(() => countsOf(snapshot, now), [snapshot, now]);
@@ -172,6 +186,37 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
     void update([{ op: archived ? 'unarchive' : 'archive', ids }], `${archived ? 'Took' : 'Archived'} ${ids.length === 1 ? titleOf(entries[0]!) : `${ids.length} diagrams`}${archived ? ' out of Archive' : ''}`, [{ op: archived ? 'archive' : 'unarchive', ids }]);
   };
 
+  /** Moves diagrams to Recently deleted, with Undo. Only what the host can keep there. */
+  const removeAll = async (entries: readonly LibraryEntry[]) => {
+    if (!host) return;
+    const removable = entries.filter((entry) => host.removable(entry));
+    if (removable.length === 0) return;
+    if (!(await host.remove(removable.map((entry) => entry.id)))) {
+      useUiStore.getState().notify('That couldn’t be moved to Recently deleted.', 'error');
+      return;
+    }
+    // Recently deleted's own ids: a browser's diagram's, a desktop draft's.
+    const back = removable.map((entry) => entry.draft ?? entry.id);
+    setDeletedRead((count) => count + 1);
+    useUiStore.getState().notify(`Moved ${removable.length === 1 ? titleOf(removable[0]!) : `${removable.length} diagrams`} to Recently deleted`, 'info', {
+      label: 'Undo',
+      run: () => void host.restore(back).then(() => setDeletedRead((count) => count + 1)),
+    });
+  };
+  const restoreItem = async (item: DeletedItem) => {
+    if (!host) return;
+    const done = await host.restore([item.id]);
+    setDeletedRead((count) => count + 1);
+    useUiStore.getState().notify(done ? `Restored ${item.title}` : `${item.title} couldn’t be restored.`, done ? 'info' : 'error');
+  };
+  const purgeItem = async (item: DeletedItem) => {
+    if (!host) return;
+    const gone = await host.purge([item.id]);
+    setDeletedRead((count) => count + 1);
+    // Not deleted: it was restored meanwhile (another tab, another window), and stays.
+    if (gone.length === 0) useUiStore.getState().notify(`${item.title} is no longer in Recently deleted.`);
+  };
+
   /** Collections to put entries in, ticked where all of them already are. */
   const collectionItems = (entries: readonly LibraryEntry[]): MenuItem[] => [
     ...snapshot.collections.map((collection) => {
@@ -203,16 +248,18 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
         : []),
     ];
     if (one) {
-      const host = [
+      const own = [
         actions.rename && { label: 'Rename…', run: () => actions.rename!(entry) },
         actions.duplicate && { label: 'Duplicate', run: () => actions.duplicate!(entry) },
         actions.moveToProject && { label: 'Move to project…', run: () => actions.moveToProject!(entry) },
         actions.moveTargets && { label: 'Move to project…', run: () => setMenu({ at, items: actions.moveTargets!(entry), label: 'Move to project' }) },
         actions.reveal && { label: 'Show in folder', run: () => actions.reveal!(entry) },
       ].filter(Boolean) as MenuItem[];
-      if (host.length > 0) items.push('separator', ...host);
-      if (actions.remove) items.push('separator', { label: 'Delete…', careful: true, run: () => actions.remove!(entry) });
+      if (own.length > 0) items.push('separator', ...own);
     }
+    const removable = picked.filter((candidate) => host?.removable(candidate));
+    if (removable.length === picked.length && removable.length > 0) items.push('separator', { label: 'Delete', run: () => void removeAll(removable) });
+    else if (one && actions.trash && entry.origin === 'file' && entry.available) items.push('separator', { label: 'Move to Trash…', careful: true, run: () => actions.trash!(entry) });
     setMenu({ at, items, label: one ? `Actions for ${titleOf(entry)}` : `Actions for ${targets.length} diagrams` });
   };
 
@@ -262,7 +309,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
 
   const selectedEntries = shown.entries.filter((entry) => selected.has(entry.id) && entry.organizable !== false);
   const coverage = coverageLine(found ? { result: { hits: [], total: 0 }, read: found.read, listed: found.listed } : null, snapshot);
-  const total = snapshot.entries.filter((entry) => entry.meta.archived === undefined).length;
+  const total = snapshot.entries.filter((entry) => entry.meta.archived === undefined && entry.meta.deleted === undefined && entry.available).length;
   const heading = `${total} ${total === 1 ? 'diagram' : 'diagrams'}${snapshot.projects.length > 0 ? ` · ${snapshot.projects.length} ${snapshot.projects.length === 1 ? 'project' : 'projects'}` : ''}`;
   const summary = query
     ? `${shown.entries.length} ${shown.entries.length === 1 ? 'diagram matches' : 'diagrams match'} “${view.query.trim()}”${shown.inArchive > 0 ? ` · ${shown.inArchive} more in Archive` : ''}`
@@ -273,7 +320,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
       ? [projectName(scope.id) ?? 'Project', scope.folder].filter(Boolean).join(' / ')
       : scope.kind === 'collection'
         ? (snapshot.collections.find((collection) => collection.id === scope.id)?.name ?? 'Collection')
-        : { everything: 'Everything', recent: 'Recent', pinned: 'Pinned', drafts: 'Drafts', archive: 'Archive' }[scope.kind];
+        : { everything: 'Everything', recent: 'Recent', pinned: 'Pinned', drafts: 'Drafts', archive: 'Archive', deleted: 'Recently deleted' }[scope.kind];
   const projectFilter = (view.filters.projects as string[]).map(projectName).filter(Boolean).join(', ');
   const range = RANGES.find((candidate) => candidate.value === view.filters.range)!;
 
@@ -300,6 +347,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
             counts={counts}
             scope={scope}
             onScope={go}
+            deletedCount={deleted.length}
             dropTargets={Boolean(actions.drag)}
             dropState={actions.drag?.dropState}
             onNewCollection={(name) => void host?.createCollection(name)}
@@ -431,7 +479,9 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
               {[summary, coverage].filter(Boolean).join(' · ')}
             </p>
           )}
-          {shown.entries.length === 0 ? (
+          {scope.kind === 'deleted' ? (
+            <RecentlyDeleted items={deleted} projectName={projectName} onRestore={(item) => void restoreItem(item)} onPurge={(item) => void purgeItem(item)} />
+          ) : shown.entries.length === 0 ? (
             <div className="dc-ws-empty">
               {!host || snapshot === EMPTY ? 'Opening your library…' : query && !found ? 'Searching…' : query ? 'Nothing here goes by that name. Try part of a word, or look in Everything.' : scope.kind === 'archive' ? 'Nothing is archived. Archiving hides a diagram from everywhere else and keeps it.' : scope.kind === 'pinned' ? 'Nothing is pinned yet. Pin a diagram to keep it first.' : scope.kind === 'collection' ? 'This collection is empty. Add diagrams from their menu.' : 'Nothing here yet.'}
             </div>
@@ -463,6 +513,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
             const rect = anchor.getBoundingClientRect();
             setMenu({ at: { x: rect.left, y: rect.top - 8 }, items: collectionItems(selectedEntries), label: 'Collections' });
           }}
+          onDelete={host && selectedEntries.every((entry) => host.removable(entry)) ? () => void removeAll(selectedEntries) : undefined}
           onClear={() => setSelected(new Set())}
         />
       )}

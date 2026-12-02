@@ -51,7 +51,7 @@ export type ToastAction = { label: string; run: () => void };
 
 /** What the Library shows and where it was left (`ui/Library/workspace/model.ts` for the shapes). */
 export interface LibraryWorkspaceView {
-  scope: { kind: 'everything' | 'recent' | 'pinned' | 'drafts' | 'archive' } | { kind: 'project'; id: string; folder?: string } | { kind: 'collection'; id: string };
+  scope: { kind: 'everything' | 'recent' | 'pinned' | 'drafts' | 'archive' } | { kind: 'project'; id: string; folder?: string } | { kind: 'collection'; id: string } | { kind: 'deleted' };
   filters: { projects: readonly string[]; range: 'any' | 'today' | 'week' | 'month' | 'older' };
   query: string;
   /** Whether the filter chips are showing. */

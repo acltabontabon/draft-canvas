@@ -15,6 +15,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   shape opens its diagram on it, in the view it is drawn in. In a diagram, `⌘K` reaches **Other
   diagrams** too, with a way back. See
   [Search the library](docs/guides/keyboard-and-commands.md#search-the-library).
+- **Recently deleted** — Deleting a diagram, or a Quick Draft in the desktop app, moves it to
+  **Recently deleted** for 30 days, with **Undo**; **Restore** puts it back with its pins and
+  collections. A project's file in the desktop app goes to the system's Trash, after asking. See
+  [Delete and restore](docs/guides/library.md#delete-and-restore).
 - **One Library** — The web and desktop apps share one Library. Find a diagram by its name or the
   shapes inside it, **Browse** projects, folders and your own collections, **Filter** by project
   and date, and switch between a gallery and a list. Pin what you use most, archive what you're

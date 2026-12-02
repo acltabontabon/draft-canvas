@@ -20,8 +20,11 @@ export interface WorkspaceActions {
   moveTargets?(entry: LibraryEntry): { label: string; checked?: boolean; run: () => void }[];
   /** A new project, from the rail. */
   newProject?(): void;
-  /** Opens the host's own confirmation; never removes without asking. */
-  remove?(entry: LibraryEntry): void;
+  /**
+   * A file on disk to the system's Trash, after the host's own confirmation naming its path. Only
+   * for what can't go to Recently deleted (`LibraryHost.removable`).
+   */
+  trash?(entry: LibraryEntry): void;
   /** Shows the file in the system's file manager (desktop). */
   reveal?(entry: LibraryEntry): void;
   /** What a tile's meta line adds for an entry, as a fact ("3 changes to review"), if anything. */

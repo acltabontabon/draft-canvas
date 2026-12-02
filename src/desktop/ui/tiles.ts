@@ -48,7 +48,8 @@ export function draftTile(entry: RecoveryEntry, controller: DesktopController): 
       if ((livingOf(sourceKeyOf({ kind: 'draft', recoveryId: entry.id }))?.pending ?? 0) > 0) reviewWhenRead();
       void controller.recover(entry.id);
     },
-    action: { label: `Discard ${name}`, icon: 'trash', run: () => void controller.discardRecovery(entry.id) },
+    // A Quick Draft goes to Recently deleted; unsaved changes to a file are asked about and discarded.
+    action: entry.id.startsWith('q_') ? { label: `Delete ${name}`, icon: 'trash', run: () => void controller.trashDraft(entry.id) } : { label: `Discard ${name}`, icon: 'trash', run: () => void controller.discardRecovery(entry.id) },
   };
 }
 

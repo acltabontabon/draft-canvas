@@ -498,7 +498,9 @@ fn unbind(binding: &mut Binding) {
             .map(|p| capped(&doc_stem(Path::new(p)), MAX_TITLE_CHARS));
     }
     binding.path = None;
-    binding.draft = None;
+    if let Some(draft) = binding.draft.take() {
+        binding.was_draft = Some(draft);
+    }
 }
 
 fn coverage_of(rec: &RootRec) -> Coverage {
@@ -1477,12 +1479,49 @@ impl Library {
         let from_draft = binding.draft.is_some();
         binding.path = Some(to.to_string());
         binding.draft = None;
+        binding.was_draft = None;
         binding.title = None;
         if from_draft {
             // A new file: the next scan says so, and its first read keeps the entry (same id).
             binding.stat = None;
             binding.file_id = None;
         }
+        held.commit().map(|_| ())
+    }
+
+    /// A draft came back from Recently deleted, as `to` (its own id, or a new one when its own was
+    /// taken): the entry it was is bound to it again, with everything decided about it. Should a scan
+    /// have found the restored draft first and made it an entry of its own, that one goes, unless
+    /// something was already decided about it.
+    pub fn draft_restored(&self, was: &str, to: &str) -> Result<(), AppError> {
+        if !self.store.exists() {
+            return Ok(());
+        }
+        let mut held = self.store.hold()?;
+        let meta = &mut held.meta;
+        let Some(id) = meta
+            .entries
+            .iter()
+            .find(|(_, e)| !e.binding.bound() && e.binding.was_draft.as_deref() == Some(was))
+            .map(|(id, _)| id.clone())
+        else {
+            return Ok(());
+        };
+        let found: Vec<String> = meta
+            .entries
+            .iter()
+            .filter(|(other, e)| **other != id && e.binding.draft.as_deref() == Some(to))
+            .map(|(other, _)| other.clone())
+            .collect();
+        for other in found {
+            if meta.has_meta(&other) {
+                return Ok(());
+            }
+            meta.entries.remove(&other);
+        }
+        let binding = &mut meta.entries.get_mut(&id).expect("found").binding;
+        binding.draft = Some(to.to_string());
+        binding.was_draft = None;
         held.commit().map(|_| ())
     }
 

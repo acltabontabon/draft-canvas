@@ -586,6 +586,79 @@ fn drafts_are_listed_read_and_let_go_by_their_recovery_id() {
     assert!(!fx.entry(&entry.id).unwrap().binding.bound());
 }
 
+#[test]
+fn a_draft_deleted_and_put_back_is_the_same_entry_with_what_was_decided() {
+    let fx = fx();
+    let q = "q_00000000-0000-4000-8000-000000000001";
+    let scan_drafts = || {
+        fx.lib
+            .scan(&fx.linked, &Root::Drafts, &fx.recovery, &Limits::library())
+            .unwrap()
+    };
+    fx.recovery
+        .write(
+            q,
+            StoredOrigin::Quick,
+            "Sketch",
+            doc("d_q", "draft").as_bytes(),
+            1_000,
+        )
+        .unwrap();
+    let id = scan_drafts().added[0].id.clone();
+    fx.pin(&id);
+    let decided = fx.entry(&id).unwrap().meta;
+    assert!(!decided.is_empty());
+
+    // Deleted: the entry is unavailable and keeps what was decided.
+    fx.recovery.trash(q, 2_000).unwrap();
+    fx.lib.draft_discarded(q).unwrap();
+    let gone = fx.entry(&id).unwrap();
+    assert!(!gone.binding.bound());
+    assert_eq!(gone.binding.was_draft.as_deref(), Some(q));
+    assert_eq!(gone.meta, decided);
+    assert!(scan_drafts().added.is_empty());
+
+    // Put back under its own id: the same entry, bound again.
+    let to = fx.recovery.restore(q).unwrap();
+    fx.lib.draft_restored(q, &to).unwrap();
+    let back = fx.entry(&id).unwrap();
+    assert_eq!(back.binding.draft.as_deref(), Some(q));
+    assert_eq!(back.binding.was_draft, None);
+    assert_eq!(back.meta, decided);
+    let delta = scan_drafts();
+    assert!(delta.added.is_empty(), "no second entry for the same draft");
+    assert_eq!(fx.meta().entries.len(), 1);
+
+    // Put back under a new id, after a scan already gave it an entry of its own.
+    fx.recovery.trash(q, 3_000).unwrap();
+    fx.lib.draft_discarded(q).unwrap();
+    fx.recovery
+        .write(
+            q,
+            StoredOrigin::Quick,
+            "Newer",
+            doc("d_new", "x").as_bytes(),
+            4_000,
+        )
+        .unwrap();
+    let to = fx.recovery.restore(q).unwrap();
+    assert_ne!(to, q);
+    let found = scan_drafts();
+    assert_eq!(found.added.len(), 2, "the newer draft and the restored one");
+    fx.lib.draft_restored(q, &to).unwrap();
+    let back = fx.entry(&id).unwrap();
+    assert_eq!(back.binding.draft.as_deref(), Some(to.as_str()));
+    assert_eq!(back.meta, decided);
+    let drafts: Vec<_> = fx
+        .meta()
+        .entries
+        .values()
+        .filter_map(|e| e.binding.draft.clone())
+        .collect();
+    assert_eq!(drafts.len(), 2, "one entry each: {drafts:?}");
+    assert!(scan_drafts().added.is_empty());
+}
+
 // --- the app's own moves -------------------------------------------------------------------------
 
 #[test]

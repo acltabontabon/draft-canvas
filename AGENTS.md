@@ -887,7 +887,16 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   never a second Library. Which entries a view lists is `workspace/model.ts`, pure. The view itself
   (`uiStore.libraryWorkspace`) is transient; pins, archive and collections are library metadata
   patches with **Undo**, never a write to a diagram. The rail, filters, list view and selection
-  appear only when asked for; no bulk action deletes anything.
+  appear only when asked for; no bulk action deletes anything for good.
+- Deleting is to Recently deleted, 30 days (`DELETED_KEPT_MS`), through `LibraryHost.remove`,
+  `restore` and `purge`. A browser's tombstone is library metadata (`deleted`, `deletedAt`); the
+  `draft-canvas` rows are untouched, so its schema stays v5 and an older build shows the diagram.
+  `purge` deletes only what `claimDeleted` took from Recently deleted in one transaction, so a
+  restore that came first always wins; a store that can't be read marks nothing deleted and purges
+  nothing. A desktop Quick Draft goes to `recovery/deleted/` (`recovery.rs`, never listed by
+  `list`) and comes back as the same library entry (`draft_restored`). A project's file is never
+  ours to delete: `project_trash_file` sends it to the system's Trash after the page asked with its
+  path.
 - `LIBRARY_BUDGET` (`benchmark/budgets.ts`) holds at 10,000 diagrams: `npm run perf:library -- --sizes 10000`
   before and after any change to `src/library/`, with the table in the pull request.
 

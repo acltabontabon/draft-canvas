@@ -81,6 +81,26 @@ export interface UserMeta {
   editedDays?: readonly number[];
   /** Suggestions this entry's person has said no to, by key. */
   dismissed?: readonly string[];
+  /**
+   * In Recently deleted since this sequence number (a browser diagram; the diagram itself is
+   * untouched until it is deleted for good), and since when on the clock, for the 30 days it is kept.
+   */
+  deleted?: number;
+  deletedAt?: number;
+}
+
+/** How long Recently deleted keeps a diagram before it is deleted for good. */
+export const DELETED_KEPT_MS = 30 * 86_400_000;
+
+/** A diagram in Recently deleted, as the Library lists it. */
+export interface DeletedItem {
+  id: string;
+  title: string;
+  deletedAt: number;
+  /** When it will be deleted for good. */
+  expiresAt: number;
+  /** Where it came back to on restore, when it was in a project (browser). */
+  project?: string;
 }
 
 export type Origin = 'browser' | 'file' | 'draft';

@@ -74,8 +74,8 @@ export function DeskLibrary({ state, controller, onClose, onAddProject }: { stat
       reveal: (entry) => {
         if (entry.relPath && entry.origin === 'file') void controller.revealProjectFile(entry.root, entry.relPath);
       },
-      remove: (entry) => {
-        if (entry.draft) void controller.discardRecovery(entry.draft);
+      trash: (entry) => {
+        if (entry.origin === 'file' && entry.relPath) void controller.trashProjectFile(entry.root, entry.relPath);
       },
       noteOf: (entry) => awarenessWords(livingOf(entry)) || null,
       header: (
