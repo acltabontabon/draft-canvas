@@ -67,3 +67,25 @@ export function performanceFailures(interaction: InteractionResult, lifecycle: L
   }
   return failures;
 }
+
+/**
+ * The library index (#280), measured by `npm run perf:library` on the seeded library
+ * (`workloads/library.ts`). Agreed in #279 before the index was built; changed only with a reason
+ * written beside the number. Wall-clock limits are this machine's; heap and bytes are counted.
+ */
+export const LIBRARY_BUDGET = {
+  /** Reading every diagram cold, in the background, by library size. */
+  coldIndexMs: { 1000: 10_000, 10000: 90_000 },
+  /** A search on an idle index, 10,000 diagrams. */
+  searchP95Ms: 30,
+  /** Keystroke to results while the worker is reading the library. */
+  keystrokeP95Ms: 100,
+  /** One diagram saved or changed on disk, read and searchable. */
+  incrementalMs: 1_000,
+  /** The worker's index at 10,000 diagrams. */
+  workerHeapMiB: 120,
+  /** The page's list of entries at 10,000 diagrams: no words read from diagrams. */
+  pageStateMiB: 30,
+  /** What a cache keeps of 10,000 diagrams. */
+  derivedMiB: 64,
+} as const;

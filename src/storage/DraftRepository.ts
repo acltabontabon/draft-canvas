@@ -25,6 +25,12 @@ export interface DraftRepository {
    */
   read?(id: string): Promise<DraftDocument | null>;
   /**
+   * Stored diagrams as they are, unparsed, for the library worker to read (`null` for one that
+   * can't be decoded, absent for one not stored). Nothing is written or remembered. Optional: a
+   * store without it is listed by name only.
+   */
+  peekBodies?(ids: readonly string[]): Promise<Map<string, unknown>>;
+  /**
    * What the last `load(id)` had to repair to open it (a dropped dangling connector, text cut to a
    * limit), handed over once and then forgotten. Optional: a store that never repairs has nothing to
    * say. A routine format upgrade isn't listed — only what changed the diagram itself.

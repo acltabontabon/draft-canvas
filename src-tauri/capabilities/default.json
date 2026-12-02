@@ -133,6 +133,13 @@
     "allow-source-watch",
     "allow-source-observe",
     "allow-source-note",
-    "allow-source-pending"
+    "allow-source-pending",
+    "allow-library-list",
+    "allow-library-scan",
+    "allow-library-read-batch",
+    "allow-library-cache-put",
+    "allow-library-meta-update",
+    "allow-library-set-policy",
+    "allow-library-clear-cache"
   ]
 }

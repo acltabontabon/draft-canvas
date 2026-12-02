@@ -103,7 +103,7 @@ dismissed: boolean,
  */
 held: string | null, error: Failure | null, };
 export type MenuCommand = "save" | "save-as" | "open" | "open-project" | "new-canvas" | "reveal" | "revert" | "rename" | "move" | "settings" | "about" | "shortcuts" | "undo" | "redo" | "select-all" | "canvas-settings" | "find-replace" | "commands" | "arrange";
-export type HostEvent = { "type": "open", handle: string, name: string, displayPath: string, } | { "type": "new-quick-draft" } | { "type": "menu", command: MenuCommand, } | { "type": "quit-requested" } | { "type": "update-requested" } | { "type": "update", snapshot: Snapshot, } | { "type": "window-focused" } | { "type": "disk-changed" } | { "type": "recents-changed" } | { "type": "notice", message: string, } | { "type": "agent-request", id: number, tool: string, args: unknown, context: unknown, } | { "type": "agent-file-written", id: number, handle: string | null, displayPath: string, stamp: string,
+export type HostEvent = { "type": "open", handle: string, name: string, displayPath: string, } | { "type": "new-quick-draft" } | { "type": "menu", command: MenuCommand, } | { "type": "quit-requested" } | { "type": "update-requested" } | { "type": "update", snapshot: Snapshot, } | { "type": "window-focused" } | { "type": "disk-changed", projects?: Array<string>, overflow?: boolean, } | { "type": "recents-changed" } | { "type": "notice", message: string, } | { "type": "agent-request", id: number, tool: string, args: unknown, context: unknown, } | { "type": "agent-file-written", id: number, handle: string | null, displayPath: string, stamp: string,
 /**
  * A new diagram (nothing to undo); otherwise a change to an existing one.
  */
@@ -115,3 +115,87 @@ export type RelayShellState = { policy: RelayPolicyRead,
  * Whether this platform has a keychain tokens can be kept in.
  */
 secrets: boolean, };
+export type LibraryPolicy = "full" | "namesOnly";
+export type LibraryCoverageState = "complete" | "partial" | "interrupted" | "unavailable";
+export type LibraryCoverage = { state: LibraryCoverageState, listed: number,
+/**
+ * Folders not listed to their end, project-relative (`""` is the root).
+ */
+truncatedDirs: Array<string>, };
+export type LibraryRootState = {
+/**
+ * A project's handle, or `drafts`.
+ */
+root: string, name: string, generation: number, policy: LibraryPolicy, coverage: LibraryCoverage, };
+export type LibraryLocation = { root: string,
+/**
+ * Project-relative, `/`-separated. Absent for a draft.
+ */
+relPath?: string,
+/**
+ * A draft's recovery id, which the page already uses to open it.
+ */
+draft?: string, };
+export type LibraryStamp = { seq: number, };
+export type LibraryTitle = { text: string, seq: number, };
+export type UserMeta = { pinned?: LibraryStamp, archived?: LibraryStamp,
+/**
+ * Collection id → the `seq` it was added at.
+ */
+collections?: { [key in string]: number }, manualTitle?: LibraryTitle,
+/**
+ * Milliseconds since 1970.
+ */
+openedAt?: number,
+/**
+ * Days since 1970 (UTC) it was edited on, oldest first, the latest fourteen.
+ */
+editedDays?: Array<number>, dismissed?: Array<string>, };
+export type LibraryDerived = { revision: string, record: unknown, };
+export type DeskEntry = { id: string,
+/**
+ * Every linked root it is under; empty when it is unavailable.
+ */
+locations: Array<LibraryLocation>,
+/**
+ * The file's name without `.draftcanvas`, or the draft's title.
+ */
+name: string, mtimeMs: number, size: number,
+/**
+ * What a derived record must have been made from to be current (`len:mtime_ns`); empty when
+ * nothing has been listed.
+ */
+revision: string, available: boolean, documentId?: string, meta: UserMeta, derived?: LibraryDerived, };
+export type LibraryCollection = { id: string, name: string, };
+export type LibraryFolio = { root: string, entry?: string, cover?: string, pinned: boolean, };
+export type LibraryListing = { readOnly: boolean, epoch: number, seq: number, roots: Array<LibraryRootState>, entries: Array<DeskEntry>, collections: Array<LibraryCollection>, folios: Array<LibraryFolio>, };
+export type ScanDelta = { root: string, generation: number, coverage: LibraryCoverage, added: Array<DeskEntry>,
+/**
+ * Listed with another length or time than before: worth reading again.
+ */
+changed: Array<string>, unavailable: Array<string>, };
+export type LibraryReadOutcome = "ok" | "oversize" | "unreadable" | "gone" | "namesOnly" | "stale";
+export type LibraryRebound = { from: string, to: string, };
+export type LibraryReplaced = { old: string, new: string, };
+export type LibraryReadItem = {
+/**
+ * The id that was asked about.
+ */
+id: string, outcome: LibraryReadOutcome, text?: string, revision?: string,
+/**
+ * A move was recognised: the text is `to`'s, and `from` (never seen before this read) is gone.
+ */
+rebound?: LibraryRebound,
+/**
+ * Another document took the place: `old` is unavailable, the text is `new`'s.
+ */
+replaced?: LibraryReplaced, };
+export type LibraryCacheRecord = { id: string, revision: string, record: unknown, };
+export type LibraryCachePut = { stored: number,
+/**
+ * The root's generation or the cache's epoch moved on since the job began: nothing was kept.
+ */
+stale: boolean, };
+export type LibraryPatch = { "op": "pin", entry: string, } | { "op": "unpin", entry: string, } | { "op": "archive", entry: string, } | { "op": "unarchive", entry: string, } | { "op": "addTo", entry: string, collection: string, } | { "op": "removeFrom", entry: string, collection: string, } | { "op": "setTitle", entry: string, text: string | null, } | { "op": "opened", entry: string, } | { "op": "edited", entry: string, } | { "op": "dismiss", entry: string, key: string, } | { "op": "createCollection", id: string, name: string, } | { "op": "renameCollection", id: string, name: string, } | { "op": "deleteCollection", id: string, } | { "op": "setFolio", root: string, entry?: string | null, cover?: string | null, pinned?: boolean, };
+export type LibraryMetaUpdated = { seq: number, readOnly: boolean, };
+export type LibraryCleared = { epoch: number, };

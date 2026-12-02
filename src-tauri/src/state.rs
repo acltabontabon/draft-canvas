@@ -74,7 +74,15 @@ pub enum HostEvent {
         snapshot: crate::updater::Snapshot,
     },
     WindowFocused,
-    DiskChanged,
+    /// Something a page could show changed in a watched folder (`watch.rs`). `projects`: the linked
+    /// projects it happened under; `overflow`: more changed than was kept, or a change came without a
+    /// path, so any project may have. Optional in TypeScript, so a page that ignores them is unchanged.
+    DiskChanged {
+        #[ts(as = "Option<Vec<Handle>>", optional)]
+        projects: Vec<Handle>,
+        #[ts(as = "Option<bool>", optional)]
+        overflow: bool,
+    },
     RecentsChanged,
     Notice {
         message: String,
@@ -224,6 +232,8 @@ pub struct AppState {
     pub recovery: Recovery,
     /// Canvas Evolution's diagram histories, in the local-data folder beside recovery copies.
     pub history: crate::history::History,
+    /// The library's identities, metadata and derived cache (`library/`), in the local-data folder.
+    pub library: crate::library::Library,
     /// Where settings and Recent live, and where recovery copies, histories and kept originals do:
     /// read by `install_evidence`, which looks without going through the stores above.
     pub config_dir: PathBuf,
@@ -253,6 +263,7 @@ impl AppState {
             settings: SettingsStore::new(config_dir),
             recovery: Recovery::new(local_data_dir),
             history: crate::history::History::new(local_data_dir.join("history")),
+            library: crate::library::Library::new(local_data_dir),
             config_dir: config_dir.to_path_buf(),
             local_data_dir: local_data_dir.to_path_buf(),
             events: EventBus::default(),
@@ -426,6 +437,13 @@ mod tests {
             ),
             (HostEvent::QuitRequested, json!({"type": "quit-requested"})),
             (HostEvent::WindowFocused, json!({"type": "window-focused"})),
+            (
+                HostEvent::DiskChanged {
+                    projects: vec!["h_1".into()],
+                    overflow: false,
+                },
+                json!({"type": "disk-changed", "projects": ["h_1"], "overflow": false}),
+            ),
             (
                 HostEvent::RecentsChanged,
                 json!({"type": "recents-changed"}),

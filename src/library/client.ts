@@ -1,0 +1,125 @@
+/**
+ * The page's side of the library worker: starts it, numbers requests and hands each answer back to
+ * whoever asked. Holds nothing durable; the hosts (`storage/libraryHost.ts`, `desktop/libraryHost.ts`)
+ * decide what is listed, kept and current.
+ *
+ * Where no worker can be started the index runs on the page for names only: searching what is
+ * listed still works, and nothing is read from a diagram there, so the page never does a worker's
+ * reading on its own thread.
+ */
+
+import type { FromWorker, Port, Priority, ReadItem, ReadResult, SearchResult, ToWorker } from './protocol';
+import { serveLibrary } from './serve';
+import type { CatalogRow, Derived } from './types';
+
+export type ClientPort = Port<FromWorker, ToWorker> & { terminate?(): void };
+
+export interface ReadReply {
+  results: ReadResult[];
+  /** The root's generation or the cache epoch moved on while it was read: keep none of it. */
+  dropped: boolean;
+}
+
+export interface SearchReply {
+  result: SearchResult;
+  /** Entries listed and entries read, so a partial index can say so. */
+  listed: number;
+  read: number;
+}
+
+function spawnWorker(): ClientPort | null {
+  if (typeof Worker === 'undefined') return null;
+  try {
+    return new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'draft-canvas-library' }) as unknown as ClientPort;
+  } catch {
+    return null;
+  }
+}
+
+/** Two ends of an in-page channel, delivering on the next task like a worker would. */
+export function inPagePorts(): { page: ClientPort; worker: Port<ToWorker, FromWorker> } {
+  const page: ClientPort = { onmessage: null, postMessage: (message) => setTimeout(() => worker.onmessage?.({ data: message }), 0) };
+  const worker: Port<ToWorker, FromWorker> = { onmessage: null, postMessage: (message) => setTimeout(() => page.onmessage?.({ data: message }), 0) };
+  return { page, worker };
+}
+
+export class LibraryClient {
+  private readonly port: ClientPort;
+  /** Whether diagrams can be read: only on a worker. */
+  readonly reads: boolean;
+  private nextJob = 1;
+  private readonly reading = new Map<number, (reply: ReadReply) => void>();
+  private readonly searching = new Map<number, (reply: SearchReply | null) => void>();
+
+  constructor(spawn: () => ClientPort | null = spawnWorker) {
+    const spawned = spawn();
+    if (spawned) {
+      this.port = spawned;
+      this.reads = true;
+    } else {
+      const { page, worker } = inPagePorts();
+      serveLibrary(worker, undefined, { reads: false });
+      this.port = page;
+      this.reads = false;
+    }
+    this.port.onmessage = ({ data }) => this.receive(data);
+  }
+
+  private receive(message: FromWorker): void {
+    if (message.kind === 'read') {
+      const resolve = this.reading.get(message.job);
+      this.reading.delete(message.job);
+      resolve?.({ results: message.results, dropped: message.dropped === true });
+      return;
+    }
+    const resolve = this.searching.get(message.job);
+    this.searching.delete(message.job);
+    resolve?.(message.superseded ? null : { result: message.result, listed: message.listed, read: message.read });
+  }
+
+  private send(message: ToWorker): void {
+    this.port.postMessage(message);
+  }
+
+  rows(rows: CatalogRow[], replace = false): void {
+    this.send({ kind: 'rows', rows, replace });
+  }
+
+  load(records: { row: CatalogRow; derived: Derived }[]): void {
+    if (records.length > 0) this.send({ kind: 'load', records });
+  }
+
+  forget(ids: string[]): void {
+    if (ids.length > 0) this.send({ kind: 'forget', ids });
+  }
+
+  current(root: string, generation: number, epoch: number): void {
+    this.send({ kind: 'current', root, generation, epoch });
+  }
+
+  read(root: string, generation: number, epoch: number, priority: Extract<Priority, 2 | 3>, items: ReadItem[]): Promise<ReadReply> {
+    const job = this.nextJob++;
+    return new Promise((resolve) => {
+      this.reading.set(job, resolve);
+      this.send({ kind: 'read', job, root, generation, epoch, priority, items });
+    });
+  }
+
+  /** Answers with `null` when a newer search replaced this one before it ran. */
+  search(query: string, options: { limit?: number; archived?: boolean } = {}): Promise<SearchReply | null> {
+    const job = this.nextJob++;
+    return new Promise((resolve) => {
+      this.searching.set(job, resolve);
+      this.send({ kind: 'search', job, query, ...options });
+    });
+  }
+
+  close(): void {
+    this.port.onmessage = null;
+    this.port.terminate?.();
+    for (const resolve of this.reading.values()) resolve({ results: [], dropped: true });
+    for (const resolve of this.searching.values()) resolve(null);
+    this.reading.clear();
+    this.searching.clear();
+  }
+}

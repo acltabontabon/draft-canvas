@@ -1,0 +1,147 @@
+/**
+ * What a person decides about library entries, as patches. A write is never a whole record: two
+ * tabs pinning two diagrams, or one pinning while another adds to a collection, both keep their
+ * change. Whoever applies patches does so inside one transaction (a browser) or one lock (the
+ * desktop), and stamps what changed with the store's next sequence number, so "later" means later
+ * in that order and never depends on a clock.
+ */
+
+import { isRecord } from '../lib/isRecord';
+import type { UserMeta } from './types';
+
+export const META_LIMITS = {
+  title: 200,
+  collectionName: 80,
+  collections: 500,
+  dismissed: 64,
+  editedDays: 14,
+} as const;
+
+export type MetaPatch =
+  | { op: 'pin' | 'unpin' | 'archive' | 'unarchive' | 'opened' | 'edited'; ids: string[] }
+  | { op: 'addTo' | 'removeFrom'; ids: string[]; collection: string }
+  | { op: 'setTitle'; ids: string[]; text: string | null }
+  | { op: 'dismiss'; ids: string[]; key: string };
+
+/** Days since 1970 (UTC), for "edited on" days: the same number the desktop shell writes. */
+export function dayOf(ms: number): number {
+  return Math.floor(ms / 86_400_000);
+}
+
+const cleanText = (text: string, max: number) =>
+  text
+    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+
+/** `meta` with one patch applied for one entry. Pure; `seq` is the store's next sequence number. */
+export function applyPatch(meta: UserMeta, patch: MetaPatch, seq: number, now: number): UserMeta {
+  const next: { -readonly [K in keyof UserMeta]: UserMeta[K] } = { ...meta };
+  switch (patch.op) {
+    case 'pin':
+      next.pinned = seq;
+      break;
+    case 'unpin':
+      delete next.pinned;
+      break;
+    case 'archive':
+      next.archived = seq;
+      break;
+    case 'unarchive':
+      delete next.archived;
+      break;
+    case 'opened':
+      next.openedAt = now;
+      break;
+    case 'edited': {
+      const day = dayOf(now);
+      const days = (meta.editedDays ?? []).filter((d) => d !== day);
+      next.editedDays = [...days, day].slice(-META_LIMITS.editedDays);
+      break;
+    }
+    case 'addTo': {
+      const collections = { ...meta.collections };
+      if (collections[patch.collection] === undefined) collections[patch.collection] = seq;
+      next.collections = collections;
+      break;
+    }
+    case 'removeFrom': {
+      const collections = { ...meta.collections };
+      delete collections[patch.collection];
+      if (Object.keys(collections).length > 0) next.collections = collections;
+      else delete next.collections;
+      break;
+    }
+    case 'setTitle': {
+      const text = patch.text === null ? '' : cleanText(patch.text, META_LIMITS.title);
+      if (text) next.manualTitle = text;
+      else delete next.manualTitle;
+      break;
+    }
+    case 'dismiss': {
+      const dismissed = (meta.dismissed ?? []).filter((key) => key !== patch.key);
+      next.dismissed = [...dismissed, patch.key.slice(0, 120)].slice(-META_LIMITS.dismissed);
+      break;
+    }
+  }
+  return next;
+}
+
+/** Whether `meta` records anything at all: an empty record need not be kept. */
+export function isEmptyMeta(meta: UserMeta): boolean {
+  return Object.keys(meta).length === 0;
+}
+
+const isSeq = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * A stored or imported record, rebuilt from its known fields and held to the caps. Anything else is
+ * dropped: a record from another build, a backup edited by hand or a corrupt row never reaches the
+ * library as it is.
+ */
+export function readMeta(raw: unknown): UserMeta {
+  if (!isRecord(raw)) return {};
+  const meta: { -readonly [K in keyof UserMeta]: UserMeta[K] } = {};
+  if (isSeq(raw.pinned)) meta.pinned = raw.pinned;
+  if (isSeq(raw.archived)) meta.archived = raw.archived;
+  if (isRecord(raw.collections)) {
+    const collections: Record<string, number> = Object.create(null) as Record<string, number>;
+    for (const [id, seq] of Object.entries(raw.collections).slice(0, META_LIMITS.collections)) if (isSeq(seq) && id.length <= 64) collections[id] = seq;
+    if (Object.keys(collections).length > 0) meta.collections = collections;
+  }
+  if (typeof raw.manualTitle === 'string') {
+    const title = cleanText(raw.manualTitle, META_LIMITS.title);
+    if (title) meta.manualTitle = title;
+  }
+  if (typeof raw.openedAt === 'number' && Number.isFinite(raw.openedAt) && raw.openedAt > 0) meta.openedAt = raw.openedAt;
+  if (Array.isArray(raw.editedDays)) {
+    const days = raw.editedDays.filter((day): day is number => Number.isSafeInteger(day)).slice(-META_LIMITS.editedDays);
+    if (days.length > 0) meta.editedDays = days;
+  }
+  if (Array.isArray(raw.dismissed)) {
+    const dismissed = raw.dismissed.filter((key): key is string => typeof key === 'string' && key.length <= 120).slice(-META_LIMITS.dismissed);
+    if (dismissed.length > 0) meta.dismissed = dismissed;
+  }
+  return meta;
+}
+
+/**
+ * Two records for one entry joined, as a restore joins a backup's into what is here: what is here
+ * wins wherever both say something; what only the backup says is added; collections are the union.
+ */
+export function mergeMeta(here: UserMeta, incoming: UserMeta): UserMeta {
+  const merged: { -readonly [K in keyof UserMeta]: UserMeta[K] } = { ...incoming, ...here };
+  if (here.collections || incoming.collections) merged.collections = { ...incoming.collections, ...here.collections };
+  if (here.dismissed || incoming.dismissed) merged.dismissed = [...new Set([...(incoming.dismissed ?? []), ...(here.dismissed ?? [])])].slice(-META_LIMITS.dismissed);
+  return merged;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+}
+
+export function cleanCollectionName(name: string): string {
+  return cleanText(name, META_LIMITS.collectionName);
+}

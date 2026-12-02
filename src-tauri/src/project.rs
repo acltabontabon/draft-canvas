@@ -87,13 +87,73 @@ pub struct Scan {
 }
 
 pub fn scan(root: &Path, limits: &Limits) -> Result<Scan, AppError> {
+    let walk = walk(root, limits, &[])?;
+    Ok(Scan {
+        files: walk.found.into_iter().map(|found| found.file).collect(),
+        truncated_dirs: walk.truncated_dirs,
+    })
+}
+
+/// One `.draftcanvas` a walk found, with what the library keeps of it beside what Home shows.
+pub(crate) struct Found {
+    pub file: ProjectFile,
+    pub mtime_ns: u64,
+    /// Device and inode, where the listing gives them without opening the file (Unix).
+    pub file_id: Option<(u64, u64)>,
+}
+
+/// A walk, and which of its folders it listed to their end. The library concludes a diagram is gone
+/// only from a folder in `complete`: a folder cut off, unreadable or never reached says nothing.
+pub(crate) struct Walk {
+    pub found: Vec<Found>,
+    pub truncated_dirs: Vec<String>,
+    /// Folders whose every entry was looked at (the root is `""`).
+    pub complete: HashSet<String>,
+    /// Every folder a listing named, walked or not: hidden ones, dependency folders, ones too deep.
+    pub seen_dirs: HashSet<String>,
+    /// The clock stopped it, rather than a count.
+    pub timed_out: bool,
+    /// Where a later walk picks up when this one was cut off: the folder it stopped in and every
+    /// folder it had not reached yet. Their parents were listed to the end and need not be again.
+    pub resume: Vec<String>,
+    /// Folders below the depth limit, never entered.
+    pub deep: Vec<String>,
+}
+
+/// `scan`, or, given the folders an earlier walk left (`Walk::resume`), only those: a folder too large
+/// for one walk is then listed in turn, each walk carrying on where the last stopped, until one
+/// finishes. A folder is listed once a walk however often it is reached.
+pub(crate) fn walk(root: &Path, limits: &Limits, resume: &[String]) -> Result<Walk, AppError> {
     let started = Instant::now();
-    let mut files = Vec::new();
+    let mut found = Vec::new();
     let mut truncated_dirs = Truncated::default();
+    let mut complete = HashSet::new();
+    let mut seen_dirs = HashSet::new();
+    let mut walked = HashSet::new();
+    let mut timed_out = false;
+    let mut left = Vec::new();
+    let mut deep = Vec::new();
     let mut visited = 0usize;
-    let mut pending = vec![(root.to_path_buf(), String::new(), 0usize)];
+    // Popped last-in first, so the first folder named goes first.
+    let mut pending: Vec<(PathBuf, String, usize)> = resume
+        .iter()
+        .rev()
+        .filter_map(|rel| {
+            let depth = seed_depth(root, rel, limits)?;
+            let mut dir = root.to_path_buf();
+            dir.extend(rel.split('/').filter(|name| !name.is_empty()));
+            Some((dir, rel.clone(), depth))
+        })
+        .collect();
+    // Nothing left to carry on with (or all of it gone since): the whole folder, from the top.
+    if pending.is_empty() {
+        pending.push((root.to_path_buf(), String::new(), 0));
+    }
 
     'walk: while let Some((dir, rel, depth)) = pending.pop() {
+        if !walked.insert(rel.clone()) {
+            continue;
+        }
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(e) if depth == 0 => {
@@ -102,11 +162,19 @@ pub fn scan(root: &Path, limits: &Limits) -> Result<Scan, AppError> {
             // A sub-folder we may not read is skipped, not fatal: the rest of the project still lists.
             Err(_) => continue,
         };
+        // Whether every entry was looked at: one that couldn't be may have been a diagram.
+        let mut whole = true;
         for entry in entries {
-            let Ok(entry) = entry else { continue };
+            let Ok(entry) = entry else {
+                whole = false;
+                continue;
+            };
             visited += 1;
-            if visited > limits.max_entries || started.elapsed() >= limits.max_duration {
+            let late = started.elapsed() >= limits.max_duration;
+            if visited > limits.max_entries || late {
+                timed_out = late;
                 mark_cut_off(&mut truncated_dirs, &rel, &pending);
+                left = resumable(&rel, &pending, &walked);
                 break 'walk;
             }
             let os_name = entry.file_name();
@@ -114,10 +182,17 @@ pub fn scan(root: &Path, limits: &Limits) -> Result<Scan, AppError> {
             let Some(name) = os_name.to_str() else {
                 continue;
             };
+            let child_rel = if rel.is_empty() {
+                name.to_string()
+            } else {
+                format!("{rel}/{name}")
+            };
             if name.starts_with('.') {
+                seen_dirs.insert(child_rel);
                 continue;
             }
             let Ok(kind) = entry.file_type() else {
+                whole = false;
                 continue;
             };
             // Symlinks are skipped whole: following one could leave the folder the user opened, and a
@@ -125,52 +200,120 @@ pub fn scan(root: &Path, limits: &Limits) -> Result<Scan, AppError> {
             if kind.is_symlink() {
                 continue;
             }
-            let child_rel = if rel.is_empty() {
-                name.to_string()
-            } else {
-                format!("{rel}/{name}")
-            };
             if kind.is_dir() {
+                seen_dirs.insert(child_rel.clone());
                 if is_skipped_dir(name) {
                     continue;
                 }
                 if depth >= limits.max_depth {
                     truncated_dirs.mark(&child_rel);
+                    deep.push(child_rel);
                     continue;
                 }
                 pending.push((entry.path(), child_rel, depth + 1));
             } else if kind.is_file() && has_doc_ext(Path::new(name)) {
-                if files.len() >= limits.max_results {
+                if found.len() >= limits.max_results {
                     mark_cut_off(&mut truncated_dirs, &rel, &pending);
+                    left = resumable(&rel, &pending, &walked);
                     break 'walk;
                 }
-                let Ok(meta) = entry.metadata() else { continue };
-                files.push(ProjectFile {
-                    name: doc_stem(Path::new(name)),
-                    rel_path: child_rel,
-                    mtime_ms: meta
-                        .modified()
-                        .ok()
-                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                        .map(|d| d.as_millis() as u64)
-                        .unwrap_or(0),
-                    size: meta.len(),
-                    living: None,
+                let Ok(meta) = entry.metadata() else {
+                    whole = false;
+                    continue;
+                };
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .unwrap_or_default();
+                found.push(Found {
+                    file: ProjectFile {
+                        name: doc_stem(Path::new(name)),
+                        rel_path: child_rel,
+                        mtime_ms: mtime.as_millis() as u64,
+                        size: meta.len(),
+                        living: None,
+                    },
+                    mtime_ns: mtime.as_nanos() as u64,
+                    file_id: listed_file_id(&meta),
                 });
             }
         }
+        if whole {
+            complete.insert(rel);
+        }
     }
 
-    files.sort_by(|a, b| {
-        a.rel_path
-            .to_lowercase()
-            .cmp(&b.rel_path.to_lowercase())
-            .then_with(|| a.rel_path.cmp(&b.rel_path))
+    found.sort_by(|a, b| {
+        let (a, b) = (&a.file.rel_path, &b.file.rel_path);
+        a.to_lowercase()
+            .cmp(&b.to_lowercase())
+            .then_with(|| a.cmp(b))
     });
-    Ok(Scan {
-        files,
+    Ok(Walk {
+        found,
         truncated_dirs: truncated_dirs.order,
+        complete,
+        seen_dirs,
+        timed_out,
+        resume: left,
+        deep,
     })
+}
+
+/// The folder a walk stopped in, then those it had not reached, each once.
+fn resumable(
+    stopped_in: &str,
+    pending: &[(PathBuf, String, usize)],
+    walked: &HashSet<String>,
+) -> Vec<String> {
+    let mut seen = HashSet::from([stopped_in]);
+    let mut left = vec![stopped_in.to_string()];
+    for (_, rel, _) in pending.iter().rev() {
+        if !walked.contains(rel) && seen.insert(rel.as_str()) {
+            left.push(rel.clone());
+        }
+    }
+    left
+}
+
+/// How deep a folder a walk is asked to start with lies, or `None` when it is not one a walk would
+/// enter: anything but plain names, a hidden or dependency folder, too deep, or a link anywhere on
+/// the way. The names come from an earlier walk but are read back from the app's own file, and a
+/// folder swapped for a link since must not be listed through it.
+fn seed_depth(root: &Path, rel: &str, limits: &Limits) -> Option<usize> {
+    if rel.is_empty() {
+        return Some(0);
+    }
+    let mut at = root.to_path_buf();
+    let mut depth = 0;
+    for name in rel.split('/') {
+        let plain = Path::new(name)
+            .components()
+            .eq([std::path::Component::Normal(name.as_ref())]);
+        if !plain || name.starts_with('.') || is_skipped_dir(name) {
+            return None;
+        }
+        at.push(name);
+        let meta = fs::symlink_metadata(&at).ok()?;
+        if !meta.is_dir() {
+            return None;
+        }
+        depth += 1;
+    }
+    (depth <= limits.max_depth).then_some(depth)
+}
+
+#[cfg(unix)]
+fn listed_file_id(meta: &fs::Metadata) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    Some((meta.dev(), meta.ino()))
+}
+
+/// A listing on Windows does not say which file it is; only an open handle does.
+#[cfg(windows)]
+fn listed_file_id(_meta: &fs::Metadata) -> Option<(u64, u64)> {
+    None
 }
 
 /// A dependency or build folder, never walked (and never worth waking Home for when one comes or goes).

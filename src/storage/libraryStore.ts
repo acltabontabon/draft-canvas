@@ -1,0 +1,387 @@
+/**
+ * The browser library's own storage, in two IndexedDB databases apart from diagrams:
+ *
+ * - `draft-canvas-library`: what a person decided (pins, archive, collections, titles, activity),
+ *   keyed by the diagram's storage id, and the cache epoch. Never rebuilt, never cleared by a reset.
+ * - `draft-canvas-library-cache`: what was read from each diagram (`Derived`). Rebuildable, so
+ *   clearing it is deleting the whole database, which cannot reach a person's organization.
+ *
+ * `draft-canvas` itself is not touched and stays at version 5, the fence that keeps 1.x tabs out.
+ * Stable and Preview are separate origins, so each has its own pair of databases.
+ *
+ * Every patch is one readwrite transaction over its reads and its writes; IndexedDB runs those one
+ * after another across tabs, so the sequence number it stamps is the order they happened in. Other
+ * tabs hear about a change through a `BroadcastChannel` and read again.
+ */
+
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { isRecord } from '../lib/isRecord';
+import { applyPatch, cleanCollectionName, isEmptyMeta, META_LIMITS, mergeMeta, readMeta, type Collection, type MetaPatch } from '../library/meta';
+import { EXTRACTOR_VERSION, type Derived, type UserMeta } from '../library/types';
+
+const META_DB = 'draft-canvas-library';
+const CACHE_DB = 'draft-canvas-library-cache';
+const CHANNEL = 'draft-canvas-library';
+
+interface MetaDb extends DBSchema {
+  entries: { key: string; value: UserMeta };
+  collections: { key: string; value: Collection };
+  /** `seq`: the last sequence number given out. `epoch`: the cache epoch now current. */
+  state: { key: 'seq' | 'epoch'; value: number };
+}
+
+interface CachedRecord {
+  revision: string;
+  epoch: number;
+  derived: Derived;
+}
+
+interface CacheDb extends DBSchema {
+  derived: { key: string; value: CachedRecord };
+}
+
+export interface LibraryState {
+  meta: Map<string, UserMeta>;
+  collections: Collection[];
+  seq: number;
+  epoch: number;
+}
+
+let metaOpening: Promise<IDBPDatabase<MetaDb> | null> | null = null;
+let cacheOpening: Promise<IDBPDatabase<CacheDb> | null> | null = null;
+
+function metaDb(): Promise<IDBPDatabase<MetaDb> | null> {
+  metaOpening ??= openDB<MetaDb>(META_DB, 1, {
+    upgrade(db) {
+      db.createObjectStore('entries');
+      db.createObjectStore('collections', { keyPath: 'id' });
+      db.createObjectStore('state');
+    },
+    // Another tab of a newer build wants a newer version: let it, and open again next time.
+    blocking(_current, _next, event) {
+      (event.target as IDBDatabase | null)?.close();
+      metaOpening = null;
+    },
+  }).catch(() => {
+    metaOpening = null;
+    return null;
+  });
+  return metaOpening;
+}
+
+function cacheDb(): Promise<IDBPDatabase<CacheDb> | null> {
+  cacheOpening ??= openDB<CacheDb>(CACHE_DB, 1, {
+    upgrade(db) {
+      db.createObjectStore('derived');
+    },
+    blocking(_current, _next, event) {
+      (event.target as IDBDatabase | null)?.close();
+      cacheOpening = null;
+    },
+  }).catch(() => {
+    cacheOpening = null;
+    return null;
+  });
+  return cacheOpening;
+}
+
+let channel: BroadcastChannel | null = null;
+function announce(): void {
+  if (typeof BroadcastChannel === 'undefined') return;
+  channel ??= new BroadcastChannel(CHANNEL);
+  channel.postMessage('changed');
+}
+
+/** Calls `listener` when another tab changed the library's metadata. */
+export function onLibraryChanged(listener: () => void): () => void {
+  if (typeof BroadcastChannel === 'undefined') return () => {};
+  const ear = new BroadcastChannel(CHANNEL);
+  ear.onmessage = () => listener();
+  return () => ear.close();
+}
+
+/** Everything decided, or `null` when the database can't be opened (the library is then read-only). */
+export async function readLibraryState(): Promise<LibraryState | null> {
+  const db = await metaDb();
+  if (!db) return null;
+  try {
+    const tx = db.transaction(['entries', 'collections', 'state'], 'readonly');
+    const [keys, values, collections, seq, epoch] = await Promise.all([
+      tx.objectStore('entries').getAllKeys(),
+      tx.objectStore('entries').getAll(),
+      tx.objectStore('collections').getAll(),
+      tx.objectStore('state').get('seq'),
+      tx.objectStore('state').get('epoch'),
+    ]);
+    const meta = new Map<string, UserMeta>();
+    keys.forEach((key, i) => {
+      const read = readMeta(values[i]);
+      if (!isEmptyMeta(read)) meta.set(key, read);
+    });
+    return {
+      meta,
+      collections: collections.filter((c) => isRecord(c) && typeof c.id === 'string' && typeof c.name === 'string'),
+      seq: typeof seq === 'number' ? seq : 0,
+      epoch: typeof epoch === 'number' ? epoch : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Applies patches in one transaction, in order, each with the next sequence number. Returns the
+ * records as they now stand, or `null` when nothing could be written.
+ */
+export async function patchLibrary(patches: readonly MetaPatch[], now = Date.now()): Promise<Map<string, UserMeta> | null> {
+  const db = await metaDb();
+  if (!db) return null;
+  try {
+    const tx = db.transaction(['entries', 'state'], 'readwrite');
+    const entries = tx.objectStore('entries');
+    const state = tx.objectStore('state');
+    let seq = (await state.get('seq')) ?? 0;
+    const changed = new Map<string, UserMeta>();
+    for (const patch of patches) {
+      seq += 1;
+      for (const id of patch.ids) {
+        const before = changed.get(id) ?? readMeta(await entries.get(id));
+        const after = applyPatch(before, patch, seq, now);
+        changed.set(id, after);
+      }
+    }
+    for (const [id, meta] of changed) {
+      if (isEmptyMeta(meta)) await entries.delete(id);
+      else await entries.put(meta, id);
+    }
+    await state.put(seq, 'seq');
+    await tx.done;
+    announce();
+    return changed;
+  } catch {
+    return null;
+  }
+}
+
+export async function createCollection(name: string): Promise<Collection | null> {
+  const clean = cleanCollectionName(name);
+  const db = await metaDb();
+  if (!clean || !db) return null;
+  try {
+    const tx = db.transaction('collections', 'readwrite');
+    if ((await tx.store.count()) >= META_LIMITS.collections) return null;
+    const collection = { id: `c_${crypto.randomUUID().replace(/-/g, '')}`, name: clean };
+    await tx.store.put(collection);
+    await tx.done;
+    announce();
+    return collection;
+  } catch {
+    return null;
+  }
+}
+
+export async function renameCollection(id: string, name: string): Promise<boolean> {
+  const clean = cleanCollectionName(name);
+  const db = await metaDb();
+  if (!clean || !db) return false;
+  try {
+    const tx = db.transaction('collections', 'readwrite');
+    if (!(await tx.store.get(id))) return false;
+    await tx.store.put({ id, name: clean });
+    await tx.done;
+    announce();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes a collection and every membership in it. Diagrams themselves are untouched. */
+export async function deleteCollection(id: string): Promise<boolean> {
+  const db = await metaDb();
+  if (!db) return false;
+  try {
+    const tx = db.transaction(['collections', 'entries'], 'readwrite');
+    await tx.objectStore('collections').delete(id);
+    const entries = tx.objectStore('entries');
+    for (let cursor = await entries.openCursor(); cursor; cursor = await cursor.continue()) {
+      const meta = readMeta(cursor.value);
+      if (meta.collections?.[id] === undefined) continue;
+      const collections = { ...meta.collections };
+      delete collections[id];
+      const next: { -readonly [K in keyof UserMeta]: UserMeta[K] } = { ...meta };
+      if (Object.keys(collections).length > 0) next.collections = collections;
+      else delete next.collections;
+      if (isEmptyMeta(next)) await cursor.delete();
+      else await cursor.update(next);
+    }
+    await tx.done;
+    announce();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Drops what was decided about diagrams that no longer exist (a permanent delete). */
+export async function forgetEntries(ids: readonly string[]): Promise<void> {
+  const db = await metaDb();
+  const cache = await cacheDb();
+  try {
+    if (db) {
+      const tx = db.transaction('entries', 'readwrite');
+      for (const id of ids) await tx.store.delete(id);
+      await tx.done;
+    }
+    if (cache) {
+      const tx = cache.transaction('derived', 'readwrite');
+      for (const id of ids) await tx.store.delete(id);
+      await tx.done;
+    }
+    announce();
+  } catch {
+    // Kept as an orphan record, never a lost one: it is harmless and the next restore may want it.
+  }
+}
+
+/** What was read from each diagram, by id, for the current epoch and extractor. */
+export async function readDerived(epoch: number): Promise<Map<string, { revision: string; derived: Derived }>> {
+  const out = new Map<string, { revision: string; derived: Derived }>();
+  const db = await cacheDb();
+  if (!db) return out;
+  try {
+    const tx = db.transaction('derived', 'readonly');
+    const [keys, values] = await Promise.all([tx.store.getAllKeys(), tx.store.getAll()]);
+    keys.forEach((key, i) => {
+      const record = values[i];
+      if (isRecord(record) && record.epoch === epoch && typeof record.revision === 'string' && isRecord(record.derived) && record.derived.v === EXTRACTOR_VERSION) {
+        out.set(key, { revision: record.revision, derived: record.derived as unknown as Derived });
+      }
+    });
+  } catch {
+    // An unreadable cache is an empty one: everything is read again.
+  }
+  return out;
+}
+
+/**
+ * Keeps what was read, unless the cache was cleared since it was asked for (`epoch` moved on): a
+ * read still in flight when someone pressed Clear must not bring the cleared records back.
+ */
+export async function putDerived(epoch: number, records: readonly { id: string; revision: string; derived: Derived }[]): Promise<boolean> {
+  const meta = await metaDb();
+  const db = await cacheDb();
+  if (!meta || !db || records.length === 0) return false;
+  try {
+    if (((await meta.get('state', 'epoch')) ?? 0) !== epoch) return false;
+    const tx = db.transaction('derived', 'readwrite');
+    for (const record of records) await tx.store.put({ revision: record.revision, epoch, derived: record.derived }, record.id);
+    await tx.done;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Clears everything read from diagrams; what people decided stays. Returns the new epoch. */
+export async function clearLibraryCache(): Promise<number | null> {
+  const db = await metaDb();
+  if (!db) return null;
+  try {
+    const tx = db.transaction('state', 'readwrite');
+    const epoch = ((await tx.store.get('epoch')) ?? 0) + 1;
+    await tx.store.put(epoch, 'epoch');
+    await tx.done;
+    const cache = await cacheDb();
+    if (cache) {
+      const clear = cache.transaction('derived', 'readwrite');
+      await clear.store.clear();
+      await clear.done;
+    }
+    announce();
+    return epoch;
+  } catch {
+    return null;
+  }
+}
+
+/** What a backup carries: decisions only, never anything read from a diagram. */
+export interface LibraryBackup {
+  v: 1;
+  entries: Record<string, UserMeta>;
+  collections: Collection[];
+}
+
+export async function exportLibrary(ids: ReadonlySet<string>): Promise<LibraryBackup | null> {
+  const state = await readLibraryState();
+  if (!state) return null;
+  const entries: Record<string, UserMeta> = Object.create(null) as Record<string, UserMeta>;
+  for (const [id, meta] of state.meta) if (ids.has(id)) entries[id] = meta;
+  return { v: 1, entries, collections: state.collections };
+}
+
+export function readLibraryBackup(raw: unknown): LibraryBackup | null {
+  if (!isRecord(raw) || raw.v !== 1 || !isRecord(raw.entries) || !Array.isArray(raw.collections)) return null;
+  const entries: Record<string, UserMeta> = Object.create(null) as Record<string, UserMeta>;
+  for (const [id, meta] of Object.entries(raw.entries)) {
+    const read = readMeta(meta);
+    if (!isEmptyMeta(read)) entries[id] = read;
+  }
+  const collections = raw.collections
+    .filter((c): c is Record<string, unknown> => isRecord(c) && typeof c.id === 'string' && c.id.length <= 64 && typeof c.name === 'string')
+    .map((c) => ({ id: c.id as string, name: cleanCollectionName(c.name as string) }))
+    .filter((c) => c.name)
+    .slice(0, META_LIMITS.collections);
+  return { v: 1, entries, collections };
+}
+
+/**
+ * Joins a backup's decisions into this library: `ids` maps each restored diagram's id in the backup
+ * to the id it now has here. What is here wins wherever both say something. A collection with the
+ * backup's id but another name here is kept, and the backup's arrives beside it as "… (restored)".
+ */
+export async function importLibrary(backup: LibraryBackup, ids: ReadonlyMap<string, string>): Promise<boolean> {
+  const db = await metaDb();
+  if (!db) return false;
+  try {
+    const tx = db.transaction(['entries', 'collections'], 'readwrite');
+    const collections = tx.objectStore('collections');
+    const renamed = new Map<string, string>();
+    for (const collection of backup.collections) {
+      const here = await collections.get(collection.id);
+      if (!here) await collections.put(collection);
+      else if (here.name !== collection.name) {
+        const id = `c_${crypto.randomUUID().replace(/-/g, '')}`;
+        renamed.set(collection.id, id);
+        await collections.put({ id, name: cleanCollectionName(`${collection.name} (restored)`) });
+      }
+    }
+    const entries = tx.objectStore('entries');
+    for (const [from, meta] of Object.entries(backup.entries)) {
+      const to = ids.get(from);
+      if (!to) continue;
+      const incoming: UserMeta = meta.collections
+        ? { ...meta, collections: Object.fromEntries(Object.entries(meta.collections).map(([id, seq]) => [renamed.get(id) ?? id, seq])) }
+        : meta;
+      await entries.put(mergeMeta(readMeta(await entries.get(to)), incoming), to);
+    }
+    await tx.done;
+    announce();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Test seam: closes and deletes both databases, so the next call starts empty. */
+export async function __resetLibraryStore(): Promise<void> {
+  const [meta, cache] = await Promise.all([metaOpening, cacheOpening]);
+  meta?.close();
+  cache?.close();
+  metaOpening = null;
+  cacheOpening = null;
+  await Promise.all([META_DB, CACHE_DB].map((name) => new Promise<void>((resolve) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = request.onerror = request.onblocked = () => resolve();
+  })));
+}
