@@ -6,6 +6,8 @@ import type { Handle, RecentItem, RecoveryEntry } from '../api';
 import type { DesktopController } from '../controller';
 import { desktopStore, type FileTarget } from '../store';
 import type { DocTileProps } from './DocTile';
+import { openEntry } from '../../host/library';
+import type { LibraryEntry } from '../../library/types';
 
 /** Where "View all" on Home opens the Library: a built-in place or a project's folder. */
 export type BrowseScope = 'all' | 'unsaved' | 'recent' | { project: Handle; relPath: string };
@@ -27,9 +29,10 @@ export type BrowseTile = Omit<DocTileProps, 'index' | 'onKeyDown'> & {
 /** What a working copy's sources last said here, by the key its sources are kept under. */
 const livingOf = (key: string) => desktopStore.getSnapshot().awareness.get(key);
 
-export function draftTile(entry: RecoveryEntry, controller: DesktopController): BrowseTile {
+/** `named`: what the library calls a Quick Draft nobody named (`library/titles.ts`), when it has read it. */
+export function draftTile(entry: RecoveryEntry, controller: DesktopController, named?: string): BrowseTile {
   const fromFile = entry.origin.kind === 'file';
-  const name = entry.origin.kind === 'file' ? entry.origin.name : entry.title;
+  const name = entry.origin.kind === 'file' ? entry.origin.name : (named ?? entry.title);
   const when = relativeTime(entry.updatedAt);
   return {
     entryKey: `draft:${entry.id}`,
@@ -83,10 +86,19 @@ function fileBacked(name: string, file: FileTarget): Pick<BrowseTile, 'file' | '
   };
 }
 
-
-
-
-
-
-
-
+/** A pinned diagram in a project, as the library lists it: on Home's Continue working row. */
+export function pinnedTile(entry: LibraryEntry, name: string, projectName: string | undefined, controller: DesktopController): BrowseTile {
+  const relPath = entry.relPath ?? '';
+  return {
+    entryKey: `file:${entry.id}`,
+    kind: 'document',
+    name,
+    meta: ['Pinned', projectName, relativeTime(entry.updatedAt)].filter(Boolean).join(' · '),
+    when: entry.updatedAt,
+    label: `Open ${name}`,
+    description: [projectName, relPath].filter(Boolean).join(' / '),
+    haystack: `${name} ${relPath}`.toLowerCase(),
+    thumbnail: { key: `pinned:${entry.root}:${relPath}:${entry.revision}`, load: () => controller.peek({ kind: 'project', project: entry.root, relPath }), place: { root: entry.root, relPath } },
+    onOpen: () => void openEntry(entry.id),
+  };
+}

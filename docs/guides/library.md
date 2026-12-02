@@ -3,7 +3,9 @@
 Every diagram you keep, as it looks, in one place: in a browser, the diagrams stored in it; in the
 desktop app, your project folders, recent files and Quick Drafts.
 
-On Home, choose **View all** to open the Library. **Home** at the top left goes back.
+Home shows two rows together: **Continue working**, with pinned diagrams first and then what you
+worked on last, and **Projects**. Choose **View all** to open the Library. **Home** at the top left
+goes back.
 
 ## Find a diagram
 

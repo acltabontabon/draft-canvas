@@ -19,38 +19,20 @@
   border-bottom: 1px solid var(--dc-border);
 }
 
-.dc-home-shelf-head [role='tablist'] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 22px;
-}
-
-.dc-home-shelf-head [role='tab'] {
-  position: relative;
+.dc-home-shelf-title {
+  margin: 0;
   padding: 6px 0;
-  border: 0;
-  background: none;
-  color: var(--dc-text-muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dc-home-shelf-head [role='tab'][aria-selected='true'] {
   color: var(--dc-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
 }
 
-.dc-home-shelf-head [role='tab'][aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: -12px;
-  left: 0;
-  height: 2px;
-  background: var(--dc-text);
+/* The two rows of the ledger, the work first. */
+.dc-home-ledger + .dc-home-ledger {
+  margin-top: 34px;
 }
 
-.dc-home-shelf-head [role='tab']:focus-visible,
 .dc-home-draft:focus-visible {
   outline: 2px solid var(--dc-selection);
   outline-offset: 4px;
@@ -187,7 +169,7 @@
   transform: rotate(12deg);
 }
 
-.dc-home-project-welcome h2 {
+.dc-home-project-welcome h3 {
   margin: 0 0 8px;
   font-family: 'Iowan Old Style', Georgia, serif;
   font-size: 23px;
@@ -215,7 +197,6 @@
 }
 
 @media (max-width: 520px) {
-  .dc-home-shelf-head [role='tablist'] { gap: 16px; }
   .dc-home-project-welcome { gap: 16px; padding: 12px 0; }
   .dc-home-project-art { margin: 4px; }
   .dc-home-project-welcome > div { flex: 1; min-width: 185px; }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { relativeTime } from '../../lib/relativeTime';
 import { Button } from '../../ui/common/Button';
@@ -6,6 +6,8 @@ import { UniversalSearch } from '../../ui/Library/search/UniversalSearch';
 import { useSearchShortcut } from '../../ui/Library/search/useSearchShortcut';
 import { useUiStore } from '../../store/uiStore';
 import { useLibraryHost } from '../../host/library';
+import type { LibraryEntry, LibrarySnapshot } from '../../library/types';
+import { titleOf } from '../../ui/Library/workspace/model';
 import { Icon } from '../../ui/common/Icon';
 import { LibraryBrand } from '../../ui/Library/LibraryBrand';
 import { DesktopMajorWelcome } from '../../ui/Library/MajorWelcome';
@@ -19,7 +21,7 @@ import { DeskLibrary } from './DeskLibrary';
 import type { BrowseScope, BrowseTile } from './tiles';
 import { DocTile } from './DocTile';
 import { warmExplorer } from './DesktopExplorer';
-import { draftTile, recentTile } from './tiles';
+import { draftTile, pinnedTile, recentTile } from './tiles';
 import { UpdateChip } from './Updates';
 import './desktop.css';
 
@@ -54,7 +56,7 @@ export function DesktopHome() {
   const state = useDesktopState();
   const controller = useDesktopController();
   const rootRef = useRef<HTMLDivElement>(null);
-  const shelfRef = useRef<HTMLElement>(null);
+  const shelfRef = useRef<HTMLDivElement>(null);
   const actionRef = useRef<HTMLButtonElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const mac = state.platform !== 'windows' && state.platform !== 'linux';
@@ -67,7 +69,6 @@ export function DesktopHome() {
   }, [controller, hasDiagrams, state.recovery, state.recents, state.doc.kind]);
 
   const setAddingProject = (open: boolean) => desktopStore.update({ explorerMode: open ? 'project' : null });
-  const [activeId, setActiveId] = useState<string | null>(null);
   // Reopening Browse (after a diagram closed and Home remounted) lands back where it was left.
   const browsing = useUiStore((state) => state.libraryBrowsing);
   const browse = browsing ? true : null;
@@ -106,20 +107,17 @@ export function DesktopHome() {
   // Browsing unmounts the shelf; coming back is a new one to measure and observe.
   const capacity = useCapacity(shelfRef, TILE_WIDTH, browse !== null || !state.listed);
 
-  const sources = sourcesFor(state, controller, {
+  const snapshot = useSyncExternalStore((listener) => host?.subscribe(listener) ?? (() => {}), () => host?.snapshot() ?? null);
+  const sources = sourcesFor(state, controller, snapshot, {
     showAll: (scope) => setBrowse(scope),
   });
-  const showTabs = sources.length > 1;
-  // Keep the chosen source while it exists; when its last item is removed, choose the next with work.
-  const active = sources.find((source) => source.id === activeId) ?? sources.find((source) => source.tiles.length > 0) ?? sources[0];
 
-  // Every slot is a real preview. The library link lives in the shelf header, so a stack of sheets
+  // Every slot is a real preview. The library link lives in each row's header, so a stack of sheets
   // never competes with the person's drawings or takes their last preview's place.
   const room = Math.max(1, capacity);
-  const shown = active ? active.tiles.slice(0, room) : [];
 
   // The projects in the row are listed (names and dates) so their stacks can be drawn; the rest wait.
-  const rowProjects = active?.id === 'projects' ? shown.map((tile) => tile.entryKey.slice('projects:'.length)).join('|') : '';
+  const rowProjects = (sources.find((source) => source.id === 'projects')?.tiles ?? []).slice(0, room).map((tile) => tile.entryKey.slice('projects:'.length)).join('|');
   useEffect(() => {
     if (rowProjects) void controller.scanProjects(rowProjects.split('|'));
   }, [controller, rowProjects]);
@@ -145,39 +143,24 @@ export function DesktopHome() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [controller, browse, mac, hasDiagrams]);
 
-  const choose = (id: string) => {
-    setActiveId(id);
-  };
-
-  /** ←/→ walk the row; ↑ goes back to the label that chose it. */
+  const rows = () => [...(rootRef.current?.querySelectorAll<HTMLElement>('.dc-desk-row') ?? [])];
+  const focusRow = (row: HTMLElement | undefined) => (row?.querySelector<HTMLButtonElement>('.dc-starter') ?? row?.querySelector<HTMLButtonElement>('button'))?.focus();
+  /** ←/→ walk a row; ↑/↓ go between the rows, and ↑ from the first is Quick Draft. */
   const onTileKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const tiles = [...(rowRef.current?.querySelectorAll<HTMLButtonElement>('.dc-starter') ?? [])];
+    const all = rows();
+    const row = all.findIndex((candidate) => candidate.contains(event.currentTarget));
+    const tiles = [...(all[row]?.querySelectorAll<HTMLButtonElement>('.dc-starter') ?? [])];
     const at = tiles.indexOf(event.currentTarget);
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       const next = tiles[at + (event.key === 'ArrowRight' ? 1 : -1)];
       if (!next) return;
       event.preventDefault();
       next.focus();
-    } else if (event.key === 'ArrowUp') {
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
-      const tab = rootRef.current?.querySelector<HTMLButtonElement>('.dc-desk-label [aria-selected="true"]');
-      (tab ?? actionRef.current)?.focus();
-    }
-  };
-
-  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      const next = sources[index + (event.key === 'ArrowRight' ? 1 : -1)];
-      if (!next) return;
-      event.preventDefault();
-      choose(next.id);
-      requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>(`[data-source="${next.id}"]`)?.focus());
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      rowRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      actionRef.current?.focus();
+      const to = all[row + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (to) focusRow(to);
+      else if (event.key === 'ArrowUp') actionRef.current?.focus();
     }
   };
 
@@ -205,8 +188,6 @@ export function DesktopHome() {
       </div>
     );
   }
-
-  const empty = active && active.tiles.length === 0 ? active.empty : undefined;
 
   return (
     <div
@@ -245,8 +226,7 @@ export function DesktopHome() {
                   onKeyDown={(event) => {
                     if (event.key !== 'ArrowDown') return;
                     event.preventDefault();
-                    (rootRef.current?.querySelector<HTMLButtonElement>('.dc-desk-label [aria-selected="true"]') ??
-                      rowRef.current?.querySelector<HTMLButtonElement>('button'))?.focus();
+                    focusRow(rows()[0]);
                   }}
                 >
                   <Icon name="plus" size={16} />
@@ -268,80 +248,52 @@ export function DesktopHome() {
               }
             />
 
-            <section className="dc-desk-shelf" ref={shelfRef} aria-label="Your sketch shelf">
-              <header className="dc-desk-shelf-head">
-                {showTabs && <div className="dc-desk-label">
-                  <div role="tablist" aria-label="Show">
-                    {sources.map((source, i) => (
-                      <button
-                        key={source.id}
-                        type="button"
-                        role="tab"
-                        id={`dc-desk-tab-${source.id}`}
-                        data-source={source.id}
-                        aria-selected={source.id === active?.id}
-                        aria-controls="dc-desk-row"
-                        tabIndex={source.id === active?.id ? 0 : -1}
-                        onClick={() => choose(source.id)}
-                        onKeyDown={(event) => onTabKey(event, i)}
-                      >
-                        {source.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>}
-                <div className="dc-desk-shelf-actions">
-                  {active?.id === 'projects' && active.tiles.length > 0 && (
-                    <Button variant="quiet" icon="plus" className="dc-desk-project-add" onPointerEnter={warmExplorer} onFocus={warmExplorer} onClick={() => setAddingProject(true)}>Add project…</Button>
-                  )}
-                  {active?.more && active.tiles.length > 0 && (
-                    <button
-                      type="button"
-                      className="dc-desk-view-all"
-                      aria-label={active.more.label}
-                      title={active.more.description}
-                      onClick={active.more.run}
+            {/* Continue working and Projects together, no tabs: the work first, pinned on top. */}
+            <div className="dc-desk-shelf" ref={shelfRef}>
+              {sources.map((source) => {
+                const shown = source.tiles.slice(0, room);
+                const empty = source.tiles.length === 0 ? source.empty : undefined;
+                return (
+                  <div key={source.id} className="dc-desk-ledger" role="group" aria-labelledby={`dc-desk-${source.id}`}>
+                    <header className="dc-desk-shelf-head">
+                      <h2 id={`dc-desk-${source.id}`} className="dc-desk-shelf-title">{source.label}</h2>
+                      <div className="dc-desk-shelf-actions">
+                        {source.id === 'projects' && source.tiles.length > 0 && (
+                          <Button variant="quiet" icon="plus" className="dc-desk-project-add" onPointerEnter={warmExplorer} onFocus={warmExplorer} onClick={() => setAddingProject(true)}>Add project…</Button>
+                        )}
+                        {source.more && source.tiles.length > 0 && (
+                          <button type="button" className="dc-desk-view-all" aria-label={source.more.label} title={source.more.description} onClick={source.more.run}>
+                            View all <span>{source.tiles.length}</span><Icon name="forward" size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </header>
+                    <div
+                      className="dc-desk-row"
+                      ref={source.id === sources[0]?.id ? rowRef : undefined}
+                      data-source={source.id}
+                      style={{ '--shelf-columns': capacity } as CSSProperties}
                     >
-                      View all <span>{active.tiles.length}</span><Icon name="forward" size={13} />
-                    </button>
-                  )}
-                </div>
-              </header>
-
-              <div
-                className="dc-desk-row"
-                id="dc-desk-row"
-                ref={rowRef}
-                data-source={active?.id}
-                style={{ '--shelf-columns': capacity } as CSSProperties}
-                role={showTabs ? 'tabpanel' : 'group'}
-                aria-labelledby={showTabs ? `dc-desk-tab-${active?.id}` : undefined}
-                aria-label={showTabs ? undefined : active?.label}
-              >
-                {shown.map((tile, i) => (
-                  <DocTile
-                    key={`${active!.id}:${tile.entryKey}`}
-                    {...tile}
-                    shelf
-                    index={i}
-                    onKeyDown={onTileKey}
-                  />
-                ))}
-                {empty && (
-                  <div className={active!.id === 'projects' ? 'dc-desk-project-welcome' : 'dc-desk-empty'} key={`${active!.id}:empty`}>
-                    {active!.id === 'projects' ? (
-                      <>
-                        <span className="dc-desk-project-art" aria-hidden="true"><Icon name="folder" size={56} /></span>
-                        <div><h2>A home for related ideas.</h2><p>{empty}</p></div>
-                        <Button variant="quiet" icon="plus" className="dc-desk-project-add" onPointerEnter={warmExplorer} onFocus={warmExplorer} onClick={() => setAddingProject(true)}>Add project…</Button>
-                      </>
-                    ) : empty}
+                      {shown.map((tile, i) => (
+                        <DocTile key={`${source.id}:${tile.entryKey}`} {...tile} shelf index={i} onKeyDown={onTileKey} />
+                      ))}
+                      {empty && (
+                        <div className={source.id === 'projects' ? 'dc-desk-project-welcome' : 'dc-desk-empty'} key={`${source.id}:empty`}>
+                          {source.id === 'projects' ? (
+                            <>
+                              <span className="dc-desk-project-art" aria-hidden="true"><Icon name="folder" size={56} /></span>
+                              <div><h3>A home for related ideas.</h3><p>{empty}</p></div>
+                              <Button variant="quiet" icon="plus" className="dc-desk-project-add" onPointerEnter={warmExplorer} onFocus={warmExplorer} onKeyDown={onTileKey} onClick={() => setAddingProject(true)}>Add project…</Button>
+                            </>
+                          ) : empty}
+                        </div>
+                      )}
+                    </div>
+                    {source.aside && source.tiles.length > 0 && <div className="dc-desk-aside">{source.aside}</div>}
                   </div>
-                )}
-              </div>
-
-              {active?.aside && active.tiles.length > 0 && <div className="dc-desk-aside">{active.aside}</div>}
-            </section>
+                );
+              })}
+            </div>
           </>
         )}
         {deletedCount > 0 && (
@@ -385,41 +337,54 @@ function chord(mac: boolean, key: string, shift = false): string {
 }
 
 /**
- * Everything Home can point at, most pressing first: the drafts, what was open, and the projects.
- * The Projects row shows the most recent, and View all opens every one in the browse view.
- * Projects stays visible when empty; Drafts and Recent appear only while they contain work.
+ * What Home shows, together and in this order: Continue working (pinned diagrams first, then the
+ * drafts and files opened lately, newest first) and Projects. Continue working appears only while
+ * it holds something; Projects stays, inviting a first one when there is none.
  */
 function sourcesFor(
   state: DesktopState,
   controller: DesktopController,
+  snapshot: LibrarySnapshot | null,
   { showAll }: { showAll: (scope: BrowseScope) => void },
 ): Source[] {
   const sources: Source[] = [];
-  // Home's row never shows "Everything" — only Browse does — so this skips building it (it costs a
-  // pass over every diagram in every project, which a returning-home render pays for on its own).
-  const unsaved = state.recovery.map((entry) => draftTile(entry, controller));
-  const recent = state.recents.filter((item) => item.kind === 'file').map((item) => recentTile(item, controller));
+  const entries = snapshot?.entries ?? [];
+  const draftEntry = new Map(entries.filter((entry) => entry.draft).map((entry) => [entry.draft!, entry]));
+  const live = (entry: LibraryEntry) => entry.available && entry.meta.archived === undefined && entry.meta.deleted === undefined;
+  const projectName = (root: string) => state.projects.find((project) => project.info.handle === root)?.info.name;
 
-  if (unsaved.length > 0) {
-    sources.push({
-      id: 'unsaved',
-      label: 'Drafts',
-      tiles: unsaved,
-      more: { label: `All ${unsaved.length}`, description: 'Every draft not saved to a file yet', run: () => showAll('unsaved') },
-    });
-  }
+  // Drafts by what the library calls them; pinned ones keep their pin's order.
+  const drafts = state.recovery.map((entry) => {
+    const known = draftEntry.get(entry.id);
+    return { tile: draftTile(entry, controller, known ? titleOf(known) : undefined), pinned: known && live(known) ? known.meta.pinned : undefined };
+  });
+  const recent = state.recents.filter((item) => item.kind === 'file').map((item) => ({ tile: recentTile(item, controller), pinned: undefined as number | undefined }));
+  // A pinned diagram in a project is on Home though it was not opened lately; a recent file that is
+  // the same file is shown once, as the pinned one.
+  const pinnedFiles = entries.filter((entry) => entry.origin === 'file' && entry.meta.pinned !== undefined && live(entry));
+  const pinnedPaths = new Set(
+    pinnedFiles.map((entry) => `${state.projects.find((project) => project.info.handle === entry.root)?.info.displayPath ?? ''}/${entry.relPath ?? ''}`),
+  );
+  const pinned = pinnedFiles.map((entry) => ({ tile: pinnedTile(entry, titleOf(entry), projectName(entry.root), controller), pinned: entry.meta.pinned }));
+  const work = [...pinned, ...drafts, ...recent.filter((item) => !pinnedPaths.has(item.tile.file && 'displayPath' in item.tile.file ? item.tile.file.displayPath : ''))].sort(
+    (a, b) => (b.pinned ?? -1) - (a.pinned ?? -1) || (b.tile.when ?? 0) - (a.tile.when ?? 0),
+  );
 
-  if (recent.length > 0) {
+  if (work.length > 0) {
     sources.push({
-      id: 'recent',
-      label: 'Recent',
-      tiles: recent,
-      more: { label: `All ${recent.length}`, description: 'Everything opened lately', run: () => showAll('recent') },
-      aside: (
-        <Button variant="quiet" className="dc-desk-aside-action" onClick={() => void controller.clearRecents()}>
-          Clear recent
-        </Button>
-      ),
+      id: 'work',
+      label: 'Continue working',
+      tiles: work.map((item) => item.tile),
+      more: { label: `All ${work.length}`, description: 'Everything in the Library', run: () => showAll('all') },
+      ...(recent.length > 0
+        ? {
+            aside: (
+              <Button variant="quiet" className="dc-desk-aside-action" onClick={() => void controller.clearRecents()}>
+                Clear recent
+              </Button>
+            ),
+          }
+        : {}),
     });
   }
 

@@ -113,17 +113,20 @@ describe('LibraryScreen — Home', () => {
     expect(session.newDocument).toHaveBeenCalledWith(undefined, 'example');
   });
 
-  it('shows views and search with the first draft, hides them with the last, and walks the shelf', async () => {
+  it('shows Continue working and search with the first draft, hides them with the last, and walks the rows', async () => {
     const { rerender } = render(<LibraryScreen session={stubSession()} />);
     rerender(<LibraryScreen session={stubSession({ library: [shaped()] })} />);
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Drafts', 'Recent', 'Projects']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(expect.arrayContaining(['Continue working', 'Projects']));
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
     screen.getByRole('button', { name: /^Quick Draft\b/ }).focus();
     await userEvent.keyboard('{ArrowDown}');
-    expect(screen.getByRole('tab', { name: 'Drafts' })).toHaveFocus();
-    await userEvent.keyboard('{ArrowRight}{ArrowDown}');
     expect(screen.getByRole('button', { name: /^Checkout\b/ })).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button', { name: 'New project' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}');
+    expect(screen.getByRole('button', { name: /^Quick Draft\b/ })).toHaveFocus();
     rerender(<LibraryScreen session={stubSession()} />);
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Continue working' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Search the library' })).not.toBeInTheDocument();
   });
 
