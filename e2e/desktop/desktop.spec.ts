@@ -417,8 +417,10 @@ test('a Quick Draft starts drawing at once and becomes a file on Save', async ({
   expect(parsed.format).toBe('draft-canvas');
   expect(parsed.nodes).toHaveLength(1);
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
-  await expect(page.getByRole('tab', { name: 'Drafts' })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Recent' })).toHaveAttribute('aria-selected', 'true');
+  // Saved, it is a file opened lately, not a draft.
+  const work = page.getByRole('group', { name: 'Continue working', exact: true });
+  await expect(work.getByRole('button', { name: 'Open meeting' })).toBeVisible();
+  await expect(work.getByRole('button', { name: /a draft not saved to a file/ })).toHaveCount(0);
 });
 
 test('Save As uses the shared explorer, keeps cancellation safe, and confirms existing targets', async ({ page }) => {
@@ -509,11 +511,13 @@ test('what is unsaved is kept, and offered back from Home', async ({ page }) => 
 
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   // The shared welcome stays in place as the first drawing appears on the shelf.
-  await expect(page.getByRole('tab', { name: 'Drafts' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab')).toHaveText(['Drafts', 'Projects']);
+  // The work and the projects together, no tabs.
+  await expect(page.locator('.dc-desk-shelf-title')).toHaveText(['Continue working', 'Projects']);
+  await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(page.locator('.dc-desk')).toHaveAttribute('data-mode', 'returning');
   await expect(page.getByRole('heading', { name: HOME_HEADLINE })).toBeVisible();
-  const tile = page.getByRole('button', { name: 'Open Quick Draft, a draft not saved to a file' });
+  // Called by what it draws once the library has read it, so found by what it is.
+  const tile = page.getByRole('button', { name: /a draft not saved to a file$/ });
   await expect(tile).toHaveAttribute('data-thumbnail', 'drawn');
   // A Quick Draft is not asked about on the way out.
   expect(await page.evaluate(() => window.__shell.asked())).toEqual([]);
@@ -523,7 +527,7 @@ test('what is unsaved is kept, and offered back from Home', async ({ page }) => 
   await expect(page.locator('.dc-node')).toHaveCount(1);
 });
 
-test('clearing Recent hides its tab and selects a remaining project', async ({ page }) => {
+test('clearing Recent empties Continue working and leaves the projects', async ({ page }) => {
   await page.goto('/');
   const text = await documentText(page, 'Flow', 2);
   await page.addInitScript((text) => {
@@ -534,14 +538,14 @@ test('clearing Recent hides its tab and selects a remaining project', async ({ p
   }, text);
   await reloadSeeded(page);
 
-  await expect(page.getByRole('tab', { name: 'Recent' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('group', { name: 'Continue working', exact: true }).getByRole('button', { name: 'Open payment-flow-1' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear recent', exact: true }).click();
-  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Continue working', exact: true })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Projects', exact: true }).getByRole('button', { name: 'Show the Payments project' })).toBeVisible();
 });
 
-test('removing the last recent selects Drafts, then deleting the last draft selects Projects', async ({ page }) => {
+test('removing the last recent keeps the draft, then deleting the last draft leaves Projects', async ({ page }) => {
   await page.goto('/');
   const text = await documentText(page, 'Flow', 2);
   await page.addInitScript((text) => {
@@ -549,15 +553,14 @@ test('removing the last recent selects Drafts, then deleting the last draft sele
   }, text);
   await reloadSeeded(page);
 
-  await page.getByRole('tab', { name: 'Recent' }).click();
+  const work = page.getByRole('group', { name: 'Continue working', exact: true });
   await page.getByRole('button', { name: 'Remove payment-flow from Recent' }).click();
-  await expect(page.getByRole('tab', { name: 'Recent' })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Drafts' })).toHaveAttribute('aria-selected', 'true');
+  await expect(work.getByRole('button', { name: 'Open payment-flow' })).toHaveCount(0);
+  await expect(work.getByRole('button', { name: /^Open Auth rework/ })).toBeVisible();
 
   // To Recently deleted, unasked, with Undo.
-  await page.getByRole('tab', { name: 'Drafts' }).click();
   await page.getByRole('button', { name: 'Delete Auth rework' }).click();
-  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(work).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
   await expect(page.locator('.dc-desk')).toHaveAttribute('data-mode', 'first');
   await expect(page.getByRole('heading', { name: HOME_HEADLINE })).toBeVisible();
@@ -572,8 +575,6 @@ test('the row is walked and opened from the keyboard', async ({ page }) => {
   await reloadSeeded(page);
 
   await page.getByRole('button', { name: 'New Quick Draft' }).focus();
-  await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('tab', { name: 'Recent' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('button', { name: 'Open diagram-1' })).toBeFocused();
   await page.keyboard.press('ArrowRight');
@@ -606,8 +607,7 @@ test('recent files are drawn from their own contents, without being opened', asy
   await expect(page.locator('.dc-editor')).toBeVisible();
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
 
-  await expect(page.getByRole('tab', { name: 'Recent' })).toHaveAttribute('aria-selected', 'true');
-  const tile = page.getByRole('button', { name: 'Open payments' });
+  const tile = page.getByRole('group', { name: 'Continue working', exact: true }).getByRole('button', { name: 'Open payments' });
   await expect(tile).toHaveAttribute('data-thumbnail', 'drawn');
   // Three services on the canvas, three marks on the tile.
   await expect(tile.locator('.dc-fingerprint-service')).toHaveCount(3);
@@ -630,8 +630,7 @@ test('keeps the row to one line, with the rest one click away', async ({ page })
   }, text);
   await reloadSeeded(page);
 
-  await expect(page.getByRole('tab', { name: 'Recent' })).toHaveAttribute('aria-selected', 'true');
-  const row = page.locator('.dc-desk-row');
+  const row = page.locator('.dc-desk-row[data-source="work"]');
   const more = page.getByRole('button', { name: 'All 8' });
   await expect(more).toBeVisible();
   // Every tile in one row: nothing wraps under the connectors.
@@ -641,8 +640,8 @@ test('keeps the row to one line, with the rest one click away', async ({ page })
   // The small header link opens the complete gallery without using a preview slot.
   await expect(row.locator('[data-kind="more"]')).toHaveCount(0);
   await more.click();
-  // The Library on Recent: files opened outside any project are there too, by name.
-  await expect(page.getByRole('heading', { name: 'Recent', exact: true })).toBeVisible();
+  // The Library on Everything: files opened outside any project are there too, by name.
+  await expect(page.getByRole('heading', { name: 'Everything', exact: true })).toBeVisible();
   await expect(page.locator('.dc-ws-card')).toHaveCount(8);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'New Quick Draft' })).toBeVisible();

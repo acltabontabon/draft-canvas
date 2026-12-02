@@ -18,8 +18,8 @@ or **More info → Run anyway** in Windows SmartScreen.
 ## Quick Draft
 
 Choose **Quick Draft** on Home (`⌘N`) and start drawing, with no name or folder. Quick Drafts stay
-under **Drafts** on Home, across restarts, until you save or discard them. **Try an example** opens a
-ready-made one.
+under **Continue working** on Home, across restarts, until you save or delete them. **Try an
+example** opens a ready-made one.
 
 ![Desktop Home with Quick Draft, Open file and Connect an agent.](../media/guides/desktop-home.png)
 

@@ -59,19 +59,22 @@ test.describe('Home screen', () => {
     await expect(page.locator('.dc-web-scene')).toBeVisible();
   });
 
-  test('the first example brings back views and search; shelf and gallery navigation work by keyboard', async ({ page }) => {
+  test('the first example brings back Continue working and search; shelf and gallery navigation work by keyboard', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Try an example' }).click();
     await expect(page.locator('.dc-node')).toHaveCount(6);
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
-    await expect(page.getByRole('tab')).toHaveText(['Drafts', 'Recent', 'Projects']);
+    // The work and the projects together, no tabs.
+    await expect(page.getByRole('heading', { level: 2 })).toContainText(['Continue working', 'Projects']);
+    await expect(page.getByRole('tab')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Search the library' })).toBeVisible();
     await page.getByRole('button', { name: 'Quick Draft' }).focus();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('tab', { name: 'Drafts' })).toBeFocused();
-    await page.keyboard.press('ArrowRight');
-    await expect(page.getByRole('tab', { name: 'Recent' })).toBeFocused();
+    await expect(page.getByRole('button', { name: /^Online store\b/ })).toBeFocused();
+    // Down to Projects and back up.
     await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('button', { name: 'New project', exact: true })).toBeFocused();
+    await page.keyboard.press('ArrowUp');
     await expect(page.getByRole('button', { name: /^Online store\b/ })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('.dc-editor')).toBeVisible();
@@ -200,6 +203,24 @@ test.describe('Home screen', () => {
     await expect(page.getByRole('heading', { name: 'Sketches' })).toBeVisible();
     await expect(page.getByText(/A saved search: it lists whatever matches “untitled”/)).toBeVisible();
     await expect(page.locator('.dc-ws-card')).toHaveCount(1);
+  });
+
+  test('Continue working puts a pinned diagram first, and says so', async ({ page }) => {
+    await page.goto('/');
+    for (const name of ['Older', 'Newer']) {
+      await page.getByRole('button', { name: 'Quick Draft' }).click();
+      await page.getByLabel('Diagram title').fill(name);
+      await page.getByLabel('Diagram title').blur();
+      await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    }
+    const names = page.locator('.dc-home-draft-name');
+    await expect(names).toHaveText(['Newer', 'Older']);
+    await openGallery(page);
+    await page.locator('.dc-ws-card', { hasText: 'Older' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(names).toHaveText(['Older', 'Newer']);
+    await expect(page.locator('.dc-home-draft-meta').first()).toContainText('Pinned');
   });
 
   test('a diagram is renamed, duplicated and deleted from the Home shelf', async ({ page }) => {
