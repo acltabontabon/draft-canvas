@@ -3,7 +3,7 @@ import type { LibraryEntry } from '../../../library/types';
 import { relativeTime } from '../../../lib/relativeTime';
 import { Icon } from '../../common/Icon';
 import { DiagramPreview } from '../DiagramPreview';
-import { titleOf } from './model';
+import { titleKindOf, titleOf } from './model';
 
 /** The smallest a gallery card gets before a column goes. */
 const CARD_MIN = 248;
@@ -120,6 +120,8 @@ export function Cards({ entries, mode, selected, why, projectName, noteOf, event
 
   const card = (entry: LibraryEntry, at: number): ReactNode => {
     const title = titleOf(entry);
+    // A name nobody gave it reads as one: quieter, and saying where it came from on hover.
+    const named = titleKindOf(entry);
     const isSelected = selected.has(entry.id);
     // Where it is: its project, and the folder inside it when it is in one.
     const folder = entry.relPath?.includes('/') ? entry.relPath.slice(0, entry.relPath.lastIndexOf('/')) : '';
@@ -156,7 +158,11 @@ export function Cards({ entries, mode, selected, why, projectName, noteOf, event
           {mode === 'grid' && <DiagramPreview entryId={entry.id} shape={entry.shape} />}
           <span className="dc-ws-card-text">
             {/* One line under the drawing; a name too long for it is there in full on hover and to a screen reader. */}
-            <span className="dc-ws-card-title dc-library-item-title" title={title.length > 40 ? title : undefined}>
+            <span
+              className="dc-ws-card-title dc-library-item-title"
+              data-derived={named === 'authored' ? undefined : ''}
+              title={named === 'derived' ? `${title} (named from its drawing)` : title.length > 40 ? title : undefined}
+            >
               {entry.meta.pinned !== undefined && <Icon name="check" size={12} className="dc-ws-pin" />}
               {title}
             </span>{' '}

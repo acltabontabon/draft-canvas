@@ -836,9 +836,10 @@ test('opens diagrams from a project’s root and its subfolders, namesakes and n
     }
     const rail = page.getByRole('navigation', { name: 'Library' });
     await rail.getByRole('button', { name: new RegExp(`^${step.project}`) }).first().click();
-    // The one in this folder: its card says the project and the folder it is in.
+    // The one in this folder: its card says the project and the folder it is in. Named "Untitled
+    // canvas" on disk, each is called by what it draws.
     const where = [step.project, step.folders.join('/')].filter(Boolean).join(' / ');
-    const card = page.locator('.dc-ws-card').filter({ hasText: 'Untitled canvas' }).filter({ hasText: new RegExp(`${where.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ·`) });
+    const card = page.locator('.dc-ws-card').filter({ hasText: new RegExp(`${where.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ·`) });
     await card.first().locator('.dc-library-item').click();
 
     await expect(status(page)).toContainText(`~/work/${step.path}.draftcanvas`);

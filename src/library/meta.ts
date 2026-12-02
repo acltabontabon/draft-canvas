@@ -155,6 +155,34 @@ export function mergeMeta(here: UserMeta, incoming: UserMeta): UserMeta {
 export interface Collection {
   id: string;
   name: string;
+  /** A saved search: the collection lists what this finds, not what was put in it. */
+  rule?: SavedSearch;
+}
+
+/** What a saved search finds: words, the projects it is held to (none is every one) and how recent. */
+export interface SavedSearch {
+  query: string;
+  projects: string[];
+  range: 'any' | 'today' | 'week' | 'month' | 'older';
+}
+
+const RANGES = new Set(['any', 'today', 'week', 'month', 'older']);
+
+/** A stored or imported saved search, held to the same bounds the desktop shell holds it to. */
+export function readSavedSearch(raw: unknown): SavedSearch | undefined {
+  if (!isRecord(raw) || typeof raw.query !== 'string' || !Array.isArray(raw.projects) || typeof raw.range !== 'string') return undefined;
+  if (raw.query.length > 200 || /[\p{Cc}]/u.test(raw.query) || !RANGES.has(raw.range) || raw.projects.length > 50) return undefined;
+  const projects = raw.projects.filter((project): project is string => typeof project === 'string' && project.length <= 512);
+  return { query: raw.query, projects, range: raw.range as SavedSearch['range'] };
+}
+
+/** A stored or imported collection, or `null` when it is not one. */
+export function readCollection(raw: unknown): Collection | null {
+  if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id.length > 64 || typeof raw.name !== 'string') return null;
+  const name = cleanCollectionName(raw.name);
+  if (!name) return null;
+  const rule = readSavedSearch(raw.rule);
+  return { id: raw.id, name, ...(rule ? { rule } : {}) };
 }
 
 export function cleanCollectionName(name: string): string {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { openEntry, useLibraryHost } from '../../../host/library';
+import type { SavedSearch } from '../../../library/meta';
 import type { SearchHit } from '../../../library/searchIndex';
 import type { DeletedItem, LibraryEntry, LibrarySnapshot } from '../../../library/types';
 import { MOD_SYMBOL } from '../../../lib/platform';
@@ -12,7 +13,7 @@ import { coverageLine } from '../search/results';
 import type { WorkspaceActions } from './actions';
 import { Cards } from './Cards';
 import { Menu, type MenuItem } from './Menu';
-import { counts as countsOf, listing, titleOf, type Scope, type Sort, type TimeRange } from './model';
+import { counts as countsOf, duplicateKey, duplicatesOf, listing, SMART, titleOf, type Scope, type Sort, type TimeRange } from './model';
 import { QuickLook } from './QuickLook';
 import { Rail } from './Rail';
 import { RecentlyDeleted } from './RecentlyDeleted';
@@ -93,15 +94,19 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: (MenuItem | 'separator')[]; label: string } | null>(null);
   const [look, setLook] = useState<{ at: number; from: DOMRect | null } | null>(null);
   /** Naming a collection: a new one (for these entries, if any) or one renamed. */
-  const [naming, setNaming] = useState<{ kind: 'new'; for: readonly LibraryEntry[] } | { kind: 'rename'; id: string; name: string } | null>(null);
+  const [naming, setNaming] = useState<{ kind: 'new'; for: readonly LibraryEntry[] } | { kind: 'rename'; id: string; name: string } | { kind: 'saved'; rule: SavedSearch } | null>(null);
   const [deleted, setDeleted] = useState<readonly DeletedItem[]>([]);
   const [hits, setHits] = useState<{ query: string; ids: string[]; why: Map<string, string>; read: number; listed: number } | null>(null);
   const scroller = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const now = useMemo(() => Date.now(), [snapshot]);
 
-  const scope = view.scope as Scope;
-  const query = view.query.trim();
+  const viewScope = view.scope as Scope;
+  // A saved search lists what it finds everywhere, narrowed by anything typed on top of it.
+  const saved = viewScope.kind === 'collection' ? snapshot.collections.find((collection) => collection.id === viewScope.id)?.rule : undefined;
+  const scope: Scope = saved ? { kind: 'everything' } : viewScope;
+  const query = [saved?.query.trim(), view.query.trim()].filter(Boolean).join(' ');
+  const filters = saved ? { projects: saved.projects, range: saved.range } : (view.filters as { projects: string[]; range: TimeRange });
   useEffect(() => {
     if (!host || !query) return;
     let live = true;
@@ -133,8 +138,32 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
     };
   }, [host, snapshot, deletedRead]);
   const found = query && hits?.query === query ? hits : null;
-  const shown = useMemo(() => listing(snapshot, scope, view.filters as { projects: string[]; range: TimeRange }, sort, now, query ? (found?.ids ?? []) : undefined), [snapshot, scope, view.filters, sort, now, query, found]);
-  const counts = useMemo(() => countsOf(snapshot, now), [snapshot, now]);
+  // What the smart places need beyond the snapshot: the copies found, and what the host says waits.
+  const duplicates = useMemo(() => duplicatesOf(snapshot), [snapshot]);
+  const needsAttention = actions.needsAttention;
+  const context = useMemo(() => ({ duplicates, attention: needsAttention }), [duplicates, needsAttention]);
+  // `scope` and `filters` are rebuilt for a saved search each render: keyed by what they say.
+  const scopeKeyed = JSON.stringify(scope);
+  const filtersKeyed = JSON.stringify(filters);
+  const shown = useMemo(
+    () => listing(snapshot, scope, filters, sort, now, query ? (found?.ids ?? []) : undefined, context),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [snapshot, scopeKeyed, filtersKeyed, sort, now, query, found, context],
+  );
+  const counts = useMemo(() => countsOf(snapshot, now, context), [snapshot, now, context]);
+  // In Duplicates, each card says which others draw the same.
+  const duplicateWhy = useMemo(() => {
+    if (scope.kind !== 'smart' || scope.id !== 'duplicates') return null;
+    const why = new Map<string, string>();
+    const byId = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
+    for (const entry of shown.entries) {
+      const found = duplicates.get(entry.id);
+      if (!found) continue;
+      const names = found.others.map((id) => byId.get(id)).filter((other): other is LibraryEntry => other !== undefined).map((other) => titleOf(other));
+      why.set(entry.id, `${found.sameDiagram ? 'A copy of the same diagram as' : 'Draws the same as'} ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` and ${names.length - 2} more` : ''}`);
+    }
+    return why;
+  }, [scope, shown.entries, duplicates, snapshot.entries]);
   const projectName = useCallback((id: string | undefined) => (id ? snapshot.projects.find((project) => project.id === id)?.name : undefined), [snapshot.projects]);
 
   // Back where it was left: the scroll position, once the list is drawn.
@@ -257,6 +286,14 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
       ].filter(Boolean) as MenuItem[];
       if (own.length > 0) items.push('separator', ...own);
     }
+    // A copy kept on purpose: said once, for every drawing of that content it was offered with.
+    const copy = duplicates.get(entry.id);
+    if (one && copy && scope.kind === 'smart' && scope.id === 'duplicates') {
+      items.push('separator', {
+        label: 'Not a duplicate',
+        run: () => void host?.update([{ op: 'dismiss', ids: [entry.id, ...copy.others], key: duplicateKey(copy.hash) }]),
+      });
+    }
     const removable = picked.filter((candidate) => host?.removable(candidate));
     if (removable.length === picked.length && removable.length > 0) items.push('separator', { label: 'Delete', run: () => void removeAll(removable) });
     else if (one && actions.trash && entry.origin === 'file' && entry.available) items.push('separator', { label: 'Move to Trash…', careful: true, run: () => actions.trash!(entry) });
@@ -312,15 +349,28 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   const total = snapshot.entries.filter((entry) => entry.meta.archived === undefined && entry.meta.deleted === undefined && entry.available).length;
   const heading = `${total} ${total === 1 ? 'diagram' : 'diagrams'}${snapshot.projects.length > 0 ? ` · ${snapshot.projects.length} ${snapshot.projects.length === 1 ? 'project' : 'projects'}` : ''}`;
   const summary = query
-    ? `${shown.entries.length} ${shown.entries.length === 1 ? 'diagram matches' : 'diagrams match'} “${view.query.trim()}”${shown.inArchive > 0 ? ` · ${shown.inArchive} more in Archive` : ''}`
+    ? `${shown.entries.length} ${shown.entries.length === 1 ? 'diagram matches' : 'diagrams match'} “${query}”${shown.inArchive > 0 ? ` · ${shown.inArchive} more in Archive` : ''}`
     : null;
+  // What is being searched or filtered can be kept as a collection that keeps finding it.
+  const filtering = (view.filters.projects as string[]).length > 0 || view.filters.range !== 'any';
+  const savable = !saved && (viewScope.kind === 'everything' || viewScope.kind === 'recent') && (view.query.trim() !== '' || filtering);
   // Where the Library is: a place, a project (and folder) or a collection.
   const scopeLabel =
-    scope.kind === 'project'
-      ? [projectName(scope.id) ?? 'Project', scope.folder].filter(Boolean).join(' / ')
-      : scope.kind === 'collection'
-        ? (snapshot.collections.find((collection) => collection.id === scope.id)?.name ?? 'Collection')
-        : { everything: 'Everything', recent: 'Recent', pinned: 'Pinned', drafts: 'Drafts', archive: 'Archive', deleted: 'Recently deleted' }[scope.kind];
+    viewScope.kind === 'project'
+      ? [projectName(viewScope.id) ?? 'Project', viewScope.folder].filter(Boolean).join(' / ')
+      : viewScope.kind === 'collection'
+        ? (snapshot.collections.find((collection) => collection.id === viewScope.id)?.name ?? 'Collection')
+        : viewScope.kind === 'smart'
+          ? (SMART.find((smart) => smart.id === viewScope.id)?.label ?? 'Library')
+          : { everything: 'Everything', recent: 'Recent', pinned: 'Pinned', drafts: 'Drafts', archive: 'Archive', deleted: 'Recently deleted' }[viewScope.kind];
+  // A smart place says the rule it lists by, and, until every diagram is read, that it can't say more.
+  const unread = snapshot.coverage.reduce((sum, root) => sum + Math.max(0, root.listed - root.read), 0);
+  const smartRule =
+    scope.kind === 'smart' && scope.id !== 'unfinished' && scope.id !== 'older' && scope.id !== 'attention' && unread > 0
+      ? `${SMART.find((smart) => smart.id === scope.id)?.rule} Among the diagrams read so far; ${unread} still to read.`
+      : scope.kind === 'smart'
+        ? SMART.find((smart) => smart.id === scope.id)?.rule
+        : null;
   const projectFilter = (view.filters.projects as string[]).map(projectName).filter(Boolean).join(', ');
   const range = RANGES.find((candidate) => candidate.value === view.filters.range)!;
 
@@ -345,7 +395,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
           <Rail
             snapshot={snapshot}
             counts={counts}
-            scope={scope}
+            scope={viewScope}
             onScope={go}
             deletedCount={deleted.length}
             dropTargets={Boolean(actions.drag)}
@@ -473,12 +523,23 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
             </div>
           )}
           <h2 className="dc-ws-scope">{scopeLabel}</h2>
+          {smartRule && <p className="dc-ws-scope-rule">{smartRule}</p>}
           {scope.kind === 'project' && actions.projectTools && <div className="dc-ws-project-tools">{actions.projectTools(scope.id, scope.folder)}</div>}
           {(summary || coverage) && (
             <p className="dc-ws-summary" role="status">
               {[summary, coverage].filter(Boolean).join(' · ')}
             </p>
           )}
+          {savable && (
+            <button
+              type="button"
+              className="dc-ws-chip-clear"
+              onClick={() => setNaming({ kind: 'saved', rule: { query: view.query.trim(), projects: [...(view.filters.projects as string[])], range: view.filters.range as TimeRange } })}
+            >
+              Save as collection…
+            </button>
+          )}
+          {saved && <p className="dc-ws-scope-rule">A saved search: it lists whatever matches {saved.query ? `“${saved.query}”` : 'its filters'}, as diagrams change.</p>}
           {scope.kind === 'deleted' ? (
             <RecentlyDeleted items={deleted} projectName={projectName} onRestore={(item) => void restoreItem(item)} onPurge={(item) => void purgeItem(item)} />
           ) : shown.entries.length === 0 ? (
@@ -490,7 +551,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
               entries={shown.entries}
               mode={mode}
               selected={selected}
-              why={found?.why ?? new Map()}
+              why={duplicateWhy ?? found?.why ?? new Map()}
               projectName={projectName}
               noteOf={actions.noteOf}
               scroller={scroller}
@@ -519,16 +580,23 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
       )}
       {naming && (
         <ProjectNameDialog
-          title={naming.kind === 'new' ? 'New collection' : 'Rename collection'}
-          submitLabel={naming.kind === 'new' ? 'Create' : 'Rename'}
-          submitIcon={naming.kind === 'new' ? 'plus' : 'check'}
-          initialValue={naming.kind === 'rename' ? naming.name : ''}
+          title={naming.kind === 'new' ? 'New collection' : naming.kind === 'saved' ? 'Save as collection' : 'Rename collection'}
+          submitLabel={naming.kind === 'rename' ? 'Rename' : naming.kind === 'saved' ? 'Save' : 'Create'}
+          submitIcon={naming.kind === 'rename' ? 'check' : 'plus'}
+          initialValue={naming.kind === 'rename' ? naming.name : naming.kind === 'saved' ? naming.rule.query : ''}
           onClose={() => setNaming(null)}
           onSubmit={(name) => {
             const asked = naming;
             setNaming(null);
             if (!host) return;
             if (asked.kind === 'rename') void host.renameCollection(asked.id, name);
+            else if (asked.kind === 'saved')
+              void host.createCollection(name, asked.rule).then((made) => {
+                if (!made) return;
+                // What was typed is the collection's now: not typed on top of it again.
+                go({ kind: 'collection', id: made.id });
+                setView({ query: '' });
+              });
             else
               void host.createCollection(name).then((made) => {
                 if (made && asked.for.length > 0) void host.update([{ op: 'addTo', ids: asked.for.map((entry) => entry.id), collection: made.id }]);

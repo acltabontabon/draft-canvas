@@ -178,6 +178,37 @@ impl Binding {
 pub struct Collection {
     pub name: String,
     pub seq: u64,
+    /// A saved search: the collection lists what this finds instead of what was put in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<SavedSearch>,
+}
+
+/// What a saved search finds: words, the projects it is held to and how recent. Checked by
+/// `SavedSearch::is_plausible` wherever one comes in; the page does the finding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(rename = "LibrarySavedSearch")]
+pub struct SavedSearch {
+    pub query: String,
+    pub projects: Vec<String>,
+    pub range: String,
+}
+
+pub const MAX_RULE_QUERY: usize = 200;
+pub const MAX_RULE_PROJECTS: usize = 50;
+const RANGES: [&str; 5] = ["any", "today", "week", "month", "older"];
+
+impl SavedSearch {
+    pub fn is_plausible(&self) -> bool {
+        self.query.chars().count() <= MAX_RULE_QUERY
+            && !self.query.chars().any(char::is_control)
+            && self.projects.len() <= MAX_RULE_PROJECTS
+            && self
+                .projects
+                .iter()
+                .all(|p| p.chars().count() <= 512 && !p.chars().any(char::is_control))
+            && RANGES.contains(&self.range.as_str())
+    }
 }
 
 /// A project's folio: the diagram it opens on and the one on its cover.
@@ -281,10 +312,11 @@ fn plausible(meta: &Meta) -> bool {
             .iter()
             .all(|(id, e)| is_entry_id(id) && binding(&e.binding) && user(&e.meta))
         && meta.collections.len() <= MAX_COLLECTIONS
-        && meta
-            .collections
-            .iter()
-            .all(|(id, c)| is_key(id) && plain_text(&c.name, MAX_COLLECTION_NAME_CHARS))
+        && meta.collections.iter().all(|(id, c)| {
+            is_key(id)
+                && plain_text(&c.name, MAX_COLLECTION_NAME_CHARS)
+                && c.rule.as_ref().is_none_or(SavedSearch::is_plausible)
+        })
         && meta.roots.iter().all(|(key, r)| {
             plausible_root(key)
                 && r.pending.len() <= MAX_PENDING_DIRS

@@ -11,11 +11,12 @@
 
 import type { DraftSummary, Project } from '../document/types';
 import { LibraryClient, type SearchReply } from '../library/client';
+import { factsOf } from '../library/facts';
 import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from './previews';
-import type { Collection, MetaPatch } from '../library/meta';
-import { DELETED_KEPT_MS, type CatalogRow, type DeletedItem, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
+import type { Collection, MetaPatch, SavedSearch } from '../library/meta';
+import { DELETED_KEPT_MS, type CatalogRow, type DeletedItem, type Derived, type Facts, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import type { DraftRepository } from './DraftRepository';
 import {
   claimDeleted,
@@ -41,6 +42,8 @@ export class WebLibrary implements LibraryHost {
   private entries = new Map<string, LibraryEntry>();
   /** The revision each kept derived record was read from. The records themselves go to the worker: the page keeps no diagram's words. */
   private fresh = new Map<string, string>();
+  /** What was worked out from each record read (`facts.ts`), for the revision it was read at. */
+  private facts = new Map<string, { revision: string; facts: Facts }>();
   private loaded = false;
   private projects = new Map<string, Project>();
   private collections: Collection[] = [];
@@ -207,7 +210,10 @@ export class WebLibrary implements LibraryHost {
     // Kept records are read once a session (and again after a clear), handed to the worker and let go.
     const kept = this.loaded ? new Map<string, { revision: string; derived: Derived }>() : await readDerived(this.epoch);
     this.loaded = true;
-    for (const [id, record] of kept) this.fresh.set(id, record.revision);
+    for (const [id, record] of kept) {
+      this.fresh.set(id, record.revision);
+      this.facts.set(id, { revision: record.revision, facts: factsOf(record.derived) });
+    }
     this.client.current(ROOT, 0, this.epoch);
     const next = new Map<string, LibraryEntry>();
     for (const summary of summaries) {
@@ -226,6 +232,7 @@ export class WebLibrary implements LibraryHost {
         available: true,
         revision,
         derivedState: freshAt === revision ? 'fresh' : this.client.reads && this.repository.peekBodies ? 'pending' : 'stale',
+        ...(this.facts.get(summary.id)?.revision === revision ? { facts: this.facts.get(summary.id)!.facts } : {}),
         meta: state?.meta.get(summary.id) ?? {},
       });
     }
@@ -298,7 +305,11 @@ export class WebLibrary implements LibraryHost {
           if (result.derived) {
             keep.push({ id: result.id, revision: result.revision, derived: result.derived });
             this.fresh.set(result.id, result.revision);
+            const facts = factsOf(result.derived);
+            this.facts.set(result.id, { revision: result.revision, facts });
             this.mark(result.id, result.revision, 'fresh');
+            const entry = this.entries.get(result.id);
+            if (entry && entry.revision === result.revision) this.entries.set(result.id, { ...entry, facts });
           } else {
             this.mark(result.id, result.revision, result.failed ?? 'unreadable');
           }
@@ -343,9 +354,9 @@ export class WebLibrary implements LibraryHost {
     return true;
   }
 
-  async createCollection(name: string): Promise<{ id: string; name: string } | null> {
+  async createCollection(name: string, rule?: SavedSearch): Promise<{ id: string; name: string } | null> {
     if (this.readOnly) return null;
-    const made = await createCollection(name);
+    const made = await createCollection(name, rule);
     if (made) await this.relist();
     return made;
   }

@@ -29,6 +29,8 @@ export interface WorkspaceActions {
   reveal?(entry: LibraryEntry): void;
   /** What a tile's meta line adds for an entry, as a fact ("3 changes to review"), if anything. */
   noteOf?(entry: LibraryEntry): string | null;
+  /** Whether changes read from its sources wait to be reviewed: what Needs attention lists. */
+  needsAttention?(entry: LibraryEntry): boolean;
   /** Controls the header carries for this host (back up, restore, import; add a project). */
   header?: ReactNode;
   /** A notice above the list (a move between addresses, a welcome), when there is one. */

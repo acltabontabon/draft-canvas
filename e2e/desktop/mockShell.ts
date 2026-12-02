@@ -214,7 +214,7 @@ export async function installMockShell(page: Page): Promise<void> {
       // is the same entry again (`Library::draft_restored`).
       entries: new Map<string, { root: string; place: string | undefined; wasDraft?: string; meta: Record<string, unknown> }>(),
       records: new Map<string, { revision: string; record: unknown }>(),
-      collections: new Map<string, string>(),
+      collections: new Map<string, { name: string; rule?: unknown }>(),
     };
     /** What is at each place of a root now: a project's files, or the quick drafts. */
     const libraryPlaces = (root: string): Map<string, { text: string; mtimeMs: number; title?: string }> =>
@@ -559,7 +559,7 @@ export async function installMockShell(page: Page): Promise<void> {
         seq: library.seq,
         roots: [...listedProjects, 'drafts'].map(libraryRoot),
         entries: [...library.entries.keys()].map(deskEntry).filter((entry) => entry.available || Object.keys(entry.meta).length > 0),
-        collections: [...library.collections].map(([id, name]) => ({ id, name })),
+        collections: [...library.collections].map(([id, held]) => ({ id, name: held.name, ...(held.rule ? { rule: held.rule } : {}) })),
         folios: [],
       }),
       library_scan: (args: { root: string }) => {
@@ -595,7 +595,7 @@ export async function installMockShell(page: Page): Promise<void> {
         for (const { id, revision, record } of args.records) library.records.set(id, { revision, record });
         return { stored: args.records.length, stale: false };
       },
-      library_meta_update: (args: { patches: { op: string; entry?: string; collection?: string; text?: string | null; key?: string; id?: string; name?: string }[] }) => {
+      library_meta_update: (args: { patches: { op: string; entry?: string; collection?: string; text?: string | null; key?: string; id?: string; name?: string; rule?: unknown }[] }) => {
         const seq = ++library.seq;
         for (const patch of args.patches) {
           const meta = patch.entry ? library.entries.get(patch.entry)?.meta : undefined;
@@ -613,7 +613,8 @@ export async function installMockShell(page: Page): Promise<void> {
           else if (patch.op === 'opened') meta!.openedAt = Date.now();
           else if (patch.op === 'edited') meta!.editedDays = [...new Set([...((meta!.editedDays as number[] | undefined) ?? []), day])].slice(-14);
           else if (patch.op === 'dismiss') meta!.dismissed = [...new Set([...((meta!.dismissed as string[] | undefined) ?? []), patch.key!])].slice(-64);
-          else if (patch.op === 'createCollection' || patch.op === 'renameCollection') library.collections.set(patch.id!, patch.name!);
+          else if (patch.op === 'createCollection') library.collections.set(patch.id!, { name: patch.name!, ...(patch.rule ? { rule: patch.rule } : {}) });
+          else if (patch.op === 'renameCollection') library.collections.set(patch.id!, { ...library.collections.get(patch.id!), name: patch.name! });
           else if (patch.op === 'deleteCollection') {
             library.collections.delete(patch.id!);
             for (const entry of library.entries.values()) delete (entry.meta.collections as Record<string, number> | undefined)?.[patch.id!];
