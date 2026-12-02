@@ -29,6 +29,8 @@ export interface PreviewLook {
   /** This device's style, for a diagram that carries none of its own. */
   deviceStyle?: DocumentStyle;
   preset?: NonNullable<Parameters<typeof renderDocumentSvg>[1]>['preset'];
+  /** The whole drawing, for Quick Look: not framed for a tile, and drawn however large it is. */
+  whole?: boolean;
 }
 
 /** A tile's width over its height: a drawing framed for a tile is widened to at least this. */
@@ -91,7 +93,7 @@ export async function renderPreview(input: unknown, look: PreviewLook): Promise<
   }
   if (!parsed.ok) return { ok: false, reason: 'unreadable' };
   const document = parsed.document;
-  if (document.nodes.length > PREVIEW_MAX_NODES) return { ok: false, reason: 'complex' };
+  if (!look.whole && document.nodes.length > PREVIEW_MAX_NODES) return { ok: false, reason: 'complex' };
   // A technology's logo is a chunk of its own; fetch the ones this view draws first.
   await loadTechnologyIcons(document.nodes).catch(() => undefined);
   const rendered = renderDocumentSvg(document, {
@@ -105,7 +107,7 @@ export async function renderPreview(input: unknown, look: PreviewLook): Promise<
   const background = backgroundOf(rendered.svg, rendered.width, rendered.height);
   const { origin } = rendered;
   const core = document.nodes.filter((node) => shapeKindOf(node) !== null).map((node) => ({ x: node.x - origin.x, y: node.y - origin.y, width: node.width, height: node.height }));
-  const frame = tileFrame(core, { x: 0, y: 0, width: rendered.width, height: rendered.height });
+  const frame = look.whole ? null : tileFrame(core, { x: 0, y: 0, width: rendered.width, height: rendered.height });
   if (!frame) return { ok: true, svg: rendered.svg, width: rendered.width, height: rendered.height, background };
   return { ok: true, svg: framed(rendered.svg, rendered.width, rendered.height, frame), width: frame.width, height: frame.height, background };
 }

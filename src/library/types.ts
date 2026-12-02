@@ -93,6 +93,8 @@ export interface LibraryEntry {
   origin: Origin;
   /** What to call it before (or without) reading it: the stored title or the file's name. */
   name: string;
+  /** Its silhouette, for a tile until its drawing is ready (`document/shape.ts`). */
+  shape?: LibraryShape;
   /** `metadata.id` inside it, when known: what tells an opened diagram is this entry's. */
   documentId?: string;
   /** A desktop file's place inside its project, `/`-separated; absent elsewhere. */
@@ -103,6 +105,8 @@ export interface LibraryEntry {
   project?: string;
   updatedAt: number;
   createdAt?: number;
+  /** `false` for one the library only shows and keeps nothing about (a file opened outside any project). */
+  organizable?: boolean;
   /** `false` when it was known and is not where it was: a missing file, a folder not connected. */
   available: boolean;
   revision: string;

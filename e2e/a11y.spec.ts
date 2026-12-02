@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { newCanvas, presentButton, toggleFlows } from './canvas';
 import { serveStarterGallery } from './gallery';
+import { openGallery } from './library';
 
 /**
  * axe over the surfaces people spend their time in: the Library and Home, the editor holding a real
@@ -69,6 +70,23 @@ test.describe('accessibility (axe)', () => {
     // axe holds `landmark-one-main` only as moderate: Home had none.
     await expect(page.getByRole('main')).toHaveCount(1);
     await scan(page, 'Library');
+  });
+
+  test('the Library workspace: rail, filters, list and Quick Look', async ({ page }) => {
+    await newCanvas(page, 'axe library');
+    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await openGallery(page);
+    await expect(page.locator('.dc-ws-card')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Browse', exact: true }).click();
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
+    await expect(page.getByRole('navigation', { name: 'Library' })).toBeVisible();
+    await scan(page, 'Library with rail and filters');
+    await page.getByRole('button', { name: 'List', exact: true }).click();
+    await scan(page, 'Library as a list');
+    await page.locator('.dc-ws-card-open').first().focus();
+    await page.keyboard.press('Space');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await scan(page, 'Quick Look');
   });
 
   test('Home with a diagram on its shelf', async ({ page }) => {
