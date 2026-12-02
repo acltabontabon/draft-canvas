@@ -103,6 +103,20 @@ between rows, `→` and `←` open and close one, `Space` ticks and `Enter` show
 and `Esc` cancels. See
 [Connected sources](connected-sources.md#connect-a-source).
 
+## Search the library
+
+On Home and in your diagrams, `⌘K` (`Ctrl+K` on Windows and Linux) or the search button opens the
+library's search. It finds diagrams by their names, the shapes, flows and connector words inside
+them, projects, and a few commands such as **New Quick Draft**. Each result says why it is there,
+for example **Name in Checkout saga · inside Orders**. Choose a shape and its diagram opens on it, in
+the view it is drawn in, selected.
+
+In a diagram, `⌘K` also lists matches in **Other diagrams**. Opening one leaves **Back to …** at the
+bottom left, to return to the diagram you came from.
+
+Diagrams are read for search in the background on Home and in your diagrams, never while one is
+open. Until every diagram has been read, the search says how many it could look into.
+
 ## Keys in other guides
 
 | Keys for | Guide |

@@ -18,7 +18,7 @@ import type { LibraryShape } from '../document/types';
 import type { DepthPath } from '../depth/tree';
 
 /** Bump when `deriveRecord` changes what it records: every cached record is read again. */
-export const EXTRACTOR_VERSION = 1;
+export const EXTRACTOR_VERSION = 2;
 
 /** Caps on what is kept of one diagram, so one huge file cannot crowd out the library. */
 export const DERIVED_LIMITS = {
@@ -49,6 +49,8 @@ export interface Derived {
   labels: Label[];
   /** The rooms labels are in, outermost first; `[]`, the top of the diagram, is always first. */
   rooms: DepthPath[];
+  /** Each room's name, the name of the shape it is inside (`''` for the top), for saying where a label is. */
+  roomNames: string[];
   /** Shape types and kinds present, folded (`service`, `database`, `postgres`…), sorted. */
   kinds: string[];
   counts: { nodes: number; edges: number; flows: number; rooms: number };
@@ -91,6 +93,8 @@ export interface LibraryEntry {
   origin: Origin;
   /** What to call it before (or without) reading it: the stored title or the file's name. */
   name: string;
+  /** `metadata.id` inside it, when known: what tells an opened diagram is this entry's. */
+  documentId?: string;
   /** A desktop file's place inside its project, `/`-separated; absent elsewhere. */
   relPath?: string;
   /** A desktop draft's recovery id, which opens it. */
@@ -141,6 +145,8 @@ export interface PreviewImage {
 /** What Home, the Library and search are shown: the same shape from either host. */
 export interface LibrarySnapshot {
   entries: readonly LibraryEntry[];
+  /** Projects: a browser project, or a desktop project folder. */
+  projects: readonly { id: string; name: string }[];
   collections: readonly { id: string; name: string }[];
   /** One per root: the browser's storage, or each linked project and the drafts. */
   coverage: readonly Coverage[];

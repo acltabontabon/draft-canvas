@@ -1008,6 +1008,19 @@ export interface UiStore {
   libraryView: { kind: 'recent' | 'all' | 'unorganized' | 'project'; projectId?: string };
   /** The canvas id whose "move to project" popover is open, if any — see `MoveToProjectMenu.tsx`. */
   moveMenuOpenFor: string | null;
+  /** Whether the library's search (`ui/Library/search/UniversalSearch.tsx`) is open. Transient. */
+  universalSearchOpen: boolean;
+  /**
+   * Where a diagram opened from search should land: the element a result pointed at, taken once by
+   * the editor when the diagram with `documentId` is on screen (`ui/Editor/usePendingFocus.ts`).
+   * Transient: never saved, undone or shared, and forgotten after `until`.
+   */
+  pendingFocus: { documentId: string; elementId: string; room: readonly string[]; until: number } | null;
+  /**
+   * The diagram a search in the editor jumped away from, offered as the way back while the diagram it
+   * jumped to is on screen (`ui/Editor/CameFrom.tsx`). Transient.
+   */
+  cameFrom: { documentId: string; title: string; toDocumentId: string } | null;
   /**
    * A pending "may we read your clipboard?" ask — see `ClipboardPermissionDialog.tsx` and
    * `lib/clipboardPermission.ts`'s `requestClipboardRead`, the only caller. Holds the resolver for
@@ -1163,6 +1176,9 @@ export interface UiStore {
   setLibrarySort: (sort: UiStore['librarySort']) => void;
   setLibraryView: (view: UiStore['libraryView']) => void;
   setMoveMenuOpenFor: (id: string | null) => void;
+  setUniversalSearchOpen: (open: boolean) => void;
+  setPendingFocus: (focus: UiStore['pendingFocus']) => void;
+  setCameFrom: (cameFrom: UiStore['cameFrom']) => void;
   /** Opens the pre-permission dialog and resolves once the user answers — `true` for "Allow
    *  clipboard access", `false` for "Not now" or a dismissal (Escape/outside click). */
   requestClipboardPermission: () => Promise<boolean>;
@@ -1355,6 +1371,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
   librarySort: 'updatedAt',
   libraryView: { kind: 'recent' },
   moveMenuOpenFor: null,
+  universalSearchOpen: false,
+  pendingFocus: null,
+  cameFrom: null,
   clipboardPermissionRequest: null,
 
   // A connector a placed shape would have gone into is not one any more once the tool changes.
@@ -1692,6 +1711,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setLibrarySort: (librarySort) => set({ librarySort }),
   setLibraryView: (libraryView) => set({ libraryView }),
   setMoveMenuOpenFor: (moveMenuOpenFor) => set({ moveMenuOpenFor }),
+  setUniversalSearchOpen: (universalSearchOpen) => set({ universalSearchOpen }),
+  setPendingFocus: (pendingFocus) => set({ pendingFocus }),
+  setCameFrom: (cameFrom) => set({ cameFrom }),
   requestClipboardPermission: () =>
     new Promise<boolean>((resolve) => {
       // A second ask while the dialog is already up waits on the same answer — replacing the

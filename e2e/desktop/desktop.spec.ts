@@ -74,7 +74,7 @@ test('opens on its own Home, not the browser’s library', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Drafts' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Starters' })).toHaveCount(0);
   await expect(page.getByRole('tab')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Find a diagram', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Search the library', exact: true })).toHaveCount(0);
   // Nothing of the browser's storage-backed Library.
   await expect(page.getByRole('button', { name: 'Import' })).toHaveCount(0);
   await expect(page.getByPlaceholder('Search diagrams…')).toHaveCount(0);
@@ -344,7 +344,7 @@ test('the gallery shares white light surfaces and teal actions with Home, and re
   await expect(page.locator('.dc-living-primary')).toHaveCSS('background-color', 'rgb(13, 110, 101)');
   await expect(page.locator('.dc-living-primary')).toHaveCSS('color', 'rgb(255, 255, 255)');
   const homeAccent = await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim());
-  await page.getByRole('button', { name: 'Find a diagram', exact: true }).click();
+  await page.getByRole('button', { name: /^All \d+/ }).click();
   await expect(page.locator('.dc-gallery-card')).toHaveCount(7);
   expect(await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim())).toBe(homeAccent);
   expect(homeAccent).toBe('#eae7e1');

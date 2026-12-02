@@ -40,9 +40,12 @@ export interface SearchHit {
   tier: Tier;
   /** The words that matched, as written: a title, a label or a kind. */
   text: string;
-  /** For a label: the element it belongs to and the room it is in. */
+  /** For a label: the element it belongs to, the room it is in and that room's name (`''` at the top). */
   elementId?: string;
   room?: DepthPath;
+  roomName?: string;
+  /** For a label: whether it describes the element (connector words, a technology) rather than names it. */
+  detail?: boolean;
   /** The other name a term was found by (`kubernetes` for `k8s`), when one was needed. */
   alias?: string;
 }
@@ -86,6 +89,7 @@ interface Doc {
   /** `text␁elementId␁room` a line, in the same order. */
   labelRefs: string;
   rooms: readonly DepthPath[];
+  roomNames: readonly string[];
   kinds: string[];
   kindTokens: string;
   /** Interned token ids per field (title, label, kind, project), for postings. */
@@ -190,8 +194,9 @@ export class SearchIndex {
       titleTokens: titles.map((title) => spaced(tokensOf(title))),
       labelFolded: NL + labels.map((label) => fold(label[0])).join(NL) + NL,
       labelTokens: NL + labelTokens.join(NL) + NL,
-      labelRefs: labels.map(([text, elementId, room]) => `${text}${SEP}${elementId}${SEP}${room}`).join(NL),
+      labelRefs: labels.map(([text, elementId, room, detail]) => `${text}${SEP}${elementId}${SEP}${room}${SEP}${detail}`).join(NL),
       rooms: derived?.rooms ?? [],
+      roomNames: derived?.roomNames ?? [],
       kinds,
       kindTokens: spaced(kinds.flatMap(tokensOf)),
       fields: [],
@@ -358,8 +363,8 @@ export class SearchIndex {
     if (!('at' in hit)) return hit;
     const doc = this.docOf(hit.id)!;
     const line = lineOf(hit.in === 'folded' ? doc.labelFolded : doc.labelTokens, hit.at);
-    const [text = '', elementId, room] = lineAt(doc.labelRefs, line).split(SEP);
-    return { id: hit.id, tier: hit.tier, text, elementId, room: doc.rooms[Number(room)] ?? [] };
+    const [text = '', elementId, room, detail] = lineAt(doc.labelRefs, line).split(SEP);
+    return { id: hit.id, tier: hit.tier, text, elementId, room: doc.rooms[Number(room)] ?? [], roomName: doc.roomNames[Number(room)] ?? '', detail: detail === '1' };
   }
 
   private aliasHit(doc: Doc, wanted: readonly (readonly string[])[]): SearchHit {

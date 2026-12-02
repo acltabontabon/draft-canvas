@@ -42,6 +42,8 @@ import { followJunction, junctionKey, type JunctionKeyAction } from '../../comma
 import { drawingKey, lookInsideFrom, placeInHandAtCentre } from '../../commands/appearances';
 import { JunctionPeek } from '../../canvas/JunctionPeek';
 import { JunctionPlacing, JunctionTrail } from './JunctionTrail';
+import { CameFrom } from './CameFrom';
+import { usePendingFocus } from './usePendingFocus';
 import { handleSequenceKey } from '../../canvas/sequence/sequenceKeys';
 import { sequenceActions, sequenceSeatAt } from '../../store/sequenceActions';
 import { isLinkable } from '../../document/sequenceLinks';
@@ -629,6 +631,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   }, [session]);
 
   const buildCommandContext = useCommandContext({ createAt, createAtPointer, playback, onPresent });
+  // A search result in another diagram lands here once that diagram is on screen.
+  usePendingFocus(buildCommandContext);
   useEffect(() => {
     // G follows a linked Junction first; on a part drawn in more than one view it goes to where
     // else that part is. Back and forward along the trail are the same keys for both.
@@ -851,6 +855,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
               mode that can follow one: reading and presenting travel exactly as editing does. */}
           {!tracing && <JunctionPeek buildCommandContext={buildCommandContext} />}
           {!tracing && <JunctionTrail buildCommandContext={buildCommandContext} />}
+          {!tracing && <CameFrom />}
           {!presenting && !tracing && !readOnly && <JunctionPlacing />}
           {/* A right-click selects what it lands on, which would also raise that element's inspector
               right under the menu; an open point's popover sits beside the same element — one
