@@ -16,9 +16,10 @@
 
 import type { LibraryShape } from '../document/types';
 import type { DepthPath } from '../depth/tree';
+import type { Collection } from './meta';
 
 /** Bump when `deriveRecord` changes what it records: every cached record is read again. */
-export const EXTRACTOR_VERSION = 2;
+export const EXTRACTOR_VERSION = 3;
 
 /** Caps on what is kept of one diagram, so one huge file cannot crowd out the library. */
 export const DERIVED_LIMITS = {
@@ -59,6 +60,26 @@ export interface Derived {
   contentHash: string;
   /** The names of the sources this diagram lists as connected. Names only, never where they are. */
   sources: string[];
+  /** Shapes that stand for a piece of architecture (`C4_TEXT_TYPES`), in every room. */
+  parts: number;
+  /** A name worked out from what it draws (`titles.ts`), for when nobody named it. */
+  suggestion?: string;
+}
+
+/**
+ * The little the page keeps about a diagram it has read, worked out from its derived record as it
+ * arrives (`facts.ts`): enough to name it, place it in the Library's smart places and find its
+ * copies, and no more of its words than its suggested name.
+ */
+export interface Facts {
+  suggestion?: string;
+  contentHash: string;
+  /** Three or more parts and two or more connectors: drawn as an architecture. */
+  architecture: boolean;
+  /** A flow or a sequence: drawn as interactions. */
+  interactions: boolean;
+  /** One or more connected sources. */
+  code: boolean;
 }
 
 /** Why an entry has no fresh derived record. */
@@ -131,6 +152,8 @@ export interface LibraryEntry {
   available: boolean;
   revision: string;
   derivedState: DerivedState;
+  /** Known once it has been read (or its kept record loaded); absent says nothing about it. */
+  facts?: Facts;
   meta: UserMeta;
 }
 
@@ -171,7 +194,7 @@ export interface LibrarySnapshot {
   entries: readonly LibraryEntry[];
   /** Projects: a browser project, or a desktop project folder. */
   projects: readonly { id: string; name: string }[];
-  collections: readonly { id: string; name: string }[];
+  collections: readonly Collection[];
   /** One per root: the browser's storage, or each linked project and the drafts. */
   coverage: readonly Coverage[];
   /** Decisions can't be stored (storage blocked, or written by a newer version): nothing can change. */

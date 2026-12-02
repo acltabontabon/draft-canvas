@@ -6,6 +6,7 @@ import { reviewWhenRead } from '../../store/living/review';
 import { readSecureProjectFile } from '../../export/secureProject';
 import { IMPORT_ACCEPT, routeImportFile, unsupportedNotice } from '../../import/route';
 import type { DraftSummary, Project } from '../../document/types';
+import type { LibraryEntry } from '../../library/types';
 import type { NormalizeResult } from '../../document/validate';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { useUiStore } from '../../store/uiStore';
@@ -64,6 +65,8 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   const [securePendingFile, setSecurePendingFile] = useState<File | null>(null);
   // What each diagram's connected sources said when last read on this device: one pass over what is kept.
   const [awareness, setAwareness] = useState<ReadonlyMap<string, Awareness>>(() => new Map());
+  // Needs attention: changes from its sources wait to be reviewed. Kept stable while they don't change.
+  const needsAttention = useMemo(() => (entry: LibraryEntry) => (awareness.get(entry.id)?.pending ?? 0) > 0, [awareness]);
   useEffect(() => {
     let live = true;
     // Loaded with the read: what the device keeps of sources is no part of the library's own code.
@@ -286,6 +289,7 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     ],
     newProject: () => setProjectAsk({ kind: 'new' }),
     noteOf: (entry) => awarenessWords(awareness.get(entry.id)) || null,
+    needsAttention,
     // Changes waiting from its sources: it opens on reviewing them, as the card said.
     beforeOpen: (entry) => {
       if ((awareness.get(entry.id)?.pending ?? 0) > 0) reviewWhenRead();

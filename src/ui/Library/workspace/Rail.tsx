@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { LibrarySnapshot } from '../../../library/types';
 import { Icon, type IconName } from '../../common/Icon';
 import { compareText, fold } from '../../../library/tokens';
-import { foldersIn, scopeKey, type Scope } from './model';
+import { foldersIn, scopeKey, SMART, type Scope, type SmartId } from './model';
 
 const BUILT_IN: { kind: 'everything' | 'recent' | 'pinned' | 'drafts' | 'archive'; label: string; icon: IconName }[] = [
   { kind: 'everything', label: 'Everything', icon: 'listBullet' },
@@ -11,6 +11,16 @@ const BUILT_IN: { kind: 'everything' | 'recent' | 'pinned' | 'drafts' | 'archive
   { kind: 'drafts', label: 'Drafts', icon: 'file' },
   { kind: 'archive', label: 'Archive', icon: 'layers' },
 ];
+
+const SMART_ICONS: Record<SmartId, IconName> = {
+  unfinished: 'pencil',
+  architecture: 'overview',
+  interactions: 'flow',
+  code: 'code',
+  attention: 'alert',
+  older: 'timeline',
+  duplicates: 'copy',
+};
 
 interface RailProps {
   snapshot: LibrarySnapshot;
@@ -58,6 +68,14 @@ export function Rail({ snapshot, counts, scope, onScope, onNewCollection, onNewP
           </button>
         )}
       </div>
+      {SMART.some((smart) => (counts.get(`smart:${smart.id}`) ?? 0) > 0 || current === `smart:${smart.id}`) && (
+        <div className="dc-ws-rail-group">
+          <h2 className="dc-ws-rail-heading">Smart</h2>
+          {SMART.filter((smart) => (counts.get(`smart:${smart.id}`) ?? 0) > 0 || current === `smart:${smart.id}`).map((smart) =>
+            item(`smart:${smart.id}`, smart.label, SMART_ICONS[smart.id], () => onScope({ kind: 'smart', id: smart.id })),
+          )}
+        </div>
+      )}
       {(snapshot.projects.length > 0 || onNewProject) && (
         <div className="dc-ws-rail-group">
           <h2 className="dc-ws-rail-heading">Projects</h2>

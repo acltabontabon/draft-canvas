@@ -788,6 +788,7 @@ fn two_writers_apply_every_independent_change() {
                             Patch::CreateCollection {
                                 id: id.clone(),
                                 name: format!("Collection {id}"),
+                                rule: None,
                             },
                             Patch::AddTo {
                                 entry: entry.clone(),
@@ -937,6 +938,7 @@ fn patches_are_checked_whole() {
                 Patch::CreateCollection {
                     id: "work".into(),
                     name: " Work ".into(),
+                    rule: None,
                 },
                 Patch::AddTo {
                     entry: a.clone(),
@@ -958,7 +960,8 @@ fn patches_are_checked_whole() {
         listing.collections,
         [CollectionInfo {
             id: "work".into(),
-            name: "Work".into()
+            name: "Work".into(),
+            rule: None,
         }]
     );
     assert_eq!(listing.entries[0].meta.edited_days.len(), 1);
@@ -1215,4 +1218,55 @@ fn peak_rss() -> String {
 #[cfg(not(target_os = "macos"))]
 fn peak_rss() -> String {
     "not measured on this platform".into()
+}
+
+#[test]
+fn a_saved_search_is_kept_with_its_collection_and_a_strange_one_is_refused() {
+    use super::store::SavedSearch;
+    let fx = fx();
+    let rule = SavedSearch {
+        query: "payments".into(),
+        projects: vec!["h_project".into()],
+        range: "week".into(),
+    };
+    fx.lib
+        .update(
+            &fx.linked,
+            vec![Patch::CreateCollection {
+                id: "saved".into(),
+                name: "Payments this week".into(),
+                rule: Some(rule.clone()),
+            }],
+        )
+        .unwrap();
+    fx.lib
+        .update(
+            &fx.linked,
+            vec![Patch::RenameCollection {
+                id: "saved".into(),
+                name: "Payments".into(),
+            }],
+        )
+        .unwrap();
+    let listing = fx.lib.list(&fx.linked).unwrap();
+    assert_eq!(
+        listing.collections[0].rule.as_ref(),
+        Some(&rule),
+        "a rename keeps what it finds"
+    );
+    let strange = SavedSearch {
+        range: "forever".into(),
+        ..rule
+    };
+    assert!(fx
+        .lib
+        .update(
+            &fx.linked,
+            vec![Patch::CreateCollection {
+                id: "odd".into(),
+                name: "Odd".into(),
+                rule: Some(strange),
+            }],
+        )
+        .is_err());
 }

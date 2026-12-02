@@ -78,6 +78,7 @@ export function DeskLibrary({ state, controller, onClose, onAddProject }: { stat
         if (entry.origin === 'file' && entry.relPath) void controller.trashProjectFile(entry.root, entry.relPath);
       },
       noteOf: (entry) => awarenessWords(livingOf(entry)) || null,
+      needsAttention: (entry) => (livingOf(entry)?.pending ?? 0) > 0,
       header: (
         <Button variant="quiet" icon="folder" onPointerEnter={warmExplorer} onFocus={warmExplorer} onClick={onAddProject}>
           Add project…

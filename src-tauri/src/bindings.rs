@@ -46,6 +46,7 @@ fn desktop_wire_types_match_rust() {
         crate::library::UserMeta::decl(&config),
         crate::library::Derived::decl(&config),
         crate::library::DeskEntry::decl(&config),
+        crate::library::store::SavedSearch::decl(&config),
         crate::library::CollectionInfo::decl(&config),
         crate::library::FolioInfo::decl(&config),
         crate::library::LibraryListing::decl(&config),

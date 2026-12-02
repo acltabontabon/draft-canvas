@@ -6,7 +6,8 @@ import { relativeTime } from '../../../lib/relativeTime';
 import { Button } from '../../common/Button';
 import { useFocusReturn } from '../../common/useFocusReturn';
 import { usePreviewLook } from '../usePreviewLook';
-import { titleOf } from './model';
+import { titleKey } from '../../../library/titles';
+import { titleKindOf, titleOf } from './model';
 
 interface QuickLookProps {
   entries: readonly LibraryEntry[];
@@ -98,7 +99,21 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onCl
           {shown ? <img src={shown.url} alt={`The whole of ${titleOf(entry)}`} /> : <span className="dc-ws-quicklook-wait">{image ? 'This diagram can’t be shown here.' : 'Drawing it…'}</span>}
         </div>
         <div className="dc-ws-quicklook-text">
-          <h2 className="dc-ws-quicklook-title">{titleOf(entry)}</h2>
+          <h2 className="dc-ws-quicklook-title" data-derived={titleKindOf(entry) === 'authored' ? undefined : ''}>
+            {titleOf(entry)}
+          </h2>
+          {/* A name from the drawing is offered, never kept unasked: Use keeps it as the diagram's name in the library (the file is untouched). */}
+          {titleKindOf(entry) === 'derived' && entry.organizable !== false && host && (
+            <p className="dc-ws-quicklook-suggest">
+              Named from its drawing.
+              <Button variant="quiet" onClick={() => void host.update([{ op: 'setTitle', ids: [entry.id], text: titleOf(entry) }])}>
+                Use this name
+              </Button>
+              <Button variant="quiet" onClick={() => void host.update([{ op: 'dismiss', ids: [entry.id], key: titleKey(entry.facts!.suggestion!) }])}>
+                Dismiss
+              </Button>
+            </p>
+          )}
           <p className="dc-ws-quicklook-meta">{meta}</p>
           <div className="dc-ws-quicklook-actions">
             <Button ref={openRef} variant="solid" icon="forward" onClick={() => onOpen(entry)}>

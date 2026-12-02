@@ -60,7 +60,7 @@
 /* The rail: on request, and a drawer over the list where there is no room beside it. */
 .dc-ws-rail {
   flex: none;
-  width: 232px;
+  width: 248px;
   padding: 12px 10px 24px clamp(14px, 3vw, 40px);
   overflow-y: auto;
 }
@@ -716,6 +716,17 @@
   font-size: 13px;
 }
 
+/* A name worked out from the drawing, or "Untitled draft": quieter than one someone gave it. */
+.dc-ws-card-title[data-derived] {
+  color: var(--dc-text-muted);
+}
+
+.dc-ws-scope-rule {
+  margin: 4px 0 0;
+  color: var(--dc-text-muted);
+  font-size: 13px;
+}
+
 .dc-ws-deleted-list {
   margin: 0;
   padding: 0;
@@ -750,4 +761,17 @@
 .dc-ws-deleted-meta {
   color: var(--dc-text-muted);
   font-size: 12px;
+}
+
+.dc-ws-quicklook-title[data-derived] {
+  color: var(--dc-text-muted);
+}
+
+.dc-ws-quicklook-suggest {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 6px;
+  color: var(--dc-text-muted);
+  font-size: 13px;
 }

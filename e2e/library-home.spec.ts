@@ -178,6 +178,30 @@ test.describe('Home screen', () => {
     await expect(page.locator('.dc-home-draft')).toHaveCount(0);
   });
 
+  test('the Library names an untitled sketch, lists it among unfinished thoughts and keeps a search as a collection', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Quick Draft' }).click();
+    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await openGallery(page);
+    // Nobody named it and it draws nothing nameable: "Untitled draft" and the day, said quietly.
+    await expect(page.locator('.dc-ws-card-title[data-derived]')).toContainText(/^Untitled draft · \d{1,2} \w{3}$/);
+    await page.getByRole('button', { name: 'Browse', exact: true }).click();
+    const rail = page.getByRole('navigation', { name: 'Library' });
+    await rail.getByRole('button', { name: /^Unfinished thoughts/ }).click();
+    await expect(page.getByText('Diagrams nobody has named yet, in no project.')).toBeVisible();
+    await expect(page.locator('.dc-ws-card')).toHaveCount(1);
+
+    await rail.getByRole('button', { name: /^Everything/ }).click();
+    await page.getByRole('searchbox', { name: 'Find in the library' }).fill('untitled');
+    await page.getByRole('button', { name: 'Save as collection…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Save as collection' });
+    await dialog.getByRole('textbox').fill('Sketches');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('heading', { name: 'Sketches' })).toBeVisible();
+    await expect(page.getByText(/A saved search: it lists whatever matches “untitled”/)).toBeVisible();
+    await expect(page.locator('.dc-ws-card')).toHaveCount(1);
+  });
+
   test('a diagram is renamed, duplicated and deleted from the Home shelf', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Quick Draft' }).click();

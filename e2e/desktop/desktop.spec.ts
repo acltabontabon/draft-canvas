@@ -27,17 +27,23 @@ test.beforeEach(async ({ page }) => {
  * graph — a module loads once — so the warm-up has nothing left to fetch, whenever it fires.
  * The desktop shell also renders Home, Settings and AgentActivity as lazy chunks at start-up; a
  * reload that cut Home or Settings off mid-import failed the same way (6 runs in 15), so this waits
- * for every chunk `App.tsx` loads before anyone asks.
+ * for every chunk `App.tsx` loads before anyone asks. The library's worker is started at boot too
+ * and loads a module graph of its own; a reload that cancelled it was reported the same way (1 run
+ * in 6), so this also waits for the worker's first answer.
  */
 async function reloadSeeded(page: Page) {
-  await page.evaluate(() =>
-    Promise.all([
+  await page.evaluate(async () => {
+    await Promise.all([
       import('/src/ui/Editor/EditorScreen.tsx'),
       import('/src/desktop/ui/DesktopHome.tsx'),
       import('/src/desktop/ui/settings/SettingsDialog.tsx'),
       import('/src/desktop/ui/AgentActivity.tsx'),
-    ]).then(() => undefined),
-  );
+    ]);
+    const { libraryHost } = await import('/src/host/library.ts');
+    for (let i = 0; i < 200 && !libraryHost(); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    // A search is answered by the worker once its modules have loaded.
+    await libraryHost()?.search('ready');
+  });
   await page.reload();
 }
 
@@ -836,9 +842,10 @@ test('opens diagrams from a project’s root and its subfolders, namesakes and n
     }
     const rail = page.getByRole('navigation', { name: 'Library' });
     await rail.getByRole('button', { name: new RegExp(`^${step.project}`) }).first().click();
-    // The one in this folder: its card says the project and the folder it is in.
+    // The one in this folder: its card says the project and the folder it is in. Named "Untitled
+    // canvas" on disk, each is called by what it draws.
     const where = [step.project, step.folders.join('/')].filter(Boolean).join(' / ');
-    const card = page.locator('.dc-ws-card').filter({ hasText: 'Untitled canvas' }).filter({ hasText: new RegExp(`${where.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ·`) });
+    const card = page.locator('.dc-ws-card').filter({ hasText: new RegExp(`${where.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ·`) });
     await card.first().locator('.dc-library-item').click();
 
     await expect(status(page)).toContainText(`~/work/${step.path}.draftcanvas`);

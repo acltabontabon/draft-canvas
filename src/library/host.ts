@@ -4,7 +4,7 @@
  */
 
 import type { SearchReply } from './client';
-import type { MetaPatch } from './meta';
+import type { MetaPatch, SavedSearch } from './meta';
 import type { PreviewLook } from './preview';
 import type { DeletedItem, LibraryEntry, LibrarySnapshot, PreviewImage } from './types';
 
@@ -27,7 +27,8 @@ export interface LibraryHost {
   preview(id: string, look: PreviewLook, lookKey: string): Promise<PreviewImage | null>;
   update(patches: readonly MetaPatch[]): Promise<boolean>;
   /** Collections: names a person gives to sets of diagrams. Removing one leaves its diagrams as they are. */
-  createCollection(name: string): Promise<{ id: string; name: string } | null>;
+  /** A collection, or with `rule` a saved search that lists what it finds. */
+  createCollection(name: string, rule?: SavedSearch): Promise<{ id: string; name: string } | null>;
   renameCollection(id: string, name: string): Promise<boolean>;
   deleteCollection(id: string): Promise<boolean>;
   clearCache(): Promise<boolean>;

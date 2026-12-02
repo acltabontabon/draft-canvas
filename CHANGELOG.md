@@ -15,6 +15,11 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   shape opens its diagram on it, in the view it is drawn in. In a diagram, `⌘K` reaches **Other
   diagrams** too, with a way back. See
   [Search the library](docs/guides/keyboard-and-commands.md#search-the-library).
+- **A library that keeps itself in order** — An unnamed diagram is called by what it draws, with a
+  name to keep or dismiss in Quick Look. **Smart** places list unfinished thoughts, architectures,
+  interactions, diagrams connected to code, ones with changes to review, older ones and duplicates,
+  each by a stated rule. A search can be saved as a collection. See
+  [Names, smart places and duplicates](docs/guides/library.md#names-smart-places-and-duplicates).
 - **Recently deleted** — Deleting a diagram, or a Quick Draft in the desktop app, moves it to
   **Recently deleted** for 30 days, with **Undo**; **Restore** puts it back with its pins and
   collections. A project's file in the desktop app goes to the system's Trash, after asking. See
