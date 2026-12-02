@@ -8,6 +8,7 @@
 
 import { sha256Hex } from '../lib/sha256';
 import { extract } from './extract';
+import type { PreviewLook } from './preview';
 import type { FromWorker, Port, Priority, ReadItem, ReadResult, ToWorker } from './protocol';
 import { SearchIndex } from './searchIndex';
 
@@ -22,6 +23,14 @@ interface ReadJob {
   results: ReadResult[];
 }
 
+interface RenderJob {
+  kind: 'render';
+  job: number;
+  id: string;
+  input: unknown;
+  look: PreviewLook;
+}
+
 interface SearchJob {
   kind: 'search';
   job: number;
@@ -30,7 +39,7 @@ interface SearchJob {
   archived?: boolean;
 }
 
-type Job = ReadJob | SearchJob;
+type Job = ReadJob | SearchJob | RenderJob;
 
 /** The SHA-256 of a text, as hex: the platform's digest where there is one, the plain one otherwise. */
 async function digest(text: string): Promise<string> {
@@ -58,10 +67,13 @@ function nextTurn(): Promise<void> {
 export interface ServeOptions {
   /** `false` where this runs on the page: reads are refused, never done on the main thread. */
   reads?: boolean;
+  /** `false` where text can't be measured off the page: previews are refused and tiles keep silhouettes. */
+  renders?: boolean;
 }
 
 export function serveLibrary(port: Port<ToWorker, FromWorker>, index = new SearchIndex(), options: ServeOptions = {}): void {
   const reads = options.reads ?? true;
+  const renders = reads && (options.renders ?? true);
   const queues: Job[][] = [[], [], [], [], []];
   const current = new Map<string, { generation: number; epoch: number }>();
   let running = false;
@@ -94,6 +106,17 @@ export function serveLibrary(port: Port<ToWorker, FromWorker>, index = new Searc
 
   /** Runs one unit of `job`. Returns whether the job is done. */
   const step = async (job: Job): Promise<boolean> => {
+    if (job.kind === 'render') {
+      if (!renders) {
+        port.postMessage({ kind: 'render', job: job.job, id: job.id, failed: 'unsupported' });
+        return true;
+      }
+      // The renderer is loaded the first time a preview is asked for, and only on the worker.
+      const { renderPreview } = await import('./preview');
+      const outcome = await renderPreview(job.input, job.look).catch(() => ({ ok: false as const, reason: 'unreadable' as const }));
+      port.postMessage(outcome.ok ? { kind: 'render', job: job.job, id: job.id, svg: outcome.svg, width: outcome.width, height: outcome.height, background: outcome.background } : { kind: 'render', job: job.job, id: job.id, failed: outcome.reason });
+      return true;
+    }
     if (job.kind === 'search') {
       const result = index.search(job.query, { limit: job.limit, archived: job.archived });
       port.postMessage({ kind: 'search', job: job.job, result, listed: index.size, read: index.readCount });
@@ -155,6 +178,9 @@ export function serveLibrary(port: Port<ToWorker, FromWorker>, index = new Searc
         return;
       case 'search':
         enqueue(0, { kind: 'search', job: data.job, query: data.query, limit: data.limit, archived: data.archived });
+        return;
+      case 'render':
+        enqueue(1, { kind: 'render', job: data.job, id: data.id, input: data.input, look: data.look });
         return;
     }
   };

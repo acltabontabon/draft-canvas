@@ -36,9 +36,24 @@ interface CachedRecord {
   derived: Derived;
 }
 
+/** A diagram's drawn preview, kept for the look it was drawn in (`key`). */
+export interface CachedPreview {
+  key: string;
+  svg: string;
+  /** The canvas colour around the drawing (`library/preview.ts`). */
+  background?: string;
+  bytes: number;
+  /** When a tile last showed it: the least recently shown go first when the cache is full. */
+  shownAt: number;
+}
+
 interface CacheDb extends DBSchema {
   derived: { key: string; value: CachedRecord };
+  previews: { key: string; value: CachedPreview; indexes: { shownAt: number } };
 }
+
+/** What the preview cache may hold (`LIBRARY_BUDGET`): this many, and this many bytes. */
+export const PREVIEW_CACHE = { count: 4_000, bytes: 128 * 1024 * 1024 } as const;
 
 export interface LibraryState {
   meta: Map<string, UserMeta>;
@@ -70,9 +85,10 @@ function metaDb(): Promise<IDBPDatabase<MetaDb> | null> {
 }
 
 function cacheDb(): Promise<IDBPDatabase<CacheDb> | null> {
-  cacheOpening ??= openDB<CacheDb>(CACHE_DB, 1, {
-    upgrade(db) {
-      db.createObjectStore('derived');
+  cacheOpening ??= openDB<CacheDb>(CACHE_DB, 2, {
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) db.createObjectStore('derived');
+      if (oldVersion < 2) db.createObjectStore('previews').createIndex('shownAt', 'shownAt');
     },
     blocking(_current, _next, event) {
       (event.target as IDBDatabase | null)?.close();
@@ -234,8 +250,11 @@ export async function forgetEntries(ids: readonly string[]): Promise<void> {
       await tx.done;
     }
     if (cache) {
-      const tx = cache.transaction('derived', 'readwrite');
-      for (const id of ids) await tx.store.delete(id);
+      const tx = cache.transaction(['derived', 'previews'], 'readwrite');
+      for (const id of ids) {
+        await tx.objectStore('derived').delete(id);
+        await tx.objectStore('previews').delete(id);
+      }
       await tx.done;
     }
     announce();
@@ -283,6 +302,50 @@ export async function putDerived(epoch: number, records: readonly { id: string; 
   }
 }
 
+/** A kept preview for this look, marked as shown now; `null` when none fits. */
+export async function readPreview(id: string, key: string, now = Date.now()): Promise<{ svg: string; background?: string } | null> {
+  const db = await cacheDb();
+  if (!db) return null;
+  try {
+    const tx = db.transaction('previews', 'readwrite');
+    const kept = await tx.store.get(id);
+    if (!kept || kept.key !== key || typeof kept.svg !== 'string') return null;
+    // Marked at most once a minute: showing a tile should not be a write each time.
+    if (now - kept.shownAt > 60_000) await tx.store.put({ ...kept, shownAt: now }, id);
+    await tx.done;
+    return { svg: kept.svg, background: typeof kept.background === 'string' ? kept.background : undefined };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keeps a preview, replacing any other look of the same diagram, and lets the least recently shown
+ * go while the cache holds more than `PREVIEW_CACHE` allows.
+ */
+export async function putPreview(id: string, key: string, svg: string, background: string | undefined, now = Date.now()): Promise<void> {
+  const db = await cacheDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction('previews', 'readwrite');
+    await tx.store.put({ key, svg, background, bytes: svg.length, shownAt: now }, id);
+    let count = await tx.store.count();
+    if (count > PREVIEW_CACHE.count || count % 64 === 0) {
+      let bytes = 0;
+      for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) bytes += cursor.value.bytes;
+      for (let cursor = await tx.store.index('shownAt').openCursor(); cursor && (count > PREVIEW_CACHE.count || bytes > PREVIEW_CACHE.bytes); cursor = await cursor.continue()) {
+        if (cursor.primaryKey === id) continue;
+        bytes -= cursor.value.bytes;
+        count -= 1;
+        await cursor.delete();
+      }
+    }
+    await tx.done;
+  } catch {
+    // Not kept: it is drawn again next time.
+  }
+}
+
 /** Clears everything read from diagrams; what people decided stays. Returns the new epoch. */
 export async function clearLibraryCache(): Promise<number | null> {
   const db = await metaDb();
@@ -294,8 +357,8 @@ export async function clearLibraryCache(): Promise<number | null> {
     await tx.done;
     const cache = await cacheDb();
     if (cache) {
-      const clear = cache.transaction('derived', 'readwrite');
-      await clear.store.clear();
+      const clear = cache.transaction(['derived', 'previews'], 'readwrite');
+      await Promise.all([clear.objectStore('derived').clear(), clear.objectStore('previews').clear()]);
       await clear.done;
     }
     announce();

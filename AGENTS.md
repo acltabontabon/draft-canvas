@@ -868,6 +868,13 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   differently. Other names for a term come only from the fixed table in `tokens.ts`.
 - Coverage is said, never hidden: a listing is complete, partial or interrupted, and only a complete
   one (or a partial one, for the folders it finished) concludes that a diagram is gone.
+- Previews are drawn on the library worker with `renderDocumentSvg` (`library/preview.ts`, loaded on
+  the first one), at the priority after search, never on the page's thread: where the worker can't
+  measure text, tiles keep their silhouettes. A tile frames the drawing on its architecture shapes
+  and never hides anything. They are kept in `draft-canvas-library-cache` for the look they were
+  drawn in (theme, device style, hand) and shown as `<img>` of the SVG, never as markup
+  (`storage/previews.ts`, `ui/Library/DiagramPreview.tsx`). Workers are built as ES modules
+  (`vite.config.ts`), so what one loads later stays a chunk of its own.
 - `LIBRARY_BUDGET` (`benchmark/budgets.ts`) holds at 10,000 diagrams: `npm run perf:library -- --sizes 10000`
   before and after any change to `src/library/`, with the table in the pull request.
 

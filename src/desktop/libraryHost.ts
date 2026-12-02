@@ -10,6 +10,9 @@
  */
 
 import { LibraryClient, type SearchReply } from '../library/client';
+import type { LibraryHost } from '../library/host';
+import type { PreviewLook } from '../library/preview';
+import { Previews, type PreviewImage } from '../storage/previews';
 import { applyPatch, readMeta, type Collection, type MetaPatch } from '../library/meta';
 import { EXTRACTOR_VERSION, type CatalogRow, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import { isRecord } from '../lib/isRecord';
@@ -67,7 +70,7 @@ interface Root {
   scanning: boolean;
 }
 
-export class DesktopLibrary {
+export class DesktopLibrary implements LibraryHost {
   private readonly shell: LibraryShell;
   private readonly client: LibraryClient;
   private entries = new Map<string, LibraryEntry>();
@@ -76,6 +79,8 @@ export class DesktopLibrary {
   private epoch = 0;
   private readOnly = false;
   private paused = false;
+  /** A refresh or disk change heard while paused, looked at on resume. */
+  private missed = false;
   private reading = false;
   private closed = false;
   private relistWanted = false;
@@ -83,9 +88,56 @@ export class DesktopLibrary {
   private readonly listeners = new Set<(snapshot: LibrarySnapshot) => void>();
   private snapshotCache: LibrarySnapshot | null = null;
 
+  private readonly previews: Previews;
+
   constructor(shell: LibraryShell, client: LibraryClient = new LibraryClient()) {
     this.shell = shell;
     this.client = client;
+    this.previews = new Previews(client, (ids) => this.textsOf(ids));
+  }
+
+  /** File text for previews, root by root through the shell's bounded read. */
+  private async textsOf(ids: string[]): Promise<Map<string, unknown>> {
+    const out = new Map<string, unknown>();
+    const byRoot = new Map<string, string[]>();
+    for (const id of ids) {
+      const entry = this.entries.get(id);
+      if (!entry || !entry.available || entry.derivedState === 'namesOnly' || !this.roots.has(entry.root)) continue;
+      byRoot.set(entry.root, [...(byRoot.get(entry.root) ?? []), id]);
+    }
+    for (const [root, wanted] of byRoot) {
+      const items = await this.shell.libraryReadBatch(root, this.roots.get(root)!.state.generation, wanted).catch(() => []);
+      for (const item of items) {
+        if (item.rebound || item.replaced) this.relistWanted = true;
+        if (item.outcome === 'ok' && item.text !== undefined) out.set(item.id, item.text);
+      }
+    }
+    return out;
+  }
+
+  /** Lists the roots again: on coming back to Home, after a save. */
+  /** While a diagram is open nothing is listed or read: what changed is looked at back on Home. */
+  refresh(): Promise<void> {
+    if (this.paused) {
+      this.missed = true;
+      return Promise.resolve();
+    }
+    return this.scanAll();
+  }
+
+  preview(id: string, look: PreviewLook, lookKey: string): Promise<PreviewImage | null> {
+    const entry = this.entries.get(id);
+    return entry && entry.available ? this.previews.get(id, entry.revision, look, lookKey) : Promise.resolve(null);
+  }
+
+  /** The entry a project file or a draft is, for tiles that list files by place. */
+  entryAt(root: string, place: { relPath?: string; draft?: string }): LibraryEntry | undefined {
+    for (const entry of this.entries.values()) {
+      if (entry.root !== root) continue;
+      if (place.relPath !== undefined && entry.relPath === place.relPath) return entry;
+      if (place.draft !== undefined && entry.draft === place.draft) return entry;
+    }
+    return undefined;
   }
 
   /** Lists what the shell keeps, then scans each root in the background. Resolves once listed. */
@@ -96,8 +148,13 @@ export class DesktopLibrary {
 
   close(): void {
     this.closed = true;
+    this.previews.close();
     this.client.close();
     this.listeners.clear();
+  }
+
+  entry(id: string): LibraryEntry | undefined {
+    return this.entries.get(id);
   }
 
   subscribe(listener: (snapshot: LibrarySnapshot) => void): () => void {
@@ -146,6 +203,7 @@ export class DesktopLibrary {
       origin: location?.draft ? 'draft' : 'file',
       name: desk.name,
       relPath: location?.relPath,
+      draft: location?.draft,
       project: root && root !== DRAFTS ? root : undefined,
       updatedAt: desk.mtimeMs,
       available: desk.available,
@@ -234,6 +292,10 @@ export class DesktopLibrary {
 
   /** The shell said these projects changed on disk (`disk-changed`); all of them when it lost count. */
   diskChanged(projects: readonly string[] | undefined, overflow: boolean | undefined): void {
+    if (this.paused) {
+      this.missed = true;
+      return;
+    }
     const roots = overflow || !projects ? [...this.roots.keys()] : projects.filter((root) => this.roots.has(root));
     void (async () => {
       for (const root of roots) await this.scan(root);
@@ -242,10 +304,16 @@ export class DesktopLibrary {
 
   pause(): void {
     this.paused = true;
+    // A draft saved while open changes no watched folder: always look again back on Home.
+    this.missed = true;
   }
 
   resume(): void {
     this.paused = false;
+    if (this.missed) {
+      this.missed = false;
+      void this.scanAll();
+    }
     void this.readOn();
   }
 

@@ -22,6 +22,7 @@ import { retirePreferences } from './lib/preferences';
 import { clearJoinFragment, joinPayloadFromHash } from './lib/joinFragment';
 import { useUiStore } from './store/uiStore';
 import { SharedUnlockScreen } from './ui/Editor/SharedUnlockScreen';
+import { useLibraryLifecycle } from './host/useLibraryLifecycle';
 
 // The editor is most of the app's code, and the Library is what every visit opens on — so the
 // editor arrives as its own chunk (React Flow included), fetched in the background once the Library
@@ -118,6 +119,7 @@ function Shell() {
   const host = useHostDocument(session, currentDesktopHost()?.channel);
   // Diagrams arriving from the editor's old address, when it opened this tab to send them.
   useHandoffReceiver(session);
+  useLibraryLifecycle(session);
   // "Try an example" and a gallery starter's "Open as new diagram": a canvas made the way this host
   // makes one — a Quick Draft on desktop, a Library document on the web.
   const newCanvasRequest = useUiStore((state) => state.newCanvasRequest);

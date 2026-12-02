@@ -403,6 +403,14 @@ export class DesktopController {
       .catch(() => undefined);
   }
 
+  private readonly diskListeners = new Set<(projects: readonly string[] | undefined, overflow: boolean | undefined) => void>();
+
+  /** Hears which projects changed on disk (`disk-changed`), as the library does. */
+  onDiskChanged(listener: (projects: readonly string[] | undefined, overflow: boolean | undefined) => void): () => void {
+    this.diskListeners.add(listener);
+    return () => this.diskListeners.delete(listener);
+  }
+
   private async onHostEvent(event: HostEvent): Promise<void> {
     switch (event.type) {
       case 'open':
@@ -410,6 +418,7 @@ export class DesktopController {
       case 'new-quick-draft':
         return this.newQuickDraft();
       case 'disk-changed':
+        for (const listener of this.diskListeners) listener(event.projects, event.overflow);
         return this.onFocus();
       case 'window-focused':
         // Connected sources are looked at again too: a cheap observation when nothing changed.

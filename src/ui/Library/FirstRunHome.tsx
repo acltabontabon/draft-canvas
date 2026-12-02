@@ -14,7 +14,7 @@ import { LibraryBrand } from './LibraryBrand';
 import { LocalNote } from './LocalNote';
 import { WebHomeScene } from './WebHomeScene';
 import { DeleteDialog, RenameDialog } from './DiagramDialogs';
-import { DocumentPreview } from './DocumentPreview';
+import { DiagramPreview } from './DiagramPreview';
 import { ProjectNameDialog } from './ProjectSidebar';
 import type { LibraryView } from './libraryFilter';
 import { useFocusAfterDelete } from './useFocusAfterDelete';
@@ -164,7 +164,7 @@ export function FirstRunHome({ session, notice, onImport, onBrowse }: {
             {active.id === 'projects' ? session.projects.slice(0, capacity).map((project) => {
               const diagrams = recent.filter((entry) => entry.projectId === project.id);
               return <button type="button" className="dc-home-draft" key={project.id} aria-label={`Show the ${project.name} project`} onKeyDown={onTileKey} onClick={() => onBrowse({ kind: 'project', projectId: project.id })}>
-                {diagrams[0] ? <DocumentPreview shape={diagrams[0].shape} /> : <span className="dc-gallery-preview"><Icon name="folder" size={38} /></span>}
+                {diagrams[0] ? <DiagramPreview entryId={diagrams[0].id} shape={diagrams[0].shape} /> : <span className="dc-gallery-preview"><Icon name="folder" size={38} /></span>}
                 <span className="dc-home-draft-name">{project.name}</span><span className="dc-home-draft-meta">{diagrams.length ? `${diagrams.length} ${diagrams.length === 1 ? 'diagram' : 'diagrams'}` : 'No diagrams yet'}</span>
               </button>;
             }) : recent.slice(0, capacity).map((entry) => <div className="dc-home-card" key={entry.id}>
@@ -181,7 +181,7 @@ export function FirstRunHome({ session, notice, onImport, onBrowse }: {
                   void session.openDocument(entry.id);
                 }}
               >
-                <DocumentPreview shape={entry.shape} paper />{' '}<span className="dc-home-draft-name">{entry.title}</span>{' '}
+                <DiagramPreview entryId={entry.id} shape={entry.shape} paper />{' '}<span className="dc-home-draft-name">{entry.title}</span>{' '}
                 <span className="dc-home-draft-meta" data-living={(awareness.get(entry.id)?.pending ?? 0) > 0 ? 'true' : undefined}>
                   {[relativeTime(entry.updatedAt), awarenessWords(awareness.get(entry.id))].filter(Boolean).join(' · ')}
                 </span>

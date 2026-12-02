@@ -343,3 +343,46 @@
     transition: none;
   }
 }
+
+/* A diagram drawn as it looks (`DiagramPreview.tsx`): the silhouette until the drawing is ready,
+   then the drawing whole on its own canvas colour, faded in once. */
+.dc-diagram-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.dc-diagram-preview > .dc-gallery-preview {
+  transition: background-color var(--dc-dur-slow) ease, border-color var(--dc-dur-fast) ease;
+}
+
+.dc-diagram-preview[data-drawn] > .dc-gallery-preview {
+  background-color: var(--dc-diagram-canvas, var(--dc-surface));
+  background-image: none;
+}
+
+.dc-diagram-preview[data-drawn] > .dc-gallery-preview > * {
+  visibility: hidden;
+}
+
+.dc-diagram-preview-image {
+  position: absolute;
+  inset: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+  object-fit: contain;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dc-dur-slow) ease;
+}
+
+.dc-diagram-preview[data-drawn] > .dc-diagram-preview-image {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-diagram-preview > .dc-gallery-preview,
+  .dc-diagram-preview-image {
+    transition: none;
+  }
+}

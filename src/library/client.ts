@@ -9,6 +9,7 @@
  */
 
 import type { FromWorker, Port, Priority, ReadItem, ReadResult, SearchResult, ToWorker } from './protocol';
+import type { PreviewLook } from './preview';
 import { serveLibrary } from './serve';
 import type { CatalogRow, Derived } from './types';
 
@@ -19,6 +20,8 @@ export interface ReadReply {
   /** The root's generation or the cache epoch moved on while it was read: keep none of it. */
   dropped: boolean;
 }
+
+export type RenderReply = { svg: string; width: number; height: number; background?: string } | { failed: 'unreadable' | 'complex' | 'unsupported' };
 
 export interface SearchReply {
   result: SearchResult;
@@ -47,25 +50,38 @@ export class LibraryClient {
   private readonly port: ClientPort;
   /** Whether diagrams can be read: only on a worker. */
   readonly reads: boolean;
+  /** Whether previews can be drawn: only on a worker that can measure text. Set false by its first refusal. */
+  renders: boolean;
   private nextJob = 1;
   private readonly reading = new Map<number, (reply: ReadReply) => void>();
   private readonly searching = new Map<number, (reply: SearchReply | null) => void>();
+  private readonly rendering = new Map<number, (reply: RenderReply) => void>();
 
   constructor(spawn: () => ClientPort | null = spawnWorker) {
     const spawned = spawn();
     if (spawned) {
       this.port = spawned;
       this.reads = true;
+      this.renders = true;
     } else {
       const { page, worker } = inPagePorts();
       serveLibrary(worker, undefined, { reads: false });
       this.port = page;
       this.reads = false;
+      this.renders = false;
     }
     this.port.onmessage = ({ data }) => this.receive(data);
   }
 
   private receive(message: FromWorker): void {
+    if (message.kind === 'render') {
+      // A worker that can't measure text says so once; nothing more is asked of it.
+      if (message.failed === 'unsupported') this.renders = false;
+      const resolve = this.rendering.get(message.job);
+      this.rendering.delete(message.job);
+      resolve?.(message.svg !== undefined ? { svg: message.svg, width: message.width ?? 0, height: message.height ?? 0, background: message.background } : { failed: message.failed ?? 'unreadable' });
+      return;
+    }
     if (message.kind === 'read') {
       const resolve = this.reading.get(message.job);
       this.reading.delete(message.job);
@@ -105,6 +121,15 @@ export class LibraryClient {
     });
   }
 
+  /** Draws one diagram's preview on the worker, ahead of reading. */
+  render(id: string, input: unknown, look: PreviewLook): Promise<RenderReply> {
+    const job = this.nextJob++;
+    return new Promise((resolve) => {
+      this.rendering.set(job, resolve);
+      this.send({ kind: 'render', job, id, input, look });
+    });
+  }
+
   /** Answers with `null` when a newer search replaced this one before it ran. */
   search(query: string, options: { limit?: number; archived?: boolean } = {}): Promise<SearchReply | null> {
     const job = this.nextJob++;
@@ -119,7 +144,9 @@ export class LibraryClient {
     this.port.terminate?.();
     for (const resolve of this.reading.values()) resolve({ results: [], dropped: true });
     for (const resolve of this.searching.values()) resolve(null);
+    for (const resolve of this.rendering.values()) resolve({ failed: 'unsupported' });
     this.reading.clear();
     this.searching.clear();
+    this.rendering.clear();
   }
 }
