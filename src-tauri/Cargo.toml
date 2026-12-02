@@ -74,6 +74,9 @@ gix-pack = { version = "0.78", default-features = false, features = ["streaming-
 # Deflate for the packs history exports and the bounded pre-scan of imported ones (`history/pack.rs`);
 # already in the tree through Tauri.
 flate2 = "1.1"
+# Deleting a project's diagram moves it to the system's Trash or Recycle Bin (`project_trash_file`), so
+# it can be put back from there. On macOS it is asked of NSFileManager, never Finder through a script.
+trash = "5.4"
 
 # A connected source's folder (`sources/fsys.rs`): each folder and file is opened by name from its
 # parent's descriptor without following a link, and the real path of what was opened is read back.

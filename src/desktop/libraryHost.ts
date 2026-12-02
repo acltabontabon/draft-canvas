@@ -14,13 +14,24 @@ import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from '../storage/previews';
 import { applyPatch, cleanCollectionName, readMeta, type Collection, type MetaPatch } from '../library/meta';
-import { EXTRACTOR_VERSION, type CatalogRow, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
+import { EXTRACTOR_VERSION, type CatalogRow, type DeletedItem, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import { isRecord } from '../lib/isRecord';
 import type { DeskEntry, DesktopApi, LibraryCacheRecord, LibraryListing, LibraryPatch, LibraryRootState, LibraryUserMeta } from './api';
 
 type LibraryShell = Pick<
   DesktopApi,
-  'libraryList' | 'libraryScan' | 'libraryReadBatch' | 'libraryCachePut' | 'libraryMetaUpdate' | 'librarySetPolicy' | 'libraryClearCache' | 'peekDocument'
+  | 'libraryList'
+  | 'libraryScan'
+  | 'libraryReadBatch'
+  | 'libraryCachePut'
+  | 'libraryMetaUpdate'
+  | 'librarySetPolicy'
+  | 'libraryClearCache'
+  | 'peekDocument'
+  | 'recoveryTrash'
+  | 'recoveryDeleted'
+  | 'recoveryRestore'
+  | 'recoveryPurge'
 >;
 
 /** Files asked of the shell at once; it answers at most this many and 8 MiB of text. */
@@ -47,17 +58,20 @@ export function metaFromShell(meta: LibraryUserMeta): UserMeta {
 
 /** One library patch as the shell takes it: one per entry. */
 export function patchesForShell(patch: MetaPatch): LibraryPatch[] {
-  return patch.ids.map((entry): LibraryPatch => {
-    switch (patch.op) {
+  // The shell keeps deleted drafts itself (`recovery/deleted/`): no entry is marked deleted here.
+  if (patch.op === 'delete' || patch.op === 'undelete') return [];
+  const kept = patch as Exclude<MetaPatch, { op: 'delete' | 'undelete' }>;
+  return kept.ids.map((entry): LibraryPatch => {
+    switch (kept.op) {
       case 'addTo':
       case 'removeFrom':
-        return { op: patch.op, entry, collection: patch.collection };
+        return { op: kept.op, entry, collection: kept.collection };
       case 'setTitle':
-        return { op: 'setTitle', entry, text: patch.text };
+        return { op: 'setTitle', entry, text: kept.text };
       case 'dismiss':
-        return { op: 'dismiss', entry, key: patch.key };
+        return { op: 'dismiss', entry, key: kept.key };
       default:
-        return { op: patch.op, entry };
+        return { op: kept.op, entry };
     }
   });
 }
@@ -538,6 +552,72 @@ export class DesktopLibrary implements LibraryHost {
 
   deleteCollection(id: string): Promise<boolean> {
     return this.collections_([{ op: 'deleteCollection', id }]);
+  }
+
+  /** Told when Quick Drafts went to or came back from Recently deleted, so Home lists them again. */
+  onDraftsChanged: () => void = () => {};
+
+  /** Only a Quick Draft goes to Recently deleted; a file goes to the system's Trash, asked for apart. */
+  removable(entry: LibraryEntry): boolean {
+    return entry.origin === 'draft' && entry.draft !== undefined && entry.draft.startsWith('q_') && entry.available;
+  }
+
+  async remove(ids: readonly string[]): Promise<boolean> {
+    const drafts = ids.map((id) => this.entries.get(id)).filter((entry): entry is LibraryEntry => entry !== undefined && this.removable(entry));
+    if (drafts.length === 0) return false;
+    let moved = false;
+    for (const entry of drafts) {
+      try {
+        await this.shell.recoveryTrash(entry.draft!);
+        this.entries.set(entry.id, { ...entry, available: false });
+        moved = true;
+      } catch {
+        // Left where it was: nothing is half moved.
+      }
+    }
+    if (moved) {
+      this.changed();
+      this.onDraftsChanged();
+    }
+    return moved;
+  }
+
+  async deleted(): Promise<DeletedItem[]> {
+    try {
+      return (await this.shell.recoveryDeleted()).map((draft) => ({ id: draft.id, title: draft.title, deletedAt: draft.deletedAtMs, expiresAt: draft.expiresAtMs }));
+    } catch {
+      return [];
+    }
+  }
+
+  /** Ids here are Recently deleted's own (the drafts' ids), as `deleted` lists them. */
+  async restore(ids: readonly string[]): Promise<boolean> {
+    let restored = false;
+    for (const id of ids) {
+      try {
+        await this.shell.recoveryRestore(id);
+        restored = true;
+      } catch {
+        // Still in Recently deleted, where it can be restored again.
+      }
+    }
+    if (restored) {
+      this.onDraftsChanged();
+      await this.scan(DRAFTS);
+    }
+    return restored;
+  }
+
+  async purge(ids: readonly string[]): Promise<string[]> {
+    const gone: string[] = [];
+    for (const id of ids) {
+      try {
+        if (await this.shell.recoveryPurge(id)) gone.push(id);
+      } catch {
+        // Kept: deleting for good can be asked again.
+      }
+    }
+    return gone;
   }
 
   /** Throws away everything read from diagrams and reads them again; decisions are untouched. */

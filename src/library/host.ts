@@ -6,7 +6,7 @@
 import type { SearchReply } from './client';
 import type { MetaPatch } from './meta';
 import type { PreviewLook } from './preview';
-import type { LibraryEntry, LibrarySnapshot, PreviewImage } from './types';
+import type { DeletedItem, LibraryEntry, LibrarySnapshot, PreviewImage } from './types';
 
 export interface LibraryHost {
   snapshot(): LibrarySnapshot;
@@ -31,5 +31,15 @@ export interface LibraryHost {
   renameCollection(id: string, name: string): Promise<boolean>;
   deleteCollection(id: string): Promise<boolean>;
   clearCache(): Promise<boolean>;
+  /**
+   * Recently deleted: what can go there (a browser's diagram, a desktop Quick Draft; never a file,
+   * which goes to the system's Trash), what is there newest first, putting back, and deleting for
+   * good. `purge` deletes only what is still there when it runs and says which ones it deleted.
+   */
+  removable(entry: LibraryEntry): boolean;
+  remove(ids: readonly string[]): Promise<boolean>;
+  deleted(): Promise<DeletedItem[]>;
+  restore(ids: readonly string[]): Promise<boolean>;
+  purge(ids: readonly string[]): Promise<string[]>;
   close(): void;
 }

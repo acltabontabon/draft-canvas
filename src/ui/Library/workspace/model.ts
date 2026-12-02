@@ -10,7 +10,9 @@ import type { LibraryEntry, LibrarySnapshot } from '../../../library/types';
 export type Scope =
   | { kind: 'everything' | 'recent' | 'pinned' | 'drafts' | 'archive' }
   | { kind: 'project'; id: string; folder?: string }
-  | { kind: 'collection'; id: string };
+  | { kind: 'collection'; id: string }
+  /** Recently deleted: listed by the host (`LibraryHost.deleted`), not from the snapshot. */
+  | { kind: 'deleted' };
 
 export type TimeRange = 'any' | 'today' | 'week' | 'month' | 'older';
 export type Sort = 'edited' | 'opened' | 'name';
@@ -36,6 +38,8 @@ export function inScope(entry: LibraryEntry, scope: Scope, now: number): boolean
   // A diagram no longer found where it was is kept only where someone organized it (pinned, archived,
   // in a collection); everywhere else it would stand for a file that is not there.
   if (!entry.available && scope.kind !== 'pinned' && scope.kind !== 'archive' && scope.kind !== 'collection') return false;
+  // In Recently deleted it is in no other place, organized or not.
+  if (entry.meta.deleted !== undefined) return false;
   switch (scope.kind) {
     case 'everything':
       return !archived(entry);
@@ -52,6 +56,8 @@ export function inScope(entry: LibraryEntry, scope: Scope, now: number): boolean
       return !archived(entry) && entry.project === scope.id && (!scope.folder || (entry.relPath ?? '').startsWith(`${scope.folder}/`));
     case 'collection':
       return entry.meta.collections?.[scope.id] !== undefined;
+    case 'deleted':
+      return false;
   }
 }
 
@@ -118,8 +124,8 @@ export function counts(snapshot: LibrarySnapshot, now: number): Map<string, numb
   const add = (key: string) => out.set(key, (out.get(key) ?? 0) + 1);
   for (const entry of snapshot.entries) {
     for (const kind of ['everything', 'recent', 'pinned', 'drafts', 'archive'] as const) if (inScope(entry, { kind }, now)) add(kind);
-    if (entry.project && entry.available && !archived(entry)) add(`project:${entry.project}`);
-    for (const id of Object.keys(entry.meta.collections ?? {})) add(`collection:${id}`);
+    if (entry.project && entry.available && !archived(entry) && entry.meta.deleted === undefined) add(`project:${entry.project}`);
+    if (entry.meta.deleted === undefined) for (const id of Object.keys(entry.meta.collections ?? {})) add(`collection:${id}`);
   }
   return out;
 }

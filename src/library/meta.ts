@@ -19,6 +19,8 @@ export const META_LIMITS = {
 
 export type MetaPatch =
   | { op: 'pin' | 'unpin' | 'archive' | 'unarchive' | 'opened' | 'edited'; ids: string[] }
+  /** To and from Recently deleted (a browser's diagrams; the desktop keeps deleted drafts itself). */
+  | { op: 'delete' | 'undelete'; ids: string[] }
   | { op: 'addTo' | 'removeFrom'; ids: string[]; collection: string }
   | { op: 'setTitle'; ids: string[]; text: string | null }
   | { op: 'dismiss'; ids: string[]; key: string };
@@ -50,6 +52,14 @@ export function applyPatch(meta: UserMeta, patch: MetaPatch, seq: number, now: n
       break;
     case 'unarchive':
       delete next.archived;
+      break;
+    case 'delete':
+      next.deleted = seq;
+      next.deletedAt = now;
+      break;
+    case 'undelete':
+      delete next.deleted;
+      delete next.deletedAt;
       break;
     case 'opened':
       next.openedAt = now;
@@ -105,6 +115,11 @@ export function readMeta(raw: unknown): UserMeta {
   const meta: { -readonly [K in keyof UserMeta]: UserMeta[K] } = {};
   if (isSeq(raw.pinned)) meta.pinned = raw.pinned;
   if (isSeq(raw.archived)) meta.archived = raw.archived;
+  if (isSeq(raw.deleted)) {
+    meta.deleted = raw.deleted;
+    // Without a time it is never deleted by expiry, only when someone asks: a record missing one loses nothing.
+    if (typeof raw.deletedAt === 'number' && Number.isFinite(raw.deletedAt) && raw.deletedAt > 0) meta.deletedAt = raw.deletedAt;
+  }
   if (isRecord(raw.collections)) {
     const collections: Record<string, number> = Object.create(null) as Record<string, number>;
     for (const [id, seq] of Object.entries(raw.collections).slice(0, META_LIMITS.collections)) if (isSeq(seq) && id.length <= 64) collections[id] = seq;

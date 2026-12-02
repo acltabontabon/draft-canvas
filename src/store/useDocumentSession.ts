@@ -17,6 +17,7 @@ import { Autosave } from '../storage/autosave';
 import { storageFailureNotice } from '../storage/saveFailure';
 import { getRepository, reconcileMetadata, type DraftRepository } from '../storage';
 import { IndexedDbRepository, onStorageSuperseded } from '../storage/IndexedDbRepository';
+import { onLibraryChanged, readDeletedIds } from '../storage/libraryStore';
 import { useCollabStore } from './collabStore';
 import { useUiStore } from './uiStore';
 import { deviceStyle } from './styleStore';
@@ -288,7 +289,7 @@ export function useDocumentSession(): DocumentSession {
       if (cancelled) return;
       setRepository(repo);
       try {
-        setLibrary(await repo.list());
+        setLibrary(await listShown(repo));
         setProjects(await repo.listProjects());
       } catch (error) {
         // Without this, a thrown `list()`/`listProjects()` left `ready`
@@ -312,7 +313,7 @@ export function useDocumentSession(): DocumentSession {
         void repo
           .backfillSummaries()
           .then(async ({ updated }) => {
-            if (updated > 0 && !cancelled) setLibrary(await repo.list());
+            if (updated > 0 && !cancelled) setLibrary(await listShown(repo));
           })
           .catch((error: unknown) => logDiagnostic(error, { operation: 'library-backfill' }));
       }
@@ -468,8 +469,24 @@ export function useDocumentSession(): DocumentSession {
 
   const refreshLibrary = useCallback(async () => {
     if (!repository) return;
-    setLibrary(await repository.list());
+    setLibrary(await listShown(repository));
   }, [repository]);
+
+  // A diagram moved to or out of Recently deleted (here or in another tab) leaves or rejoins the
+  // list. Other library changes (a pin, a collection) leave it as it is.
+  useEffect(() => {
+    if (!repository || hostKind()) return;
+    let shown = '';
+    void readDeletedIds().then((ids) => (shown = [...ids].sort().join('|')));
+    return onLibraryChanged(() => {
+      void readDeletedIds().then((ids) => {
+        const now = [...ids].sort().join('|');
+        if (now === shown) return;
+        shown = now;
+        void refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
+      });
+    });
+  }, [repository, refreshLibrary]);
 
   /**
    * Whether the canvas on screen may be replaced by another. `closeDocument` has always asked; the
@@ -751,7 +768,10 @@ export function useDocumentSession(): DocumentSession {
         // canvas. An unreadable existing row counts as taken, never as free — so this asks whether
         // anything is stored under the id, not whether it can be read.
         const taken = await repository.has(document.metadata.id).catch(() => true);
-        if (taken) document = cloneDocumentAsNew(document, titleWithSuffix(document.metadata.title, ' copy'));
+        // Taken by one in Recently deleted, it is still a new canvas, but nothing in sight shares its
+        // name, so it keeps its own.
+        const outOfSight = taken && !hostKind() && (await readDeletedIds()).has(document.metadata.id);
+        if (taken) document = cloneDocumentAsNew(document, outOfSight ? document.metadata.title : titleWithSuffix(document.metadata.title, ' copy'));
         await repository.save(document);
         const { useEditorStore } = await loadEditorStore();
         // Saved either way — it's in the Library — but only the latest open/create takes the editor.
@@ -1233,4 +1253,13 @@ export function useDocumentSession(): DocumentSession {
     moveDocumentToProject,
   };
   return session;
+}
+
+/**
+ * The diagrams Home lists: everything stored, less what is in Recently deleted (kept in the
+ * library's own store, `libraryStore.ts`). Without that store nothing is left out.
+ */
+async function listShown(repository: DraftRepository): Promise<DraftSummary[]> {
+  const [all, deleted] = await Promise.all([repository.list(), hostKind() ? Promise.resolve(new Set<string>()) : readDeletedIds()]);
+  return deleted.size === 0 ? all : all.filter((summary) => !deleted.has(summary.id));
 }

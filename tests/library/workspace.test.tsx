@@ -108,6 +108,12 @@ function fakeHost(snapshot: LibrarySnapshot) {
     renameCollection: async () => false,
     deleteCollection: async () => false,
     clearCache: async () => true,
+    removable: (entry) => entry.origin === 'browser',
+    remove: async (ids) => host.update([{ op: 'delete', ids: [...ids] }]),
+    deleted: async () =>
+      current.entries.filter((e) => e.meta.deleted !== undefined).map((e) => ({ id: e.id, title: e.name, deletedAt: NOW, expiresAt: NOW + 30 * 86_400_000 })),
+    restore: async (ids) => host.update([{ op: 'undelete', ids: [...ids] }]),
+    purge: async () => [],
     close: () => {},
   };
   return host;
@@ -163,6 +169,30 @@ describe('LibraryWorkspace', () => {
       await userEvent.click(within(bar).getByRole('button', { name: /Pin/ }));
       expect(host.patches).toEqual([{ op: 'pin', ids: ['a', 'c'] }]);
       expect(notify).toHaveBeenCalledWith('Pinned 2 diagrams', 'info', expect.objectContaining({ label: 'Undo' }));
+    } finally {
+      useUiStore.setState({ notify: original });
+    }
+  });
+
+  it('moves selected diagrams to Recently deleted with Undo, and lists them there', async () => {
+    const { host } = show();
+    const notify = vi.fn();
+    const original = useUiStore.getState().notify;
+    useUiStore.setState({ notify });
+    try {
+      await userEvent.click(screen.getByRole('button', { name: 'Select Checkout saga' }));
+      await userEvent.click(within(screen.getByRole('toolbar', { name: '1 selected' })).getByRole('button', { name: /Delete/ }));
+      expect(host.patches).toEqual([{ op: 'delete', ids: ['a'] }]);
+      expect(notify).toHaveBeenCalledWith('Moved Checkout saga to Recently deleted', 'info', expect.objectContaining({ label: 'Undo' }));
+      expect(screen.queryByRole('button', { name: /^Checkout saga/ })).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Browse' }));
+      await userEvent.click(within(screen.getByRole('navigation', { name: 'Library' })).getByRole('button', { name: /Recently deleted\s*1/ }));
+      const deleted = screen.getByRole('region', { name: 'Recently deleted' });
+      expect(within(deleted).getByText('Checkout saga')).toBeInTheDocument();
+      await userEvent.click(within(deleted).getByRole('button', { name: 'Restore Checkout saga' }));
+      expect(host.patches.at(-1)).toEqual({ op: 'undelete', ids: ['a'] });
+      // The rail is a preference: put away again for the tests after this one.
+      await userEvent.click(screen.getByRole('button', { name: 'Browse' }));
     } finally {
       useUiStore.setState({ notify: original });
     }

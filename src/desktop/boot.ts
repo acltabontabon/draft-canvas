@@ -95,6 +95,7 @@ export async function bootDesktop(): Promise<void> {
     // The library Home lists and searches (`desktop/libraryHost.ts`): listed from what the shell
     // keeps, then each project scanned and read in the background, never holding up the window.
     const library = new DesktopLibrary(api);
+    library.onDraftsChanged = () => void controller.refreshDrafts();
     setLibraryHost(library);
     controller.onDiskChanged((projects, overflow) => library.diskChanged(projects, overflow));
     setEntryOpener((entry) => {
@@ -107,8 +108,14 @@ export async function bootDesktop(): Promise<void> {
     let projects = desktopStore.getSnapshot().projects.map((project) => project.info.handle).join('|');
     // A project the controller listed again (after a move, a rename, a new canvas) is looked at again.
     const listed = new Map(desktopStore.getSnapshot().projects.map((project) => [project.info.handle, project.files]));
+    // Home's drafts changed (one deleted, restored, saved): the library looks at drafts again.
+    let drafts = desktopStore.getSnapshot().recovery;
     const feed = () => {
       const state = desktopStore.getSnapshot();
+      if (state.recovery !== drafts) {
+        drafts = state.recovery;
+        library.diskChanged(['drafts'], false);
+      }
       const changed = state.projects.filter((project) => listed.has(project.info.handle) && listed.get(project.info.handle) !== project.files).map((project) => project.info.handle);
       for (const project of state.projects) listed.set(project.info.handle, project.files);
       if (changed.length > 0) library.diskChanged(changed, false);

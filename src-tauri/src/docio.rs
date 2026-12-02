@@ -1040,14 +1040,14 @@ fn install(temp: &Path, target: &Path, existing: bool, clobber: bool) -> io::Res
 
 /// Makes the rename itself durable. Best effort: some filesystems refuse to open a directory.
 #[cfg(unix)]
-fn sync_dir(dir: &Path) {
+pub(crate) fn sync_dir(dir: &Path) {
     if let Ok(handle) = File::open(dir) {
         let _ = handle.sync_all();
     }
 }
 
 #[cfg(windows)]
-fn sync_dir(_dir: &Path) {}
+pub(crate) fn sync_dir(_dir: &Path) {}
 
 /// `Untitled canvas.draftcanvas`, then `Untitled canvas 2.draftcanvas`, and so on. `ext` includes its dot.
 pub fn unique_name(dir: &Path, base: &str, ext: &str) -> String {

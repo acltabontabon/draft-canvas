@@ -6,12 +6,13 @@ use super::raw::raw_request;
 use super::{last_dir, recents_changed, remember_file, remember_project, run_blocking};
 use crate::dialogs;
 use crate::docio::{create_new_atomic, ensure_document_size, move_atomic, unique_name};
-use crate::errors::AppError;
-use crate::grants::Handle;
-use crate::paths::{display_path, sanitize_stem, DOC_EXT};
+use crate::errors::{AppError, ErrorKind, Subject, Verb};
+use crate::grants::{resolve_in_root, Handle};
+use crate::paths::{display_path, file_name, sanitize_stem, DOC_EXT};
 use crate::project::{scan, Limits, Scan};
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
+use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::ipc::Request;
 use tauri::AppHandle;
@@ -231,6 +232,66 @@ pub async fn project_move_file(
         let moved = move_file_now(state, &handle, &project_handle, keep_both)?;
         recents_changed(app);
         Ok(moved)
+    })
+    .await
+}
+
+/// The file `rel_path` names in a project, for deleting: a plain relative path to a `.draftcanvas`
+/// inside the root (`resolve_in_root`), with no link anywhere on the way (what is named is exactly
+/// what goes), and a regular file. `send` moves it away; the system's Trash outside tests.
+fn trash_in_project(
+    state: &AppState,
+    project_handle: &str,
+    rel_path: &str,
+    send: impl FnOnce(&Path) -> Result<(), AppError>,
+) -> Result<PathBuf, AppError> {
+    let root = state.project(project_handle)?.root;
+    let path = resolve_in_root(&root, rel_path)?;
+    if !path.components().eq(root.join(rel_path).components()) {
+        return Err(AppError::invalid_path(
+            "That file is reached through a link, so Draft Canvas won't delete it.",
+        ));
+    }
+    let meta = fs::symlink_metadata(&path)
+        .map_err(|e| AppError::from_io(&e, Verb::Save, Subject::Path(&path)))?;
+    if !meta.file_type().is_file() {
+        return Err(AppError::not_a_document(&path));
+    }
+    send(&path)?;
+    Ok(path)
+}
+
+fn to_system_trash(path: &Path) -> Result<(), AppError> {
+    #[allow(unused_mut)]
+    let mut context = trash::TrashContext::new();
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        // The system's own call. Asking Finder through a script would need permission to control it.
+        context.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    context.delete(path).map_err(|_| {
+        AppError::new(
+            ErrorKind::Io,
+            format!("{} couldn't be moved to the Trash.", file_name(path)),
+        )
+        .at(Some(display_path(path)))
+    })
+}
+
+#[tauri::command]
+pub async fn project_trash_file(
+    app: AppHandle,
+    project_handle: String,
+    rel_path: String,
+) -> Result<(), AppError> {
+    run_blocking(&app, move |app, state| {
+        let path = trash_in_project(state, &project_handle, &rel_path, to_system_trash)?;
+        // Best effort: the file is in the Trash either way. The library's next scan finds it gone and
+        // keeps what was decided about it; its connections stay for a file put back where it was.
+        let _ = state.recents.remove(&path);
+        recents_changed(app);
+        Ok(())
     })
     .await
 }
@@ -678,5 +739,79 @@ mod tests {
             (meta.project_handle.as_str(), meta.name.as_str()),
             ("h_2", "Untitled canvas")
         );
+    }
+
+    #[test]
+    fn only_a_plain_diagram_file_inside_the_project_is_sent_to_the_trash() {
+        let (dir, state) = test_state();
+        let folder = dir.path().join("Payments");
+        fs::create_dir(&folder).unwrap();
+        let project = open_project_at(&state, &folder).unwrap().handle;
+        doc(&dir, "Payments/flows/checkout.draftcanvas", "{}");
+        doc(&dir, "Payments/notes.txt", "x");
+        doc(&dir, "outside.draftcanvas", "{}");
+        fs::create_dir(folder.join("folder.draftcanvas")).unwrap();
+
+        let sent = std::cell::RefCell::new(Vec::new());
+        let attempt = |rel: &str| {
+            trash_in_project(&state, &project, rel, |p| {
+                sent.borrow_mut().push(p.to_path_buf());
+                Ok(())
+            })
+        };
+        let kind = |rel: &str| attempt(rel).err().unwrap().kind;
+
+        assert_eq!(kind("../outside.draftcanvas"), ErrorKind::InvalidPath);
+        assert_eq!(
+            kind("flows/../../outside.draftcanvas"),
+            ErrorKind::InvalidPath
+        );
+        assert_eq!(
+            kind(dir.path().join("outside.draftcanvas").to_str().unwrap()),
+            ErrorKind::InvalidPath
+        );
+        assert_eq!(kind("notes.txt"), ErrorKind::InvalidPath);
+        assert_eq!(kind(""), ErrorKind::InvalidPath);
+        assert_eq!(kind("missing.draftcanvas"), ErrorKind::NotFound);
+        assert_eq!(kind("folder.draftcanvas"), ErrorKind::NotADocument);
+        assert_eq!(
+            trash_in_project(&state, "h_forged", "flows/checkout.draftcanvas", |_| Ok(()))
+                .err()
+                .unwrap()
+                .kind,
+            ErrorKind::InvalidHandle
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(
+                dir.path().join("outside.draftcanvas"),
+                folder.join("link.draftcanvas"),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink(folder.join("flows"), folder.join("linked")).unwrap();
+            assert_eq!(kind("link.draftcanvas"), ErrorKind::InvalidPath);
+            assert_eq!(kind("linked/checkout.draftcanvas"), ErrorKind::InvalidPath);
+            std::os::unix::fs::symlink(
+                folder.join("flows/checkout.draftcanvas"),
+                folder.join("inner.draftcanvas"),
+            )
+            .unwrap();
+            assert_eq!(
+                kind("inner.draftcanvas"),
+                ErrorKind::InvalidPath,
+                "a link to a diagram inside the project is still a link"
+            );
+        }
+        assert!(
+            sent.borrow().is_empty(),
+            "nothing refused reached the Trash"
+        );
+
+        let path = attempt("flows/checkout.draftcanvas").unwrap();
+        assert_eq!(
+            *sent.borrow(),
+            [dunce::canonicalize(folder.join("flows/checkout.draftcanvas")).unwrap()]
+        );
+        assert_eq!(path, sent.borrow()[0]);
     }
 }

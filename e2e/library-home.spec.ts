@@ -138,18 +138,44 @@ test.describe('Home screen', () => {
     await expect(page.getByText(/Your last backup is missing/)).toBeVisible();
   });
 
-  test('deleting the last draft returns to an empty Home without search or tabs', async ({ page }) => {
+  test('deleting the last draft leaves an empty Home without search or tabs, and Recently deleted brings it back', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Quick Draft' }).click();
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await openGallery(page);
     await page.locator('.dc-ws-card').first().click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Delete…' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    await expect(page.locator('.dc-ws-card')).toHaveCount(0);
+    await expect(page.getByText(/to Recently deleted/)).toBeVisible();
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(page.locator('.dc-web-scene')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Search the library' })).toHaveCount(0);
     await expect(page.locator('.dc-home-shelf-head')).toBeVisible();
+
+    // Kept 30 days: Restore puts it back on Home.
+    await page.getByRole('button', { name: /^Recently deleted/ }).click();
+    const deleted = page.getByRole('region', { name: 'Recently deleted' });
+    await expect(deleted.getByText(/Untitled/)).toBeVisible();
+    await expect(deleted).toContainText(/goes for good on/);
+    await deleted.getByRole('button', { name: /^Restore / }).click();
+    await expect(deleted.getByText('Nothing has been deleted.')).toBeVisible();
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page.locator('.dc-home-draft')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Recently deleted/ })).toHaveCount(0);
+
+    // Deleted for good only after asking.
+    await openGallery(page);
+    await page.locator('.dc-ws-card').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    await page.getByRole('button', { name: 'Browse', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Recently deleted/ }).click();
+    await page.getByRole('button', { name: /^Delete .* now$/ }).click();
+    await page.getByRole('dialog', { name: 'Delete for good?' }).getByRole('button', { name: 'Delete for good' }).click();
+    // Nothing left anywhere: back to the empty Home.
+    await expect(page.locator('.dc-web-scene')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Recently deleted/ })).toHaveCount(0);
+    await expect(page.locator('.dc-home-draft')).toHaveCount(0);
   });
 
   test('a diagram is renamed, duplicated and deleted from the Home shelf', async ({ page }) => {
@@ -165,7 +191,6 @@ test.describe('Home screen', () => {
     await page.getByRole('button', { name: 'Duplicate Checkout', exact: true }).click();
     await expect(names).toHaveCount(2);
     await page.getByRole('button', { name: 'Delete Checkout', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(names).toHaveCount(1);
     // The deleted card's button is gone, so focus lands on the card that took its place.
     await expect(page.locator('.dc-home-draft')).toBeFocused();

@@ -271,3 +271,9 @@
     transition: none;
   }
 }
+
+/* Recently deleted, under the shelf while it holds something: quiet, like "View all". */
+.dc-home-deleted {
+  align-self: flex-start;
+  margin-top: 18px;
+}

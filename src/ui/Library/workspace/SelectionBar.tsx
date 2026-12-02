@@ -7,15 +7,17 @@ interface SelectionBarProps {
   onPin: () => void;
   onArchive: () => void;
   onCollect: (anchor: HTMLElement) => void;
+  /** When every selected diagram can go to Recently deleted. */
+  onDelete?: () => void;
   onClear: () => void;
 }
 
 /**
  * What can be done to several diagrams at once, floating over the list while some are selected:
- * pin, archive, add to a collection. All of it is organization only and can be undone; nothing here
- * removes, moves or changes a diagram.
+ * pin, archive, add to a collection, and move to Recently deleted. Everything here can be undone;
+ * nothing here deletes a diagram for good.
  */
-export function SelectionBar({ count, allPinned, allArchived, onPin, onArchive, onCollect, onClear }: SelectionBarProps) {
+export function SelectionBar({ count, allPinned, allArchived, onPin, onArchive, onCollect, onDelete, onClear }: SelectionBarProps) {
   return (
     <div className="dc-ws-selection" role="toolbar" aria-label={`${count} selected`}>
       <span className="dc-ws-selection-count" aria-live="polite">
@@ -33,6 +35,12 @@ export function SelectionBar({ count, allPinned, allArchived, onPin, onArchive, 
         <Icon name="copy" size={14} />
         Add to collection…
       </button>
+      {onDelete && (
+        <button type="button" className="dc-ws-selection-action" onClick={onDelete}>
+          <Icon name="trash" size={14} />
+          Delete
+        </button>
+      )}
       <button type="button" className="dc-ws-selection-clear" aria-label="Clear the selection" onClick={onClear}>
         <Icon name="close" size={14} />
       </button>
