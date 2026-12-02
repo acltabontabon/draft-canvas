@@ -59,7 +59,7 @@ test.describe('offline availability', () => {
     // And the Library, one step back, lists it.
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await openGallery(page);
-    await expect(page.getByRole('heading', { name: 'Recently edited' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
     await expect(page.locator('.dc-library-item', { hasText: 'Offline Test' })).toBeVisible();
 
     await context.setOffline(false);

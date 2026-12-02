@@ -51,7 +51,8 @@ test('a v34 diagram stays byte-identical through open, backup and rename; the fi
   expect(now.originals).toEqual([]);
 
   // Rename it: the row is replaced, and the 1.x row is kept exactly.
-  await page.getByRole('button', { name: /^Rename Food delivery/ }).click();
+  await page.locator('.dc-ws-card', { hasText: 'Food delivery' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
   await page.getByRole('dialog').getByRole('textbox').fill('Food delivery 2');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Food delivery 2').first()).toBeVisible();

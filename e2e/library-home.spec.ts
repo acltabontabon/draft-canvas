@@ -54,7 +54,7 @@ test.describe('Home screen', () => {
     await expect(page.getByRole('button', { name: 'Search the library' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show the Architecture project' }).click();
     await expect(page.getByRole('heading', { name: 'Architecture', exact: true })).toBeVisible();
-    await expect(page.getByRole('searchbox')).toHaveCount(0);
+    await expect(page.getByText('Nothing here yet.')).toBeVisible();
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(page.locator('.dc-web-scene')).toBeVisible();
   });
@@ -77,11 +77,11 @@ test.describe('Home screen', () => {
     await expect(page.locator('.dc-editor')).toBeVisible();
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await openGallery(page);
-    await expect(page.locator('.dc-gallery-card')).toHaveCount(1);
-    await page.locator('.dc-gallery-open').click();
+    await expect(page.locator('.dc-ws-card')).toHaveCount(1);
+    await page.locator('.dc-library-item').click();
     await expect(page.locator('.dc-editor')).toBeVisible();
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
-    await expect(page.locator('.dc-library')).toBeVisible();
+    await expect(page.locator('.dc-ws')).toBeVisible();
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(page.locator('.dc-web-scene')).toBeVisible();
   });
@@ -97,19 +97,20 @@ test.describe('Home screen', () => {
     await expect(page.getByRole('dialog', { name: 'Search the library' })).toHaveCount(0);
     await page.locator('body').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('/');
-    const search = page.getByPlaceholder('Search diagrams…');
+    const search = page.getByRole('searchbox', { name: 'Find in the library' });
     await expect(search).toBeFocused();
     await search.fill('store');
-    await expect(page.getByText('1 of 1')).toBeVisible();
+    await expect(page.getByText('1 diagram matches “store”')).toBeVisible();
     await search.fill('zzz');
-    await expect(page.getByText('No diagrams match “zzz”.')).toBeVisible();
-    await page.getByRole('button', { name: 'Clear search' }).click();
+    await expect(page.getByText(/Nothing here goes by that name/)).toBeVisible();
+    // Escape clears a search first, then leaves for Home.
+    await page.keyboard.press('Escape');
     await expect(search).toHaveValue('');
     await page.keyboard.press('Escape');
     await expect(page.locator('.dc-web-scene')).toBeVisible();
     await page.locator('body').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('/');
-    await expect(page.getByPlaceholder('Search diagrams…')).toBeFocused();
+    await expect(page.getByRole('searchbox', { name: 'Find in the library' })).toBeFocused();
   });
 
   test('the gallery reflows real previews and keeps backup details compact in both themes', async ({ page }) => {
@@ -118,16 +119,17 @@ test.describe('Home screen', () => {
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await openGallery(page);
     for (let index = 0; index < 3; index++) {
-      await page.getByRole('button', { name: 'Duplicate Monolith', exact: true }).click();
-      await expect(page.locator('.dc-gallery-card')).toHaveCount(index + 2);
+      await page.locator('.dc-ws-card').first().click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+      await expect(page.locator('.dc-ws-card')).toHaveCount(index + 2);
     }
     for (const theme of ['dark', 'light'] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await expect(page.locator(':root')).toHaveAttribute('data-theme', theme);
-      for (const [width, columns] of [[1200, 3], [760, 2], [375, 1]]) {
+      for (const [width, columns] of [[1200, 4], [760, 2], [375, 1]]) {
         await page.setViewportSize({ width, height: 900 });
-        await expect.poll(() => page.locator('.dc-gallery-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(columns);
-        await expect.poll(() => page.locator('.dc-gallery-grid').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        await expect.poll(() => page.locator('.dc-ws-cards-window').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(columns);
+        await expect.poll(() => page.locator('.dc-ws-main').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       }
     }
     await expect(page.getByText('No recent backup')).toBeVisible();
@@ -141,8 +143,9 @@ test.describe('Home screen', () => {
     await page.getByRole('button', { name: 'Quick Draft' }).click();
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await openGallery(page);
-    await page.getByRole('button', { name: /^Delete Untitled/ }).click();
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.locator('.dc-ws-card').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete…' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(page.locator('.dc-web-scene')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Search the library' })).toHaveCount(0);

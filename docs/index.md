@@ -29,6 +29,7 @@ can present and share.
 
 | Guide | Covers |
 | --- | --- |
+| [The Library](guides/library.md) | Find, pin, archive and collect your diagrams; look at one without opening it |
 | [Saving and sharing](guides/saving-and-sharing.md) | Back up, import, export and share links |
 | [Diagram history](guides/history.md) | Every version of a diagram, kept in Git on your device |
 | [Diagrams in your docs](guides/diagrams-in-docs.md) | Put a diagram in a README and keep it current |

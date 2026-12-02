@@ -34,9 +34,10 @@ export function useLibraryLifecycle(session: DocumentSession): void {
   // The browser's diagrams changed (an import, a delete, a save): list again, on Home only. While a
   // diagram is open the library waits (`refresh` while paused is kept for later).
   const library = session.library;
+  const projects = session.projects;
   useEffect(() => {
     if (hostKind() !== 'desktop') void libraryHost()?.refresh();
-  }, [library]);
+  }, [library, projects]);
 
   const open = session.openId !== null;
   useEffect(() => {

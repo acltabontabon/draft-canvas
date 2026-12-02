@@ -15,6 +15,12 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   shape opens its diagram on it, in the view it is drawn in. In a diagram, `⌘K` reaches **Other
   diagrams** too, with a way back. See
   [Search the library](docs/guides/keyboard-and-commands.md#search-the-library).
+- **One Library** — The web and desktop apps share one Library. Find a diagram by its name or the
+  shapes inside it, **Browse** projects, folders and your own collections, **Filter** by project
+  and date, and switch between a gallery and a list. Pin what you use most, archive what you're
+  done with (nothing is deleted), and press `Space` for **Quick Look** at a diagram without opening
+  it. Select several to pin, archive or collect them at once; every change can be undone. See
+  [The Library](docs/guides/library.md).
 - **Your diagrams as they look** — Home and the Library show each diagram in its own style, with
   its shapes, words and connectors, instead of an outline. A large diagram is framed on its
   architecture; nothing in it is hidden. Previews are drawn in the background, kept on this device,

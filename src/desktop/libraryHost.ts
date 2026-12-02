@@ -13,14 +13,14 @@ import { LibraryClient, type SearchReply } from '../library/client';
 import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from '../storage/previews';
-import { applyPatch, readMeta, type Collection, type MetaPatch } from '../library/meta';
+import { applyPatch, cleanCollectionName, readMeta, type Collection, type MetaPatch } from '../library/meta';
 import { EXTRACTOR_VERSION, type CatalogRow, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import { isRecord } from '../lib/isRecord';
 import type { DeskEntry, DesktopApi, LibraryCacheRecord, LibraryListing, LibraryPatch, LibraryRootState, LibraryUserMeta } from './api';
 
 type LibraryShell = Pick<
   DesktopApi,
-  'libraryList' | 'libraryScan' | 'libraryReadBatch' | 'libraryCachePut' | 'libraryMetaUpdate' | 'librarySetPolicy' | 'libraryClearCache'
+  'libraryList' | 'libraryScan' | 'libraryReadBatch' | 'libraryCachePut' | 'libraryMetaUpdate' | 'librarySetPolicy' | 'libraryClearCache' | 'peekDocument'
 >;
 
 /** Files asked of the shell at once; it answers at most this many and 8 MiB of text. */
@@ -28,6 +28,9 @@ const SHELL_BATCH = 64;
 /** Diagrams handed to the worker at once: small, so a search waits behind little. */
 const WORKER_BATCH = 8;
 const DRAFTS = 'drafts';
+/** Files opened outside any project: shown by name, opened by handle, nothing kept about them. */
+const RECENT = 'recent';
+const RECENT_PREFIX = 'recent:';
 
 /** The shell's record of a decision, in the library's own terms. */
 export function metaFromShell(meta: LibraryUserMeta): UserMeta {
@@ -84,6 +87,7 @@ export class DesktopLibrary implements LibraryHost {
   private reading = false;
   private closed = false;
   private relistWanted = false;
+  private recentItems: readonly { handle: string; name: string; lastOpenedMs: number }[] = [];
   private readonly urgent = new Set<string>();
   private readonly listeners = new Set<(snapshot: LibrarySnapshot) => void>();
   private snapshotCache: LibrarySnapshot | null = null;
@@ -99,6 +103,10 @@ export class DesktopLibrary implements LibraryHost {
   /** File text for previews, root by root through the shell's bounded read. */
   private async textsOf(ids: string[]): Promise<Map<string, unknown>> {
     const out = new Map<string, unknown>();
+    for (const id of ids.filter((candidate) => candidate.startsWith(RECENT_PREFIX))) {
+      const text = await this.shell.peekDocument(id.slice(RECENT_PREFIX.length)).catch(() => null);
+      if (text !== null) out.set(id, text);
+    }
     const byRoot = new Map<string, string[]>();
     for (const id of ids) {
       const entry = this.entries.get(id);
@@ -128,6 +136,11 @@ export class DesktopLibrary implements LibraryHost {
   preview(id: string, look: PreviewLook, lookKey: string): Promise<PreviewImage | null> {
     const entry = this.entries.get(id);
     return entry && entry.available ? this.previews.get(id, entry.revision, look, lookKey) : Promise.resolve(null);
+  }
+
+  /** The handle a recent file opens by, for an entry that is one. */
+  static recentHandle(entry: LibraryEntry): string | null {
+    return entry.id.startsWith(RECENT_PREFIX) ? entry.id.slice(RECENT_PREFIX.length) : null;
   }
 
   /** The entry a project file or a draft is, for tiles that list files by place. */
@@ -221,7 +234,7 @@ export class DesktopLibrary implements LibraryHost {
     const rows: CatalogRow[] = [];
     for (const desk of desks) {
       const derived = desk.derived && desk.derived.revision === desk.revision ? derivedOf(desk.derived.record) : null;
-      const entry = this.entryOf(desk, derived);
+      const entry = { ...this.entryOf(desk, derived), shape: derived?.shape };
       this.entries.set(entry.id, entry);
       const row = this.rowOf(entry);
       if (derived && entry.derivedState === 'fresh') load.push({ row, derived });
@@ -250,8 +263,41 @@ export class DesktopLibrary implements LibraryHost {
     this.client.forget(gone);
     this.client.rows([], true);
     this.take(listing.entries);
+    this.takeRecents();
     this.changed();
     void this.readOn();
+  }
+
+  /**
+   * Files opened outside any linked project (the shell's Recent): listed so the Library and search
+   * reach them as Home's Recent row does. They are not the library's to read or organize.
+   */
+  setRecents(items: readonly { handle: string; name: string; lastOpenedMs: number }[]): void {
+    for (const id of [...this.entries.keys()]) if (id.startsWith(RECENT_PREFIX)) this.entries.delete(id);
+    this.recentItems = items;
+    this.takeRecents();
+    this.changed();
+  }
+
+  private takeRecents(): void {
+    const rows: CatalogRow[] = [];
+    for (const item of this.recentItems) {
+      const entry: LibraryEntry = {
+        id: `${RECENT_PREFIX}${item.handle}`,
+        root: RECENT,
+        origin: 'file',
+        name: item.name,
+        updatedAt: item.lastOpenedMs,
+        available: true,
+        revision: String(item.lastOpenedMs),
+        derivedState: 'namesOnly',
+        meta: {},
+        organizable: false,
+      };
+      this.entries.set(entry.id, entry);
+      rows.push(this.rowOf(entry));
+    }
+    this.client.rows(rows);
   }
 
   /** Scans every root, one at a time. */
@@ -410,6 +456,8 @@ export class DesktopLibrary implements LibraryHost {
         if (result.derived) {
           records.push({ id: result.id, revision: result.revision, record: result.derived });
           this.mark(result.id, 'fresh', result.revision);
+          const read = this.entries.get(result.id);
+          if (read) this.entries.set(result.id, { ...read, shape: result.derived.shape });
         } else this.mark(result.id, result.failed ?? 'unreadable', result.revision);
       }
       if (records.length > 0) {
@@ -432,8 +480,11 @@ export class DesktopLibrary implements LibraryHost {
   }
 
   /** Applies decisions in one write; the list and the search index follow. */
-  async update(patches: readonly MetaPatch[]): Promise<boolean> {
+  async update(asked: readonly MetaPatch[]): Promise<boolean> {
     if (this.readOnly) return false;
+    // Nothing is kept about a file outside the library's projects.
+    const patches = asked.map((patch) => ({ ...patch, ids: patch.ids.filter((id) => !id.startsWith(RECENT_PREFIX)) })).filter((patch) => patch.ids.length > 0);
+    if (patches.length === 0) return false;
     let seq: number;
     try {
       const updated = await this.shell.libraryMetaUpdate(patches.flatMap(patchesForShell));
@@ -461,6 +512,32 @@ export class DesktopLibrary implements LibraryHost {
     this.client.rows(rows);
     this.changed();
     return true;
+  }
+
+  private async collections_(patches: LibraryPatch[]): Promise<boolean> {
+    if (this.readOnly) return false;
+    try {
+      await this.shell.libraryMetaUpdate(patches);
+    } catch {
+      return false;
+    }
+    await this.relist();
+    return true;
+  }
+
+  async createCollection(name: string): Promise<{ id: string; name: string } | null> {
+    const clean = cleanCollectionName(name);
+    const id = `c_${crypto.randomUUID().replace(/-/g, '')}`;
+    return clean && (await this.collections_([{ op: 'createCollection', id, name: clean }])) ? { id, name: clean } : null;
+  }
+
+  renameCollection(id: string, name: string): Promise<boolean> {
+    const clean = cleanCollectionName(name);
+    return clean ? this.collections_([{ op: 'renameCollection', id, name: clean }]) : Promise.resolve(false);
+  }
+
+  deleteCollection(id: string): Promise<boolean> {
+    return this.collections_([{ op: 'deleteCollection', id }]);
   }
 
   /** Throws away everything read from diagrams and reads them again; decisions are untouched. */

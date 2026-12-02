@@ -4,25 +4,20 @@ import { awarenessWords } from '../../living/review';
 import { reviewWhenRead } from '../../store/living/review';
 import { readSecureProjectFile } from '../../export/secureProject';
 import { IMPORT_ACCEPT, routeImportFile, unsupportedNotice } from '../../import/route';
-import type { DraftSummary } from '../../document/types';
+import type { DraftSummary, Project } from '../../document/types';
 import type { NormalizeResult } from '../../document/validate';
-import { isEditableTarget, isImeKeyEvent } from '../../lib/isEditableTarget';
+import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { useUiStore } from '../../store/uiStore';
 import type { DocumentSession } from '../../store/useDocumentSession';
 import { Button } from '../common/Button';
-import { Icon } from '../common/Icon';
 import { Modal } from '../common/LazyModal';
 import { notifyLoadFailure } from '../common/notifyLoadFailure';
 import { FirstRunHome } from './FirstRunHome';
-import { relativeTime } from '../../lib/relativeTime';
 import { DeleteDialog, RenameDialog } from './DiagramDialogs';
-import { DiagramPreview } from './DiagramPreview';
-import { GalleryHeading } from './GalleryHeading';
 import { LibraryBrand } from './LibraryBrand';
 import { LocalNote } from './LocalNote';
 import { backUpLibrary, looksLikeBackup, restoreLibrary } from './backupActions';
 import { importRepairsNotice } from '../common/importRepairs';
-import { MoveToProjectMenu } from './MoveToProjectMenu';
 import { MovedHouseNotice } from './MovedHouseNotice';
 import { PreviewIntro } from './PreviewIntro';
 import { WebMajorWelcome } from './MajorWelcome';
@@ -31,9 +26,10 @@ import { hostKind } from '../../host/hostInfo';
 import { worthBackingUp } from '../../storage/backupStatus';
 import { offersHandoff } from '../../storage/handoff';
 import { BLOCKED_BY_OLDER_TAB, onStorageBlocked } from '../../storage/upgradeFence';
-import { ProjectSidebar } from './ProjectSidebar';
-import { headingFor, visibleCanvases, type LibrarySort } from './libraryFilter';
-import { useFocusAfterDelete } from './useFocusAfterDelete';
+import { DeleteProjectDialog, ProjectNameDialog } from './ProjectDialogs';
+import { LibraryWorkspace } from './workspace/LibraryWorkspace';
+import { compareText, fold } from '../../library/tokens';
+import type { WorkspaceActions } from './workspace/actions';
 import { UniversalSearch } from './search/UniversalSearch';
 import type { SearchCommand } from './search/results';
 import { useSearchShortcut } from './search/useSearchShortcut';
@@ -55,20 +51,14 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   const browsing = useUiStore((state) => state.libraryBrowsing);
   const setBrowsing = useUiStore((state) => state.setLibraryBrowsing);
   const notify = useUiStore((state) => state.notify);
-  const searchQuery = useUiStore((state) => state.librarySearchQuery);
-  const setSearchQuery = useUiStore((state) => state.setLibrarySearchQuery);
-  const sort = useUiStore((state) => state.librarySort);
-  const setSort = useUiStore((state) => state.setLibrarySort);
-  const view = useUiStore((state) => state.libraryView);
+  const scope = useUiStore((state) => state.libraryWorkspace.scope);
+  const setWorkspace = useUiStore((state) => state.setLibraryWorkspace);
   /** New and imported canvases land in the project being looked at — on the shelf you'll go back to. */
-  const viewProject = view.kind === 'project' ? view.projectId : undefined;
-  const setView = useUiStore((state) => state.setLibraryView);
-  const moveMenuOpenFor = useUiStore((state) => state.moveMenuOpenFor);
-  const setMoveMenuOpenFor = useUiStore((state) => state.setMoveMenuOpenFor);
+  const viewProject = scope.kind === 'project' ? scope.id : undefined;
   const fileInput = useRef<HTMLInputElement>(null);
   const restoreInput = useRef<HTMLInputElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLElement>(null);
+  /** A browser project being made, renamed or deleted from the Library. */
+  const [projectAsk, setProjectAsk] = useState<{ kind: 'new' } | { kind: 'rename' | 'delete'; project: Project } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<DraftSummary | null>(null);
   const [renaming, setRenaming] = useState<DraftSummary | null>(null);
   const [securePendingFile, setSecurePendingFile] = useState<File | null>(null);
@@ -83,68 +73,16 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     };
   }, [session.library]);
 
-  // A project can vanish out from under the current view (deleted from
-  // another tab, or a stale selection after this session's own delete
-  // already redirects) — fall back to the default view rather than showing
-  // an empty list under a project name that no longer exists.
+  // A project can vanish out from under the Library (deleted from another tab): show Everything
+  // rather than an empty list under a name that no longer exists.
   useEffect(() => {
-    if (view.kind === 'project' && !session.projects.some((project) => project.id === view.projectId)) {
-      setView({ kind: 'recent' });
-    }
-  }, [session.projects, setView, view]);
-
-  // `/` reaches the search box from anywhere on the page that isn't already
-  // taking keys — the one shortcut this screen has, and the one every
-  // developer tool teaches. Never while a dialog is up, nor while a row's Move menu is open: its
-  // window-level listener keeps taking Space, Enter and arrows, so typing into search moved the diagram.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!browsing || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (!searchInput.current) return;
-      if (isEditableTarget(event.target)) return;
-      if (document.querySelector('[role="dialog"]')) return;
-      if (useUiStore.getState().moveMenuOpenFor !== null) return;
-      event.preventDefault();
-      searchInput.current?.focus();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [browsing]);
-
-  useEffect(() => {
-    if (!browsing) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || isImeKeyEvent(event) || document.querySelector('[role="dialog"]')) return;
-      if (searchQuery) setSearchQuery(''); else setBrowsing(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [browsing, searchQuery, setSearchQuery, setBrowsing]);
-
-  // The open Move menu is store state, so it would outlive this screen — and reopen on the same row
-  // the next time the Library mounts.
-  useEffect(() => () => useUiStore.getState().setMoveMenuOpenFor(null), []);
+    if (scope.kind === 'project' && !session.projects.some((project) => project.id === scope.id)) setWorkspace({ scope: { kind: 'everything' } });
+  }, [session.projects, scope, setWorkspace]);
 
   useRelativeTimeTick();
 
-  const searching = searchQuery.trim().length > 0;
-  // Filtering and sorting the whole library is otherwise real work to redo every render —
-  // `useRelativeTimeTick` alone forces one every 60 seconds, with nothing about the library,
-  // search, or sort actually changing.
-  const canvases = useMemo(
-    () => visibleCanvases(session.library, session.projects, view, searchQuery, sort),
-    [session.library, session.projects, view, searchQuery, sort],
-  );
-  const focusAfterDelete = useFocusAfterDelete(session.library, (index) => {
-    const rows = listRef.current?.querySelectorAll<HTMLElement>('.dc-library-item') ?? [];
-    return rows[Math.min(index, rows.length - 1)] ?? searchInput.current;
-  });
-  const heading = headingFor(view, session.projects, searching);
   // Nothing stored at all: not an empty library but a first run, which gets its own screen.
   const firstRun = session.library.length === 0 && session.projects.length === 0;
-  // A nav with nothing to navigate: no canvases and no projects means the
-  // sidebar would be three views of the same empty list.
-  const showSidebar = !firstRun;
   useEffect(() => {
     if (firstRun && browsing) setBrowsing(false);
   }, [firstRun, browsing, setBrowsing]);
@@ -244,8 +182,7 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     <UniversalSearch
       commands={searchCommands}
       onOpenProject={(projectId) => {
-        setView({ kind: 'project', projectId });
-        setSearchQuery('');
+        setWorkspace({ scope: { kind: 'project', id: projectId }, query: '', focused: 0, scrollTop: 0 });
         setBrowsing(true);
       }}
     />
@@ -314,10 +251,14 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     return (
       <div style={{ display: 'contents' }} {...dropProps}>
         <FirstRunHome session={session} notice={movedNotice} onImport={() => fileInput.current?.click()} onBrowse={(next, search) => {
-          setView(next);
-          setSearchQuery('');
+          setWorkspace({
+            scope: next.kind === 'project' && next.projectId ? { kind: 'project', id: next.projectId } : { kind: next.kind === 'recent' ? 'recent' : next.kind === 'unorganized' ? 'drafts' : 'everything' },
+            query: '',
+            focused: 0,
+            scrollTop: 0,
+          });
           setBrowsing(true);
-          if (search) requestAnimationFrame(() => searchInput.current?.focus());
+          if (search) requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.dc-ws-search input')?.focus());
         }} />
         {fileInputElement}
         {secureImport}
@@ -326,204 +267,115 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     );
   }
 
-  return (
-    <div className="dc-library" {...dropProps}>
-      <main className="dc-library-inner">
-        <header className="dc-library-header">
-          <LibraryBrand />
-          <Button variant="quiet" icon="back" onClick={() => { setBrowsing(false); setSearchQuery(''); }}>Home</Button>
-        </header>
-
-        {movedNotice}
-
-        <GalleryHeading action={
-          <Button variant="solid" icon="plus" onClick={() => void session.newDocument(undefined, undefined, viewProject)}>
-            New canvas
-          </Button>
-        } />
-
-        {showSidebar && (
-          <ProjectSidebar session={session} library={session.library} view={view} onViewChange={setView} />
-        )}
-
-        <div className="dc-library-toolbar">
-          {session.library.length > 0 && <label className="dc-library-search">
-            <Icon name="search" size={14} />
-            <input
-              ref={searchInput}
-              type="search"
-              placeholder="Search diagrams…"
-              aria-label="Search diagrams"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-            />
-            {!searching && <kbd aria-hidden="true">/</kbd>}
-          </label>}
-          <div className="dc-library-actions">
-            {/* The whole Library in one file and back — only where a repository stands behind it. */}
-            {session.repository && (
-              <>
-                <Button
-                  variant="quiet"
-                  icon="export"
-                  aria-label="Back up all diagrams"
-                  onClick={() => void backUpLibrary(session.repository!, notify)}
-                >
-                  Back up
-                </Button>
-                <Button variant="quiet" icon="file" aria-label="Restore from backup…" onClick={() => restoreInput.current?.click()}>
-                  Restore…
-                </Button>
-              </>
-            )}
-            <Button variant="quiet" icon="upload" onClick={() => fileInput.current?.click()}>
-              Import
+  const summaryOf = (id: string) => session.library.find((summary) => summary.id === id) ?? null;
+  const actions: WorkspaceActions = {
+    newDiagram: (project) => void session.newDocument(undefined, undefined, project),
+    rename: (entry) => setRenaming(summaryOf(entry.id)),
+    duplicate: (entry) => void session.duplicateDocument(entry.id),
+    moveTargets: (entry) => [
+      { label: 'No project', checked: !entry.project, run: () => void session.moveDocumentToProject(entry.id, undefined) },
+      ...[...session.projects]
+        .sort((a, b) => compareText(fold(a.name), fold(b.name)))
+        .map((project) => ({ label: project.name, checked: entry.project === project.id, run: () => void session.moveDocumentToProject(entry.id, project.id) })),
+    ],
+    newProject: () => setProjectAsk({ kind: 'new' }),
+    remove: (entry) => setConfirmDelete(summaryOf(entry.id)),
+    noteOf: (entry) => awarenessWords(awareness.get(entry.id)) || null,
+    // Changes waiting from its sources: it opens on reviewing them, as the card said.
+    beforeOpen: (entry) => {
+      if ((awareness.get(entry.id)?.pending ?? 0) > 0) reviewWhenRead();
+    },
+    notice: movedNotice,
+    projectTools: (id) => {
+      const project = session.projects.find((candidate) => candidate.id === id);
+      return project ? (
+        <>
+          <Button variant="quiet" icon="pencil" onClick={() => setProjectAsk({ kind: 'rename', project })}>Rename project</Button>
+          <Button variant="quiet" icon="trash" onClick={() => setProjectAsk({ kind: 'delete', project })}>Delete project…</Button>
+        </>
+      ) : null;
+    },
+    header: (
+      <>
+        {/* The whole Library in one file and back — only where a repository stands behind it. */}
+        {session.repository && (
+          <>
+            <Button variant="quiet" icon="export" aria-label="Back up all diagrams" onClick={() => void backUpLibrary(session.repository!, notify)}>
+              Back up
             </Button>
-            {/* Draft Canvas Preview's way to copy diagrams to Stable (`BringToStable.tsx`). */}
-            {PREVIEW && !__DESKTOP__ && hostKind() === null && session.repository && session.library.length > 0 && (
-              <Button variant="quiet" icon="forward" onClick={() => useUiStore.getState().setBringToStableOpen(true)}>
-                Bring to Stable…
-              </Button>
-            )}
-          </div>
-        </div>
+            <Button variant="quiet" icon="file" aria-label="Restore from backup…" onClick={() => restoreInput.current?.click()}>
+              Restore…
+            </Button>
+          </>
+        )}
+        <Button variant="quiet" icon="upload" onClick={() => fileInput.current?.click()}>
+          Import
+        </Button>
+        {/* Draft Canvas Preview's way to copy diagrams to Stable (`BringToStable.tsx`). */}
+        {PREVIEW && !__DESKTOP__ && hostKind() === null && session.repository && session.library.length > 0 && (
+          <Button variant="quiet" icon="forward" onClick={() => useUiStore.getState().setBringToStableOpen(true)}>
+            Bring to Stable…
+          </Button>
+        )}
+      </>
+    ),
+    footer: <LocalNote durable={session.durable} repository={session.repository} backupWorthwhile={worthBackingUp(session.library)} />,
+  };
 
-        {fileInputElement}
-        {restoreInputElement}
-        {search}
+  return (
+    <div className="dc-library-workspace" {...dropProps}>
+      <LibraryWorkspace actions={actions} brand={<LibraryBrand />} onClose={() => setBrowsing(false)} />
+      {fileInputElement}
+      {restoreInputElement}
+      {search}
 
-        <div className="dc-library-body">
-          <section className="dc-library-list" ref={listRef}>
-            <div className="dc-library-list-head">
-              <div className="dc-library-list-head-left">
-                <h2>{heading}</h2>
-                <span className="dc-library-count" aria-live="polite">
-                  {searching ? `${canvases.length} of ${session.library.length}` : `${canvases.length} ${canvases.length === 1 ? 'diagram' : 'diagrams'}`}
-                </span>
-              </div>
-              {!(view.kind === 'recent' && !searching) && (
-                <select
-                  className="dc-select dc-library-sort"
-                  aria-label="Sort diagrams"
-                  value={sort}
-                  onChange={(event) => setSort(event.target.value as LibrarySort)}
-                >
-                  <option value="updatedAt">Last edited</option>
-                  <option value="createdAt">Created</option>
-                  <option value="name">Name</option>
-                </select>
-              )}
-            </div>
-
-            {session.library.length === 0 && <div className="dc-library-empty"><p>Nothing here yet.</p><Button variant="quiet" onClick={() => void session.newDocument()}>Start drawing</Button></div>}
-
-            {session.library.length > 0 && canvases.length === 0 && (
-              <div className="dc-library-empty">
-                {searching ? (
-                  <>
-                    <p>No diagrams match &ldquo;{searchQuery.trim()}&rdquo;.</p>
-                    <Button variant="quiet" icon="close" onClick={() => setSearchQuery('')}>
-                      Clear search
-                    </Button>
-                  </>
-                ) : (
-                  <p>Nothing here yet.</p>
-                )}
-              </div>
-            )}
-
-            <ul className="dc-gallery-grid">
-              {canvases.map((entry) => (
-                <li key={entry.id} className="dc-gallery-card">
-                  <button
-                    type="button"
-                    className="dc-library-item dc-gallery-open"
-                    title={entry.title.length > 40 ? entry.title : undefined}
-                    // How much of a title gets cut off depends on the viewport, not only its length:
-                    // a shorter one that still ellipsizes gets its tooltip the moment it's hovered.
-                    onPointerEnter={(event) => {
-                      // Always assigned: set once and never cleared, it outlived a resize that stopped the cut.
-                      const title = event.currentTarget.querySelector('.dc-library-item-title');
-                      event.currentTarget.title = title && title.scrollWidth > title.clientWidth ? entry.title : '';
-                    }}
-                    onClick={() => {
-                      // Changes waiting from its sources: it opens on reviewing them, as the card said.
-                      if ((awareness.get(entry.id)?.pending ?? 0) > 0) reviewWhenRead();
-                      void session.openDocument(entry.id);
-                    }}
-                  >
-                    <DiagramPreview entryId={entry.id} shape={entry.shape} />
-                    <span className="dc-library-item-text">
-                      <span className="dc-library-item-title">{entry.title}</span>
-                      {/* Element and connector counts used to live here. They said nothing anyone
-                          was deciding between two rows on — the fingerprint already shows how big
-                          and how tangled a canvas is, and shows it faster. */}
-                      <span className="dc-library-item-meta" data-living={(awareness.get(entry.id)?.pending ?? 0) > 0 ? 'true' : undefined}>
-                        {[relativeTime(entry.updatedAt), awarenessWords(awareness.get(entry.id))].filter(Boolean).join(' · ')}
-                      </span>
-                    </span>
-                  </button>
-                  <div className="dc-library-item-actions">
-                    <Button
-                      icon="pencil"
-                      variant="quiet"
-                      aria-label={`Rename ${entry.title}`}
-                      title="Rename"
-                      onClick={() => setRenaming(entry)}
-                    />
-                    <Button
-                      icon="copy"
-                      variant="quiet"
-                      aria-label={`Duplicate ${entry.title}`}
-                      title="Duplicate"
-                      onClick={() => void session.duplicateDocument(entry.id)}
-                    />
-                    <span className="dc-move-menu-anchor">
-                      <Button
-                        icon="folder"
-                        variant="quiet"
-                        aria-label={`Move ${entry.title} to a project`}
-                        title="Move to a project"
-                        aria-haspopup="menu"
-                        aria-expanded={moveMenuOpenFor === entry.id}
-                        onClick={() => setMoveMenuOpenFor(moveMenuOpenFor === entry.id ? null : entry.id)}
-                      />
-                      {moveMenuOpenFor === entry.id && (
-                        <MoveToProjectMenu
-                          currentProjectId={entry.projectId}
-                          projects={session.projects}
-                          onMove={(projectId) => void session.moveDocumentToProject(entry.id, projectId)}
-                          onClose={() => setMoveMenuOpenFor(null)}
-                        />
-                      )}
-                    </span>
-                    <Button
-                      icon="trash"
-                      variant="quiet"
-                      aria-label={`Delete ${entry.title}`}
-                      title="Delete"
-                      onClick={() => setConfirmDelete(entry)}
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-
-        <footer className="dc-library-foot">
-          <LocalNote durable={session.durable} repository={session.repository} backupWorthwhile={worthBackingUp(session.library)} />
-        </footer>
-      </main>
+      {projectAsk?.kind === 'new' && (
+        <ProjectNameDialog
+          title="New project"
+          submitLabel="Create"
+          submitIcon="plus"
+          initialValue=""
+          onClose={() => setProjectAsk(null)}
+          onSubmit={(name) => {
+            setProjectAsk(null);
+            void session.createProject(name).then((project) => {
+              if (project) setWorkspace({ scope: { kind: 'project', id: project.id }, focused: 0, scrollTop: 0 });
+            });
+          }}
+        />
+      )}
+      {projectAsk?.kind === 'rename' && (
+        <ProjectNameDialog
+          title="Rename project"
+          submitLabel="Rename"
+          submitIcon="check"
+          initialValue={projectAsk.project.name}
+          onClose={() => setProjectAsk(null)}
+          onSubmit={(name) => {
+            void session.renameProject(projectAsk.project.id, name);
+            setProjectAsk(null);
+          }}
+        />
+      )}
+      {projectAsk?.kind === 'delete' && (
+        <DeleteProjectDialog
+          project={projectAsk.project}
+          onClose={() => setProjectAsk(null)}
+          onDelete={() => {
+            void session.deleteProject(projectAsk.project.id);
+            setWorkspace({ scope: { kind: 'everything' } });
+            setProjectAsk(null);
+          }}
+        />
+      )}
 
       {confirmDelete && (
         <DeleteDialog
           entry={confirmDelete}
           onClose={() => setConfirmDelete(null)}
           onConfirm={() => {
-            // The dialog hands focus back to the row's trash button, which the delete then
-            // removes, so land on the row that took its place once the list has re-rendered.
-            focusAfterDelete(confirmDelete.id, canvases.findIndex((entry) => entry.id === confirmDelete.id), session.deleteDocument(confirmDelete.id));
+            // The Library keeps focus on the card that takes the deleted one's place.
+            void session.deleteDocument(confirmDelete.id);
             setConfirmDelete(null);
           }}
         />

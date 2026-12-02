@@ -2,6 +2,7 @@ import { useRef, useState, type CSSProperties } from 'react';
 import type { LibraryShape } from '../../document/types';
 import { DocumentPreview } from './DocumentPreview';
 import { useDiagramPreview, useSeen } from './useDiagramPreview';
+import './gallery.css';
 
 /**
  * A diagram as it looks, on a tile: drawn by the library worker in the diagram's own style (or this

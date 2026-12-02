@@ -254,6 +254,7 @@ export async function forgetEntries(ids: readonly string[]): Promise<void> {
       for (const id of ids) {
         await tx.objectStore('derived').delete(id);
         await tx.objectStore('previews').delete(id);
+        await tx.objectStore('previews').delete(`${id}#whole`);
       }
       await tx.done;
     }

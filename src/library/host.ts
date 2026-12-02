@@ -26,6 +26,10 @@ export interface LibraryHost {
   /** An object URL of an entry's preview drawn in this look, or `null` for its silhouette. */
   preview(id: string, look: PreviewLook, lookKey: string): Promise<PreviewImage | null>;
   update(patches: readonly MetaPatch[]): Promise<boolean>;
+  /** Collections: names a person gives to sets of diagrams. Removing one leaves its diagrams as they are. */
+  createCollection(name: string): Promise<{ id: string; name: string } | null>;
+  renameCollection(id: string, name: string): Promise<boolean>;
+  deleteCollection(id: string): Promise<boolean>;
   clearCache(): Promise<boolean>;
   close(): void;
 }

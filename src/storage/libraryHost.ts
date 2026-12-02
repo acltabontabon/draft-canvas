@@ -19,6 +19,9 @@ import type { CatalogRow, Derived, LibraryEntry, LibrarySnapshot, UserMeta } fro
 import type { DraftRepository } from './DraftRepository';
 import {
   clearLibraryCache,
+  createCollection,
+  deleteCollection,
+  renameCollection,
   onLibraryChanged,
   patchLibrary,
   putDerived,
@@ -164,6 +167,7 @@ export class WebLibrary implements LibraryHost {
         origin: 'browser',
         name: summary.title,
         documentId: summary.id,
+        shape: summary.shape,
         project: summary.projectId,
         updatedAt: summary.updatedAt,
         createdAt: summary.createdAt,
@@ -281,6 +285,25 @@ export class WebLibrary implements LibraryHost {
     this.client.rows(rows);
     this.changed();
     return true;
+  }
+
+  async createCollection(name: string): Promise<{ id: string; name: string } | null> {
+    if (this.readOnly) return null;
+    const made = await createCollection(name);
+    if (made) await this.relist();
+    return made;
+  }
+
+  async renameCollection(id: string, name: string): Promise<boolean> {
+    const done = !this.readOnly && (await renameCollection(id, name));
+    if (done) await this.relist();
+    return done;
+  }
+
+  async deleteCollection(id: string): Promise<boolean> {
+    const done = !this.readOnly && (await deleteCollection(id));
+    if (done) await this.relist();
+    return done;
   }
 
   /** Throws away everything read from diagrams and reads them again; decisions are untouched. */
