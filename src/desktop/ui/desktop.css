@@ -119,41 +119,18 @@
   border-bottom: 1px solid var(--dc-border);
 }
 
-.dc-desk-label [role='tablist'] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 22px;
-}
-
-.dc-desk-label [role='tab'] {
-  position: relative;
+.dc-desk-shelf-title {
+  margin: 0;
   padding: 6px 0;
-  border: 0;
-  background: none;
-  color: var(--dc-text-muted);
+  color: var(--dc-text);
   font: inherit;
   font-size: 12px;
-  cursor: pointer;
+  font-weight: 600;
 }
 
-.dc-desk-label [role='tab']:hover,
-.dc-desk-label [role='tab'][aria-selected='true'] {
-  color: var(--dc-text);
-}
-
-.dc-desk-label [role='tab'][aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: -12px;
-  left: 0;
-  height: 2px;
-  background: var(--dc-text);
-}
-
-.dc-desk-label [role='tab']:focus-visible {
-  outline: 2px solid var(--dc-selection);
-  outline-offset: 4px;
+/* The two rows, the work first. */
+.dc-desk-ledger + .dc-desk-ledger {
+  margin-top: 30px;
 }
 
 .dc-desk-view-all {
@@ -347,7 +324,7 @@
   transform: rotate(12deg);
 }
 
-.dc-desk-project-welcome h2 {
+.dc-desk-project-welcome h3 {
   margin: 0 0 8px;
   color: var(--dc-text);
   font-family: 'Iowan Old Style', Georgia, serif;
@@ -372,10 +349,6 @@
 }
 
 @media (max-width: 520px) {
-  .dc-desk-label [role='tablist'] {
-    gap: 16px;
-  }
-
   .dc-desk-shelf-head {
     align-items: flex-start;
   }
@@ -825,7 +798,7 @@
   }
 }
 
-.dc-desk-label {
+.dc-desk-shelf-head {
   animation-delay: 200ms;
 }
 
