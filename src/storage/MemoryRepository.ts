@@ -28,6 +28,15 @@ export class MemoryRepository implements DraftRepository {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  async peekBodies(ids: readonly string[]): Promise<Map<string, unknown>> {
+    const out = new Map<string, unknown>();
+    for (const id of ids) {
+      const document = this.documents.get(id);
+      if (document) out.set(id, structuredClone(document));
+    }
+    return out;
+  }
+
   async load(id: string): Promise<DraftDocument | null> {
     const found = this.documents.get(id);
     if (found) this.seen.add(id);

@@ -1,0 +1,141 @@
+/**
+ * The library's contract: what Home, the Library and search know about a diagram without opening
+ * it. Shared by the browser and the desktop app, and by the worker that reads diagrams for them.
+ *
+ * Four identities are kept apart, and only the first carries anything a person decided:
+ * - **entry id**: the library's own name for one diagram in one place. In the browser it is the
+ *   diagram's storage key; on the desktop an `e_…` id Rust mints the first time it sees a document
+ *   at a location. Pins, collections and titles are keyed by it, never by a path or a document id.
+ * - **location**: where it is. Only the desktop shell holds paths; the page sees a root and a
+ *   project-relative path at most.
+ * - **document id**: `metadata.id` from inside the file. Copies share it, so it groups copies and
+ *   helps relink a move; it is never an entry's identity.
+ * - **revision**: what changes when the content may have changed. It decides when a derived record
+ *   is stale, and nothing else.
+ */
+
+import type { LibraryShape } from '../document/types';
+import type { DepthPath } from '../depth/tree';
+
+/** Bump when `deriveRecord` changes what it records: every cached record is read again. */
+export const EXTRACTOR_VERSION = 1;
+
+/** Caps on what is kept of one diagram, so one huge file cannot crowd out the library. */
+export const DERIVED_LIMITS = {
+  labels: 400,
+  labelChars: 120,
+  labelBytes: 16 * 1024,
+  kinds: 64,
+  sources: 32,
+} as const;
+
+/**
+ * One piece of text a diagram is found by, and where it is drawn: the words, the element's id, the
+ * room it is in (an index into `Derived.rooms`) and whether it names the element (`0`: a shape's or
+ * flow's name) or describes it (`1`: a connector's words, a technology, a description). A tuple, so
+ * ten thousand diagrams' worth of labels are not ten thousand times their key names.
+ */
+export type Label = readonly [text: string, elementId: string, room: number, detail: 0 | 1];
+
+/**
+ * What the library reads out of one diagram. Rebuildable at any time from the file itself, so it
+ * may be thrown away whole; it never holds anything a person chose.
+ */
+export interface Derived {
+  v: number;
+  /** The title written in the file, as it is. */
+  title: string;
+  documentId: string;
+  labels: Label[];
+  /** The rooms labels are in, outermost first; `[]`, the top of the diagram, is always first. */
+  rooms: DepthPath[];
+  /** Shape types and kinds present, folded (`service`, `database`, `postgres`…), sorted. */
+  kinds: string[];
+  counts: { nodes: number; edges: number; flows: number; rooms: number };
+  shape: LibraryShape;
+  /** SHA-256 of what is drawn, without the title, ids of the file, cameras or times: equal for copies. */
+  contentHash: string;
+  /** The names of the sources this diagram lists as connected. Names only, never where they are. */
+  sources: string[];
+}
+
+/** Why an entry has no fresh derived record. */
+export type DerivedState = 'fresh' | 'pending' | 'stale' | 'unreadable' | 'oversize' | 'namesOnly';
+
+/**
+ * What a person decided about one entry. Ordering stamps (`pinned`, `archived`, collection
+ * membership) are sequence numbers from the store that wrote them, never wall-clock times, so two
+ * devices or tabs with different clocks still agree on what came later.
+ */
+export interface UserMeta {
+  pinned?: number;
+  archived?: number;
+  /** Collection id → the sequence number it was added at. */
+  collections?: Readonly<Record<string, number>>;
+  manualTitle?: string;
+  /** Wall-clock milliseconds, for display and recency only. */
+  openedAt?: number;
+  /** Days since 1970 (UTC) the diagram was edited on, newest last, at most 14. */
+  editedDays?: readonly number[];
+  /** Suggestions this entry's person has said no to, by key. */
+  dismissed?: readonly string[];
+}
+
+export type Origin = 'browser' | 'file' | 'draft';
+
+/** One diagram as the library lists it. */
+export interface LibraryEntry {
+  id: string;
+  /** Which root it was found under: `browser`, `drafts` or a desktop project handle. */
+  root: string;
+  origin: Origin;
+  /** What to call it before (or without) reading it: the stored title or the file's name. */
+  name: string;
+  /** A desktop file's place inside its project, `/`-separated; absent elsewhere. */
+  relPath?: string;
+  /** The project it belongs to, when it belongs to one: a browser project id or a desktop root. */
+  project?: string;
+  updatedAt: number;
+  createdAt?: number;
+  /** `false` when it was known and is not where it was: a missing file, a folder not connected. */
+  available: boolean;
+  revision: string;
+  derivedState: DerivedState;
+  meta: UserMeta;
+}
+
+/** How much of one root the library has looked at. Said where it matters, never hidden. */
+export interface Coverage {
+  root: string;
+  /**
+   * `complete`: listed to the end, so absence there means absent. `partial`: stopped at a cap;
+   * `interrupted`: cancelled or failed; `unavailable`: could not be reached. Only `complete` (and a
+   * partial listing, for the folders it finished) may conclude that a diagram is gone.
+   */
+  state: 'complete' | 'partial' | 'interrupted' | 'unavailable';
+  listed: number;
+  /** How many of those have a fresh derived record. */
+  read: number;
+}
+
+/** The light row the worker ranks with: enough to break ties and say where a result is. */
+export interface CatalogRow {
+  id: string;
+  name: string;
+  project?: string;
+  projectName?: string;
+  pinned?: number;
+  archived?: boolean;
+  /** Newest of opened and updated, for recency ties. */
+  activity: number;
+}
+
+/** What Home, the Library and search are shown: the same shape from either host. */
+export interface LibrarySnapshot {
+  entries: readonly LibraryEntry[];
+  collections: readonly { id: string; name: string }[];
+  /** One per root: the browser's storage, or each linked project and the drafts. */
+  coverage: readonly Coverage[];
+  /** Decisions can't be stored (storage blocked, or written by a newer version): nothing can change. */
+  readOnly: boolean;
+}

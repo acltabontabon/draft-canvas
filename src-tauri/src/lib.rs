@@ -11,6 +11,7 @@ mod evidence;
 mod explorer;
 mod grants;
 mod history;
+mod library;
 mod lifecycle;
 mod menu;
 mod originals;
@@ -194,6 +195,13 @@ pub fn run() {
             commands::sources::source_observe,
             commands::sources::source_note,
             commands::sources::source_pending,
+            commands::library::library_list,
+            commands::library::library_scan,
+            commands::library::library_read_batch,
+            commands::library::library_cache_put,
+            commands::library::library_meta_update,
+            commands::library::library_set_policy,
+            commands::library::library_clear_cache,
         ])
         .setup(lifecycle::setup)
         .build(context)

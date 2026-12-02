@@ -498,6 +498,27 @@ export function createHarness() {
     historyProjectCommitCurrent: vi.fn(noHistory),
     historyProjectPushPreview: vi.fn(noHistory),
     historyProjectPush: vi.fn(noHistory),
+    // An empty library: the library's own tests (`tests/library/`) drive it with a shell of their own.
+    libraryList: vi.fn(async () => ({ readOnly: false, epoch: 0, seq: 0, roots: [], entries: [], collections: [], folios: [] })),
+    libraryScan: vi.fn(async (root: string) => ({
+      root,
+      generation: 0,
+      coverage: { state: 'complete' as const, listed: 0, truncatedDirs: [] },
+      added: [],
+      changed: [],
+      unavailable: [],
+    })),
+    libraryReadBatch: vi.fn(async (_root: string, _generation: number, ids: string[]) => ids.map((id) => ({ id, outcome: 'gone' as const }))),
+    libraryCachePut: vi.fn(async () => ({ stored: 0, stale: false })),
+    libraryMetaUpdate: vi.fn(async () => ({ seq: 1, readOnly: false })),
+    librarySetPolicy: vi.fn(async (root: string, policy: 'full' | 'namesOnly') => ({
+      root,
+      name: root,
+      generation: 1,
+      policy,
+      coverage: { state: 'complete' as const, listed: 0, truncatedDirs: [] },
+    })),
+    libraryClearCache: vi.fn(async () => ({ epoch: 1 })),
   } satisfies DesktopApi;
 
   // The load the stand-in app last showed, which its `closed` names, as the app's does.

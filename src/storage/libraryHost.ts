@@ -1,0 +1,262 @@
+/**
+ * The browser's library: diagrams in this origin's storage, what the person decided about them,
+ * and what the library worker read from them, joined into one list that Home, the Library and
+ * search share.
+ *
+ * Nothing here blocks the page. The list comes from summaries and decisions alone; reading
+ * diagrams happens in the background, one small batch at a time on the worker, and stops while a
+ * diagram is open (`pause`) so the editor never shares its frames with it. What was read is kept
+ * (`libraryStore.ts`), so the next session starts with it.
+ */
+
+import type { DraftSummary, Project } from '../document/types';
+import { LibraryClient, type SearchReply } from '../library/client';
+import type { Collection, MetaPatch } from '../library/meta';
+import type { CatalogRow, Derived, LibraryEntry, LibrarySnapshot, UserMeta } from '../library/types';
+import type { DraftRepository } from './DraftRepository';
+import {
+  clearLibraryCache,
+  onLibraryChanged,
+  patchLibrary,
+  putDerived,
+  readDerived,
+  readLibraryState,
+} from './libraryStore';
+
+/** Diagrams read in one batch: small, so one batch never holds up a search for long. */
+export const READ_BATCH = 8;
+const ROOT = 'browser';
+
+const revisionOf = (summary: DraftSummary) => summary.contentStamp ?? `u:${summary.updatedAt}`;
+
+export class WebLibrary {
+  private entries = new Map<string, LibraryEntry>();
+  /** The revision each kept derived record was read from. The records themselves go to the worker: the page keeps no diagram's words. */
+  private fresh = new Map<string, string>();
+  private loaded = false;
+  private projects = new Map<string, Project>();
+  private collections: Collection[] = [];
+  private epoch = 0;
+  private readOnly = false;
+  private paused = false;
+  private reading = false;
+  private closed = false;
+  /** Read next, before the rest: diagrams just saved or on screen. */
+  private readonly urgent = new Set<string>();
+  private readonly listeners = new Set<(snapshot: LibrarySnapshot) => void>();
+  private snapshotCache: LibrarySnapshot | null = null;
+  private stopListening: () => void = () => {};
+
+  private readonly repository: DraftRepository;
+  private readonly client: LibraryClient;
+
+  constructor(repository: DraftRepository, client: LibraryClient = new LibraryClient()) {
+    this.repository = repository;
+    this.client = client;
+  }
+
+  /** Lists the library and starts reading what has not been read. Resolves once listed. */
+  async start(): Promise<void> {
+    await this.relist();
+    this.stopListening = onLibraryChanged(() => void this.relist());
+    void this.readOn();
+  }
+
+  close(): void {
+    this.closed = true;
+    this.stopListening();
+    this.client.close();
+    this.listeners.clear();
+  }
+
+  subscribe(listener: (snapshot: LibrarySnapshot) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  snapshot(): LibrarySnapshot {
+    if (this.snapshotCache) return this.snapshotCache;
+    const entries = [...this.entries.values()];
+    const read = entries.filter((entry) => entry.derivedState === 'fresh').length;
+    this.snapshotCache = {
+      entries,
+      collections: this.collections,
+      coverage: [{ root: ROOT, state: 'complete', listed: entries.length, read }],
+      readOnly: this.readOnly,
+    };
+    return this.snapshotCache;
+  }
+
+  private changed(): void {
+    this.snapshotCache = null;
+    const snapshot = this.snapshot();
+    for (const listener of this.listeners) listener(snapshot);
+  }
+
+  private rowOf(entry: LibraryEntry): CatalogRow {
+    return {
+      id: entry.id,
+      name: entry.meta.manualTitle ?? entry.name,
+      project: entry.project,
+      projectName: entry.project ? this.projects.get(entry.project)?.name : undefined,
+      pinned: entry.meta.pinned,
+      archived: entry.meta.archived !== undefined,
+      activity: Math.max(entry.updatedAt, entry.meta.openedAt ?? 0),
+    };
+  }
+
+  /** Lists summaries and decisions again; call after a save, delete or import. */
+  async relist(): Promise<void> {
+    const [summaries, projects, state] = await Promise.all([
+      this.repository.list(),
+      this.repository.listProjects().catch(() => [] as Project[]),
+      readLibraryState(),
+    ]);
+    if (this.closed) return;
+    this.readOnly = state === null;
+    this.collections = state?.collections ?? [];
+    this.projects = new Map(projects.map((project) => [project.id, project]));
+    if (state && state.epoch !== this.epoch) {
+      this.epoch = state.epoch;
+      this.fresh = new Map();
+      this.loaded = false;
+    }
+    // Kept records are read once a session (and again after a clear), handed to the worker and let go.
+    const kept = this.loaded ? new Map<string, { revision: string; derived: Derived }>() : await readDerived(this.epoch);
+    this.loaded = true;
+    for (const [id, record] of kept) this.fresh.set(id, record.revision);
+    this.client.current(ROOT, 0, this.epoch);
+    const next = new Map<string, LibraryEntry>();
+    for (const summary of summaries) {
+      const revision = revisionOf(summary);
+      const freshAt = this.fresh.get(summary.id);
+      next.set(summary.id, {
+        id: summary.id,
+        root: ROOT,
+        origin: 'browser',
+        name: summary.title,
+        project: summary.projectId,
+        updatedAt: summary.updatedAt,
+        createdAt: summary.createdAt,
+        available: true,
+        revision,
+        derivedState: freshAt === revision ? 'fresh' : this.client.reads && this.repository.peekBodies ? 'pending' : 'stale',
+        meta: state?.meta.get(summary.id) ?? {},
+      });
+    }
+    const gone = [...this.entries.keys()].filter((id) => !next.has(id));
+    this.entries = next;
+    this.client.forget(gone);
+    this.client.rows([...next.values()].map((entry) => this.rowOf(entry)), true);
+    this.client.load(
+      [...next.values()].flatMap((entry) => {
+        const record = kept.get(entry.id);
+        return record && record.revision === entry.revision ? [{ row: this.rowOf(entry), derived: record.derived }] : [];
+      }),
+    );
+    this.changed();
+    void this.readOn();
+  }
+
+  /** Stops reading diagrams (a diagram is open); `resume` carries on where it stopped. */
+  pause(): void {
+    this.paused = true;
+  }
+
+  resume(): void {
+    this.paused = false;
+    void this.readOn();
+  }
+
+  /** Reads these next, ahead of the rest: a diagram just saved, or entries on screen. */
+  prioritize(ids: readonly string[]): void {
+    for (const id of ids) if (this.entries.get(id)?.derivedState === 'pending') this.urgent.add(id);
+    void this.readOn();
+  }
+
+  private nextBatch(): string[] {
+    const batch: string[] = [];
+    for (const id of this.urgent) {
+      this.urgent.delete(id);
+      if (this.entries.get(id)?.derivedState === 'pending') batch.push(id);
+      if (batch.length === READ_BATCH) return batch;
+    }
+    for (const entry of this.entries.values()) {
+      if (entry.derivedState === 'pending' && !batch.includes(entry.id)) batch.push(entry.id);
+      if (batch.length === READ_BATCH) break;
+    }
+    return batch;
+  }
+
+  /** One batch at a time, until nothing is left, the library is closed or a diagram opens. */
+  private async readOn(): Promise<void> {
+    if (this.reading || this.paused || this.closed || !this.client.reads || !this.repository.peekBodies) return;
+    this.reading = true;
+    try {
+      for (let batch = this.nextBatch(); batch.length > 0 && !this.paused && !this.closed; batch = this.nextBatch()) {
+        const epoch = this.epoch;
+        const revisions = new Map(batch.map((id) => [id, this.entries.get(id)!.revision]));
+        const bodies = await this.repository.peekBodies(batch);
+        const items = batch.flatMap((id) => (bodies.has(id) ? [{ id, revision: revisions.get(id)!, input: bodies.get(id) }] : []));
+        for (const id of batch) if (!bodies.has(id)) this.mark(id, revisions.get(id)!, 'unreadable');
+        const reply = items.length > 0 ? await this.client.read(ROOT, 0, epoch, this.urgent.size > 0 ? 2 : 3, items) : { results: [], dropped: false };
+        if (reply.dropped || epoch !== this.epoch || this.closed) continue;
+        const keep: { id: string; revision: string; derived: Derived }[] = [];
+        for (const result of reply.results) {
+          if (result.derived) {
+            keep.push({ id: result.id, revision: result.revision, derived: result.derived });
+            this.fresh.set(result.id, result.revision);
+            this.mark(result.id, result.revision, 'fresh');
+          } else {
+            this.mark(result.id, result.revision, result.failed ?? 'unreadable');
+          }
+        }
+        await putDerived(epoch, keep);
+        this.changed();
+      }
+    } finally {
+      this.reading = false;
+    }
+  }
+
+  /** Sets an entry's read state, if it is still at the revision that was read. */
+  private mark(id: string, revision: string, state: LibraryEntry['derivedState']): void {
+    const entry = this.entries.get(id);
+    if (entry && entry.revision === revision) this.entries.set(id, { ...entry, derivedState: state });
+  }
+
+  search(query: string, options: { limit?: number; archived?: boolean } = {}): Promise<SearchReply | null> {
+    return this.client.search(query, options);
+  }
+
+  /** Applies decisions; the list and the search index follow at once. */
+  async update(patches: readonly MetaPatch[]): Promise<boolean> {
+    if (this.readOnly) return false;
+    const changed = await patchLibrary(patches);
+    if (!changed) return false;
+    const rows: CatalogRow[] = [];
+    for (const [id, meta] of changed) {
+      const entry = this.entries.get(id);
+      if (!entry) continue;
+      const next = { ...entry, meta: meta as UserMeta };
+      this.entries.set(id, next);
+      rows.push(this.rowOf(next));
+    }
+    this.client.rows(rows);
+    this.changed();
+    return true;
+  }
+
+  /** Throws away everything read from diagrams and reads them again; decisions are untouched. */
+  async clearCache(): Promise<boolean> {
+    const epoch = await clearLibraryCache();
+    if (epoch === null) return false;
+    this.epoch = epoch;
+    this.fresh = new Map();
+    this.client.current(ROOT, 0, epoch);
+    for (const [id, entry] of this.entries) this.entries.set(id, { ...entry, derivedState: 'pending' });
+    this.changed();
+    void this.readOn();
+    return true;
+  }
+}

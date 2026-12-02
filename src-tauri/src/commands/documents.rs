@@ -212,7 +212,10 @@ pub async fn save_as(app: AppHandle, request: Request<'_>) -> Result<Option<Save
         };
         let saved = finish_save_as(state, &chosen, &bytes)?;
         if let Some(draft) = meta.draft.as_deref() {
-            crate::sources::draft_saved(state, draft, &state.file(&saved.handle)?.path);
+            let path = state.file(&saved.handle)?.path;
+            crate::sources::draft_saved(state, draft, &path);
+            // The draft's library entry is the file's now; best effort, the save is done.
+            let _ = state.library.draft_saved(draft, &path);
         }
         recents_changed(app);
         Ok(Some(saved))
@@ -231,7 +234,7 @@ pub struct RenamedFile {
 /// "Rename file…": changes the file's name in place, in the same folder. Never a move (the target is
 /// always the source's own parent), never an overwrite of a different document, and never a touch of the
 /// document's own `metadata.title` — only what the filesystem calls it.
-fn rename_file_now(
+pub(crate) fn rename_file_now(
     state: &AppState,
     handle: &str,
     new_stem: &str,
@@ -247,6 +250,8 @@ fn rename_file_now(
     let new_grant = state.file(&new_handle)?;
     // The same document under another name: what it was connected to stays connected.
     crate::sources::file_moved(state, &grant.path, &new_grant.path);
+    // The library's entry goes with it. Best effort, as for Recent below: the move itself is done.
+    let _ = state.library.file_moved(&grant.path, &new_grant.path);
     // A Recent entry is best-effort. The caller still needs the new handle after a successful rename.
     let _ = state
         .recents

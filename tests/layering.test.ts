@@ -224,6 +224,9 @@ describe('the dependency rules are kept', () => {
     // serializer, and only the pure comparison helpers of collaboration — never collab's sessions,
     // transport or sanitizer, and never `lib/` wholesale.
     ['evolution', (to: string) => within('document', 'depth')(to) || EVOLUTION_FROM_ELSEWHERE.includes(to)],
+    // The library reads diagrams in its worker: the file, its rooms and the one SHA-256, nothing of
+    // the editor, so the worker loads without a page around it.
+    ['library', (to: string) => within('document', 'depth')(to) || to === 'src/lib/sha256.ts' || to === 'src/lib/isRecord.ts'],
   ] as const)('%s/ imports only what it is allowed to', (layer, allowed) => {
     expect(strays(layer, allowed)).toEqual([]);
   });
@@ -242,7 +245,7 @@ describe('the dependency rules are kept', () => {
 
   // The history worker loads `evolution/` alone: nothing of the editor may come with it.
   // The headless CLI and the agent worker load these with no editor around them.
-  it.each(['model', 'checks', 'discovery', 'sources', 'living'])('%s/ never reaches the editor', (layer) => {
+  it.each(['model', 'checks', 'discovery', 'sources', 'living', 'library'])('%s/ never reaches the editor', (layer) => {
     expect(strays(layer, (to) => !EDITOR.includes(layerOf(to)))).toEqual([]);
   });
 
@@ -282,6 +285,12 @@ describe('the dependency rules are kept', () => {
     expect(serving).toEqual(['src/discovery/worker.ts']);
   });
 
+  // The library worker is started by address (`library/client.ts`), as a chunk of its own.
+  it('nothing imports the library worker', () => {
+    const importers = IMPORTS.filter((entry) => entry.relative && entry.to === 'src/library/worker.ts');
+    expect(importers.map((entry) => entry.from)).toEqual([]);
+  });
+
   it('uiStore depends on no other store', () => {
     const reached = IMPORTS.filter((entry) => entry.from === 'src/store/uiStore.ts' && entry.relative && layerOf(entry.to) === 'store');
     expect(reached.map((entry) => entry.to)).toEqual([]);
@@ -290,7 +299,7 @@ describe('the dependency rules are kept', () => {
   // "`src/document/` imports neither React nor React Flow." The same holds for the other layers that
   // are React-free by rule (`collab/`, `ink/`, `agent/`) or by what they are. `edges/` is not
   // listed: `routing.ts` builds its paths with React Flow's own path functions.
-  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera', 'discovery', 'sources', 'living'])(
+  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera', 'discovery', 'sources', 'living', 'library'])(
     '%s/ imports neither React, React Flow nor the store library',
     (layer) => {
       const packages = IMPORTS.filter((entry) => !entry.relative && layerOf(entry.from) === layer && /^(react|react-dom|@xyflow\/|zustand)/.test(entry.to));

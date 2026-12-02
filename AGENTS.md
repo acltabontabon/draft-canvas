@@ -836,6 +836,41 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - An open point's replies travel as their own `reply` changes: a point change never carries or
   replaces replies.
 
+### The library
+
+- What Home, the Library and search know about diagrams without opening them is `src/library/`:
+  pure and worker-safe (`document/`, `depth/`, `lib/sha256.ts`, `lib/isRecord.ts` only). One
+  extractor (`extract.ts`) reads a diagram for both hosts through `parseDocument`; there is no second
+  reading of a file, in Rust or anywhere else.
+- Four identities stay apart (`types.ts`): the entry id (the browser's storage key; on the desktop an
+  `e_…` id Rust mints), the location (paths are Rust's only), the document id (`metadata.id`, which
+  copies share: it groups copies and relinks moves, never identifies an entry) and the revision
+  (when a derived record is stale, nothing else). Everything a person decides is keyed by entry id.
+  A path that now holds a different `metadata.id` is a new entry; nothing inherits organization by
+  sitting where something else was, and an ambiguous move stays unresolved.
+- What a person decides (pins, archive, collections, titles, activity) is written only as patches
+  (`library/meta.ts`), in one IndexedDB transaction or under Rust's cross-process lock, stamped with
+  the store's sequence number, never a clock. It lives apart from diagrams: `draft-canvas-library`
+  in a browser, `library/meta.json` on the desktop. `draft-canvas` stays at v5. Backups carry it as
+  `library.json`; restore lets what is here win.
+- What is read from diagrams (`Derived`) is rebuildable and lives in its own store
+  (`draft-canvas-library-cache`, desktop `library-cache/`). Clearing it never reaches a decision.
+  Every read carries its root's generation and the cache epoch; a result from an older one is
+  dropped by the worker, the host and Rust alike, so nothing in flight brings back what was cleared,
+  forgotten or switched to names only.
+- The words of the library live only in the library worker (`library/worker.ts`, started by
+  address from `library/client.ts`, imported by nothing). Its queue runs one unit at a time (one
+  search, one diagram) by priority (search, visible previews, changes, background, speculative), so
+  a search waits at most one unit. Nothing is read on the page's thread: without a worker the index
+  holds names only. Reading stops while a diagram is open (`WebLibrary.pause`).
+- Search ranks in the tiers listed in `searchIndex.ts` and breaks ties by pinned, recency, title in
+  code-point order and id. No `localeCompare` or `Intl` in `src/library/`: WebKit and Chromium order
+  differently. Other names for a term come only from the fixed table in `tokens.ts`.
+- Coverage is said, never hidden: a listing is complete, partial or interrupted, and only a complete
+  one (or a partial one, for the folders it finished) concludes that a diagram is gone.
+- `LIBRARY_BUDGET` (`benchmark/budgets.ts`) holds at 10,000 diagrams: `npm run perf:library -- --sizes 10000`
+  before and after any change to `src/library/`, with the table in the pull request.
+
 ### Live collaboration
 
 - `src/collab/` is React-free and store-free: it imports `document/`, `depth/` and `lib/` only (and its own
@@ -901,7 +936,7 @@ and the presence hooks in `ui/collab/`. The theme and personality hooks live in 
 labels and presets in `lib/`.
 Library and editor are states of `src/App.tsx`, with no router. Keep the editor's Vite `base: './'`.
 
-`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`. `collab/`
+`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`. `library/` imports `document/`, `depth/`, `lib/sha256.ts` and `lib/isRecord.ts`. `collab/`
 imports `document/`, `depth/` and `lib/`. `history/` imports `document/` and `depth/`, plus `collab/selective`'s
 `changeKeys`, which records what an edit touched while a session is live. `continuation/` also imports
 `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/` types. None of these import UI, canvas or

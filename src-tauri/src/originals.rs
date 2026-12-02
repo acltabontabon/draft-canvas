@@ -200,7 +200,7 @@ fn read_list(path: &Path) -> io::Result<SourceList> {
 
 /// The folder, readable by this account only.
 #[cfg(unix)]
-fn private_folder(root: &Path) -> io::Result<()> {
+pub(crate) fn private_folder(root: &Path) -> io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     fs::DirBuilder::new()
         .recursive(true)
@@ -215,7 +215,7 @@ fn private_folder(root: &Path) -> io::Result<()> {
 
 /// Windows folders inherit the account's profile ACL; there is no mode to set.
 #[cfg(windows)]
-fn private_folder(root: &Path) -> io::Result<()> {
+pub(crate) fn private_folder(root: &Path) -> io::Result<()> {
     fs::create_dir_all(root)
 }
 

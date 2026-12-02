@@ -214,5 +214,13 @@ export function createTauriApi(): DesktopApi {
     sourceObserve: (doc, handle, known, fresh) => call('source_observe', { doc, handle, known: known ?? null, fresh: fresh ?? [] }),
     sourceNote: (doc, handle, note) => call('source_note', { doc, handle, note }),
     sourcePending: (limit) => call('source_pending', { limit }),
+
+    libraryList: () => call('library_list', {}),
+    libraryScan: (root) => call('library_scan', { root }),
+    libraryReadBatch: (root, generation, ids) => call('library_read_batch', { root, generation, ids }),
+    libraryCachePut: (root, generation, epoch, records) => call('library_cache_put', { root, generation, epoch, records }),
+    libraryMetaUpdate: (patches) => call('library_meta_update', { patches }),
+    librarySetPolicy: (root, policy) => call('library_set_policy', { root, policy }),
+    libraryClearCache: () => call('library_clear_cache', {}),
   };
 }

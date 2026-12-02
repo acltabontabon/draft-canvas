@@ -230,7 +230,7 @@ pub fn is_table_name(name: &str) -> bool {
 }
 
 /// At most `most` bytes of one of the app's own files, or nothing when it is longer.
-fn bounded(path: &Path, most: u64) -> Option<Vec<u8>> {
+pub(crate) fn bounded(path: &Path, most: u64) -> Option<Vec<u8>> {
     let file = std::fs::File::open(path).ok()?;
     if file.metadata().ok()?.len() > most {
         return None;
