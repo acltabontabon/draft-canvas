@@ -1,0 +1,405 @@
+/**
+ * The desktop's library: diagrams in the linked projects and the drafts, as the shell lists them
+ * (`src-tauri/src/library/`), read by the library worker and joined with what the person decided.
+ *
+ * The shell holds every path and every identity; the page sees entry ids, roots and
+ * project-relative paths. One listing arrives at start (`libraryList`, from the shell's own files:
+ * nothing walked); after that only what a scan changed, root by root. File text crosses the boundary
+ * only in the shell's bounded batches (64 files or 8 MiB), one batch in flight, and is handed
+ * straight to the worker: the page keeps no diagram's words. Reading stops while a diagram is open.
+ */
+
+import { LibraryClient, type SearchReply } from '../library/client';
+import { applyPatch, readMeta, type Collection, type MetaPatch } from '../library/meta';
+import { EXTRACTOR_VERSION, type CatalogRow, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
+import { isRecord } from '../lib/isRecord';
+import type { DeskEntry, DesktopApi, LibraryCacheRecord, LibraryListing, LibraryPatch, LibraryRootState, LibraryUserMeta } from './api';
+
+type LibraryShell = Pick<
+  DesktopApi,
+  'libraryList' | 'libraryScan' | 'libraryReadBatch' | 'libraryCachePut' | 'libraryMetaUpdate' | 'librarySetPolicy' | 'libraryClearCache'
+>;
+
+/** Files asked of the shell at once; it answers at most this many and 8 MiB of text. */
+const SHELL_BATCH = 64;
+/** Diagrams handed to the worker at once: small, so a search waits behind little. */
+const WORKER_BATCH = 8;
+const DRAFTS = 'drafts';
+
+/** The shell's record of a decision, in the library's own terms. */
+export function metaFromShell(meta: LibraryUserMeta): UserMeta {
+  return readMeta({
+    pinned: meta.pinned?.seq,
+    archived: meta.archived?.seq,
+    collections: meta.collections,
+    manualTitle: meta.manualTitle?.text,
+    openedAt: meta.openedAt,
+    editedDays: meta.editedDays,
+    dismissed: meta.dismissed,
+  });
+}
+
+/** One library patch as the shell takes it: one per entry. */
+export function patchesForShell(patch: MetaPatch): LibraryPatch[] {
+  return patch.ids.map((entry): LibraryPatch => {
+    switch (patch.op) {
+      case 'addTo':
+      case 'removeFrom':
+        return { op: patch.op, entry, collection: patch.collection };
+      case 'setTitle':
+        return { op: 'setTitle', entry, text: patch.text };
+      case 'dismiss':
+        return { op: 'dismiss', entry, key: patch.key };
+      default:
+        return { op: patch.op, entry };
+    }
+  });
+}
+
+/** A kept record the shell handed back, if it is one this build reads. */
+function derivedOf(record: unknown): Derived | null {
+  return isRecord(record) && record.v === EXTRACTOR_VERSION && Array.isArray(record.labels) && Array.isArray(record.rooms) ? (record as unknown as Derived) : null;
+}
+
+interface Root {
+  state: LibraryRootState;
+  /** Set when a scan is under way for it, so two never overlap. */
+  scanning: boolean;
+}
+
+export class DesktopLibrary {
+  private readonly shell: LibraryShell;
+  private readonly client: LibraryClient;
+  private entries = new Map<string, LibraryEntry>();
+  private roots = new Map<string, Root>();
+  private collections: Collection[] = [];
+  private epoch = 0;
+  private readOnly = false;
+  private paused = false;
+  private reading = false;
+  private closed = false;
+  private relistWanted = false;
+  private readonly urgent = new Set<string>();
+  private readonly listeners = new Set<(snapshot: LibrarySnapshot) => void>();
+  private snapshotCache: LibrarySnapshot | null = null;
+
+  constructor(shell: LibraryShell, client: LibraryClient = new LibraryClient()) {
+    this.shell = shell;
+    this.client = client;
+  }
+
+  /** Lists what the shell keeps, then scans each root in the background. Resolves once listed. */
+  async start(): Promise<void> {
+    await this.relist();
+    void this.scanAll();
+  }
+
+  close(): void {
+    this.closed = true;
+    this.client.close();
+    this.listeners.clear();
+  }
+
+  subscribe(listener: (snapshot: LibrarySnapshot) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  snapshot(): LibrarySnapshot {
+    if (this.snapshotCache) return this.snapshotCache;
+    const entries = [...this.entries.values()];
+    const coverage: Coverage[] = [...this.roots.values()].map(({ state }) => ({
+      root: state.root,
+      state: state.coverage.state,
+      listed: state.coverage.listed,
+      read: entries.filter((entry) => entry.root === state.root && entry.derivedState === 'fresh').length,
+    }));
+    this.snapshotCache = { entries, collections: this.collections, coverage, readOnly: this.readOnly };
+    return this.snapshotCache;
+  }
+
+  private changed(): void {
+    this.snapshotCache = null;
+    const snapshot = this.snapshot();
+    for (const listener of this.listeners) listener(snapshot);
+  }
+
+  private rowOf(entry: LibraryEntry): CatalogRow {
+    return {
+      id: entry.id,
+      name: entry.meta.manualTitle ?? entry.name,
+      project: entry.project,
+      projectName: entry.project ? this.roots.get(entry.project)?.state.name : undefined,
+      pinned: entry.meta.pinned,
+      archived: entry.meta.archived !== undefined,
+      activity: Math.max(entry.updatedAt, entry.meta.openedAt ?? 0),
+    };
+  }
+
+  private entryOf(desk: DeskEntry, derived: Derived | null): LibraryEntry {
+    const location = desk.locations[0];
+    const root = location?.root ?? '';
+    const policy = this.roots.get(root)?.state.policy;
+    return {
+      id: desk.id,
+      root,
+      origin: location?.draft ? 'draft' : 'file',
+      name: desk.name,
+      relPath: location?.relPath,
+      project: root && root !== DRAFTS ? root : undefined,
+      updatedAt: desk.mtimeMs,
+      available: desk.available,
+      revision: desk.revision,
+      derivedState: policy === 'namesOnly' ? 'namesOnly' : derived ? 'fresh' : 'pending',
+      meta: metaFromShell(desk.meta),
+    };
+  }
+
+  /** Takes in desk entries; their kept records go to the worker and are not kept here. */
+  private take(desks: readonly DeskEntry[]): void {
+    const load: { row: CatalogRow; derived: Derived }[] = [];
+    const rows: CatalogRow[] = [];
+    for (const desk of desks) {
+      const derived = desk.derived && desk.derived.revision === desk.revision ? derivedOf(desk.derived.record) : null;
+      const entry = this.entryOf(desk, derived);
+      this.entries.set(entry.id, entry);
+      const row = this.rowOf(entry);
+      if (derived && entry.derivedState === 'fresh') load.push({ row, derived });
+      else rows.push(row);
+    }
+    this.client.rows(rows);
+    this.client.load(load);
+  }
+
+  /** Everything the shell keeps, again: at start, and after a read found a move or a replaced file. */
+  async relist(): Promise<void> {
+    let listing: LibraryListing;
+    try {
+      listing = await this.shell.libraryList();
+    } catch {
+      return;
+    }
+    if (this.closed) return;
+    this.readOnly = listing.readOnly;
+    this.epoch = listing.epoch;
+    this.collections = listing.collections;
+    this.roots = new Map(listing.roots.map((state) => [state.root, { state, scanning: this.roots.get(state.root)?.scanning ?? false }]));
+    for (const { state } of this.roots.values()) this.client.current(state.root, state.generation, this.epoch);
+    const gone = [...this.entries.keys()].filter((id) => !listing.entries.some((desk) => desk.id === id));
+    this.entries = new Map();
+    this.client.forget(gone);
+    this.client.rows([], true);
+    this.take(listing.entries);
+    this.changed();
+    void this.readOn();
+  }
+
+  /** Scans every root, one at a time. */
+  async scanAll(): Promise<void> {
+    for (const root of [...this.roots.keys()]) await this.scan(root);
+  }
+
+  /**
+   * Scans one root and takes in what changed. Only a listing the shell calls complete (or partial,
+   * for the folders it finished) ever marks an entry unavailable; the shell decides that.
+   */
+  async scan(root: string): Promise<void> {
+    const held = this.roots.get(root);
+    if (!held || held.scanning || this.closed || this.readOnly) return;
+    held.scanning = true;
+    try {
+      const delta = await this.shell.libraryScan(root);
+      if (this.closed) return;
+      const state = { ...held.state, generation: delta.generation, coverage: delta.coverage };
+      this.roots.set(root, { state, scanning: false });
+      this.client.current(root, delta.generation, this.epoch);
+      this.take(delta.added);
+      for (const id of delta.changed) {
+        const entry = this.entries.get(id);
+        if (entry && entry.derivedState !== 'namesOnly') this.entries.set(id, { ...entry, derivedState: 'pending' });
+      }
+      for (const id of delta.unavailable) {
+        const entry = this.entries.get(id);
+        if (entry) this.entries.set(id, { ...entry, available: false });
+      }
+      this.changed();
+      void this.readOn();
+    } catch {
+      // An unreachable root stays as it was last known; the next scan tries again.
+    } finally {
+      const now = this.roots.get(root);
+      if (now) now.scanning = false;
+    }
+  }
+
+  /** The shell said these projects changed on disk (`disk-changed`); all of them when it lost count. */
+  diskChanged(projects: readonly string[] | undefined, overflow: boolean | undefined): void {
+    const roots = overflow || !projects ? [...this.roots.keys()] : projects.filter((root) => this.roots.has(root));
+    void (async () => {
+      for (const root of roots) await this.scan(root);
+    })();
+  }
+
+  pause(): void {
+    this.paused = true;
+  }
+
+  resume(): void {
+    this.paused = false;
+    void this.readOn();
+  }
+
+  prioritize(ids: readonly string[]): void {
+    for (const id of ids) if (this.entries.get(id)?.derivedState === 'pending') this.urgent.add(id);
+    void this.readOn();
+  }
+
+  /** The next root's worth of entries to read: urgent ones first, all from one root. */
+  private nextBatch(): { root: string; ids: string[] } | null {
+    const pending = (id: string) => {
+      const entry = this.entries.get(id);
+      return entry && entry.available && entry.derivedState === 'pending' && this.roots.has(entry.root) ? entry : undefined;
+    };
+    let root: string | undefined;
+    const ids: string[] = [];
+    const consider = (id: string) => {
+      const entry = pending(id);
+      if (!entry || ids.includes(id) || (root !== undefined && entry.root !== root)) return;
+      root = entry.root;
+      ids.push(id);
+    };
+    for (const id of this.urgent) {
+      this.urgent.delete(id);
+      consider(id);
+      if (ids.length === SHELL_BATCH) break;
+    }
+    for (const id of this.entries.keys()) {
+      if (ids.length === SHELL_BATCH) break;
+      consider(id);
+    }
+    return root === undefined ? null : { root, ids };
+  }
+
+  private async readOn(): Promise<void> {
+    if (this.reading || this.paused || this.closed || this.readOnly || !this.client.reads) return;
+    this.reading = true;
+    try {
+      for (let batch = this.nextBatch(); batch && !this.paused && !this.closed; batch = this.nextBatch()) {
+        await this.readBatch(batch.root, batch.ids);
+        if (this.relistWanted) {
+          this.relistWanted = false;
+          this.reading = false;
+          await this.relist();
+          return;
+        }
+      }
+    } finally {
+      this.reading = false;
+    }
+  }
+
+  private async readBatch(root: string, ids: string[]): Promise<void> {
+    const generation = this.roots.get(root)!.state.generation;
+    const epoch = this.epoch;
+    let items;
+    try {
+      items = await this.shell.libraryReadBatch(root, generation, ids);
+    } catch {
+      for (const id of ids) this.mark(id, 'unreadable');
+      return;
+    }
+    if (items.length === 0) {
+      // Nothing answered at all: leave these rather than ask for them forever.
+      for (const id of ids) this.mark(id, 'unreadable');
+      return;
+    }
+    const texts: { id: string; revision: string; input: unknown }[] = [];
+    for (const item of items) {
+      // The shell found a move or a different document at a path: entries changed, list again.
+      if (item.rebound || item.replaced) this.relistWanted = true;
+      if (item.outcome === 'ok' && item.text !== undefined && item.revision) texts.push({ id: item.id, revision: item.revision, input: item.text });
+      else if (item.outcome === 'stale') {
+        // The root moved on under this read (forgotten, switched to names only): list again.
+        this.relistWanted = true;
+        return;
+      }
+      else if (item.outcome === 'gone') this.entries.set(item.id, { ...this.entries.get(item.id)!, available: false });
+      else if (item.outcome !== 'ok') this.mark(item.id, item.outcome === 'namesOnly' ? 'namesOnly' : item.outcome === 'oversize' ? 'oversize' : 'unreadable');
+    }
+    // What the shell left out (past its byte budget) stays pending and comes round in the next batch.
+    for (let i = 0; i < texts.length; i += WORKER_BATCH) {
+      const chunk = texts.slice(i, i + WORKER_BATCH);
+      const reply = await this.client.read(root, generation, epoch, this.urgent.size > 0 ? 2 : 3, chunk);
+      if (reply.dropped || this.closed) return;
+      const records: LibraryCacheRecord[] = [];
+      for (const result of reply.results) {
+        if (result.derived) {
+          records.push({ id: result.id, revision: result.revision, record: result.derived });
+          this.mark(result.id, 'fresh', result.revision);
+        } else this.mark(result.id, result.failed ?? 'unreadable', result.revision);
+      }
+      if (records.length > 0) {
+        const put = await this.shell.libraryCachePut(root, generation, epoch, records).catch(() => ({ stored: 0, stale: true }));
+        // A stale put means the root or the cache moved on: what was read must not stand.
+        if (put.stale) for (const record of records) this.mark(record.id, 'pending');
+      }
+      this.changed();
+    }
+    this.changed();
+  }
+
+  private mark(id: string, state: LibraryEntry['derivedState'], revision?: string): void {
+    const entry = this.entries.get(id);
+    if (entry && (revision === undefined || entry.revision === revision)) this.entries.set(id, { ...entry, derivedState: state });
+  }
+
+  search(query: string, options: { limit?: number; archived?: boolean } = {}): Promise<SearchReply | null> {
+    return this.client.search(query, options);
+  }
+
+  /** Applies decisions in one write; the list and the search index follow. */
+  async update(patches: readonly MetaPatch[]): Promise<boolean> {
+    if (this.readOnly) return false;
+    let seq: number;
+    try {
+      const updated = await this.shell.libraryMetaUpdate(patches.flatMap(patchesForShell));
+      if (updated.readOnly) {
+        this.readOnly = true;
+        this.changed();
+        return false;
+      }
+      seq = updated.seq;
+    } catch {
+      return false;
+    }
+    // The shell stamps one write with one `seq`, applying the patches in order; do the same here.
+    const now = Date.now();
+    const rows: CatalogRow[] = [];
+    for (const patch of patches) {
+      for (const id of patch.ids) {
+        const entry = this.entries.get(id);
+        if (!entry) continue;
+        const next = { ...entry, meta: applyPatch(entry.meta, patch, seq, now) };
+        this.entries.set(id, next);
+        rows.push(this.rowOf(next));
+      }
+    }
+    this.client.rows(rows);
+    this.changed();
+    return true;
+  }
+
+  /** Throws away everything read from diagrams and reads them again; decisions are untouched. */
+  async clearCache(): Promise<boolean> {
+    try {
+      this.epoch = (await this.shell.libraryClearCache()).epoch;
+    } catch {
+      return false;
+    }
+    for (const { state } of this.roots.values()) this.client.current(state.root, state.generation, this.epoch);
+    for (const [id, entry] of this.entries) if (entry.derivedState !== 'namesOnly') this.entries.set(id, { ...entry, derivedState: 'pending' });
+    this.changed();
+    void this.readOn();
+    return true;
+  }
+}

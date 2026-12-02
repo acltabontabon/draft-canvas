@@ -767,6 +767,15 @@ fn identity_from(meta: &fs::Metadata, file: Option<&File>, path: &Path) -> io::R
     })
 }
 
+/// Which file an open `file` is (device and inode, or volume and file index), for the library's
+/// bindings (`library/`): a file renamed in place keeps it, a copy does not.
+pub(crate) fn file_id(file: &File, path: &Path) -> Option<(u64, u64)> {
+    match identity_from(&file.metadata().ok()?, Some(file), path).ok()? {
+        Identity::Present { dev, ino, .. } => Some((dev, ino)),
+        Identity::Absent => None,
+    }
+}
+
 /// The entry at `path` itself, a link not followed.
 fn identity_at(path: &Path) -> io::Result<Identity> {
     match fs::symlink_metadata(path) {

@@ -56,7 +56,9 @@ thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
 dunce = "1"
-ts-rs = "12"
+# `no-serde-warnings`: the library's patches deny unknown fields on an enum and tell a field left out
+# from one set to `null` (`library/`), which serde does and ts-rs need not know about.
+ts-rs = { version = "12", features = ["no-serde-warnings"] }
 notify = "8"
 # Edits Codex's config.toml keeping its comments and order (`agent/clients.rs`).
 toml_edit = "0.25"

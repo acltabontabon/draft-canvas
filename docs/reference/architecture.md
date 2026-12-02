@@ -223,6 +223,17 @@ note (`readMarker`, `export/docs/marker.ts`) to swap in an interactive view, reu
 **Diagram history.** Each diagram has its own Git repository, kept apart from the file. See
 [Canvas Evolution](evolution.md) for its design and security.
 
+**The library.** What Home, the Library and search know without opening a diagram is kept apart
+from diagrams, in two parts. What a person decides about them (pins, archive, collections, titles)
+is durable: IndexedDB `draft-canvas-library` in a browser, `library/meta.json` on the desktop, written
+as small patches in one transaction or under a lock shared by every running copy of the app, and
+carried by backups as `library.json`. What is read from diagrams (titles, labels, kinds, a fingerprint
+of what is drawn) is a cache that can be thrown away and read again at any time, so clearing it never
+reaches a decision. Reading happens on the library worker, one diagram at a time behind any search,
+and stops while a diagram is open. The desktop shell lists files and hands over their bytes; the one
+extractor reads both. See `src/library/types.ts` for how an entry, a location, a document and a
+revision are kept apart.
+
 **Encrypted storage.** Browser records are written plain. `crypto/documentCipher.ts` and
 `crypto/keyStore.ts` only decrypt legacy rows, and only `storage/IndexedDbRepository.ts` calls them.
 The passphrase export is separate. See [Security](../../SECURITY.md#browser-storage).

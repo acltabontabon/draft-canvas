@@ -132,6 +132,13 @@ const COMMANDS: &[&str] = &[
     "source_observe",
     "source_note",
     "source_pending",
+    "library_list",
+    "library_scan",
+    "library_read_batch",
+    "library_cache_put",
+    "library_meta_update",
+    "library_set_policy",
+    "library_clear_cache",
 ];
 
 fn main() {

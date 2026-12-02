@@ -1,9 +1,11 @@
 //! Notifications are hints. Stamp checks on focus and before writes remain authoritative.
+use crate::grants::Handle;
 use crate::state::{AppState, HostEvent};
 use crate::util::lock;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
@@ -158,10 +160,54 @@ fn relevant(event: &notify::Event) -> bool {
     })
 }
 
+/// The most changed paths kept between two `DiskChanged` events; past it, any project may have changed.
+const MAX_CHANGED: usize = 1024;
+
+/// What changed since the last `DiskChanged`, kept beside the signal that wakes the debouncer.
+#[derive(Default)]
+struct Changed {
+    paths: HashSet<PathBuf>,
+    overflow: bool,
+}
+
+impl Changed {
+    fn note(&mut self, event: &notify::Result<notify::Event>) {
+        match event {
+            Ok(event) if !event.paths.is_empty() => {
+                for path in &event.paths {
+                    if self.paths.len() >= MAX_CHANGED {
+                        self.overflow = true;
+                        break;
+                    }
+                    self.paths.insert(path.clone());
+                }
+            }
+            // A watcher error or an event without a path: it cannot be put down to any project.
+            _ => self.overflow = true,
+        }
+    }
+
+    /// The linked projects (`(canonical root, handle)`) something changed under, and whether more
+    /// may have. Taking them empties the set for the next event.
+    fn take(&mut self, roots: &[(String, Handle)]) -> (Vec<Handle>, bool) {
+        let paths = std::mem::take(&mut self.paths);
+        let overflow = std::mem::take(&mut self.overflow);
+        let projects = roots
+            .iter()
+            .filter(|(root, _)| paths.iter().any(|path| path.starts_with(root)))
+            .map(|(_, handle)| handle.clone())
+            .collect();
+        (projects, overflow)
+    }
+}
+
 pub fn start(app: &tauri::AppHandle) {
     let (tx, rx) = mpsc::sync_channel(1);
+    let changed: Arc<Mutex<Changed>> = Arc::default();
+    let noted = changed.clone();
     let Ok(watcher) = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         if event.as_ref().map_or(true, relevant) {
+            lock(&noted).note(&event);
             let _ = tx.try_send(());
         }
     }) else {
@@ -179,7 +225,15 @@ pub fn start(app: &tauri::AppHandle) {
             while started.elapsed() < Duration::from_secs(1)
                 && rx.recv_timeout(Duration::from_millis(150)).is_ok()
             {}
-            app.state::<AppState>().events.emit(HostEvent::DiskChanged);
+            let state = app.state::<AppState>();
+            let roots: Vec<(String, Handle)> = crate::commands::library::linked(state.inner())
+                .into_iter()
+                .map(|root| (root.path, root.handle))
+                .collect();
+            let (projects, overflow) = lock(&changed).take(&roots);
+            state
+                .events
+                .emit(HostEvent::DiskChanged { projects, overflow });
         }
     });
 }
@@ -331,6 +385,29 @@ mod tests {
         watches.add(&elsewhere);
         watches.remove_under(&project);
         assert_eq!(watches.paths, vec![elsewhere]);
+    }
+
+    #[test]
+    fn a_change_names_the_projects_it_happened_under() {
+        use notify::event::{DataChange, ModifyKind};
+        let data = notify::EventKind::Modify(ModifyKind::Data(DataChange::Any));
+        let roots = vec![
+            ("/w/payments".to_string(), "h_pay".to_string()),
+            ("/w/shop".to_string(), "h_shop".to_string()),
+        ];
+        let mut changed = Changed::default();
+        changed.note(&Ok(event(data, "/w/payments/docs/flow.draftcanvas")));
+        changed.note(&Ok(event(data, "/elsewhere/open.draftcanvas")));
+        assert_eq!(changed.take(&roots), (vec!["h_pay".to_string()], false));
+        // Taken once: the next event starts empty.
+        assert_eq!(changed.take(&roots), (vec![], false));
+
+        changed.note(&Ok(notify::Event::new(data)));
+        assert_eq!(changed.take(&roots), (vec![], true));
+        for i in 0..=MAX_CHANGED {
+            changed.note(&Ok(event(data, &format!("/w/shop/{i}.draftcanvas"))));
+        }
+        assert_eq!(changed.take(&roots), (vec!["h_shop".to_string()], true));
     }
 
     #[test]

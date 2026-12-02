@@ -258,7 +258,10 @@ fn save_file(
     };
     let saved = complete_save_as(state, &target, stamp)?;
     if let Some(draft) = meta.draft.as_deref() {
-        crate::sources::draft_saved(state, draft, &state.file(&saved.handle)?.path);
+        let path = state.file(&saved.handle)?.path;
+        crate::sources::draft_saved(state, draft, &path);
+        // The draft's library entry is the file's now; best effort, the save is done.
+        let _ = state.library.draft_saved(draft, &path);
     }
     Ok(ExplorerSaveResult::Saved { saved })
 }

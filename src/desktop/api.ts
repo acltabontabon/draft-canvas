@@ -14,6 +14,8 @@ export type HostEvent = Exclude<WireHostEvent, { type: 'agent-request' }> | (Omi
 import type { CollabLanStarted, RelayShellState, DocsPublished, DocsStatus, MarkdownFile, MarkdownSaveResult, ExplorerStart, ExplorerDirectory, ExplorerLocation, ExplorerSaveResult, MovedFile, OpenedDoc, SavedAs, SaveResult, ProjectInfo, Scan as ProjectScan } from './wire';
 export type { DocsImage, DocsPublished, DocsStatus, MarkdownFile, MarkdownSaveResult } from './wire';
 export type { CollabLanStarted, RelayShellState, ExplorerSaveResult, ExplorerStart, ExplorerDirectory, ExplorerEntry, ExplorerLocation, MovedFile, OpenedDoc, SavedAs, SaveResult, ProjectInfo, ProjectFile, Scan as ProjectScan } from './wire';
+import type { LibraryCachePut, LibraryCacheRecord, LibraryCleared, LibraryListing, LibraryMetaUpdated, LibraryPatch, LibraryPolicy, LibraryReadItem, LibraryRootState, ScanDelta as LibraryScanDelta } from './wire';
+export type { DeskEntry, LibraryCacheRecord, LibraryCachePut, LibraryCleared, LibraryCollection, LibraryCoverage, LibraryCoverageState, LibraryDerived, LibraryFolio, LibraryListing, LibraryLocation, LibraryMetaUpdated, LibraryPatch, LibraryPolicy, LibraryReadItem, LibraryReadOutcome, LibraryRootState, ScanDelta as LibraryScanDelta, UserMeta as LibraryUserMeta } from './wire';
 
 import type {
   Binding,
@@ -765,4 +767,22 @@ export interface DesktopApi {
   sourceNote(doc: SourceDocument, handle: Handle, note: SourceNote): Promise<void>;
   /** Closed diagrams whose sources changed since they were last noted, most recently used first. */
   sourcePending(limit: number): Promise<PendingSourceDocument[]>;
+
+  // The library (`src-tauri/src/library/`): which diagrams there are in the linked projects and among
+  // the drafts, and what the person decided about each. A root is a project's handle or `'drafts'`;
+  // entries are `e_…` ids the shell mints. Nothing here takes a path.
+  /** Everything the shell keeps, from its own files: nothing is walked or read. */
+  libraryList(): Promise<LibraryListing>;
+  /** Lists a root and says what was added, changed or proven gone since the last scan. */
+  libraryScan(root: Handle): Promise<LibraryScanDelta>;
+  /** The text of up to 64 entries (8 MiB in all); ids past that are left out of the answer. */
+  libraryReadBatch(root: Handle, generation: number, ids: string[]): Promise<LibraryReadItem[]>;
+  /** Keeps derived records, unless the root's generation or the cache's epoch moved on (`stale`). */
+  libraryCachePut(root: Handle, generation: number, epoch: number, records: LibraryCacheRecord[]): Promise<LibraryCachePut>;
+  /** Applies the person's changes together, in one write, or none of them. */
+  libraryMetaUpdate(patches: LibraryPatch[]): Promise<LibraryMetaUpdated>;
+  /** Reads a project in full or by names only; either way what was derived from it is dropped. */
+  librarySetPolicy(root: Handle, policy: LibraryPolicy): Promise<LibraryRootState>;
+  /** Drops every derived record; what the person decided stays. */
+  libraryClearCache(): Promise<LibraryCleared>;
 }

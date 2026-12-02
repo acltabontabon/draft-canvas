@@ -203,6 +203,46 @@ export async function installMockShell(page: Page): Promise<void> {
     };
     const toFront = (handle: string) => void (listedProjects = [handle, ...listedProjects.filter((known) => known !== handle)]);
 
+    // The library's memory: an entry is a root and a place in it (a project-relative path, or a draft's id).
+    const library = {
+      minted: 0,
+      seq: 0,
+      epoch: 0,
+      generations: new Map<string, number>(),
+      policies: new Map<string, 'full' | 'namesOnly'>(),
+      entries: new Map<string, { root: string; place: string | undefined; meta: Record<string, unknown> }>(),
+      records: new Map<string, { revision: string; record: unknown }>(),
+      collections: new Map<string, string>(),
+    };
+    /** What is at each place of a root now: a project's files, or the quick drafts. */
+    const libraryPlaces = (root: string): Map<string, { text: string; mtimeMs: number; title?: string }> =>
+      root === 'drafts'
+        ? new Map([...recovery].filter(([, held]) => (held.entry.origin as { kind: string }).kind === 'quick').map(([id, held]) => [id, { text: held.text, mtimeMs: held.entry.updatedAt as number, title: held.entry.title as string }]))
+        : new Map(folder(root).files);
+    const libraryRoot = (root: string) => ({
+      root,
+      name: root === 'drafts' ? 'Drafts' : folder(root).info.name,
+      generation: library.generations.get(root) ?? 0,
+      policy: library.policies.get(root) ?? 'full',
+      coverage: { state: 'complete', listed: libraryPlaces(root).size, truncatedDirs: [] },
+    });
+    const deskEntry = (id: string) => {
+      const entry = library.entries.get(id)!;
+      const held = entry.place === undefined ? undefined : libraryPlaces(entry.root).get(entry.place);
+      const draft = entry.root === 'drafts';
+      return {
+        id,
+        locations: held && entry.place !== undefined ? [draft ? { root: entry.root, draft: entry.place } : { root: entry.root, relPath: entry.place }] : [],
+        name: held?.title ?? (entry.place && !draft ? stemOf(entry.place) : ''),
+        mtimeMs: held?.mtimeMs ?? 0,
+        size: held?.text.length ?? 0,
+        revision: held ? `${held.text.length}:${held.mtimeMs * 1_000_000}` : '',
+        available: held !== undefined,
+        meta: entry.meta,
+        ...(library.records.has(id) ? { derived: library.records.get(id) } : {}),
+      };
+    };
+
     const createdFolders = new Set<string>();
     const explorerSessions = new Set<string>();
     const explorerPaths = new Map<string, string>();
@@ -470,7 +510,10 @@ export async function installMockShell(page: Page): Promise<void> {
         toFront(args.handle);
         return folder(args.handle).info;
       },
-      project_forget: (args: { handle: string }) => void (listedProjects = listedProjects.filter((known) => known !== args.handle)),
+      project_forget: (args: { handle: string }) => {
+        listedProjects = listedProjects.filter((known) => known !== args.handle);
+        library.generations.set(args.handle, (library.generations.get(args.handle) ?? 0) + 1);
+      },
       project_scan: (args: { handle: string }) => ({
         files: [...folder(args.handle).files].map(([relPath, file]) => ({ relPath, name: stemOf(relPath), mtimeMs: file.mtimeMs, size: file.text.length })),
         truncatedDirs: [],
@@ -482,6 +525,86 @@ export async function installMockShell(page: Page): Promise<void> {
         const handle = grantInProject(args.projectHandle, args.relPath, text);
         touch(handle, files.get(handle)!);
         return opened(handle, files.get(handle)!);
+      },
+      // The library: an entry minted for each place the first time it is listed, kept in memory.
+      library_list: () => ({
+        readOnly: false,
+        epoch: library.epoch,
+        seq: library.seq,
+        roots: [...listedProjects, 'drafts'].map(libraryRoot),
+        entries: [...library.entries.keys()].map(deskEntry).filter((entry) => entry.available || Object.keys(entry.meta).length > 0),
+        collections: [...library.collections].map(([id, name]) => ({ id, name })),
+        folios: [],
+      }),
+      library_scan: (args: { root: string }) => {
+        const places = libraryPlaces(args.root);
+        const added: string[] = [];
+        for (const [place] of places) {
+          if ([...library.entries.values()].some((entry) => entry.root === args.root && entry.place === place)) continue;
+          const id = `e_${(++library.minted).toString(16).padStart(32, '0')}`;
+          library.entries.set(id, { root: args.root, place, meta: {} });
+          added.push(id);
+        }
+        const unavailable = [...library.entries].filter(([, entry]) => entry.root === args.root && entry.place !== undefined && !places.has(entry.place)).map(([id]) => id);
+        for (const id of unavailable) library.entries.get(id)!.place = undefined;
+        return {
+          root: args.root,
+          generation: library.generations.get(args.root) ?? 0,
+          coverage: { state: 'complete', listed: places.size, truncatedDirs: [] },
+          added: added.map(deskEntry),
+          changed: [],
+          unavailable,
+        };
+      },
+      library_read_batch: (args: { root: string; generation: number; ids: string[] }) =>
+        args.ids.slice(0, 64).map((id) => {
+          if ((library.generations.get(args.root) ?? 0) !== args.generation) return { id, outcome: 'stale' };
+          if (library.policies.get(args.root) === 'namesOnly') return { id, outcome: 'namesOnly' };
+          const entry = library.entries.get(id);
+          const held = entry?.root === args.root && entry.place !== undefined ? libraryPlaces(args.root).get(entry.place) : undefined;
+          return held ? { id, outcome: 'ok', text: held.text, revision: `${held.text.length}:${held.mtimeMs * 1_000_000}` } : { id, outcome: 'gone' };
+        }),
+      library_cache_put: (args: { root: string; generation: number; epoch: number; records: { id: string; revision: string; record: unknown }[] }) => {
+        if ((library.generations.get(args.root) ?? 0) !== args.generation || library.epoch !== args.epoch) return { stored: 0, stale: true };
+        for (const { id, revision, record } of args.records) library.records.set(id, { revision, record });
+        return { stored: args.records.length, stale: false };
+      },
+      library_meta_update: (args: { patches: { op: string; entry?: string; collection?: string; text?: string | null; key?: string; id?: string; name?: string }[] }) => {
+        const seq = ++library.seq;
+        for (const patch of args.patches) {
+          const meta = patch.entry ? library.entries.get(patch.entry)?.meta : undefined;
+          if (patch.entry && !meta) throw { kind: 'NotFound', message: 'That diagram is no longer in the library.' };
+          const day = Math.floor(Date.now() / 86_400_000);
+          const collections = (meta?.collections ?? {}) as Record<string, number>;
+          if (patch.op === 'pin') meta!.pinned = { seq };
+          else if (patch.op === 'unpin') delete meta!.pinned;
+          else if (patch.op === 'archive') meta!.archived = { seq };
+          else if (patch.op === 'unarchive') delete meta!.archived;
+          else if (patch.op === 'addTo') meta!.collections = { [patch.collection!]: seq, ...collections };
+          else if (patch.op === 'removeFrom') delete collections[patch.collection!];
+          else if (patch.op === 'setTitle' && patch.text == null) delete meta!.manualTitle;
+          else if (patch.op === 'setTitle') meta!.manualTitle = { text: patch.text, seq };
+          else if (patch.op === 'opened') meta!.openedAt = Date.now();
+          else if (patch.op === 'edited') meta!.editedDays = [...new Set([...((meta!.editedDays as number[] | undefined) ?? []), day])].slice(-14);
+          else if (patch.op === 'dismiss') meta!.dismissed = [...new Set([...((meta!.dismissed as string[] | undefined) ?? []), patch.key!])].slice(-64);
+          else if (patch.op === 'createCollection' || patch.op === 'renameCollection') library.collections.set(patch.id!, patch.name!);
+          else if (patch.op === 'deleteCollection') {
+            library.collections.delete(patch.id!);
+            for (const entry of library.entries.values()) delete (entry.meta.collections as Record<string, number> | undefined)?.[patch.id!];
+          }
+        }
+        return { seq, readOnly: false };
+      },
+      library_set_policy: (args: { root: string; policy: 'full' | 'namesOnly' }) => {
+        library.policies.set(args.root, args.policy);
+        library.generations.set(args.root, (library.generations.get(args.root) ?? 0) + 1);
+        for (const [id, entry] of library.entries) if (entry.root === args.root) library.records.delete(id);
+        return libraryRoot(args.root);
+      },
+      library_clear_cache: () => {
+        library.epoch += 1;
+        library.records.clear();
+        return { epoch: library.epoch };
       },
       recents_list: () => recents,
       recents_remove: (args: { handle: string }) => {

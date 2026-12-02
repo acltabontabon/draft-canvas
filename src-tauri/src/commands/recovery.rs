@@ -147,6 +147,8 @@ pub async fn recovery_discard(app: AppHandle, id: String) -> Result<(), AppError
         // A draft that is gone is connected to nothing. One saved to a file was moved there first
         // (`source_follow`), so there is nothing left under the draft to lose.
         crate::sources::draft_gone(state, &id);
+        // Its library entry has nowhere to be; what was decided about it stays.
+        let _ = state.library.draft_discarded(&id);
         Ok(())
     })
     .await

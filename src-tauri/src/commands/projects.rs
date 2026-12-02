@@ -94,6 +94,8 @@ fn forget_project(state: &AppState, handle: &str) -> Result<(), AppError> {
     if let Some(watches) = crate::util::lock(&state.watches).as_mut() {
         watches.remove_under(&root);
     }
+    // What the library derived from it goes; its entries and what was decided about them stay.
+    let _ = state.library.forget_root(&path);
     Ok(())
 }
 
@@ -181,7 +183,7 @@ pub struct MovedFile {
 /// "Move to Project…": moves a file into a project's top folder, keeping its name. A name already
 /// taken there is refused (`AlreadyExists`) so the page can ask; `keep_both` answers that question
 /// with the next free name ("Checkout 2"). Never an overwrite, never a touch of the document's title.
-fn move_file_now(
+pub(crate) fn move_file_now(
     state: &AppState,
     handle: &str,
     project_handle: &str,
@@ -205,6 +207,8 @@ fn move_file_now(
     let new_grant = state.file(&new_handle)?;
     // The same document in another folder: what it was connected to stays connected.
     crate::sources::file_moved(state, &grant.path, &new_grant.path);
+    // The library's entry goes with it. Best effort, as for Recent below: the move itself is done.
+    let _ = state.library.file_moved(&grant.path, &new_grant.path);
     // A Recent entry is best-effort. The caller still needs the new handle after a successful move.
     let _ = state
         .recents
@@ -272,7 +276,10 @@ pub async fn project_save_new(app: AppHandle, request: Request<'_>) -> Result<Sa
     run_blocking(&app, move |app, state| {
         let saved = create_in_project(state, &meta.project_handle, &meta.name, &bytes)?;
         if let Some(draft) = meta.draft.as_deref() {
-            crate::sources::draft_saved(state, draft, &state.file(&saved.handle)?.path);
+            let path = state.file(&saved.handle)?.path;
+            crate::sources::draft_saved(state, draft, &path);
+            // The draft's library entry is the file's now; best effort, the save is done.
+            let _ = state.library.draft_saved(draft, &path);
         }
         recents_changed(app);
         Ok(saved)

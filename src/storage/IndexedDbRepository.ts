@@ -346,6 +346,33 @@ export class IndexedDbRepository implements DraftRepository {
   }
 
   /**
+   * Stored diagrams as they are, unparsed, for the library worker to read off the page's thread
+   * (`storage/libraryHost.ts`). One read transaction; nothing is written, migrated or remembered.
+   * A row encrypted by an earlier build is decrypted here, since only this module holds the key;
+   * a row that can't be decoded is `null`, and the library says it couldn't be read.
+   */
+  async peekBodies(ids: readonly string[]): Promise<Map<string, unknown>> {
+    const out = new Map<string, unknown>();
+    let rows: (BodyRow | undefined)[];
+    try {
+      const tx = this.db.transaction('bodies', 'readonly');
+      rows = await Promise.all(ids.map((id) => tx.store.get(id)));
+    } catch {
+      return out;
+    }
+    for (let i = 0; i < ids.length; i += 1) {
+      const row = rows[i];
+      if (!row) continue;
+      if (isPlainBody(row) || isLegacyBody(row)) out.set(ids[i]!, row.document);
+      else if (isEncryptedBody(row)) {
+        const key = await getMasterKey();
+        out.set(ids[i]!, key ? await decryptDocument(row, key).catch(() => null) : null);
+      } else out.set(ids[i]!, null);
+    }
+    return out;
+  }
+
+  /**
    * The read half of `load()` — decode the row, then validate and migrate in
    * memory — with none of its write-back. Split out so `backfillSummaries()`
    * can look at a body without also rewriting it.
