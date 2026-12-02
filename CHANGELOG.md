@@ -15,6 +15,8 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   shape opens its diagram on it, in the view it is drawn in. In a diagram, `⌘K` reaches **Other
   diagrams** too, with a way back. See
   [Search the library](docs/guides/keyboard-and-commands.md#search-the-library).
+- **Related diagrams** — Quick Look lists other diagrams that name the same parts or are
+  connected to the same source, each saying which, and lets you dismiss one.
 - **Versions in Quick Look** — Quick Look lists a diagram's saved versions, shows one as it was,
   and opens it as a copy, without opening or changing the diagram. See
   [From the Library](docs/guides/history.md#from-the-library).

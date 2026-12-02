@@ -11,6 +11,7 @@
 
 import type { DraftSummary, Project } from '../document/types';
 import { LibraryClient, type SearchReply } from '../library/client';
+import type { RelatedResult } from '../library/searchIndex';
 import { factsOf } from '../library/facts';
 import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
@@ -280,6 +281,15 @@ export class WebLibrary implements LibraryHost {
   }
 
   /** Reads these next, ahead of the rest: a diagram just saved, or entries on screen. */
+  /** Diagrams naming the same parts, still listed and not in Recently deleted. */
+  async related(id: string): Promise<RelatedResult[]> {
+    const found = await this.client.related(id);
+    return found.filter((item) => {
+      const entry = this.entries.get(item.id);
+      return entry !== undefined && entry.available && entry.meta.deleted === undefined;
+    });
+  }
+
   prioritize(ids: readonly string[]): void {
     for (const id of ids) if (this.entries.get(id)?.derivedState === 'pending') this.urgent.add(id);
     void this.readOn();

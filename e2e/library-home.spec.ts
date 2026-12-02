@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { openGallery, openStarter } from './library';
@@ -221,6 +222,33 @@ test.describe('Home screen', () => {
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(names).toHaveText(['Older', 'Newer']);
     await expect(page.locator('.dc-home-draft-meta').first()).toContainText('Pinned');
+  });
+
+  test('Quick Look lists diagrams naming the same parts, says which, and forgets one dismissed', async ({ page }, testInfo) => {
+    const service = (id: string, text: string, x: number) => ({ id, type: 'service', x, y: 100, width: 160, height: 70, z: 0, text });
+    const file = (id: string, title: string, names: string[]) => {
+      const path = testInfo.outputPath(`${id}.draftcanvas`);
+      writeFileSync(path, JSON.stringify({ format: 'draft-canvas', version: 1, metadata: { id, title, createdAt: 1, updatedAt: 2 }, nodes: names.map((name, i) => service(`${id}-${i}`, name, i * 300)), edges: [], viewport: { x: 0, y: 0, zoom: 1 } }));
+      return path;
+    };
+    await page.goto('/');
+    for (const path of [file('checkout', 'Checkout', ['Orders', 'Payments', 'Cart']), file('billing', 'Billing', ['Payments', 'Orders', 'Invoices'])]) {
+      await page.locator('input[type="file"]').first().setInputFiles(path);
+      await expect(page.locator('.dc-editor')).toBeVisible();
+      await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    }
+    await openGallery(page);
+    // Read in the background on Home and in the Library: asked until it has been.
+    await expect(async () => {
+      await page.locator('.dc-ws-card-open', { hasText: 'Checkout' }).focus();
+      await page.keyboard.press('Space');
+      await expect(page.getByRole('region', { name: 'Related diagrams' })).toBeVisible({ timeout: 1_500 });
+    }).toPass({ timeout: 20_000 });
+    const related = page.getByRole('region', { name: 'Related diagrams' });
+    await expect(related).toContainText('Billing');
+    await expect(related).toContainText('names 2 of the same parts (Payments, Orders)');
+    await related.getByRole('button', { name: 'Not related: Billing' }).click();
+    await expect(related).toHaveCount(0);
   });
 
   test('a diagram is renamed, duplicated and deleted from the Home shelf', async ({ page }) => {

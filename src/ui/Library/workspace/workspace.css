@@ -897,3 +897,62 @@
 .dc-ws-versions-note {
   margin: 6px;
 }
+
+/* Quick Look's Related: what else names the same parts, or is connected to the same source. */
+.dc-ws-related {
+  margin: 0 0 12px;
+}
+
+.dc-ws-related-title {
+  margin: 0 0 4px;
+  color: var(--dc-text-faint);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.dc-ws-related ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-ws-related li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dc-ws-related-open {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dc-ws-related-open:hover .dc-ws-related-name {
+  text-decoration: underline;
+}
+
+.dc-ws-related-why {
+  color: var(--dc-text-muted);
+}
+
+.dc-ws-related-dismiss {
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--dc-text-faint);
+  font: inherit;
+  cursor: pointer;
+}

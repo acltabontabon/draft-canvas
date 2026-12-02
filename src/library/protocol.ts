@@ -8,7 +8,7 @@
  * forgotten, switched to names only or its cache cleared cannot bring back what was removed.
  */
 
-import type { SearchHit, SearchResult } from './searchIndex';
+import type { RelatedResult, SearchHit, SearchResult } from './searchIndex';
 import type { PreviewLook } from './preview';
 import type { CatalogRow, Derived } from './types';
 
@@ -42,15 +42,18 @@ export type ToWorker =
   | { kind: 'current'; root: string; generation: number; epoch: number }
   | { kind: 'read'; job: number; root: string; generation: number; epoch: number; priority: 2 | 3; items: ReadItem[] }
   | { kind: 'search'; job: number; query: string; limit?: number; archived?: boolean }
+  /** Diagrams naming the same parts as one (`SearchIndex.related`). */
+  | { kind: 'related'; job: number; id: string; limit?: number }
   /** Draws one diagram's preview (`preview.ts`), ahead of any reading. */
   | { kind: 'render'; job: number; id: string; input: unknown; look: PreviewLook };
 
 export type FromWorker =
   | { kind: 'read'; job: number; root: string; generation: number; epoch: number; results: ReadResult[]; dropped?: true }
   | { kind: 'search'; job: number; result: SearchResult; listed: number; read: number; superseded?: true }
+  | { kind: 'related'; job: number; related: RelatedResult[] }
   | { kind: 'render'; job: number; id: string; svg?: string; width?: number; height?: number; background?: string; failed?: 'unreadable' | 'complex' | 'unsupported' };
 
-export type { SearchHit, SearchResult };
+export type { RelatedResult, SearchHit, SearchResult };
 
 /** The two ends of a worker's messages, as a test can fake them. */
 export interface Port<In, Out> {

@@ -10,6 +10,9 @@ import type { DraftDocument } from '../../../document/types';
 import { parseDocument } from '../../../document/validate';
 import { titleKey } from '../../../library/titles';
 import { versionsOf, versionText, type Version } from './versions';
+
+/** The key a dismissed related diagram is kept under (`UserMeta.dismissed`). */
+const relatedKey = (id: string) => `rel:${id}`.slice(0, 120);
 import { titleKindOf, titleOf } from './model';
 
 interface QuickLookProps {
@@ -39,6 +42,43 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onOp
   const [image, setImage] = useState<{ id: string; image: PreviewImage | null } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
+  // Related (#288): the same part names, or the same connected source, each with its reason. Shown
+  // only when there is one; a dismissed one stays dismissed for this diagram.
+  const [related, setRelated] = useState<{ id: string; rows: { entry: LibraryEntry; why: string }[] } | null>(null);
+  useEffect(() => {
+    if (!host || !entry || entry.organizable === false) return;
+    let live = true;
+    const id = entry.id;
+    void host.related(id).then((found) => {
+      if (!live) return;
+      const snapshot = host.snapshot();
+      const byId = new Map(snapshot.entries.map((candidate) => [candidate.id, candidate]));
+      const dismissed = new Set(entry.meta.dismissed ?? []);
+      const reasons = new Map<string, string[]>();
+      for (const item of found) {
+        const words = item.names.slice(0, 3).join(', ');
+        reasons.set(item.id, [`names ${item.count} of the same parts (${words}${item.count > 3 ? ', …' : ''})`]);
+      }
+      const mine = new Set(entry.facts?.sources ?? []);
+      if (mine.size > 0) {
+        for (const other of snapshot.entries) {
+          if (other.id === id || !other.available || other.meta.deleted !== undefined) continue;
+          const both = (other.facts?.sources ?? []).filter((name) => mine.has(name));
+          if (both.length > 0) reasons.set(other.id, [...(reasons.get(other.id) ?? []), `connected to ${both.join(', ')}, as this is`]);
+        }
+      }
+      const rows = [...reasons.entries()]
+        .filter(([otherId]) => !dismissed.has(relatedKey(otherId)) && byId.has(otherId))
+        .map(([otherId, why]) => ({ entry: byId.get(otherId)!, why: why.join('; ') }))
+        .sort((a, b) => b.why.length - a.why.length || (a.entry.id < b.entry.id ? -1 : 1))
+        .slice(0, 5);
+      setRelated({ id, rows });
+    });
+    return () => {
+      live = false;
+    };
+  }, [host, entry]);
+
   // Versions: asked for, then listed; one picked is drawn here as it was, read-only.
   const [versions, setVersions] = useState<{ id: string; list: Version[] | null } | null>(null);
   const [past, setPast] = useState<{ id: string; version: Version; url: string; document: DraftDocument } | null>(null);
@@ -185,6 +225,29 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onOp
             </p>
           )}
           <p className="dc-ws-quicklook-meta">{meta}</p>
+          {related?.id === entry.id && related.rows.length > 0 && host && (
+            <section className="dc-ws-related" aria-label="Related diagrams">
+              <h3 className="dc-ws-related-title">Related</h3>
+              <ul>
+                {related.rows.map((row) => (
+                  <li key={row.entry.id}>
+                    <button type="button" className="dc-ws-related-open" onClick={() => onOpen(row.entry)}>
+                      <span className="dc-ws-related-name">{titleOf(row.entry)}</span> <span className="dc-ws-related-why">{row.why}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="dc-ws-related-dismiss"
+                      aria-label={`Not related: ${titleOf(row.entry)}`}
+                      title="Not related"
+                      onClick={() => void host.update([{ op: 'dismiss', ids: [entry.id], key: relatedKey(row.entry.id) }])}
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <div className="dc-ws-quicklook-actions">
             <Button ref={openRef} variant="solid" icon="forward" onClick={() => onOpen(entry)}>
               Open

@@ -10,6 +10,7 @@
  */
 
 import { LibraryClient, type SearchReply } from '../library/client';
+import type { RelatedResult } from '../library/searchIndex';
 import { factsOf } from '../library/facts';
 import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
@@ -392,6 +393,15 @@ export class DesktopLibrary implements LibraryHost {
       void this.scanAll();
     }
     void this.readOn();
+  }
+
+  /** Diagrams naming the same parts, still listed and not in Recently deleted. */
+  async related(id: string): Promise<RelatedResult[]> {
+    const found = await this.client.related(id);
+    return found.filter((item) => {
+      const entry = this.entries.get(item.id);
+      return entry !== undefined && entry.available && entry.meta.deleted === undefined;
+    });
   }
 
   prioritize(ids: readonly string[]): void {

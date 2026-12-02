@@ -74,6 +74,11 @@ kept and when it last changed. `←` and `→` move through the list, **Open** o
 `Space` or `Esc` closes Quick Look. **Versions** lists the versions its history saved; see
 [From the Library](history.md#from-the-library).
 
+Under **Related**, Quick Look lists other diagrams that name two or more of the same parts, or are
+connected to the same source, and says which. The same name is not proof of the same thing, so a
+name too common to tell diagrams apart is left out, and **×** stops one being offered for this
+diagram.
+
 ## Keep it in order
 
 Right-click a card, or choose its **⋯** button, for:
