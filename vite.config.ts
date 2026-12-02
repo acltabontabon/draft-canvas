@@ -279,6 +279,10 @@ export default defineConfig(({ mode, command }) => {
           ]),
     ],
     worker: {
+      // Every worker is started as a module (`type: 'module'`), so it is built as one: what it loads
+      // later (the library worker's renderer and technology logos) stays in chunks of its own
+      // instead of being inlined into the worker, past what the offline cache keeps.
+      format: 'es',
       plugins: () => [workerSafeEntities()],
     },
     // Dev only. By default Vite scans index.html's static imports for dependencies to pre-bundle, so a

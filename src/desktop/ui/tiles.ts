@@ -32,7 +32,7 @@ export function draftTile(entry: RecoveryEntry, controller: DesktopController): 
     label: fromFile ? `Recover unsaved changes to ${name}` : `Open ${name}, a draft not saved to a file`,
     description: fromFile ? `Changes to ${name} that were never saved · ${when}` : `Saved locally, not to a file · ${when}`,
     haystack: name.toLowerCase(),
-    thumbnail: { key: `draft:${entry.id}:${entry.updatedAt}`, load: () => controller.peek({ kind: 'draft', id: entry.id }) },
+    thumbnail: { key: `draft:${entry.id}:${entry.updatedAt}`, load: () => controller.peek({ kind: 'draft', id: entry.id }), place: { root: 'drafts', draft: entry.id } },
     onOpen: () => {
       if ((livingOf(sourceKeyOf({ kind: 'draft', recoveryId: entry.id }))?.pending ?? 0) > 0) reviewWhenRead();
       void controller.recover(entry.id);
@@ -84,7 +84,7 @@ export function projectTile(file: ProjectFile, project: ProjectInfo, controller:
     ...(file.living && file.living.pending > 0 ? { living: true } : {}),
     description: `${folder || project.name} · edited ${relativeTime(file.mtimeMs)}`,
     haystack: `${file.relPath} ${project.name}`.toLowerCase(),
-    thumbnail: { key: `${key}:${file.mtimeMs}:${file.size}`, load: () => controller.peek({ kind: 'project', project: project.handle, relPath: file.relPath }) },
+    thumbnail: { key: `${key}:${file.mtimeMs}:${file.size}`, load: () => controller.peek({ kind: 'project', project: project.handle, relPath: file.relPath }), place: { root: project.handle, relPath: file.relPath } },
     onOpen: () => {
       // Changes waiting from its sources: the diagram opens on reviewing them, as the line said.
       if (file.living && file.living.pending > 0) reviewWhenRead();

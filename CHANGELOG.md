@@ -10,6 +10,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **Your diagrams as they look** — Home and the Library show each diagram in its own style, with
+  its shapes, words and connectors, instead of an outline. A large diagram is framed on its
+  architecture; nothing in it is hidden. Previews are drawn in the background, kept on this device,
+  and follow light and dark.
 - **Draft Canvas Preview** — Try what's next at `preview.draftcanvas.dev`, before it reaches
   Stable. Preview says so beside its name and in About, keeps its diagrams apart from your
   everyday ones, and has a relay of its own. **Bring to Stable** copies the diagrams you want to

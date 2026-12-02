@@ -1,0 +1,37 @@
+import { useEffect } from 'react';
+import { WebLibrary } from '../storage/libraryHost';
+import type { DocumentSession } from '../store/useDocumentSession';
+import { hostKind } from './hostInfo';
+import { libraryHost, setLibraryHost } from './library';
+
+/**
+ * Keeps the library in step with the app: the browser's is made once its storage is open (the
+ * desktop's is made at boot, `desktop/boot.ts`); reading stops while a diagram is open and carries
+ * on, after a fresh look, back at Home; and the browser's lists again whenever its diagrams change.
+ */
+export function useLibraryLifecycle(session: DocumentSession): void {
+  const repository = session.repository;
+  useEffect(() => {
+    if (hostKind() === 'desktop' || !repository) return;
+    const library = new WebLibrary(repository);
+    setLibraryHost(library);
+    void library.start();
+    return () => setLibraryHost(null);
+  }, [repository]);
+
+  const library = session.library;
+  useEffect(() => {
+    if (hostKind() !== 'desktop') void libraryHost()?.refresh();
+  }, [library]);
+
+  const open = session.openId !== null;
+  useEffect(() => {
+    const host = libraryHost();
+    if (!host) return;
+    if (open) host.pause();
+    else {
+      host.resume();
+      void host.refresh();
+    }
+  }, [open]);
+}

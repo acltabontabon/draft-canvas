@@ -93,6 +93,8 @@ export interface LibraryEntry {
   name: string;
   /** A desktop file's place inside its project, `/`-separated; absent elsewhere. */
   relPath?: string;
+  /** A desktop draft's recovery id, which opens it. */
+  draft?: string;
   /** The project it belongs to, when it belongs to one: a browser project id or a desktop root. */
   project?: string;
   updatedAt: number;
@@ -128,6 +130,12 @@ export interface CatalogRow {
   archived?: boolean;
   /** Newest of opened and updated, for recency ties. */
   activity: number;
+}
+
+/** A preview for a tile: an object URL of the drawing, and the canvas colour around it. */
+export interface PreviewImage {
+  url: string;
+  background?: string;
 }
 
 /** What Home, the Library and search are shown: the same shape from either host. */

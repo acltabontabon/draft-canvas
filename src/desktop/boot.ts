@@ -1,4 +1,6 @@
 import { setFileSaver } from '../export/download';
+import { DesktopLibrary } from './libraryHost';
+import { setLibraryHost } from '../host/library';
 import { installDesktopRelays } from './relay';
 import { registerDesktopHost } from '../host/hostInfo';
 import { startArrange } from '../commands/arrange';
@@ -90,6 +92,12 @@ export async function bootDesktop(): Promise<void> {
     registerDesktopHost({ channel, returnHome: () => void controller.returnHome() });
     setFileSaver(fileSaverFor(api));
     await controller.start();
+    // The library Home lists and searches (`desktop/libraryHost.ts`): listed from what the shell
+    // keeps, then each project scanned and read in the background, never holding up the window.
+    const library = new DesktopLibrary(api);
+    setLibraryHost(library);
+    controller.onDiskChanged((projects, overflow) => library.diskChanged(projects, overflow));
+    void library.start();
     // Before anything can start or join a session: the policy decides which connections may be made.
     await installDesktopRelays(api);
     // History is kept by the shell here, for whatever working copy the controller has open: set up
