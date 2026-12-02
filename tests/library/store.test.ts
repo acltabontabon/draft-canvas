@@ -22,7 +22,7 @@ import { MemoryRepository } from '../../src/storage/MemoryRepository';
 beforeEach(() => __resetLibraryStore());
 afterEach(() => __resetLibraryStore());
 
-const derived = { v: EXTRACTOR_VERSION, title: 't', documentId: 'd', labels: [], kinds: [], counts: { nodes: 0, edges: 0, flows: 0, rooms: 1 }, shape: { nodes: [], edges: [] }, contentHash: 'h', sources: [] } as unknown as Derived;
+const derived = { v: EXTRACTOR_VERSION, title: 't', documentId: 'd', labels: [], rooms: [[]], roomNames: [''], kinds: [], counts: { nodes: 0, edges: 0, flows: 0, rooms: 1 }, shape: { nodes: [], edges: [] }, contentHash: 'h', sources: [] } as unknown as Derived;
 
 describe('metadata patches', () => {
   it('stamps with the sequence number, never a clock', () => {

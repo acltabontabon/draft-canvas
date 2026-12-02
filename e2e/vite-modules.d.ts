@@ -49,5 +49,7 @@ declare module '/src/*' {
   /** A shape's box with its anchor band, and how far a connector between two is from straight. */
   export const rectOf: (node: unknown) => unknown;
   export const straightOffset: (edge: unknown, source: unknown, target: unknown) => { axis: 'x' | 'y'; delta: number } | null;
+  /** The library this app runs (`host/library.ts`), for a spec to wait until it has read what it lists. */
+  export const libraryHost: () => { snapshot(): { coverage: { listed: number; read: number }[] } } | null;
   export function encodeShareLink(document: unknown, base?: string, start?: { path: string[]; flowId?: string }): Promise<{ url: string } | { tooLarge: true; bytes: number }>;
 }

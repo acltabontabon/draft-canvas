@@ -171,7 +171,8 @@ export class DesktopLibrary implements LibraryHost {
       listed: state.coverage.listed,
       read: entries.filter((entry) => entry.root === state.root && entry.derivedState === 'fresh').length,
     }));
-    this.snapshotCache = { entries, collections: this.collections, coverage, readOnly: this.readOnly };
+    const projects = [...this.roots.values()].filter(({ state }) => state.root !== DRAFTS).map(({ state }) => ({ id: state.root, name: state.name }));
+    this.snapshotCache = { entries, projects, collections: this.collections, coverage, readOnly: this.readOnly };
     return this.snapshotCache;
   }
 
@@ -202,6 +203,7 @@ export class DesktopLibrary implements LibraryHost {
       root,
       origin: location?.draft ? 'draft' : 'file',
       name: desk.name,
+      documentId: desk.documentId,
       relPath: location?.relPath,
       draft: location?.draft,
       project: root && root !== DRAFTS ? root : undefined,
@@ -306,6 +308,10 @@ export class DesktopLibrary implements LibraryHost {
     this.paused = true;
     // A draft saved while open changes no watched folder: always look again back on Home.
     this.missed = true;
+  }
+
+  readingPaused(): boolean {
+    return this.paused;
   }
 
   resume(): void {

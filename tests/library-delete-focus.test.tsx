@@ -116,7 +116,7 @@ describe('focus after deleting a diagram', () => {
   it('leaves focus where the person has put it since', async () => {
     render(<Screen titles={['Checkout', 'Orders']} />);
     await confirmDelete('Checkout');
-    const find = screen.getByRole('button', { name: 'Find a diagram' });
+    const find = screen.getByRole('button', { name: 'Search the library' });
     act(() => find.focus());
     act(() => storage.drop());
     expect(document.activeElement).toBe(find);

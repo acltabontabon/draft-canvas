@@ -22,6 +22,7 @@ describe('extract', () => {
     expect(derived.documentId).toBe(doc.metadata.id);
     const checkout = doc.nodes.find((node) => node.text === 'Checkout')!;
     expect(derived.rooms).toEqual([[], [checkout.id]]);
+    expect(derived.roomNames).toEqual(['', 'Checkout']);
     expect(derived.labels).toEqual([
       ['Checkout', checkout.id, 0, 0],
       ['Orders DB', expect.any(String), 0, 0],

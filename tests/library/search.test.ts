@@ -44,6 +44,7 @@ const derived = (title: string, labels: string[], kinds: string[] = []): Derived
   documentId: `d_${title}`,
   labels: labels.map((text, i) => [text, `n${i}`, i === 1 ? 1 : 0, 0] as const),
   rooms: [[], ['outer']],
+  roomNames: ['', 'Outer'],
   kinds,
   counts: { nodes: labels.length, edges: 0, flows: 0, rooms: 1 },
   shape: { v: 1, nodes: [], edges: [] } as unknown as Derived['shape'],
@@ -78,7 +79,7 @@ describe('SearchIndex', () => {
 
   it('says where a label is drawn', () => {
     const hit = library().search('payment adapter').hits[0]!;
-    expect(hit).toMatchObject({ id: 'c', tier: 'label-words', text: 'PaymentAdapter', elementId: 'n1', room: ['outer'] });
+    expect(hit).toMatchObject({ id: 'c', tier: 'label-words', text: 'PaymentAdapter', elementId: 'n1', room: ['outer'], roomName: 'Outer', detail: false });
   });
 
   it('finds snake-case and camel-case names by their parts', () => {

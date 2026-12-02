@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { relativeTime } from '../../lib/relativeTime';
 import { Button } from '../../ui/common/Button';
+import { UniversalSearch } from '../../ui/Library/search/UniversalSearch';
+import { useSearchShortcut } from '../../ui/Library/search/useSearchShortcut';
+import { useUiStore } from '../../store/uiStore';
 import { Icon } from '../../ui/common/Icon';
 import { LibraryBrand } from '../../ui/Library/LibraryBrand';
 import { DesktopMajorWelcome } from '../../ui/Library/MajorWelcome';
@@ -144,6 +147,20 @@ export function DesktopHome() {
     }
   };
 
+  // The library's search (⌘K / Ctrl+K), on Home and in Browse alike.
+  useSearchShortcut();
+  const search = (
+    <UniversalSearch
+      commands={[
+        { id: 'quick-draft', title: 'New Quick Draft', keywords: 'new canvas diagram blank', run: () => void controller.newQuickDraft() },
+        { id: 'example', title: 'Try an example', keywords: 'starter sample', run: () => void controller.newQuickDraft('example') },
+        { id: 'open', title: 'Open file…', keywords: 'import', run: () => void controller.openFile() },
+        { id: 'agent', title: 'Connect an agent…', keywords: 'mcp claude codex', run: () => desktopStore.update({ settingsOpen: true, settingsCategory: 'agents' }) },
+      ]}
+      onOpenProject={(project) => setBrowse({ project, relPath: '' })}
+    />
+  );
+
   if (browse) {
     return (
       <div className="dc-desk" ref={rootRef} data-browsing="">
@@ -158,6 +175,7 @@ export function DesktopHome() {
           onAddProject={() => setAddingProject(true)}
           mac={mac}
         />
+        {search}
       </div>
     );
   }
@@ -175,7 +193,7 @@ export function DesktopHome() {
         <LibraryBrand />
         <div className="dc-desk-top-actions">
           <UpdateChip placement="home" />
-          {hasDiagrams && <Button variant="quiet" icon="search" title={`Find a diagram (${chord(mac, 'F')})`} aria-label="Find a diagram" onClick={() => setBrowse('all')} />}
+          {hasDiagrams && <Button variant="quiet" icon="search" title={`Search the library (${chord(mac, 'K')})`} aria-label="Search the library" onClick={() => useUiStore.getState().setUniversalSearchOpen(true)} />}
         </div>
       </header>
 
@@ -301,6 +319,7 @@ export function DesktopHome() {
           </>
         )}
       </main>
+      {search}
     </div>
   );
 }

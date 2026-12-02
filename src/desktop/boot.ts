@@ -1,6 +1,6 @@
 import { setFileSaver } from '../export/download';
 import { DesktopLibrary } from './libraryHost';
-import { setLibraryHost } from '../host/library';
+import { setEntryOpener, setLibraryHost } from '../host/library';
 import { installDesktopRelays } from './relay';
 import { registerDesktopHost } from '../host/hostInfo';
 import { startArrange } from '../commands/arrange';
@@ -97,6 +97,7 @@ export async function bootDesktop(): Promise<void> {
     const library = new DesktopLibrary(api);
     setLibraryHost(library);
     controller.onDiskChanged((projects, overflow) => library.diskChanged(projects, overflow));
+    setEntryOpener((entry) => (entry.draft ? controller.recover(entry.draft) : entry.relPath ? controller.openProjectFile(entry.root, entry.relPath) : Promise.resolve()));
     void library.start();
     // Before anything can start or join a session: the policy decides which connections may be made.
     await installDesktopRelays(api);

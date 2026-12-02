@@ -18,6 +18,8 @@ export interface LibraryHost {
   /** Reading stops while a diagram is open, and carries on after. */
   pause(): void;
   resume(): void;
+  /** Whether reading is stopped now (a diagram is open). */
+  readingPaused(): boolean;
   /** Reads these entries next: they are on screen. */
   prioritize(ids: readonly string[]): void;
   search(query: string, options?: { limit?: number; archived?: boolean }): Promise<SearchReply | null>;

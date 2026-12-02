@@ -10,6 +10,11 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **Search the library** — `⌘K` on Home finds diagrams by name and the shapes, flows and words
+  inside them, with projects and a few commands. Each result says why it is there, and choosing a
+  shape opens its diagram on it, in the view it is drawn in. In a diagram, `⌘K` reaches **Other
+  diagrams** too, with a way back. See
+  [Search the library](docs/guides/keyboard-and-commands.md#search-the-library).
 - **Your diagrams as they look** — Home and the Library show each diagram in its own style, with
   its shapes, words and connectors, instead of an outline. A large diagram is framed on its
   architecture; nothing in it is hidden. Previews are drawn in the background, kept on this device,

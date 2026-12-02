@@ -538,3 +538,9 @@
     min-height: 44px;
   }
 }
+
+/* The way back to the diagram a search jumped from (`CameFrom.tsx`): the trail's own pill, above
+   the trail when both are there. */
+.dc-junction-trail:not(.dc-came-from) ~ .dc-came-from {
+  bottom: 56px;
+}

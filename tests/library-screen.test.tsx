@@ -87,7 +87,7 @@ describe('LibraryScreen — Home', () => {
     expect(screen.getByRole('button', { name: 'Try an example' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New project' })).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Find a diagram' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Search the library' })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Starters' })).not.toBeInTheDocument();
     expect(container.querySelector('.dc-home-shelf-head')).not.toBeNull();
     expect(container.querySelectorAll('input[type="file"]')).toHaveLength(1);
@@ -128,7 +128,7 @@ describe('LibraryScreen — Home', () => {
     expect(screen.getByRole('button', { name: /^Checkout\b/ })).toHaveFocus();
     rerender(<LibraryScreen session={stubSession()} />);
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Find a diagram' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Search the library' })).not.toBeInTheDocument();
   });
 
   it('opens the complete gallery from View all and returns to Home', async () => {

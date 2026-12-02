@@ -875,6 +875,13 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   drawn in (theme, device style, hand) and shown as `<img>` of the SVG, never as markup
   (`storage/previews.ts`, `ui/Library/DiagramPreview.tsx`). Workers are built as ES modules
   (`vite.config.ts`), so what one loads later stays a chunk of its own.
+- The library's search (`ui/Library/search/`) and the editor's **Other diagrams** (`useOtherDiagrams.ts`)
+  read the same worker index; rows say why they matched, in facts. Opening goes through
+  `host/library.ts`'s `openEntry`, the one way to open an entry on either host; a shape result sets
+  `uiStore.pendingFocus`, which the editor takes once that diagram is on screen
+  (`ui/Editor/usePendingFocus.ts`) through `navigateToElement`, and never lands on another element.
+  `uiStore.cameFrom` is the one step back to the diagram a search left. All three are transient.
+  Nothing destructive runs from search.
 - `LIBRARY_BUDGET` (`benchmark/budgets.ts`) holds at 10,000 diagrams: `npm run perf:library -- --sizes 10000`
   before and after any change to `src/library/`, with the table in the pull request.
 
