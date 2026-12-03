@@ -25,6 +25,13 @@ export interface Stroke {
   /** Dash pattern in user units. */
   dash?: number[];
   linecap?: 'butt' | 'round';
+  /**
+   * How the colour is laid down, when not as a solid line: `hatch` paints the stroke with the
+   * hatching that marks something proposed (a proposed connector's sleeve, `edges/proposed.ts`),
+   * in `color`. `color` stays a real colour either way: only an emitter turns this into its own
+   * kind of paint (an SVG pattern, `render/svg/markers.ts`'s `hatchRef`).
+   */
+  pattern?: 'hatch';
 }
 
 export type TextAlign = 'start' | 'middle' | 'end';
@@ -68,13 +75,6 @@ export interface PathShape {
   /** How overlapping parts of one path fill. Absent is the usual rule; a drawing with a hole cut
    *  through it (a style's own artwork) says `evenodd`. */
   fillRule?: 'evenodd';
-  /**
-   * A gap `width` wide cut along the middle of the stroke, see-through, so the stroke reads as two
-   * parallel lines (a proposed connector, `edges/proposed.ts`). `reach` is how wide the cut-out
-   * region keeps what is drawn around the line, and `bounds` holds the whole path in its own
-   * coordinates.
-   */
-  hollow?: { width: number; reach: number; bounds: { x: number; y: number; width: number; height: number } };
 }
 
 export interface TextShape {

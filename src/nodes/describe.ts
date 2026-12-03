@@ -23,6 +23,7 @@ import { artSlotOf, shapeKindOf } from '../document/style';
 import { BOUNDARY_HEADER_HEIGHT } from '../document/boundaryHeader';
 import { ADAPTER_BODY_INSET, ARTIFACT_GLYPH_WIDTH, DS_GLYPH_HEIGHT, DS_GLYPH_TOP, MODULE_GLYPH_WIDTH, PORT_GLYPH_WIDTH, SCHEDULER_GLYPH_WIDTH, dataStoreGlyphTop, dataStoreScale, isGlyphComponentKind, isGlyphServiceKind, isGlyphShape, setWordsMeasure } from '../document/dataStoreGeometry';
 import { queueTubeSpan } from '../document/queueGeometry';
+import { HATCH_STEP, HATCH_TOWARD_CANVAS, HATCH_WIDTH } from '../render/hatch';
 import { roughenPath } from '../render/roughness/roughPath';
 import { bowControlPoint, roughEllipsePath, roughRectOvershootPath, roughRectPath } from '../render/roughness/roughRect';
 import { jitter } from '../render/roughness/seed';
@@ -422,10 +423,6 @@ export function describeNode(node: DraftNode, ctx: DescribeContext): DisplayList
 
 /** How far a proposed drawing's fill is taken toward the canvas: an outline with a wash, not a surface. */
 const PROPOSED_WASH = 0.62;
-/** How far its hatching is taken from the outline's colour toward the canvas. */
-const PROPOSED_HATCH = 0.55;
-/** Between two hatch lines, across them: wide enough to read as a texture at half size. */
-const PROPOSED_HATCH_STEP = 7;
 /** The word, in the caption style a kind is named in (`variantCaption`). */
 export const PROPOSED_WORD = 'PROPOSED';
 
@@ -471,7 +468,7 @@ function hatched(shapes: Shape[], ctx: DescribeContext, scale: number): Shape[] 
   const hatch: Shape = {
     t: 'group',
     clip: { paths: silhouettes },
-    children: [{ t: 'path', d: hatchPath(bounds, PROPOSED_HATCH_STEP / scale), fill: 'none', stroke: { color: mix(outline ?? ctx.theme.textMuted, canvas, PROPOSED_HATCH), width: 1 / scale } }],
+    children: [{ t: 'path', d: hatchPath(bounds, HATCH_STEP / scale), fill: 'none', stroke: { color: mix(outline ?? ctx.theme.textMuted, canvas, HATCH_TOWARD_CANVAS), width: HATCH_WIDTH / scale } }],
   };
   // Over the fills and under the words: placed before the first word or mark drawn after the drawing.
   const out: Shape[] = [];

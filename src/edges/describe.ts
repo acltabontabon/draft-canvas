@@ -28,7 +28,7 @@ import {
   type Side,
 } from './routing';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from './kindStyle';
-import { maskBounds, proposedStrokes } from './proposed';
+import { proposedSleeve } from './proposed';
 import { badgeCrowds, badgePoint } from './badgePoint';
 import { describeAttachmentChips } from './attachmentChips';
 import { connectorMarkRow, markRowAttachmentsWidth } from './connectorMarks';
@@ -340,26 +340,18 @@ export function describeEdge(
   const crossings = ctx.crossings ?? [];
   const drawn = (suffix: string) =>
     bridgePath(connectorStrokePath(styledPath, `${seed}:${suffix}`, profile, true, crossings.length > 0), crossings);
-  // A proposed connector is two thin lines: its own path stroked wide in its colour with a gap cut
-  // out of its middle, see-through, and the markers on the path as they are (`edges/proposed.ts`).
+  // A proposed connector is the connector as it always is, over a sleeve of hatching along the same
+  // path: square-ended, never dashed, the hatching a proposed shape wears (`edges/proposed.ts`).
   // Mirrors `DraftEdgeView.tsx`.
   const proposed = ctx.proposedEdges ? ctx.proposedEdges.has(edge.id) : edge.proposed === true;
-  const strokes = proposed ? proposedStrokes(lineWidth) : undefined;
   const mainD = drawn('0');
   const line: Shape[] = [
-    {
-      t: 'path',
-      d: mainD,
-      fill: 'none',
-      stroke: strokes ? { ...strokeBase, width: strokes.casing } : strokeBase,
-      ...(strokes ? { hollow: { width: strokes.hollow, reach: strokes.reach, bounds: maskBounds(mainD, strokes.reach) } } : { markerEnd, markerStart: markerEnd ? originRef(color) : undefined }),
-    },
-    // The markers of a proposed line, on the same path outside the mask: the arrowhead and the
-    // origin dot stay exactly the connector's own. Where a directed line leaves its shape: the
-    // origin dot. Mirrors `DraftEdgeView.tsx`.
-    ...(strokes && markerEnd ? ([{ t: 'path', d: mainD, fill: 'none', markerEnd, markerStart: originRef(color) }] as Shape[]) : []),
-    // A second, lighter pass of a hand-drawn line would fill in the gap between the two.
-    ...(profile.strokes === 2 && !proposed
+    ...(proposed
+      ? ([{ t: 'path', d: mainD, fill: 'none', stroke: { color, width: proposedSleeve(lineWidth), linecap: 'butt', pattern: 'hatch' } }] as Shape[])
+      : []),
+    // Where a directed line leaves its shape: the origin dot. Mirrors `DraftEdgeView.tsx`.
+    { t: 'path', d: mainD, fill: 'none', stroke: strokeBase, markerEnd, markerStart: markerEnd ? originRef(color) : undefined },
+    ...(profile.strokes === 2
       ? ([
           {
             t: 'path',

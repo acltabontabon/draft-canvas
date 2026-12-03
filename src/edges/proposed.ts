@@ -1,115 +1,41 @@
 /**
- * How a proposed connector is drawn: as two thin parallel lines with nothing between them, the
- * connector's own path stroked wide in its colour with a narrower stroke of the same path cut out
- * of it (an SVG mask), so whatever is behind the line (a Boundary's fill, a style's backdrop, a
- * transparent export's page) shows through the gap. The arrowhead and the origin dot are drawn
- * on the path as they always are, outside the mask, and any dash is the connector's own (a dashed
- * proposed connector is a dashed double line), so what the line means reads as it always does,
- * and nothing about where it runs changes: the same path, the same markers, the same route.
+ * How a proposed connector is drawn: the connector exactly as it always is (its width, its dash,
+ * its arrowhead and origin dot) over a sleeve, a narrow band of the same path hatched in the
+ * connector's colour, the hatching a proposed shape is filled with (`render/hatch.ts`). The line
+ * says what the relationship is; the sleeve says it is not built yet. The sleeve is never dashed,
+ * so a dashed proposed connector still reads as dashed, and it is see-through: the hatching and its
+ * wash are the connector's colour at an opacity, never a colour mixed toward the canvas, so a
+ * Boundary's fill, a style's backdrop or a transparent export's page shows through it.
+ *
+ * Nothing about where the line runs changes: the sleeve is stroked along the very path drawn (the
+ * wobble and the crossing bridges included), with square ends so it stops where the line meets a
+ * shape, and it takes no pointer events, so the hit area is the connector's own.
+ *
+ * It was two thin lines with the middle cut out by a mask, one mask per connector. That read as
+ * heavy and unfinished, and a mask is costly: the browser draws its whole region every time the
+ * line is drawn, and a loose one once cost a drag many times what the line did. The sleeve is a
+ * plain stroke painted with a pattern the whole picture shares, one per colour.
  *
  * Not a dash and not a colour: a dash says how a connector is read (`kindStyle.ts`), and colour is
- * the person's. Shared by both connector renderers (`canvas/DraftEdgeView.tsx`, `edges/describe.ts`).
+ * the person's. Shared by both connector renderers (`canvas/DraftEdgeView.tsx`, `edges/describe.ts`)
+ * and the pattern, painted as `render/hatch.ts`'s `HATCH_PAINT`, by `render/svg/markers.ts`'s
+ * `hatchDefs`.
  *
  * Which connectors are drawn so is not decided here: it is what the file leaves out of what exists
  * (`document/proposed.ts`'s `proposedIn`), the analyses' rule, so the canvas, every export and a
  * step shown as it is all agree with what the checks read.
  */
 
-/**
- * The strokes for a line of `width`: the visible pair's outer edge (`casing`), the gap cut out of
- * it (`hollow`), and how far the mask lets the line's own glow reach either side (`reach`: a
- * selected or explained connector's drop shadow is drawn before the mask is applied).
- */
-export function proposedStrokes(width: number): { casing: number; hollow: number; reach: number } {
-  const gap = Math.max(2.4, width * 1.6);
-  const line = Math.max(1, width * 0.75);
-  const casing = Math.round((gap + line * 2) * 100) / 100;
-  return { casing, hollow: Math.round(gap * 100) / 100, reach: casing + 24 };
-}
+/** The sleeve's narrowest and widest: wide enough to hold a stroke of hatching, never a band. */
+const SLEEVE_MIN = 8;
+const SLEEVE_MAX = 12;
 
 /**
- * A rectangle in the path's own coordinates that holds all of it, with `pad` on every side, for a
- * mask in user space (a straight line has no height, and a mask sized to its box would show
- * nothing). Kept tight: the browser draws a mask's whole region every time the line is drawn, so a
- * loose one cost a drag many times what the line did. A curve stays inside its control points; an
- * arc (a crossing's bridge) is held by its end points widened by its radius. Bounded by the length
- * of `d`; a path it cannot read is held by every number in it, taken as both an x and a y, which
- * is loose but never cuts the line short.
+ * The sleeve's width for a line of `width`. Every connector weight today is under a third of the
+ * narrowest, so the sleeve keeps one width, and does not jump when a selected or presented line
+ * thickens: that is the line's to say.
  */
-export function maskBounds(d: string, pad: number): { x: number; y: number; width: number; height: number } {
-  const tokens = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gu) ?? [];
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let x = 0;
-  let y = 0;
-  let startX = 0;
-  let startY = 0;
-  const take = (px: number, py: number, reach = 0) => {
-    if (px - reach < minX) minX = px - reach;
-    if (py - reach < minY) minY = py - reach;
-    if (px + reach > maxX) maxX = px + reach;
-    if (py + reach > maxY) maxY = py + reach;
-  };
-  let command = '';
-  for (let at = 0; at < tokens.length; ) {
-    const token = tokens[at]!;
-    if (/^[a-zA-Z]$/u.test(token)) {
-      command = token;
-      at += 1;
-      if (command === 'Z' || command === 'z') {
-        x = startX;
-        y = startY;
-      }
-      continue;
-    }
-    const relative = command === command.toLowerCase();
-    const upper = command.toUpperCase();
-    const size = upper === 'H' || upper === 'V' ? 1 : upper === 'M' || upper === 'L' || upper === 'T' ? 2 : upper === 'S' || upper === 'Q' ? 4 : upper === 'C' ? 6 : upper === 'A' ? 7 : 0;
-    const values = size === 0 || at + size > tokens.length ? [] : tokens.slice(at, at + size).map(Number);
-    if (values.length === 0 || values.some((value) => !Number.isFinite(value))) return looseBounds(tokens, pad);
-    at += size;
-    const ox = relative ? x : 0;
-    const oy = relative ? y : 0;
-    if (upper === 'H') x = ox + values[0]!;
-    else if (upper === 'V') y = oy + values[0]!;
-    else if (upper === 'A') {
-      const radius = Math.max(Math.abs(values[0]!), Math.abs(values[1]!));
-      take(x, y, radius);
-      x = ox + values[5]!;
-      y = oy + values[6]!;
-      take(x, y, radius);
-    } else {
-      for (let pair = 0; pair < size - 2; pair += 2) take(ox + values[pair]!, oy + values[pair + 1]!);
-      x = ox + values[size - 2]!;
-      y = oy + values[size - 1]!;
-    }
-    take(x, y);
-    if (upper === 'M') {
-      startX = x;
-      startY = y;
-      // Coordinates after a moveto are linetos.
-      command = relative ? 'l' : 'L';
-    }
-  }
-  if (minX > maxX) return looseBounds(tokens, pad);
-  const left = Math.floor(minX - pad);
-  const top = Math.floor(minY - pad);
-  return { x: left, y: top, width: Math.ceil(maxX + pad) - left, height: Math.ceil(maxY + pad) - top };
+export function proposedSleeve(width: number): number {
+  return Math.min(SLEEVE_MAX, Math.max(SLEEVE_MIN, Math.round(width * 3 * 100) / 100));
 }
 
-function looseBounds(tokens: readonly string[], pad: number): { x: number; y: number; width: number; height: number } {
-  let low = Infinity;
-  let high = -Infinity;
-  for (const token of tokens) {
-    const value = Number(token);
-    if (!Number.isFinite(value)) continue;
-    if (value < low) low = value;
-    if (value > high) high = value;
-  }
-  if (low > high) return { x: 0, y: 0, width: 0, height: 0 };
-  const at = Math.floor(low - pad);
-  const size = Math.ceil(high + pad) - at;
-  return { x: at, y: at, width: size, height: size };
-}

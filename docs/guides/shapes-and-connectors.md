@@ -73,12 +73,12 @@ Select shapes or connectors and choose **Mark as proposed**: from **Details** on
 selected. **Mark as existing** takes it back. Each is one undo step.
 
 A proposed shape is drawn as an outline over a hatched fill, with the word **PROPOSED** above it. A
-proposed connector is drawn as two thin lines with nothing between them, so a boundary or a
-backdrop shows through, keeping its arrowhead and, for an asynchronous one, its dashes. Nothing
+proposed connector keeps its own line, arrowhead and, for an asynchronous one, its dashes, over a
+faint band of the same hatching, so a boundary or a backdrop still shows through. Nothing
 moves and nothing changes size: the marks show in every style, in light and dark, while presenting
 and in exported images.
 
-![Pricing and Tax rules drawn hatched under PROPOSED, their connectors as two thin lines, and the Checks list saying the proposed parts and relations are not read.](../media/guides/proposed-change.png)
+![Pricing and Tax rules drawn hatched under PROPOSED, their connectors over a hatched band, and the Checks list saying the proposed parts and relations are not read.](../media/guides/proposed-change.png)
 
 - A connector to a proposed shape is proposed too, marked or not. So is a Junction that only led
   to or from what is proposed, with its other connectors.

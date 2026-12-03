@@ -687,7 +687,20 @@ test.describe('journeys', () => {
     // The connector into Pricing, from ⌘K.
     await clickEdge(page, page.locator('.react-flow__edge[data-id="e4"] .dc-edge-line'));
     await runCommand(page, 'Mark as proposed');
-    await expect(page.locator('.react-flow__edge[data-id="e4"] .dc-edge-proposed')).toHaveCount(1);
+    const sleeve = page.locator('.react-flow__edge[data-id="e4"] .dc-edge-proposed');
+    await expect(sleeve).toHaveCount(1);
+    // The sleeve is painted with a hatching the canvas defines, under the line, and never hit: the
+    // connector's own hit path is still what a click takes, so it stays selected through it.
+    const paint = await sleeve.evaluate((path) => {
+      const id = /url\(["']?#([^"')]+)/u.exec(path.getAttribute('stroke') ?? '')?.[1];
+      return { defined: Boolean(id && document.getElementById(id)?.tagName.toLowerCase() === 'pattern'), events: getComputedStyle(path).pointerEvents, under: path.nextElementSibling?.classList.contains('dc-edge-line') };
+    });
+    expect(paint).toEqual({ defined: true, events: 'none', under: true });
+    await expect(page.locator('.react-flow__edge[data-id="e4"].selected')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await clickEdge(page, page.locator('.react-flow__edge[data-id="e4"] .dc-edge-line'));
+    await expect(page.locator('.react-flow__edge[data-id="e4"].selected')).toHaveCount(1);
+    await expect(sleeve).toHaveCount(1);
     await page.keyboard.press('Escape');
 
     // Checks read what exists: the loop runs through what is only proposed, so it is not there.

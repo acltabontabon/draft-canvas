@@ -100,8 +100,8 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   in two views, and a walkthrough that goes inside and comes back out.
 - **Proposed changes** — Mark shapes and connectors as proposed to sketch a change in the diagram
   it would change: a proposed shape is drawn hatched with the word **PROPOSED**, a proposed
-  connector as two thin lines. Checks, impact, outage walks, the command line and agents read what
-  exists and list what is proposed on its own; **Include proposed** in **Checks**,
+  connector over a faint band of the same hatching. Checks, impact, outage walks, the command line
+  and agents read what exists and list what is proposed on its own; **Include proposed** in **Checks**,
   `--with-proposed` and `include: ["proposed"]` read the design as it would be. A step can
   **Show as it is** or **Show as proposed** while presenting. See
   [Proposed changes](docs/guides/shapes-and-connectors.md#proposed-changes).
