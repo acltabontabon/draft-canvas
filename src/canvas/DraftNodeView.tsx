@@ -47,6 +47,7 @@ import { drawingPeerCount } from '../store/appearances';
 import { sameMarkPlace } from './sameMark';
 import '../styles/appearances.css';
 import { useUiStore } from '../store/uiStore';
+import { useAuthoring } from '../store/authoring';
 import { useDiagramStyle } from './useDiagramStyle';
 import { useThemeValue } from '../theme/useTheme';
 import { SvgSurface } from './SvgSurface';
@@ -82,6 +83,9 @@ const EMPHASIS_BLEED = 12;
 export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, height }: NodeProps) {
   const node = useEditorStore((state) => selectNode(state.document, id));
   const mode = useEditorStore((state) => state.mode);
+  // Whether the diagram is being drawn (`store/authoring.ts`): two booleans, so a shape re-renders
+  // only when the answer changes. `mode` is asked only by what presenting itself changes.
+  const authoring = useAuthoring();
   // A string, not an object: the selector runs for every node on every store
   // change, and only the nodes whose tier actually flips re-render.
   const explainTier = useEditorStore((state) => explainTierFor(state, id));
@@ -230,8 +234,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   useEffect(() => {
     if (!editRequested) return;
     useUiStore.getState().requestEdit(null);
-    if (mode !== 'present' && useUiStore.getState().readOnly === null) setEditing(true);
-  }, [editRequested, mode]);
+    if (authoring) setEditing(true);
+  }, [editRequested, authoring]);
 
   useLayoutEffect(() => {
     if (!editing) return;
@@ -445,16 +449,16 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
 
   // Doesn't depend on `node`, so — like `shapes` above — this is computed and its effect run
   // unconditionally, ahead of the `!node` early return below.
-  // A view-only collaborator's copy refuses every change, so it offers no handles to make one.
-  const viewOnly = useUiStore((state) => state.readOnly !== null);
-  const readOnly = mode === 'present' || viewOnly;
+  // A diagram that is being read (the viewer) or presented refuses every change, so it offers no
+  // handles to make one.
+  const readOnly = !authoring;
 
   // The same geometry the display list above was drawn from (it is kept by the sequence's identity),
   // so every target sits exactly on what it is for.
   const sequenceLayout = useMemo(
-    () => (isSequence && liveNode && mode !== 'present' && (hovered || selected || sequenceBusy) ? sequenceLayoutFor(liveNode, describeContext(theme, diagramStyle)) : null),
+    () => (isSequence && liveNode && authoring && (hovered || selected || sequenceBusy) ? sequenceLayoutFor(liveNode, describeContext(theme, diagramStyle)) : null),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `participantIcons` is the redraw signal for loaded logos.
-    [isSequence, liveNode, mode, hovered, selected, sequenceBusy, theme, diagramStyle, participantIcons],
+    [isSequence, liveNode, authoring, hovered, selected, sequenceBusy, theme, diagramStyle, participantIcons],
   );
 
   // `NodeResizer` below is only rendered while `!readOnly`, so switching to Presentation Mode

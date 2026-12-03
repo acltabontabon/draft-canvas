@@ -52,12 +52,5 @@ export function hitRingVariables(zoom: number): Record<string, string> {
   };
 }
 
-let coarseQuery: MediaQueryList | null | undefined;
-
-/** Whether the primary pointer is a finger — read from one cached media query, never per frame. */
-export function coarsePointer(): boolean {
-  if (coarseQuery === undefined) {
-    coarseQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
-  }
-  return coarseQuery?.matches ?? false;
-}
+// One definition of "a finger" for the canvas, the chrome and the workspace policy: `lib/pointer.ts`.
+export { coarsePointer } from '../lib/pointer';

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument, createNode } from '../src/document/factory';
 import type { DraftDocument } from '../src/document/types';
 import { useEditorStore } from '../src/store/editorStore';
-import { useUiStore } from '../src/store/uiStore';
+import { useUiStore, viewingIn } from '../src/store/uiStore';
 import { useDocumentSession, type DocumentSession } from '../src/store/useDocumentSession';
 import { __setRepository, QuotaExceededError, type DraftRepository } from '../src/storage';
 import { setFileSaver } from '../src/export/download';
@@ -105,8 +105,10 @@ describe('protected shared diagram lifecycle', () => {
     await act(async () => { expect(await session().sharedLink!.unlock('separate copper river phrase')).toBeNull(); });
     expect(session().sharedLink?.locked).toBe(false);
     expect(useEditorStore.getState().document.nodes[0]?.text).toBe('Private orders');
-    expect(useEditorStore.getState().mode).toBe('present');
+    // Read in the viewer, which is not a presentation: the diagram is locked by its access alone.
+    expect(useEditorStore.getState().mode).toBe('edit');
     expect(useUiStore.getState().readOnly).not.toBeNull();
+    expect(viewingIn(useUiStore.getState())).toBe(true);
     expect(save).not.toHaveBeenCalled();
     act(() => session().sharedLink!.lock());
     expect(session().sharedLink?.locked).toBe(true);

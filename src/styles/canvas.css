@@ -394,7 +394,7 @@
 }
 
 /* Present mode keeps the handles in the DOM but out of sight. */
-.dc-editor[data-mode='present'] .dc-handle {
+.dc-editor:not([data-authoring]) .dc-handle {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none;
@@ -458,7 +458,7 @@
 }
 
 /* Present keeps its own reveals on hover but has nothing to select. */
-.dc-editor[data-mode='present'] .react-flow__edge-interaction {
+.dc-editor:not([data-authoring]) .react-flow__edge-interaction {
   cursor: default;
 }
 
@@ -665,7 +665,7 @@
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--dc-selection) 25%, transparent);
 }
 
-.dc-editor[data-mode='present'] .dc-edge-endpoint {
+.dc-editor:not([data-authoring]) .dc-edge-endpoint {
   display: none;
 }
 
@@ -745,7 +745,7 @@
   }
 }
 
-.dc-editor[data-mode='present'] .dc-edge-bend {
+.dc-editor:not([data-authoring]) .dc-edge-bend {
   display: none;
 }
 
@@ -6609,7 +6609,7 @@
   cursor: crosshair;
 }
 
-.dc-editor[data-mode='present'] .react-flow__pane {
+.dc-editor:not([data-authoring]) .react-flow__pane {
   cursor: grab;
 }
 

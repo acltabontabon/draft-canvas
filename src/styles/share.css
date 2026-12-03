@@ -23,7 +23,11 @@
 .dc-reader-header-actions > .dc-button { border-radius: var(--dc-radius-pill); }
 .dc-reader-header .dc-reader-toggle { display: inline-flex; }
 .dc-shared-reader { background: color-mix(in srgb, var(--dc-selection) 3%, var(--dc-canvas)); }
-.dc-reader-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; }
+/* The viewer shares the editor's skeleton (`EditorScreen`): one root, one body, one canvas, so a
+   change of experience never remounts the diagram. Its chrome is rendered into the two places kept
+   for it, above the canvas and below it, which lay out as if they were not there. */
+.dc-viewer-top, .dc-viewer-below { display: contents; }
+.dc-shared-reader > .dc-editor-body { position: relative; flex-direction: column; min-width: 0; padding: 0 24px; overflow: hidden; }
 .dc-reader-sidebar { display: none; position: absolute; inset: 16px auto auto 24px; width: min(260px, calc(100% - 48px)); max-height: calc(100% - 32px); overflow: auto; padding: 14px; background: var(--dc-surface); border: 1px solid var(--dc-border); border-radius: 10px; box-shadow: 0 8px 28px var(--dc-shadow); z-index: 30; }
 .dc-reader-sidebar-heading { display: flex; align-items: center; justify-content: space-between; margin: 0 9px 12px; }
 .dc-reader-sidebar-heading .dc-reader-label { margin: 0; }
@@ -58,8 +62,7 @@
 .dc-reader-step-number { display: grid; place-items: center; width: 23px; height: 23px; border: 1px solid var(--dc-border); border-radius: 50%; background: var(--dc-surface); font-size: 11px; flex-shrink: 0; }
 .dc-reader-steps button[aria-current] .dc-reader-step-number { background: var(--dc-selection); color: var(--dc-canvas); border-color: var(--dc-selection); }
 .dc-reader-browse { justify-content: space-between; margin-top: 24px; font-size: 11px; }
-.dc-reader-main { padding: 0 24px; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.dc-reader-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 4px 12px; }
+.dc-reader-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-inline: 24px; padding: 8px 4px 12px; }
 .dc-reader-heading > div { min-width: 0; }
 .dc-reader-heading > .dc-reader-view-only { flex-shrink: 0; padding: 7px 11px; border: 1px solid var(--dc-border); border-radius: var(--dc-radius-pill); }
 .dc-reader-eyebrow { margin: 0 0 6px; color: var(--dc-selection); font-size: 10px; font-weight: 600; line-height: 1.5; text-transform: uppercase; letter-spacing: 1.5px; }
@@ -89,7 +92,8 @@
 .dc-reader-details { display: flex; flex-shrink: 0; justify-content: space-between; gap: 16px; margin-top: 12px; padding: 14px 20px; border: 1px solid var(--dc-border); border-radius: 12px; background: var(--dc-surface); max-height: 220px; overflow: auto; }
 .dc-reader-details > div:first-child { flex: 1; min-width: 0; }
 .dc-reader-details > div:last-child { display: flex; align-items: flex-start; gap: 6px; }
-.dc-reader-footer { display: flex; justify-content: space-between; gap: 12px; padding: 8px 28px; font-size: 11px; color: var(--dc-text-muted); }
+.dc-reader-footer { display: flex; flex-shrink: 0; justify-content: space-between; gap: 12px; padding: 8px 4px; font-size: 11px; color: var(--dc-text-muted); }
+.dc-reader-footer:empty { display: none; }
 .dc-reader-footer > span { display: flex; align-items: center; gap: 5px; }
 
 /* Reader annotations borrow the outage walk’s marker strokes; the full text stays in a readable card. */
@@ -201,8 +205,8 @@
 
 @media (max-width: 760px) {
   .dc-reader-brand .dc-reader-muted { display: none; }
-  .dc-reader-main { padding: 0 12px; }
-  .dc-reader-heading { padding: 10px 4px 16px; }
+  .dc-shared-reader > .dc-editor-body { padding: 0 12px; }
+  .dc-reader-heading { margin-inline: 12px; padding: 10px 4px 16px; }
   .dc-reader-eyebrow { font-size: 9px; letter-spacing: 1px; }
   .dc-reader-canvas { border-radius: 10px; }
   .dc-reader-heading h1 { font-size: 25px; }

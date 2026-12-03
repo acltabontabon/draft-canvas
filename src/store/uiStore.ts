@@ -6,6 +6,7 @@ import type { ArrangeFix } from '../lib/arrangeFixes';
 import type { Preset } from '../lib/presets';
 import { ANY_CANDIDATE, dismissalKey } from '../continuation/dismissal';
 import type { DismissalKey, MaterializedContinuation } from '../continuation';
+import { experienceFor, type ViewerReason, type Workspace } from '../capability/policy';
 import { EMPTY_PLACES, type Places } from '../depth/history';
 import type { DepthPath } from '../depth/tree';
 import type { Accent, DraftDocument, DraftEdge, DraftInk, DraftNode, DraftViewport, InkColor, OpenPointTarget } from '../document/types';
@@ -623,6 +624,33 @@ export interface UiStore {
   /** `collaborative`: a collaborator's copy in a live session (view-only, or a session that ended), not a share link. */
   readOnly: { sharedTitle: string; collaborative?: true } | null;
   /**
+   * Whether this window has room for the editor (`capability/policy.ts`). A fact about the window
+   * and nothing more: it locks nothing by itself. `'adequate'` until the window is measured
+   * (`store/capabilityWatch.ts`), which happens before the first paint. Transient.
+   */
+  workspace: Workspace;
+  /** The person asked to look without editing ("View only"). Theirs to undo; dropped with the diagram. Transient. */
+  viewOnlyRequested: boolean;
+  /**
+   * The local reason the viewer is on screen, as last committed: the window is too small to edit
+   * in (`'workspace'`), or the person chose to look (`'requested'`). `null` when neither holds.
+   * This, not what the window or the person would like next, is what locks the diagram: a change
+   * is decided first and committed here once nothing is in flight (`commands/experience.ts`).
+   *
+   * Read-only access is not kept here. It is `readOnly`, and it puts the viewer on screen by being
+   * set, with nothing to commit and nothing that can lag behind it (`viewingIn`). So permission is
+   * never a state this field has to catch up with, and lifting it leaves whatever is here in charge.
+   * Being in the viewer is not presenting: `editorStore.mode` says that.
+   * Never saved, undone, shared or exported.
+   */
+  viewerFor: Exclude<ViewerReason, 'permission'> | null;
+  /**
+   * A change to the viewer that is waiting for a gesture already under way to finish. While set,
+   * nothing new is authored (`editorStore`'s `authoringHeld`), and the gesture in hand ends by its
+   * own rules. Cleared by committing the change or by its cause going away.
+   */
+  experiencePending: { reason: Exclude<ViewerReason, 'permission'> } | null;
+  /**
    * A past revision is on screen in the history lens (`canvas/HistoryLens.tsx`): the live diagram is
    * hidden and takes no edits from here until the lens closes. Changes from elsewhere (a
    * collaborator, an agent) still land on the live diagram underneath. Transient.
@@ -1042,6 +1070,11 @@ export interface UiStore {
   clearFitRequest: (id: number) => void;
   setExportOpen: (open: boolean) => void;
   setReadOnly: (readOnly: UiStore['readOnly']) => void;
+  setWorkspace: (workspace: Workspace) => void;
+  setViewOnlyRequested: (requested: boolean) => void;
+  /** The one write that puts the viewer on screen, or takes it off, for a local reason. Called by `commands/experience.ts` once nothing is in flight. */
+  commitViewer: (reason: UiStore['viewerFor']) => void;
+  setExperiencePending: (pending: UiStore['experiencePending']) => void;
   setHistoryLens: (open: boolean) => void;
   setAboutOpen: (open: boolean, view?: 'about' | 'whats-new') => void;
   setDiagnosticsOpen: (open: boolean) => void;
@@ -1281,6 +1314,10 @@ export const useUiStore = create<UiStore>((set, get) => ({
   bringToStableOpen: false,
   collabSettingsOpen: false,
   readOnly: null,
+  workspace: 'adequate',
+  viewOnlyRequested: false,
+  viewerFor: null,
+  experiencePending: null,
   historyLens: false,
   toasts: [],
   quickConnect: null,
@@ -1400,7 +1437,20 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setExportOpen: (exportOpen) => set({ exportOpen, ...(!exportOpen ? { shareFromHere: false } : {}) }),
   // A diagram that takes no edits has nothing in hand to place: left there, the next click would
   // try to put a drawing on a diagram that is being read, or on the live one behind the lens.
-  setReadOnly: (readOnly) => set(readOnly ? { readOnly, junctionPlacing: null } : { readOnly }),
+  // A diagram that takes no edits has nothing in hand to place: left there, the next click would
+  // try to put a drawing on a diagram that is being read, or on the live one behind the lens.
+  // Access taken away is the viewer, at once: `viewingIn` reads `readOnly` itself, so there is no
+  // second write for the lock to wait on, and a change that was waiting has nothing left to wait for.
+  setReadOnly: (readOnly) => set(readOnly ? { readOnly, junctionPlacing: null, experiencePending: null } : { readOnly }),
+  setWorkspace: (workspace) => set((state) => (state.workspace === workspace ? state : { workspace })),
+  setViewOnlyRequested: (viewOnlyRequested) => set((state) => (state.viewOnlyRequested === viewOnlyRequested ? state : { viewOnlyRequested })),
+  commitViewer: (viewerFor) =>
+    set((state) =>
+      state.viewerFor === viewerFor && state.experiencePending === null
+        ? state
+        : { viewerFor, experiencePending: null, ...(viewerFor ? { junctionPlacing: null } : {}) },
+    ),
+  setExperiencePending: (experiencePending) => set({ experiencePending }),
   setHistoryLens: (historyLens) => set(historyLens ? { historyLens, junctionPlacing: null } : { historyLens }),
   setAboutOpen: (aboutOpen, aboutView = 'about') => set({ aboutOpen, aboutView }),
   setDiagnosticsOpen: (diagnosticsOpen) => set({ diagnosticsOpen }),
@@ -1798,11 +1848,41 @@ function reidentify(previous: ContinuationOffer, next: ContinuationOffer): Conti
 
 /**
  * Whether the diagram takes no edits just now: opened read-only (a share link, a view-only
- * collaborator), showing a past revision in the history lens, or showing a flow being traced. The one
+ * collaborator), shown in the viewer (a window too small to edit in, or the person's own "View
+ * only"), showing a past revision in the history lens, or showing a flow being traced. The one
  * answer the store refuses edits by (`editorStore`'s `editingLocked`) and chrome offering an edit asks.
  */
-export function editingLockedIn(ui: Pick<UiStore, 'readOnly' | 'flowTrace' | 'historyLens'>): boolean {
-  return Boolean(ui.readOnly || ui.flowTrace || ui.historyLens);
+export function editingLockedIn(ui: Pick<UiStore, 'readOnly' | 'viewerFor' | 'flowTrace' | 'historyLens'>): boolean {
+  return Boolean(ui.readOnly || ui.viewerFor || ui.flowTrace || ui.historyLens);
+}
+
+/**
+ * Whether the viewer is on screen: the diagram is being read, not drawn, through this window.
+ * Read-only access says so by itself; the window and the person's own choice say so once committed
+ * (`viewerFor`). The one question for "which experience is this".
+ */
+export function viewingIn(ui: Pick<UiStore, 'readOnly' | 'viewerFor'>): boolean {
+  // Truthiness, not `!== null`: a state built by hand for a command or a test may leave either out.
+  return Boolean(ui.readOnly) || Boolean(ui.viewerFor);
+}
+
+/**
+ * Why the viewer is on screen, or `null` in the editor. When several reasons hold, the one that
+ * cannot be argued with is named first: access, then the person's own choice, then the window.
+ * Only `'permission'` is authorization.
+ */
+export function viewerReasonIn(ui: Pick<UiStore, 'readOnly' | 'viewerFor'>): ViewerReason | null {
+  return ui.readOnly ? 'permission' : (ui.viewerFor ?? null);
+}
+
+/**
+ * The local reason the window and the person ask for now, whatever is committed. Access is left
+ * out on purpose: it needs no committing. `commands/experience.ts` brings `viewerFor` to this, when
+ * it is safe to.
+ */
+export function desiredViewerIn(ui: Pick<UiStore, 'viewOnlyRequested' | 'workspace'>): UiStore['viewerFor'] {
+  const { reason } = experienceFor({ permission: false, requested: ui.viewOnlyRequested, workspace: ui.workspace });
+  return reason === 'permission' ? null : reason;
 }
 
 /**

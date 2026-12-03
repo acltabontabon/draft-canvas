@@ -8,6 +8,7 @@ import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../../lib/isEditableTar
 import { motionMs } from '../../lib/motion';
 import { isInteracting, useEditorStore, type ArrangePreset } from '../../store/editorStore';
 import { useUiStore, type ArrangeDirection, type ArrangePreview, type ArrangeShow } from '../../store/uiStore';
+import { useAuthoring } from '../../store/authoring';
 import { Button } from '../common/Button';
 import { LayoutNotes } from './LayoutBusyBar';
 import { SegmentedControl } from '../common/SegmentedControl';
@@ -61,7 +62,7 @@ export function ArrangeBar() {
   const preview = useUiStore((state) => state.arrangePreview);
   const document = useEditorStore((state) => state.document);
   const path = useEditorStore((state) => state.path);
-  const editing = useEditorStore((state) => state.mode === 'edit');
+  const editing = useAuthoring();
   const locked = useUiStore((state) => Boolean(state.readOnly || state.flowTrace));
   const stale = preview !== null && (!editing || locked || document !== preview.base || path !== preview.path);
   const { setViewport, getViewport } = useReactFlow();

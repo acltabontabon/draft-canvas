@@ -60,6 +60,7 @@ import { isEdgeFocused, lensFlow, useEditorStore, type EditorStore } from '../st
 import { outageEdgeOf } from '../store/outage';
 import { selectEdge, selectNode } from '../store/selectors';
 import { useUiStore } from '../store/uiStore';
+import { useAuthoring } from '../store/authoring';
 import { useDiagramStyle } from './useDiagramStyle';
 import { useThemeValue } from '../theme/useTheme';
 import { FONTS, cssFont } from '../render/text/fonts';
@@ -313,6 +314,9 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // During an outage walk: a string out of the room's one memoized reading — see `store/outage.ts`.
   const outageReading = useEditorStore((state) => outageEdgeOf(state, id));
   const mode = useEditorStore((state) => state.mode);
+  // Whether the diagram is being drawn (`store/authoring.ts`): what every editing affordance here
+  // asks. `mode` is asked only by what presenting itself changes.
+  const authoring = useAuthoring();
   // Identity-stable out of a per-document index — see `DraftNodeView`'s matching subscription.
   const openPoints = useEditorStore((state) => unresolvedOpenPointsFor(state.document.openPoints, { kind: 'edge', id }));
   // Bound to this edge's own id here, since `AttachmentActions` takes only an attachment id — the
@@ -551,8 +555,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     // double-click refuses it too, and the inspector's name field is where it is renamed.
     // A portal draws no label, so there would be no field to type in or leave.
     // oxlint-disable-next-line react/set-state-in-effect -- one-shot external command, see comment above.
-    if (mode !== 'present' && !compensating && !isPortal && useUiStore.getState().readOnly === null) setEditing(true);
-  }, [editRequested, mode, compensating, isPortal]);
+    if (authoring && !compensating && !isPortal) setEditing(true);
+  }, [editRequested, authoring, compensating, isPortal]);
 
   // Computed here, ahead of the early returns below, purely so the hooks
   // that follow (`lensPulsing`'s state/ref/effect) never run conditionally —
@@ -925,7 +929,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const responseRevealed = selected || hovering || pulseTarget === 'response';
   // The hover emphasis itself is an editing affordance — "click to select this" — so Present, where
   // nothing is selected, keeps only the reveals above.
-  const hoverShown = hovering && !selected && mode === 'edit';
+  const hoverShown = hovering && !selected && authoring;
   const lineWidthNow = Math.max(diagramStyle.connector.lineWidth,
     isActiveStep
       ? 2.6
@@ -1296,7 +1300,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           reason: those key off React Flow's own handle-position lookup,
           which has no notion of this app's per-side offsets or custom routing.
         */}
-        {selected && mode !== 'present' && (
+        {selected && authoring && (
           <ConnectorOverlayPublisher
             edgeId={edge.id}
             routing={edge.routing}
@@ -1313,7 +1317,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             nearby={routeObstacles}
           />
         )}
-        {selected && mode !== 'present' && (
+        {selected && authoring && (
           <EdgeEditHandles
             edge={edge}
             route={route}
@@ -1372,7 +1376,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             data-active={isActiveStep ? 'true' : undefined}
             data-lens-dimmed={lensDimmed ? 'true' : undefined}
             style={{ transform: labelChipTransform(chipSide, chipX, chipY) }}
-            onDoubleClick={() => mode === 'edit' && !edge.compensationFor && useUiStore.getState().readOnly === null && setEditing(true)}
+            onDoubleClick={() => authoring && !edge.compensationFor && setEditing(true)}
           >
             {hasStep && (
               <span className="dc-edge-label-step" style={{ color }}>
@@ -1412,7 +1416,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
                 title={
                   recoveryLayout && (recoveryLayout.primary.truncated || recoveryLayout.secondary.truncated)
                     ? `${recoveryParts!.name} · ${recoveryParts!.operation}`
-                    : drawsSharedLabel && mode === 'edit'
+                    : drawsSharedLabel && authoring
                     ? `${labelLayout?.truncated ? `${displayLabel} — ` : ''}Shared by ${sharedLabel!.members.length} connectors. Click again for the next one.`
                     : labelLayout?.truncated
                       ? displayLabel
@@ -1475,8 +1479,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
               className="dc-edge-condition"
               data-editing={editingCondition ? 'true' : undefined}
               style={{ color }}
-              title={mode === 'edit' && !editingCondition ? 'Double-click to edit' : undefined}
-              onDoubleClick={() => mode === 'edit' && useUiStore.getState().readOnly === null && edge.condition && setEditingCondition(true)}
+              title={authoring && !editingCondition ? 'Double-click to edit' : undefined}
+              onDoubleClick={() => authoring && edge.condition && setEditingCondition(true)}
             >
               {editingCondition ? (
                 <input

@@ -1399,13 +1399,13 @@ kbd {
   background: var(--dc-canvas);
 }
 
-.dc-editor:not([data-mode='present']) .dc-canvas .react-flow {
+.dc-editor[data-authoring] .dc-canvas .react-flow {
   /* React Flow sets `overflow: hidden` inline; the clip keeps the sides and bottom cut as before. */
   overflow: visible !important;
   clip-path: inset(calc(-1 * var(--dc-toolbar-height, var(--dc-bar-height))) 0 0 0);
 }
 
-.dc-editor:not([data-mode='present']) .dc-canvas .react-flow__background {
+.dc-editor[data-authoring] .dc-canvas .react-flow__background {
   top: calc(-1 * var(--dc-toolbar-height, var(--dc-bar-height)));
   height: calc(100% + var(--dc-toolbar-height, var(--dc-bar-height)));
 }

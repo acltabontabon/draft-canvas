@@ -648,8 +648,9 @@ export function useDocumentSession(): DocumentSession {
       // exists only on screen until `makeEditableCopy` is asked for.
       sharedRef.current = true;
       useUiStore.getState().setReadOnly({ sharedTitle: document.metadata.title });
+      // Read in the viewer (`setReadOnly` above put it on screen). It is not a presentation, and is
+      // no longer made to pass for one.
       editorStore.useEditorStore.getState().setDocument(document);
-      editorStore.useEditorStore.getState().setMode('present');
       arriveWith(document, { reopening: false });
       setOpenId(document.metadata.id);
     },

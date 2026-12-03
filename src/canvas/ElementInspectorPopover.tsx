@@ -61,6 +61,7 @@ import { useEditorStore } from '../store/editorStore';
 import { sequenceActions } from '../store/sequenceActions';
 import { replicasField } from '../document/replicas';
 import { editingLockedIn, useUiStore } from '../store/uiStore';
+import { useAuthoring } from '../store/authoring';
 import { nodeIndex } from '../store/selectors';
 import { useThemeValue } from '../theme/useTheme';
 import { Button } from '../ui/common/Button';
@@ -283,7 +284,7 @@ function DrawnElsewhere({ nodeId, same, buildCommandContext }: { nodeId: string;
  * one of the two directions is the focus on screen its item is pressed, and pressing it again
  * leaves the focus, so the two can be flipped between without going anywhere else.
  */
-function ExploreLine({
+export function ExploreLine({
   nodeId,
   reading,
   inside,
@@ -363,8 +364,9 @@ const LEFT_CLEARANCE = 12;
 export function ElementInspectorPopover({ buildCommandContext }: { buildCommandContext: () => CommandContext }) {
   // The shell subscribes to nothing but "which single element, if any" — the body below, with its
   // whole-document subscription, is mounted only while there's a popover to show (or fade out).
+  const authoring = useAuthoring();
   const selectedNodeId = useEditorStore((state) =>
-    state.mode !== 'present' && state.selection.nodes.length === 1 && state.selection.edges.length === 0
+    authoring && state.selection.nodes.length === 1 && state.selection.edges.length === 0
       ? state.selection.nodes[0]!
       : null,
   );

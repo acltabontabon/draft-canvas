@@ -44,6 +44,7 @@ import { WALK_OF_DIAGRAM, walkOfSelection } from '../presentation/walk';
 import { historyCommands } from './evolution';
 import { fileOf, fileWithLiveViewport, outermostSelected, ownsData, useEditorStore, viewLevel } from '../store/editorStore';
 import { pointer, pointerFlow, type UiStore } from '../store/uiStore';
+import { authoringIn } from '../store/authoring';
 import { hostKind } from '../host/hostInfo';
 import { setFollowing, useCollabStore } from '../store/collabStore';
 import { leaveSessionKeepingView, stopHosting } from '../store/collabBridge';
@@ -401,7 +402,7 @@ export function openPointCommands(ctx: CommandContext): Command[] {
   const { selection, document, mode, focus } = ctx.editor;
   const targets = openPointTargetsOf(selection);
   const anchor = targets[0];
-  if (mode !== 'present' && anchor) {
+  if (authoringIn(ctx.editor, ctx.ui) && anchor) {
     const subject = anchor.kind === 'node' ? document.nodes.find((node) => node.id === anchor.id) : undefined;
     commands.push({
       id: 'open-point-add',
@@ -431,7 +432,7 @@ export function openPointCommands(ctx: CommandContext): Command[] {
   // Connected sources. The one entry a diagram with no source ever shows is the way to connect
   // one, and only while editing; the panel itself is listed once the diagram lists a source.
   const listed = document.sources?.length ?? 0;
-  if (mode === 'edit') {
+  if (authoringIn(ctx.editor, ctx.ui)) {
     commands.push({
       id: 'sources-connect',
       title: 'Connect a source…',
