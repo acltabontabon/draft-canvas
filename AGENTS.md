@@ -184,6 +184,43 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   (`tests/agent/review-walkthrough.test.ts` is driven from the schema, so a new field fails until
   it is listed).
 
+### Editor and viewer
+
+- A diagram is drawn in the editor and read in the viewer, around one mounted `<Canvas>`. Four things
+  are separate and stay so: the window (`uiStore.workspace`, a fact, never a lock), authorization
+  (`uiStore.readOnly`), the experience (`viewingIn`: `readOnly`, or the committed local reason
+  `uiStore.viewerFor`) and presenting (`editorStore.mode`). The viewer is not a presentation: never
+  enter `'present'` to make something read-only, and never read `mode` to learn that nobody is drawing.
+- Code that exists only to author asks `authoringIn` / `useAuthoring` (`store/authoring.ts`), or
+  `.dc-editor[data-authoring]` in CSS. Code that a presentation changes asks `mode`. Whether a write
+  is accepted is `editingLockedIn`, asked by the store at the write.
+- Whether a window can edit is `capability/policy.ts`, pure and importing nothing: measured chrome
+  plus one editing task, and the pointer only through `(pointer: coarse)` as `lib/pointer.ts` defines
+  it, the same condition the styles size the chrome by. No user agent, device list, `any-pointer`,
+  `hover` or touch check, here or anywhere. Its numbers are pinned by `tests/capability-policy.test.ts`,
+  to the desktop app's minimum window too; change them only from a new measurement, with the table
+  in `docs/guides/viewing.md`.
+- Only `commands/experience.ts` commits `viewerFor`, in one write, after settling: the lock reads
+  what is committed, never what is asked for. Read-only access needs no committing and is never
+  delayed. While a change waits (`experiencePending`) nothing new is authored; work that a component
+  holds outside the store registers with `onSettle`, and a gesture the store cannot see with
+  `onCancelGestures`. It never writes `mode`, the selection, the room, the camera or the document.
+- A change of experience must not remount `<Canvas>`: `EditorScreen` keeps one root, one
+  `.dc-editor-canvas` and the canvas at the same place in it, and renders editor chrome or the
+  viewer's (`ui/Editor/Viewer.tsx`, into the slots kept for it) around them. New chrome goes in one
+  set or the other, never round the canvas itself.
+- The viewer exists to understand an architecture, not to author one. Nothing in it changes the
+  diagram; it looks, moves about and explains, and stays quiet doing it: no banners, cards or
+  explanatory paragraphs. Share links, the person's own diagram and a session guest get the same shell.
+- `editorStore.applyToFile` is the person at this window and is refused while the diagram is read.
+  The person's agent and crash recovery have their own writers (`applyExternalChange`,
+  `applyRecovery`), each with one caller, which the two local reasons do not hold and read-only
+  access does. They are not a way round the viewer: `tests/mutation-origins.test.ts` lists who may
+  import them. A new way to change the open diagram is added to the table in
+  `docs/reference/architecture.md` and to `tests/experience.test.ts`.
+- The editor is never shown below its minimum window, so it carries no styles or layout for one.
+  Home, the Library and dialogs still meet small windows and keep theirs.
+
 ### Styles
 
 - How a diagram is drawn is `DraftDocument.style` (`document/style.ts`), root-only and optional. Absent
@@ -984,7 +1021,7 @@ and the presence hooks in `ui/collab/`. The theme and personality hooks live in 
 labels and presets in `lib/`.
 Library and editor are states of `src/App.tsx`, with no router. Keep the editor's Vite `base: './'`.
 
-`depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`. `library/` imports `document/`, `depth/`, `lib/sha256.ts` and `lib/isRecord.ts`. `collab/`
+`capability/` imports nothing. `depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`. `library/` imports `document/`, `depth/`, `lib/sha256.ts` and `lib/isRecord.ts`. `collab/`
 imports `document/`, `depth/` and `lib/`. `history/` imports `document/` and `depth/`, plus `collab/selective`'s
 `changeKeys`, which records what an edit touched while a session is live. `continuation/` also imports
 `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/` types. None of these import UI, canvas or

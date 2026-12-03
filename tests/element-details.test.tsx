@@ -491,14 +491,16 @@ describe('what there is to explore about a part', () => {
     expect(screen.getByText('docs/orders.md')).toBeVisible();
   });
 
-  it('stays usable on a shared, read-only diagram', () => {
+  // Asking is reading, not editing: it stays usable where the diagram takes no edits. (A diagram
+  // opened read-only is shown in the viewer, which carries this same line: `e2e/viewer.spec.ts`.)
+  it('stays usable while the diagram takes no edits', () => {
     mountAmong(chain.others, chain.edges);
-    act(() => useUiStore.setState({ readOnly: { sharedTitle: 'Online store' } }));
+    act(() => useUiStore.setState({ historyLens: true }));
     act(() => fireEvent.click(item('Reaches 2')));
     expect(editor().focus).toMatchObject({ active: true, question: { ask: 'reaches', nodeId: 'element' } });
     act(() => {
       editor().exitFocus();
-      useUiStore.setState({ readOnly: null });
+      useUiStore.setState({ historyLens: false });
     });
   });
 });

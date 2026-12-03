@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { onSettle } from '../commands/experience';
 import { CODE_LANGUAGES, type Attachment, type CodeLanguage } from '../document/types';
 import { LANGUAGE_LABELS, tokenizeCode } from '../render/code/highlight';
 import { CODE_THEMES, colorForScope } from '../render/code/theme';
@@ -270,6 +271,9 @@ function AttachmentChip({
     if (wasPinned.current && !pinned) commitPending(wasLastKeydownEscape());
     wasPinned.current = pinned;
   }, [pinned, commitPending]);
+  // The editor being left for the viewer (`commands/experience.ts`) closes this card, and the lock
+  // is on before the effect above would run: what was typed is written now, while it still can be.
+  useEffect(() => onSettle(() => commitPending(false)), [commitPending]);
 
   // A click on the chip reveals the card read-only first — the earlier "click opens straight into
   // an editable textarea, cursor already blinking" behavior read as the card silently rewriting

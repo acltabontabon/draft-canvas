@@ -5,6 +5,7 @@ import { INK_CHOICE_LABEL, type InkShapeChoice } from '../../../ink/choices';
 import { clamp } from '../../../lib/math';
 import { useEditorStore } from '../../../store/editorStore';
 import { useUiStore } from '../../../store/uiStore';
+import { useAuthoring } from '../../../store/authoring';
 import { ToolGlyph } from '../toolbar/ToolGlyph';
 import { chooseSuggestion, keepAsSketch, offerStale } from '../../../canvas/inkSession';
 import { useOverlayPosition } from '../../../canvas/useOverlayPosition';
@@ -36,13 +37,13 @@ export function InkSuggestionPopover() {
   const suggestion = useUiStore((state) => state.inkSuggestion);
   const room = useEditorStore((state) => pathKey(state.path));
   const node = useEditorStore((state) => (suggestion?.nodeId ? state.document.nodes.find((n) => n.id === suggestion.nodeId) : undefined));
-  const presenting = useEditorStore((state) => state.mode === 'present');
+  const authoring = useAuthoring();
   // An offer whose strokes are gone (undone, erased): a boolean, so nothing re-renders per edit.
   const strokesGone = useEditorStore((state) => suggestion?.mode === 'offer' && offerStale(suggestion, state.document, pathKey(state.path)));
   const panelRef = useRef<HTMLDivElement>(null);
 
   // Its drawing is gone (undone, erased, deleted, another room, another canvas): nothing left to offer.
-  const stale = suggestion !== null && (suggestion.room !== room || presenting || strokesGone || (suggestion.mode === 'converted' && !node));
+  const stale = suggestion !== null && (suggestion.room !== room || !authoring || strokesGone || (suggestion.mode === 'converted' && !node));
   useEffect(() => {
     if (stale) useUiStore.getState().setInkSuggestion(null);
   }, [stale]);

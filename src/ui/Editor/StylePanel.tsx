@@ -184,8 +184,7 @@ function Panel({ leaving, camera }: { leaving: boolean; camera: RefObject<Camera
           })
         : null;
     if (canvas) observer?.observe(canvas);
-    // And in any case once the room has been given up, for a canvas whose size never changes (a
-    // narrow window, where the panel sits under it).
+    // And in any case once the room has been given up, for a canvas whose size never changes.
     const last = window.setTimeout(fit, motionMs(ROOM_MS) + 400);
     return () => {
       canvas?.removeEventListener('wheel', touched, { capture: true });

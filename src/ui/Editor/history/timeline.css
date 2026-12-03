@@ -760,14 +760,6 @@ button.dc-timeline-session-label:disabled {
   display: none;
 }
 
-/* Narrow canvases: the session words give way first, then the title's name. */
-@media (max-width: 720px) {
-  .dc-timeline-session-summary,
-  .dc-timeline-title-name {
-    display: none;
-  }
-}
-
 /* Merging: one row per difference, its choice beside it. */
 .dc-merge-list {
   margin-top: 6px;

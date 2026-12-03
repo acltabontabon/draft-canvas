@@ -5,7 +5,7 @@ import { decodeClipboard, encodeClipboard } from '../document/clipboardCodec';
 // UI feedback for document limits and rejected reconnects stays outside document operations.
 import type { ArrangePreset } from '../agent/layoutPlan';
 import type { Job, JobResult } from '../agent/jobs';
-import { editingLockedIn, PRESENTATION_AT_REST, useUiStore, type ArrangePreview, type ContinuationOffer, type TidyNothing, type TidyPreview } from './uiStore';
+import { editingLockedIn, PRESENTATION_AT_REST, useUiStore, viewingIn, type ArrangePreview, type ContinuationOffer, type TidyNothing, type TidyPreview } from './uiStore';
 import { edgeIndex, nodeIndex, selectSequenceMessage } from './selectors';
 import {
   createAttachment,
@@ -1858,7 +1858,60 @@ function recorded(
 function editingLocked(): boolean {
   // The history lens shows a past revision over the live diagram: an edit made "on" it would land on
   // the hidden live diagram instead, so none is taken while it is open (one guard, not one per tool).
-  return editingLockedIn(useUiStore.getState());
+  return editingLockedIn(useUiStore.getState()) || authoringHeld();
+}
+
+/**
+ * How many settlements are running: the moments, while a change to the viewer waits, in which what
+ * was already under way is allowed to finish. See `settling`.
+ */
+let settlement = 0;
+
+/**
+ * Runs what finishes work already under way while a change to the viewer waits
+ * (`uiStore.experiencePending`): committing the text in a field being left, or the handlers of the
+ * release that ends the gesture in hand. Nothing else may write while the change waits, so this is
+ * called only by `commands/experience.ts`, around exactly those two things.
+ */
+export function settling<T>(run: () => T): T {
+  settlement += 1;
+  try {
+    return run();
+  } finally {
+    settlement -= 1;
+  }
+}
+
+/** Opens a settlement that outlasts one call (a release is several events); the returned function closes it, once. */
+export function beginSettlement(): () => void {
+  settlement += 1;
+  let open = true;
+  return () => {
+    if (!open) return;
+    open = false;
+    settlement -= 1;
+  };
+}
+
+/**
+ * Whether a change to the viewer is waiting and this write is not part of what it waits for. A
+ * gesture that began before the wait keeps its bracket and finishes inside it; a write from
+ * anywhere else (a key, a command, a worker's answer, a callback resuming after an `await`) is new
+ * work, and is refused exactly as it will be once the viewer is on screen.
+ */
+function authoringHeld(): boolean {
+  return useUiStore.getState().experiencePending !== null && settlement === 0 && interaction === null;
+}
+
+/**
+ * Whether the diagram is being read, not edited, through this window: read-only access, or the
+ * viewer. Narrower than `editingLocked()` on purpose. It is what a write to the whole file by the
+ * person here asks (`applyToFile`), which, unlike `apply`, is also how History and Sources finish
+ * their work while the history lens is open or a flow is being traced.
+ */
+function readingLocked(): boolean {
+  const ui = useUiStore.getState();
+  return viewingIn(ui) || authoringHeld();
 }
 
 /** The selection without anything `document` no longer holds — checked by id, not by count: a remote
@@ -2189,47 +2242,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // A gesture in flight would otherwise absorb this change into its own undo entry — or record
     // its baseline over it. The caller refuses while `isInteracting()`; this is the last guard.
     if (interaction) return false;
-    // A shared, read-only diagram takes no changes. Narrower than `editingLocked()`, which `apply`
-    // asks, and on purpose: a write to the file from outside (the file changing on disk) lands
-    // during a flow trace and cancels the trace, so nothing provisional is saved over it
-    // (`e2e/explanation-journey.spec.ts`, "an external edit cancels a trace"). An agent's commit does
-    // not get this far while someone is tracing: `host/agentBridge.ts`'s `busyReason` makes it wait.
-    if (useUiStore.getState().readOnly) return false;
-    const state = get();
-    if (expectedRevision !== undefined && state.revision !== expectedRevision) return false;
-    const file = fileOf(state);
-    const made = recipe(file);
-    // A change to one drawing of a part reaches its other drawings in the same step, as it does
-    // from the canvas (`apply`). A file put in as given (`asGiven`) is left as it was handed
-    // over. Asked room by room first (`touchesSameAnywhere`): a recipe that changed no shared part
-    // builds no index and settles nothing.
-    const settled = !options?.asGiven && touchesSameAnywhere(file.nodes, made.nodes) ? settleSame(file, made) : null;
-    const nextFile = touch(settled && settled.changed.length > 0 ? fittedDrawings(file, settled) : made);
-    if (nextFile === file || shallowEqualDocument(nextFile, file)) return false;
-    // The room on screen may itself be what changed — or be gone. Stay where you are when it
-    // still exists, fall back to the top when it doesn't.
-    const path = resolvePath(nextFile, state.path);
-    const room = path.length > 0 ? viewOf(nextFile, path) : undefined;
-    const inside = room !== undefined;
-    const moved = inside ? pathKey(path) !== pathKey(state.path) : state.path.length > 0;
-    const document = room ?? nextFile;
-    const cleared = moved ? resetViewSession() : undefined;
-    // A file recipe can remove and add elements in one step, so equal or growing counts do not
-    // mean every selected id survived (unlike the room actions selectionIn optimizes for).
-    const selectionAfter = cleared ? EMPTY_SELECTION : selectionThatExists(document, state.selection);
-    set((s) => ({
-      ...(cleared ?? {}),
-      document,
-      path: inside ? path : ROOT_PATH,
-      outer: inside ? nextFile : null,
-      ...(moved ? { liveViewport: null } : {}),
-      selection: selectionAfter,
-      revision: s.revision + 1,
-      ...focusThatSurvives(document, s),
-      history: pushEntry(s.history, recorded(label, file, nextFile, inside ? path : ROOT_PATH, s.selection, selectionAfter)),
-    }));
-    closeStaleAttachmentDetail(document);
-    return true;
+    // This is the person at this window changing the file (find and replace, a linked Junction, a
+    // source, a review, History): refused when the diagram is being read here, whether by access or
+    // by the viewer. Narrower than `editingLocked()`, which `apply` asks, and on purpose: these
+    // finish while the history lens is open or a flow is being traced. Checked here, at the write,
+    // so one that resumes after an `await` is held to what is true now, not when it was asked for.
+    if (readingLocked()) return false;
+    return writeFile(label, recipe, expectedRevision, options);
   },
 
   applyRemote(incoming) {
@@ -2275,6 +2294,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // with a fresh baseline — keeps that earlier gesture's change on the undo stack as its own
     // entry instead of silently baking it into whatever comes next with no way to undo it alone.
     if (interaction) get().endInteraction();
+    // A change to the viewer is waiting for the gesture in hand: no new one begins meanwhile.
+    if (authoringHeld()) return;
     const state = get();
     interaction = {
       label,
@@ -2513,6 +2534,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   insertComposed(composed, label, title) {
+    // Refused here, not only by `apply` below: the ids handed back are fitted and announced as
+    // "added" by whoever asked.
+    if (editingLocked()) return [];
     const state = get();
     const bounds = boundsOf(composed.nodes);
     if (!bounds) return [];
@@ -2762,6 +2786,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   finishTextEdit(id, resultingText) {
     if (resultingText.trim()) return;
+    // Taking back "Add text" writes the document without going through `apply`, so it asks what
+    // `apply` asks: a field left empty on a diagram that takes no edits removes nothing.
+    if (editingLocked()) return;
     const node = get().document.nodes.find((n) => n.id === id);
     if (!node || node.type !== 'text' || node.textOrigin !== 'auto') return;
     // Abandoned straight after creation (nothing else happened in between): take back the "Add
@@ -3788,6 +3815,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   cutSelection() {
+    // Nothing is cut from a diagram that takes no edits, and nothing is put on the clipboard as if
+    // it had been: a cut that only copied left the person thinking the shapes were gone.
+    if (editingLocked()) return null;
     const state = get();
     const { selection } = state;
     const strokes = chosenInk(state.document);
@@ -4183,7 +4213,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   beginFlowTrace(flowId) {
     const state = get();
     const ui = useUiStore.getState();
-    if (state.mode !== 'edit' || ui.readOnly || interaction) return;
+    if (state.mode !== 'edit' || viewingIn(ui) || interaction) return;
     const flow = flowId ? findFlow(state.document, flowId) : undefined;
     if (flowId && !flow) return;
     if (!flow && totals(fileOf(state)).flows >= LIMITS.maxFlows) {
@@ -4902,6 +4932,122 @@ function shallowEqualDocument(a: DraftDocument, b: DraftDocument): boolean {
 export function documentLoadCount(kind: 'all' | 'openings'): number {
   return documentLoads[kind];
 }
+
+/**
+ * Puts down everything that exists to draw, as the viewer comes on screen: the tool in hand, a
+ * preview waiting for an answer, the panels and menus that edit, a flow being traced, an analysis
+ * whose controls belong to the editor. What is being looked at is left exactly as it is: the
+ * selection, the room, the camera, the flow chosen. Called by `commands/experience.ts` and nowhere else.
+ */
+export function putDownAuthoring(): void {
+  const ui = useUiStore.getState();
+  if (ui.flowTrace) ui.setFlowTrace(null);
+  ui.resetContinuation();
+  ui.arm(null);
+  useUiStore.setState({
+    openAttachmentDetail: null,
+    sequenceFocus: null,
+    sequenceEdit: null,
+    sequenceAttachmentTarget: null,
+    sequenceDropTarget: null,
+    sequenceLinkTarget: null,
+    quickConnect: null,
+    contextMenu: null,
+    framePreview: null,
+    editRequestId: null,
+    recoveryRequestEdgeId: null,
+    recoveryRequestActionId: null,
+    recoveryConnect: null,
+    hoveredRecoveryParentId: null,
+    openPointPopover: null,
+    inkSelection: [],
+    inkSuggestion: null,
+    inkResolving: null,
+    makeRoom: null,
+    pencil: null,
+    junctionPlacing: null,
+    stylePanelOpen: false,
+    tidyPreview: null,
+    arrangePreview: null,
+    shortcutsOpen: false,
+    findReplaceOpen: false,
+  });
+  const state = useEditorStore.getState();
+  if (state.outage.active || state.focus.active) useEditorStore.setState({ outage: OUTAGE_OFF, focus: { active: false, nodeIds: [], edgeIds: [] } });
+}
+
+/**
+ * The write behind `applyToFile` and the two writers from outside it (`applyExternalChange`,
+ * `applyRecovery`): one undo step over the whole file. It decides nothing about who may write; each
+ * caller has asked already.
+ */
+function writeFile(label: string, recipe: (file: DraftDocument) => DraftDocument, expectedRevision?: number, options?: ApplyToFileOptions): boolean {
+  const state = useEditorStore.getState();
+  if (expectedRevision !== undefined && state.revision !== expectedRevision) return false;
+  const file = fileOf(state);
+  const made = recipe(file);
+  // A change to one drawing of a part reaches its other drawings in the same step, as it does
+  // from the canvas (`apply`). A file put in as given (`asGiven`) is left as it was handed
+  // over. Asked room by room first (`touchesSameAnywhere`): a recipe that changed no shared part
+  // builds no index and settles nothing.
+  const settled = !options?.asGiven && touchesSameAnywhere(file.nodes, made.nodes) ? settleSame(file, made) : null;
+  const nextFile = touch(settled && settled.changed.length > 0 ? fittedDrawings(file, settled) : made);
+  if (nextFile === file || shallowEqualDocument(nextFile, file)) return false;
+  // The room on screen may itself be what changed — or be gone. Stay where you are when it
+  // still exists, fall back to the top when it doesn't.
+  const path = resolvePath(nextFile, state.path);
+  const room = path.length > 0 ? viewOf(nextFile, path) : undefined;
+  const inside = room !== undefined;
+  const moved = inside ? pathKey(path) !== pathKey(state.path) : state.path.length > 0;
+  const document = room ?? nextFile;
+  const cleared = moved ? resetViewSession() : undefined;
+  // A file recipe can remove and add elements in one step, so equal or growing counts do not
+  // mean every selected id survived (unlike the room actions selectionIn optimizes for).
+  const selectionAfter = cleared ? EMPTY_SELECTION : selectionThatExists(document, state.selection);
+  useEditorStore.setState((s) => ({
+    ...(cleared ?? {}),
+    document,
+    path: inside ? path : ROOT_PATH,
+    outer: inside ? nextFile : null,
+    ...(moved ? { liveViewport: null } : {}),
+    selection: selectionAfter,
+    revision: s.revision + 1,
+    ...focusThatSurvives(document, s),
+    history: pushEntry(s.history, recorded(label, file, nextFile, inside ? path : ROOT_PATH, s.selection, selectionAfter)),
+  }));
+  closeStaleAttachmentDetail(document);
+  return true;
+}
+
+/**
+ * A change to the file made by the person's own agent or CLI (`host/agentBridge.ts`), not by the
+ * person at this window. It is refused where access is read-only, and only there: the viewer shown
+ * because a window is small, or because the person chose to look, is a matter of this window, and
+ * says nothing about what their agent may do to their file. It also lands during a flow trace and
+ * cancels the trace, so nothing provisional is saved over it (`e2e/explanation-journey.spec.ts`,
+ * "an external edit cancels a trace"); `agentBridge`'s `busyReason` keeps an agent waiting meanwhile.
+ *
+ * `host/agentBridge.ts` is the only caller, and `tests/mutation-origins.test.ts` keeps it so: this
+ * is an entry point for one kind of writer, not a way round `applyToFile`.
+ */
+export function applyExternalChange(label: string, recipe: (file: DraftDocument) => DraftDocument, expectedRevision?: number, options?: ApplyToFileOptions): boolean {
+  if (interaction) return false;
+  if (useUiStore.getState().readOnly) return false;
+  return writeFile(label, recipe, expectedRevision, options);
+}
+
+/**
+ * Finishes a History operation that a crash left half done (`store/evolution/operations.ts`,
+ * `recoverOperations`): the person already asked for it, and the file on disk is between two
+ * states until it lands. Like every recovery it is not held back by the viewer; it is refused where
+ * access is read-only. That one function is its only caller (`tests/mutation-origins.test.ts`).
+ */
+export function applyRecovery(label: string, recipe: (file: DraftDocument) => DraftDocument, options?: ApplyToFileOptions): boolean {
+  if (interaction) return false;
+  if (useUiStore.getState().readOnly) return false;
+  return writeFile(label, recipe, undefined, options);
+}
+
 
 /** Whether a drag or resize is in progress — an outside edit waits rather than joining it. */
 export function isInteracting(): boolean {

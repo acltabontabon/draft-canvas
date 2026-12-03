@@ -209,6 +209,10 @@ describe('the dependency rules are kept', () => {
     // What a camera shows and how long its moves take: arithmetic over the document's own geometry,
     // shared by presentation framing, Junction travel and stepping into a shape.
     ['camera', within('document')],
+    // Whether a window has room for the editor, and whether the editor or the viewer is shown: a
+    // judgement of numbers and three facts. It imports nothing, so it can be read and tested alone
+    // and can never come to depend on the thing it decides about.
+    ['capability', within()],
     // Linked Junctions read the file, room by room, and nothing of the editor. Where the camera
     // stops for one is worked out with the camera's own arithmetic.
     ['junctions', within('document', 'depth', 'camera')],
@@ -302,7 +306,7 @@ describe('the dependency rules are kept', () => {
   // "`src/document/` imports neither React nor React Flow." The same holds for the other layers that
   // are React-free by rule (`collab/`, `ink/`, `agent/`) or by what they are. `edges/` is not
   // listed: `routing.ts` builds its paths with React Flow's own path functions.
-  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera', 'discovery', 'sources', 'living', 'library'])(
+  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera', 'capability', 'discovery', 'sources', 'living', 'library'])(
     '%s/ imports neither React, React Flow nor the store library',
     (layer) => {
       const packages = IMPORTS.filter((entry) => !entry.relative && layerOf(entry.from) === layer && /^(react|react-dom|@xyflow\/|zustand)/.test(entry.to));

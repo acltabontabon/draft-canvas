@@ -33,7 +33,7 @@
 }
 
 /* A presentation shows the drawing and nothing about the file around it. */
-.dc-editor[data-mode='present'] .dc-same-mark {
+.dc-editor:not([data-authoring]) .dc-same-mark {
   display: none;
 }
 

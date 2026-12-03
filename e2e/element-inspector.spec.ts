@@ -230,8 +230,9 @@ test.describe('element inspector popover', () => {
 
   // Regression: the card was capped at 340px, so on every default Service the kind select and the
   // Details label ellipsised to "Gene…" and "Deta…". Measured, not eyeballed: no label in the
-  // identity row may be clipped on any default shape, at desktop width and at the narrow break.
-  for (const width of [1280, 720]) {
+  // identity row may be clipped on any default shape, at desktop width and at the narrowest the
+  // editor is shown in (`capability/policy.ts`).
+  for (const width of [1280, 713]) {
     test(`no identity-row label is clipped on a default shape at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await newCanvas(page, `Identity row ${width}`);
@@ -266,8 +267,9 @@ test.describe('element inspector popover', () => {
 
     // The camera is not refit by a resize, so the queue is now past the right edge. Clamped on
     // screen the popover used to hover over bare canvas, its caret pointing at nothing.
-    await page.setViewportSize({ width: 375, height: 700 });
-    await expect.poll(async () => (await page.locator('.dc-node').first().boundingBox())!.x).toBeGreaterThan(375);
+    // Still the editor: 713 is the narrowest it is shown in, and the queue is past that edge.
+    await page.setViewportSize({ width: 713, height: 700 });
+    await expect.poll(async () => (await page.locator('.dc-node').first().boundingBox())!.x).toBeGreaterThan(713);
     await expect(popover).toBeHidden();
 
     // Back to the size it was: the shape is in view again, and so is its popover.
@@ -392,7 +394,8 @@ test.describe('element inspector popover', () => {
 
     // Made short enough that where the menu opened now runs off the bottom of the canvas. It was
     // placed once, when it opened, and used to stay there with its last options out of reach.
-    await page.setViewportSize({ width: 1280, height: 330 });
+    // 500 is the shortest the editor is shown in (`capability/policy.ts`).
+    await page.setViewportSize({ width: 1280, height: 500 });
     await expect.poll(fits).toBe(true);
   });
 });

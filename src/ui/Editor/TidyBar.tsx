@@ -2,6 +2,7 @@ import { Fragment, useEffect } from 'react';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../../lib/isEditableTarget';
 import { isInteracting, useEditorStore } from '../../store/editorStore';
 import { useUiStore, type TidyPreview } from '../../store/uiStore';
+import { useAuthoring } from '../../store/authoring';
 import { Button } from '../common/Button';
 import { layoutNotes } from './arrangeSummary';
 import { LayoutNotes } from './LayoutBusyBar';
@@ -24,7 +25,7 @@ export function TidyBar() {
   const path = useEditorStore((state) => state.path);
   // Presenting, tracing a flow or a diagram turned read-only: nothing can be applied there, and a
   // sheet left over the canvas would be a preview with no way to answer it.
-  const editing = useEditorStore((state) => state.mode === 'edit');
+  const editing = useAuthoring();
   const locked = useUiStore((state) => Boolean(state.readOnly || state.flowTrace));
   const editable = editing && !locked;
   const stale = preview !== null && (!editable || document !== preview.base || path !== preview.path);

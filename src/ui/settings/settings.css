@@ -2147,32 +2147,6 @@
   justify-self: start;
 }
 
-@media (max-width: 720px) {
-  /* No room beside the canvas: the panel sits under it, like the Outline, the diagram above. */
-  .dc-style-panel {
-    width: auto;
-    height: min(480px, 58%);
-  }
-
-  .dc-style-panel,
-  .dc-style-panel[data-leaving] {
-    animation: none;
-  }
-
-  .dc-style-panel-sheet {
-    position: static;
-    width: auto;
-    height: 100%;
-    border-top: 1px solid var(--dc-border);
-    border-left: 0;
-    box-shadow: none;
-  }
-
-  .dc-style-cover-name {
-    font-size: 26px;
-  }
-}
-
 /* ---- collaboration: relays ---------------------------------------------------------- */
 
 .dc-relay-row {

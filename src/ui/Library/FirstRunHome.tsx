@@ -38,6 +38,10 @@ export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount
   onBrowse: (view: LibraryView, search?: boolean) => void;
 }) {
   const sheetRef = useRef<HTMLButtonElement>(null);
+  // Whether this window has room to draw in (`capability/policy.ts`). Where it has not, a blank
+  // diagram would open in the viewer with nothing to read: Home says where drawing happens instead,
+  // and opening, importing and the example stay.
+  const drawable = useUiStore((state) => state.workspace === 'adequate');
   const rootRef = useRef<HTMLDivElement>(null);
   const shelfRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -162,7 +166,12 @@ export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount
         </header>
         {notice}
         <WebHomeScene
-          start={
+          start={!drawable ? (
+            <p className="dc-web-start dc-web-start-reading">
+              <span className="dc-web-start-name">Made for a larger screen</span>{' '}
+              <span className="dc-web-start-hint">Draw there. Open and read your diagrams here.</span>
+            </p>
+          ) : (
             <button ref={sheetRef} type="button" className="dc-web-start"
               onClick={() => void session.newDocument()}
               onKeyDown={(event) => {
@@ -177,7 +186,7 @@ export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount
               <span className="dc-web-start-name">Quick Draft<Icon name="forward" size={18} /></span>{' '}
               <span className="dc-web-start-hint">No title needed. Just begin.</span>
             </button>
-          }
+          )}
           example={<Button variant="quiet" icon="flow" onClick={() => void session.newDocument(undefined, 'example')}>Try an example</Button>}
           importFile={<Button variant="quiet" icon="upload" onClick={onImport} aria-describedby={importHintId}>Import a file</Button>}
         />

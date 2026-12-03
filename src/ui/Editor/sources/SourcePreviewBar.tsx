@@ -8,6 +8,7 @@ import { motionMs } from '../../../lib/motion';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../../../lib/isEditableTarget';
 import { isInteracting, useEditorStore } from '../../../store/editorStore';
 import { useUiStore } from '../../../store/uiStore';
+import { useAuthoring } from '../../../store/authoring';
 import { Button } from '../../common/Button';
 import { cancelPreview, commitPreview, previewWords } from './actions';
 import { useShowBesidePanel } from './showBeside';
@@ -29,7 +30,8 @@ import { useShowBesidePanel } from './showBeside';
  */
 export function SourcePreviewBar() {
   const preview = useUiStore((state) => state.sourcePreview);
-  const stale = useEditorStore((state) => preview !== null && (state.revision !== preview.revision || state.mode !== 'edit'));
+  const authoring = useAuthoring();
+  const stale = useEditorStore((state) => preview !== null && (state.revision !== preview.revision || !authoring));
   const locked = useUiStore((state) => Boolean(state.readOnly || state.flowTrace));
   const [busy, setBusy] = useState(false);
   const { setViewport, getViewport } = useReactFlow();
