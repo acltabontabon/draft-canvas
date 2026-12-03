@@ -40,7 +40,7 @@ const state = (page: Page) =>
     const editor = useEditorStore.getState();
     const ui = useUiStore.getState();
     return {
-      nodes: fileOf(editor).nodes.map((node) => ({ id: node.id, text: node.text ?? '', x: node.x, y: node.y })),
+      nodes: (fileOf(editor).nodes as { id: string; text?: string; x: number; y: number }[]).map((node) => ({ id: node.id, text: node.text ?? '', x: node.x, y: node.y })),
       steps: editor.history.past.length,
       mode: editor.mode,
       path: editor.path.length,

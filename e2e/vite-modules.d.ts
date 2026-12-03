@@ -11,6 +11,10 @@ declare module '/src/*' {
   /** The whole file, with the room being edited folded back into it. */
   // oxlint-disable-next-line typescript/no-explicit-any
   export const fileOf: (state: any) => any;
+  /** Whether a gesture is in hand, and whether and why the viewer is on screen (`viewer.spec.ts`). */
+  export const isInteracting: () => boolean;
+  export const viewingIn: (ui: unknown) => boolean;
+  export const viewerReasonIn: (ui: unknown) => 'permission' | 'requested' | 'workspace' | null;
   /* Enough of the document factory and operations to build a diagram a spec needs to assert on,
      rather than drawing it by hand through the UI when the drawing is not what is under test. */
   /** Where a view lands by itself (`canvas/depthCamera.ts`), for a spec to hold the camera on screen against. */
