@@ -26,7 +26,7 @@ import { getMeasurer } from '../text/measure';
 import { el, serialize, n, type SvgEl } from './element';
 import { beginClipScope, emitDisplayList, emitShape, shadowColour, shadowFilter } from './emit';
 import { beginIdScope, endIdScope, scopedId } from './ids';
-import { markerDefs } from './markers';
+import { hatchDefs, markerDefs } from './markers';
 import { resolveStyle, type ResolvedStyle } from '../style/resolve';
 import { backdropTile } from '../style/backdrop';
 import type { DocumentStyle } from '../../document/style';
@@ -169,6 +169,8 @@ export interface Scene {
   /** Open-point tabs on nodes, painted over everything; a connector's ride in its own overlay. */
   markerEls: SvgEl[];
   arrowColors: Set<string>;
+  /** The colours a proposed connector's sleeve is hatched in: empty when nothing is proposed. */
+  hatchColors: Set<string>;
   /**
    * The same elements again, kept per id and in paint order, for a renderer that needs to address
    * one node or connector at a time. Node children are
@@ -300,6 +302,7 @@ export function buildScene(
   const edgeLines: SvgEl[] = [];
   const edgeOverlays: SvgEl[] = [];
   const arrowColors = new Set<string>();
+  const hatchColors = new Set<string>();
   const nodeEntries: Scene['nodeEntries'] = [];
   const edgeEntries: Scene['edgeEntries'] = [];
   const overlayRects: Rect[] = [];
@@ -330,6 +333,7 @@ export function buildScene(
     });
     if (!described) continue;
     if (edge.directed) arrowColors.add(described.color);
+    for (const shape of described.line) if (shape.t === 'path' && shape.stroke?.pattern === 'hatch') hatchColors.add(shape.stroke.color);
 
     const decoration = options.decorateEdge?.(edge);
     const primaryEls = described.line.flatMap(emitShape);
@@ -415,7 +419,7 @@ export function buildScene(
     }
   }
 
-  return { nodes, backdropEls, nodeEls, edgeLines, edgeOverlays, markerEls, arrowColors, nodeEntries, edgeEntries, overlayRects };
+  return { nodes, backdropEls, nodeEls, edgeLines, edgeOverlays, markerEls, arrowColors, hatchColors, nodeEntries, edgeEntries, overlayRects };
 }
 
 /**
@@ -479,6 +483,7 @@ export function renderDocumentSvg(
   const defs: SvgEl[] = [
     shadowFilter(shadowColour(theme, style.depth), style.depth),
     ...markerDefs(scene.arrowColors, style.hand.arrowJitter, style.connector.head),
+    ...hatchDefs(scene.hatchColors),
   ];
 
   const children: SvgEl[] = [el('defs', undefined, defs)];

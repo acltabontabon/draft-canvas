@@ -15,6 +15,7 @@ import { familyOf } from '../text/fonts';
 import { baselineOf } from '../text/layout';
 import { el, n, type SvgEl } from './element';
 import { scopedId } from './ids';
+import { hatchRef } from './markers';
 
 const SHADOW_FILTER_ID = 'dc-shadow';
 
@@ -40,7 +41,7 @@ export function beginClipScope(scope: string): void {
 function strokeAttrs(stroke: Stroke | undefined): Record<string, string | number | undefined> {
   if (!stroke) return { stroke: 'none' };
   return {
-    stroke: stroke.color,
+    stroke: stroke.pattern === 'hatch' ? hatchRef(stroke.color) : stroke.color,
     'stroke-width': n(stroke.width),
     'stroke-dasharray': stroke.dash?.map(n).join(' '),
     'stroke-linecap': stroke.linecap,
@@ -219,20 +220,8 @@ export function emitShape(shape: Shape): SvgEl[] {
       return [emitRect(shape)];
     case 'ellipse':
       return [emitEllipse(shape)];
-    case 'path': {
-      if (!shape.hollow) return [emitPath(shape)];
-      // The gap is a mask, not a stroke in the canvas's colour: what is behind the line shows
-      // through it. Its id comes from the same scoped counter as a clip's.
-      clipCounter += 1;
-      const maskId = scopedId(`dc-${clipScope}-mask-${clipCounter}`);
-      const { width, reach, bounds } = shape.hollow;
-      const along = (color: string, strokeWidth: number) => el('path', { d: shape.d, fill: 'none', stroke: color, 'stroke-width': n(strokeWidth), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-      const path = emitPath(shape);
-      return [
-        el('mask', { id: maskId, maskUnits: 'userSpaceOnUse', x: n(bounds.x), y: n(bounds.y), width: n(bounds.width), height: n(bounds.height) }, [along('#fff', reach), along('#000', width)]),
-        { ...path, attrs: { ...path.attrs, mask: `url(#${maskId})` } },
-      ];
-    }
+    case 'path':
+      return [emitPath(shape)];
     case 'text':
       return emitText(shape);
     case 'rich':

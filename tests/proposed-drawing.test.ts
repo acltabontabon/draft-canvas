@@ -8,7 +8,7 @@ import { cleanOwner, parseLinks, webAddress } from '../src/document/partContext'
 import { CURRENT_VERSION, type DraftDocument, type DraftEdge, type DraftNode } from '../src/document/types';
 import { normalizeDocument, parseDocument } from '../src/document/validate';
 import { describeEdge } from '../src/edges/describe';
-import { maskBounds, proposedStrokes } from '../src/edges/proposed';
+import { proposedSleeve } from '../src/edges/proposed';
 import { serializeDocument } from '../src/export/project';
 import { describeContext, describeNode, naturalArchitectureSize, PROPOSED_WORD, sizingContext } from '../src/nodes/describe';
 import { buildUpOf } from '../src/presentation/buildUp';
@@ -39,6 +39,8 @@ function opened(result: ReturnType<typeof normalizeDocument>): DraftDocument {
 
 const node = (doc: DraftDocument, id: string) => doc.nodes.find((entry) => entry.id === id)!;
 const edge = (doc: DraftDocument, id: string) => doc.edges.find((entry) => entry.id === id)!;
+/** How many connectors a picture draws as proposed: each is one stroke painted with the hatching. */
+const sleevesIn = (svg: string) => svg.match(/stroke="url\(#[^")]*dc-hatch-/gu)?.length ?? 0;
 
 describe('the proposed mark, in the file', () => {
   it('is kept on architecture shapes and connectors, and dropped from anything else', () => {
@@ -235,44 +237,83 @@ describe('how a proposed drawing looks', () => {
     expect(naturalArchitectureSize({ ...plain, proposed: true }, ctx)).toEqual(naturalArchitectureSize(plain, ctx));
   });
 
-  it('draws a proposed connector as two lines over the same path, see-through between, with the same markers', () => {
+  it('draws a proposed connector as the same line over a hatched sleeve of the same path', () => {
     const doc = store();
     const byId = new Map(doc.nodes.map((entry) => [entry.id, entry]));
     const ctx = { theme: LIGHT, measurer: getMeasurer(), showSequence: false };
-    const plain = describeEdge(edge(doc, 'charges'), byId, ctx)!;
-    const marked = describeEdge(edge(doc, 'charges'), byId, { ...ctx, proposedEdges: new Set(['charges']) })!;
-    const [casing, ends] = marked.line as Extract<Shape, { t: 'path' }>[];
-    const [original] = plain.line as Extract<Shape, { t: 'path' }>[];
-    expect(casing!.d).toBe(original!.d);
-    expect(ends!.d).toBe(original!.d);
-    // The markers are on a path of their own, outside the cut, and nothing draws the gap.
-    expect(ends!.markerEnd).toBe(original!.markerEnd);
-    expect(ends!.markerStart).toBe(original!.markerStart);
-    expect(ends!.stroke).toBeUndefined();
-    expect(casing!.markerEnd).toBeUndefined();
-    expect(casing!.stroke!.color).toBe(original!.stroke!.color);
-    expect(casing!.stroke!.dash).toEqual(original!.stroke!.dash);
-    const widths = proposedStrokes(original!.stroke!.width);
-    expect(casing!.stroke!.width).toBe(widths.casing);
-    expect(casing!.hollow).toMatchObject({ width: widths.hollow, reach: widths.reach });
-    expect(JSON.stringify(marked.line)).not.toContain(LIGHT.canvas);
-    expect(marked.boxes).toEqual(plain.boxes);
+    for (const kind of [{}, { async: true }]) {
+      const plain = describeEdge({ ...edge(doc, 'charges'), ...kind }, byId, ctx)!;
+      const marked = describeEdge({ ...edge(doc, 'charges'), ...kind }, byId, { ...ctx, proposedEdges: new Set(['charges']) })!;
+      const [sleeve, line, ...rest] = marked.line as Extract<Shape, { t: 'path' }>[];
+      // The line is the connector exactly as it is drawn when it exists: path, width, dash, markers.
+      expect(line).toEqual(plain.line[0]);
+      expect(rest).toEqual(plain.line.slice(1));
+      // Under it, the sleeve: the same path, square-ended, hatched in the line's own colour, never
+      // dashed and never marked.
+      expect(sleeve!.d).toBe(line!.d);
+      expect(sleeve!.stroke).toEqual({ color: line!.stroke!.color, width: proposedSleeve(line!.stroke!.width), linecap: 'butt', pattern: 'hatch' });
+      expect(sleeve!.markerEnd).toBeUndefined();
+      expect(sleeve!.markerStart).toBeUndefined();
+      expect(JSON.stringify(marked.line)).not.toContain(LIGHT.canvas);
+      expect(marked.boxes).toEqual(plain.boxes);
+    }
   });
 
-  it('cuts the gap with a mask in the export, its id scoped, the path inside its bounds', () => {
-    const doc = withProposed(store(), { edges: ['charges'] }, true);
-    const { svg } = renderDocumentSvg(doc, { theme: 'light', transparent: true, idScope: 'one' });
-    const masks = [...svg.matchAll(/<mask id="([^"]+)"/gu)].map((match) => match[1]!);
-    expect(masks).toHaveLength(1);
-    expect(masks[0]).toMatch(/^one-/u);
-    expect(svg).toContain(`mask="url(#${masks[0]})"`);
-    expect(svg).not.toContain(`stroke="${LIGHT.canvas}"`);
-    // A straight line has no height: the mask's region is the path's, padded, never its box.
-    expect(maskBounds('M 10 20 L 300 20', 5)).toEqual({ x: 5, y: 15, width: 300, height: 10 });
-    // Tight, curves inside their control points, a bridge's arc widened by its radius, relative steps followed.
-    expect(maskBounds('M0 0 C 0 50, 100 50, 100 0', 0)).toEqual({ x: 0, y: 0, width: 100, height: 50 });
-    expect(maskBounds('M 0 100 L 40 100 A 6 6 0 0 1 52 100 L 90 100', 0)).toEqual({ x: 0, y: 94, width: 90, height: 12 });
-    expect(maskBounds('m 10 10 l 20 0 v 30 h -5', 0)).toEqual({ x: 10, y: 10, width: 20, height: 30 });
+  it('keeps one sleeve width for every connector weight, bounded either way', () => {
+    for (const width of [1.4, 1.8, 2.4, 2.6]) expect(proposedSleeve(width)).toBe(8);
+    expect(proposedSleeve(3.5)).toBe(10.5);
+    expect(proposedSleeve(9)).toBe(12);
+  });
+
+  it('a hand-drawn proposed connector keeps its second pass: there is no gap left for it to fill', () => {
+    const doc = store();
+    const byId = new Map(doc.nodes.map((entry) => [entry.id, entry]));
+    const ctx = { ...describeContext(LIGHT, 'sketch'), showSequence: false };
+    const plain = describeEdge(edge(doc, 'charges'), byId, ctx)!;
+    const marked = describeEdge(edge(doc, 'charges'), byId, { ...ctx, proposedEdges: new Set(['charges']) })!;
+    expect(marked.line.slice(1)).toEqual(plain.line);
+    expect(plain.line.length).toBeGreaterThan(1);
+  });
+
+  it('paints the sleeve with one scoped pattern per colour in the export, every reference defined, no mask', () => {
+    const doc = withProposed(store(), { edges: ['charges', 'stores'] }, true);
+    for (const transparent of [true, false]) {
+      const { svg } = renderDocumentSvg(doc, { theme: 'light', transparent, idScope: 'one' });
+      const patterns = [...svg.matchAll(/<pattern id="([^"]+)"/gu)].map((match) => match[1]!);
+      // Both connectors are drawn in one colour: one pattern for both.
+      expect(patterns).toHaveLength(1);
+      expect(patterns[0]).toMatch(/^one-.*dc-hatch-/u);
+      expect(svg.match(new RegExp(`stroke="url\\(#${patterns[0]}\\)"`, 'gu'))).toHaveLength(2);
+      // Every reference in the picture is to something the picture defines.
+      for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/gu)) expect(svg).toContain(`id="${id}"`);
+      expect(svg).not.toContain(`stroke="${LIGHT.canvas}"`);
+      // The proposed connector needs no mask (a mask cost a drag many times what the line did).
+      const sleeve = svg.slice(svg.indexOf(`stroke="url(#${patterns[0]})"`) - 400, svg.indexOf(`stroke="url(#${patterns[0]})"`) + 400);
+      expect(sleeve).not.toContain('mask');
+    }
+    // Two pictures rendered apart share no id, so one page can hold both.
+    const other = renderDocumentSvg(doc, { theme: 'light', idScope: 'two' }).svg;
+    const ids = (svg: string) => new Set([...svg.matchAll(/ id="([^"]+)"/gu)].map((match) => match[1]!));
+    const first = ids(renderDocumentSvg(doc, { theme: 'light', idScope: 'one' }).svg);
+    for (const id of ids(other)) expect(first.has(id), id).toBe(false);
+  });
+
+  it('follows each connector colour and what is proposed, and leaves no pattern behind', () => {
+    const doc = store();
+    const patterns = (file: DraftDocument) => renderDocumentSvg(file, { theme: 'light' }).svg.match(/<pattern /gu)?.length ?? 0;
+    expect(patterns(doc)).toBe(0);
+    const marked = withProposed(doc, { edges: ['charges'] }, true);
+    expect(patterns(marked)).toBe(1);
+    // A second colour, a second pattern; back to one colour, one again.
+    const both = withProposed(marked, { edges: ['stores'] }, true);
+    const coloured = { ...both, edges: both.edges.map((entry) => (entry.id === 'stores' ? { ...entry, accent: 'rose' as const } : entry)) };
+    expect(patterns(coloured)).toBe(2);
+    expect(renderDocumentSvg(coloured, { theme: 'light' }).svg).toContain(`dc-hatch-${LIGHT.accents.rose.chip.replace(/[^a-zA-Z0-9]/gu, '')}`);
+    expect(patterns(withProposed(coloured, { edges: ['stores'] }, false))).toBe(1);
+    // Taken back: nothing proposed, nothing hatched.
+    expect(patterns(withProposed(marked, { edges: ['charges'] }, false))).toBe(0);
+    // In another style, the same one pattern: how a style draws never adds to what is proposed.
+    expect(patterns({ ...marked, style: { v: 1, hand: { base: 'sketch' } } } as DraftDocument)).toBe(1);
   });
 
   it('draws as proposed exactly the connectors what exists leaves out, in the canvas and an export', async () => {
@@ -284,19 +325,33 @@ describe('how a proposed drawing looks', () => {
     expect(existingOf(file)).not.toBe(file);
     expect(proposedSetOf({ document: inner as never, path: ['payments'], outer: file }).edges.has('reads')).toBe(false);
     const room = { ...file, nodes: inner.nodes, edges: inner.edges, flows: [] };
-    expect(renderDocumentSvg(room, { theme: 'light', proposedEdges: proposedIn(file).edges }).svg).not.toContain('<mask');
+    expect(sleevesIn(renderDocumentSvg(room, { theme: 'light', proposedEdges: proposedIn(file).edges }).svg)).toBe(0);
     // A Junction that only led to a proposed part goes with it, and so does the way into it.
     const junction = { ...createNode({ id: 'j', type: 'ellipse', x: 160, y: 120 }) };
     const joined = addEdges(addNodes(withProposed(store(), { nodes: ['db'] }, true), [junction]), [createEdge({ id: 'into', source: 'orders', target: 'j' }), createEdge({ id: 'on', source: 'j', target: 'db' })]);
     const set = proposedSetOf({ document: joined, path: [], outer: null });
     expect([...set.edges].sort()).toEqual(['into', 'on', 'stores']);
     expect(existingOf(joined).edges.map((entry) => entry.id)).toEqual(['charges']);
-    expect(renderDocumentSvg(joined, { theme: 'light' }).svg.match(/<mask /gu)).toHaveLength(3);
+    expect(sleevesIn(renderDocumentSvg(joined, { theme: 'light' }).svg)).toBe(3);
     // A drag hands over new shapes every frame: the answer is kept, not read again.
     const dragged = { ...joined, nodes: joined.nodes.map((entry) => (entry.id === 'orders' ? { ...entry, x: entry.x + 40 } : entry)) };
     expect(proposedSetOf({ document: dragged, path: [], outer: null })).toBe(set);
     const unmarked = withProposed(dragged, { nodes: ['db'] }, false);
     expect(proposedSetOf({ document: unmarked, path: [], outer: null }).edges.size).toBe(0);
+  });
+
+  it('mounts the canvas hatching only while the room on screen draws a connector as proposed', async () => {
+    const { roomDrawsProposed } = await import('../src/store/proposed');
+    const doc = store();
+    const at = (document: DraftDocument) => roomDrawsProposed({ document, path: [], outer: null } as never);
+    expect(at(doc)).toBe(false);
+    const marked = withProposed(doc, { edges: ['charges'] }, true);
+    expect(at(marked)).toBe(true);
+    // A drag hands over new shapes, not new connectors: the answer stands without a scan.
+    expect(at({ ...marked, nodes: marked.nodes.map((entry) => ({ ...entry, x: entry.x + 10 })) })).toBe(true);
+    // A proposed shape makes its connectors proposed too; taking the mark back takes the hatching.
+    expect(at(withProposed(doc, { nodes: ['db'] }, true))).toBe(true);
+    expect(at(withProposed(marked, { edges: ['charges'] }, false))).toBe(false);
   });
 
   it('draws a picture of one room as the canvas does when another room decides: a Junction preview and its cache', async () => {
@@ -314,14 +369,14 @@ describe('how a proposed drawing looks', () => {
     const style = resolveStyle(undefined, 'clean');
     const context = junctionContext(room, 'j-in')!;
     forgetPictures();
-    expect(junctionPicture(room, context, style, 'light', proposedIn(file).edges).svg).not.toContain('<mask');
+    expect(sleevesIn(junctionPicture(room, context, style, 'light', proposedIn(file).edges).svg)).toBe(0);
     // The kept picture answers only while the file's answer for its connectors is the same.
     expect(keptPicture('j-in', room, style, 'light', proposedIn(file).edges)).toBeDefined();
     expect(keptPicture('j-in', room, style, 'light', new Set(['reads']))).toBeUndefined();
-    expect(junctionPicture(room, context, style, 'light', new Set(['reads'])).svg).toContain('<mask');
+    expect(sleevesIn(junctionPicture(room, context, style, 'light', new Set(['reads'])).svg)).toBe(1);
     // What the preview drew before it asked the file: the room's own answer, which the canvas does not draw.
     forgetPictures();
-    expect(junctionPicture(room, context, style, 'light').svg).toContain('<mask');
+    expect(sleevesIn(junctionPicture(room, context, style, 'light').svg)).toBe(1);
     forgetPictures();
   });
 

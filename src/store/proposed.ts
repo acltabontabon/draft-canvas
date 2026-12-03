@@ -60,3 +60,19 @@ export function proposedSetOf(state: FileState): ProposedSet {
 export function drawnAsProposed(state: FileState, id: string): boolean {
   return proposedSetOf(state).edges.has(id);
 }
+
+let anyMemo: { set: ProposedSet; edges: readonly DraftEdge[]; any: boolean } | null = null;
+
+/**
+ * Whether the room on screen draws any connector as proposed: whether the canvas needs the
+ * sleeves' hatching at all (`canvas/Markers.tsx`). Asked on every store update, so it scans the
+ * room's connectors only when they or what is proposed changed.
+ */
+export function roomDrawsProposed(state: FileState): boolean {
+  const set = proposedSetOf(state);
+  const edges = state.document.edges;
+  if (anyMemo && anyMemo.set === set && anyMemo.edges === edges) return anyMemo.any;
+  const any = set.edges.size > 0 && edges.some((edge) => set.edges.has(edge.id));
+  anyMemo = { set, edges, any };
+  return any;
+}
