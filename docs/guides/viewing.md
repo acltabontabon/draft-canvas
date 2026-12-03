@@ -15,7 +15,7 @@ with nothing that changes it.
 | A phone, or any window too small | The viewer |
 | A window you make narrower or shorter while editing | The viewer, once what you were doing has finished; the editor again when the window grows |
 | A share link, a view-only place in a live session, a session that ended | The viewer, at any size |
-| **View only**, chosen from `⌘K` or the Present menu | The viewer, until you press **Edit** |
+| **View only**, chosen from `⌘K` | The viewer, until you press **Edit** |
 
 Only the room in the window decides, never the kind of device: nothing looks at what browser or
 model it is running on. A phone gets the viewer because its window is small, and a small window on
