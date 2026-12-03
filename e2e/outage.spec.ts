@@ -207,14 +207,21 @@ test.describe('Outage walk', () => {
         const { useUiStore } = await import('/src/store/uiStore.ts');
         useUiStore.getState().setReadOnly(value ? { sharedTitle: 'Shared', collaborative: true } : null);
       }, on);
+    expect(notes).toBeGreaterThan(0);
     await setReadOnly(true);
+    // Read-only access is the viewer, which has no walk of its own: the walk is put down with the
+    // editor's other tools, and with it every answer that would have been an edit.
+    await expect(page.locator('.dc-editor.dc-shared-reader')).toBeVisible();
     await expect(page.locator('.dc-outage-actions')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Keep as open point' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Draw the replay route' })).toHaveCount(0);
-    // The questions are still asked.
-    await expect(page.locator('button.dc-outage-note')).toHaveCount(notes);
+    await expect(page.locator('button.dc-outage-note')).toHaveCount(0);
 
+    // Access given back: the editor returns, and the walk can be asked for again.
     await setReadOnly(false);
+    await expect(page.locator('.dc-editor:not(.dc-shared-reader)')).toBeVisible();
+    await page.locator('.dc-status-outage').click();
+    await takeDown(page, 'payments');
     await expect(answers.getByRole('button', { name: 'Keep as open point' })).toBeVisible();
   });
 

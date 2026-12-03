@@ -13,7 +13,14 @@ test.describe('Home screen', () => {
       for (const width of [1200, 760, 375, 320]) {
         await page.setViewportSize({ width, height: 800 });
         const scene = page.getByRole('region', { name: 'Start drawing' });
-        await expect(scene.getByRole('button', { name: 'Quick Draft' })).toBeVisible();
+        // A blank diagram is offered where there is room to draw one (`capability/policy.ts`). In a
+        // smaller window Home says where drawing happens; opening and importing stay.
+        if (width >= 760) {
+          await expect(scene.getByRole('button', { name: 'Quick Draft' })).toBeVisible();
+        } else {
+          await expect(scene.getByText('Made for a larger screen')).toBeVisible();
+          await expect(scene.getByRole('button', { name: 'Quick Draft' })).toHaveCount(0);
+        }
         await expect(scene.getByRole('button', { name: 'Import a file' })).toBeVisible();
         expect(await page.locator('.dc-home').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
         // A theme switch eases colours over a few frames. Measured mid-ease, a grey sits between its

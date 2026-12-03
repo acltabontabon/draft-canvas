@@ -139,11 +139,16 @@ test('a scrollable inspector menu keeps its keyboard highlight visible', async (
   await newCanvas(page, 'Inspector scrolling');
   await create(page, 'Boundary', { x: 400, y: 300 });
   await page.locator('.dc-node').first().click();
-  // Leave enough room for the inspector itself, but force its rich menu to scroll.
-  await page.setViewportSize({ width: 1280, height: 450 });
+  // The shortest window the editor has (`capability/policy.ts`) holds the whole menu, so the menu is
+  // held shorter than its options here: the scrolling it does wherever it has less room than this.
+  await page.setViewportSize({ width: 1280, height: 500 });
   await page.getByRole('button', { name: /^Boundary kind:/ }).click();
   const menu = page.getByRole('listbox', { name: 'Boundary kind', exact: true });
   await expect(menu).toBeVisible();
+  await menu.evaluate((element) => {
+    (element as HTMLElement).style.maxHeight = '120px';
+    (element as HTMLElement).style.overflowY = 'auto';
+  });
   const options = menu.getByRole('option');
   for (let i = 1; i < await options.count(); i += 1) await page.keyboard.press('ArrowDown');
   await expect.poll(() => menu.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
@@ -155,13 +160,14 @@ test('a scrollable inspector menu keeps its keyboard highlight visible', async (
   })).toBe(true);
 });
 
-test('long diagram and project names stay readable in narrow layouts', async ({ page }) => {
+test('long diagram and project names stay readable down to the smallest window the editor has', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const title = 'LongDiagramName'.repeat(12);
   await newCanvas(page, title);
   let wideTitleWidth = 0;
-  for (const width of [1920, 1280, 768, 375]) {
+  // 713 is the narrowest the editor is shown in (`capability/policy.ts`); narrower is the viewer.
+  for (const width of [1920, 1280, 768, 713]) {
     await page.setViewportSize({ width, height: 800 });
     const field = page.getByLabel('Diagram title');
     await expect(field).toHaveValue(title);
@@ -182,9 +188,9 @@ test('long diagram and project names stay readable in narrow layouts', async ({ 
       wideTitleWidth = titleWidth;
       expect(wideTitleWidth).toBeGreaterThan(400);
     }
-    if (width === 375) expect(titleWidth).toBeLessThan(wideTitleWidth);
+    if (width === 713) expect(titleWidth).toBeLessThan(wideTitleWidth);
   }
-  await page.setViewportSize({ width: 375, height: 450 });
+  await page.setViewportSize({ width: 713, height: 500 });
   // Before the starters gallery is loaded, one card offers it — folded to a link on a short canvas.
   await expect(page.getByRole('button', { name: /^Browse (the )?starters/ })).toBeVisible();
   await expect.poll(() => page.locator('.dc-empty-stage').evaluate((element) => {

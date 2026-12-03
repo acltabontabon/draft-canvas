@@ -9,7 +9,7 @@ import { StarterUpdateBanner } from './StarterUpdateBanner';
 import { StartersDialog } from '../Gallery/StartersDialog';
 import { FlowTraceBar } from './FlowTraceBar';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { ReactFlowProvider, useReactFlow, useReactFlowStoreApi } from '@xyflow/react';
+import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { AttachmentPopover } from '../../canvas/AttachmentPopover';
 import { PresentationCalloutLayer } from '../../canvas/presentation/PresentationCalloutLayer';
 import { AttachmentPeekLayer } from '../../canvas/presentation/AttachmentPeekLayer';
@@ -705,24 +705,34 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   const [openedIn, setOpenedIn] = useState({ id: openedId, viewer: viewing });
   if (openedIn.id !== openedId) setOpenedIn({ id: openedId, viewer: viewing });
   else if (openedIn.viewer && !viewing) setOpenedIn({ id: openedId, viewer: false });
-  // The canvas's box changes when the chrome around it does. The same point of the diagram stays
-  // in the middle of it: the person is looking at something, and a change of chrome must not move
-  // it. An instant move of the app's own, so nothing is saved and no fit is involved.
+  // The chrome round the canvas changes with the experience, and the canvas's box moves with it. The
+  // diagram must not: every shape stays where it was on the screen, and the box only shows more or
+  // less of it. So the camera is shifted by exactly as much as the box's corner moved, at once, as
+  // a move of the app's own (nothing is saved, nothing is fitted). Where the box was is read as the
+  // store changes, before React has drawn anything new; where it is now is read once the new chrome
+  // is laid out, which for the viewer is the commit after its places appear.
   const canvasBox = useRef<HTMLDivElement>(null);
-  const flowStore = useReactFlowStoreApi().viewportStore;
-  const firstExperience = useRef(true);
+  const cornerBefore = useRef<{ left: number; top: number } | null>(null);
+  useEffect(
+    () =>
+      useUiStore.subscribe((state, previous) => {
+        if (viewingIn(state) === viewingIn(previous)) return;
+        const box = canvasBox.current?.getBoundingClientRect();
+        cornerBefore.current = box ? { left: box.left, top: box.top } : null;
+      }),
+    [],
+  );
   useLayoutEffect(() => {
-    if (firstExperience.current) {
-      firstExperience.current = false;
-      return;
-    }
+    const before = cornerBefore.current;
     const box = canvasBox.current?.getBoundingClientRect();
-    // React Flow has not measured the new box yet: what it holds is the pane as it was.
-    const { width, height } = flowStore.getState();
-    if (!box || width <= 0 || height <= 0 || (Math.abs(box.width - width) < 0.5 && Math.abs(box.height - height) < 0.5)) return;
+    if (!before || !box) return;
+    const dx = box.left - before.left;
+    const dy = box.top - before.top;
+    cornerBefore.current = { left: box.left, top: box.top };
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
     const camera = getViewport();
-    void setViewport({ x: camera.x + (box.width - width) / 2, y: camera.y + (box.height - height) / 2, zoom: camera.zoom }, { duration: 0 });
-  }, [viewing, flowStore, getViewport, setViewport]);
+    void setViewport({ x: camera.x - dx, y: camera.y - dy, zoom: camera.zoom }, { duration: 0 });
+  }, [viewing, viewerTop, viewerBelow, getViewport, setViewport]);
   // A review is the editor's: presenting shows the diagram as it is, never a change being looked at.
   useEffect(() => {
     if (presenting && useUiStore.getState().livingReview) useUiStore.getState().setLivingReview(null);
@@ -862,12 +872,16 @@ function EditorScreen({ session }: { session: DocumentSession }) {
                 top={viewerTop}
                 below={viewerBelow}
                 fitOnOpen={openedIn.viewer}
+                following={collabFollowing}
                 buildCommandContext={buildCommandContext}
                 onHome={() => returnHome(session.closeDocument)}
                 onExport={() => setExportOpen(true)}
                 onShare={() => useUiStore.getState().requestShareFromHere()}
                 onKeepCopy={() => void keepCollaborativeCopy(session)}
               />
+              {/* Following a presenter in a live session: their step, lit and captioned, as in the editor.
+                  The walkthrough's controls stay the presenter's. */}
+              {collabFollowing && <FlowBar playback={playback} follower />}
               {/* The way back through the levels and linked Junctions travelled, as in the editor. */}
               <JunctionTrail buildCommandContext={buildCommandContext} />
               <CameFrom />

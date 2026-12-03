@@ -1208,12 +1208,63 @@ kbd {
   font-size: 11.5px;
 }
 
-/* The shortcut sheet opens from Home as well as the editor, so it still meets a narrow window. (The
-   editor itself does not: below the workspace it needs, the viewer is shown instead,
-   `capability/policy.ts`, and the rules that used to fold its toolbar and status bar are gone.) */
+/*
+ * Draft Canvas is a desktop tool; a narrow screen is for looking at a diagram
+ * someone shared, not for building one. The list folds, and the hover-only
+ * actions stay visible because there is no hover.
+ */
 @media (max-width: 720px) {
-  .dc-shortcuts-grid {
-  grid-template-columns: 1fr;
+  .dc-library {
+  padding: 32px 0 48px;
+  }
+
+  .dc-library-search kbd {
+  display: none;
+  }
+
+  /* Search on its own row; the two actions under it, never off the edge. */
+  .dc-library-toolbar {
+  flex-wrap: wrap;
+  gap: 10px;
+  }
+
+  .dc-library-search {
+  flex-basis: 100%;
+  max-width: none;
+  }
+
+  .dc-library-body {
+  flex-direction: column;
+  }
+
+  .dc-library-sidebar {
+  width: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  }
+
+  .dc-sidebar-section {
+  margin-top: 12px;
+  width: 100%;
+  }
+
+  .dc-library-item-actions {
+  opacity: 1;
+  }
+
+  .dc-library-foot {
+  flex-direction: column;
+  align-items: flex-start;
+  }
+
+  .dc-local {
+  align-items: flex-start;
+  max-width: none;
+  }
+
+  .dc-local-toggle {
+  text-align: left;
   }
 }
 
@@ -6541,91 +6592,12 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   border-color: color-mix(in srgb, var(--dc-danger) 45%, var(--dc-border));
 }
 
-/*
- * Draft Canvas is a desktop tool; a narrow screen is for looking at a diagram
- * someone shared, not for building one. The chrome folds rather than competing
- * with the canvas for the little space there is.
- */
+/* The shortcut sheet opens from Home as well as the editor, so it still meets a narrow window. (The
+   editor itself does not: below the workspace it needs, the viewer is shown instead,
+   `capability/policy.ts`, and the rules that used to fold its toolbar and status bar are gone.) */
 @media (max-width: 720px) {
   .dc-shortcuts-grid {
   grid-template-columns: 1fr;
-  }
-
-  /* Title and workspace actions on the first row, the create rail on its own below — as grid
-  areas now, which says the arrangement outright instead of implying it with `order`. */
-  .dc-toolbar {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-      'lead trail'
-      'rail rail';
-  height: auto;
-  gap: 6px 12px;
-  padding: 6px 8px;
-  }
-
-  /* Held to its track: sized to its content, the title's own intrinsic width ran under the Present and
-     Share buttons. */
-  .dc-toolbar-lead {
-  grid-area: lead;
-  justify-self: stretch;
-  }
-
-  .dc-toolbar-trail {
-  grid-area: trail;
-  }
-
-  .dc-create-rail {
-  grid-area: rail;
-  }
-
-  .dc-title-field {
-  min-width: 0;
-  max-width: 42vw;
-  }
-
-  .dc-status {
-  height: auto;
-  padding: 6px 10px;
-  }
-
-  /* The undo, zoom and help cluster is nearly a phone's whole bar, so a save message that is longer than
-     "Saved locally" — "Storage full — not saved", a choice of copies — would run under Undo. In those
-     states the bar wraps instead: the message keeps a line when it needs one, and the cluster sits at
-     the end of its own. Only in those states: wrapping always cost every narrow window a second row
-     (20px of canvas) for a message that fits beside the cluster. */
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) {
-  flex-wrap: wrap;
-  row-gap: 2px;
-  }
-
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) .dc-status-left {
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  }
-
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) .dc-status-right {
-  margin-left: auto;
-  }
-
-  /* The cluster already fills a phone's bar; the Outage chip pushed it over "Saved locally", and the
-     open-points and level chips would do the same. All three stay reachable from the canvas menu and
-     ⌘K (Outage, Open points, View level…). */
-  .dc-status-hint,
-  .dc-status-right > .dc-muted,
-  .dc-status-right > .dc-inspector-divider,
-  .dc-status-right > button.dc-status-outage,
-  .dc-status-right > button.dc-status-checks,
-  .dc-status-right > button.dc-status-sources,
-  .dc-status-right > button.dc-status-open-points,
-  .dc-status-right > button.dc-status-level {
-  display: none;
-  }
-
-  .dc-inspector {
-  left: 8px;
-  right: 8px;
-  transform: none;
-  max-width: none;
   }
 }
 

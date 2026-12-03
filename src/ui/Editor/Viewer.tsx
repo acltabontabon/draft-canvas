@@ -50,7 +50,7 @@ type ViewerSource = 'shared' | 'own' | 'session';
 /** The one line that says why this is the viewer, in the reader's terms. `null` where the chrome already says it. */
 function reasonLine(source: ViewerSource, reason: 'permission' | 'requested' | 'workspace' | null): string | null {
   if (source === 'shared') return 'Shared snapshot · changes to the original are not synced';
-  if (source === 'session') return 'Live session · the owner can let you edit';
+  if (source === 'session') return 'Live session · view only. The owner can let you edit.';
   if (reason === 'requested') return 'You chose view only';
   return 'Editing needs a larger window';
 }
@@ -65,13 +65,15 @@ function reasonLine(source: ViewerSource, reason: 'permission' | 'requested' | '
  * `EditorScreen` keeps for them around that canvas (`top`, `below`), from this one component, so
  * they share what is open and what is chosen without the screen having to know.
  */
-export function Viewer({ session, playback, top, below, fitOnOpen, buildCommandContext, onHome, onExport, onShare, onKeepCopy }: {
+export function Viewer({ session, playback, top, below, fitOnOpen, following, buildCommandContext, onHome, onExport, onShare, onKeepCopy }: {
   session: DocumentSession;
   playback: FlowPlaybackController;
   top: HTMLElement | null;
   below: HTMLElement | null;
   /** The diagram was opened into the viewer, so it is shown whole. Otherwise the camera is the person's and is left where it is. */
   fitOnOpen: boolean;
+  /** A presenter in the live session is being followed: the flow on screen is theirs, and so are its controls. */
+  following: boolean;
   buildCommandContext: () => CommandContext;
   onHome: () => void;
   onExport: () => void;
@@ -294,6 +296,9 @@ export function Viewer({ session, playback, top, below, fitOnOpen, buildCommandC
         return;
       }
       if (isEditableTarget(event.target) || isActivatableTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      // The key that deletes in the editor does nothing here, and must not be left to the browser:
+      // some take Backspace as Back, and the reader would lose the diagram for a slip of the hand.
+      if (event.key === 'Backspace') { event.preventDefault(); return; }
       if (event.key === 'ArrowRight' && chosen) { event.preventDefault(); next(); }
       else if (event.key === 'ArrowLeft' && playback.active) { event.preventDefault(); previous(); }
       else if (event.key === ' ' && chosen) { event.preventDefault(); next(); }
@@ -394,7 +399,7 @@ export function Viewer({ session, playback, top, below, fitOnOpen, buildCommandC
         {elementsOpen && <ul className="dc-reader-elements">{document.nodes.map((entry) => <li key={entry.id}><button type="button" onClick={() => useEditorStore.getState().setSelection({ nodes: [entry.id], edges: [] })}>{displayNameFor(entry)}</button></li>)}</ul>}
       </aside>
       <SharedReaderAttachments items={attachments} selected={attachment} onSelect={(item, target, reveal) => void revealAttachment(item, target, reveal)} onClose={closeAttachment} />
-      {chosen && <SharedReaderWalkthrough key={chosen.id} flow={chosen} stories={stories} playback={playback} availableHeight={viewHeight} onJump={jump} onNext={next} onPrevious={previous} />}
+      {chosen && !following && <SharedReaderWalkthrough key={chosen.id} flow={chosen} stories={stories} playback={playback} availableHeight={viewHeight} onJump={jump} onNext={next} onPrevious={previous} />}
       {(node || edge) && (
         <section className="dc-reader-details" aria-label="Element details">
           <div>
@@ -424,7 +429,8 @@ export function Viewer({ session, playback, top, below, fitOnOpen, buildCommandC
         </section>
       )}
       <footer className="dc-reader-footer">
-        {why && <span>{why}</span>}
+        {/* Said as it becomes true: a collaborator made view-only hears it, as they did from the editor's banner. */}
+        {why && <span role={source === 'session' ? 'status' : undefined}>{why}</span>}
         {source === 'shared' && <span>{session.sharedLink ? <><Icon name="lock" size={12} />Passphrase protected</> : 'Made with Draft Canvas'}</span>}
       </footer>
     </>
