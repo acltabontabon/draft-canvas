@@ -157,7 +157,7 @@ nothing anywhere. See [Connected sources](../guides/connected-sources.md) for wh
   choose one for you.
 - What is not yet verified is said in [What is known and what is not](../guides/connected-sources.md#what-is-known-and-what-is-not):
   the Windows reader checks a file after opening it, which is weaker than the macOS and Linux
-  reader, and has not been run yet; skipping cloud-only files (iCloud, OneDrive) has not been
+  reader, and is tested on NTFS only; skipping cloud-only files (iCloud, OneDrive) has not been
   verified; whether a working tree is clean is never reported; and stopping a run takes effect
   between files.
 - **Source references** are the evidence a shape or connector cites (a file, a line, a name, a
