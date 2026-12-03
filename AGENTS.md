@@ -528,7 +528,7 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   source's file. Where a file is cannot be read back, it is not read: the check fails closed
   (`is_at`, with `listed_exactly` where the platform cannot say or the name is not ASCII). The
   Windows half is open-then-verify, lists through the handle it checked, and says at its top what
-  is not proven; its tests compile and have not been run. `.git` is read only
+  is not proven; its tests run in the Windows CI job. `.git` is read only
   by `sources/revision.rs`, for which commit is checked out, a token of the ref `HEAD` names and
   whether a checkout, merge or rebase is part way through; no program is run, a branch's name never
   leaves Rust, and whether a tree is clean is never said, so nothing may report `dirty: false` for
