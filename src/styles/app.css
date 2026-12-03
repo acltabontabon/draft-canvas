@@ -1399,13 +1399,13 @@ kbd {
   background: var(--dc-canvas);
 }
 
-.dc-editor:not([data-mode='present']) .dc-canvas .react-flow {
+.dc-editor[data-authoring] .dc-canvas .react-flow {
   /* React Flow sets `overflow: hidden` inline; the clip keeps the sides and bottom cut as before. */
   overflow: visible !important;
   clip-path: inset(calc(-1 * var(--dc-toolbar-height, var(--dc-bar-height))) 0 0 0);
 }
 
-.dc-editor:not([data-mode='present']) .dc-canvas .react-flow__background {
+.dc-editor[data-authoring] .dc-canvas .react-flow__background {
   top: calc(-1 * var(--dc-toolbar-height, var(--dc-bar-height)));
   height: calc(100% + var(--dc-toolbar-height, var(--dc-bar-height)));
 }
@@ -2951,20 +2951,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   color: var(--dc-text-muted);
 }
 
-/* A narrow screen shrinks the whole map at once rather than letting it cover the drawing. */
-@media (max-width: 560px) {
-  .dc-depth {
-    --plane-w: 76px;
-    --plane-h: 46px;
-  max-width: calc(100vw - 24px);
-  }
-
-  .dc-depth-plate-name,
-  .dc-depth-room[data-current='true'] .dc-depth-room-name {
-  max-width: 110px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .dc-depth,
   .dc-depth-layer,
@@ -3810,22 +3796,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 .dc-outline-scroll {
   overflow-y: auto;
   padding: 6px 8px 8px;
-}
-
-/* Docked beside the canvas, the panel is 40vw wide — about 150px on a phone, too narrow to read a name in.
-   Under 720px it docks below the canvas instead, full width and a part of the height, which is
-   where a list reads best on a tall, narrow screen. */
-@media (max-width: 720px) {
-  .dc-editor-body {
-    flex-direction: column;
-  }
-
-  .dc-outline {
-    width: auto;
-    height: min(240px, 42%);
-    border-top: 1px solid var(--dc-border);
-    border-left: 0;
-  }
 }
 
 .dc-outline-tree {
@@ -6622,91 +6592,12 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   border-color: color-mix(in srgb, var(--dc-danger) 45%, var(--dc-border));
 }
 
-/*
- * Draft Canvas is a desktop tool; a narrow screen is for looking at a diagram
- * someone shared, not for building one. The chrome folds rather than competing
- * with the canvas for the little space there is.
- */
+/* The shortcut sheet opens from Home as well as the editor, so it still meets a narrow window. (The
+   editor itself does not: below the workspace it needs, the viewer is shown instead,
+   `capability/policy.ts`, and the rules that used to fold its toolbar and status bar are gone.) */
 @media (max-width: 720px) {
   .dc-shortcuts-grid {
   grid-template-columns: 1fr;
-  }
-
-  /* Title and workspace actions on the first row, the create rail on its own below — as grid
-  areas now, which says the arrangement outright instead of implying it with `order`. */
-  .dc-toolbar {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-      'lead trail'
-      'rail rail';
-  height: auto;
-  gap: 6px 12px;
-  padding: 6px 8px;
-  }
-
-  /* Held to its track: sized to its content, the title's own intrinsic width ran under the Present and
-     Share buttons. */
-  .dc-toolbar-lead {
-  grid-area: lead;
-  justify-self: stretch;
-  }
-
-  .dc-toolbar-trail {
-  grid-area: trail;
-  }
-
-  .dc-create-rail {
-  grid-area: rail;
-  }
-
-  .dc-title-field {
-  min-width: 0;
-  max-width: 42vw;
-  }
-
-  .dc-status {
-  height: auto;
-  padding: 6px 10px;
-  }
-
-  /* The undo, zoom and help cluster is nearly a phone's whole bar, so a save message that is longer than
-     "Saved locally" — "Storage full — not saved", a choice of copies — would run under Undo. In those
-     states the bar wraps instead: the message keeps a line when it needs one, and the cluster sits at
-     the end of its own. Only in those states: wrapping always cost every narrow window a second row
-     (20px of canvas) for a message that fits beside the cluster. */
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) {
-  flex-wrap: wrap;
-  row-gap: 2px;
-  }
-
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) .dc-status-left {
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  }
-
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) .dc-status-right {
-  margin-left: auto;
-  }
-
-  /* The cluster already fills a phone's bar; the Outage chip pushed it over "Saved locally", and the
-     open-points and level chips would do the same. All three stay reachable from the canvas menu and
-     ⌘K (Outage, Open points, View level…). */
-  .dc-status-hint,
-  .dc-status-right > .dc-muted,
-  .dc-status-right > .dc-inspector-divider,
-  .dc-status-right > button.dc-status-outage,
-  .dc-status-right > button.dc-status-checks,
-  .dc-status-right > button.dc-status-sources,
-  .dc-status-right > button.dc-status-open-points,
-  .dc-status-right > button.dc-status-level {
-  display: none;
-  }
-
-  .dc-inspector {
-  left: 8px;
-  right: 8px;
-  transform: none;
-  max-width: none;
   }
 }
 
@@ -8496,25 +8387,6 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   .dc-present-tick {
     width: 40px;
     height: 40px;
-  }
-}
-
-/* Under a finger the cluster's 40px controls leave no room beside even "Saved locally" on a phone, so
-   the bar wraps there whatever the save says: the message on its own line, the cluster at the end of
-   the next. */
-@media (pointer: coarse) and (max-width: 720px) {
-  .dc-status {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-
-  .dc-status-left {
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-  }
-
-  .dc-status-right {
-    margin-left: auto;
   }
 }
 

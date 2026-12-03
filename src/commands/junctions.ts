@@ -22,6 +22,7 @@ import { announce } from '../lib/announce';
 import { count } from '../lib/plural';
 import { fileOf, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
+import { authoringIn } from '../store/authoring';
 import { fresh, stepTrail, trailState, travelTo } from './travel';
 import type { Command, CommandContext, CommandOption, CommandStage } from './types';
 
@@ -153,7 +154,7 @@ export function junctionKey(ctx: CommandContext, action: JunctionKeyAction): boo
 /** Starts placing a counterpart of `sourceId`: the next click on the canvas puts it down. */
 export function beginCounterpart(ctx: CommandContext, sourceId: string): void {
   const now = fresh(ctx);
-  if (now.ui.readOnly || now.editor.mode !== 'edit') return;
+  if (!authoringIn(now.editor, now.ui)) return;
   now.ui.setJunctionPlacing({ sourceId });
   announce('Click where the linked junction goes. Escape cancels.');
 }
@@ -232,7 +233,7 @@ export function junctionCommands(ctx: CommandContext, node: DraftNode): Command[
   const file = fileOf(ctx.editor);
   const commands: Command[] = [];
   const counterparts = node.link ? counterpartsOf(file, node.id) : [];
-  const editing = ctx.editor.mode === 'edit' && !ctx.ui.readOnly;
+  const editing = authoringIn(ctx.editor, ctx.ui);
 
   if (counterparts.length > 0) {
     const single = counterparts.length === 1 ? counterparts[0]! : null;
@@ -298,7 +299,7 @@ export function junctionCommands(ctx: CommandContext, node: DraftNode): Command[
 
 /** With two or more Junctions selected and nothing else: make them one group. */
 export function junctionSelectionCommands(ctx: CommandContext): Command[] {
-  if (ctx.editor.mode !== 'edit' || ctx.ui.readOnly) return [];
+  if (!authoringIn(ctx.editor, ctx.ui)) return [];
   const { nodes, edges } = ctx.editor.selection;
   if (nodes.length < 2 || edges.length > 0) return [];
   const selected = nodes.map((id) => ctx.editor.document.nodes.find((node) => node.id === id));

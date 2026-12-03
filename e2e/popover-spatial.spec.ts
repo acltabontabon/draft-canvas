@@ -49,8 +49,8 @@ test.describe('the connector editor keeps out of the connector’s way', () => {
   test('a short connector between close shapes keeps its ends, bends and words reachable', async ({ page }) => {
     await twoCloseServices(page, 'Short connector');
     await expectControlsReachable(page);
-    // A narrower window: still clear.
-    await page.setViewportSize({ width: 700, height: 640 });
+    // The narrowest window the editor has: still clear.
+    await page.setViewportSize({ width: 713, height: 640 });
     await expect(page.locator('.dc-edge-inspector')).toBeVisible();
     await expectControlsReachable(page);
   });
@@ -195,11 +195,12 @@ test.describe('the connector editor keeps out of the connector’s way', () => {
 
   test('with no room clear of the controls, the editor steps back rather than cover them', async ({ page }) => {
     await twoCloseServices(page, 'No room');
-    await page.setViewportSize({ width: 480, height: 360 });
+    // The smallest window the editor is shown in (`capability/policy.ts`).
+    await page.setViewportSize({ width: 713, height: 500 });
     // Brought into view on the small window, so the connector is there to keep clear of.
     await page.locator('.dc-zoom-value').click();
     const editor = page.locator('.dc-edge-inspector');
-    await expect.poll(async () => (await controlPoints(page)).filter((point) => point.x > 0 && point.x < 480 && point.y > 0 && point.y < 360).length).toBeGreaterThan(1);
+    await expect.poll(async () => (await controlPoints(page)).filter((point) => point.x > 0 && point.x < 713 && point.y > 0 && point.y < 500).length).toBeGreaterThan(1);
     await page.waitForTimeout(400);
     const presentation = await editor.getAttribute('data-presentation');
     expect(presentation).toMatch(/compact|full|docked|retracted|tucked|away/);

@@ -15,6 +15,7 @@ can present and share.
 | [Sequence diagrams](guides/sequence-diagrams.md) | Who calls whom, in order, beside the architecture |
 | [Keyboard shortcuts](guides/keyboard-and-commands.md) | Shortcuts and the command palette |
 | [Accessibility](guides/accessibility.md) | Keyboard, screen reader, touch and pen use |
+| [Where you can edit](guides/viewing.md) | The window the editor needs, and the read-only viewer everywhere else |
 
 ## Present and explore
 

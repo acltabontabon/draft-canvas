@@ -5,6 +5,7 @@ import { APP_TITLE } from './product';
 import { initServiceWorker } from './lib/serviceWorker';
 import { flushAllAutosaves } from './storage/autosave';
 import { useUiStore } from './store/uiStore';
+import { installCapabilityWatch } from './store/capabilityWatch';
 
 import '@xyflow/react/dist/base.css';
 import './styles/tokens.css';
@@ -26,6 +27,11 @@ if (__DESKTOP__) {
     await bootDesktop();
   }
 }
+
+// Measured before anything is rendered: whether this window has room for the editor is known by
+// the first paint (`capability/policy.ts`), so Home offers only what the window can do and a
+// diagram opens as the editor or the viewer, never as one and then the other.
+installCapabilityWatch();
 
 createRoot(container).render(
   <StrictMode>

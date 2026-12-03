@@ -3,6 +3,7 @@ import { isCanvasEmpty } from '../../document/operations';
 import { MOD_SYMBOL, plainShortcut } from '../../lib/platform';
 import { fileOf, useEditorStore, viewLevel } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
+import { useAuthoring } from '../../store/authoring';
 import { ownerAt, viewOf } from '../../depth/tree';
 import { looksLikeSystemOverview } from '../../depth/level';
 import { displayNameFor } from '../../document/factory';
@@ -30,10 +31,10 @@ interface EmptyStateProps {
 
 export function EmptyState({ onAddStarter }: EmptyStateProps) {
   const empty = useEditorStore((state) => isCanvasEmpty(state.document));
-  const mode = useEditorStore((state) => state.mode);
+  const authoring = useAuthoring();
   const armed = useUiStore((state) => state.armed);
   // Choosing a tool hands the whole canvas back to drawing, including the space under the cards.
-  const visible = empty && mode === 'edit' && armed === null;
+  const visible = empty && authoring && armed === null;
   /** The shape whose inside this is, when the canvas is showing one. */
   const insideOf = useEditorStore((state) => {
     if (state.path.length === 0) return null;

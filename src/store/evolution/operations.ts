@@ -19,7 +19,8 @@ import { isOperation, operationRecord, recoveryFor, type Operation, type Operati
 import { archivedBranchOf, branchOf } from '../../evolution/refs';
 import { formatMessage } from '../../evolution/trailers';
 import { isSharedEditing } from '../collabStore';
-import { fileOf, isInteracting, useEditorStore } from '../editorStore';
+import { applyRecovery, fileOf, isInteracting, useEditorStore } from '../editorStore';
+import { useUiStore, viewingIn } from '../uiStore';
 import { historyEnabled, historyService, historySignature } from './bridge';
 import { historyCompute } from './client';
 import { useEvolutionStore } from './evolutionStore';
@@ -235,11 +236,14 @@ export async function switchAlternative(altId: string | null): Promise<Outcome> 
     const binding = { ...context.binding, altId, lastSeen: target, at: Date.now() };
     await historyService().putBindingFor(binding);
     await store.journalPut(operationRecord(opId, 'switch', 'pointer-moved', data, Date.now()));
-    if (stale()) {
+    // A switch replaces the diagram through `setDocument`, which asks nobody: it is asked here. The
+    // diagram may have become one that is read, not edited, while the steps above were awaited.
+    const reading = () => viewingIn(useUiStore.getState());
+    if (stale() || reading()) {
       // Undo the move of the binding; what is on screen stays the person's.
       await historyService().putBindingFor(context.binding);
       await store.journalDelete(opId);
-      return refused('The diagram changed meanwhile; nothing was switched. Try again.');
+      return refused(reading() ? 'This diagram is being viewed, not edited; nothing was switched.' : 'The diagram changed meanwhile; nothing was switched. Try again.');
     }
     closeLens();
     if (before.blobId !== after.blobId) useEditorStore.getState().setDocument(next, { keepPath: true });
@@ -358,7 +362,7 @@ async function complete(op: Operation): Promise<boolean> {
   if (service.current !== context.token) return false;
   if (op.kind === 'switch') {
     useEditorStore.getState().setDocument(target, { keepPath: true });
-  } else if (!useEditorStore.getState().applyToFile(op.kind === 'restore' ? 'Restore' : 'Finish merging', () => target, undefined, { asGiven: true })) {
+  } else if (!applyRecovery(op.kind === 'restore' ? 'Restore' : 'Finish merging', () => target, { asGiven: true })) {
     return false;
   }
   await context.store.journalDelete(op.opId);

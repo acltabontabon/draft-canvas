@@ -10,6 +10,7 @@ import { MARKER_SIZE } from '../openPoints/marker';
 import { useEditorStore } from '../store/editorStore';
 import { edgeIndex, nodeIndex, selectEdge, selectNode } from '../store/selectors';
 import { useUiStore, type OpenPointPopoverState } from '../store/uiStore';
+import { useAuthoring } from '../store/authoring';
 import { Button } from '../ui/common/Button';
 import { Icon } from '../ui/common/Icon';
 import { rightClearance } from './canvasFrame';
@@ -90,9 +91,9 @@ function OpenPointPopoverBody({ state, closing, listening }: { state: OpenPointP
   const interactionActive = useUiStore((state) => state.interactionActive);
   const movingNodeIds = useUiStore((state) => state.movingNodeIds);
   const setOpenPointPopover = useUiStore((state) => state.setOpenPointPopover);
-  const presenting = useEditorStore((state) => state.mode === 'present');
-  // A view-only collaborator's changes are refused by the store; offer them none to make.
-  const readOnly = useUiStore((state) => state.readOnly !== null) || presenting;
+  // Read, not edited, whenever the diagram is not being drawn (`store/authoring.ts`): presenting,
+  // or the viewer, whose changes the store refuses. Offer none to make.
+  const readOnly = !useAuthoring();
   const document = useEditorStore((state) => state.document);
   const points = openPointsFor(document, anchor);
   const unresolved = points.filter((point) => !point.resolved);

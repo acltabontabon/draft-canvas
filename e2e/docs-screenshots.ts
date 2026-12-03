@@ -35,6 +35,7 @@ process.env.STARTERS_SNAPSHOT ??= 'current';
  *   npx tsx e2e/docs-screenshots.ts --empty-canvas-only
  *   npx tsx e2e/docs-screenshots.ts --reader-only
  *   npx tsx e2e/docs-screenshots.ts --reader-only --theme dark   (the guide's `share-*-dark.png` pair)
+ *   npx tsx e2e/docs-screenshots.ts --viewer-only   (`viewing.md`: your own diagram in a phone-sized window)
  *   npx tsx e2e/docs-screenshots.ts --outage-only
  *   npx tsx e2e/docs-screenshots.ts --sequence-only
  *   npx tsx e2e/docs-screenshots.ts --walk-only
@@ -1132,6 +1133,28 @@ async function readerScreenshots(page: Page) {
   }
 }
 
+/**
+ * The viewer, as someone meets it with their own diagram on a phone: the diagram to every edge, one
+ * bar, and a shape's details risen from the foot of the screen (`docs/guides/viewing.md`).
+ */
+async function viewerScreenshots(page: Page) {
+  await page.setViewportSize({ width: VIEWPORT.width, height: 760 });
+  await page.goto(URL);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'order-processing.draftcanvas', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(createReaderExample(true))),
+  });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  // The window becomes a phone's: the same diagram, read.
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect(page.locator('.dc-editor.dc-shared-reader')).toBeVisible();
+  await page.getByRole('button', { name: 'Fit diagram' }).click();
+  await page.locator('.dc-node', { hasText: 'Fulfilment worker' }).first().click();
+  await expect(page.getByRole('region', { name: 'Element details' })).toBeVisible();
+  await shot(page, `viewer-phone${THEME === 'dark' ? '-dark' : ''}`);
+  await page.setViewportSize({ width: VIEWPORT.width, height: VIEWPORT.height });
+}
+
 async function main() {
   mkdirSync(OUT, { recursive: true });
   log(`${THEME} theme -> ${OUT}`);
@@ -1174,6 +1197,11 @@ async function main() {
 
     if (process.argv.includes('--reader-only')) {
       await readerScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--viewer-only')) {
+      await viewerScreenshots(page);
       return;
     }
 

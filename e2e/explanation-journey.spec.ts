@@ -83,8 +83,9 @@ test('Sharing a read-only link opens the chosen flow introduction', async ({ pag
   await reader.emulateMedia({ reducedMotion: 'reduce' });
   await reader.goto(url);
   await reader.bringToFront();
-  await expect(reader.locator('.dc-editor')).toHaveAttribute('data-mode', 'present');
-  // Polled: the editor can enter present mode a moment before the flow's opening stage is set, and a
+  // Read in the viewer. It is not a presentation and does not pass for one.
+  await expect(reader.locator('.dc-editor.dc-shared-reader')).toHaveAttribute('data-mode', 'edit');
+  // Polled: the viewer can be on screen a moment before the flow's opening stage is set, and a
   // slow runner (WebKit in CI) read it in between.
   await expect
     .poll(() => reader.evaluate(async () => (await import('/src/store/editorStore.ts')).useEditorStore.getState().flowPlayback.stage))
@@ -151,7 +152,7 @@ test('a nested flow link opens its room and lets the reader return to the overvi
   });
   const reader = await context.newPage();
   await reader.goto(shared.url);
-  await expect(reader.locator('.dc-editor')).toHaveAttribute('data-mode', 'present');
+  await expect(reader.locator('.dc-editor.dc-shared-reader')).toHaveAttribute('data-mode', 'edit');
   await expect(reader.locator('.dc-shared-reader')).toHaveAttribute('data-reading-mode', 'guided');
   expect(await reader.evaluate(async () => (await import('/src/store/editorStore.ts')).useEditorStore.getState().path.length)).toBe(1);
   await expect(reader.getByRole('navigation', { name: 'Current level' })).toContainText('Order system');

@@ -127,6 +127,75 @@ operations → checks → layout → display list → interaction overlay.
 - Agents send and read a sequence as Mermaid `sequenceDiagram` text (`sequence/native/mermaid.ts`),
   the text import reads. It is the agent protocol, not an export.
 
+## The editor and the viewer
+
+One canvas, two ways of meeting it. The editor draws; the viewer reads, around the same mounted
+`<Canvas>`. Four things are kept apart, because each is a different question:
+
+| Concept | Where | It answers |
+| --- | --- | --- |
+| Workspace | `uiStore.workspace`, judged by `capability/policy.ts` | Does this window have room for the editor? A fact, never a lock. |
+| Authorization | `uiStore.readOnly` | Is access read-only (a share link, a view-only or ended session)? |
+| Experience | `viewingIn(ui)`: `readOnly`, or the committed local reason `uiStore.viewerFor` | Is the viewer on screen? |
+| Presentation | `editorStore.mode`, `flowPlayback` | Is a presentation running? |
+
+Being in the viewer is not presenting, and code never asks one to learn the other. What exists only
+to author (handles, drags, inline naming, editing menus and keys) asks `authoringIn`
+(`store/authoring.ts`): the editor is on screen and nothing is being presented. What a presentation
+changes (the presenter's controls, what collaborators and agents are told) asks `mode`.
+
+**The policy** is pure and imports nothing. The editor needs the toolbar's essential tools on one
+row and the least canvas that holds one editing task, on top of its measured chrome; a coarse
+pointer enters only because it makes that chrome larger, read from the same `(pointer: coarse)` the
+styles use (`lib/pointer.ts`). No user agent, no device list. A constrained window returns to the
+editor only past a margin, and `store/capabilityWatch.ts` believes a size once it has held, so one
+resize is one change. The numbers and how they were taken are in
+[Where you can edit](../guides/viewing.md); `tests/capability-policy.test.ts` pins them to the
+desktop app's minimum window.
+
+**Transitions** are decided first and committed second. `desiredViewerIn` is what the window and the
+person ask for now; `viewerFor` is what was last committed, and the lock (`editingLockedIn`) reads
+only what is committed. `commands/experience.ts` brings one to the other:
+
+```mermaid
+flowchart TD
+    A["Window, View only, or access changes"] --> B{"Read-only access?"}
+    B -->|"Taken away"| P["Viewer at once: readOnly is the lock.<br/>Then put back what was in hand"]
+    B -->|No| C{"Presenting, or a walkthrough being read?"}
+    C -->|Yes| H["Hold. Looked at again when it ends"]
+    C -->|No| S["Settle: commit the text in the field being left"]
+    S --> G{"Gesture or pointer in flight?"}
+    G -->|Yes| W["Wait (experiencePending): nothing new is authored;<br/>the gesture ends by its own rules"]
+    W -->|"Release, cancel, lost capture, blur, hidden tab"| S
+    G -->|No| K["Commit viewerFor in one write"]
+    classDef outcome fill:#2563eb,color:#fff,stroke:#1d4ed8
+    class K,P outcome
+```
+
+- Read-only access is the viewer by being set: there is nothing to commit and nothing that can lag.
+  It is never delayed to let an edit finish.
+- A local change commits only with no text edit, gesture or pointer in flight, in one write that
+  changes nothing else: no revision, history entry, save, selection, room or camera.
+- While a change waits, the store refuses new authoring (`authoringHeld`), including a callback
+  resuming after an `await`. What was already under way finishes inside an explicit settlement.
+- A wait always ends, and a change whose cause has gone is dropped having changed nothing.
+- The canvas is never remounted by a change of experience, so the camera, level, Back and Forward
+  and selection are simply still there in both directions.
+
+**Who may write while a diagram is read** is a matter of who is asking, not of a flag passed in:
+
+| Writer | Window too small, or View only | Read-only access |
+| --- | --- | --- |
+| The person here: `apply`, `applyToFile`, undo and redo | Refused | Refused |
+| Their agent or CLI: `applyExternalChange`, called only by `host/agentBridge.ts` | Lands | Refused |
+| The live session: `applyRemote` | Lands | Lands |
+| Recovery: autosave, a conflict resolved, a reload from disk, `applyRecovery` | Lands | As before |
+| The view: camera, level, selection, playback | Free | Free |
+
+The two local reasons are about this window, not about what is allowed: they hold the person's
+hands and nothing else. `tests/experience.test.ts` holds every row, and
+`tests/mutation-origins.test.ts` fails if anything but its one caller imports an outside writer.
+
 ## Command surface
 
 `commands/registry.ts` derives commands from selection, mode and document on demand; each calls one

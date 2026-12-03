@@ -186,9 +186,11 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     useUiStore.getState().notify(choice === 'last' ? 'Draft Canvas will open the diagram you had open last.' : 'Draft Canvas will open on Home.');
   };
   // The library's search (⌘K): the same on Home and in the gallery, with the few commands Home has.
+  const drawable = useUiStore((state) => state.workspace === 'adequate');
   const searchCommands = useMemo<SearchCommand[]>(
     () => [
-      { id: 'quick-draft', title: 'New Quick Draft', keywords: 'new canvas diagram blank', run: () => void session.newDocument() },
+      // Offered where there is room to draw: a blank diagram in the viewer is nothing to read.
+      ...(drawable ? [{ id: 'quick-draft', title: 'New Quick Draft', keywords: 'new canvas diagram blank', run: () => void session.newDocument() }] : []),
       { id: 'example', title: 'Try an example', keywords: 'starter sample', run: () => void session.newDocument(undefined, 'example') },
       { id: 'import', title: 'Import a file…', keywords: 'open upload mermaid', run: () => fileInput.current?.click() },
       // What this browser opens on (`lib/launch.ts`): said as what choosing it will do.
@@ -196,7 +198,7 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
         ? { id: 'launch-home', title: 'Open on Home when Draft Canvas starts', keywords: 'startup launch restore last diagram home', run: () => chooseLaunch('home') }
         : { id: 'launch-last', title: 'Open the last diagram when Draft Canvas starts', keywords: 'startup launch restore continue where left off', run: () => chooseLaunch('last') },
     ],
-    [session, launch],
+    [session, launch, drawable],
   );
   useSearchShortcut();
   const search = (

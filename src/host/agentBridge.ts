@@ -13,7 +13,7 @@
 import type { DraftDocument } from '../document/types';
 import type { Selection } from '../history/HistoryStack';
 import { typingInField } from '../lib/recentTyping';
-import { fileWithLiveViewport, isInteracting, useEditorStore } from '../store/editorStore';
+import { applyExternalChange, fileWithLiveViewport, isInteracting, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import { useCollabStore } from '../store/collabStore';
 import { collaboratorTouches } from '../store/collabBridge';
@@ -87,7 +87,9 @@ export function handleAgentRequest(request: AgentEditorRequest): AgentEditorRepl
   // As given: the agent's side settled what it changed about a part drawn in several views
   // (`agent/patch.ts`). The file arrives as a copy, so settled again every group in it would look
   // edited, and ones the agent never touched would be rewritten.
-  const applied = state.applyToFile(request.label, () => request.file, undefined, { asGiven: true });
+  // The agent's own entry to the file (`applyExternalChange`): the viewer shown for a small window
+  // or by the person's choice holds their hands, not their agent's.
+  const applied = applyExternalChange(request.label, () => request.file, undefined, { asGiven: true });
   if (applied) {
     // History records an agent's reviewed changes as one revision per batch, not one per write.
     noteAgentCommit('Coding agent');

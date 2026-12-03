@@ -78,6 +78,16 @@
   transition: transform 150ms ease, box-shadow 150ms ease;
 }
 
+/* Where the window is too small to draw in, the same sheet says where drawing happens. It is not a
+   button: nothing is started from it. Quieter, and shorter, so the diagrams below are what is reached. */
+.dc-web-start-reading {
+  min-height: 0;
+  margin: 0;
+  justify-content: center;
+  cursor: default;
+}
+
+
 /* The folded corner makes the starting card a sheet, in the same paper vocabulary as the shelf. */
 .dc-web-start::after {
   content: '';

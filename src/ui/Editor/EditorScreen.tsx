@@ -8,7 +8,7 @@ import { cancelSmartInk, flushSmartInk } from '../../canvas/inkSession';
 import { StarterUpdateBanner } from './StarterUpdateBanner';
 import { StartersDialog } from '../Gallery/StartersDialog';
 import { FlowTraceBar } from './FlowTraceBar';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { AttachmentPopover } from '../../canvas/AttachmentPopover';
 import { PresentationCalloutLayer } from '../../canvas/presentation/PresentationCalloutLayer';
@@ -52,7 +52,9 @@ import type { SeqParticipant } from '../../document/types';
 import { centerOf, overlapArea } from '../../lib/math';
 import { logDiagnostic } from '../../lib/diagnostics';
 import { flowFitViewNodes, hasSomethingToFit, lensFlow, roomFor, useEditorStore, viewLevel } from '../../store/editorStore';
-import { pointer, pointerFlow, useUiStore, type ContextMenuTarget } from '../../store/uiStore';
+import { pointer, pointerFlow, useUiStore, viewingIn, type ContextMenuTarget } from '../../store/uiStore';
+import { authoringNow } from '../../store/authoring';
+import { installExperience, onSettle } from '../../commands/experience';
 import { shapeStartFields } from '../../store/styleStore';
 import { useCollabStore } from '../../store/collabStore';
 import { END_MESSAGES } from '../collab/collabCopy';
@@ -80,7 +82,7 @@ import { DepthTransition } from './DepthTransition';
 import { EmptyState } from './EmptyState';
 import { FlowBar } from './FlowBar';
 import { FlowPanel } from './FlowPanel';
-import { SharedReader } from './SharedReader';
+import { Viewer } from './Viewer';
 import { FocusIndicator } from './FocusIndicator';
 import { TidyBar } from './TidyBar';
 import { ArrangeBar } from './ArrangeBar';
@@ -165,6 +167,11 @@ const CODE_SAMPLES: Record<string, string> = {
 /** The editor as the app shell mounts it: React Flow's provider travels with the editor's own
  *  chunk, so the Library never loads React Flow at all. */
 export function EditorRoute({ session }: { session: DocumentSession }) {
+  // Before the editor's first render, not after it: what is on screen follows the window, the
+  // person and their access from here on (`commands/experience.ts`), so a diagram opened in a
+  // window too small to edit in is the viewer from its first frame and is never the editor first.
+  // Idempotent, and for the life of the app.
+  useState(installExperience);
   return (
     <ReactFlowProvider>
       <EditorScreen session={session} />
@@ -192,6 +199,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   const arm = useUiStore((state) => state.arm);
   // Shared diagrams use the dedicated reader; the store also refuses document edits throughout.
   const readOnly = useUiStore((state) => state.readOnly);
+  // The viewer is on screen (`viewingIn`): the diagram is read, for whichever reason. The
+  // canvas below is the same mounted one either way; only the chrome around it differs.
+  const viewing = useUiStore(viewingIn);
   const setExportOpen = useUiStore((state) => state.setExportOpen);
   const setShortcutsOpen = useUiStore((state) => state.setShortcutsOpen);
   const collabOpen = useUiStore((state) => state.collabOpen);
@@ -283,7 +293,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   const editorDocument = useEditorStore((state) => (menuOpen ? state.document : null));
 
   const theme = useThemeValue();
-  const playback = useFlowPlayback({ reader: readOnly !== null && !readOnly.collaborative });
+  const playback = useFlowPlayback({ reader: viewing });
   const { fitView, getViewport, setViewport, screenToFlowPosition, flowToScreenPosition } = useReactFlow();
 
   // Bumped to force a clean remount of the boundary + Canvas below, e.g. from
@@ -563,15 +573,6 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     [playback, fitView, getViewport, setMode],
   );
 
-  const sharedIntroduction = useUiStore((state) => state.sharedFlowIntroduction);
-  useEffect(() => {
-    if (!sharedIntroduction || sharedIntroduction.documentId !== useEditorStore.getState().document.metadata.id) return;
-    const frame = requestAnimationFrame(() => {
-      useUiStore.setState({ sharedFlowIntroduction: null });
-      onPresent(sharedIntroduction.flowId);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [sharedIntroduction, onPresent]);
 
   // Coming back out. The selection is restored by the store (`setMode` is the one door every exit
   // goes through); the camera can only be restored here, because React Flow owns it. Keyed on the
@@ -613,7 +614,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     const onDrop = (event: DragEvent) => {
       if (isEditableTarget(event.target) || !dragCarriesImport(event.dataTransfer)) return;
       event.preventDefault();
-      if (modalIsOpen() || useEditorStore.getState().mode === 'present') return;
+      // Nothing is brought in while the diagram is presented or read (`store/authoring.ts`).
+      if (modalIsOpen() || !authoringNow()) return;
       const file = event.dataTransfer?.files[0];
       if (file) {
         void importDroppedFile(file, session);
@@ -693,6 +695,44 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   );
 
   const presenting = mode === 'present';
+  // Where the viewer puts its chrome: above the canvas and below it. State, not refs, so the
+  // viewer renders into them in the same commit they appear.
+  const [viewerTop, setViewerTop] = useState<HTMLDivElement | null>(null);
+  const [viewerBelow, setViewerBelow] = useState<HTMLDivElement | null>(null);
+  // Whether this diagram was opened into the viewer: then it is shown whole. Come to from the
+  // editor, the camera is the person's and stays; leaving the viewer once settles which it was.
+  const openedId = useEditorStore((state) => (state.outer ?? state.document).metadata.id);
+  const [openedIn, setOpenedIn] = useState({ id: openedId, viewer: viewing });
+  if (openedIn.id !== openedId) setOpenedIn({ id: openedId, viewer: viewing });
+  else if (openedIn.viewer && !viewing) setOpenedIn({ id: openedId, viewer: false });
+  // The chrome round the canvas changes with the experience, and the canvas's box moves with it. The
+  // diagram must not: every shape stays where it was on the screen, and the box only shows more or
+  // less of it. So the camera is shifted by exactly as much as the box's corner moved, at once, as
+  // a move of the app's own (nothing is saved, nothing is fitted). Where the box was is read as the
+  // store changes, before React has drawn anything new; where it is now is read once the new chrome
+  // is laid out, which for the viewer is the commit after its places appear.
+  const canvasBox = useRef<HTMLDivElement>(null);
+  const cornerBefore = useRef<{ left: number; top: number } | null>(null);
+  useEffect(
+    () =>
+      useUiStore.subscribe((state, previous) => {
+        if (viewingIn(state) === viewingIn(previous)) return;
+        const box = canvasBox.current?.getBoundingClientRect();
+        cornerBefore.current = box ? { left: box.left, top: box.top } : null;
+      }),
+    [],
+  );
+  useLayoutEffect(() => {
+    const before = cornerBefore.current;
+    const box = canvasBox.current?.getBoundingClientRect();
+    if (!before || !box) return;
+    const dx = box.left - before.left;
+    const dy = box.top - before.top;
+    cornerBefore.current = { left: box.left, top: box.top };
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    const camera = getViewport();
+    void setViewport({ x: camera.x - dx, y: camera.y - dy, zoom: camera.zoom }, { duration: 0 });
+  }, [viewing, viewerTop, viewerBelow, getViewport, setViewport]);
   // A review is the editor's: presenting shows the diagram as it is, never a change being looked at.
   useEffect(() => {
     if (presenting && useUiStore.getState().livingReview) useUiStore.getState().setLivingReview(null);
@@ -725,21 +765,16 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   const editorRoot = useRef<HTMLDivElement>(null);
   useEditorDress(editorRoot);
 
-  if (readOnly && !readOnly.collaborative) return (
-    <SharedReader session={session} playback={playback}>
-      <ErrorBoundary key={canvasInstanceKey} message="This diagram could not be rendered." actions={[{ label: 'Reload canvas', onClick: () => setCanvasInstanceKey((key) => key + 1) }]}>
-        <Canvas />
-      </ErrorBoundary>
-      <DepthAnnouncer />
-      <DepthTransition />
-    </SharedReader>
-  );
-
   return (
     <div
       ref={editorRoot}
-      className="dc-editor"
+      // One root and, below, one canvas for the editor and the viewer alike: changing experience
+      // changes the chrome around the canvas and never remounts it, so the camera, the level and
+      // what is selected are simply still there. `dc-shared-reader` is the viewer's own dress.
+      className={viewing ? 'dc-editor dc-shared-reader' : 'dc-editor'}
       data-mode={mode}
+      // The diagram is being drawn (`store/authoring.ts`). Styles that exist only to author ask this.
+      data-authoring={!viewing && !presenting ? '' : undefined}
       // Appearance is open: the rest of the editor steps back, so the diagram and the panel are all there is.
       data-studio={studio ? '' : undefined}
       data-restyled={restyleBeat ?? undefined}
@@ -751,7 +786,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       // The timeline is open: it takes the status bar's place at the foot of the editor.
       data-timeline={timelineOpen && !presenting ? '' : undefined}
     >
-      {!presenting && (
+      {viewing ? (
+        <div className="dc-viewer-top" ref={setViewerTop} />
+      ) : !presenting && (
         <div style={{ display: 'contents' }} inert={tracing || sessionOver}>
         <Toolbar
           title={title}
@@ -766,8 +803,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       )}
 
       <div className="dc-editor-body" inert={sessionOver}>
-        <div className="dc-editor-canvas">
-          {readOnly && !presenting && !sessionOver && (
+        <div className={viewing ? 'dc-editor-canvas dc-reader-canvas' : 'dc-editor-canvas'} ref={canvasBox}>
+          {!viewing && readOnly && !presenting && !sessionOver && (
             <div className="dc-read-only-banner" role="status">
               <span>
                 {!readOnly.collaborative
@@ -827,6 +864,32 @@ function EditorScreen({ session }: { session: DocumentSession }) {
               onFollowJunction={onFollowJunction}
             />
           </ErrorBoundary>
+          {viewing ? (
+            <>
+              <Viewer
+                session={session}
+                playback={playback}
+                top={viewerTop}
+                below={viewerBelow}
+                fitOnOpen={openedIn.viewer}
+                following={collabFollowing}
+                buildCommandContext={buildCommandContext}
+                onHome={() => returnHome(session.closeDocument)}
+                onExport={() => setExportOpen(true)}
+                onShare={() => useUiStore.getState().requestShareFromHere()}
+                onKeepCopy={() => void keepCollaborativeCopy(session)}
+              />
+              {/* Following a presenter in a live session: their step, lit and captioned, as in the editor.
+                  The walkthrough's controls stay the presenter's. */}
+              {collabFollowing && <FlowBar playback={playback} follower />}
+              {/* The way back through the levels and linked Junctions travelled, as in the editor. */}
+              <JunctionTrail buildCommandContext={buildCommandContext} />
+              <CameFrom />
+              <DepthAnnouncer />
+              <DepthTransition />
+            </>
+          ) : (
+          <>
           {quickConnect && (
             <QuickConnectMenu
               screenPosition={quickConnect.screenPosition}
@@ -909,8 +972,10 @@ function EditorScreen({ session }: { session: DocumentSession }) {
           <DepthStack />
           <DepthAnnouncer />
           <DepthTransition />
+          </>
+          )}
 
-          {presenting && (
+          {!viewing && presenting && (
             <div className="dc-present-exit" data-receded={chromeReceded ? 'true' : undefined}>
               {!playback.active && playback.canStart && (
                 <Button variant="quiet" icon="play" onClick={playback.start}>
@@ -925,14 +990,17 @@ function EditorScreen({ session }: { session: DocumentSession }) {
         </div>
         {/* Docked to the right of the canvas, outside it: `canvasFrame.ts` measures the canvas column, so
             every "is it on screen" and "stay clear of the edge" check already accounts for the panel. */}
-        {!presenting && <OutlinePanel buildCommandContext={buildCommandContext} />}
-        {!presenting && <StylePanel />}
+        {viewing && <div className="dc-viewer-below" ref={setViewerBelow} />}
+        {!viewing && !presenting && <OutlinePanel buildCommandContext={buildCommandContext} />}
+        {!viewing && !presenting && <StylePanel />}
       </div>
 
       <div style={{ display: 'contents' }} inert={sessionOver}>
       <StatusBar
         durable={session.durable}
-        presenting={presenting}
+        // In the viewer, as while presenting, only what must not be lost is shown: a save that
+        // failed or a conflict to settle. Recovery is never part of what the viewer takes away.
+        presenting={presenting || viewing}
         onResolveConflict={(choice) => void session.resolveConflict(choice)}
         onSaveFailure={{
           retry: () => void session.retrySave(),
@@ -965,7 +1033,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
         </PanelBoundary>
       )}
       <ClipboardPermissionDialog />
-      <CommandPalette createAt={createAt} createAtPointer={createAtPointer} playback={playback} onPresent={onPresent} />
+      {!viewing && <CommandPalette createAt={createAt} createAtPointer={createAtPointer} playback={playback} onPresent={onPresent} />}
 
       {/* Hidden control kept reachable for screen readers in presentation mode. */}
       {presenting && (
@@ -1106,7 +1174,7 @@ export function useKeyboard({
       target = { kind: 'selection' };
     } else if (nodes.length + edges.length === 0) {
       const ui = useUiStore.getState();
-      if (state.mode !== 'edit' || ui.flowTrace || ui.readOnly !== null) return;
+      if (!authoringNow() || ui.flowTrace) return;
       const middle = screenToFlowPosition(canvasCenter());
       flowPoint = { x: Math.round(middle.x), y: Math.round(middle.y) };
       target = { kind: 'pane' };
@@ -1153,7 +1221,7 @@ export function useKeyboard({
       if (useUiStore.getState().commandPaletteOpen) return;
       if (useUiStore.getState().contextMenu) return;
       // Nothing lands behind a dialog, and a presentation is read-only.
-      if (modalIsOpen() || useEditorStore.getState().mode === 'present') return;
+      if (modalIsOpen() || !authoringNow()) return;
       // Nor mid-drag: it would fold into the gesture's own undo step.
       if (useUiStore.getState().interactionActive) return;
       event.preventDefault();
@@ -1196,7 +1264,7 @@ export function useKeyboard({
       const ui = useUiStore.getState();
       if (ui.commandPaletteOpen || ui.contextMenu || ui.interactionActive || modalIsOpen()) return;
       const state = useEditorStore.getState();
-      if (event.type === 'cut' && state.mode === 'present') return;
+      if (event.type === 'cut' && !authoringNow()) return;
       if (ui.sequenceFocus && state.selection.nodes.includes(ui.sequenceFocus.nodeId)) {
         keyedClipboardText = null;
         event.preventDefault();
@@ -1250,12 +1318,14 @@ export function useKeyboard({
 
   useEffect(() => {
     const nudges = createNudgeCoalescer((dx, dy, ids) => useEditorStore.getState().nudgeSelection(dx, dy, ids));
+    // A nudge waits for its frame; the editor being left must not cost the last arrow pressed.
+    const stopSettling = onSettle(() => nudges.flush());
     const onKeyDown = (event: KeyboardEvent) => {
       // Whatever this key does sees every nudge pressed before it: only a plain arrow goes on adding
       // to the one waiting for its frame.
       if (!PLAIN_ARROWS.has(event.key) || event.altKey || event.metaKey || event.ctrlKey) nudges.flush();
-      const readOnly = useUiStore.getState().readOnly;
-      if (isEditableTarget(event.target) || useUiStore.getState().flowTrace || (readOnly && !readOnly.collaborative)) return;
+      // The viewer has its own few keys (`Viewer.tsx`): none of the editor's reach a diagram being read.
+      if (isEditableTarget(event.target) || useUiStore.getState().flowTrace || viewingIn(useUiStore.getState())) return;
 
       // While the command palette is up it owns the keyboard outright — even if focus has
       // somehow left its input, a stray "t" must never spawn a Text node behind it.
@@ -1828,6 +1898,7 @@ export function useKeyboard({
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      stopSettling();
       // A press nobody saw applied yet must not be lost with the listener.
       nudges.flush();
     };

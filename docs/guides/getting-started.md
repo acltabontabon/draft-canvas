@@ -15,8 +15,11 @@ explanation** presents it. Or begin from a [starter](#start-from-a-starter).
 The web app saves in your browser as you draw; in the desktop app, `⌘S` saves a file. `⌘K` finds
 any command and `?` lists shortcuts.
 
-On a blank canvas, double-click (long-press on touch) to choose your first shape, or point at the
-canvas and press `S`, `D` or `Q` for a Service, Data Store or Queue.
+On a blank canvas, double-click (long-press on a touch screen) to choose your first shape, or point
+at the canvas and press `S`, `D` or `Q` for a Service, Data Store or Queue.
+
+Draw in a desktop, laptop or tablet window. A phone, or any window too small for the tools, opens
+diagrams in the read-only viewer: see [Where you can edit](viewing.md).
 
 ![The blank canvas with drawing hints and the starters gallery.](../media/guides/empty-canvas.png)
 

@@ -61,6 +61,7 @@ import { useEditorStore } from '../store/editorStore';
 import { sequenceActions } from '../store/sequenceActions';
 import { replicasField } from '../document/replicas';
 import { editingLockedIn, useUiStore } from '../store/uiStore';
+import { useAuthoring } from '../store/authoring';
 import { nodeIndex } from '../store/selectors';
 import { useThemeValue } from '../theme/useTheme';
 import { Button } from '../ui/common/Button';
@@ -283,7 +284,7 @@ function DrawnElsewhere({ nodeId, same, buildCommandContext }: { nodeId: string;
  * one of the two directions is the focus on screen its item is pressed, and pressing it again
  * leaves the focus, so the two can be flipped between without going anywhere else.
  */
-function ExploreLine({
+export function ExploreLine({
   nodeId,
   reading,
   inside,
@@ -363,8 +364,9 @@ const LEFT_CLEARANCE = 12;
 export function ElementInspectorPopover({ buildCommandContext }: { buildCommandContext: () => CommandContext }) {
   // The shell subscribes to nothing but "which single element, if any" — the body below, with its
   // whole-document subscription, is mounted only while there's a popover to show (or fade out).
+  const authoring = useAuthoring();
   const selectedNodeId = useEditorStore((state) =>
-    state.mode !== 'present' && state.selection.nodes.length === 1 && state.selection.edges.length === 0
+    authoring && state.selection.nodes.length === 1 && state.selection.edges.length === 0
       ? state.selection.nodes[0]!
       : null,
   );
@@ -559,10 +561,9 @@ function ElementInspectorBody({
     return [{ x: (pill.left - room - origin.x) / zoom, y: (pill.top - room - origin.y) / zoom, width: (pill.width + room * 2) / zoom, height: (pill.height + room * 2) / zoom }];
   };
 
-  // Measured, not guessed: the toolbar wraps to two rows below 720px (the later `@media (max-width: 720px)`
-  // block in app.css, the one with `.dc-toolbar`'s grid areas — not the Library's), and a long diagram title can force that wrap even above
-  // it — a static constant can't account for either. `TOP_CLEARANCE` stays as the fallback for
-  // the (rare) frame where `.dc-toolbar` isn't in the DOM yet.
+  // Measured, not guessed: a long diagram title can wrap the toolbar onto a second line, which a
+  // static constant can't account for. `TOP_CLEARANCE` stays as the fallback for the (rare) frame
+  // where `.dc-toolbar` isn't in the DOM yet.
   const measuredToolbarHeight = useToolbarHeight(true);
   const toolbarClearance = measuredToolbarHeight ? measuredToolbarHeight + 10 : TOP_CLEARANCE;
 

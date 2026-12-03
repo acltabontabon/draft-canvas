@@ -641,7 +641,7 @@ test('attaches note and code to a message, saves them, and reads them during pre
   await expect(popover).toHaveCount(0);
 });
 
-test('keeps participant shape and kind labels readable even on a narrow canvas', async ({ page }) => {
+test('keeps participant shape and kind labels readable in the narrowest window the editor has', async ({ page }) => {
   await newCanvas(page, 'Readable sequence inspector');
   await newSequence(page, ['API'], { x: 110, y: 170 });
   await page.locator(HEAD).first().click();
@@ -659,7 +659,8 @@ test('keeps participant shape and kind labels readable even on a narrow canvas',
   await ensureReadable('Shape: Service');
   await ensureReadable('Kind: Generic');
 
-  await page.setViewportSize({ width: 375, height: 740 });
+  // The smallest the editor is shown in (`capability/policy.ts`); narrower is the viewer.
+  await page.setViewportSize({ width: 713, height: 740 });
   await inspector.getByRole('button', { name: 'Shape: Service', exact: true }).click();
   await page.getByRole('option', { name: 'Data Store', exact: true }).click();
   await inspector.getByRole('button', { name: 'Kind: Generic', exact: true }).click();
@@ -668,7 +669,7 @@ test('keeps participant shape and kind labels readable even on a narrow canvas',
   await ensureReadable('Kind: Object Storage');
   const box = (await inspector.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(375);
+  expect(box.x + box.width).toBeLessThanOrEqual(713);
 });
 
 for (const tool of ['Note', 'Code'] as const) {
