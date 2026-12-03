@@ -17,6 +17,7 @@ import { readerAttachments, type ReaderContextItem } from '../../share/context';
 import type { ElementTarget } from '../../openPoints/locate';
 import { fitPadding } from '../../lib/fitPadding';
 import { isActivatableTarget, isEditableTarget } from '../../lib/isEditableTarget';
+import { coarsePointer } from '../../lib/pointer';
 import { motionMs } from '../../lib/motion';
 import { PRODUCT } from '../../product';
 import { describeFlowStep } from '../../presentation/flowChrome';
@@ -338,21 +339,21 @@ export function Viewer({ session, playback, top, below, fitOnOpen, buildCommandC
     <>
       <header className="dc-reader-header">
         {source === 'shared' ? (
-          <span className="dc-reader-brand"><BrandMark />{PRODUCT.name}</span>
+          <span className="dc-reader-brand"><BrandMark /><span className="dc-reader-brand-name">{PRODUCT.name}</span></span>
         ) : (
-          <span className="dc-reader-brand">
+          <span className="dc-reader-brand" data-own="">
             <Button variant="quiet" icon="arrowLeft" aria-label={source === 'session' ? 'Leave the session' : 'Back to your diagrams'} onClick={onHome} />
-            <BrandMark />{PRODUCT.name}
+            <BrandMark /><span className="dc-reader-brand-name">{PRODUCT.name}</span>
           </span>
         )}
         <div className="dc-reader-header-actions">
-          <Button className="dc-reader-toggle" icon="alignLeft" active={contentsOpen} aria-expanded={contentsOpen} aria-controls={contentsId} onClick={() => setContentsOpen(!contentsOpen)}>Contents</Button>
+          <Button className="dc-reader-toggle" icon="alignLeft" active={contentsOpen} aria-expanded={contentsOpen} aria-controls={contentsId} onClick={() => setContentsOpen(!contentsOpen)}><span className="dc-reader-action-label">Contents</span></Button>
           {attachments.length > 0 && <Button icon="file" active={attachment !== null} aria-expanded={attachment !== null} onClick={() => {
             if (attachment) { setAttachment(null); return; }
             const first = attachments.find((item) => item.targets.some((target) => pathKey(target.path) === pathKey(path))) ?? attachments[0]!;
             const target = first.targets.find((target) => pathKey(target.path) === pathKey(path)) ?? first.targets[0];
             if (target) void revealAttachment(first, target, true);
-          }}>Attachments</Button>}
+          }}><span className="dc-reader-action-label">Attachments</span></Button>}
           {source === 'shared' && session.sharedLink && <Button variant="quiet" icon="lock" onClick={session.sharedLink.lock}>Lock</Button>}
           {source === 'shared' && <Button variant="quiet" icon="close" aria-label="Close shared diagram" onClick={() => void session.closeDocument()} />}
           {/* The person chose to look, in a window they can draw in: the way back is one press, in plain sight. */}
@@ -362,6 +363,8 @@ export function Viewer({ session, playback, top, below, fitOnOpen, buildCommandC
               <Button ref={menuButton} className="dc-reader-menu-button" variant="quiet" icon="more" aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuOpen(!menuOpen)} />
               {menuOpen && (
                 <div className="dc-reader-menu" id={menuId} role="menu" aria-label="More">
+                  {/* Why this is the viewer, once, where someone looking for a way to edit will look. */}
+                  {why && <p className="dc-reader-menu-note">{why}</p>}
                   {source === 'own' && <button type="button" role="menuitem" onClick={choose(onShare)}><Icon name="external" size={14} />Share a read-only link…</button>}
                   <button type="button" role="menuitem" onClick={choose(onExport)}><Icon name="export" size={14} />Export…</button>
                   {source === 'session' && window.isSecureContext && <button type="button" role="menuitem" onClick={choose(onKeepCopy)}><Icon name="file" size={14} />Make an editable copy</button>}
@@ -430,7 +433,7 @@ export function Viewer({ session, playback, top, below, fitOnOpen, buildCommandC
   return (
     <>
       {document.nodes.length === 0 && <p className="dc-reader-empty">{source === 'shared' ? 'This shared diagram has no shapes.' : path.length > 0 ? 'Nothing is drawn inside this shape yet.' : 'Nothing is drawn here yet.'}</p>}
-      {!hinted && document.nodes.length > 0 && !playbackActive && <p className="dc-reader-hint" aria-hidden="true">Tap a shape to see its details</p>}
+      {!hinted && document.nodes.length > 0 && !playbackActive && attachment === null && <p className="dc-reader-hint" aria-hidden="true">{coarsePointer() ? 'Tap' : 'Click'} a shape to see its details</p>}
       <div className="dc-reader-camera"><Button icon="overview" aria-label="Fit diagram" onClick={fit} /><Button aria-label="Zoom out" onClick={() => changeZoom('out')}>−</Button><span>{zoom}%</span><Button icon="plus" aria-label="Zoom in" onClick={() => changeZoom('in')} /></div>
       {top && createPortal(header, top)}
       {below && createPortal(panels, below)}

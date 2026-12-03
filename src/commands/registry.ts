@@ -45,6 +45,7 @@ import { historyCommands } from './evolution';
 import { fileOf, fileWithLiveViewport, outermostSelected, ownsData, useEditorStore, viewLevel } from '../store/editorStore';
 import { pointer, pointerFlow, type UiStore } from '../store/uiStore';
 import { authoringIn } from '../store/authoring';
+import { setViewOnly } from './experience';
 import { hostKind } from '../host/hostInfo';
 import { setFollowing, useCollabStore } from '../store/collabStore';
 import { leaveSessionKeepingView, stopHosting } from '../store/collabBridge';
@@ -628,6 +629,16 @@ export function viewCommands(ctx: CommandContext): Command[] {
       keywords: ['zoom', 'center', 'all', 'canvas'],
       shortcut: 'Shift 1',
       run: (inner) => void inner.camera.fitView({ padding: fitPadding(0.2), duration: CAMERA_MS.nudge }),
+    },
+    // The person's own choice to look without editing (`commands/experience.ts`): the viewer, in a
+    // window that could edit. Its Edit button is the way back.
+    {
+      id: 'view-only',
+      title: 'View only',
+      group: 'view',
+      keywords: ['read', 'reader', 'viewer', 'look', 'lock', 'browse', 'no editing'],
+      hint: 'Look without editing',
+      run: () => setViewOnly(true),
     },
     ...backOutCommands(ctx),
     {

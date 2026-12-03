@@ -561,10 +561,9 @@ function ElementInspectorBody({
     return [{ x: (pill.left - room - origin.x) / zoom, y: (pill.top - room - origin.y) / zoom, width: (pill.width + room * 2) / zoom, height: (pill.height + room * 2) / zoom }];
   };
 
-  // Measured, not guessed: the toolbar wraps to two rows below 720px (the later `@media (max-width: 720px)`
-  // block in app.css, the one with `.dc-toolbar`'s grid areas — not the Library's), and a long diagram title can force that wrap even above
-  // it — a static constant can't account for either. `TOP_CLEARANCE` stays as the fallback for
-  // the (rare) frame where `.dc-toolbar` isn't in the DOM yet.
+  // Measured, not guessed: a long diagram title can wrap the toolbar onto a second line, which a
+  // static constant can't account for. `TOP_CLEARANCE` stays as the fallback for the (rare) frame
+  // where `.dc-toolbar` isn't in the DOM yet.
   const measuredToolbarHeight = useToolbarHeight(true);
   const toolbarClearance = measuredToolbarHeight ? measuredToolbarHeight + 10 : TOP_CLEARANCE;
 

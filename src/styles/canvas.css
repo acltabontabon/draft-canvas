@@ -393,7 +393,7 @@
   visibility: hidden;
 }
 
-/* Present mode keeps the handles in the DOM but out of sight. */
+/* Where the diagram is not being drawn (presenting, or the viewer) the handles stay in the DOM but out of sight. */
 .dc-editor:not([data-authoring]) .dc-handle {
   opacity: 0 !important;
   visibility: hidden !important;
@@ -5019,54 +5019,6 @@
 
   .dc-empty[data-leaving='true'] {
   transition: none;
-  }
-}
-
-/* Keep the five choices together on small screens, in two balanced rows. */
-@media (max-width: 639px) {
-  .dc-empty-stage {
-  width: calc(100% - 40px);
-  margin-bottom: 0;
-  }
-
-  .dc-empty-rows {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
-  }
-
-  .dc-empty .dc-starter {
-  grid-column: span 2;
-  padding: 8px 4px;
-  }
-
-  .dc-empty .dc-starter:nth-child(4) {
-  grid-column: 2 / span 2;
-  }
-
-  .dc-empty .dc-starter:nth-child(5) {
-  grid-column: 4 / span 2;
-  }
-
-  .dc-empty .dc-starter-swatch {
-  height: 62px;
-  }
-
-  .dc-empty .dc-starter-name {
-  font-size: 11px;
-  line-height: 16px;
-  }
-
-  .dc-empty-pick {
-  margin-top: 24px;
-  }
-
-  .dc-empty-crops {
-  display: none;
-  }
-
-  /* A phone has no keyboard to search with. */
-  .dc-empty-search {
-  display: none;
   }
 }
 

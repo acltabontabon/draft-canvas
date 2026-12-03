@@ -4,6 +4,7 @@ import { count } from '../../../lib/plural';
 import { WALK_OF_DIAGRAM, WALK_OF_SELECTION, walkOfDiagram, walkOfSelection } from '../../../presentation/walk';
 import { useEditorStore } from '../../../store/editorStore';
 import { useUiStore } from '../../../store/uiStore';
+import { setViewOnly } from '../../../commands/experience';
 import { Button } from '../../common/Button';
 import { Tooltip } from '../../common/Tooltip';
 import { FindReplaceHost } from '../FindReplaceDialog';
@@ -109,6 +110,14 @@ export function ToolbarActions({ onPresent, onExport }: ToolbarActionsProps) {
         shortcut: 'F',
         detail: flows.length > MENU_FLOWS ? `All ${flows.length} flows: trace, rename, reorder` : 'Trace, rename and reorder flows',
         onSelect: choose(() => setFlowPanelOpen(!flowPanelOpen)),
+      },
+      {
+        id: 'view-only',
+        icon: 'present' as const,
+        // Named as the palette names it. The viewer's own Edit button is the way back.
+        label: 'View only',
+        detail: 'Look without editing',
+        onSelect: choose(() => setViewOnly(true)),
       },
     ];
   };

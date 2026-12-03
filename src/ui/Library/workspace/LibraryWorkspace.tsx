@@ -87,6 +87,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   // A narrow window floats the rail over the list (see workspace.css). There it opens only when asked,
   // for that visit, and gives way to whatever is picked; the wide window's preference stays as it was.
   const narrow = useNarrow();
+  const drawable = useUiStore((state) => state.workspace === 'adequate');
   const [floating, setFloating] = useState(false);
   const rail = narrow ? (floating ? 'shown' : 'hidden') : railPreference;
   const setRail = (next: 'shown' | 'hidden') => (narrow ? setFloating(next === 'shown') : setRailPreference(next));
@@ -451,9 +452,13 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
             <h1 className="dc-ws-title">Library</h1>
             <span className="dc-ws-subtitle">{heading}</span>
             <span className="dc-ws-header-spacer" />
-            <Button variant="solid" icon="plus" onClick={() => actions.newDiagram(scope.kind === 'project' ? scope.id : undefined)}>
-              New diagram
-            </Button>
+            {/* A new diagram is drawn, so it is offered where there is room to draw (`capability/policy.ts`).
+                The desktop app's window is never smaller than that. */}
+            {(__DESKTOP__ || drawable) && (
+              <Button variant="solid" icon="plus" onClick={() => actions.newDiagram(scope.kind === 'project' ? scope.id : undefined)}>
+                New diagram
+              </Button>
+            )}
           </div>
           <div className="dc-ws-toolbar">
             <label className="dc-ws-search">
