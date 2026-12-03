@@ -3,6 +3,7 @@ import type { StyleHead } from '../../document/style';
 import { scopedId } from './ids';
 import { jitter } from '../roughness/seed';
 import { el, type SvgEl } from './element';
+import { HATCH_PAINT, HATCH_STEP, HATCH_WIDTH } from '../hatch';
 
 /** Shared definitions keep the canvas and exported arrowheads identical. Literal colours avoid
  * context-stroke, which is unevenly supported during PNG rasterization. */
@@ -84,4 +85,31 @@ export function markerDefs(colors: Iterable<string>, arrowJitter = 0, head: Styl
     ...(['closed', 'open'] as const).map(variant => arrowMarker(color, variant, arrowJitter, head)),
     originMarker(color),
   ]);
+}
+
+function hatchId(color: string): string {
+  return scopedId(`dc-hatch-${color.replace(/[^a-zA-Z0-9]/g, '')}`);
+}
+
+/** The hatching a proposed connector's sleeve is painted with, in `color` (`edges/proposed.ts`). */
+export function hatchRef(color: string): string {
+  return `url(#${hatchId(color)})`;
+}
+
+/**
+ * One tile of the proposed hatching per colour, in the picture's own units: a line at 45°, rising
+ * to the right as a proposed shape's do, every `HATCH_STEP` across, over a faint wash. The line
+ * sits in the middle of its tile, so no edge of the tile cuts it.
+ */
+function hatchPattern(color: string): SvgEl {
+  const step = HATCH_STEP;
+  return el('pattern', { id: hatchId(color), width: step, height: step, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, [
+    el('rect', { width: step, height: step, fill: color, 'fill-opacity': HATCH_PAINT.wash }),
+    el('path', { d: `M ${step / 2} 0 V ${step}`, stroke: color, 'stroke-opacity': HATCH_PAINT.opacity, 'stroke-width': HATCH_WIDTH }),
+  ]);
+}
+
+/** The sleeves' patterns, one per colour, for a picture with a proposed connector in it. */
+export function hatchDefs(colors: Iterable<string>): SvgEl[] {
+  return [...new Set(colors)].map(hatchPattern);
 }
