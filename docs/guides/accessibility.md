@@ -22,9 +22,14 @@ tree too: arrows move between flows, and `→` and `←` open and close one onto
 
 ## Touch and pen
 
-Tap to select, press and hold for the context menu, and pinch to zoom. On touch screens, handles,
-buttons, menu rows and status bar controls are at least 40 px. To draw with a pen or a finger, see
-[Sketch and Smart Ink](sketching.md).
+On a tablet or a touch-screen laptop with room for the editor, tap to select, press and hold for
+the context menu, and pinch to zoom. On touch screens, handles, buttons, menu rows and status bar
+controls are at least 40 px. To draw with a pen or a finger, see [Sketch and Smart Ink](sketching.md).
+
+A phone, or any window too small for the editor, shows the read-only viewer instead: drag to pan,
+pinch to zoom, and tap a shape to read about it. Its controls are at least 40 px too, it follows
+the same themes and reduced-motion setting, and its details, Contents and menu close with `Esc`
+and return focus to where it was. See [Where you can edit](viewing.md).
 
 ## Contrast and motion
 
