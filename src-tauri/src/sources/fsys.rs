@@ -16,8 +16,8 @@
 //!   is opened only if its folder lists exactly those bytes (`listed_exactly`). ASCII names need
 //!   no such look: every rule about names is blind to ASCII case (`names.rs`, `ignore.rs`), so
 //!   another case of the same file is judged the same.
-//! - **Windows.** See the top of the Windows half below: it is open-then-verify, and has not been
-//!   run.
+//! - **Windows.** See the top of the Windows half below: it is open-then-verify, held folders stand
+//!   in for `openat`, and its tests run in the Windows CI job on NTFS.
 //! - **Elsewhere on Unix.** `O_NOFOLLOW` at every step and the look in the folder's own listing
 //!   for every name, with no read-back.
 //!
@@ -126,6 +126,14 @@ pub(crate) enum ReadBack {
 #[cfg(test)]
 thread_local! {
     pub(crate) static READ_BACK: std::cell::Cell<ReadBack> = const { std::cell::Cell::new(ReadBack::Real) };
+}
+
+#[cfg(all(test, windows))]
+thread_local! {
+    /// Test seam: how many times, on this thread, an open handle was found not to be where it was
+    /// asked for. A test that wants a refusal to come from that check, and from nothing before it,
+    /// counts these.
+    pub(crate) static NOT_AT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(unix)]
@@ -416,29 +424,48 @@ mod imp {
 ///   path, so what is listed is the folder that was opened and verified, whatever its path names
 ///   by then. After the listing the handle is asked again that it is no link and still where it
 ///   was; a folder turned into a junction in place while it was held lists nothing.
-/// - **It has not been run.** It was written from the documentation on a Mac. It type-checks for
-///   `x86_64-pc-windows-msvc`, and its first execution will be this crate's tests on Windows: the
-///   ones at the bottom of this file made for it, and `reader.rs` and `mod.rs`, which go through
-///   it. Until those have passed, treat every claim here as intended behaviour.
-/// - **Not proven even then**, because no test here can show it:
+/// - **A folder is held while it is in use.** It is opened without `FILE_SHARE_DELETE`, so while
+///   it is held it cannot be renamed, removed or swapped for a junction, and neither can any folder
+///   above it on NTFS. This is what stands in for opening by descriptor, and it is why the
+///   final-path check is a second line, not the only one.
+/// - **What the Windows CI job shows** (`desktop / rust (Windows x64)`, NTFS). It runs the tests
+///   at the bottom of this file, and `reader.rs` and `mod.rs`, which go through this reader:
+///   - a junction is refused as a folder, a parent, an ancestor of the root and the root;
+///   - a held folder, and a folder above it, cannot be renamed or removed, and is let go when
+///     dropped;
+///   - a parent whose path has become a junction opens nothing through it: the open reaches
+///     outside, and the final-path check refuses it before a byte is read;
+///   - `sub` swapped for a junction and back, again and again, while it is read: every read in
+///     the junction's phase is a `Link` refusal, and nothing from outside is ever read;
+///   - names Windows reads as something else (streams, devices, trailing dots), another case of
+///     a name, hidden and system entries, hard links and a read-back that fails are all refused;
+///   - a listing goes through the handle, over several calls when the folder is large.
+/// - **Still not shown by any test here.** What was seen by hand on one machine (Windows 11 build
+///   26300, NTFS) is said with each item; the evidence is on issue #272:
 ///   - that `GetFinalPathNameByHandleW` (`FILE_NAME_NORMALIZED`) always answers with the long
-///     name, so that an 8.3 short name is refused by the comparison (the test for it is skipped
-///     on a volume that makes no short names);
+///     name, so that an 8.3 short name is refused by the comparison. It is shown only where the
+///     volume makes short names; the test is skipped where it does not;
 ///   - what final path a handle opened on `name::$DATA` reports (the name is refused before it
 ///     gets here, by `one_name`; this is the second line, and it is not shown to hold);
-///   - that an ancestor of an open handle cannot be renamed away on every file system. NTFS
-///     refuses; SMB shares, ReFS and FAT may not, and there the final-path check is all there is;
+///   - that an ancestor of an open handle cannot be renamed away on file systems other than
+///     NTFS. ReFS, FAT and other SMB servers may allow it, and there the final-path check is all
+///     there is. Seen over SMB loopback (`\\localhost\C$`, NTFS behind it): the final path is
+///     `\\?\UNC\…` and matches; a held folder and the folder above it are refused a rename;
+///     a junction inside the share is neither listed nor read;
 ///   - which attributes OneDrive and other sync clients put on a file that is not on the disk
-///     (`NOT_ON_DISK` is the documented set), and whether refusing every reparse point is too
-///     strict for a folder such a client manages;
-///   - the cost of holding a folder without `FILE_SHARE_DELETE` while it is walked: for that
-///     long it cannot be renamed or removed, and another program that tries (a checkout that
-///     removes the folder) is refused by Windows and has to try again.
-/// - **A file's `Meta` here is less than elsewhere, and has not been run either.** A listing takes
-///   the size, last write time and file id from the folder's own records and an open takes them
-///   from the handle (`GetFileInformationByHandle`); neither gives a change time the other does,
-///   nor the volume, so `ctime_ns` and `dev` are 0 on both. A file rewritten with the same size and
-///   the same last write time, in place, is therefore not digested again until its time moves or
+///     (`NOT_ON_DISK` is the documented set), whether opening a placeholder before its attributes
+///     are looked at fetches it, and whether refusing every reparse point is too strict for a
+///     folder such a client manages. Only `FILE_ATTRIBUTE_OFFLINE` is shown, by a test; no sync
+///     client has been tried;
+///   - the cost of holding a folder without `FILE_SHARE_DELETE` while it is walked. Seen by hand:
+///     a checkout that removes the very folder held at that moment asks "Deletion of directory
+///     failed. Should I try again?" and, answered no, leaves the folder empty behind it. A walk
+///     holds each folder only while it is in it, and checkouts beside a walk did not meet one.
+/// - **A file's `Meta` here is less than elsewhere.** A listing takes the size, last write time
+///   and file id from the folder's own records and an open takes them from the handle
+///   (`GetFileInformationByHandle`); neither gives a change time the other does, nor the volume,
+///   so `ctime_ns` and `dev` are 0 on both. A file rewritten with the same size and the same last
+///   write time, in place, is therefore not digested again until its time moves or
 ///   the page asks for it (`fresh`). That the record's `FileId` equals the handle's file index on
 ///   every file system, and that a listing's `EndOfFile` is the size a handle reports, is taken
 ///   from the documentation and not shown.
@@ -539,7 +566,12 @@ mod imp {
 
     /// Whether `file` is at `expected`, exactly: a handle whose real place cannot be read is not.
     fn is_at(file: &File, expected: &Path) -> bool {
-        real_path(file).is_some_and(|real| plain(&real) == plain(expected))
+        let at = real_path(file).is_some_and(|real| plain(&real) == plain(expected));
+        #[cfg(test)]
+        if !at {
+            super::NOT_AT.set(super::NOT_AT.get() + 1);
+        }
+        at
     }
 
     /// What the system says of an open file's handle. `None` when it will not say.
@@ -607,6 +639,18 @@ mod imp {
     }
 
     impl Dir {
+        /// Test seam: `held`'s handle, taken to be at `path`. This is what a checked parent would be
+        /// if its path had since come to name somewhere else. A held folder cannot be renamed, so
+        /// that state cannot be reached otherwise, and the check made after each open is what
+        /// stands between the two.
+        #[cfg(test)]
+        pub(crate) fn taken_to_be_at_for_tests(path: &Path, held: Dir) -> Dir {
+            Dir {
+                path: path.to_path_buf(),
+                held: held.held,
+            }
+        }
+
         /// Asked of the held handle: that it is a folder, not a link of any kind, on this disk,
         /// and where it was opened. Asked when it is opened and again after its entries are read.
         fn still_a_folder(&self, shown: bool) -> Result<(), Refusal> {
@@ -1167,8 +1211,8 @@ mod tests {
     }
 }
 
-/// What only Windows can show. None of this has run where it was written: it is here for the
-/// Windows job to run, and a failure in it is a finding about the reader above, not about the test.
+/// What only Windows can show. The Windows CI job runs these. A failure in one is a finding about
+/// the reader above, not about the test.
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
@@ -1456,5 +1500,425 @@ mod windows_tests {
         let refused = (open_root(&root).err(), opened.open_file("a.txt").err());
         READ_BACK.set(ReadBack::Real);
         assert_eq!(refused, (Some(Refusal::Link), Some(Refusal::Link)));
+    }
+
+    const ERROR_ACCESS_DENIED: i32 = 5;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+
+    fn is_reparse_point(path: &Path) -> bool {
+        use std::os::windows::fs::MetadataExt;
+        fs::symlink_metadata(path)
+            .is_ok_and(|meta| meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    }
+
+    /// Removes a junction a test made when the test ends, however it ends. Only the link itself
+    /// is removed (`RemoveDirectoryW` on the reparse point). The folder it leads to is never entered.
+    struct Unjunction(PathBuf);
+
+    impl Drop for Unjunction {
+        fn drop(&mut self) {
+            if is_reparse_point(&self.0) {
+                let _ = fs::remove_dir(&self.0);
+            }
+        }
+    }
+
+    /// `sub/a.txt` read the way a source reads it, one name at a time from `root`.
+    fn read_sub(root: &Dir) -> Result<String, Refusal> {
+        use std::io::Read;
+        let sub = root.open_dir("sub")?;
+        let mut opened = sub.open_file("a.txt")?;
+        let mut text = String::new();
+        opened
+            .file
+            .read_to_string(&mut text)
+            .map_err(|_| Refusal::Io)?;
+        Ok(text)
+    }
+
+    /// The name of the file system `path` is on, as its volume reports it.
+    fn file_system_of(path: &Path) -> String {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
+        let folder = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0x0200_0000) // FILE_FLAG_BACKUP_SEMANTICS: a folder's own handle.
+            .open(path)
+            .unwrap();
+        let mut name = [0u16; 64];
+        // SAFETY: the handle is open for the call; the one buffer asked for is as long as said.
+        let ok = unsafe {
+            GetVolumeInformationByHandleW(
+                folder.as_raw_handle() as _,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                name.as_mut_ptr(),
+                name.len() as u32,
+            )
+        };
+        assert_ne!(ok, 0, "the volume would not say what it is");
+        let len = name
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(name.len());
+        String::from_utf16_lossy(&name[..len])
+    }
+
+    /// A file marked as not on the disk is left out of a listing and refused by a read. This uses
+    /// `FILE_ATTRIBUTE_OFFLINE`, the one bit of `NOT_ON_DISK` anyone can set. The recall bits a
+    /// sync client puts on its placeholders can be set only by the client, so whether opening a
+    /// real placeholder fetches it is not shown here.
+    #[test]
+    fn a_file_marked_offline_is_neither_listed_as_a_file_nor_read() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::SetFileAttributesW;
+        const FILE_ATTRIBUTE_OFFLINE: u32 = 0x1000;
+        let dir = tempdir().unwrap();
+        let root = root(&dir);
+        fs::write(root.join("here.yml"), "x").unwrap();
+        fs::write(root.join("away.yml"), "away").unwrap();
+        let wide: Vec<u16> = root
+            .join("away.yml")
+            .as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect();
+        // SAFETY: a path ending in a zero, as the call needs.
+        assert_ne!(
+            unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_OFFLINE) },
+            0
+        );
+        let opened = open_root(&root).unwrap();
+        assert_eq!(
+            names(&opened),
+            vec![
+                ("away.yml".to_string(), Kind::Other),
+                ("here.yml".to_string(), Kind::File),
+            ]
+        );
+        assert_eq!(opened.open_file("away.yml").err(), Some(Refusal::Offline));
+        assert!(opened.open_file("here.yml").is_ok());
+    }
+
+    /// What the Windows reader rests on instead of `openat`: a folder it holds is held without
+    /// `FILE_SHARE_DELETE`, so it cannot be renamed, removed or swapped for a junction while it is
+    /// held, and it is free again as soon as it is let go. A file it reads is shared for delete,
+    /// so reading never stops anyone renaming one.
+    #[test]
+    fn a_held_folder_cannot_be_renamed_or_removed_and_is_let_go_when_dropped() {
+        let dir = tempdir().unwrap();
+        let root = root(&dir);
+        fs::create_dir(root.join("sub")).unwrap();
+        fs::create_dir(root.join("empty")).unwrap();
+        fs::write(root.join("sub").join("a.txt"), "inside").unwrap();
+        let opened = open_root(&root).unwrap();
+        let sub = opened.open_dir("sub").unwrap();
+        let empty = opened.open_dir("empty").unwrap();
+
+        let renamed = fs::rename(root.join("sub"), root.join("moved")).unwrap_err();
+        assert_eq!(renamed.raw_os_error(), Some(ERROR_SHARING_VIOLATION));
+        let removed = fs::remove_dir(root.join("empty")).unwrap_err();
+        assert_eq!(removed.raw_os_error(), Some(ERROR_SHARING_VIOLATION));
+        assert!(root.join("sub").join("a.txt").is_file());
+        assert!(root.join("empty").is_dir() && !root.join("moved").exists());
+
+        // A file being read does not hold its name.
+        let reading = sub.open_file("a.txt").unwrap();
+        fs::rename(
+            root.join("sub").join("a.txt"),
+            root.join("sub").join("b.txt"),
+        )
+        .unwrap();
+        fs::rename(
+            root.join("sub").join("b.txt"),
+            root.join("sub").join("a.txt"),
+        )
+        .unwrap();
+        drop(reading);
+
+        drop((sub, empty));
+        fs::rename(root.join("sub"), root.join("moved")).unwrap();
+        fs::remove_dir(root.join("empty")).unwrap();
+        fs::rename(root.join("moved"), root.join("sub")).unwrap();
+        assert_eq!(read_sub(&opened).as_deref(), Ok("inside"));
+    }
+
+    /// NTFS refuses to rename a folder while anything under it is open, so no folder above one
+    /// that is held can be moved away while it is held. This is shown only for NTFS. SMB, ReFS
+    /// and FAT are not shown, and the test says which volume it ran on.
+    #[test]
+    fn an_ancestor_of_a_held_folder_cannot_be_renamed_on_ntfs() {
+        let dir = tempdir().unwrap();
+        let base = root(&dir);
+        fs::create_dir_all(base.join("outer").join("repo")).unwrap();
+        let file_system = file_system_of(&base);
+        eprintln!("an_ancestor_of_a_held_folder: volume is {file_system}");
+        if file_system != "NTFS" {
+            eprintln!("an_ancestor_of_a_held_folder: not NTFS, nothing shown");
+            return;
+        }
+        let held = open_root(&base.join("outer").join("repo")).unwrap();
+        let renamed = fs::rename(base.join("outer"), base.join("moved")).unwrap_err();
+        assert_eq!(renamed.raw_os_error(), Some(ERROR_ACCESS_DENIED));
+        assert!(base.join("outer").join("repo").is_dir());
+        drop(held);
+        fs::rename(base.join("outer"), base.join("moved")).unwrap();
+    }
+
+    /// The second line of defence by itself: a parent that was checked at `root\sub` while
+    /// `root\sub` has since become a junction to a folder outside. That cannot happen to a folder
+    /// that is held, so it is set up through a seam. The open by path then really reaches outside,
+    /// and the check of where the open handle is must refuse it before anything is read.
+    #[test]
+    fn a_checked_parent_whose_path_became_a_junction_opens_nothing_through_it() {
+        let (dir, outside) = (tempdir().unwrap(), tempdir().unwrap());
+        let (root, outside) = (root(&dir), root(&outside));
+        fs::write(outside.join("a.txt"), "outside").unwrap();
+        fs::create_dir(outside.join("deeper")).unwrap();
+        fs::create_dir(root.join("real")).unwrap();
+        fs::write(root.join("real").join("a.txt"), "inside").unwrap();
+        let opened = open_root(&root).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(
+            &mut opened
+                .open_dir("real")
+                .unwrap()
+                .open_file("a.txt")
+                .unwrap()
+                .file,
+            &mut text,
+        )
+        .unwrap();
+        assert_eq!(text, "inside");
+
+        junction(&root.join("sub"), &outside);
+        let _unjunction = Unjunction(root.join("sub"));
+        assert!(is_reparse_point(&root.join("sub")));
+        // Opening by this path does lead outside: the open itself does not stop it.
+        assert!(root.join("sub").join("a.txt").is_file());
+        assert!(root.join("sub").join("deeper").is_dir());
+
+        let stale =
+            Dir::taken_to_be_at_for_tests(&root.join("sub"), opened.open_dir("real").unwrap());
+        NOT_AT.set(0);
+        assert_eq!(stale.open_file("a.txt").err(), Some(Refusal::Link));
+        assert_eq!(
+            NOT_AT.get(),
+            1,
+            "the file was refused before it was checked"
+        );
+        assert_eq!(stale.open_dir("deeper").err(), Some(Refusal::Link));
+        assert_eq!(
+            NOT_AT.get(),
+            2,
+            "the folder was refused before it was checked"
+        );
+        // With nothing at the far end the same open finds nothing. It went through the junction.
+        fs::remove_file(outside.join("a.txt")).unwrap();
+        assert_eq!(stale.open_file("a.txt").err(), Some(Refusal::Missing));
+        assert_eq!(NOT_AT.get(), 2);
+    }
+
+    /// The race with a reader running alongside: `sub` is swapped for a junction to a folder
+    /// outside and back, again and again, while `sub/a.txt` is read from `root`.
+    ///
+    /// The swapper and the reader take turns at fixed points, so the test does not depend on
+    /// timing. Each cycle has a settled phase with the real folder (a read of "inside" has to
+    /// happen in it), a settled phase with the junction (a `Link` refusal has to happen in it),
+    /// and two phases in between, where the reader runs against the renames and the `mklink`
+    /// with nothing waiting on it. A read in a settled phase has to give exactly its phase's
+    /// answer. Between phases a read may be refused, but anything it reads must be "inside".
+    #[test]
+    fn swapping_a_folder_for_a_junction_while_it_is_read_never_reads_outside() {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::sync::{mpsc, Arc};
+        use std::time::{Duration, Instant};
+
+        const CYCLES: u64 = 20;
+        // Phases, as `epoch % 4`.
+        const REAL: u64 = 0;
+        const JUNCTION: u64 = 2;
+
+        let (dir, outside) = (tempdir().unwrap(), tempdir().unwrap());
+        let (root, outside) = (root(&dir), root(&outside));
+        fs::write(outside.join("a.txt"), "outside").unwrap();
+        fs::create_dir(root.join("sub")).unwrap();
+        fs::write(root.join("sub").join("a.txt"), "inside").unwrap();
+        let _unjunction = Unjunction(root.join("sub"));
+        let opened = open_root(&root).unwrap();
+        // Read before any swap, so a refusal later is not a reader that never worked.
+        assert_eq!(read_sub(&opened).as_deref(), Ok("inside"));
+
+        #[derive(Debug, Default)]
+        struct Swaps {
+            completed: u64,
+            /// Renames and removals Windows refused because the reader held the folder.
+            held: u64,
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let epoch = Arc::new(AtomicU64::new(REAL));
+        let stop = Arc::new(AtomicBool::new(false));
+        // The reader names a settled epoch in which it got that phase's answer.
+        let (seen, seen_by_swapper) = mpsc::channel::<u64>();
+
+        // Stops the swapper and waits for it however this thread leaves, a failed assertion
+        // included, so no swap is under way while the fixtures are taken down.
+        struct Stopping<T> {
+            stop: Arc<AtomicBool>,
+            swapper: Option<std::thread::JoinHandle<T>>,
+        }
+        impl<T> Drop for Stopping<T> {
+            fn drop(&mut self) {
+                self.stop.store(true, Ordering::SeqCst);
+                if let Some(swapper) = self.swapper.take() {
+                    let _ = swapper.join();
+                }
+            }
+        }
+
+        let swapper = {
+            let (epoch, stop, root, outside) =
+                (epoch.clone(), stop.clone(), root.clone(), outside.clone());
+            std::thread::spawn(move || -> Result<Swaps, String> {
+                let mut swaps = Swaps::default();
+                let give_up = |what: &str| -> Result<(), String> {
+                    if stop.load(Ordering::SeqCst) {
+                        Err(format!("stopped while {what}"))
+                    } else if Instant::now() > deadline {
+                        Err(format!("out of time while {what}"))
+                    } else {
+                        Ok(())
+                    }
+                };
+                // Retried only while Windows refuses because the folder is held.
+                let retry = |swaps: &mut Swaps,
+                             what: &str,
+                             step: &dyn Fn() -> std::io::Result<()>|
+                 -> Result<(), String> {
+                    loop {
+                        match step() {
+                            Ok(()) => return Ok(()),
+                            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => {
+                                swaps.held += 1;
+                                give_up(what)?;
+                                std::thread::yield_now();
+                            }
+                            Err(e) => return Err(format!("{what}: {e}")),
+                        }
+                    }
+                };
+                let wait_for = |at: u64| -> Result<(), String> {
+                    loop {
+                        give_up("waiting for the reader")?;
+                        match seen_by_swapper.recv_timeout(Duration::from_millis(50)) {
+                            Ok(e) if e == at => return Ok(()),
+                            Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+                            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                                return Err("the reader went away".into())
+                            }
+                        }
+                    }
+                };
+                let (sub, real) = (root.join("sub"), root.join("real"));
+                for cycle in 0..CYCLES {
+                    let at = cycle * 4;
+                    wait_for(at + REAL)?;
+                    epoch.store(at + 1, Ordering::SeqCst);
+                    retry(&mut swaps, "moving the folder aside", &|| {
+                        fs::rename(&sub, &real)
+                    })?;
+                    cmd(&[
+                        "mklink",
+                        "/J",
+                        sub.to_str().unwrap(),
+                        outside.to_str().unwrap(),
+                    ])
+                    .ok_or("mklink /J failed")?;
+                    if !is_reparse_point(&sub) {
+                        return Err("the junction is not there".into());
+                    }
+                    epoch.store(at + JUNCTION, Ordering::SeqCst);
+                    wait_for(at + JUNCTION)?;
+                    epoch.store(at + 3, Ordering::SeqCst);
+                    // The reader may hold the junction itself open for a moment while it refuses it.
+                    retry(&mut swaps, "removing the junction", &|| {
+                        fs::remove_dir(&sub)
+                    })?;
+                    retry(&mut swaps, "putting the folder back", &|| {
+                        fs::rename(&real, &sub)
+                    })?;
+                    swaps.completed += 1;
+                    epoch.store(at + 4, Ordering::SeqCst);
+                }
+                Ok(swaps)
+            })
+        };
+        let mut swapper = Stopping {
+            stop,
+            swapper: Some(swapper),
+        };
+
+        #[derive(Debug, Default)]
+        struct Reads {
+            inside_settled: u64,
+            refused_settled: u64,
+            inside_between: u64,
+            link_between: u64,
+            missing_between: u64,
+            io_between: u64,
+        }
+        let mut reads = Reads::default();
+        let mut told = u64::MAX;
+        while !swapper.swapper.as_ref().unwrap().is_finished() {
+            assert!(
+                Instant::now() < deadline + Duration::from_secs(5),
+                "{reads:?}"
+            );
+            let before = epoch.load(Ordering::SeqCst);
+            let read = read_sub(&opened);
+            let after = epoch.load(Ordering::SeqCst);
+            // Nothing from outside is ever read, in any phase.
+            if let Ok(text) = &read {
+                assert_eq!(text, "inside", "read outside at epoch {before}..{after}");
+            }
+            if before == after && before % 4 == REAL {
+                assert_eq!(read.as_deref(), Ok("inside"), "epoch {before}");
+                reads.inside_settled += 1;
+            } else if before == after && before % 4 == JUNCTION {
+                assert_eq!(read.err(), Some(Refusal::Link), "epoch {before}");
+                reads.refused_settled += 1;
+            } else {
+                match read {
+                    Ok(_) => reads.inside_between += 1,
+                    Err(Refusal::Link) => reads.link_between += 1,
+                    Err(Refusal::Missing) => reads.missing_between += 1,
+                    // Opening a folder while it is being renamed is a sharing violation.
+                    Err(Refusal::Io) => reads.io_between += 1,
+                    Err(other) => panic!("{other:?} at epoch {before}..{after}"),
+                }
+                continue;
+            }
+            if told != before {
+                told = before;
+                let _ = seen.send(before);
+            }
+        }
+        let swaps = match swapper.swapper.take().unwrap().join() {
+            Ok(Ok(swaps)) => swaps,
+            Ok(Err(why)) => panic!("swapper: {why}; {reads:?}"),
+            Err(panic) => std::panic::resume_unwind(panic),
+        };
+        eprintln!("swapping_a_folder_for_a_junction: {swaps:?} {reads:?}");
+        assert_eq!(swaps.completed, CYCLES);
+        assert!(reads.inside_settled >= CYCLES, "{reads:?}");
+        assert!(reads.refused_settled >= CYCLES, "{reads:?}");
+        assert!(!is_reparse_point(&root.join("sub")));
+        assert_eq!(read_sub(&opened).as_deref(), Ok("inside"));
     }
 }

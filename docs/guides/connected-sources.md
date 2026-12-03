@@ -832,9 +832,10 @@ to you by someone, has none: connect it yourself if you want it to read a folder
 - **Windows.** On macOS and Linux each folder and file is opened by name from the folder above
   it, so nothing can be swapped for a link in between. Windows has no such call: there a file is
   opened and then checked to be where it was asked for, before any of it is read, and a folder is
-  listed through the handle that was checked. That is the weaker of the two, and the Windows
-  reader has not been run yet: its tests are written and compile, and have not been run on Windows.
-  On macOS a file so deep that the system cannot say where it is (a path past 1,024 bytes) is not
+  listed through the handle that was checked. A folder being read is held, so it cannot be swapped
+  meanwhile. That is the weaker of the two. Its tests run on Windows on NTFS; network shares,
+  ReFS and FAT are not tested. A `git checkout` that removes a folder at the moment it is being
+  read can ask whether to try again. On macOS a file so deep that the system cannot say where it is (a path past 1,024 bytes) is not
   read.
 - **Cloud folders.** A file that is in iCloud Drive or OneDrive but not on the disk is meant to
   be skipped, since reading it would download it. That has not been verified with a real one.
