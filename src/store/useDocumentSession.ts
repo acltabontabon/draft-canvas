@@ -647,6 +647,11 @@ export function useDocumentSession(): DocumentSession {
       // out. Deliberately no `autosave.track`, no repository write, no address entry: the diagram
       // exists only on screen until `makeEditableCopy` is asked for.
       sharedRef.current = true;
+      // A dialog left open over the diagram being replaced (the link was made and followed in the
+      // same tab) belonged to that diagram. The viewer shares the editor's screen now, so it would
+      // stay up over the shared one and hold it inert.
+      useUiStore.getState().setExportOpen(false);
+      useUiStore.getState().setCollabOpen(false);
       useUiStore.getState().setReadOnly({ sharedTitle: document.metadata.title });
       // Read in the viewer (`setReadOnly` above put it on screen). It is not a presentation, and is
       // no longer made to pass for one.

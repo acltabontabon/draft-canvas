@@ -26,6 +26,8 @@ no blank diagram to start; opening, importing and the example stay.
 
 ## The viewer
 
+![A diagram in the viewer on a phone-sized window: one bar with the title and View only, the diagram to every edge, and a shape's details risen from the foot of the screen.](../media/guides/viewer-phone.png)
+
 - **Move about.** Drag to pan, pinch or use the wheel to zoom. The pill in the corner zooms and
   fits the diagram to the window.
 - **Read a shape.** Tap or click a shape or a connector for its name, technology, description and

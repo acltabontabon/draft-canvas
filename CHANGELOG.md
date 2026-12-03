@@ -10,6 +10,16 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **A viewer for reading diagrams** — Where a window is too small to draw in, and wherever a
+  diagram is read-only, it opens in the viewer: pan and zoom, tap a shape for its details and
+  links, what it reaches and the flows it is in, go between levels with Back and Forward, and
+  follow a walkthrough. Share links, your own diagrams and a view-only place in a live session all
+  read the same way. Choose **View only** from `⌘K` to look without editing in any window; **Edit**
+  brings you back. See [Where you can edit](docs/guides/viewing.md). <!-- highlight -->
+- **The editor and the viewer are one canvas** — Making a window smaller while you work finishes
+  what you were doing first, then shows the viewer; growing it brings the editor back. The camera,
+  the level you are in, what is selected and your undo history are exactly as they were, and
+  nothing is reloaded or saved by the change.
 - **Search the library** — `⌘K` on Home finds diagrams by name and the shapes, flows and words
   inside them, with projects and a few commands. Each result says why it is there, and choosing a
   shape opens its diagram on it, in the view it is drawn in. In a diagram, `⌘K` reaches **Other
@@ -220,6 +230,12 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Removed
 
+- **Editing on phones and in small windows** — The editor is shown in a window of at least
+  713 × 500 (733 × 546 on a touch screen); a smaller one shows the viewer instead of a squeezed
+  editor. Tablets and touch-screen laptops with that much room edit as before, with a finger, a pen
+  or a mouse. Your diagrams are unchanged: open them in a larger window to edit. A new diagram is
+  offered on Home only where there is room to draw one. See
+  [Where you can edit](docs/guides/viewing.md#what-the-editor-needs).
 - **Export to other tools' formats** — Draft Canvas no longer writes Mermaid sequence diagrams,
   Mermaid flowcharts, PlantUML, C4-PlantUML, Structurizr DSL or draw.io, and **Other formats** and
   **Copy source as…** are gone. The `.draftcanvas` file is the open format for an architecture;
