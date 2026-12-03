@@ -105,6 +105,10 @@ test.describe('a window too small to edit in', () => {
     await openTwoViews(page);
     await resize(page, PHONE);
     await expect(viewer(page)).toBeVisible();
+    // The camera was the person's and was kept, so what they were looking at in a wide window may
+    // lie outside a narrow one: the reader asks for the whole diagram. (Without this the shape was
+    // off the screen on a slower runner, where the diagram had been fitted wider before the resize.)
+    await page.getByRole('button', { name: 'Fit diagram' }).click();
     await cameraAtRest(page);
 
     await expect(page.getByText(/a shape to see its details$/)).toBeVisible();
