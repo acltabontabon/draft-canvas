@@ -1,6 +1,8 @@
 import { mayTakeDown } from '../traffic';
 import { useLivingStore } from '../store/livingStore';
 import { startReview } from '../store/living/review';
+import { livingOff } from '../store/living/watching';
+import { closeEvidenceLens, openEvidenceLens } from '../store/living/lens';
 import { startOutage } from './outage';
 import { PREVIEW, PRODUCT } from '../product';
 import { openLink } from '../host/openLink';
@@ -462,6 +464,17 @@ export function openPointCommands(ctx: CommandContext): Command[] {
         keywords: ['living', 'changes', 'source', 'review', 'reconcile', 'since you last looked'],
         hint: `${waiting} to review`,
         run: () => void startReview(),
+      });
+    }
+    // What every drawing cites and how it stands in the reading in hand: a view, turned on by the person.
+    if (!livingOff()) {
+      const lensOn = ctx.ui.sourceLens !== null;
+      commands.push({
+        id: 'sources-lens',
+        title: lensOn ? 'Close the Evidence lens' : 'Evidence lens',
+        group: 'view',
+        keywords: ['evidence', 'lens', 'cites', 'references', 'matched', 'kept as drawn', 'left out', 'source', 'living'],
+        run: () => void (lensOn ? closeEvidenceLens() : openEvidenceLens()),
       });
     }
   }

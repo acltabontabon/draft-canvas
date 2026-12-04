@@ -10,7 +10,7 @@
 
 import { create } from 'zustand';
 import type { Snapshot } from '../discovery/contract';
-import { counted, type ContextStanding, type Drift, type Freshness } from '../living/contract';
+import { counted, type ContextStanding, type Drift, type Freshness, type Relocated } from '../living/contract';
 
 export interface LivingSource {
   freshness: Freshness;
@@ -27,15 +27,28 @@ export interface LivingSource {
   checkedAt?: number;
 }
 
+/**
+ * What the Evidence lens reads of one source beyond its records, worked out only while the lens is
+ * on (`store/living/lens.ts`): the records of the file without the person's intent, and the
+ * references this device resolved before this reading.
+ */
+export interface LensHeld {
+  /** The records the lifted ones were worked out beside: another reading means they are worked out again. */
+  of: Drift;
+  lifted?: Drift;
+  moves: readonly Relocated[];
+}
+
 export interface LivingState {
   diagramId: string | null;
   bySource: Readonly<Record<string, LivingSource>>;
+  lens: Readonly<Record<string, LensHeld>>;
   /** Over every source: records waiting, and of them the potential ones. */
   pending: number;
   uncertain: number;
 }
 
-const EMPTY = { bySource: {}, pending: 0, uncertain: 0 } as const;
+const EMPTY = { bySource: {}, lens: {}, pending: 0, uncertain: 0 } as const;
 
 export const useLivingStore = create<LivingState>(() => ({ diagramId: null, ...EMPTY }));
 
@@ -66,6 +79,11 @@ export function dropLivingSource(diagramId: string, sourceId: string): void {
   if (state.diagramId !== diagramId || !(sourceId in state.bySource)) return;
   const { [sourceId]: _gone, ...bySource } = state.bySource;
   useLivingStore.setState({ bySource, ...totals(bySource) });
+}
+
+/** Sets what the lens reads of the diagram `diagramId`'s sources; nothing when another diagram is open now. */
+export function setLivingLens(diagramId: string, lens: Readonly<Record<string, LensHeld>>): void {
+  if (useLivingStore.getState().diagramId === diagramId) useLivingStore.setState({ lens });
 }
 
 /** Starts again for the diagram that is open now. */

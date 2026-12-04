@@ -9,7 +9,7 @@
  * - `2`: the input was wrong: an unknown option, a file that is not a diagram.
  * - `3`: it could not finish: a folder that can't be read, an output that can't be written.
  *
- * No command changes a diagram. `render`, `review` and `discover` write only the output file they are given.
+ * No command changes a diagram. `render`, `review`, `changes` and `discover` write only the output file they are given.
  */
 
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -26,6 +26,7 @@ import { isEmptyDiff, semanticDiff } from '../src/evolution/diff';
 import { deserializeDocument } from '../src/export/project';
 import { architectureChangesOf, connectionCount, drawingsOf, labelOf, modelOf, partOf, type ArchModel, type Entity } from '../src/model';
 import { renderDocumentSvg } from '../src/render/svg/document';
+import { changes as changesOf, changesMarkdown, CHANGES_SCHEMA } from './changes';
 import { excluding, fileSystemReader, pathInside, RepoError } from './repo';
 import { review as reviewRepo, reviewMarkdown, ReviewError } from './review';
 
@@ -61,12 +62,14 @@ export async function run(command: string, args: Args, version: string): Promise
         return impact(args, version);
       case 'review':
         return await review(args, version);
+      case 'changes':
+        return await changes(args, version);
       case 'render':
         return render(args);
       case 'discover':
         return await discoverCommand(args, version);
       default:
-        throw new UsageError(`Unknown command "${command}". Try: inspect, check, impact, diff, review, render, discover.`);
+        throw new UsageError(`Unknown command "${command}". Try: inspect, check, impact, diff, review, changes, render, discover.`);
     }
   } catch (error) {
     if (error instanceof UsageError) return { code: EXIT.usage, stdout: '', stderr: `${error.message}\n` };
@@ -466,6 +469,32 @@ async function review(args: Args, version: string): Promise<Outcome> {
   const content = args.flags.json ? `${JSON.stringify({ schema: 'draftcanvas.review/1', tool: { name: 'draftcanvas', version }, ...result }, null, 2)}\n` : reviewMarkdown(result);
   const written = write(args, '', content);
   return { ...written, code };
+}
+
+// --- changes ---------------------------------------------------------------------------------
+
+async function changes(args: Args, version: string): Promise<Outcome> {
+  only(args, ['json', 'repo', 'base', 'source', 'scope', 'output']);
+  const base = text(args, 'base');
+  if (!base) throw new UsageError('Name the revision to compare with: --base main.');
+  const folder = text(args, 'repo') ?? '.';
+  const scope = normalizeScope(text(args, 'scope') ?? '');
+  if (scope === null) throw new UsageError('--scope takes a folder inside the repository, as a relative path.');
+  if (args.positional.length > 1) throw new UsageError('changes takes one diagram, or none for every diagram in the repository.');
+  let diagram: string | undefined;
+  if (args.positional[0] !== undefined) {
+    const inside = pathInside(folder, args.positional[0]);
+    if (inside === null) throw new UsageError(`${printable(args.positional[0])} is not inside ${printable(folder)}: a diagram is compared with the repository it is kept in.`);
+    diagram = inside;
+  }
+  const source = text(args, 'source');
+  const result = await changesOf({ folder, base, scope, ...(diagram === undefined ? {} : { diagram }), ...(source === undefined ? {} : { source }) });
+  // A diagram named on its own that could not be compared is wrong input, said as the reason it gave.
+  const named = diagram === undefined ? undefined : result.diagrams[0];
+  if (named && named.status !== 'compared') throw new UsageError(`${printable(named.path)} was not compared: ${printable(named.problem ?? 'it could not be read')}.`);
+  // A record is something to read, never a failure: this exits 0 whatever it found.
+  const content = args.flags.json ? `${JSON.stringify({ schema: CHANGES_SCHEMA, tool: { name: 'draftcanvas', version }, ...result }, null, 2)}\n` : changesMarkdown(result);
+  return write(args, '', content);
 }
 
 // --- render ----------------------------------------------------------------------------------

@@ -45,6 +45,7 @@ process.env.STARTERS_SNAPSHOT ??= 'current';
  *   npx tsx e2e/docs-screenshots.ts --history-only
  *   npx tsx e2e/docs-screenshots.ts --example-only   (asking about one shape, a walkthrough going inside)
  *   npx tsx e2e/docs-screenshots.ts --sources-only   (a Spring Boot source in the Sources panel)
+ *   npx tsx e2e/docs-screenshots.ts --lens-only      (the Evidence lens over a diagram whose source changed)
  *   npx tsx e2e/docs-screenshots.ts --proposed-only
  *
  * The guides' own set is what you get with no arguments, unchanged.
@@ -1054,6 +1055,58 @@ async function sourcesScreenshots(page: Page) {
   await shot(page, 'sources-spring');
 }
 
+/**
+ * Waits until the first reading is kept as what was reviewed (the device's baseline, in IndexedDB).
+ * Nothing on the page says so, and a second reading brought in before it would be the first one.
+ */
+async function baselineKept(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const opening = indexedDB.open('draft-canvas-sources');
+        opening.onerror = () => resolve(false);
+        opening.onsuccess = () => {
+          const db = opening.result;
+          if (!db.objectStoreNames.contains('baselines')) {
+            db.close();
+            resolve(false);
+            return;
+          }
+          const count = db.transaction('baselines').objectStore('baselines').count();
+          count.onsuccess = () => (db.close(), resolve(count.result > 0));
+          count.onerror = () => (db.close(), resolve(false));
+        };
+      }),
+  );
+}
+
+/**
+ * The Evidence lens over a diagram drawn from a Spring Boot source that has since changed: the
+ * diagram and two readings of the source (`e2e/fixtures/living/`), brought in as snapshots.
+ */
+async function evidenceLensScreenshots(page: Page) {
+  const fixture = (name: string) => join(REPO_ROOT, 'e2e/fixtures/living', name);
+  await page.goto(URL);
+  const input = page.locator('input[type="file"]');
+  await input.waitFor({ state: 'attached' });
+  await input.setInputFiles(fixture('shop.draftcanvas'));
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await page.getByRole('button', { name: /1 source/ }).click();
+  const panel = page.locator('.dc-sources');
+  const snapshot = panel.locator('input[type="file"]').first();
+  // The first reading becomes what was reviewed; the second is compared with it.
+  await snapshot.setInputFiles(fixture('reviewed.json'));
+  await expect(panel.getByText(/^Read /)).toBeVisible();
+  await baselineKept(page);
+  await snapshot.setInputFiles(fixture('current.json'));
+  await expect(page.getByRole('button', { name: /3 to review/ })).toBeVisible();
+  await panel.getByRole('button', { name: 'Evidence lens' }).click();
+  await expect(page.getByRole('region', { name: 'Evidence lens' })).toBeVisible();
+  await page.getByRole('button', { name: /payments-mongo\.internal: Not found/ }).click();
+  await page.mouse.move(40, 300);
+  await shot(page, 'sources-evidence-lens');
+}
+
 /** A proposed change in an online store: two parts and a connector marked, and what Checks says. */
 async function proposedScreenshots(page: Page) {
   const part = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, type, text, x, y, width: 180, height: 84, z: 0, ...extra });
@@ -1187,6 +1240,11 @@ async function main() {
 
     if (process.argv.includes('--sources-only')) {
       await sourcesScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--lens-only')) {
+      await evidenceLensScreenshots(page);
       return;
     }
 

@@ -58,7 +58,12 @@ function parse(text: string): DraftDocument | string {
   return parsed.ok ? parsed.document : parsed.error;
 }
 
-export async function review(folder: string, base: string): Promise<Review> {
+/**
+ * The repository at `folder` and the commit `base` names in it. Refuses anything that is not a
+ * plain revision name, a folder that is not the top of a repository, and one whose history is kept
+ * somewhere else.
+ */
+export async function baseOf(folder: string, base: string): Promise<{ dir: string; commit: string }> {
   const dir = resolve(folder);
   if (!/^[A-Za-z0-9][A-Za-z0-9._/@^~-]{0,199}$/.test(base) || base.includes('..')) throw new ReviewError('--base takes a branch, tag or commit.');
   let gitdir: fs.Stats;
@@ -70,11 +75,17 @@ export async function review(folder: string, base: string): Promise<Review> {
   // A linked worktree or a submodule keeps its history elsewhere; following that pointer would
   // read outside the folder the person named.
   if (!gitdir.isDirectory()) throw new ReviewError(`${folder} keeps its Git history somewhere else (a linked worktree or a submodule). Run the review in the main checkout, or compare two files with diff.`);
+  try {
+    return { dir, commit: await git.resolveRef({ fs, dir, ref: base }).catch(() => git.expandOid({ fs, dir, oid: base })) };
+  } catch {
+    throw new ReviewError(`"${base}" is not a revision this checkout has. In CI, check out with enough history to include the base branch.`);
+  }
+}
 
-  let commit: string;
+export async function review(folder: string, base: string): Promise<Review> {
+  const { dir, commit } = await baseOf(folder, base);
   let atBase: string[];
   try {
-    commit = await git.resolveRef({ fs, dir, ref: base }).catch(() => git.expandOid({ fs, dir, oid: base }));
     atBase = (await git.listFiles({ fs, dir, ref: commit })).filter((path) => path.endsWith('.draftcanvas'));
   } catch {
     throw new ReviewError(`"${base}" is not a revision this checkout has. In CI, check out with enough history to include the base branch.`);

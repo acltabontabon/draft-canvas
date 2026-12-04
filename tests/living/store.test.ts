@@ -12,6 +12,8 @@ import { useCollabStore } from '../../src/store/collabStore';
 import { __resetClipboardSync, __resetInteraction, fileOf, useEditorStore } from '../../src/store/editorStore';
 import { __resetAnalysis, analyseSource, openKey } from '../../src/store/living/analyse';
 import { applyRecords, keepAsDrawn, putOffForLater } from '../../src/store/living/actions';
+import { closeEvidenceLens, lensFor, openEvidenceLens } from '../../src/store/living/lens';
+import { readLens } from '../../src/store/living/lensRead';
 import { resetLiving, useLivingStore } from '../../src/store/livingStore';
 import { __resetSourcesStore } from '../../src/store/sourcesStore';
 import { useUiStore } from '../../src/store/uiStore';
@@ -75,7 +77,7 @@ beforeEach(() => {
   __resetSourcesDbForTests();
   __resetSourcesStore();
   __resetAnalysis();
-  useUiStore.setState({ readOnly: null });
+  useUiStore.setState({ readOnly: null, sourceLens: null, livingReview: null, livingPreview: null });
   useCollabStore.setState({ role: 'off', status: 'idle' });
   __setDiscoveryWorker(() => inlineWorker(PROVIDERS));
   open(diagram);
@@ -205,6 +207,84 @@ describe('the person\'s choices', () => {
     const kept = nodesOf(fileOf(useEditorStore.getState())).find((node) => node.id === record.subjects[0]!.id)!;
     expect(kept.kept).toEqual(['name']);
     expect(records().some((entry) => entry.id === record.id)).toBe(false);
+  });
+});
+
+describe('the Evidence lens', () => {
+  const renamed = async () => {
+    const folder = shell(SHOP());
+    setSourceAccess(folder.access);
+    await analyseSource(SOURCE.id);
+    folder.state.files = {
+      ...folder.state.files,
+      'payments-service/src/main/resources/application.properties': folder.state.files['payments-service/src/main/resources/application.properties']!.replace('spring.application.name=payments-service', 'spring.application.name=payments'),
+    };
+    await analyseSource(SOURCE.id);
+    return records().find((entry) => entry.kind === 'part-changed')!;
+  };
+  const lensNow = () => lensFor(fileOf(useEditorStore.getState()), useLivingStore.getState().bySource, useLivingStore.getState().lens);
+
+  it('is the person\'s to turn on, shares the bar\'s place with a review, and changes nothing', async () => {
+    const record = await renamed();
+    const before = fileBytes();
+    expect(useUiStore.getState().sourceLens).toBeNull();
+    useUiStore.getState().setLivingReview({ sourceId: SOURCE.id, recordId: record.id, show: 'proposed' });
+    expect(openEvidenceLens()).toBe(true);
+    expect(useUiStore.getState().sourceLens).toEqual({});
+    expect(useUiStore.getState().livingReview).toBeNull();
+    await readLens();
+    const mark = lensNow().marks.find((entry) => entry.subject.id === record.subjects[0]!.id)!;
+    expect(mark.reading).toBe('differs');
+    expect(mark.says).toEqual([record.says]);
+    // A view: the diagram, its history and what is waiting are as they were.
+    expect(fileBytes()).toBe(before);
+    expect(useEditorStore.getState().history.past).toHaveLength(0);
+    expect(useLivingStore.getState().pending).toBe(1);
+    useUiStore.getState().setLivingReview({ sourceId: SOURCE.id, recordId: record.id, show: 'proposed' });
+    expect(useUiStore.getState().sourceLens).toBeNull();
+    closeEvidenceLens();
+    expect(useUiStore.getState().sourceLens).toBeNull();
+  });
+
+  it('still reads and compares what was kept as drawn, without offering it', async () => {
+    const record = await renamed();
+    expect((await keepAsDrawn(SOURCE.id, record.id)).done).toBe(true);
+    expect(records().some((entry) => entry.id === record.id)).toBe(false);
+    openEvidenceLens();
+    await readLens();
+    const mark = lensNow().marks.find((entry) => entry.subject.id === record.subjects[0]!.id)!;
+    // Working the records out again on the reading in hand stays on the line of work it was read on.
+    expect(useLivingStore.getState().bySource[SOURCE.id]!.context).toBe(BRANCH_A);
+    expect((await listBaselines(openKey(), SOURCE.id)).map((info) => info.context)).toEqual([BRANCH_A]);
+    expect(mark.kept).toEqual(['name']);
+    expect(mark.says).toEqual([]);
+    expect(mark.held).toEqual([record.says]);
+    expect(mark.reading).toBe('differs');
+    expect(lensNow().heldBack).toBe(1);
+    // Held back, never waiting: nothing is counted for it.
+    expect(useLivingStore.getState().pending).toBe(0);
+    closeEvidenceLens();
+  });
+
+  it('works nothing out while it is off, and is not offered where Living Architecture is off', async () => {
+    await renamed();
+    await readLens();
+    expect(useLivingStore.getState().lens).toEqual({});
+    useCollabStore.setState({ role: 'guest', status: 'live' });
+    expect(openEvidenceLens()).toBe(false);
+    expect(useUiStore.getState().sourceLens).toBeNull();
+  });
+
+  it('keeps the lens it had through a drag, and lets go of what it read with the diagram', async () => {
+    await renamed();
+    openEvidenceLens();
+    await readLens();
+    const lens = lensNow();
+    expect(lensNow()).toBe(lens);
+    expect(Object.keys(useLivingStore.getState().lens)).toEqual([SOURCE.id]);
+    resetLiving(openKey());
+    expect(useLivingStore.getState().lens).toEqual({});
+    closeEvidenceLens();
   });
 });
 

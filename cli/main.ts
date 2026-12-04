@@ -1,7 +1,8 @@
 /**
  * `draftcanvas`: the headless side of Draft Canvas. It reads `.draftcanvas` files with the same
  * code the editor does (the same migrations, validation, model and renderer), prints what it
- * finds, and never changes a diagram. `discover` reads a repository the same way, into a snapshot.
+ * finds, and never changes a diagram. `discover` reads a repository the same way, into a snapshot,
+ * and `changes` sets two such readings against the diagrams connected to it.
  * It has no network code and runs no other program.
  */
 
@@ -28,6 +29,12 @@ Usage
   draftcanvas review --base <revision> [--repo <folder>] [--output <file.md>] [--json]
       For a pull request: what every diagram in the repository changes about the architecture
       since the base revision, as Markdown. Reads the repository's history; runs no git.
+  draftcanvas changes [<diagram>] --base <revision> [--repo <folder>] [--source <id or name>] [--scope <sub-path>] [--output <file.md>] [--json]
+      For a pull request: what the source reads differently since the base revision, for every
+      diagram connected to it (or the one named), as Markdown. The same change records the editor
+      reviews: new in, no longer found in, reads differently in. --source says which of a
+      diagram's connected sources the repository is, when it lists more than one. Reads the
+      repository's history; runs no git, and changes no diagram.
   draftcanvas render <diagram> [--output <file.svg>] [--theme light|dark] [--view <ids>] [--transparent]
       The diagram as SVG. The same bytes on every machine.
   draftcanvas discover --repo <folder> [--scope <sub-path>] [--name <display name>] [--previous <snapshot.json>] --output <snapshot.json>

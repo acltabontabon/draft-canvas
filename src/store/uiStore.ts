@@ -368,6 +368,11 @@ export interface LivingReview {
   show: LivingShow;
 }
 
+/** The Evidence lens while it is on, and the drawing whose references are listed (`kind:path/id`), when one is. */
+export interface SourceLens {
+  at?: string;
+}
+
 /** What the reviewed change would make of the view it is in, worked out and not applied. */
 export interface LivingPreview {
   recordId: string;
@@ -966,6 +971,12 @@ export interface UiStore {
   sourcePreview: SourcePreview | null;
   livingReview: LivingReview | null;
   livingPreview: LivingPreview | null;
+  /**
+   * The Evidence lens: what every drawing cites in its connected sources and how each stands in the
+   * reading in hand (`living/lens.ts`). Transient like the review: never saved, undone, shared or
+   * exported, turned on only by the person, and off when another diagram opens or presenting starts.
+   */
+  sourceLens: SourceLens | null;
   /** Arrange or Tidy up is being worked out, off the page's thread: what `LayoutBusyBar` says, and the
    *  Cancel that stops it. Transient like the previews it leads to. */
   layoutBusy: LayoutBusy | null;
@@ -1182,6 +1193,7 @@ export interface UiStore {
   setSourcePreview: (preview: SourcePreview | null) => void;
   setLivingReview: (review: LivingReview | null) => void;
   setLivingPreview: (preview: LivingPreview | null) => void;
+  setSourceLens: (lens: SourceLens | null) => void;
   setTidyPreview: (preview: TidyPreview | null) => void;
   setArrangePreview: (preview: ArrangePreview | null) => void;
   /** Flips the review panel's "Show on canvas" toggle without recomputing or dropping the ghost data. */
@@ -1392,6 +1404,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   sourcePreview: null,
   livingReview: null,
   livingPreview: null,
+  sourceLens: null,
   layoutBusy: null,
   setLayoutBusy: (layoutBusy) => set({ layoutBusy }),
   continuationDismissals: new Set<DismissalKey>(),
@@ -1664,7 +1677,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setAgentPreview: (agentPreview) => set({ agentPreview }),
   setProposalPreview: (proposalPreview) => set({ proposalPreview }),
   setSourcePreview: (sourcePreview) => set({ sourcePreview }),
-  setLivingReview: (livingReview) => set(livingReview ? { livingReview } : { livingReview: null, livingPreview: null }),
+  // One reading of the sources at a time over the canvas: a review and the lens share the bar's place.
+  setLivingReview: (livingReview) => set(livingReview ? { livingReview, sourceLens: null } : { livingReview: null, livingPreview: null }),
+  setSourceLens: (sourceLens) => set(sourceLens ? { sourceLens, livingReview: null, livingPreview: null } : { sourceLens }),
   setLivingPreview: (livingPreview) => set({ livingPreview }),
   // One cleanup decided at a time: opening either preview closes the other.
   setTidyPreview: (tidyPreview) => set(tidyPreview ? { tidyPreview, arrangePreview: null } : { tidyPreview }),
