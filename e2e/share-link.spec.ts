@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { cameraWritesDuring, create, newCanvas } from './canvas';
+import { cameraAtRest, cameraWritesDuring, create, newCanvas } from './canvas';
 import { createReaderExample } from './reader-example';
 
 /**
@@ -209,6 +209,10 @@ test('the reader changes level in one camera move, and so does an attachment sho
   // as the editor fits a room and then be fitted again for the reader.
   await page.getByRole('button', { name: 'Contents', exact: true }).click();
   const levels = page.getByRole('navigation', { name: 'Diagram levels' });
+  await expect(levels).toBeVisible();
+  // Every count below starts from a camera at rest, never after a fixed wait: a move still easing
+  // when the count starts is counted as the next one's (see the attachment below).
+  await cameraAtRest(page);
   const into = await cameraWritesDuring(page, () => levels.getByRole('button').nth(1).click());
   expect(await depth()).toBe(1);
   expect(into).toHaveLength(1);
@@ -224,12 +228,16 @@ test('the reader changes level in one camera move, and so does an attachment sho
   // onto the shape it is on.
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
   await expect.poll(depth).toBe(0);
-  await page.waitForTimeout(900);
+  await expect(page.locator('.dc-depth-ghost')).toHaveCount(0);
+  await cameraAtRest(page);
   await page.getByRole('button', { name: 'Attachments on Orders API', exact: true }).click();
   const card = page.locator('.dc-reader-attachment-card');
   await card.getByRole('button', { name: 'Next attachment', exact: true }).click();
   await expect(card).toContainText('The queue holds accepted work');
-  await page.waitForTimeout(600);
+  // The camera eases onto that shape (`CAMERA_MS.reader`). A fixed 600 ms was not always enough:
+  // WebKit on a CI runner can go longer than that without drawing a frame, and then the move's last
+  // frame landed after the count below had started, as a first write of two.
+  await cameraAtRest(page);
   const shown = await cameraWritesDuring(page, () => card.getByRole('button', { name: 'Next attachment', exact: true }).click());
   expect(await depth()).toBe(1);
   await expect(card).toContainText('Keep the order contract small:');
