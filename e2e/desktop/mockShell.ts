@@ -641,6 +641,8 @@ export async function installMockShell(page: Page): Promise<void> {
         return { epoch: library.epoch };
       },
       recents_list: () => recents,
+      // Home asks which closed diagrams have a source that changed: this shell connects none.
+      source_pending: () => [],
       recents_remove: (args: { handle: string }) => {
         const at = recents.findIndex((item) => item.handle === args.handle);
         if (at >= 0) recents.splice(at, 1);

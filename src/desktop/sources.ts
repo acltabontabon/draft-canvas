@@ -102,6 +102,30 @@ export function observationOf(value: unknown): Omit<ObservedSource, 'reader' | '
 }
 
 /**
+ * One observation of a source's folder, as the page reads it: the shell's answer held to its shape,
+ * and for a folder that changed a reader that lists exactly what was observed and reads what it
+ * listed. `null` when the folder could not be observed. For the open diagram and, on Home, for a
+ * closed one the shell said to look at (`closedSources.ts`).
+ */
+export async function observedSource(
+  api: Pick<DesktopApi, 'sourceObserve' | 'sourceList' | 'sourceRead'>,
+  doc: SourceDocument,
+  handle: Handle,
+  scope: string,
+  known?: string,
+  fresh?: readonly string[],
+): Promise<ObservedSource | null> {
+  const seen = observationOf(await api.sourceObserve(doc, handle, known, fresh ? [...fresh].filter((path) => plainPath(path)) : undefined).catch(() => null));
+  if (!seen) return null;
+  const { listing, commit, ...rest } = seen;
+  if (rest.unchanged || !listing) return { ...rest, ...(commit ? { revision: { commit } } : {}) };
+  // The observation is the listing: its reader lists exactly that, and reads what it listed.
+  const reads = desktopRepoReader(api, doc, handle, scope);
+  const scoped = scopedReader({ list: async () => listing, read: reads.read }, scope);
+  return { ...rest, ...(commit ? { revision: { commit } } : {}), reader: { list: scoped.list, read: reads.read } };
+}
+
+/**
  * What this device keeps a working copy's sources under (`sources/storage.ts`): the copy, as
  * history knows it (a saved file by its path, a draft by its recovery entry), never the
  * `metadata.id` inside, which a copy of the file made outside the app shares. Hashed: it is a key,
@@ -192,14 +216,7 @@ export function desktopSourceAccess(api: SourceApi, open: () => OpenSourceDocume
             const resolved = doc ? await api.sourceResolve(doc, sourceId).catch(() => null) : null;
             if (!doc || !resolved) return { unavailable: 'not-connected' as const };
             if (!resolved.reachable || normal === null) return { unavailable: 'unreachable' as const };
-            const seen = observationOf(await api.sourceObserve!(doc, resolved.handle, known, fresh ? [...fresh].filter((path) => plainPath(path)) : undefined).catch(() => null));
-            if (!seen) return { unavailable: 'unreachable' as const };
-            const { listing, commit, ...rest } = seen;
-            if (rest.unchanged || !listing) return { ...rest, ...(commit ? { revision: { commit } } : {}) };
-            // The observation is the listing: its reader lists exactly that, and reads what it listed.
-            const reads = desktopRepoReader(api, doc, resolved.handle, normal);
-            const scoped = scopedReader({ list: async () => listing, read: reads.read }, normal);
-            return { ...rest, ...(commit ? { revision: { commit } } : {}), reader: { list: scoped.list, read: reads.read } };
+            return (await observedSource({ ...api, sourceObserve: api.sourceObserve! }, doc, resolved.handle, normal, known, fresh)) ?? { unavailable: 'unreachable' as const };
           },
         }
       : {}),
