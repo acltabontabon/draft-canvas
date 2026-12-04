@@ -2,7 +2,7 @@
 use crate::grants::Handle;
 use crate::state::{AppState, HostEvent};
 use crate::util::lock;
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{PathOp, RecommendedWatcher, Watcher};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
@@ -68,21 +68,20 @@ impl Watches {
         if fresh.is_empty() {
             return;
         }
-        let mut batch = watcher.paths_mut();
+        let mut ops = Vec::new();
         for path in fresh {
             if paths.len() >= BUDGET {
                 let at = paths
                     .iter()
                     .position(|p| Some(p) != pinned.as_ref())
                     .unwrap_or(0);
-                let oldest = paths.remove(at);
-                let _ = batch.remove(&oldest);
+                ops.push(PathOp::unwatch(paths.remove(at)));
             }
-            if batch.add(path, RecursiveMode::NonRecursive).is_ok() {
-                paths.push(path.to_path_buf());
-            }
+            ops.push(PathOp::watch_non_recursive(path));
+            paths.push(path.to_path_buf());
         }
-        let _ = batch.commit();
+        let refused = update_paths(watcher, ops);
+        paths.retain(|path| !refused.contains(path));
     }
 
     /// Stops watching `root` and every folder inside it — a project taken off the list. In one batch,
@@ -98,16 +97,39 @@ impl Watches {
         if !paths.iter().any(leaves) {
             return;
         }
-        let mut batch = watcher.paths_mut();
+        let mut ops = Vec::new();
         paths.retain(|path| {
             let inside = leaves(path);
             if inside {
-                let _ = batch.remove(path);
+                ops.push(PathOp::unwatch(path.clone()));
             }
             !inside
         });
-        let _ = batch.commit();
+        update_paths(watcher, ops);
     }
+}
+
+/// Applies `ops` to the watched set as one batch and returns the paths a watch was refused for.
+/// notify stops a batch at the first operation that fails; this skips that one and carries on with
+/// the rest, as its batches did before notify 9, so one folder that can't be watched (deleted, or
+/// over the system's limit) doesn't leave every folder after it unwatched. Each retry restarts the
+/// macOS stream again, but only after a failure. An unwatch that fails is dropped: the folder is
+/// already gone from our list. A failure to restart the stream itself (`origin: None`) is
+/// ignored, as `commit()`'s error was.
+pub(crate) fn update_paths(watcher: &mut impl Watcher, mut ops: Vec<PathOp>) -> Vec<PathBuf> {
+    let mut refused = Vec::new();
+    while !ops.is_empty() {
+        let Err(error) = watcher.update_paths(ops) else {
+            break;
+        };
+        match error.origin {
+            Some(PathOp::Watch(path, _)) => refused.push(path),
+            Some(_) => {}
+            None => break,
+        }
+        ops = error.remaining;
+    }
+    refused
 }
 
 /// Whether an event could change what the page shows: a diagram appearing,
@@ -273,6 +295,30 @@ mod tests {
         assert!(watches.paths.contains(&dirs[BUDGET + 1]));
         assert!(!watches.paths.contains(&dirs[1]));
         assert!(!watches.paths.contains(&dirs[2]));
+    }
+
+    /// notify 9 stops a batch at its first failure; a folder that went away mid-scan must not leave
+    /// the folders after it unwatched.
+    #[test]
+    fn a_folder_that_cannot_be_watched_does_not_stop_the_rest_of_the_batch() {
+        let root = tempfile::tempdir().unwrap();
+        let before = root.path().join("before");
+        let gone = root.path().join("gone");
+        let after = root.path().join("after");
+        std::fs::create_dir(&before).unwrap();
+        std::fs::create_dir(&after).unwrap();
+        let mut watches = watches();
+        watches.add_all([before.as_path(), gone.as_path(), after.as_path()]);
+        assert_eq!(watches.paths, vec![before.clone(), after.clone()]);
+        let watched: Vec<PathBuf> = watches
+            .watcher
+            .watched_paths()
+            .unwrap()
+            .into_iter()
+            .map(|watched| watched.path)
+            .collect();
+        assert!(watched.contains(&before) && watched.contains(&after));
+        assert!(!watched.contains(&gone));
     }
 
     #[test]
