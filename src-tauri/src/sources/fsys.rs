@@ -453,10 +453,11 @@ mod imp {
 ///     `\\?\UNC\…` and matches; a held folder and the folder above it are refused a rename;
 ///     a junction inside the share is neither listed nor read;
 ///   - which attributes OneDrive and other sync clients put on a file that is not on the disk
-///     (`NOT_ON_DISK` is the documented set), whether opening a placeholder before its attributes
-///     are looked at fetches it, and whether refusing every reparse point is too strict for a
-///     folder such a client manages. Only `FILE_ATTRIBUTE_OFFLINE` is shown, by a test; no sync
-///     client has been tried;
+///     (`NOT_ON_DISK` is the documented set), and whether refusing every reparse point is too
+///     strict for a folder such a client manages. A name's attributes are looked at by path
+///     before it is opened, and the open asks for no recall (`FILE_FLAG_OPEN_NO_RECALL`), so a
+///     placeholder marked recall-on-open should be refused without being fetched; only that the
+///     look comes first is shown, with `FILE_ATTRIBUTE_OFFLINE`. No sync client has been tried;
 ///   - the cost of holding a folder without `FILE_SHARE_DELETE` while it is walked. Seen by hand:
 ///     a checkout that removes the very folder held at that moment asks "Deletion of directory
 ///     failed. Should I try again?" and, answered no, leaves the folder empty behind it. A walk
@@ -480,8 +481,9 @@ mod imp {
     use std::os::windows::io::AsRawHandle;
     use std::path::{Path, PathBuf};
     use windows_sys::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, GetFileInformationByHandleEx, GetFinalPathNameByHandleW,
-        BY_HANDLE_FILE_INFORMATION, FILE_ID_BOTH_DIR_INFO,
+        GetFileAttributesW, GetFileInformationByHandle, GetFileInformationByHandleEx,
+        GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION, FILE_ID_BOTH_DIR_INFO,
+        INVALID_FILE_ATTRIBUTES,
     };
 
     const FILE_SHARE_READ: u32 = 0x1;
@@ -489,6 +491,9 @@ mod imp {
     const FILE_SHARE_DELETE: u32 = 0x4;
     const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    /// Asks a storage that keeps a file's data elsewhere to leave it there: the open is not to
+    /// fetch it. Documented for remote storage; that a sync client honours it is not shown.
+    const FILE_FLAG_OPEN_NO_RECALL: u32 = 0x0010_0000;
     const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
     const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
     const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
@@ -617,13 +622,31 @@ mod imp {
         OpenOptions::new()
             .read(true)
             .share_mode(share)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .custom_flags(
+                FILE_FLAG_BACKUP_SEMANTICS
+                    | FILE_FLAG_OPEN_REPARSE_POINT
+                    | FILE_FLAG_OPEN_NO_RECALL,
+            )
             .open(path)
+    }
+
+    /// Whether what is at `path` says its data is not on this disk, asked without opening it, so
+    /// a placeholder marked recall-on-open is not fetched only to be refused. It asks by path, so
+    /// it can be out of date by the open: it only spares a fetch, and the handle is asked again.
+    fn away(path: &Path) -> bool {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: a path ending in a zero, as the call needs.
+        let attributes = unsafe { GetFileAttributesW(wide.as_ptr()) };
+        attributes != INVALID_FILE_ATTRIBUTES && attributes & NOT_ON_DISK != 0
     }
 
     /// The folder at `path`, checked to be a real folder that is where it was asked for. `shown`:
     /// refuse one marked hidden or system, as a listing leaves it out.
     fn open_folder(path: &Path, shown: bool) -> Result<Dir, Refusal> {
+        if away(path) {
+            return Err(Refusal::Offline);
+        }
         let held = open(path, FILE_SHARE_READ | FILE_SHARE_WRITE).map_err(|e| refusal(&e))?;
         let dir = Dir {
             path: path.to_path_buf(),
@@ -686,6 +709,9 @@ mod imp {
 
         pub fn open_file(&self, name: &str) -> Result<Opened, Refusal> {
             let path = self.path.join(super::one_name(name)?);
+            if away(&path) {
+                return Err(Refusal::Offline);
+            }
             // Others may go on editing, renaming and deleting a file that is being read.
             let file = open(
                 &path,
@@ -1571,8 +1597,9 @@ mod windows_tests {
 
     /// A file marked as not on the disk is left out of a listing and refused by a read. This uses
     /// `FILE_ATTRIBUTE_OFFLINE`, the one bit of `NOT_ON_DISK` anyone can set. The recall bits a
-    /// sync client puts on its placeholders can be set only by the client, so whether opening a
-    /// real placeholder fetches it is not shown here.
+    /// sync client puts on its placeholders can be set only by the client. What is shown is that
+    /// the attributes are looked at before the file is opened; whether a real client fetches
+    /// anything for that look, or honours `FILE_FLAG_OPEN_NO_RECALL`, is not.
     #[test]
     fn a_file_marked_offline_is_neither_listed_as_a_file_nor_read() {
         use std::os::windows::ffi::OsStrExt;
@@ -1603,6 +1630,23 @@ mod windows_tests {
         );
         assert_eq!(opened.open_file("away.yml").err(), Some(Refusal::Offline));
         assert!(opened.open_file("here.yml").is_ok());
+
+        // Refused before it is opened: held with no sharing, the file could not be opened at all
+        // (a sharing violation, `Io`), and yet the refusal is `Offline`. A placeholder marked
+        // recall-on-open is therefore not fetched only to be refused.
+        use std::os::windows::fs::OpenOptionsExt;
+        let _exclusive = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(root.join("away.yml"))
+            .unwrap();
+        assert_eq!(opened.open_file("away.yml").err(), Some(Refusal::Offline));
+        let _also = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(root.join("here.yml"))
+            .unwrap();
+        assert_eq!(opened.open_file("here.yml").err(), Some(Refusal::Io));
     }
 
     /// What the Windows reader rests on instead of `openat`: a folder it holds is held without
