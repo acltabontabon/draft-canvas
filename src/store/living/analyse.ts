@@ -57,7 +57,7 @@ export interface AnalyseOptions {
 }
 
 /** The context a baseline is kept under for an observation, or `null` while the repository is busy. */
-function contextOf(observed: ObservedSource | undefined): string | null {
+export function contextOf(observed: ObservedSource | undefined): string | null {
   if (!observed) return 'unknown';
   if (observed.context.kind === 'busy') return null;
   return observed.context.kind === 'none' ? 'none' : observed.context.token;
@@ -129,7 +129,7 @@ const filesOf = (snapshot: Snapshot, files: readonly [string, string][] | undefi
 };
 
 /** Whether every file a reading rests on was read to its end: only such a reading is kept as a baseline. */
-const wholly = (snapshot: Snapshot): boolean => snapshot.listing.complete && snapshot.units.every((unit) => unit.state === 'scanned' || unit.state === 'absent' || unit.state === 'unsupported' || unit.state === 'skipped');
+export const wholly = (snapshot: Snapshot): boolean => snapshot.listing.complete && snapshot.units.every((unit) => unit.state === 'scanned' || unit.state === 'absent' || unit.state === 'unsupported' || unit.state === 'skipped');
 
 /**
  * Reads one source of the open diagram (or takes the person's reading) and works out its records.

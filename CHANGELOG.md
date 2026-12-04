@@ -257,6 +257,11 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **Changes waiting, on Home** — When the folder of a closed diagram's source has changed, Home
+  reads it again and the diagram's tile says **3 changes to review** without the diagram being
+  opened. Nothing is changed or kept but that line, and a branch you have not reviewed in that
+  diagram is left for you to compare. See
+  [When it looks](docs/guides/connected-sources.md#when-it-looks).
 - **Join live sessions** — **Join a live session…** opens a session link on a custom relay right in
   the app. The diagram you had open is closed first, as opening any other is, and nothing of the
   owner's diagram is saved on your computer unless you keep a copy.

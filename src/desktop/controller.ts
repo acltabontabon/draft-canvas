@@ -141,6 +141,8 @@ const SNAPSHOT_MAX_MS = 5000;
 const FLUSH_TIMEOUT_MS = 1000;
 /** How long an agent's question to the editor, or an open it asked for, may take. */
 const EDITOR_ANSWER_MS = 10_000;
+/** Home looks at closed diagrams' sources no more often than this, unless the shell says a folder changed. */
+const CLOSED_LOOK_GAP_MS = 60_000;
 const QUICK_DRAFT_TITLE = 'Quick Draft';
 
 const realClock: Clock = {
@@ -403,6 +405,35 @@ export class DesktopController {
       .catch(() => undefined);
   }
 
+  private closedLook: Promise<void> | null = null;
+  private closedLookedAt = 0;
+
+  /**
+   * Looks at closed diagrams whose connected sources changed since they were last noted, so their
+   * tiles say what is waiting without being opened (`closedSources.ts`). Only while Home is on
+   * screen, one look at a time, and no more often than `CLOSED_LOOK_GAP_MS` unless the shell just
+   * said a folder changed (`hinted`). It changes no diagram; what it learns is read back by
+   * `refreshAwareness` and the next project scan.
+   */
+  lookAtClosedSources(hinted = false): void {
+    if (this.session.kind !== 'none' || this.closedLook) return;
+    const now = Date.now();
+    if (!hinted && now - this.closedLookedAt < CLOSED_LOOK_GAP_MS) return;
+    this.closedLookedAt = now;
+    const atHome = (): boolean => this.session.kind === 'none';
+    this.closedLook = import('./closedSources')
+      .then((closed) => closed.lookAtClosedDiagrams(this.api, atHome))
+      .then(async (learned) => {
+        if (!learned || !atHome()) return;
+        this.refreshAwareness();
+        await this.refreshProjects();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.closedLook = null;
+      });
+  }
+
   private readonly diskListeners = new Set<(projects: readonly string[] | undefined, overflow: boolean | undefined) => void>();
 
   /** Hears which projects changed on disk (`disk-changed`), as the library does. */
@@ -427,7 +458,10 @@ export class DesktopController {
       case 'sources-changed':
         // A hint, with no paths: what changed is the page's to work out, and only for the open diagram.
         if (this.session.kind !== 'none' && event.handles.length > 0) void import('../store/living/runs').then((living) => living.sourcesChanged());
-        if (event.others && this.session.kind === 'none') void this.refreshProjects();
+        if (event.others && this.session.kind === 'none') {
+          void this.refreshProjects();
+          this.lookAtClosedSources(true);
+        }
         return;
       case 'recents-changed':
         return this.refreshRecents();

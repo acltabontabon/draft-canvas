@@ -198,6 +198,11 @@ own: every change waits for you.
   the folder is quiet, and not while a checkout, merge or rebase is part way through, so switching
   branches is one look, not hundreds.
 - When a diagram with sources opens, and when you come back to the window.
+- In the desktop app, Home looks at closed diagrams too. When the folder of a diagram's source has
+  changed since it was last looked at, the source is read again and compared with what you last
+  reviewed, and the diagram's tile says **3 changes to review** without the diagram being opened.
+  A few at a time, only while Home is on screen, and it stops when you open a diagram. A branch
+  you have not reviewed in that diagram is not compared: its tile says what was last known.
 - In a browser there is no watcher. It looks when you come back to the tab, at most once a minute,
   and only while the browser still lets it read the folder. The panel says so.
 

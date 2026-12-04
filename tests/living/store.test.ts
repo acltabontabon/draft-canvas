@@ -2,20 +2,23 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { overviewOf } from '../../src/agent/discovered';
 import { memoryReader, PROVIDERS, type Snapshot } from '../../src/discovery';
+import { withAspect } from '../../src/document/intent';
+import { updateNode } from '../../src/document/operations';
 import type { DraftDocument } from '../../src/document/types';
 import { serializeDocument } from '../../src/export/project';
 import type { ObservedSource, SourceAccess } from '../../src/sources/access';
 import { __setDiscoveryWorker } from '../../src/sources/discoveryClient';
 import { setSourceAccess } from '../../src/sources/reach';
-import { __resetSourcesDbForTests, listBaselines } from '../../src/sources/storage';
+import { __resetSourcesDbForTests, listAwareness, listBaselines, readSnapshots } from '../../src/sources/storage';
 import { useCollabStore } from '../../src/store/collabStore';
 import { __resetClipboardSync, __resetInteraction, fileOf, useEditorStore } from '../../src/store/editorStore';
 import { __resetAnalysis, analyseSource, openKey } from '../../src/store/living/analyse';
+import { lookAtClosed, type ClosedDocument } from '../../src/store/living/closed';
 import { applyRecords, keepAsDrawn, putOffForLater } from '../../src/store/living/actions';
 import { closeEvidenceLens, lensFor, openEvidenceLens } from '../../src/store/living/lens';
 import { readLens } from '../../src/store/living/lensRead';
 import { resetLiving, useLivingStore } from '../../src/store/livingStore';
-import { __resetSourcesStore } from '../../src/store/sourcesStore';
+import { __resetSourcesStore, beginBackgroundRead, endBackgroundRead } from '../../src/store/sourcesStore';
 import { useUiStore } from '../../src/store/uiStore';
 import { inlineWorker } from '../sources/support';
 import { drawn, nodesOf, read, READ_TIMEOUT, SHOP, SOURCE, tokensOf } from './support';
@@ -67,6 +70,13 @@ function open(doc: DraftDocument): void {
 const withTopic = (files: Record<string, string>): Record<string, string> => ({
   ...files,
   [ORDER_EMAILS]: files[ORDER_EMAILS]!.replace('    @KafkaListener(topics = "payments.settled"', '    @KafkaListener(topics = "fraud.flagged.v1", groupId = "notifications")\n    public void flagged(String orderId) {\n    }\n\n    @KafkaListener(topics = "payments.settled"'),
+});
+
+/** The shop with Mongo taken out of the payments service: its starter, and the setting that names it. */
+const withoutMongo = (files: Record<string, string>): Record<string, string> => ({
+  ...files,
+  'payments-service/build.gradle.kts': files['payments-service/build.gradle.kts']!.replace('    implementation("org.springframework.boot:spring-boot-starter-data-mongodb")\n', ''),
+  'payments-service/src/main/resources/application.properties': files['payments-service/src/main/resources/application.properties']!.replace('spring.data.mongodb.uri=mongodb://payments-mongo.internal:27017/payments\n', ''),
 });
 
 const records = () => useLivingStore.getState().bySource[SOURCE.id]?.drift?.records ?? [];
@@ -285,6 +295,106 @@ describe('the Evidence lens', () => {
     resetLiving(openKey());
     expect(useLivingStore.getState().lens).toEqual({});
     closeEvidenceLens();
+  });
+});
+
+describe('a diagram that is not open', () => {
+  /** The diagram reviewed once while open, then closed: what Home's look is handed for it. */
+  const closed = async (folder: ReturnType<typeof shell>, file: DraftDocument = diagram) => {
+    setSourceAccess(folder.access);
+    await analyseSource(SOURCE.id);
+    const key = openKey();
+    const note = vi.fn(async (_note: { tree: string; pending: number; uncertain: number }) => {});
+    const doc: ClosedDocument = {
+      key,
+      read: async () => serializeDocument(file),
+      sources: [{ id: SOURCE.id, scope: '', observe: () => folder.observe('', SOURCE.id, ''), note }],
+    };
+    // Closed: another diagram is what is open now, and nothing is held of this one on the page.
+    open({ ...diagram, metadata: { ...diagram.metadata, id: 'd_another0000' } });
+    return { key, doc, note };
+  };
+  const never = new AbortController().signal;
+  const kept = async (key: string) => ({ baselines: JSON.stringify(await listBaselines(key, SOURCE.id)), snapshot: (await readSnapshots(key, SOURCE.id)).latest?.revision.content });
+
+  it('says what is waiting, from the baseline this device keeps, and keeps nothing else', async () => {
+    const folder = shell(SHOP());
+    const { key, doc, note } = await closed(folder);
+    folder.state.files = withTopic(folder.state.files);
+    const before = await kept(key);
+    const editor = fileBytes();
+
+    expect(await lookAtClosed(doc, never)).toBe('compared');
+    expect((await listAwareness()).get(key)).toMatchObject({ pending: 1, uncertain: 0, freshness: 'checked' });
+    expect(note).toHaveBeenCalledTimes(1);
+    expect(note.mock.calls[0]![0]).toMatchObject({ pending: 1, uncertain: 0 });
+    // No baseline moved and no snapshot kept: opening the diagram compares exactly as it would have.
+    expect(await kept(key)).toEqual(before);
+    // And nothing of it reached the page: the open diagram, its records and its history are as they were.
+    expect(fileBytes()).toBe(editor);
+    expect(useLivingStore.getState().bySource).toEqual({});
+    expect(useEditorStore.getState().history.past).toHaveLength(0);
+  });
+
+  it('says nothing is waiting once the source reads as it was reviewed', async () => {
+    const folder = shell(SHOP());
+    const { key, doc, note } = await closed(folder);
+    expect(await lookAtClosed(doc, never)).toBe('compared');
+    expect((await listAwareness()).get(key)).toMatchObject({ pending: 0 });
+    expect(note.mock.calls[0]![0]).toMatchObject({ pending: 0 });
+  });
+
+  it('keeps to what the file keeps as drawn', async () => {
+    const folder = shell(SHOP());
+    const { key, doc } = await closed(folder);
+    folder.state.files = withoutMongo(folder.state.files);
+    expect(await lookAtClosed(doc, never)).toBe('compared');
+    const plain = (await listAwareness()).get(key)!.pending;
+    expect(plain).toBeGreaterThan(1);
+    // The same folder, and the store kept as drawn in the file: one fewer is waiting.
+    const store = nodesOf(diagram).find((node) => node.text === 'payments-mongo.internal')!;
+    const keeping = updateNode(diagram, store.id, withAspect(store, 'node', 'presence', true));
+    expect(await lookAtClosed({ ...doc, read: async () => serializeDocument(keeping) }, never)).toBe('compared');
+    expect((await listAwareness()).get(key)!.pending).toBe(plain - 1);
+  });
+
+  it('compares nothing on a line of work never reviewed here, and notes the folder with what was known', async () => {
+    const folder = shell(SHOP());
+    const { key, doc, note } = await closed(folder);
+    folder.state.branch = BRANCH_B;
+    folder.state.commit = '2'.repeat(40);
+    folder.state.files = withTopic(folder.state.files);
+    const before = await kept(key);
+    expect(await lookAtClosed(doc, never)).toBe('noted');
+    expect(note.mock.calls[0]![0]).toMatchObject({ pending: 0, uncertain: 0 });
+    expect((await listAwareness()).get(key)).toMatchObject({ pending: 0 });
+    expect(await kept(key)).toEqual(before);
+  });
+
+  it('leaves everything as it was while the repository is part way through a checkout, or the folder is out of reach', async () => {
+    const folder = shell(SHOP());
+    const { key, doc, note } = await closed(folder);
+    folder.state.busy = true;
+    const before = (await listAwareness()).get(key);
+    expect(await lookAtClosed(doc, never)).toBe('nothing');
+    expect(await lookAtClosed({ ...doc, sources: [{ ...doc.sources[0]!, observe: async () => null }] }, never)).toBe('nothing');
+    expect(await lookAtClosed({ ...doc, read: async () => null }, never)).toBe('nothing');
+    expect(await lookAtClosed({ ...doc, read: async () => '{ nope' }, never)).toBe('nothing');
+    expect(note).not.toHaveBeenCalled();
+    expect((await listAwareness()).get(key)).toEqual(before);
+  });
+
+  it('waits for a reading that is under way, and stops when it is no longer wanted', async () => {
+    const folder = shell(SHOP());
+    const { doc, note } = await closed(folder);
+    folder.state.files = withTopic(folder.state.files);
+    const reading = beginBackgroundRead()!;
+    expect(await lookAtClosed(doc, never)).toBe('stopped');
+    endBackgroundRead(reading);
+    const gone = new AbortController();
+    gone.abort();
+    expect(await lookAtClosed(doc, gone.signal)).toBe('stopped');
+    expect(note).not.toHaveBeenCalled();
   });
 });
 
