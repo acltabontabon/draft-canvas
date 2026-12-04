@@ -31,7 +31,7 @@ use super::revision::{self, Context, ContextKind};
 use crate::settings::DocKey;
 use crate::state::{AppState, HostEvent};
 use crate::util::lock;
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{PathOp, RecommendedWatcher, RecursiveMode, WatchPathConfig};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -727,28 +727,33 @@ impl Living {
         }
         let mut failed: HashSet<PathBuf> = HashSet::new();
         {
-            let mut batch = engine.watcher.paths_mut();
             let stale: Vec<PathBuf> = engine
                 .held
                 .iter()
                 .filter(|(path, mode)| want.get(*path) != Some(mode))
                 .map(|(path, _)| path.clone())
                 .collect();
+            let mut ops = Vec::new();
             for path in stale {
-                let _ = batch.remove(&path);
                 engine.held.remove(&path);
+                ops.push(PathOp::unwatch(path));
             }
+            let mut adding = Vec::new();
             for (path, mode) in &want {
                 if engine.held.contains_key(path) {
                     continue;
                 }
-                if batch.add(path, *mode).is_ok() {
-                    engine.held.insert(path.clone(), *mode);
-                } else {
+                ops.push(PathOp::Watch(path.clone(), WatchPathConfig::new(*mode)));
+                adding.push((path, *mode));
+            }
+            let refused = crate::watch::update_paths(&mut engine.watcher, ops);
+            for (path, mode) in adding {
+                if refused.contains(path) {
                     failed.insert(path.clone());
+                } else {
+                    engine.held.insert(path.clone(), mode);
                 }
             }
-            let _ = batch.commit();
         }
         *engine
             .routes
