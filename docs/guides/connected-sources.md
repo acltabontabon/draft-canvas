@@ -249,6 +249,82 @@ changed in the meantime, nothing is changed and the change is shown as it is now
 gets them, and only the diagram's owner can change them in a live session. What was reviewed and
 what was put off for later stay on this device.
 
+### The Evidence lens
+
+**Evidence lens**, in the Sources panel and in `⌘K`, shows on the canvas what every shape and
+connector cites and how each stands in what was last read. It is a view: it changes nothing, and
+it is never saved, shared or exported.
+
+![The Evidence lens over a diagram of a shop: a mark under each shape counts its references, a store that the source no longer has is marked Not found, and a card lists the three places it cites and which of them are in the reading.](../media/guides/sources-evidence-lens.png)
+
+Each drawing that cites a connected source gets a mark:
+
+| Mark | It means |
+| --- | --- |
+| **✓ 2 references** | A place it cites is in the reading, and nothing about it is waiting. |
+| **≠ Reads differently** | A name, a technology or a relationship reads differently in the source. |
+| **? Not found** | The source no longer has it, or it is not where it is cited. |
+| **– Not compared** | It could not be compared: a file was not read to its end, or nothing in the reading is at the places it cites. |
+| **… Not read yet** | Its source has no reading on this device, or is on a branch that is not compared. |
+
+Click a mark to list its references: each file and name, whether it was found, where a reference
+that moved is read now, and what the change waiting for it says. The bar sums the diagram up in one
+line. `Esc` lets go of the drawing, then closes the lens.
+
+What you decided is still read and compared, and the lens is where that shows:
+
+- A drawing you **kept as drawn** says **kept as drawn**, and lists what the source reads
+  differently, against what was last reviewed, about what you kept. Nothing is offered for it.
+- **Left out** lists what is new in the source and was left out of this diagram.
+
+A shape drawn by hand, with no reference to a connected source, gets no mark.
+
+### Changes for a pull request
+
+```bash
+draftcanvas changes --base origin/main --output changes.md
+```
+
+`changes` reads the repository twice, as a connected source is read: at the base revision, and as
+it is in the folder. It sets the two against every diagram in the repository that is connected to a
+source, and writes Markdown with the same change records the review shows: what is **new in** the
+source, **no longer found in** it, or **reads differently in** it, each with the file it was read
+from. Name a diagram to compare only that one.
+
+```text
+## Source changes
+
+### docs/shop.draftcanvas — shop
+
+**To review** (3)
+
+- “fraud.flagged.v1” is new in shop. — `notifications/src/main/java/com/shop/notifications/email/OrderEmails.java`
+- “payments\-mongo.internal” is no longer found in shop. — `payments-service/build.gradle.kts` and 2 more
+- “payments\-service” depends on “payments\-mongo.internal” is no longer found in shop. — `payments-service/build.gradle.kts` and 2 more
+
+**Read, and raising nothing**
+
+- 2 new in the source with no connection to what this diagram draws.
+
+Compared with `main` (e2367e3f728c). Read from source as written; nothing here was measured, and no diagram was changed.
+```
+
+- The base stands for what was reviewed, so a pull request says what its source changes mean for
+  the diagram. The terminal remembers nothing: nothing was put off for later, and every record is
+  one to look at.
+- **Keep as drawn** and **Not relevant here** are in the diagram, so they are kept to here too. What
+  they hold back is counted under **Read, and raising nothing**.
+- A diagram that lists one source is compared with that. One that lists several needs
+  `--source <id or name>` to say which of them the repository is; without it, it says so and is not
+  compared. `--scope <sub-path>` reads one folder of the repository.
+- The base revision is read from the repository's own history with a Git library. No `git` program
+  runs, nothing is checked out and nothing is fetched: in CI, fetch the base branch first. What a
+  `.gitignore` of that revision hides is not read, as it is not read from a folder.
+- It changes no diagram, and exits `0` whatever it found: a record is something to read. `--json`
+  gives the records themselves (`draftcanvas.changes/1`).
+- Every name in the report is escaped, as in [`review`](checking-a-diagram.md#reviewing-a-pull-request).
+  Run it in the main checkout: a linked worktree keeps its history elsewhere.
+
 ### Branches
 
 What was reviewed is kept for each branch the folder has been on. On another branch at another

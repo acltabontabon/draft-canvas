@@ -16,6 +16,15 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   follow a walkthrough. Share links, your own diagrams and a view-only place in a live session all
   read the same way. Choose **View only** from `⌘K` to look without editing in any window; **Edit**
   brings you back. See [Where you can edit](docs/guides/viewing.md). <!-- highlight -->
+- **An Evidence lens** — **Evidence lens**, in the Sources panel and `⌘K`, marks every shape and
+  connector with how what it cites stands in what was last read: matched, reads differently, not
+  found, or not compared. Click a mark for its references. What you kept as drawn or left out is
+  still read and compared, and shows there without being offered. See
+  [The Evidence lens](docs/guides/connected-sources.md#the-evidence-lens).
+- **Source changes for a pull request** — `draftcanvas changes --base origin/main` says what a
+  change to the source means for every diagram connected to it, in the same words the review uses,
+  as Markdown or JSON. It reads the repository's history itself, runs no `git` and changes no
+  diagram. See [Changes for a pull request](docs/guides/connected-sources.md#changes-for-a-pull-request).
 - **The editor and the viewer are one canvas** — Making a window smaller while you work finishes
   what you were doing first, then shows the viewer; growing it brings the editor back. The camera,
   the level you are in, what is selected and your undo history are exactly as they were, and

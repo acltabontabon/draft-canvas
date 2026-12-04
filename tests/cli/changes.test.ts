@@ -1,0 +1,199 @@
+// @vitest-environment node
+import * as fs from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import git from 'isomorphic-git';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { main } from '../../cli/main';
+import { revisionReader } from '../../cli/revision';
+import { fileSystemReader } from '../../cli/repo';
+import { overviewOf } from '../../src/agent/discovered';
+import { discover, PROVIDERS, REPO_LIMITS } from '../../src/discovery';
+import { withAspect } from '../../src/document/intent';
+import { updateNode } from '../../src/document/operations';
+import type { DraftDocument } from '../../src/document/types';
+import { serializeDocument } from '../../src/export/project';
+import type { Drift } from '../../src/living/contract';
+import { drawn, nodesOf, READ_TIMEOUT, SOURCE } from '../living/support';
+
+/**
+ * `draftcanvas changes`: the repository read at a base revision and as it is in the folder, set
+ * against the diagrams connected to it. The same records the editor reviews, and never a change.
+ */
+
+const dir = mkdtempSync(join(tmpdir(), 'draftcanvas-changes-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const FIXTURE = join(import.meta.dirname, '..', 'fixtures', 'sources', 'spring', 'shop');
+const PAYMENTS_BUILD = 'payments-service/build.gradle.kts';
+const PAYMENTS_SETTINGS = 'payments-service/src/main/resources/application.properties';
+const ORDER_EMAILS = 'notifications/src/main/java/com/shop/notifications/email/OrderEmails.java';
+const DIAGRAM = 'docs/shop.draftcanvas';
+const author = { name: 'T', email: 't@example.test', timestamp: 0, timezoneOffset: 0 };
+
+const work = join(dir, 'shop');
+let diagram: DraftDocument;
+
+const filesUnder = (root: string, at = ''): string[] =>
+  readdirSync(join(root, at), { withFileTypes: true }).flatMap((entry) => {
+    const path = at ? `${at}/${entry.name}` : entry.name;
+    if (entry.name === '.git') return [];
+    return entry.isDirectory() ? filesUnder(root, path) : [path];
+  });
+
+const edit = (path: string, change: (text: string) => string): void => writeFileSync(join(work, path), change(readFileSync(join(work, path), 'utf8')));
+const restore = (path: string): void => cpSync(join(FIXTURE, path), join(work, path));
+const json = async (...args: string[]): Promise<{ schema: string; commit: string; diagrams: { path: string; status: string; source?: { id: string }; drift?: Drift; problem?: string }[] }> => {
+  const result = await main(['changes', '--repo', work, '--base', 'main', '--json', ...args]);
+  expect(result.stderr).toBe('');
+  return JSON.parse(result.stdout);
+};
+
+beforeAll(async () => {
+  cpSync(FIXTURE, work, { recursive: true });
+  // A file every reader of a source leaves alone, and one a `.gitignore` hides though Git tracks it.
+  writeFileSync(join(work, '.gitignore'), 'generated/\n');
+  mkdirSync(join(work, 'generated'), { recursive: true });
+  writeFileSync(join(work, 'generated/compose.yaml'), 'services:\n  hidden:\n    image: postgres:16\n');
+  const baseline = await discover(fileSystemReader(work, REPO_LIMITS, 'source'), { source: SOURCE, providers: PROVIDERS, now: () => 0 });
+  diagram = drawn(baseline, { facts: overviewOf(baseline), links: baseline.links.map((link) => link.id) });
+  mkdirSync(join(work, 'docs'), { recursive: true });
+  writeFileSync(join(work, DIAGRAM), serializeDocument(diagram));
+  await git.init({ fs, dir: work, defaultBranch: 'main' });
+  for (const path of filesUnder(work)) await git.add({ fs, dir: work, filepath: path, force: true });
+  await git.commit({ fs, dir: work, message: 'base', author });
+}, READ_TIMEOUT);
+
+describe('draftcanvas changes', () => {
+  it('reads a commit to the same snapshot as the folder it was made from', async () => {
+    const commit = await git.resolveRef({ fs, dir: work, ref: 'main' });
+    const about = { source: SOURCE, providers: PROVIDERS, now: () => 0 };
+    const atBase = await discover(revisionReader(work, commit), about);
+    const inFolder = await discover(fileSystemReader(work, REPO_LIMITS, 'source'), about);
+    expect(atBase.revision.content).toBe(inFolder.revision.content);
+    expect(atBase.facts).toEqual(inFolder.facts);
+    expect(atBase.links).toEqual(inFolder.links);
+    expect(atBase.listing).toEqual(inFolder.listing);
+    // What a `.gitignore` hides is not read from a commit either, though Git tracks it there.
+    const reader = revisionReader(work, commit);
+    expect((await reader.list()).paths).not.toContain('generated/compose.yaml');
+    expect(await reader.read('generated/compose.yaml')).toEqual({ status: 'unreadable', detail: 'refused' });
+    expect(await reader.read('no/such/file.txt')).toEqual({ status: 'missing' });
+    expect(await reader.read('../outside')).toEqual({ status: 'outside' });
+    expect(atBase.facts.some((fact) => fact.name === 'hidden')).toBe(false);
+  }, READ_TIMEOUT);
+
+  it('raises nothing while the source reads as it did at the base', async () => {
+    const result = await main(['changes', '--repo', work, '--base', 'main']);
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toContain('## Source changes');
+    expect(result.stdout).toContain('### docs/shop.draftcanvas — shop');
+    expect(result.stdout).toContain('Nothing this diagram draws reads differently.');
+    expect(result.stdout).toMatch(/Compared with `main` \([0-9a-f]{12}\)\. Read from source as written/);
+    const report = await json();
+    expect(report.schema).toBe('draftcanvas.changes/1');
+    expect(report.diagrams).toHaveLength(1);
+    expect(report.diagrams[0]).toMatchObject({ path: DIAGRAM, status: 'compared', source: { id: SOURCE.id } });
+    expect(report.diagrams[0]!.drift!.records).toEqual([]);
+  }, READ_TIMEOUT);
+
+  it('says what the working tree reads differently, in the records the editor reviews', async () => {
+    edit(PAYMENTS_BUILD, (text) => text.replace('    implementation("org.springframework.boot:spring-boot-starter-data-mongodb")\n', ''));
+    edit(PAYMENTS_SETTINGS, (text) => text.replace('spring.data.mongodb.uri=mongodb://payments-mongo.internal:27017/payments\n', ''));
+    edit(ORDER_EMAILS, (text) => text.replace('    @KafkaListener(topics = "payments.settled"', '    @KafkaListener(topics = "fraud.flagged.v1", groupId = "notifications")\n    public void flagged(String orderId) {\n    }\n\n    @KafkaListener(topics = "payments.settled"'));
+    try {
+      const report = await json();
+      const says = report.diagrams[0]!.drift!.records.map((record) => record.says);
+      expect(says).toContain('“payments-mongo.internal” is no longer found in shop.');
+      expect(says).toContain('“fraud.flagged.v1” is new in shop.');
+      expect(report.diagrams[0]!.drift!.standing).toBe('same');
+      expect(report.diagrams[0]!.drift!.baseline?.commit).toBe(report.commit);
+
+      const words = (await main(['changes', join(work, DIAGRAM), '--repo', work, '--base', 'main'])).stdout;
+      expect(words).toContain('**To review**');
+      expect(words).toContain('“payments\\-mongo.internal” is no longer found in shop.');
+      expect(words).toContain('“fraud.flagged.v1” is new in shop.');
+      expect(words).toContain(`\`${ORDER_EMAILS}\``);
+      // A path is a code span, where a backslash would be shown as one: nothing in it is escaped.
+      expect(words).toContain('`payments-service/build.gradle.kts` and 2 more');
+      expect(words).not.toMatch(/\b(removed|deleted|broken|drift|stale|outdated|wrong|should|likely)\b/i);
+      // The same report twice, and nothing written anywhere: the diagram is as it was.
+      expect((await main(['changes', join(work, DIAGRAM), '--repo', work, '--base', 'main'])).stdout).toBe(words);
+      expect(readFileSync(join(work, DIAGRAM), 'utf8')).toBe(serializeDocument(diagram));
+
+      const output = join(dir, 'changes.md');
+      expect(await main(['changes', '--repo', work, '--base', 'main', '--output', output])).toEqual({ code: 0, stdout: '', stderr: '' });
+      expect(readFileSync(output, 'utf8')).toBe(words);
+    } finally {
+      for (const path of [PAYMENTS_BUILD, PAYMENTS_SETTINGS, ORDER_EMAILS]) restore(path);
+    }
+  }, READ_TIMEOUT);
+
+  it('keeps to what the diagram keeps as drawn, and says it was read', async () => {
+    const store = nodesOf(diagram).find((node) => node.text === 'payments-mongo.internal')!;
+    writeFileSync(join(work, DIAGRAM), serializeDocument(updateNode(diagram, store.id, withAspect(store, 'node', 'presence', true))));
+    edit(PAYMENTS_BUILD, (text) => text.replace('    implementation("org.springframework.boot:spring-boot-starter-data-mongodb")\n', ''));
+    edit(PAYMENTS_SETTINGS, (text) => text.replace('spring.data.mongodb.uri=mongodb://payments-mongo.internal:27017/payments\n', ''));
+    try {
+      const drift = (await json()).diagrams[0]!.drift!;
+      expect(drift.records.filter((record) => record.kind === 'part-gone')).toEqual([]);
+      expect(drift.quiet.kept).toBeGreaterThan(0);
+      expect((await main(['changes', '--repo', work, '--base', 'main'])).stdout).toMatch(/\*\*Read, and raising nothing\*\*\n\n- \d+ differences? on something kept as drawn\./);
+    } finally {
+      for (const path of [PAYMENTS_BUILD, PAYMENTS_SETTINGS]) restore(path);
+      writeFileSync(join(work, DIAGRAM), serializeDocument(diagram));
+    }
+  }, READ_TIMEOUT);
+
+  it('pairs a file that moved with its bytes, and raises nothing for it', async () => {
+    const moved = ORDER_EMAILS.replace('/email/OrderEmails.java', '/email/OrderEmails2.java');
+    cpSync(join(work, ORDER_EMAILS), join(work, moved));
+    rmSync(join(work, ORDER_EMAILS));
+    try {
+      const drift = (await json()).diagrams[0]!.drift!;
+      expect(drift.records.filter((record) => record.kind === 'part-gone' || record.kind === 'link-gone')).toEqual([]);
+    } finally {
+      rmSync(join(work, moved));
+      restore(ORDER_EMAILS);
+    }
+  }, READ_TIMEOUT);
+
+  it('says which diagrams it did not compare, and why', async () => {
+    const two: DraftDocument = { ...diagram, sources: [SOURCE, { id: 'src_other', name: 'other' }] };
+    writeFileSync(join(work, 'docs/two.draftcanvas'), serializeDocument(two));
+    writeFileSync(join(work, 'docs/plain.draftcanvas'), serializeDocument({ ...diagram, sources: undefined } as DraftDocument));
+    try {
+      const report = await json();
+      expect(report.diagrams.map((entry) => [entry.path, entry.status])).toEqual([
+        ['docs/plain.draftcanvas', 'unconnected'],
+        [DIAGRAM, 'compared'],
+        ['docs/two.draftcanvas', 'unmatched'],
+      ]);
+      const words = (await main(['changes', '--repo', work, '--base', 'main'])).stdout;
+      expect(words).toContain('Not compared: it lists 2 connected sources: say which one this folder is with \\-\\-source.');
+      expect(words).toContain('1 diagram lists no connected source.');
+      // Named, the folder is that source in every diagram that lists it.
+      const named = await json('--source', 'shop');
+      expect(named.diagrams.filter((entry) => entry.status === 'compared').map((entry) => entry.path)).toEqual([DIAGRAM, 'docs/two.draftcanvas']);
+      // A diagram asked for by name that cannot be compared is wrong input.
+      expect(await main(['changes', join(work, 'docs/two.draftcanvas'), '--repo', work, '--base', 'main'])).toMatchObject({ code: 2, stdout: '', stderr: expect.stringContaining('say which one this folder is with --source') });
+      expect(await main(['changes', join(work, 'docs/plain.draftcanvas'), '--repo', work, '--base', 'main'])).toMatchObject({ code: 2, stderr: expect.stringContaining('it lists no connected source') });
+      expect(await main(['changes', join(work, 'docs/two.draftcanvas'), '--repo', work, '--base', 'main', '--source', SOURCE.id])).toMatchObject({ code: 0 });
+    } finally {
+      rmSync(join(work, 'docs/two.draftcanvas'));
+      rmSync(join(work, 'docs/plain.draftcanvas'));
+    }
+  }, READ_TIMEOUT);
+
+  it('refuses wrong input and anything that could run a program', async () => {
+    expect(await main(['changes', '--repo', work])).toMatchObject({ code: 2 });
+    expect(await main(['changes', '--repo', work, '--base', 'no-such-branch'])).toMatchObject({ code: 3 });
+    expect(await main(['changes', '--repo', work, '--base', '--upload-pack=x'])).toMatchObject({ code: 3 });
+    expect(await main(['changes', '--repo', work, '--base', 'main', '--scope', '../elsewhere'])).toMatchObject({ code: 2 });
+    expect(await main(['changes', join(dir, 'elsewhere.draftcanvas'), '--repo', work, '--base', 'main'])).toMatchObject({ code: 2 });
+    expect(await main(['changes', '--repo', work, '--base', 'main', '--fail-on', 'error'])).toMatchObject({ code: 2 });
+    expect(await main(['changes', '--repo', work, '--base', 'main', '-o', join(dir, 'x.draftcanvas')])).toMatchObject({ code: 2 });
+    expect(await main(['changes', '--repo', dir, '--base', 'main'])).toMatchObject({ code: 3 });
+  }, READ_TIMEOUT);
+});

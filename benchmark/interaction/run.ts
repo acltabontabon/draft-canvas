@@ -167,9 +167,11 @@ export async function runScenario(
   /** When set, the first measured iteration runs under the CPU profiler and its summary is printed
    *  and saved here. That iteration's timings carry the profiler's overhead, so profile separately. */
   profileDir?: string,
+  /** Two readings of the fixture's connected source, for the scenarios that review a change from it. */
+  living?: ScenarioContext['living'],
 ): Promise<ScenarioSummary> {
   const { page, cdp, problems, area } = await openFixture(browser, baseUrl, fixture, manifest);
-  const context: ScenarioContext = { page, area, looseNoteIds: manifest.looseNoteIds, depthOwnerId: manifest.depthOwnerId };
+  const context: ScenarioContext = { page, area, looseNoteIds: manifest.looseNoteIds, depthOwnerId: manifest.depthOwnerId, ...(living ? { living } : {}) };
   const results: IterationResult[] = [];
   let canvasBroken = false;
 

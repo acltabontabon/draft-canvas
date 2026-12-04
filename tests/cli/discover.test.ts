@@ -67,7 +67,7 @@ describe('draftcanvas discover', () => {
     expect(help).toContain('draftcanvas discover --repo <folder> [--scope <sub-path>] [--name <display name>] [--previous <snapshot.json>] --output <snapshot.json>');
     expect(help).toContain('draftcanvas discover --compare <earlier.json> <later.json> [--json]');
     expect(parseArgs(['discover', '--compare', 'a.json', 'b.json', '--json'])).toEqual({ command: 'discover', args: { positional: ['b.json'], flags: { compare: 'a.json', json: true } } });
-    expect((await main(['launch'])).stderr).toBe('Unknown command "launch". Try: inspect, check, impact, diff, review, render, discover.\n');
+    expect((await main(['launch'])).stderr).toBe('Unknown command "launch". Try: inspect, check, impact, diff, review, changes, render, discover.\n');
   });
 
   it('writes a snapshot, and only the snapshot', async () => {

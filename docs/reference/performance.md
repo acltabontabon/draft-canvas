@@ -107,6 +107,13 @@ every run. The sizes are for investigation, not capacity claims. Scenarios are l
   caps Chromium at 30 fps; use `--uncap-frames` when that cannot be avoided.
 - `drag-commit` reports the worst frame and longest long task after the drop, when every connector is
   planned again; the drag's own percentiles never include it.
+- `review-pan` and `review-drag` pan and drag while a change from a connected source is reviewed,
+  with its ghosts over the diagram. Read each beside its `-off` twin (`review-pan-off`,
+  `review-drag-off`): the same fixture at the same camera with the review showing **Existing**, so
+  the difference is the ghosts alone. `pan-drag` is no baseline for them: the review moves the
+  camera, and what a pan costs follows how many shapes are on screen. They draw the shop's overview
+  beside the fixture (`benchmark/workloads/living.ts`) and bring in two readings of it through
+  **Import a snapshot…**, so the records and the ghosts are the app's own.
 - For `depth-enter` and `depth-exit`, look at maximum frame time and key-to-next-frame latency as well
   as p95: a room swap can stall once before an otherwise smooth animation.
 
