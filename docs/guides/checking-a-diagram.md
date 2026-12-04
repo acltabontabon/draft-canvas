@@ -371,6 +371,9 @@ reaches `--fail-on`.
 - Run it in the main checkout. A linked worktree or a submodule keeps its history elsewhere, and
   `review` will not follow that.
 
+`review` reads the diagrams. To say what a change to the *source* means for a diagram connected to
+it, use [`draftcanvas changes`](connected-sources.md#changes-for-a-pull-request).
+
 ### As a GitHub Action
 
 ```yaml

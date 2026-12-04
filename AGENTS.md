@@ -729,6 +729,16 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Review, the lens (`uiStore.sourceLens`) and ghosts are transient views, never saved, undone,
   shared or exported. Detection never moves the camera, changes the selection or opens anything;
   entering review is the person's. Their styles are mounted only while they are on.
+- The Evidence lens says nothing the records do not (`living/lens.ts`): a drawing a record names
+  reads as that record, and one no record names is `matched` only by a place in the reading, never
+  "not found" by its absence. What intent holds back is the records of `withoutIntent(file)` that
+  the file itself does not raise, worked out only while the lens is on (`store/living/lensRead.ts`)
+  and never offered, counted or applied. `store/living/lens.ts` and `watching.ts` stay small: the
+  palette and the canvas import them, never `analyse.ts` or `lensRead.ts`, which bring the comparison.
+- `draftcanvas changes` (`cli/changes.ts`) is the same `driftOf`, with a base revision as the
+  baseline. `cli/revision.ts` reads a commit by the rules every reader of a source keeps to, so a
+  commit and the folder it was made from give one snapshot (`tests/cli/changes.test.ts`). It keeps
+  no device knowledge: no "later", no quiet moves from before.
 
 ### Linked junctions
 

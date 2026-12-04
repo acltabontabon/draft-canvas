@@ -24,19 +24,12 @@ import type { ObservedSource, OpenedSource } from '../../sources/access';
 import { runDiscovery as runOnWorker } from '../../sources/discoveryClient';
 import { sourceAccess, sourceDocumentKey } from '../../sources/reach';
 import { listBaselines, readBaseline, readSnapshots, readSource, saveBaseline, sourceKey, writeAwareness, type Baseline } from '../../sources/storage';
-import { isSharedEditing, useCollabStore } from '../collabStore';
 import { fileOf, isInteracting, useEditorStore } from '../editorStore';
 import { useLivingStore, setLivingSource, type LivingSource } from '../livingStore';
 import { beginBackgroundRead, endBackgroundRead, keepSnapshot } from '../sourcesStore';
-import { readPreference } from '../../lib/preferences';
+import { livingOff } from './watching';
 
-/** The preference that turns Living Architecture off on this device. */
-export const WATCH_PREFERENCE = 'living.watch';
-
-/** Whether this device watches connected sources: on unless the person turned it off. */
-export function watchingSources(): boolean {
-  return readPreference(WATCH_PREFERENCE) !== 'off';
-}
+export { livingOff, WATCH_PREFERENCE, watchingSources } from './watching';
 
 const idOf = (state: { document: DraftDocument; outer: DraftDocument | null }): string => (state.outer ?? state.document).metadata.id;
 /** What the open diagram's sources are kept under on this device. */
@@ -51,10 +44,6 @@ export function __resetAnalysis(): void {
   generations.clear();
 }
 
-/** Whether Living Architecture runs here now: not for a collaborator, and not while it is turned off. */
-export function livingOff(): boolean {
-  return !watchingSources() || (isSharedEditing() && useCollabStore.getState().role === 'guest');
-}
 
 export type Analysed = 'compared' | 'unchanged' | 'off' | 'unavailable' | 'waiting' | 'dropped' | 'failed';
 
@@ -218,7 +207,11 @@ export async function analyseSource(sourceId: string, options: AnalyseOptions = 
     }
   }
 
-  const context = contextOf(observed);
+  // The reading already in hand, worked out again because the drawing changed or the person chose:
+  // it is still the line of work it was read on. Calling it unknown would carry the baseline to a
+  // line of its own, and let that one move on while the branch's own still waits.
+  const again = options.snapshot !== undefined && held?.current === options.snapshot && held.context !== undefined;
+  const context = again ? held.context! : contextOf(observed);
   if (context === null) {
     // Part way through a checkout or a rebase: nothing is read until the folder settles.
     set({ freshness: 'pending', standing: 'busy', ...(observed ? { root: observed.root, tree: observed.tree } : {}) });

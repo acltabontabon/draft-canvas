@@ -20,6 +20,8 @@ export interface ScenarioContext {
   /** Ids of the free-floating notes the fixture places on open canvas. */
   looseNoteIds: string[];
   depthOwnerId?: string;
+  /** Two readings of the fixture's connected source, as snapshot files: the review scenarios import them. */
+  living?: { reviewed: string; current: string };
 }
 
 export type Notes = Record<string, number | string>;
@@ -278,6 +280,108 @@ async function readDrop(page: Page): Promise<Notes> {
   };
 }
 
+/**
+ * Puts the page in a review of what the connected source reads differently, with its ghosts over
+ * the diagram, the way a person gets there: both readings brought in through the Sources panel's
+ * "Import a snapshot…" (the first becomes what was reviewed, the second what is compared with it),
+ * then "Review changes from source". Nothing is put into the page's stores. Unmeasured, and a
+ * review already open is left as it is.
+ *
+ * `ghosts` chooses what the review shows: "Proposed" (the change drawn over the diagram) or
+ * "Existing" (the diagram as it is, with the review still open). The two are the same fixture at
+ * the same camera, which the review chose, so a scenario and its `-off` twin differ by the ghosts
+ * alone. A plain `pan-drag` is no baseline for them: it opens on another camera, with another
+ * number of shapes on screen.
+ */
+async function enterReview({ page, living }: ScenarioContext, ghosts: boolean): Promise<void> {
+  if (!living) throw new Error('Review scenarios need the living workload.');
+  const palette = async (command: string): Promise<void> => {
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.keyboard.type(command);
+    await page.waitForTimeout(250);
+    await page.keyboard.press('Enter');
+  };
+  if ((await page.locator('.dc-living-bar').count()) === 0) {
+    const imported = await page.evaluate(`document.querySelector('[data-bench-living]') !== null`);
+    if (!imported) {
+      await palette('Sources');
+      const input = page.locator('.dc-sources input[type="file"]').first();
+      await input.waitFor({ state: 'attached' });
+      for (const [name, text] of [['reviewed.json', living.reviewed], ['current.json', living.current]] as const) {
+        await input.setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
+        // Each is read, kept and compared before the next: the first has to be the baseline.
+        await page.waitForTimeout(2500);
+      }
+      await page.keyboard.press('Escape');
+      // Remembered on the page itself, so a later iteration does not bring them in again.
+      await page.evaluate(`document.body.setAttribute('data-bench-living', '')`);
+    }
+    await palette('Review changes from source');
+    await page.locator('.dc-living-bar').waitFor();
+  }
+  // The preview is worked out and the camera settles on it before anything is measured.
+  await page.locator('.dc-living-bar').getByRole('button', { name: 'Proposed' }).click();
+  await page.locator('.dc-agent-preview[data-source="living"]').first().waitFor({ state: 'attached' });
+  await page.waitForTimeout(900);
+  if (!ghosts) {
+    await page.locator('.dc-living-bar').getByRole('button', { name: 'Existing' }).click();
+    await page.locator('.dc-agent-preview[data-source="living"]').first().waitFor({ state: 'detached' });
+  }
+  // The pointer leaves the bar, so no tooltip of it is part of what is measured.
+  await page.mouse.move(8, 8);
+  await page.waitForTimeout(300);
+}
+
+const ghostCount = (page: Page): Promise<number> => page.locator('.dc-agent-preview[data-source="living"]').count();
+
+/** Pan by dragging while a change from source is reviewed, with its ghosts shown or not. */
+function reviewPan(ghosts: boolean): Scenario {
+  return {
+    id: ghosts ? 'review-pan' : 'review-pan-off',
+    title: ghosts ? 'Pan while a change from source is reviewed (ghosts shown)' : 'The same pan, the review showing the diagram as it is (no ghosts)',
+    tailMs: 1600,
+    async prepare(context) {
+      await enterReview(context, ghosts);
+      return {};
+    },
+    async run({ page, area }) {
+      const start = centreOf(area);
+      const far = { x: start.x - 540, y: start.y - 315 };
+      const shown = await ghostCount(page);
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down({ button: 'middle' });
+      await glide(page, start, far, STEPS);
+      await glide(page, far, start, STEPS);
+      await page.mouse.up({ button: 'middle' });
+      return { steps: STEPS * 2, ghosts: shown };
+    },
+  };
+}
+
+/** Drag one shape while a change from source is reviewed, with its ghosts shown or not. */
+function reviewDrag(ghosts: boolean): Scenario {
+  return {
+    id: ghosts ? 'review-drag' : 'review-drag-off',
+    title: ghosts ? 'Drag one shape while a change from source is reviewed (ghosts shown)' : 'The same drag, the review showing the diagram as it is (no ghosts)',
+    tailMs: 1600,
+    async prepare(context) {
+      await enterReview(context, ghosts);
+      return { node: await pickLeaf(context) };
+    },
+    async run({ page }, { node }) {
+      const from = centre(node as Box);
+      const shown = await ghostCount(page);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await glide(page, from, { x: from.x + 220, y: from.y + 110 }, STEPS);
+      await page.mouse.up();
+      return { node: (node as Box).id, ghosts: shown };
+    },
+    // The move is taken back, and the review works its preview out again on the diagram as it was.
+    restore: ({ page }) => undo(page),
+  };
+}
+
 export const SCENARIOS: Scenario[] = [
   {
     id: 'depth-enter',
@@ -322,6 +426,10 @@ export const SCENARIOS: Scenario[] = [
       return { steps: STEPS * 2 };
     },
   },
+  reviewPan(true),
+  reviewPan(false),
+  reviewDrag(true),
+  reviewDrag(false),
   {
     id: 'pan-wheel',
     title: 'Pan with the scroll wheel, then back',

@@ -135,6 +135,7 @@ export function installLiving(): () => void {
     resetLiving(key);
     // A change being reviewed was the last diagram's.
     if (useUiStore.getState().livingReview) useUiStore.getState().setLivingReview(null);
+    if (useUiStore.getState().sourceLens) useUiStore.getState().setSourceLens(null);
     const ids = sourcesOf(fileOf(useEditorStore.getState()));
     watchFor(key, ids);
     if (ids.length > 0) scheduleLiving(ids, OPEN_DELAY_MS);

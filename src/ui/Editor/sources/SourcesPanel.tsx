@@ -34,6 +34,8 @@ import {
 } from '../../../store/sourcesStore';
 import { useUiStore } from '../../../store/uiStore';
 import { useLivingStore } from '../../../store/livingStore';
+import { openEvidenceLens } from '../../../store/living/lens';
+import { livingOff } from '../../../store/living/watching';
 import { Button } from '../../common/Button';
 import { MenuButton } from '../history/MenuButton';
 import { AcrossSection } from './AcrossSection';
@@ -70,6 +72,7 @@ export function SourcesPanel({ buildCommandContext }: { buildCommandContext: () 
   // While a preview of what would be added is on the canvas, the panel steps aside: it is still
   // open and still holds what was ticked, and comes back as it was on Add or Cancel.
   const previewing = useUiStore((state) => state.sourcePreview !== null);
+  const lensOffered = useEditorStore((state) => ((state.outer ?? state.document).sources?.length ?? 0) > 0) && !livingOff();
   const { mounted, closing } = usePopoverPresence(open && !presenting, EXIT_MS);
   if (!mounted) return null;
   const close = () => {
@@ -94,6 +97,11 @@ export function SourcesPanel({ buildCommandContext }: { buildCommandContext: () 
     >
       <div className="dc-points-header">
         <strong className="dc-points-title">Sources</strong>
+        {lensOffered && (
+          <Button variant="quiet" title="Show on the canvas what every shape cites, and how it stands in what was last read" onClick={() => void openEvidenceLens()}>
+            Evidence lens
+          </Button>
+        )}
         <Button variant="quiet" icon="close" aria-label="Close sources" onClick={close} />
       </div>
       <SourcesBody buildCommandContext={buildCommandContext} />

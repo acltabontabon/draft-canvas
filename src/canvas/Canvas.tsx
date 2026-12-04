@@ -101,6 +101,7 @@ import { snapBypassed, trackSnapBypass } from './snapBypass';
 import { useIdSet } from './useIdSet';
 import { DRAG_THRESHOLD_PX, LONG_PRESS_DRIFT_PX, LONG_PRESS_MS } from './gestureThresholds';
 import { AgentPreviewLayer, ArrangePreviewLayer, LivingPreviewLayer, ProposalPreviewLayer, SourcePreviewLayer, TidyPreviewLayer } from './AgentPreviewLayer';
+import { EvidenceLensLayer } from './EvidenceLensLayer';
 import { ContinuationGhost } from './ContinuationGhost';
 import { RecoveryConnectGhost } from './RecoveryConnectGhost';
 import { RoomFrame } from './RoomFrame';
@@ -2599,6 +2600,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
           {/* What adding from a connected source would put here, while the person decides. Never in the document. */}
           <SourcePreviewLayer />
           <LivingPreviewLayer />
+          {/* The Evidence lens: what each drawing cites and how it stands, while the person looks. Never in the document. */}
+          <EvidenceLensLayer />
 
           {/* Other people in a live session: their pointers and what they hold. Never exported. */}
           <PresenceLayer />

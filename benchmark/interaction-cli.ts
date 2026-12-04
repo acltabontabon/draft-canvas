@@ -33,6 +33,7 @@ import { SCENARIO_IDS } from './interaction/scenarios';
 import { startBenchServer } from './server';
 import { buildScaleDocument, SCALE_NAMES, SCALE_SPECS, type ScaleName } from './workloads/scale';
 import { buildDepthDocument } from './workloads/depth';
+import { buildLivingWorkload, type LivingWorkload } from './workloads/living';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_OUT = join(REPO_ROOT, 'benchmark/results/interaction.json');
@@ -94,6 +95,7 @@ async function main(): Promise<void> {
     const summaries: InteractionResult['scenarios'] = [];
     const againstSummaries: InteractionResult['scenarios'] = [];
     let turn = 0;
+    const livingBySize: Partial<Record<ScaleName, LivingWorkload>> = {};
 
     for (const size of sizes) {
       const { document, manifest } = withProposedShare(buildScaleDocument(SCALE_SPECS[size]), proposedShare);
@@ -106,11 +108,13 @@ async function main(): Promise<void> {
         const scenario = scenarioById(id);
         const workload = id.startsWith('depth-') ? buildDepthDocument(SCALE_SPECS[size]) : { document, manifest };
         if (id.startsWith('depth-')) fixtures[`${size}-depth`] = workload.manifest;
-        const scenarioFixture = id.startsWith('depth-') ? Buffer.from(JSON.stringify(workload.document)) : fixture;
+        // A review needs a connected source that reads differently: the shop, drawn beside the fixture.
+        const living = id.startsWith('review-') ? (livingBySize[size] ??= await buildLivingWorkload(document)) : undefined;
+        const scenarioFixture = living ? Buffer.from(JSON.stringify(living.document)) : id.startsWith('depth-') ? Buffer.from(JSON.stringify(workload.document)) : fixture;
         process.stdout.write(`   ${id} … `);
         try {
           const measure = (url: string, profile?: string) =>
-            runScenario(browser, url, scenarioFixture, workload.manifest, scenario, iterations, warmup, profile);
+            runScenario(browser, url, scenarioFixture, workload.manifest, scenario, iterations, warmup, profile, living ? { reviewed: living.reviewed, current: living.current } : undefined);
           let summary: Awaited<ReturnType<typeof measure>>;
           if (against) {
             // Alternate who goes first, so neither build always gets the machine at its freshest.
