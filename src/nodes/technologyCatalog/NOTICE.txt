@@ -1,4 +1,4 @@
-Simple Icons 16.38.0 — complete technology catalog
+Simple Icons 16.38.1 — complete technology catalog
 https://github.com/simple-icons/simple-icons
 Package: CC0-1.0; individual logo terms and trademarks may differ.
 The following source, guidelines and license information is retained from the pinned package.
@@ -7626,7 +7626,7 @@ Guidelines: https://github.com/dcurtis/markdown-mark
 License: CC0-1.0 (https://spdx.org/licenses/CC0-1.0)
 
 Marko
-Source: https://github.com/marko-js/website/blob/c03b8229e8fe8e01fde6c0772bc1cb0ceae9be05/src/logos/marko.svg
+Source: https://github.com/marko-js/website/blob/c6f06d9dcda664895c4699023d30dfa54816f87b/public/assets/logomark-black.svg
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Marriott
@@ -8421,8 +8421,8 @@ Source: https://www.netim.com
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Netlify
-Source: https://www.netlify.com/press/
-Guidelines: https://www.netlify.com/press/
+Source: https://www.netlify.com/about/#brand-assets
+Guidelines: https://www.netlify.com/about/#brand-assets
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Nette
