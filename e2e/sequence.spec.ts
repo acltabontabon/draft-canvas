@@ -667,6 +667,10 @@ test('keeps participant shape and kind labels readable in the narrowest window t
   await page.getByRole('option', { name: 'Object Storage', exact: true }).click();
   await ensureReadable('Shape: Data Store');
   await ensureReadable('Kind: Object Storage');
+  // A choice that makes the popover wider is placed with the width it had until the frame that
+  // measures the new one (`useOverlayPosition`'s ResizeObserver, before anything is painted). Read
+  // inside that frame, it was 10px off the left edge.
+  await nextFrames(page);
   const box = (await inspector.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(713);
