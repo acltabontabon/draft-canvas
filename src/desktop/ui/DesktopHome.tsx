@@ -65,7 +65,10 @@ export function DesktopHome() {
   // What each diagram's connected sources last said, for the tiles' lines: asked again whenever Home
   // is shown with different work on it.
   useEffect(() => {
-    if (hasDiagrams) controller.refreshAwareness();
+    if (!hasDiagrams) return;
+    controller.refreshAwareness();
+    // And closed diagrams whose sources changed since are looked at, so their tiles say what waits.
+    controller.lookAtClosedSources();
   }, [controller, hasDiagrams, state.recovery, state.recents, state.doc.kind]);
 
   const setAddingProject = (open: boolean) => desktopStore.update({ explorerMode: open ? 'project' : null });

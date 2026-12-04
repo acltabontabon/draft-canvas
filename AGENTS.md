@@ -735,6 +735,13 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   the file itself does not raise, worked out only while the lens is on (`store/living/lensRead.ts`)
   and never offered, counted or applied. `store/living/lens.ts` and `watching.ts` stay small: the
   palette and the canvas import them, never `analyse.ts` or `lensRead.ts`, which bring the comparison.
+- A closed diagram is looked at only from Home on the desktop (`desktop/closedSources.ts`): the
+  shell names those whose source folder changed (`sourcePending`), and `store/living/closed.ts`
+  reads and compares each against the baseline the device keeps for that line of work. It writes
+  what a tile says (`writeAwareness`, `sourceNote`) and nothing else: never a baseline, a snapshot
+  or a decision, so opening the diagram compares exactly as it would have (invariant 5). No
+  baseline for the line of work means nothing is compared. A few a look, one reading at a time
+  behind the same gate as the open diagram's, and it stops once a diagram opens.
 - `draftcanvas changes` (`cli/changes.ts`) is the same `driftOf`, with a base revision as the
   baseline. `cli/revision.ts` reads a commit by the rules every reader of a source keeps to, so a
   commit and the folder it was made from give one snapshot (`tests/cli/changes.test.ts`). It keeps
