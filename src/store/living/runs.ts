@@ -21,8 +21,13 @@ import { analyseSource, livingOff, openKey } from './analyse';
 const OPEN_DELAY_MS = 1_200;
 /** In a browser, the least time between two looks on focus. */
 const FOCUS_GAP_MS = 60_000;
+/** While the reading gate is taken: the first wait before looking again, doubled each time, and how many times. */
+const GATE_RETRY_MS = 1_000;
+const GATE_TRIES = 5;
 
 const queue = new Set<string>();
+/** How many times in a row each source found the reading gate taken. */
+const gateTries = new Map<string, number>();
 let running = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let lastFocusLook = 0;
@@ -35,6 +40,7 @@ export function livingCounters(): Readonly<typeof counters> {
 
 export function __resetLivingRuns(): void {
   queue.clear();
+  gateTries.clear();
   running = false;
   if (timer) clearTimeout(timer);
   timer = null;
@@ -71,11 +77,18 @@ async function drain(): Promise<void> {
       const result = await analyseSource(next!);
       if (result === 'compared') counters.reads += 1;
       if (queue.size === 0 && useLivingStore.getState().pending > 0 && !useUiStore.getState().livingReview && takeReviewWhenRead()) startReview();
-      // The gate was taken by the person's own reading: look again once it is done.
+      // The gate was taken by the person's own reading: look again once it is done, waiting longer
+      // each time, and giving up after a few (the reading that held it ends with a look of its own).
+      // A repository part way through a checkout or a rebase (`busy`) is not asked again at all:
+      // the shell says when the folder has settled, and the window coming back asks too.
       if (result === 'waiting') {
-        queue.add(next!);
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
-      }
+        const tries = (gateTries.get(next!) ?? 0) + 1;
+        if (tries <= GATE_TRIES) {
+          gateTries.set(next!, tries);
+          queue.add(next!);
+          await new Promise((resolve) => setTimeout(resolve, GATE_RETRY_MS * 2 ** (tries - 1)));
+        } else gateTries.delete(next!);
+      } else gateTries.delete(next!);
     }
   } finally {
     running = false;

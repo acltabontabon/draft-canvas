@@ -279,7 +279,9 @@ line. `Esc` lets go of the drawing, then closes the lens.
 What you decided is still read and compared, and the lens is where that shows:
 
 - A drawing you **kept as drawn** says **kept as drawn**, and lists what the source reads
-  differently, against what was last reviewed, about what you kept. Nothing is offered for it.
+  differently, against what was last reviewed, about what you kept. Nothing is offered for it, and
+  what was last reviewed stays where it was while what you kept still reads differently, so this
+  stays true in later sessions too.
 - **Left out** lists what is new in the source and was left out of this diagram.
 
 A shape drawn by hand, with no reference to a connected source, gets no mark.
@@ -324,7 +326,8 @@ Compared with `main` (e2367e3f728c). Read from source as written; nothing here w
   compared. `--scope <sub-path>` reads one folder of the repository.
 - The base revision is read from the repository's own history with a Git library. No `git` program
   runs, nothing is checked out and nothing is fetched: in CI, fetch the base branch first. What a
-  `.gitignore` of that revision hides is not read, as it is not read from a folder.
+  `.gitignore` of that revision hides is not read, as it is not read from a folder, and nor is a
+  file the folder holds under a second name. A base that was not read to its end says so.
 - It changes no diagram, and exits `0` whatever it found: a record is something to read. `--json`
   gives the records themselves (`draftcanvas.changes/1`).
 - Every name in the report is escaped, as in [`review`](checking-a-diagram.md#reviewing-a-pull-request).

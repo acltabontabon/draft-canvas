@@ -19,6 +19,7 @@ import { CURRENT_READERS } from '../../discovery/sentences';
 import type { DraftDocument } from '../../document/types';
 import type { ContextStanding, Drift } from '../../living/contract';
 import { driftOf } from '../../living/drift';
+import { withoutIntent } from '../../living/lens';
 import { awarenessOf, laterOf } from '../../living/review';
 import type { ObservedSource, OpenedSource } from '../../sources/access';
 import { runDiscovery as runOnWorker } from '../../sources/discoveryClient';
@@ -45,7 +46,8 @@ export function __resetAnalysis(): void {
 }
 
 
-export type Analysed = 'compared' | 'unchanged' | 'off' | 'unavailable' | 'waiting' | 'dropped' | 'failed';
+/** `busy`: the repository is part way through a checkout, merge or rebase. `waiting`: the one reading gate is taken. */
+export type Analysed = 'compared' | 'unchanged' | 'off' | 'unavailable' | 'waiting' | 'busy' | 'dropped' | 'failed';
 
 export interface AnalyseOptions {
   /** A reading the person just made: compared as it is, nothing read again. */
@@ -211,11 +213,21 @@ export async function analyseSource(sourceId: string, options: AnalyseOptions = 
   // it is still the line of work it was read on. Calling it unknown would carry the baseline to a
   // line of its own, and let that one move on while the branch's own still waits.
   const again = options.snapshot !== undefined && held?.current === options.snapshot && held.context !== undefined;
-  const context = again ? held.context! : contextOf(observed);
+  let context = again ? held.context! : contextOf(observed);
+  if (!again && options.snapshot && reach?.observe && !record?.scopeLost) {
+    // A reading handed in (the Read button, a snapshot brought in) observes nothing of its own, and
+    // taking it for "unknown" carried the branch's baseline to a line of its own, or compared
+    // nothing at all. It is on the folder's line of work when it was read at the commit the folder
+    // stands at now; anything else stays unknown.
+    const answer = await reach.observe(diagramId, sourceId, scope);
+    if (!stillWanted()) return 'dropped';
+    if (!('unavailable' in answer) && answer.revision?.commit === options.snapshot.revision.commit) context = contextOf(answer);
+  }
   if (context === null) {
-    // Part way through a checkout or a rebase: nothing is read until the folder settles.
+    // Part way through a checkout or a rebase: nothing is read until the folder settles, and the
+    // shell says so once it has (`sourcesChanged`). Nothing asks again in the meantime.
     set({ freshness: 'pending', standing: 'busy', ...(observed ? { root: observed.root, tree: observed.tree } : {}) });
-    return 'waiting';
+    return 'busy';
   }
   const commit = inHand?.revision.commit ?? opened?.revision?.commit;
   const { baseline, standing } = await baselineFor(diagramId, sourceId, context, commit, now, inHand, { ...(held?.context ? { context: held.context } : {}), ...(held?.current?.revision.commit ? { commit: held.current.revision.commit } : {}) });
@@ -269,7 +281,7 @@ export async function analyseSource(sourceId: string, options: AnalyseOptions = 
   if (!stillWanted()) return 'dropped';
   const file = fileOf(useEditorStore.getState());
   const files = observed?.files;
-  const drift = driftOf({
+  const input: Parameters<typeof driftOf>[0] = {
     file,
     source: sourceId,
     standing,
@@ -277,9 +289,10 @@ export async function analyseSource(sourceId: string, options: AnalyseOptions = 
     ...(files ? { currentFiles: files } : {}),
     ...(baseline ? { baseline: { snapshot: baseline.snapshot, files: baseline.files, moves: baseline.moves } } : {}),
     later,
-  });
+  };
+  const drift = driftOf(input);
 
-  await settleBaseline(diagramId, sourceId, context, baseline, snapshot, filesOf(snapshot, files), drift, now);
+  await settleBaseline(diagramId, sourceId, context, baseline, snapshot, filesOf(snapshot, files), drift, now, input);
   if (!stillWanted()) return 'dropped';
   const freshness = unreachable ? 'unavailable' : !wholly(snapshot) ? 'partial' : observed && observed.state !== 'watching' && reach?.watch ? 'partial' : 'checked';
   set({ drift, current: snapshot, freshness: options.rework && held ? held.freshness : freshness, context, standing, checkedAt: now, ...(files ? { files } : {}), ...(observed ? { root: observed.root, tree: observed.tree } : {}) });
@@ -294,7 +307,7 @@ export async function analyseSource(sourceId: string, options: AnalyseOptions = 
  * becomes one after its references were checked (the records say what was off); one compared with
  * nothing waiting and nothing put off moves on to it, taking its quiet resolutions with it.
  */
-async function settleBaseline(diagramId: string, sourceId: string, context: string, baseline: Baseline | undefined, snapshot: Snapshot, files: [string, string][], drift: Drift, now: number): Promise<void> {
+async function settleBaseline(diagramId: string, sourceId: string, context: string, baseline: Baseline | undefined, snapshot: Snapshot, files: [string, string][], drift: Drift, now: number, input: Parameters<typeof driftOf>[0]): Promise<void> {
   const key = `${diagramId}\u0000${sourceId}\u0000${context}`;
   if (compared.has(key)) return;
   compared.add(key);
@@ -304,6 +317,11 @@ async function settleBaseline(diagramId: string, sourceId: string, context: stri
     return;
   }
   if (drift.records.length > 0 || drift.quiet.later > 0) return;
+  // Intent changes which proposals are raised and nothing else. A difference silenced only by what
+  // is kept as drawn or left out still holds the baseline where it was: moving past it took it out
+  // of every later comparison, and the Evidence lens could no longer say what intent holds back.
+  const lifted = withoutIntent(input.file);
+  if (lifted !== input.file && driftOf({ ...input, file: lifted }).records.length > 0) return;
   const superseded = new Set(drift.quiet.relocated.map((move) => `${move.subject.kind}:${move.subject.id}\u0000${move.from.path}\u0000${move.from.symbol ?? ''}`));
   const moves = [...baseline.moves.filter((move) => !superseded.has(`${move.subject.kind}:${move.subject.id}\u0000${move.from.path}\u0000${move.from.symbol ?? ''}`)), ...drift.quiet.relocated];
   const carried = baseline.origin === 'carried';

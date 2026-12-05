@@ -27,6 +27,7 @@ function closedDocumentOf(api: ClosedApi, pending: PendingSourceDocument, stop: 
   return {
     key: sourceKeyOf({ kind: 'file', path: pending.displayPath }),
     read: () => api.peekDocument(pending.doc).catch(() => null),
+    wanted: () => !stop(),
     sources: pending.sources.flatMap((source) => {
       const scope = normalizeScope(source.scope);
       if (scope === null) return [];

@@ -14,8 +14,9 @@
  * - Without a baseline for the line of work the folder is on (never read here, or another branch),
  *   nothing is compared. What was known stands, and the folder is noted so it is not read again
  *   until it changes.
- * - A diagram that cannot be read, a folder that cannot be reached and a reading that stopped are
- *   left as they were: nothing unread is counted, and nothing is said to be gone.
+ * - A diagram that cannot be read, a folder that cannot be reached and a reading that stopped or
+ *   failed are left as they were: nothing unread is counted, and nothing is said to be gone. A
+ *   reading that failed notes the folder all the same, so it is not read again until it changes.
  *
  * It takes the diagram and its sources through `ClosedDocument`, so it knows nothing of the shell.
  */
@@ -46,6 +47,11 @@ export interface ClosedDocument {
   /** The diagram's text, looked at and never opened. `null` when it cannot be. */
   read(): Promise<string | null>;
   sources: readonly ClosedSource[];
+  /**
+   * Whether the look is still wanted (Home is still what is on screen), asked before each step.
+   * A diagram that opened between two file reads aborts nothing by itself, so this is asked too.
+   */
+  wanted?(): boolean;
 }
 
 /**
@@ -59,6 +65,12 @@ export type ClosedLook = 'compared' | 'noted' | 'nothing' | 'stopped';
 /** Looks at one closed diagram. Never throws, and never touches a diagram, a baseline or a snapshot. */
 export async function lookAtClosed(doc: ClosedDocument, signal: AbortSignal, now = Date.now()): Promise<ClosedLook> {
   if (!watchingSources()) return 'nothing';
+  const stopped = (): boolean => signal.aborted || doc.wanted?.() === false;
+  /** What was known stands, and the folder as observed is noted: asked about again only once it changes. */
+  const noteKnown = async (source: ClosedSource, tree: string): Promise<void> => {
+    const known = (await readSource(doc.key, source.id))?.awareness;
+    await source.note({ tree, pending: known?.pending ?? 0, uncertain: known?.uncertain ?? 0 });
+  };
   let file: DraftDocument;
   try {
     const text = await doc.read();
@@ -70,19 +82,25 @@ export async function lookAtClosed(doc: ClosedDocument, signal: AbortSignal, now
   }
   let outcome: ClosedLook = 'nothing';
   for (const source of doc.sources) {
-    if (signal.aborted) return 'stopped';
+    if (stopped()) return 'stopped';
     const listed = file.sources?.find((entry) => entry.id === source.id);
-    if (!listed) continue;
     try {
       const observed = await source.observe();
+      if (stopped()) return 'stopped';
       const context = observed ? contextOf(observed) : null;
       // Not reachable, or part way through a checkout: asked again when the folder next changes.
       if (!observed || context === null || !observed.reader) continue;
+      if (!listed) {
+        // The file no longer lists this source: nothing to compare, and nothing to ask again
+        // until the folder changes, or it would be named on every look.
+        await noteKnown(source, observed.tree);
+        if (outcome === 'nothing') outcome = 'noted';
+        continue;
+      }
       const baseline = await readBaseline(doc.key, source.id, context);
       if (!baseline) {
         // Never compared on this line of work: that is the person's to start, in the diagram.
-        const known = (await readSource(doc.key, source.id))?.awareness;
-        await source.note({ tree: observed.tree, pending: known?.pending ?? 0, uncertain: known?.uncertain ?? 0 });
+        await noteKnown(source, observed.tree);
         if (outcome === 'nothing') outcome = 'noted';
         continue;
       }
@@ -112,8 +130,14 @@ export async function lookAtClosed(doc: ClosedDocument, signal: AbortSignal, now
         signal.removeEventListener('abort', stop);
         endBackgroundRead(control);
       }
-      if (read.status === 'cancelled') return 'stopped';
-      if (read.status !== 'done') continue;
+      if (read.status === 'cancelled' || stopped()) return 'stopped';
+      if (read.status !== 'done') {
+        // A reader that failed on this folder fails again until it changes: what was known stands,
+        // and the folder is noted, so it is not read again on every look.
+        await noteKnown(source, observed.tree);
+        if (outcome === 'nothing') outcome = 'noted';
+        continue;
+      }
       const snapshot = read.snapshot;
       const record = await readSource(doc.key, source.id);
       const drift = driftOf({
@@ -127,7 +151,7 @@ export async function lookAtClosed(doc: ClosedDocument, signal: AbortSignal, now
       });
       // Read to its end or not, what was found is as of this look: nothing unread was counted.
       const awareness = awarenessOf([drift], wholly(snapshot) ? 'checked' : 'partial', now);
-      if (signal.aborted) return 'stopped';
+      if (stopped()) return 'stopped';
       await writeAwareness(doc.key, source.id, awareness, now);
       await source.note({ tree: observed.tree, pending: awareness.pending, uncertain: awareness.uncertain });
       outcome = 'compared';

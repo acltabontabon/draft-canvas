@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import git from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { changes, changesMarkdown } from '../../cli/changes';
 import { main } from '../../cli/main';
 import { revisionReader } from '../../cli/revision';
-import { fileSystemReader } from '../../cli/repo';
+import { fileSystemReader, hasSecondName } from '../../cli/repo';
 import { overviewOf } from '../../src/agent/discovered';
 import { discover, PROVIDERS, REPO_LIMITS } from '../../src/discovery';
 import { withAspect } from '../../src/document/intent';
@@ -83,6 +84,34 @@ describe('draftcanvas changes', () => {
     expect(await reader.read('../outside')).toEqual({ status: 'outside' });
     expect(atBase.facts.some((fact) => fact.name === 'hidden')).toBe(false);
   }, READ_TIMEOUT);
+
+  it('passes over a file the folder holds under a second name, as the folder\'s reader does', async () => {
+    const commit = await git.resolveRef({ fs, dir: work, ref: 'main' });
+    const about = { source: SOURCE, providers: PROVIDERS, now: () => 0 };
+    const other = join(dir, 'second-name');
+    fs.linkSync(join(work, PAYMENTS_SETTINGS), other);
+    try {
+      const inFolder = await discover(fileSystemReader(work, REPO_LIMITS, 'source'), about);
+      expect(inFolder.units.some((unit) => unit.path === PAYMENTS_SETTINGS)).toBe(false);
+      const atBase = await discover(revisionReader(work, commit, REPO_LIMITS, { passOver: (path) => hasSecondName(work, path) }), about);
+      expect(atBase.listing).toEqual(inFolder.listing);
+      expect(atBase.facts).toEqual(inFolder.facts);
+      // And `changes` says nothing of it: the file is where it was, under two names.
+      const result = await json();
+      expect(result.diagrams[0]!.drift!.records).toEqual([]);
+    } finally {
+      rmSync(other);
+    }
+  });
+
+  it('says when the base was not read to its end, and says it is complete in its JSON', async () => {
+    const result = await changes({ folder: work, base: 'main' });
+    const compared = result.diagrams.find((diagram) => diagram.status === 'compared')!;
+    expect(compared.baseComplete).toBe(true);
+    expect(changesMarkdown(result)).not.toContain('was not read to its end: what it did not read');
+    const partial = { ...result, diagrams: result.diagrams.map((diagram) => (diagram === compared ? { ...diagram, baseComplete: false } : diagram)) };
+    expect(changesMarkdown(partial)).toContain('main was not read to its end: what it did not read is compared with nothing.');
+  });
 
   it('raises nothing while the source reads as it did at the base', async () => {
     const result = await main(['changes', '--repo', work, '--base', 'main']);
