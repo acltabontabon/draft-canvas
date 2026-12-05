@@ -106,7 +106,8 @@ function show(landing: Landing | null, notes: boolean): void {
     framing: 'guided',
     notes,
     focus: landing?.focus ?? null,
-    captionCorner: landing?.captionCorner ?? 'bottom-left',
+    narrative: landing?.narrative ?? 'bottom-left',
+    told: landing?.told ?? null,
     // Still between rooms (the room change put this to rest with everything else): the words of
     // the room arrived in wait until it has landed (`landed`).
     crossing: !prefersReducedMotion(),

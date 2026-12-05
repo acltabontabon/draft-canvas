@@ -20,17 +20,40 @@ export const CAPTION_SIZE: View = { width: 360, height: 224 };
 /** A scene's caption: its words and nothing else, with no connector to carry chips. What a step's
  *  own `frame` is fitted clear of (`fitFrame`). */
 export const SCENE_CAPTION_SIZE: View = { width: 360, height: 132 };
-/** The opening and closing card's footprint (`.dc-present-card`): its column, or its row. */
-const CARD_COLUMN = 500;
-const CARD_ROW = 200;
-/** Wide enough for the card to take a column beside the diagram, like a plate's caption; narrower
- *  views give it a row underneath instead. */
-const CARD_COLUMN_MIN_VIEW = 1100;
+/**
+ * How much larger than on a desk the words of a presentation are set, for the window they are
+ * shown in. Type set for a laptop is unreadable from the back of a room when the same window is on
+ * a wall: it grows with the window from the size it was designed at, as the establishing view's own
+ * limit does (`framing.ts`), and stops at half as large again, where a caption starts to be a poster.
+ */
+export function narrativeScale(view: View): number {
+  if (!(view.width > 0) || !(view.height > 0)) return 1;
+  return Math.min(NARRATIVE_SCALE_MOST, Math.max(1, Math.min(view.width / NARRATIVE_REFERENCE.width, view.height / NARRATIVE_REFERENCE.height)));
+}
+const NARRATIVE_REFERENCE: View = { width: 1440, height: 900 };
+const NARRATIVE_SCALE_MOST = 1.5;
 
-/** The room an overview leaves for its card — it sits bottom-left, so the diagram is composed to
- *  its right on a wide view and above it on a narrow one, never underneath it. */
-export function overviewInsets(view: View): Insets {
-  return view.width >= CARD_COLUMN_MIN_VIEW
-    ? { ...PRESENTATION_INSETS, left: CARD_COLUMN }
-    : { ...PRESENTATION_INSETS, bottom: PRESENTATION_INSETS.bottom + CARD_ROW };
+/**
+ * The room a step's words take, for choosing where they go (`narrativePlacement.ts`): an ordinary
+ * step's, a headline over a caption of a line or two and a row of chips, at the scale this window
+ * sets them at. A scene's words are its caption alone.
+ */
+export function narrativeFootprint(view: View, scene = false): View {
+  const scale = narrativeScale(view);
+  const base = scene ? SCENE_CAPTION_SIZE : CAPTION_SIZE;
+  return { width: Math.round(base.width * scale), height: Math.round(base.height * scale) };
+}
+
+/** The band a chapter's title takes under the picture (`.dc-present-card`), at life size. */
+const TITLE_BAND = 84;
+
+/**
+ * The room an opening or closing leaves for its title: a band underneath, the same either side, so
+ * the diagram is in the middle of the window whatever its width. A wide window used to give the
+ * title a card in a column down the left instead, 500px of it, and the diagram was composed in what
+ * was left: a third of the screen stood empty beside a picture pushed off centre. The band is as
+ * tall as the title is set (`narrativeScale`), and no taller.
+ */
+export function establishInsets(view: View): Insets {
+  return { ...PRESENTATION_INSETS, bottom: PRESENTATION_INSETS.bottom + Math.round(TITLE_BAND * narrativeScale(view)) };
 }

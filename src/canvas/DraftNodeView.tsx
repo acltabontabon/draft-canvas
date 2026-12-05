@@ -7,6 +7,7 @@ import { REVEAL_MOST_MS } from '../camera/moves';
 import { motionMs, prefersReducedMotion } from '../lib/motion';
 import { nodeBuildUp, nodeRevealWait, type RevealWait } from '../presentation/buildUp';
 import { stepContextOf } from '../presentation/stepContext';
+import { arrivalFor, waitForArrival } from '../presentation/stepSignal';
 import { useHeldForLanding } from './buildUpArrival';
 import { normalizeNoteText } from '../document/noteText';
 import { anchorBandOf, bandSpan, bandWords } from '../document/queueGeometry';
@@ -122,6 +123,16 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     if (role === 'source') return 'source';
     return null;
   });
+  // How the step's signal lands here (`presentation/interaction.ts`): a string, and `null` for
+  // every shape nothing is on its way to.
+  const arrival = useEditorStore((state) => arrivalFor(state, id));
+  // Where the connector on its way here waits for another of the step to land first, the answer
+  // waits with it: a number, 0 for nearly every shape.
+  const arrivalWait = useEditorStore((state) => waitForArrival(state, id));
+  // A step landed on in another room is told when the room is there (see `DraftEdgeView`): the
+  // arrival is keyed again as the room lands, so it answers the signal that then sets off.
+  // `false` for every shape nothing is on its way to, so a room change re-renders only those.
+  const heldForLanding = useUiStore((state) => emphasisKey !== null && emphasisKey !== 'source' && state.presentation.crossing);
   // During an outage walk: what the outage does to this shape — a string out of the room's one
   // memoized reading (`store/outage.ts`), so only the shapes whose state changes re-render.
   const outageReading = useEditorStore((state) => outageNodeReading(state, id));
@@ -769,13 +780,19 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           arrival plays once per transition and nothing lingers when the step moves on. */}
       {emphasis && (
         <SvgSurface
-          key={emphasisKey ?? undefined}
+          key={heldForLanding ? 'landing' : (emphasisKey ?? undefined)}
           className="dc-emphasis"
           data-role={explainRole ?? undefined}
+          data-arrival={heldForLanding ? 'none' : (arrival ?? undefined)}
+          data-wait={arrivalWait > 0 ? arrivalWait : undefined}
           width={effectiveWidth}
           height={effectiveHeight}
           bleed={EMPHASIS_BLEED}
-          style={emphasis.color ? ({ ['--dc-emphasis-color']: emphasis.color } as CSSProperties) : undefined}
+          style={
+            emphasis.color || arrivalWait > 0
+              ? ({ ...(emphasis.color ? { ['--dc-emphasis-color']: emphasis.color } : {}), ...(arrivalWait > 0 ? { ['--dc-signal-wait']: arrivalWait } : {}) } as CSSProperties)
+              : undefined
+          }
         >
           {emphasis.markup}
         </SvgSurface>

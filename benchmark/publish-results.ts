@@ -122,6 +122,39 @@ function buildInteractionSection(interaction: InteractionResult): string {
   ].join('\n');
 }
 
+/** The three gestures a presenter makes in front of a room (`interaction/scenarios.ts`). */
+const PRESENT_SCENARIOS = ['present-enter', 'present-steps', 'present-exit'] as const;
+
+/**
+ * "While you present": frame times into a presentation, from step to step and back out. Written
+ * only when those scenarios were run (`--scenarios present-enter,present-steps,present-exit`), so a
+ * run without them publishes no empty table. As above, each cell is a measurement and nothing else.
+ */
+function buildPresentingSection(interaction: InteractionResult): string {
+  const told = (size: string, scenario: string) => interaction.scenarios.find((s) => s.size === size && s.scenario === scenario)?.headline;
+  const sizes = ['medium', 'large', 'stress'].filter((size) => PRESENT_SCENARIOS.some((scenario) => told(size, scenario)));
+  if (sizes.length === 0) return '';
+  const frame = (value: number | undefined) => (value === undefined ? '–' : `${value.toFixed(1)} ms`);
+  const fixtures = interaction.fixtures as Record<string, { nodes: number; edges: number } | undefined>;
+  const rows = sizes.map((size) => {
+    const fixture = fixtures[size];
+    const label = `${SIZE_LABELS[size] ?? size} — ${fixture?.nodes.toLocaleString('en-US')} shapes / ${fixture?.edges.toLocaleString('en-US')} connectors`;
+    const freezes = PRESENT_SCENARIOS.map((scenario) => told(size, scenario)?.longTaskMaxMs).filter((value) => value !== undefined);
+    const freeze = freezes.length === 0 ? undefined : Math.max(...freezes);
+    const freezeText = freeze === undefined ? '–' : freeze < 50 ? 'none over 50 ms' : `${Math.round(freeze)} ms`;
+    return `| ${label} | ${frame(told(size, 'present-enter')?.frameP95)} | ${frame(told(size, 'present-steps')?.frameP95)} | ${frame(told(size, 'present-exit')?.frameP95)} | ${freezeText} |`;
+  });
+  return [
+    'How long a frame takes going into a presentation, from one step to the next, and coming back out to the editor (95th percentile), and the longest freeze in any of the three:',
+    '',
+    '| Diagram | Start presenting | Step to step | Leave | Longest freeze |',
+    '|---|---|---|---|---|',
+    ...rows,
+    '',
+    "Measured on the same generated diagrams, presenting each one's first flow with the camera moving as it does for a presenter and every step left to come to rest.",
+  ].join('\n');
+}
+
 /** A whole-action time: milliseconds under a second, then seconds — "2.8 s" reads better than "2805 ms". */
 const duration = (value: number) => (value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`);
 
@@ -214,6 +247,7 @@ function buildResultsBlock(result: BenchmarkResult, interaction?: InteractionRes
     `${measuredOn(result)}${chartLine}`,
     '',
     ...(interaction ? ['### While you work', '', buildInteractionSection(interaction), ''] : []),
+    ...(interaction && buildPresentingSection(interaction) ? ['### While you present', '', buildPresentingSection(interaction), ''] : []),
     ...(lifecycle ? ['### Opening one, and working for a long time', '', buildLifecycleSection(lifecycle), ''] : []),
     DOC_MARKERS.end,
   ].join('\n');

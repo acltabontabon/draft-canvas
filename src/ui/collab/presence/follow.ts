@@ -87,6 +87,8 @@ export interface FollowedPlayback {
   sequenceNodeId: string | undefined;
   step: number;
   stage: 'opening' | 'closing' | undefined;
+  /** The presenter's choice of how much stays in the picture; `undefined` is all of it. */
+  staging: 'isolation' | 'unfold' | undefined;
 }
 
 /**
@@ -113,5 +115,6 @@ export function followedPlayback(presenter: FollowState, document: Pick<DraftDoc
     sequenceNodeId: presenter.sequenceNodeId,
     step: Math.min(steps, Math.max(0, presenter.step)),
     stage: followedStage(presenter),
+    staging: presenter.staging,
   };
 }

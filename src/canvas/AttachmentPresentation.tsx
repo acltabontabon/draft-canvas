@@ -54,7 +54,7 @@ function wasLastKeydownEscape(): boolean {
 
 /**
  * Read-only, syntax-highlighted code — an attachment card's, the presentation callout's, and
- * `FlowBar.tsx`'s `DetailPanel` for a connection's legacy `details` field during playback.
+ * the step's words for a connection's legacy `details` field while it is told (`StoryNarrative`).
  */
 export function ReadOnlyCode({ language, code }: { language: Parameters<typeof tokenizeCode>[1]; code: string }) {
   const { name } = useTheme();

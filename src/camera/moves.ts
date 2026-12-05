@@ -81,6 +81,23 @@ export const SCOPE_HANG_MS = 4000;
 export const CHOREOGRAPHY_BEAT_MS = 1300;
 
 /**
+ * Choreography: a step's signal, the one stroke that travels the connector being told, once. It
+ * says which way and nothing about how long the call takes: one length whatever the connector's.
+ * Where it lands answers as it arrives, `SIGNAL_ARRIVE_AT` of the way through, for `ARRIVAL_MS`.
+ * `styles/canvas.css` plays them, as `--dc-signal-ms` and `--dc-arrival-ms`.
+ */
+export const SIGNAL_MS = 760;
+export const SIGNAL_ARRIVE_AT = 0.82;
+export const ARRIVAL_MS = 520;
+/**
+ * Choreography: how long what has landed on a queue, a topic or a stream is left there before a
+ * connector of the same step that takes it from there sets off (`presentation/interaction.ts`'s
+ * `waitsOf`). Long enough to see it arrive and the shape answer; it says nothing of how long
+ * anything is held. `styles/canvas.css` names it `--dc-signal-hold-ms`.
+ */
+export const SIGNAL_HOLD_MS = 260;
+
+/**
  * Choreography: a connector coming into a picture that is built up as it is told
  * (`DraftFlow.buildUp`) draws itself once, from the shape it leaves to the shape it arrives at,
  * and is then told like any other. One length, so the draw says "this is here now" and nothing

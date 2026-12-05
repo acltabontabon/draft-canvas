@@ -310,6 +310,12 @@ export async function installMockShell(page: Page): Promise<void> {
       },
       report_state: () => null,
       quit_ack: () => null,
+      // The window, made the whole screen or asked how it is: a yes or a no, kept for the next ask.
+      window_fullscreen: (args: { on?: boolean | null }) => {
+        const held = window as unknown as { __fullscreen?: boolean };
+        if (typeof args.on === 'boolean') held.__fullscreen = args.on;
+        return held.__fullscreen ?? false;
+      },
       open_handle: (args: { handle: string }) => {
         const file = files.get(args.handle);
         if (!file) throw { kind: 'InvalidHandle', message: 'That file is no longer available.' };

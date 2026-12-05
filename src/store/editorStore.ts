@@ -285,6 +285,20 @@ export interface FlowPlaybackState {
    */
   stage?: 'opening' | 'closing';
   /**
+   * How much of the diagram the presenter asked to keep in the picture while a flow is followed
+   * (`presentation/scene.ts`): only what the flow touches, or its parts arriving as they are told.
+   * Absent is all of it, the story lit and the rest quiet. The presenter's, for this presentation:
+   * it stays from flow to flow and room to room, and goes when playback stops. A flow built up by
+   * its author (`DraftFlow.buildUp`) is told that way whatever this says. Never persisted.
+   */
+  staging?: 'isolation' | 'unfold';
+  /**
+   * How many times the presenter has asked to see the step's own motion again ("Play this step
+   * again"). It keys that motion and nothing else: the step, the camera and the words stay as they
+   * are. Goes when playback stops. Never persisted.
+   */
+  again?: number;
+  /**
    * The tellings a step that went inside a shape left waiting, outermost first: with the fields
    * above (what is being told in the room on screen) they are the whole stack of a walkthrough
    * across views. Stepping past the end of what is told here comes back out to the last of them, at
@@ -4699,6 +4713,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       if (!merged.active) {
         delete merged.outer;
         delete merged.unplayed;
+        // A choice made for one presentation: the next starts as presentations do.
+        delete merged.staging;
+        delete merged.again;
       }
       return {
         flowPlayback: unchanged ? s.flowPlayback : merged,

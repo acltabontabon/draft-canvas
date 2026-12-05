@@ -6,7 +6,7 @@ runs in Chromium against the production build.
 | Command | Measures |
 | --- | --- |
 | `npm run perf` / `perf:stress` | Load time, JS heap and a 40-step drag on real starter-based diagrams; `perf:stress` adds a larger workload |
-| `npm run perf:interaction` | Frame times and input latency while panning, zooming, dragging and connecting |
+| `npm run perf:interaction` | Frame times and input latency while panning, zooming, dragging, connecting and presenting |
 | `npm run perf:lifecycle` | Opening, exporting, a 100-diagram Library, and memory over long sessions |
 | `npm run perf:check` | The release gate; see [Performance acceptance](#performance-acceptance) |
 

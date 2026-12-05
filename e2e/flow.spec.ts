@@ -381,7 +381,9 @@ test.describe('Flows', () => {
     await expect(picker).toHaveCount(0);
     await expect(page.locator('.dc-explain-bar')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Previous flow' }).click();
+    // Off the strip, with the other things reached for once a talk; Shift and an arrow go there too.
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Previous flow' }).click();
     await expect(page.locator('.dc-explain-flow-title')).toContainText('Happy path');
 
     // Nothing about walking the flows was an edit.

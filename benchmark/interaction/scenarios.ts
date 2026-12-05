@@ -10,6 +10,7 @@
  */
 
 import type { Page } from '@playwright/test';
+import { chooseFlowOnce, enterPresentation, exitPresentation, measurePresent, presentationAtRest, stepCount } from './presenting';
 import { nextFrame, settle } from './recorder';
 import { distribution } from './stats';
 
@@ -701,6 +702,55 @@ export const SCENARIOS: Scenario[] = [
         await settle(page, 4);
       }
       return { rounds: 3 };
+    },
+  },
+  // Presenting. Three gestures a presenter makes in front of a room, each on the fixture's first
+  // flow: into the presentation, through its steps, and back out. See `presenting.ts`.
+  {
+    id: 'present-enter',
+    title: 'Present a flow: from the shortcut to its opening at rest',
+    tailMs: 800,
+    async prepare({ page }) {
+      await chooseFlowOnce(page);
+      return {};
+    },
+    async run({ page }) {
+      await enterPresentation(page);
+      return {};
+    },
+    restore: ({ page }) => exitPresentation(page),
+  },
+  {
+    id: 'present-steps',
+    title: 'Step through a presented flow, each step coming to rest',
+    tailMs: 800,
+    async prepare({ page }) {
+      await chooseFlowOnce(page);
+      await enterPresentation(page);
+      return { steps: Math.min(8, await stepCount(page)) };
+    },
+    async run({ page }, { steps }) {
+      return measurePresent(page, steps as number);
+    },
+    restore: ({ page }) => exitPresentation(page),
+  },
+  {
+    id: 'present-exit',
+    title: 'Leave a presentation mid-flow, back to the editor at rest',
+    tailMs: 1000,
+    async prepare({ page }) {
+      await chooseFlowOnce(page);
+      await enterPresentation(page);
+      const steps = Math.min(3, await stepCount(page));
+      for (let step = 0; step < steps; step += 1) {
+        await page.keyboard.press('ArrowRight');
+        await presentationAtRest(page);
+      }
+      return {};
+    },
+    async run({ page }) {
+      await exitPresentation(page);
+      return {};
     },
   },
 ];

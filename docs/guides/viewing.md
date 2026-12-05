@@ -36,7 +36,10 @@ no blank diagram to start; opening, importing and the example stay.
 - **Go between levels.** **Contents** lists every level of the diagram and its shapes. Back and
   Forward retrace where you have been, as in the editor.
 - **Follow a flow.** A diagram with flows offers its walkthrough at the foot of the viewer.
-  `→`, `←` and `Space` step through it.
+  `→`, `←` and `Space` step through it, and each step's connector is drawn by what it is, as it
+  is when [presenting](flows-and-presentation.md#present). Where the window can be made the whole
+  screen, the walkthrough's controls offer **Full screen** (`F`); leaving the viewer gives the
+  screen back if the walkthrough took it.
 - **Share and export.** The `⋯` menu holds **Share a read-only link…** and **Export…**, the same
   as the editor's. Nothing is uploaded: see [Saving and sharing](saving-and-sharing.md).
 

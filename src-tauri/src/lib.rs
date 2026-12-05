@@ -68,6 +68,7 @@ pub fn run() {
             commands::host::host_ready,
             commands::host::report_state,
             commands::host::quit_ack,
+            commands::host::window_fullscreen,
             commands::documents::open_handle,
             commands::documents::save_document,
             commands::documents::save_as,

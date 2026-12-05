@@ -210,6 +210,24 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **Presenting puts the diagram first** — **Present** opens on the whole view as it is drawn, with
+  nothing dimmed and no column kept aside for words, tells each step with its words set on the
+  picture where the step leaves room, and gives the whole view back at the end. The stroke along a
+  step's connector follows what the connector says it is (a call, a reply, an event, a write), once;
+  a step through a linked junction names the shapes it joins, not the junction's letter twice. The
+  strip at the bottom holds every control, with one **Exit**, and steps back while you talk.
+  **Focus** (`M`) chooses how much stays in the picture: Spotlight, Isolation or Unfold. `F` makes
+  the window full screen and `⇧R` plays a step again. Nothing new is written into a diagram. See
+  [Present](docs/guides/flows-and-presentation.md#present). <!-- highlight -->
+- **What a step is tied to** — Under a step's words, labels say the technology of a data store or
+  messaging shape at either end of its connector, **read in source** or **inferred from source**
+  where the connector cites a connected source (with a small mark on the connector), and
+  **proposed** where it is. An event taken from a stream is drawn apart from one handed over by a
+  queue or a topic, and a step that publishes and delivers through one shape plays them in that
+  order. Code on a step's connector is under the words when you ask for it (`D`), where it used to
+  show in the strip with every such step. In a sequence, the point that crosses follows the message's kind.
+- **Reading a flow in the viewer** — A walkthrough read in the viewer, from a share link too, draws
+  each step's connector by what it is, as **Present** does, and can be read full screen (`F`).
 - **Editing a connector** — The connector's panel opens clear of its ends, bends and label, in open
   canvas near it, so you can drag them without closing or moving it. Drag toward the panel and it
   folds to its header until you let go. Shape and connector panels share one header: drag it to move
@@ -236,6 +254,15 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Accepting a suggestion** — What you accept is what the suggestion showed. If the diagram changed
   under it, such as someone else giving that Queue its Worker, it shows again as it is now, ready
   for `Tab`.
+
+#### Fixed
+
+- **Dragging** — A shape let go of quickly, or while the app was busy, is saved where you let go
+  of it. It could be drawn there while the diagram kept it short of that place, or where it
+  started, and it jumped back at the next change.
+- **Hints** — A hint waits for you to move the pointer when a click moves a button under it, so
+  opening a shape's colours no longer brings up the hint of the button that slid into place, over
+  the colours you were about to pick.
 
 #### Removed
 

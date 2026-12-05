@@ -506,6 +506,12 @@ export interface DesktopApi {
   hostReady(onEvent: (event: HostEvent) => void): Promise<HostBoot>;
   reportState(state: DocState): Promise<void>;
   quitAck(decision: QuitDecision): Promise<void>;
+  /**
+   * The window made the whole screen (`true`) or given back (`false`); with nothing, only asked
+   * how it is. Answers with how the window is afterwards. A presentation's Full screen goes
+   * through here (`lib/fullscreen.ts`), because the page's own Fullscreen API is not the window's.
+   */
+  windowFullscreen(on?: boolean): Promise<boolean>;
 
   // Documents. `null` is the user cancelling a dialog, never an error.
   openHandle(handle: Handle): Promise<OpenedDoc>;

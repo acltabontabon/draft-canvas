@@ -72,8 +72,9 @@ is presented as an ordinary step.
 
 With **Build up** on, a presentation starts with only what no step is about, and each step brings
 in its own connector and shapes: a connector draws itself once from where it leaves, and the shape
-it points at appears as the line reaches it. The opening card names the flow and nothing that is
-still to come. `←` takes back what the step you are leaving brought in. Build-up
+it points at appears as the line reaches it. The opening names the flow and nothing that is
+still to come. A flow with **Build up** on is always presented this way; for any other flow you can
+ask for the same thing while presenting, with [Focus](#focus). `←` takes back what the step you are leaving brought in. Build-up
 changes what you see while presenting only; the diagram, its exports and its picture in the library
 always show everything.
 
@@ -93,7 +94,7 @@ A note is what you want to remember to say at a step. It is part of the diagram,
 of the flow: anyone who has the file, a link to it or a live session with you can open **Flows** and
 read it. Write nothing in a note that you would not put in the diagram itself.
 
-While presenting, a note shows only when you turn notes on (press `N`), in the bar at the bottom of
+While presenting, a note shows only when you turn notes on (press `N`), in the strip at the bottom of
 your own screen. Anyone who can see that screen can read it: leave notes off when you share your
 whole screen. Turning notes on changes your screen only, never anyone else's; people following you
 in a [live session](collaborating.md) hold the same diagram, so its notes are theirs to read in
@@ -132,6 +133,64 @@ choose **Keep as a flow** (`K`): it is added to **Flows** in the order you took,
 
 ![A presentation step highlighting its connector and showing the queue's note.](../media/guides/presenting.png)
 
+A presentation opens on the whole view, as it is drawn and with nothing dimmed, and names the flow.
+Each step then lights one interaction and quietens the rest, the camera moving only when the step
+would not otherwise be in view, and the end gives the whole view back. A step's words are set on the picture where the step leaves room for them: never over
+its shapes, its connector or the connector's label. They stay where they are from step to step
+unless that place is needed, and sit along the bottom when nowhere is free.
+
+A step through a [linked junction](shapes-and-connectors.md#linked-junctions) is told by the shapes
+it joins, with the junction named as the way there: "Order Service → Partner Adapter", not "A → A".
+Where the junction carries on in another view, or in more than one direction, the step says that
+and names no destination.
+
+The stroke that travels a step's connector follows what the connector says it is. A call is one
+stroke to the far end, and a reply comes back along its own line. Something published, delivered or
+marked asynchronous is a short packet. A write is a longer stroke, and the store answers as it
+lands. Into a junction the stroke thins out before it gets there. A connector that says only a
+direction, and anything drawn as [proposed](shapes-and-connectors.md#proposed-changes), gets a thin
+line and nothing more. Each plays once and stops. It illustrates what is drawn: it says nothing of
+how often, how fast or whether anything arrived. With reduced motion on, nothing travels and the
+step is carried by what is lit.
+
+An event follows the shape it goes through. Into a queue or a topic, and out of one, it is the
+short packet. Taken from a stream (a Queue whose kind is **Stream**, which assigning Kafka sets) it
+is a longer, lighter stroke. Where one step both publishes to a queue, a topic or a stream and
+delivers from it, the delivery waits until the publish has landed: the order the step draws, and
+no length of time.
+
+Under a step's words, small labels say what its connector is tied to, from what the diagram
+already holds: the technology of a data store or messaging shape at either end, **read in source**
+or **inferred from source** where the connector cites a [connected source](connected-sources.md),
+and **proposed** where it is drawn as proposed. A connector that cites source also wears a small
+`<>` mark near its far end while its step is told. Nothing is checked when you present: the labels
+repeat what the diagram says.
+
+Where the step's connector carries code, **Show detail** (`D`) opens it under the words, and the
+same press puts it away. It is never opened for you.
+
+The strip at the bottom holds the controls: the flow and a menu of the others, the steps, **Overview**,
+**Focus**, **Notes** when the flow has any, full screen, **More** (the pointer, **Play this step
+again**, the next and previous flow, the shortcuts) and **Exit**. It fades back while you talk and
+returns when you move the pointer or press a key.
+
+### Focus
+
+**Focus** (`M`) chooses how much of the diagram stays in the picture while a step is told. It
+changes your presentation only, never the diagram, and lasts until you leave **Present**.
+
+| Focus | Shows |
+| --- | --- |
+| **Spotlight** | The whole diagram, with the step lit and the rest quiet |
+| **Isolation** | Only the shapes this flow passes through, while a step is told |
+| **Unfold** | Each part of the flow as it is told, like [build up](#build-up) |
+
+The opening and the end show the whole view in every one. A flow with **Build up** on is always
+told that way, and **Focus** says so. People following you in a [live session](collaborating.md)
+see the same choice.
+
+### Keys
+
 | Key | Action |
 | --- | --- |
 | `→` / `Space`, `←` | Next, previous |
@@ -139,11 +198,19 @@ choose **Keep as a flow** (`K`): it is added to **Flows** in the order you took,
 | `⇧→` / `⇧←`, `⇧F` | Next flow, previous flow, choose a flow |
 | `O` | Whole-flow overview |
 | `R` | Re-centre and resume guided camera |
+| `⇧R` | Play this step again |
+| `M` | [Focus](#focus): Spotlight, Isolation, Unfold |
+| `F` | Full screen, on or off |
+| `D` | Show or hide the code on the step's connector |
 | `P` | Pointer ring |
 | `N` | Show or hide your [notes](#notes) |
 | `K` | Keep the walk as a flow |
 | `⌘↓` / `⌘↑` | Step back into the shape you last came out of / go back out |
 | `Esc` | Close a reveal, then leave |
+
+Full screen is offered where the browser or the app can give it. In a browser `Esc` leaves full
+screen first and the presentation on the next press. Leaving **Present** gives the screen back if
+presenting took it; a window you made full screen yourself stays that way.
 
 Pan and zoom freely; `R` hands the camera back. For a long step, choose **Read full step details**.
 
@@ -153,7 +220,9 @@ step. [Looking inside a shape](depth.md#present-and-export) and coming back out 
 a flow can [do it for you](#go-inside-a-shape) as one of its steps.
 
 A [sequence](sequence-diagrams.md) presents the same way, one message at a time: select it and
-choose **Present this sequence**.
+choose **Present this sequence**. The point that crosses follows the message's kind: a dot for a
+call, a small square for an asynchronous message, a ring for a reply, and one that opens out or
+closes where a message creates or destroys its receiver.
 
 ## Draw a flow as a sequence
 

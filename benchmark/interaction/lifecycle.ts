@@ -11,6 +11,7 @@
 import type { Browser, CDPSession, Page } from '@playwright/test';
 import { buildScaleDocument, SCALE_SPECS, type ScaleManifest, type ScaleName } from '../workloads/scale';
 import { forceGC } from '../browser';
+import { enterPresentation, exitPresentation, presentationAtRest, stepCount } from './presenting';
 import {
   installRecorder,
   nextFrame,
@@ -304,4 +305,35 @@ export async function soakEditing(
   }
   await page.context().close();
   return summarizeSoak(`drag out and back × ${cycles} (${size})`, samples, warmup);
+}
+
+/**
+ * Present a flow from its opening to its end and leave, `cycles` times on one canvas. A
+ * presentation mounts chrome, stylesheets, observers and per-step lookups that all belong to it:
+ * this is what shows whether they are let go of when it ends.
+ */
+export async function soakPresenting(
+  browser: Browser,
+  baseUrl: string,
+  size: ScaleName,
+  cycles: number,
+  warmup: number,
+): Promise<SoakResult> {
+  const { document: seed, manifest } = buildScaleDocument(SCALE_SPECS[size]);
+  const { page, cdp } = await openFixture(browser, baseUrl, Buffer.from(JSON.stringify(seed)), manifest);
+  const samples: SoakSample[] = [];
+  for (let cycle = 0; cycle < cycles; cycle += 1) {
+    await enterPresentation(page);
+    // One press past the last step is the closing.
+    const presses = (await stepCount(page)) + 1;
+    for (let press = 0; press < presses; press += 1) {
+      await page.keyboard.press('ArrowRight');
+      await presentationAtRest(page);
+    }
+    await exitPresentation(page);
+    await settle(page, 4);
+    samples.push(await sample(cdp, cycle));
+  }
+  await page.context().close();
+  return summarizeSoak(`present a flow to its end × ${cycles} (${size})`, samples, warmup);
 }

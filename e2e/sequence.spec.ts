@@ -376,6 +376,8 @@ test.describe('Sequence', () => {
     await expect(page.locator('.dc-explain-count')).toContainText('Step 1 / 2');
     await expect(page.locator(`${SEQUENCE}[data-seq-telling="true"]`)).toHaveCount(1);
     await expect(page.locator('.dc-seq-present-lifelines path[stroke-dasharray]')).toHaveCount(3);
+    // The point that crosses with the message says what kind it is: a line drawn across is a call.
+    await expect(page.locator('.dc-seq-signal')).toHaveAttribute('data-kind', 'sync');
     // Only the message being told, and the two it is between, are drawn at full strength.
     expect(await page.locator('.dc-seq-now text').allTextContents()).toEqual(expect.arrayContaining(['1', 'GET /orders', 'Client', 'API']));
     expect(await page.locator('.dc-seq-now text').allTextContents()).not.toContain('Database');

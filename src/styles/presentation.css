@@ -1,0 +1,520 @@
+/* ------------------------------------------------ the words of a story --- */
+
+/*
+ * What a presentation says while it is told: a chapter's title when a flow opens and closes, and a
+ * step's words while it plays. Set as type on the picture, not as a panel beside it: no border, no
+ * card, no column kept for it. Behind the words is the canvas's own colour, feathered out, so they
+ * read over a diagram without becoming another shape on it. A bordered card with a coloured edge
+ * was the heaviest thing on the screen, and looked like a node that had come loose.
+ *
+ * Everything is sized in `em` from one font size, which grows with the window
+ * (`--dc-narrative-scale`, `presentation/insets.ts`): type set for a laptop cannot be read from the
+ * back of a room when the same window is on a wall.
+ *
+ * Where a step's words sit is decided by `presentation/narrativePlacement.ts` (`data-region`); the
+ * offsets below are the same insets it places against (`PRESENTATION_INSETS`).
+ */
+.dc-present-card,
+.dc-present-caption {
+  --dc-narrative-scale: 1;
+  --dc-narrative-ground: color-mix(in srgb, var(--dc-canvas) 90%, transparent);
+  position: absolute;
+  z-index: var(--dc-z-bar);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+  padding: 0.55em 0.8em;
+  border-radius: 0.9em;
+  background: var(--dc-narrative-ground);
+  /* The feather: the same colour again, spread and blurred past the edge, so there is no edge. */
+  box-shadow: 0 0 1.4em 0.9em var(--dc-narrative-ground);
+  color: var(--dc-text);
+  font-size: calc(16px * var(--dc-narrative-scale));
+}
+
+.dc-present-card > *,
+.dc-present-caption > * {
+  flex-shrink: 0;
+}
+
+/* ---- a step's words ---- */
+
+.dc-present-caption {
+  width: max-content;
+  max-width: min(calc(360px * var(--dc-narrative-scale)), calc(100% - 80px));
+  /* Sized to its content, up to the footprint its place was chosen for (`narrativeFootprint`) or
+     the room between the top of the canvas and the strip, if less. With no cap at all a long
+     caption grew over the step it explains. Longer details scroll, and the read-more control says so. */
+  max-height: min(calc(224px * var(--dc-narrative-scale)), calc(100% - 192px));
+  overflow: auto;
+  overflow-anchor: none;
+  /* Words over a picture are not a surface to grab: canvas gestures pass through them. */
+  pointer-events: none;
+}
+
+/* The flow's own colour, once, as a short rule over the words: whose story this is. */
+.dc-present-caption::before {
+  flex: none;
+  width: 1.75em;
+  height: 0.19em;
+  margin-bottom: 0.15em;
+  border-radius: 0.1em;
+  background: var(--dc-explain-accent, var(--dc-selection));
+  content: '';
+}
+
+.dc-present-caption:focus-within {
+  pointer-events: auto;
+}
+
+.dc-present-caption:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 2px;
+}
+
+/* The caption normally lets canvas gestures pass through it. Opt into reading its overflow,
+   then allow scrolling while it has focus; idle words must never swallow a connector's chip. */
+.dc-present-read-more {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-sm);
+  background: var(--dc-surface);
+  color: var(--dc-text-muted);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dc-present-caption[data-region='bottom-left'] {
+  bottom: 128px;
+  left: 40px;
+}
+
+.dc-present-caption[data-region='bottom-right'] {
+  right: 40px;
+  bottom: 128px;
+}
+
+.dc-present-caption[data-region='top-left'] {
+  top: 64px;
+  left: 40px;
+}
+
+.dc-present-caption[data-region='top-right'] {
+  top: 64px;
+  right: 40px;
+}
+
+/* Centred with a transform: `translate` is the arrival's own (below), and the two must not fight. */
+.dc-present-caption[data-region='bottom-centre'] {
+  bottom: 128px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.dc-present-caption[data-region='top-centre'] {
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* Nowhere clear: a strip across the bottom, one line of names and one of words, so the middle of
+   the picture stays the diagram's. What does not fit scrolls, and the read-more control says so. */
+.dc-present-caption[data-region='lower-third'] {
+  right: 40px;
+  bottom: 128px;
+  left: 40px;
+  flex-flow: row wrap;
+  gap: 0.15em 1.1em;
+  align-items: baseline;
+  width: auto;
+  max-width: none;
+  max-height: min(calc(104px * var(--dc-narrative-scale)), calc(100% - 192px));
+}
+
+.dc-present-caption[data-region='lower-third']::before {
+  align-self: center;
+  margin-bottom: 0;
+}
+
+.dc-present-caption[data-region='lower-third'] .dc-present-text {
+  flex: 1 1 16em;
+}
+
+.dc-present-eyebrow {
+  color: var(--dc-text-muted);
+  font-size: 0.6875em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dc-present-headline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1em 0.45em;
+  align-items: baseline;
+  font-size: 1.25em;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  line-height: 1.22;
+}
+
+.dc-present-name {
+  overflow-wrap: anywhere;
+}
+
+.dc-present-arrow {
+  color: var(--dc-explain-accent, var(--dc-selection));
+  font-weight: 500;
+}
+
+.dc-present-text {
+  display: block;
+  color: var(--dc-text-muted);
+  font-size: 0.875em;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The Junction a step runs through: said as the way, smaller than the two shapes it joins. */
+.dc-present-way {
+  display: block;
+  color: var(--dc-text-muted);
+  font-size: 0.78em;
+  font-weight: 550;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dc-present-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25em;
+  margin-top: 0.15em;
+}
+
+/* A connector's own meaning, as quiet as a footnote: no box inside words that have none. */
+.dc-present-chip {
+  padding: 0.05em 0.5em;
+  border-radius: var(--dc-radius-xs);
+  background: color-mix(in srgb, var(--dc-text) 9%, transparent);
+  color: var(--dc-text-muted);
+  font-size: 0.72em;
+  white-space: nowrap;
+}
+
+.dc-present-chip[data-tone='warn'] {
+  background: color-mix(in srgb, var(--dc-danger) 14%, transparent);
+  color: var(--dc-danger);
+}
+
+/*
+ * The code a step's connector carries (a payload, a header block, an error): part of the step's
+ * words, under them, and there only when asked for. It was a drawer of its own over the strip that
+ * opened with every step that had one, on a screen an audience is reading.
+ */
+.dc-present-detail-toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.35em;
+  margin-top: 0.1em;
+  padding: 0.1em 0.45em 0.1em 0.3em;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: transparent;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-size: 0.72em;
+  cursor: pointer;
+  /* The words let canvas gestures through; this one control is there to be pressed. */
+  pointer-events: auto;
+  transition: background-color var(--dc-dur-fast) var(--dc-ease-out), color var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-present-detail-toggle:hover {
+  background: color-mix(in srgb, var(--dc-text) 9%, transparent);
+  color: var(--dc-text);
+}
+
+.dc-present-detail-toggle:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 1px;
+}
+
+.dc-present-detail-toggle svg {
+  transform: rotate(-90deg);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-present-detail-toggle[aria-expanded='true'] svg {
+  transform: none;
+}
+
+/* Open, the words make room for it and can be scrolled and selected like any text. */
+.dc-present-caption[data-detail='open'] {
+  max-width: min(calc(520px * var(--dc-narrative-scale)), calc(100% - 80px));
+  max-height: min(calc(420px * var(--dc-narrative-scale)), calc(100% - 192px));
+  pointer-events: auto;
+}
+
+.dc-present-detail {
+  max-height: calc(240px * var(--dc-narrative-scale));
+  overflow: auto;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-sm);
+  background: var(--dc-code-bg);
+}
+
+.dc-present-detail:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 1px;
+}
+
+.dc-present-detail pre {
+  margin: 0;
+  padding: 0.6em 0.75em;
+  font-size: 0.78em;
+  line-height: 1.55;
+}
+
+/* ---- a chapter's title: the opening and the closing ---- */
+
+/* A band under the picture, which the establishing view leaves room for (`establishInsets`): the
+   title to the left, where the story goes and what to press to the right. It used to be a card in
+   a 500px column of its own, and the diagram was composed in what was left. */
+.dc-present-card {
+  right: 40px;
+  bottom: 128px;
+  left: 40px;
+  flex-flow: row wrap;
+  gap: 0.35em 2em;
+  align-items: flex-end;
+  justify-content: space-between;
+  max-height: calc(100% - 192px);
+  overflow: auto;
+}
+
+.dc-present-card-lead,
+.dc-present-card-rest {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+  min-width: 0;
+}
+
+.dc-present-card-lead {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.dc-present-card-rest {
+  flex: 1 1 14em;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.dc-present-title {
+  font-size: 1.75em;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+/* The flow's colour under its title: the same short rule a step's words carry. */
+.dc-present-title::after {
+  display: block;
+  width: 1.4em;
+  height: 0.1em;
+  margin-top: 0.22em;
+  border-radius: 0.05em;
+  background: var(--dc-explain-accent, var(--dc-selection));
+  content: '';
+}
+
+.dc-present-route {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1em 0.4em;
+  justify-content: flex-end;
+  color: var(--dc-text-muted);
+  font-size: 0.8125em;
+  line-height: 1.4;
+}
+
+.dc-present-route-stop {
+  display: inline-flex;
+  gap: 0.4em;
+  align-items: baseline;
+}
+
+.dc-present-meta {
+  display: flex;
+  gap: 0.9em;
+  align-items: center;
+  color: var(--dc-text-muted);
+  font-size: 0.78em;
+}
+
+.dc-present-hint kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  margin-right: 0.3em;
+  padding: 0 0.4em;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: var(--dc-radius-xs);
+  font-family: var(--dc-font);
+  font-size: 0.92em;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.dc-present-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+/* The flow after this one, by name. A long name is cut short, never let run off the band. */
+.dc-present-actions .dc-button {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dc-present-next {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------ the strip's own menus --- */
+
+/*
+ * Focus and More open above the strip, at the end their controls are at, the way the flow picker
+ * opens above its title. These are controls, so they are the app's own surface and size: only the
+ * words of the story are set as type on the picture.
+ */
+.dc-story-menu {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-end;
+  width: min(300px, calc(100vw - 32px));
+  padding: 4px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius);
+  background: var(--dc-surface);
+  box-shadow: var(--dc-shadow-panel);
+  outline: none;
+}
+
+.dc-story-menu-title {
+  padding: 6px 10px 4px;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.dc-story-menu-item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dc-story-menu-item:hover:not(:disabled),
+.dc-story-menu-item:focus-visible {
+  background: var(--dc-surface-hover);
+}
+
+.dc-story-menu-item:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: -2px;
+}
+
+.dc-story-menu-item[aria-checked='true'] {
+  background: var(--dc-selection-soft);
+}
+
+.dc-story-menu-item:disabled {
+  color: var(--dc-text-faint);
+  cursor: default;
+}
+
+.dc-story-menu-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dc-story-menu-hint {
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.dc-story-menu-item:disabled .dc-story-menu-hint {
+  color: inherit;
+}
+
+.dc-story-menu-key {
+  flex: none;
+  color: var(--dc-text-faint);
+  font-family: var(--dc-font);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dc-story-menu-note {
+  margin-top: 4px;
+  padding: 7px 10px 6px;
+  border-top: 1px solid var(--dc-border);
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dc-present-card,
+  .dc-present-caption {
+    animation: dc-present-words-in var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  @keyframes dc-present-words-in {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+}
+
+/* Three dots at an icon's hairline weight are three specks on a projector. Drawn heavier here,
+   where they are the way to the pointer, the replay and the other flows. */
+.dc-explain .dc-button [data-icon='more'] {
+  stroke-width: 2.8;
+}

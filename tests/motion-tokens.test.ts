@@ -217,3 +217,31 @@ describe('choreography: a connector drawing itself into a built-up picture', () 
     });
   });
 });
+
+describe('choreography: a step’s signal', () => {
+  it('travels for one named length, and where it lands answers as it arrives', async () => {
+    const { ARRIVAL_MS, CHOREOGRAPHY_BEAT_MS, SIGNAL_ARRIVE_AT, SIGNAL_HOLD_MS, SIGNAL_MS } = await import('../src/camera/moves');
+    const css = readFileSync(join(SRC, 'styles/canvas.css'), 'utf8');
+    expect(css).toContain(`--dc-signal-ms: ${SIGNAL_MS}ms;`);
+    // What landed on a queue rests before it is taken on, for long enough to see the shape begin
+    // to answer and never longer than that answer lasts.
+    expect(css).toContain(`--dc-signal-hold-ms: ${SIGNAL_HOLD_MS}ms;`);
+    expect(SIGNAL_HOLD_MS).toBeGreaterThan(0);
+    expect(SIGNAL_HOLD_MS).toBeLessThan(ARRIVAL_MS);
+    const story = readFileSync(join(SRC, 'styles/story.css'), 'utf8');
+    expect(story).toContain('animation-delay: calc(var(--dc-signal-wait, 0) * (var(--dc-signal-ms) + var(--dc-signal-hold-ms)));');
+    expect(story).toContain(`animation-delay: 0s, calc(var(--dc-signal-ms) * ${SIGNAL_ARRIVE_AT} + var(--dc-signal-wait, 0) * (var(--dc-signal-ms) + var(--dc-signal-hold-ms)));`);
+    expect(css).toContain(`--dc-arrival-ms: ${ARRIVAL_MS}ms;`);
+    expect(css).toContain(`dc-emphasis-arrive var(--dc-arrival-ms) var(--dc-ease-out) calc(var(--dc-signal-ms) * ${SIGNAL_ARRIVE_AT}) both;`);
+    // The request has landed, and been answered, before the reply sets off.
+    expect(SIGNAL_MS * SIGNAL_ARRIVE_AT + ARRIVAL_MS).toBeLessThanOrEqual(CHOREOGRAPHY_BEAT_MS);
+  });
+
+  it('plays once: nothing about a step loops', () => {
+    const css = readFileSync(join(SRC, 'styles/canvas.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const start = css.indexOf('.dc-signal {');
+    const signal = css.slice(start, css.indexOf('}', css.indexOf('@keyframes dc-signal-glow-shown')));
+    expect(start).toBeGreaterThan(-1);
+    expect(signal).not.toContain('infinite');
+  });
+});
