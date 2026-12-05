@@ -251,6 +251,8 @@ test('a collaborator who follows a walkthrough sees the presenter’s own step, 
   test.skip(!(await peersConnect(browser, browserName)), 'This engine can’t connect two browser contexts on this machine');
   await create(owner, 'Service', { x: 260, y: 240 });
   await create(owner, 'Service', { x: 620, y: 240 });
+  // A third shape the flow never touches: what the presenter's focus takes out of the picture.
+  await create(owner, 'Service', { x: 440, y: 470 });
   await connect(owner, 0, 1);
   // One connector, one flow: the chip starts a flow with it and Enter keeps the default name.
   await clickEdge(owner);
@@ -282,6 +284,34 @@ test('a collaborator who follows a walkthrough sees the presenter’s own step, 
   // The step's caption comes along; the walkthrough's controls stay the presenter's.
   await expect(guest.getByRole('region', { name: 'Step details' })).toContainText('Step 1 of 1');
   await expect(guest.getByRole('region', { name: 'Flow playback' })).toHaveCount(0);
+
+  // The presenter's choice of focus comes along too. Isolation: the shape the flow never touches
+  // leaves the follower's picture, kept in its place and out of reach; nothing of theirs moves.
+  const unseen = guest.locator('.dc-node[data-buildup="unseen"]');
+  const places = () => guest.locator('.react-flow__node').evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).style.transform));
+  const before = await places();
+  await expect(unseen).toHaveCount(0);
+  await owner.keyboard.press('m');
+  await expect(owner.getByRole('button', { name: 'Focus: Isolation' })).toBeVisible();
+  await expect(unseen).toHaveCount(1, { timeout: 10_000 });
+  await expect(unseen).toHaveCSS('visibility', 'hidden');
+  expect(await places()).toEqual(before);
+  // The follower is shown it and is not handed the choice.
+  await expect(guest.getByRole('button', { name: /^Focus:/ })).toHaveCount(0);
+  // Unfold keeps what no step names as the story's setting, so the shape is back; and it stays
+  // when the presenter returns to Spotlight.
+  await owner.keyboard.press('m');
+  await expect(owner.getByRole('button', { name: 'Focus: Unfold' })).toBeVisible();
+  await expect(unseen).toHaveCount(0, { timeout: 10_000 });
+  await owner.keyboard.press('m');
+  await expect(owner.getByRole('button', { name: 'Focus: Spotlight' })).toBeVisible();
+  await expect(unseen).toHaveCount(0);
+  await owner.keyboard.press('m');
+  await expect(unseen).toHaveCount(1, { timeout: 10_000 });
+  await owner.keyboard.press('m');
+  await owner.keyboard.press('m');
+  await expect(owner.getByRole('button', { name: 'Focus: Spotlight' })).toBeVisible();
+  await expect(unseen).toHaveCount(0, { timeout: 10_000 });
 
   await owner.keyboard.press('ArrowRight');
   await expect(prompt).toContainText('Untitled flow · end', { timeout: 10_000 });

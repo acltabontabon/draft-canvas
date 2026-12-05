@@ -195,10 +195,16 @@ jobs:
       # Published guides are part of the site; validate rendering without rebuilding the editor.
       - run: npm run site:build
 
-  # Split individual tests across four runners for Chromium and seven for Firefox and WebKit.
+  # Split individual tests across five runners for Chromium, seven for Firefox and ten for WebKit.
   # Keep one worker per runner: parallel browsers on one CPU compete for frames and make
-  # interaction tests less stable. Firefox and WebKit use seven shards to fit the journey timeout:
-  # with six, a WebKit shard took 14 of its 15 minutes and the library's journeys pushed it over.
+  # interaction tests less stable. Firefox uses seven shards to fit the journey timeout: with six,
+  # a WebKit shard took 14 of its 15 minutes and the library's journeys pushed it over. WebKit
+  # uses ten: with seven, the shard holding the sequence and presentation journeys took 12 to 14
+  # and a half of its 15 minutes, and the story's journeys pushed it over; with eight, that shard
+  # still held all of them, took 12 and a half minutes on one run and all 15 on the next (76 tests
+  # passed, and the step was ended as it finished). Tests are split by count in file order, and
+  # these files sit together, so the count a shard is the only thing that spreads them. Chromium
+  # uses five for the same files: its fourth of four held every one of them and took 14 and a half.
   # Retries stay on so a flaky test is *identified*: `--fail-on-flaky-tests` fails when a test only
   # passed on its retry, so a flake is fixed, not tolerated.
   e2e:
@@ -212,12 +218,16 @@ jobs:
         browser: [chromium, firefox, webkit]
         shard: [1, 2, 3, 4]
         include:
+          - { browser: chromium, shard: 5 }
           - { browser: firefox, shard: 5 }
           - { browser: firefox, shard: 6 }
           - { browser: firefox, shard: 7 }
           - { browser: webkit, shard: 5 }
           - { browser: webkit, shard: 6 }
           - { browser: webkit, shard: 7 }
+          - { browser: webkit, shard: 8 }
+          - { browser: webkit, shard: 9 }
+          - { browser: webkit, shard: 10 }
     env:
       PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
       DC_TEST_BUILT: '1'
@@ -263,7 +273,7 @@ jobs:
       - run: chmod +x relay/target/release/draft-canvas-relay && relay/target/release/draft-canvas-relay --version
       - id: journeys
         timeout-minutes: 15
-        run: npm run e2e -- --fully-parallel --shard=${{ matrix.shard }}/${{ matrix.browser == 'chromium' && 4 || 7 }} --fail-on-flaky-tests
+        run: npm run e2e -- --fully-parallel --shard=${{ matrix.shard }}/${{ matrix.browser == 'chromium' && 5 || matrix.browser == 'webkit' && 10 || 7 }} --fail-on-flaky-tests
       # These small artifact suites run once per engine, not once per journey shard. They consume
       # the verified build above; neither needs the site's dependencies or a rebuild.
       - if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' && matrix.shard == 1 && matrix.browser == 'chromium' }}

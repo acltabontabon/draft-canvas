@@ -19,6 +19,7 @@ import { installRemoteHistory } from './remoteHistory';
 import { installDesktopSources } from './sources';
 import { setDesktopController } from './useDesktop';
 import { setSourceEditorReach } from '../store/sourceEditor';
+import { setFullscreenHost } from '../lib/fullscreen';
 
 /** Exports go through the shell's Save dialog. Cancelling it rejects the way the export dialog expects a cancel to. */
 function fileSaverFor(api: DesktopApi) {
@@ -160,6 +161,8 @@ export async function bootDesktop(): Promise<void> {
       },
       choose: () => desktopStore.update({ settingsOpen: true, settingsCategory: 'general' }),
     });
+    // A presentation's Full screen is the window's here, not the page's: the shell is asked.
+    setFullscreenHost({ get: () => api.windowFullscreen(), set: (on) => api.windowFullscreen(on) });
     // "When Draft Canvas opens: the last diagram" (Settings → General): only once everything above
     // is in place, and only when nothing was opened in the meantime (a file opened with the app wins).
     if (launchChoice() === 'last') void controller.restoreLast();
@@ -167,6 +170,7 @@ export async function bootDesktop(): Promise<void> {
     logDiagnostic(error, { operation: 'desktop-boot' });
     // No shell, so nothing opens a source's file: a reference is plain text, as in a browser.
     setSourceEditorReach(null);
+    setFullscreenHost(null);
     setDesktopController(null);
     registerDesktopHost(null);
     setFileSaver(null);

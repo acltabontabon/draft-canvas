@@ -34,10 +34,14 @@ describe('roomShown', () => {
     expect(shown.room.nodes).toHaveLength(4);
   });
 
-  it('lifts what has been told to full strength in an overview, and draws a scene plainly', () => {
-    const closing = roomShown(state(flow(), { step: 3, stage: 'closing' }));
-    expect(closing.node(byId(nodes, 'shopper'))).toBeUndefined();
-    expect(closing.node(byId(nodes, 'audit'))).toEqual(SHOWN_TIERS.node.hidden);
+  it('draws the opening, the closing and a scene plainly: only a step quietens anything', () => {
+    // The whole room at full strength, the shape the flow never reaches too. It used to be drawn
+    // at the quietest tier at both ends, so a room arrived in already faded.
+    for (const stage of ['opening', 'closing'] as const) {
+      const whole = roomShown(state(flow(), { step: stage === 'opening' ? 0 : 3, stage }));
+      expect(nodes.map((entry) => whole.node(entry))).toEqual([undefined, undefined, undefined, undefined]);
+      expect(edges.map((entry) => whole.edge(entry))).toEqual([undefined, undefined, undefined]);
+    }
     const scene = roomShown(state(flow(), { step: 3 }));
     expect(nodes.map((entry) => scene.node(entry))).toEqual([undefined, undefined, undefined, undefined]);
     expect(edges.map((entry) => scene.edge(entry))).toEqual([undefined, undefined, undefined]);
@@ -55,11 +59,12 @@ describe('roomShown', () => {
     const keys = [
       roomShown(state(flow(), { step: 1 })).key,
       roomShown(state(flow(), { step: 2 })).key,
-      roomShown(state(flow(), { step: 2, stage: 'closing' })).key,
       roomShown(state(flow(true), { step: 1 })).key,
       roomShown(state(flow(), { step: 0, active: false })).key,
     ];
     expect(new Set(keys).size).toBe(keys.length);
+    // …and one key for what it draws the same: a closing is the room as it is with nothing told.
+    expect(roomShown(state(flow(), { step: 2, stage: 'closing' })).key).toBe(roomShown(state(flow(), { step: 0, active: false })).key);
   });
 
   it('restates the canvas’s own tiers, number for number', () => {

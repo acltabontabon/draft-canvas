@@ -25,14 +25,14 @@ export interface Telling {
    * walkthrough across views left waiting go with it: a look inside a shape and back by hand, in
    * the middle of one, carries on with the whole stack as it was.
    */
-  playback: Pick<FlowPlaybackState, 'flowId' | 'sequenceNodeId' | 'walk' | 'step' | 'stage' | 'outer' | 'unplayed'>;
+  playback: Pick<FlowPlaybackState, 'flowId' | 'sequenceNodeId' | 'walk' | 'step' | 'stage' | 'outer' | 'unplayed' | 'staging'>;
   selectedFlowId: string | null;
   /**
    * How it was being shown: whose the camera was, where the caption sat to keep off the step, and
    * whether the presenter's notes were up. Leaving a room puts all of it back to rest; the camera
    * returns to where it was, so these do too.
    */
-  shown: Pick<PresentationState, 'framing' | 'captionCorner' | 'focus' | 'notes'>;
+  shown: Pick<PresentationState, 'framing' | 'narrative' | 'told' | 'focus' | 'notes'>;
 }
 
 /**
@@ -81,9 +81,11 @@ function toldIn(stop: Stop): Telling | undefined {
 export function tellingOf(editor: EditorStore): Telling | undefined {
   const { mode, flowPlayback, selectedFlowId, path } = editor;
   if (mode !== 'present' || !flowPlayback.active) return undefined;
-  const { flowId, sequenceNodeId, walk, step: at, stage, outer, unplayed } = flowPlayback;
-  const { framing, captionCorner, focus, notes } = useUiStore.getState().presentation;
-  return { path, playback: { flowId, sequenceNodeId, walk, step: at, stage, outer, unplayed }, selectedFlowId, shown: { framing, captionCorner, focus, notes } };
+  // How much of the diagram the presenter asked to keep in the picture goes with it: playback
+  // stops for the look inside, and a choice made for the presentation is not one to make twice.
+  const { flowId, sequenceNodeId, walk, step: at, stage, outer, unplayed, staging } = flowPlayback;
+  const { framing, narrative, told, focus, notes } = useUiStore.getState().presentation;
+  return { path, playback: { flowId, sequenceNodeId, walk, step: at, stage, outer, unplayed, staging }, selectedFlowId, shown: { framing, narrative, told, focus, notes } };
 }
 
 /** Keeps what was being told with the place it was told in, for `resumeTelling` on the way back. */
@@ -120,7 +122,7 @@ export function resumeTelling(stop: Stop): boolean {
   if (flowId === null) {
     // The picker, while there is still something to pick.
     if (!editor.document.flows.some((flow) => flowIsPlayable(editor.document, flow))) return false;
-    editor.setFlowPlayback({ active: true, flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined, outer: undefined, unplayed: undefined });
+    editor.setFlowPlayback({ active: true, flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined, outer: undefined, unplayed: undefined, staging: told.playback.staging });
     return true;
   }
   if (!playbackFlowOf(editor.document, flowId, sequenceNodeId, walk)) {
@@ -128,7 +130,7 @@ export function resumeTelling(stop: Stop): boolean {
     // still under way: the room is shown as a whole, as it is when a step names a flow that is not
     // there, and stepping on comes back out. Anywhere else there is nothing to carry on with.
     if (!told.playback.outer?.length) return false;
-    editor.setFlowPlayback({ active: true, flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined, outer: told.playback.outer, unplayed: { flowId } });
+    editor.setFlowPlayback({ active: true, flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined, outer: told.playback.outer, unplayed: { flowId }, staging: told.playback.staging });
     useUiStore.getState().setPresentation({ notes: told.shown.notes });
     return true;
   }

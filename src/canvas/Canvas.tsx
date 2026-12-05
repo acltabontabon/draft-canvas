@@ -1,5 +1,4 @@
 import { mayTakeDown } from '../traffic';
-import { playbackFlowOf } from '../document/sequenceFlow';
 import { FlowTraceBadges } from './FlowTraceBadges';
 import { OutageDock, OutageLayer } from './OutageLayer';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -33,12 +32,12 @@ import { motionMs } from '../lib/motion';
 import { centerOf, pointInBox } from '../lib/math';
 import { pathKey } from '../depth/tree';
 
-import { explaining } from '../presentation/stepContext';
+import { beatOf, dimming, stagingOf, storyOn } from '../presentation/scene';
 import { BuildUpStyles } from './BuildUpStyles';
+import { StoryStyles } from './StoryStyles';
 import { FramePreview } from './FramePreview';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
 import { buildUpOf, pickable } from '../presentation/buildUp';
-import { accentOf } from '../render/theme/tokens';
 import { lensFlow, useEditorStore } from '../store/editorStore';
 import { PresentationPointer } from './presentation/PresentationPointer';
 import { edgeIndex, nodeIndex, selectSequenceMessage, sequenceNodes } from '../store/selectors';
@@ -47,6 +46,7 @@ import { pointer, useUiStore, viewingIn } from '../store/uiStore';
 import { useAuthoring } from '../store/authoring';
 import { onCancelGestures } from '../commands/experience';
 import { useThemeValue } from '../theme/useTheme';
+import { useExplainAccent } from './useExplainAccent';
 import { DiagramTheme } from './DiagramTheme';
 import { StyleBackdrop } from './StyleBackdrop';
 import { ATTACH_DWELL_MS, evaluateAttachCandidates, isAttachableType } from './dragTargets';
@@ -90,6 +90,7 @@ import {
 } from './projection';
 import { sameGuides, type Guide } from './snapping';
 import { NO_DRAG_SNAP, NO_GUIDES, snapChanges, snapResizeChanges, type DragLink, type DragSnapContext, type NodeLookup } from './dragSnap';
+import { droppedPositions, streamPositions, type Streamed } from './dragStream';
 import { CanvasLegend } from './CanvasLegend';
 import { useMakeRoom } from './useMakeRoom';
 import { makeRoomBand, viewAcross, type MakeRoomLine as MakeRoomBandLine } from './makeRoomBand';
@@ -461,19 +462,24 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   const displayEdges = useEditorStore((state) => visibleEdgesForPlayback(state.document, state.flowPlayback));
   const selection = useEditorStore((state) => state.selection);
   const mode = useEditorStore((state) => state.mode);
-  const explainActive = useEditorStore((state) => state.flowPlayback.active);
-  // Whether the presentation is singling something out. A scene (a step that lights nothing) and a
-  // room shown as a whole are presented with nothing dimmed: the diagram as it is.
-  const explainDimming = useEditorStore(explaining);
+  // Whether the presentation is singling something out. A scene (a step that lights nothing), a
+  // room shown as a whole, and the opening and closing of a flow are presented with nothing
+  // dimmed: the diagram as it is (`presentation/scene.ts`).
+  const explainDimming = useEditorStore(dimming);
+  // The viewer (`viewingIn`): the canvas is read, whatever the reason. A tap chooses what
+  // to read about (`selectSharedNode`); nothing is dragged, connected or offered.
+  const viewing = useUiStore(viewingIn);
+  // A story being told (the editor's own presentation, or a flow read in the viewer), and where in
+  // it: what its motion and its staging are styled by (`data-story`, `data-beat`). One attribute
+  // each, so a beat costs no per-shape work.
+  const story = useEditorStore((state) => (storyOn(state, viewing) ? stagingOf(state) : undefined));
+  const beat = useEditorStore((state) => (storyOn(state, viewing) ? (beatOf(state.flowPlayback) ?? undefined) : undefined));
   // The opening and closing overviews light the whole path at full strength; a step lights one
   // interaction. One attribute on the container, so the switch costs no per-node work.
   const explainOverview = useEditorStore((state) => state.flowPlayback.active && state.flowPlayback.stage !== undefined);
   // The presentation's one accent — the flow's own colour when it has one, else the selection
   // colour — handed to every arrival ring, boundary outline and caption through a single variable.
-  const explainAccent = useEditorStore((state) => {
-    if (!state.flowPlayback.active || !state.flowPlayback.flowId) return undefined;
-    return playbackFlowOf(state.document, state.flowPlayback.flowId, state.flowPlayback.sequenceNodeId, state.flowPlayback.walk)?.accent;
-  });
+  const explainAccent = useExplainAccent();
   const focusActive = useEditorStore((state) => state.focus.active);
   const traceActive = useUiStore((state) => state.traceIds !== null);
   // A flow merely selected (not presented) acts as a gentler lens — see
@@ -590,9 +596,6 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   }, [inRoom, openFitDocumentId, documentId, documentNodes, openFitWidth, openFitHeight, setViewport]);
 
   const tracing = useUiStore((state) => state.flowTrace !== null);
-  // The viewer (`viewingIn`): the canvas is read, whatever the reason. A tap chooses what
-  // to read about (`selectSharedNode`); nothing is dragged, connected or offered.
-  const viewing = useUiStore(viewingIn);
   // One answer for everything that draws: the editor is on screen, nothing is being presented
   // (`store/authoring.ts`), and no flow is being traced. Never `mode` alone: the viewer is not a
   // presentation, and asked of `mode` it would be handed handles and menus.
@@ -679,6 +682,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   /** Rectangles of everything not being dragged, and the connectors to them, rebuilt once per gesture. */
   const dragSnap = useRef<DragSnapContext>(NO_DRAG_SNAP);
   const draggingIds = useRef<Set<string>>(new Set());
+  /** Where the gesture's frames have put what it moves: what a drop commits (`dragStream.ts`). */
+  const streamed = useRef<Streamed>(new Map());
   /** Same idea for a resize gesture — resize starts inside `DraftNodeView`,
    *  not `onNodeDragStart`, so this is (re)built lazily, the first frame a
    *  new resizing node id is seen, rather than eagerly at gesture start. */
@@ -1230,6 +1235,12 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         useUiStore.getState().setDragCapsule(null);
       }
 
+      // Kept as it is asked for, not read back after React has drawn it: a release can come first.
+      if (draggingIds.current.size > 0) {
+        streamPositions(streamed.current, snapped.changes, draggingIds.current, sweptDescendants.current, (id) =>
+          nodeIndex(useEditorStore.getState().document.nodes).get(id),
+        );
+      }
       setNodes((current) => {
         const next = new NodeChangeset(snapped.changes).applyTo(current);
         return sweepDescendants(next, sweptDescendants.current, useEditorStore.getState().document);
@@ -1478,6 +1489,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
 
       const moving = new Set(dragged.map((node) => node.id));
       draggingIds.current = moving;
+      streamed.current = new Map();
 
       const swept = new Map<string, string[]>();
       const byId = nodeIndex(state.document.nodes);
@@ -1596,6 +1608,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       useEditorStore.getState().endInteraction();
       useUiStore.getState().setInteractionActive(false);
       draggingIds.current = new Set();
+      streamed.current = new Map();
       dragSnap.current = NO_DRAG_SNAP;
       lastEdgeProbe.current = null;
       sweptDescendants.current = new Map();
@@ -1610,12 +1623,10 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     }
     const state = useEditorStore.getState();
     const draggedIds = draggingIds.current;
-    const rfNodes = getNodes();
-    const positions = new Map(
-      rfNodes
-        .filter((node) => draggedIds.has(node.id))
-        .map((node) => [node.id, { x: node.position.x, y: node.position.y }] as const),
-    );
+    // Where the gesture's own frames left each shape, never where React Flow says its nodes are:
+    // that is the last frame drawn, and a release can arrive before the last moves are (see
+    // `dragStream.ts`). The document then said one place and the canvas showed another.
+    const positions = droppedPositions(getNodes(), draggedIds, streamed.current);
 
     const singleId = draggedIds.size === 1 && sweptDescendants.current.size === 0 ? [...draggedIds][0]! : null;
     const armedHost = useUiStore.getState().attachArmedTarget;
@@ -1670,6 +1681,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     state.endInteraction(singleId && (armedHost || armedEdge) ? 'Attach' : label);
     useUiStore.getState().setInteractionActive(false);
     draggingIds.current = new Set();
+    streamed.current = new Map();
     dragSnap.current = NO_DRAG_SNAP;
     lastEdgeProbe.current = null;
     sweptDescendants.current = new Map();
@@ -2422,6 +2434,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       data-attach-drag={carryingCapsule ? 'true' : undefined}
       data-explain={explainDimming ? 'on' : undefined}
       data-explain-stage={explainOverview ? 'overview' : undefined}
+      data-story={story}
+      data-beat={beat}
       data-focus={focusActive ? 'on' : undefined}
       data-trace={traceActive ? 'on' : undefined}
       data-make-room={makingRoom ? (makeRoomLine?.axis ?? 'armed') : undefined}
@@ -2431,11 +2445,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       data-pencil={drawing ? pencil : undefined}
       data-junction-placing={placingJunction ? 'true' : undefined}
       data-recovery-connecting={recoveryConnect ? 'true' : undefined}
-      style={
-        explainActive
-          ? ({ '--dc-explain-accent': explainAccent ? accentOf(theme, explainAccent).chip : theme.selection } as CSSProperties)
-          : undefined
-      }
+      style={explainAccent ? ({ '--dc-explain-accent': explainAccent } as CSSProperties) : undefined}
       onPointerDownCapture={onCanvasPressStart}
       onPointerMoveCapture={onCanvasPressMove}
       onPointerUpCapture={cancelLongPress}
@@ -2630,6 +2640,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         {authoring && <FramePreview />}
       </ReactFlow>
       <BuildUpStyles />
+      <StoryStyles />
     </div>
   );
 });

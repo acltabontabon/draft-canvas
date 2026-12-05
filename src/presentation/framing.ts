@@ -11,7 +11,9 @@
  *             move reads as continuity rather than a cut.
  *   `fit`   — it is too big, too small, or too far: the camera recomposes around it, never closer
  *             than `STEP_MAX_ZOOM` (two shapes must not fill the screen) and, for a long handoff,
- *             as wide as it takes.
+ *             as wide as it takes. A camera that has to recompose looks one step ahead: where the
+ *             step after still reads in the same frame, it is composed in, so the next press is
+ *             answered `stay` and the story's next move is on screen before it is told.
  *
  * The safe area is the view less the room presentation chrome needs (the control strip below, the
  * exit control above), so a framed interaction never lands under a card. Every input and output is
@@ -19,7 +21,7 @@
  * pass any view size.
  */
 import { centredIn, inView, inside, onScreen, usableArea, type Insets, type View } from '../camera/view';
-import type { Bounds } from '../document/geometry';
+import { boundsOf, type Bounds } from '../document/geometry';
 import type { DraftViewport } from '../document/types';
 
 // The view, its insets and the rectangle arithmetic are the camera's own (`camera/view.ts`), shared
@@ -65,12 +67,28 @@ function fittingZoom(box: Bounds, area: Bounds, padding: number, maxZoom: number
 }
 
 /**
+ * What a recomposition is composed around: the step, and the step after it where both still read
+ * in one frame (`READABLE_ZOOM`). Two steps too far apart for that are two frames, as they were:
+ * pulling back until both fit would show neither.
+ */
+function withAhead(box: Bounds, ahead: Bounds | null | undefined, safe: Bounds): Bounds {
+  if (!ahead) return box;
+  const both = boundsOf([box, ahead]);
+  if (!both) return box;
+  return fittingZoom(both, safe, STEP_PADDING, STEP_MAX_ZOOM) >= READABLE_ZOOM ? both : box;
+}
+
+/**
  * Where the camera should be for one step's composition `box` (flow space), given where it is now.
  * See the module comment for the three answers. A view with no room (zero size, or insets that eat
  * it) always answers `stay`: there is nothing to frame against yet, and moving blind is worse than
  * waiting for the next measurement.
+ *
+ * `ahead` is the composition of the step after, when there is one to look ahead to. It is read
+ * only by a camera that is recomposing anyway: it never moves a camera that already shows the
+ * step, and never lengthens a slide.
  */
-export function frameStep(box: Bounds, camera: DraftViewport, view: View, insets: Insets): Frame {
+export function frameStep(box: Bounds, camera: DraftViewport, view: View, insets: Insets, ahead?: Bounds | null): Frame {
   const safe = usableArea(view, insets);
   if (safe.width <= COMFORT_MARGIN * 2 || safe.height <= COMFORT_MARGIN * 2) return { camera, kind: 'stay' };
 
@@ -103,13 +121,14 @@ export function frameStep(box: Bounds, camera: DraftViewport, view: View, insets
 
   // Recompose. Keep the zoom the audience has already adjusted to when it is close enough to
   // ideal and the box still fits at it; otherwise take the ideal.
-  const ideal = fittingZoom(box, safe, STEP_PADDING, STEP_MAX_ZOOM);
+  const subject = withAhead(box, ahead, safe);
+  const ideal = fittingZoom(subject, safe, STEP_PADDING, STEP_MAX_ZOOM);
   const keepZoom =
     readable &&
     Math.abs(camera.zoom - ideal) / ideal <= ZOOM_TOLERANCE &&
-    box.width * camera.zoom <= safe.width - STEP_PADDING &&
-    box.height * camera.zoom <= safe.height - STEP_PADDING;
-  return { camera: centredIn(box, safe, keepZoom ? camera.zoom : ideal), kind: 'fit' };
+    subject.width * camera.zoom <= safe.width - STEP_PADDING &&
+    subject.height * camera.zoom <= safe.height - STEP_PADDING;
+  return { camera: centredIn(subject, safe, keepZoom ? camera.zoom : ideal), kind: 'fit' };
 }
 
 /**
@@ -144,6 +163,66 @@ export function frameOverview(box: Bounds, view: View, insets: Insets, maxZoom =
   return centredIn(box, safe, zoom);
 }
 
+/**
+ * The establishing view: the whole of what a presentation opens on and returns to, as large as the
+ * window shows it. Two things set it apart from an overview kept mid-story (`frameOverview`).
+ *
+ * The air round it is a share of the window, not a number of pixels: 64px either side is a wide
+ * border on a phone held sideways and no border at all on a wall, and a border that reads as one
+ * is the difference between a diagram that fills the room and one parked in the middle of it.
+ *
+ * And it may be drawn larger than life where the window is larger than a desk's. `OVERVIEW_MAX_ZOOM`
+ * stops a two-shape flow becoming a poster on a laptop, but held on a projector it left the same
+ * flow a postage stamp in the middle of a wall: the window was four times the size and the picture
+ * none. The limit grows with the window from `ESTABLISH_REFERENCE`, the size it was chosen at, so
+ * a small diagram takes the same share of whatever it is shown on.
+ */
+const ESTABLISH_REFERENCE: View = { width: 1440, height: 900 };
+/** …and stops here: past twice life size a shape's own lines start to look like the subject. */
+const ESTABLISH_MAX_ZOOM = 2;
+const ESTABLISH_AIR = 0.05;
+const ESTABLISH_AIR_LEAST = 24;
+const ESTABLISH_AIR_MOST = 72;
+/**
+ * Below this the room is a thumbnail: nothing in it can be told apart from across a table, so
+ * showing all of it establishes nothing. The flow's own part of it is shown instead.
+ */
+export const ESTABLISH_LEAST_ZOOM = 0.4;
+
+/** The closest an establishing view goes in a window of this size. */
+export function establishingMaxZoom(view: View): number {
+  const scale = Math.min(view.width / ESTABLISH_REFERENCE.width, view.height / ESTABLISH_REFERENCE.height);
+  return Math.min(ESTABLISH_MAX_ZOOM, Math.max(OVERVIEW_MAX_ZOOM, scale));
+}
+
+/** The air an establishing view keeps round the picture, in screen pixels. */
+function establishingAir(safe: Bounds): number {
+  return Math.min(ESTABLISH_AIR_MOST, Math.max(ESTABLISH_AIR_LEAST, Math.min(safe.width, safe.height) * ESTABLISH_AIR));
+}
+
+/**
+ * The camera for a presentation's opening and closing: `box` centred in the room chrome leaves,
+ * with the same air on every side. Nothing is kept clear beside it for words: a column held empty
+ * for them was a third of the screen with nothing in it.
+ */
+export function frameEstablishing(box: Bounds, view: View, insets: Insets): DraftViewport {
+  const safe = usableArea(view, insets);
+  return centredIn(box, safe, fittingZoom(box, safe, establishingAir(safe), establishingMaxZoom(view)));
+}
+
+/**
+ * What a presentation opens on: the whole room when that still reads, so the audience sees where
+ * the story happens before it starts; otherwise the part of it the flow is told in. `room` and
+ * `flow` are flow-space boxes; `null` when there is neither.
+ */
+export function establishingBox(room: Bounds | null, flow: Bounds | null, view: View, insets: Insets): Bounds | null {
+  if (!room) return flow;
+  if (!flow) return room;
+  const safe = usableArea(view, insets);
+  if (safe.width <= 0 || safe.height <= 0) return room;
+  return fittingZoom(room, safe, establishingAir(safe), establishingMaxZoom(view)) >= ESTABLISH_LEAST_ZOOM ? room : flow;
+}
+
 /** The canvas's own limits (`minZoom`/`maxZoom` in `Canvas.tsx`): a frame never asks for more. */
 const CANVAS_MAX_ZOOM = 4;
 /** The gap a caption keeps from the picture it sits beside. */
@@ -157,23 +236,20 @@ const CAPTION_GAP = 16;
  * all of the frame is in view in both (down to the canvas's widest, where a very large one is
  * centred instead).
  *
- * `caption` is the footprint of the step's caption card, when it has one. The card sits in the
- * bottom-left corner, so the frame is fitted beside it or above it, whichever leaves the picture
- * larger: an authored view must never end up under the words about it.
+ * `caption` is the footprint of the step's words, when it has any. An authored view is all
+ * picture, with no corner left over for them, so the frame is fitted above the row they take: it
+ * must never end up under the words about it. Never beside them: a column kept clear down one side
+ * pushed the picture off centre for the sake of a card a third as tall as the window.
  */
 export function fitFrame(frame: Bounds, view: View, insets: Insets, caption?: View): DraftViewport {
   const fit = (area: Bounds): DraftViewport =>
     centredIn(frame, area, Math.min(CANVAS_MAX_ZOOM, fittingZoom(frame, area, 0, CANVAS_MAX_ZOOM)));
   const safe = usableArea(view, insets);
   if (!caption) return fit(safe);
-  const beside = usableArea(view, { ...insets, left: insets.left + caption.width + CAPTION_GAP });
   const above = usableArea(view, { ...insets, bottom: insets.bottom + caption.height + CAPTION_GAP });
-  const roomy = (area: Bounds) => area.width > 1 && area.height > 1;
-  if (!roomy(beside) && !roomy(above)) return fit(safe);
-  if (!roomy(beside)) return fit(above);
-  if (!roomy(above)) return fit(beside);
-  const [a, b] = [fit(beside), fit(above)];
-  return a.zoom >= b.zoom ? a : b;
+  // A window too short to hold both shows the picture: the words can be read over it, and a
+  // picture squeezed into what they leave could not be read at all.
+  return above.width > 1 && above.height > 1 ? fit(above) : fit(safe);
 }
 
 /**
@@ -221,44 +297,4 @@ export function coveredBy(view: Bounds, cover: Bounds | null): Insets {
   // wide and as tall as the canvas.
   if (view.width - Math.min(fromLeft, fromRight) < NARROWEST_VIEW_BESIDE) return none;
   return fromRight <= fromLeft ? { ...none, right: fromRight } : { ...none, left: fromLeft };
-}
-
-/** Which corner of the canvas the step caption sits in — chosen to keep off the interaction. */
-export type CaptionCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
-
-const CORNERS: readonly CaptionCorner[] = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
-
-/** Where a caption of `size` sits for each corner, inside the safe area. */
-function captionBoxAt(corner: CaptionCorner, view: View, insets: Insets, size: View): Bounds {
-  const safe = usableArea(view, insets);
-  const x = corner.endsWith('left') ? safe.x : safe.x + safe.width - size.width;
-  const y = corner.startsWith('top') ? safe.y : safe.y + safe.height - size.height;
-  return { x, y, width: size.width, height: size.height };
-}
-
-function overlapArea(a: Bounds, b: Bounds): number {
-  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
-  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-  return width > 0 && height > 0 ? width * height : 0;
-}
-
-/**
- * The corner a step caption should sit in so it covers none of the interaction — `focus` is the
- * framed box on screen. Bottom-left is the editorial default (a caption under the picture, beside
- * the strip's start); the others are tried in order and the first clear one wins, else the one that
- * covers the least. `null` focus (nothing framed) keeps the default.
- */
-export function captionCornerFor(focus: Bounds | null, view: View, insets: Insets, size: View): CaptionCorner {
-  if (!focus) return 'bottom-left';
-  let best: CaptionCorner = 'bottom-left';
-  let least = Number.POSITIVE_INFINITY;
-  for (const corner of CORNERS) {
-    const area = overlapArea(captionBoxAt(corner, view, insets, size), focus);
-    if (area === 0) return corner;
-    if (area < least) {
-      least = area;
-      best = corner;
-    }
-  }
-  return best;
 }

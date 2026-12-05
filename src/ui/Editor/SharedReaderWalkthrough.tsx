@@ -6,8 +6,10 @@ import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 
 /** Manual navigation stays below the canvas; the complete step list opens only when requested. */
-export function SharedReaderWalkthrough({ flow, stories, playback, availableHeight, onJump, onNext, onPrevious }: {
+export function SharedReaderWalkthrough({ flow, stories, playback, availableHeight, fullScreen, onFullScreen, onJump, onNext, onPrevious }: {
   flow: DraftFlow; stories: StepStory[]; playback: FlowPlaybackController; availableHeight: number;
+  /** Whether the window is the whole screen now; `null` where it cannot be made so, and nothing offers it. */
+  fullScreen: boolean | null; onFullScreen: () => void;
   onJump: (step: number) => void; onNext: () => void; onPrevious: () => void;
 }) {
   const [stepsOpen, setStepsOpen] = useState(false);
@@ -49,7 +51,7 @@ export function SharedReaderWalkthrough({ flow, stories, playback, availableHeig
       <div className="dc-reader-story" aria-live="polite"><h2>{story?.headline || (complete ? 'Walkthrough complete' : flow.title)}</h2><p>{story?.caption || (complete ? 'Start again or explore the diagram.' : 'Move through the steps at your own pace.')}</p></div>
       <div className="dc-reader-player">
         <Button className="dc-reader-step-trigger" ref={trigger} aria-label="Browse walkthrough steps" aria-expanded={stepsOpen} aria-controls={panelId} onClick={() => setStepsOpen(!stepsOpen)}><span className="dc-reader-position">{playback.current ? `${playback.step} / ${stories.length}` : complete ? `${stories.length} / ${stories.length}` : `${stories.length} ${stories.length === 1 ? 'step' : 'steps'}`}</span><Icon name={stepsOpen ? 'down' : 'up'} size={12} /></Button>
-        <div><Button icon="back" title="Previous step (←)" disabled={!playback.active || playback.stage === 'opening'} onClick={() => { setStepsOpen(false); onPrevious(); }}>Back</Button><Button variant="solid" title="Next step (→)" onClick={() => { setStepsOpen(false); onNext(); }}>{complete ? 'Start again' : !playback.current ? 'Start walkthrough' : playback.step === stories.length ? 'Finish' : 'Next'}<Icon name="forward" size={13} /></Button></div>
+        <div>{fullScreen !== null && <Button className="dc-reader-fullscreen" variant="quiet" icon={fullScreen ? 'fullscreenExit' : 'fullscreen'} active={fullScreen} title={fullScreen ? 'Leave full screen (F)' : 'Full screen (F)'} aria-label={fullScreen ? 'Leave full screen' : 'Full screen'} onClick={onFullScreen} />}<Button icon="back" title="Previous step (←)" disabled={!playback.active || playback.stage === 'opening'} onClick={() => { setStepsOpen(false); onPrevious(); }}>Back</Button><Button variant="solid" title="Next step (→)" onClick={() => { setStepsOpen(false); onNext(); }}>{complete ? 'Start again' : !playback.current ? 'Start walkthrough' : playback.step === stories.length ? 'Finish' : 'Next'}<Icon name="forward" size={13} /></Button></div>
       </div>
     </section>
   );

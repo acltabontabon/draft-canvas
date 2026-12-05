@@ -68,6 +68,7 @@ export function sameFollow(a: FollowState | null, b: FollowState | null): boolea
     a.sequenceNodeId === b.sequenceNodeId &&
     a.step === b.step &&
     a.stage === b.stage &&
+    a.staging === b.staging &&
     a.viewport.x === b.viewport.x &&
     a.viewport.y === b.viewport.y &&
     a.viewport.zoom === b.viewport.zoom &&

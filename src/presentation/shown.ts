@@ -17,7 +17,8 @@ import { playbackFlowOf } from '../document/sequenceFlow';
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import type { FlowPlaybackState } from '../store/editorStore';
 import { buildUpOf } from './buildUp';
-import { explaining, stepContextOf } from './stepContext';
+import { dimming } from './scene';
+import { stepContextOf } from './stepContext';
 
 /** How one shape or connector is drawn beyond its own look: the export renderer's `Decoration`. */
 export interface Strength {
@@ -36,8 +37,8 @@ export interface RoomShown {
 
 /** The canvas's explain tiers (`canvas.css`): the step being told, what has been told, the rest. */
 export const SHOWN_TIERS = {
-  node: { hidden: { opacity: 0.38, filter: 'grayscale(0.45)' }, shown: { opacity: 0.72, filter: 'grayscale(0.15)' }, crossed: { opacity: 0.92 } },
-  edge: { hidden: { opacity: 0.3 }, shown: { opacity: 0.62 } },
+  node: { hidden: { opacity: 0.24, filter: 'grayscale(0.7)' }, shown: { opacity: 0.72, filter: 'grayscale(0.15)' }, crossed: { opacity: 0.92 } },
+  edge: { hidden: { opacity: 0.18 }, shown: { opacity: 0.62 } },
 } as const;
 
 type Told = { document: DraftDocument; flowPlayback: FlowPlaybackState };
@@ -51,25 +52,25 @@ export function roomShown(state: Told): RoomShown {
       ? { ...document, nodes: document.nodes.filter((node) => !built.unseenNodes.has(node.id)), edges: document.edges.filter((edge) => !built.unseenEdges.has(edge.id)) }
       : document;
   const unseen = built ? `${[...built.unseenNodes].join(',')}|${[...built.unseenEdges].join(',')}` : '';
-  if (!explaining(state)) return { room, key: `plain:${unseen}`, node: () => undefined, edge: () => undefined };
+  // Only a step quietens anything: the opening and the closing show the room at full strength,
+  // as does a step that is a view of it (`dimming`).
+  if (!dimming(state)) return { room, key: `plain:${unseen}`, node: () => undefined, edge: () => undefined };
 
   const flow = flowPlayback.flowId ? playbackFlowOf(document, flowPlayback.flowId, flowPlayback.sequenceNodeId, flowPlayback.walk) : undefined;
   const context = stepContextOf(state);
-  // The opening and the closing lift everything told to full strength (`data-explain-stage`).
-  const overview = flowPlayback.stage !== undefined;
   return {
     room,
-    key: `told:${flowPlayback.flowId ?? ''}:${flowPlayback.step}:${flowPlayback.stage ?? ''}:${unseen}`,
+    key: `told:${flowPlayback.flowId ?? ''}:${flowPlayback.step}:${unseen}`,
     node: (node) => {
       if (context?.containing.has(node.id)) return undefined;
       const tier = nodeTierInPlayback(flow, document.edges, node.id, flowPlayback);
-      if (tier === 'active' || (tier === 'shown' && overview)) return undefined;
+      if (tier === 'active') return undefined;
       if (tier === 'shown') return SHOWN_TIERS.node.shown;
       return context?.crossed.has(node.id) ? SHOWN_TIERS.node.crossed : SHOWN_TIERS.node.hidden;
     },
     edge: (edge) => {
       const tier = edgeTierInPlayback(flow, edge.id, flowPlayback);
-      if (tier === 'active' || (tier === 'shown' && overview)) return undefined;
+      if (tier === 'active') return undefined;
       return tier === 'shown' ? SHOWN_TIERS.edge.shown : SHOWN_TIERS.edge.hidden;
     },
   };

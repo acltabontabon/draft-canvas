@@ -113,7 +113,8 @@ async function expectInViewAndClearOfChrome(page: Page, card: Box) {
   expect(card.x + card.width).toBeLessThanOrEqual(viewport.width);
   expect(card.y + card.height).toBeLessThanOrEqual(viewport.height);
   expect(overlaps(card, (await page.locator('.dc-explain').boundingBox())!)).toBe(false);
-  expect(overlaps(card, (await page.locator('.dc-present-exit').boundingBox())!)).toBe(false);
+  // The strip holds the one way out while a flow is told: there is no control in the corner to clear.
+  await expect(page.locator('.dc-present-exit')).toHaveCount(0);
 }
 
 test.describe('Presentation callouts', () => {

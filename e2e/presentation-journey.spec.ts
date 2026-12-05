@@ -101,7 +101,7 @@ test.describe('Presentation journey', () => {
       await expect(page.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
       await expect(page.locator('.dc-editor')).toHaveAttribute('data-mode', 'present');
       await expect(page.locator('.dc-explain-count')).toHaveText(step);
-      await expect(page.locator('.dc-present-caption')).toContainText('Step 2 of');
+      await expect(page.locator('.dc-present-caption')).toBeVisible();
       await expect(page.locator('.dc-edge[data-active="true"]')).toHaveCount(1);
       await expect(page.locator('.dc-depth-sheet')).toHaveCount(0);
       expect(writes).toHaveLength(1);
@@ -121,7 +121,8 @@ test.describe('Presentation journey', () => {
     // whole path lit at once, with no single step active and nothing speaking yet.
     const opening = page.locator('.dc-present-card[data-kind="opening"]');
     await expect(opening).toContainText('Submit command');
-    await expect(opening).toContainText('7 steps');
+    // How many steps is said once, by the strip (below): the title does not repeat it.
+    await expect(opening).not.toContainText('7 steps');
     await expect(opening.locator('.dc-present-route')).toContainText('Client');
     await expect(page.locator('.dc-canvas[data-explain-stage="overview"]')).toBeVisible();
     await expect(page.locator('.dc-edge[data-shown="true"]')).toHaveCount(7);
@@ -140,7 +141,8 @@ test.describe('Presentation journey', () => {
     await expect(page.locator('.dc-node[data-explain-role="target"] .dc-emphasis[data-role="target"]')).toHaveCount(1);
     await expect(page.locator('.dc-node[data-explain-role="source"] .dc-emphasis[data-role="source"]')).toHaveCount(1);
     const caption = page.locator('.dc-present-caption');
-    await expect(caption).toContainText('Step 1 of 7');
+    // Which step this is belongs to the strip; the words are the story.
+    await expect(caption).not.toContainText('Step 1');
     await expect(caption).toContainText('Client');
     await expect(caption).toContainText('Command API');
     // Client sits outside the Command side boundary; the API inside it — the crossing is named.
@@ -307,10 +309,14 @@ test.describe('Presentation journey', () => {
     // The words wait for the picture: while the room is on its way, no caption shows and the strip
     // says what it said. Watched from inside the page, since the move is over in under a second.
     await page.evaluate(() => {
-      const seen: { caption: string | null; title: string | null }[] = [];
+      const seen: { caption: string | null; title: string | null; signals: number }[] = [];
       const look = () => {
         if (!document.querySelector('.react-flow[data-depth-moving]')) return;
-        seen.push({ caption: document.querySelector('.dc-present-caption')?.textContent ?? null, title: document.querySelector('.dc-explain-flow-title')?.textContent ?? null });
+        seen.push({
+          caption: document.querySelector('.dc-present-caption')?.textContent ?? null,
+          title: document.querySelector('.dc-explain-flow-title')?.textContent ?? null,
+          signals: document.querySelectorAll('.dc-signal').length,
+        });
       };
       const observer = new MutationObserver(look);
       observer.observe(document.querySelector('.dc-editor')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-depth-moving'] });
@@ -327,12 +333,16 @@ test.describe('Presentation journey', () => {
     await expect(page.locator('.dc-present-card')).toHaveCount(0);
     expect(into).toHaveLength(1);
     const between = await page.evaluate(() => {
-      const watch = (window as unknown as { __between: { seen: { caption: string | null; title: string | null }[]; stop: () => void } }).__between;
+      const watch = (window as unknown as { __between: { seen: { caption: string | null; title: string | null; signals: number }[]; stop: () => void } }).__between;
       watch.stop();
       return watch.seen;
     });
     expect(between.length).toBeGreaterThan(0);
     expect(between.filter((moment) => moment.caption !== null)).toEqual([]);
+    // The motion waits for the picture too: the step landed on is told once the room is there,
+    // where its signal used to play out under the flight and be over before anyone saw it.
+    expect(between.filter((moment) => moment.signals > 0)).toEqual([]);
+    await expect(page.locator('.dc-signal')).toHaveCount(1);
     expect(new Set(between.map((moment) => moment.title))).toEqual(new Set(['A visit']));
 
     await page.keyboard.press('ArrowRight');

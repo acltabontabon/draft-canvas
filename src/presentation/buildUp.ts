@@ -18,8 +18,14 @@ import { playbackFlowOf } from '../document/sequenceFlow';
 import type { DepthPath } from '../depth/tree';
 import type { DraftDocument, DraftEdge, DraftFlow, DraftNode } from '../document/types';
 import type { FlowPlaybackState } from '../store/editorStore';
+import { firstSteps, flowPlanOf } from './flowPlan';
+import { isolationOf } from './isolation';
 import { proposedAround, unseenForShow, type Unseen } from './proposedShown';
-import { resolveFlowSteps, type FlowPlaybackStep } from './steps';
+import { stagingFor } from './scene';
+import type { FlowPlaybackStep } from './steps';
+
+// Where it always was, for its callers: the reading itself is the plan's (`flowPlan.ts`).
+export { firstSteps };
 
 export interface BuildUp {
   /** Not reached yet: not drawn, and not there to point at. */
@@ -46,26 +52,6 @@ const NONE: ReadonlySet<string> = new Set();
 const NOTHING_UNSEEN: Unseen = { nodes: NONE, edges: NONE };
 const NO_NODES: readonly DraftNode[] = [];
 const NO_WAITS: ReadonlyMap<string, RevealWait> = new Map();
-
-/** The first step (1-based, as playback counts them) that names each shape and connector. */
-export function firstSteps(steps: readonly FlowPlaybackStep[]): { nodes: Map<string, number>; edges: Map<string, number> } {
-  const nodes = new Map<string, number>();
-  const edges = new Map<string, number>();
-  const first = (map: Map<string, number>, id: string, step: number) => {
-    if (!map.has(id)) map.set(id, step);
-  };
-  for (const entry of steps) {
-    for (const edge of entry.edges) {
-      first(edges, edge.id, entry.step);
-      // A connector arrives with what it joins: one end without the other is a line to nowhere.
-      first(nodes, edge.source, entry.step);
-      first(nodes, edge.target, entry.step);
-    }
-    // The shape a step goes inside is among these (`resolveFlowStep`).
-    for (const node of entry.extraNodes) first(nodes, node.id, entry.step);
-  }
-  return { nodes, edges };
-}
 
 /** There from the start: the step of what nobody names, and of a Boundary that holds any of it. */
 const CONTEXT = 0;
@@ -209,7 +195,17 @@ export type BuildUpState = 'unseen' | 'arriving' | null;
 // kept against the two objects it is worked out from, as `stepContextOf` keeps its own.
 const cache = new WeakMap<FlowPlaybackState, WeakMap<DraftDocument, BuildUp | null>>();
 
-/** The build-up at the moment being presented, or `null` when nothing is being built up. */
+/**
+ * What is not in the picture at the moment being presented, and what has just come into it, or
+ * `null` when all of the room is.
+ *
+ * Three things leave something out, by this one means. A flow its author built up
+ * (`DraftFlow.buildUp`). A presenter who asked for the flow to unfold, which is the same reading
+ * of the same steps, less the opening: nobody wrote this flow to begin on an empty canvas, so it
+ * opens on the room like any other and unfolds from the first step. And a presenter who asked for
+ * the flow alone (`isolation.ts`), while a step is told: the opening and the closing show the
+ * room it happens in, and a step that is a view of the diagram shows the diagram.
+ */
 export function buildUpOf(state: { document: DraftDocument; flowPlayback: FlowPlaybackState; path?: DepthPath; outer?: DraftDocument | null }): BuildUp | null {
   const { flowPlayback, document } = state;
   if (!flowPlayback.active || !flowPlayback.flowId) return null;
@@ -220,7 +216,9 @@ export function buildUpOf(state: { document: DraftDocument; flowPlayback: FlowPl
   const flow: DraftFlow | undefined = playbackFlowOf(document, flowPlayback.flowId, flowPlayback.sequenceNodeId, flowPlayback.walk);
   // A step may show the design as it is: what is drawn as proposed is unseen at that step, by the
   // same means as what a built-up telling has not reached (`proposedShown.ts`).
-  const steps = flow && (flow.buildUp || flow.steps.some((step) => step.show === 'existing')) ? resolveFlowSteps(flow, document.edges, document.nodes) : undefined;
+  const staging = stagingFor(flow, flowPlayback);
+  const plan = flow && (staging !== 'spotlight' || flow.steps.some((step) => step.show === 'existing')) ? flowPlanOf(flow, document.edges, document.nodes) : undefined;
+  const steps = plan?.steps;
   const at = steps && !flowPlayback.stage ? steps[flowPlayback.step - 1] : undefined;
   // What the step lights stays in the picture: its connector, that connector's ends and its extras.
   const asItIs = at?.show === 'existing'
@@ -229,8 +227,13 @@ export function buildUpOf(state: { document: DraftDocument; flowPlayback: FlowPl
         edges: at.edges.map((edge) => edge.id),
       })
     : NOTHING_UNSEEN;
-  let built = flow?.buildUp && steps ? buildUpAt(steps, document.edges, flowPlayback, document.nodes) : null;
+  const unfolding = staging === 'unfold' && (flow?.buildUp === true || flowPlayback.stage !== 'opening');
+  let built = unfolding && steps ? buildUpAt(steps, document.edges, flowPlayback, document.nodes) : null;
   if (asItIs.nodes.size > 0 || asItIs.edges.size > 0) built = withUnseen(built, asItIs);
+  if (staging === 'isolation' && plan && at && !at.scene) {
+    const apart = isolationOf(plan, document.nodes, document.edges);
+    if (apart.nodes.size > 0 || apart.edges.size > 0) built = withUnseen(built, apart);
+  }
   byDocument.set(document, built);
   return built;
 }

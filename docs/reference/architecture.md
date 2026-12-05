@@ -105,6 +105,31 @@ pairing stays free; an unusual one gets guidance, not rejection.
   the camera until guidance is requested again.
 - A flow is told in its own room. Leaving the room while presenting keeps the telling with the place
   left (`commands/telling.ts`), and coming back to that place carries it on from the same step.
+- A presentation is one projection of playback and the room (`presentation/scene.ts`), with no
+  second engine and no field of its own in the file. It is told in beats (establish, isolate,
+  follow, resolve): the whole view undimmed, then one interaction at a time, then the whole view
+  again. "Is something being told" (`explaining`) and "has the rest given way for it" (`dimming`)
+  are separate questions, so an opening can light a path without fading a diagram nobody has been
+  introduced to yet.
+- How much of the diagram stays in the picture is the presenter's (`flowPlayback.staging`; the
+  interface calls it Focus). Isolation and Unfold reuse build-up's unseen sets, so there is one
+  way to leave something out, with one set of rules for what is hidden, unpickable and unannounced.
+- Framing fits what is drawn, with equal room on every side; words do not reserve a column. A
+  step's words are placed by a pure function over the boxes the step occupies
+  (`presentation/narrativePlacement.ts`), with a preference for staying put.
+- A step's signal is chosen from the connector's own meaning (`presentation/interaction.ts`) and
+  drawn once on the connector's own path. Its variants, and every other rule that reaches all
+  shapes from the canvas root, live in a stylesheet mounted only while a story is told: the editor
+  presenting, or a flow read in the viewer (`canvas/StoryStyles.tsx`), because a browser keeps such
+  rules answered on every canvas change. A technology changes a signal only through the kind it
+  gave its shape; where two connectors of one step meet at a queue, a topic or a stream, the one
+  leaving waits for the one arriving, which says an order and no length of time.
+- A step says what its connector is tied to, from what the file already holds: the technology of
+  a store or messaging end, whether the connector cites source ("read in source", "inferred from
+  source", with one small mark on the connector while it is the step), and what is only proposed.
+  Code on the connector is shown under the words when asked for, never by itself.
+- A step through a linked Junction is worded by the shapes it joins (`junctions/narration.ts`):
+  the one reader of a Junction's link besides the architecture model, and for words only.
 - A flow reads as a sequence through one model (`sequence/build.ts`); **Draw the flow as a sequence**
   turns that reading into a native sequence.
 - Nothing writes a diagram in another tool's format. The native file is the interchange format; PNG

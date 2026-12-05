@@ -488,7 +488,7 @@ describe('presenting survives looking inside', () => {
     store.getState().setMode('present');
     store.getState().setFlowPlayback({ active: true, flowId: told.id, step });
     store.getState().setSelectedFlowId(told.id);
-    useUiStore.getState().setPresentation({ framing: 'manual', captionCorner: 'top-right', focus: { x: 1, y: 2, width: 3, height: 4 } });
+    useUiStore.getState().setPresentation({ framing: 'manual', narrative: 'top-right', focus: { x: 1, y: 2, width: 3, height: 4 } });
   }
 
   it('puts the telling down on the way in and picks it up at the same step on the way out', async () => {
@@ -506,7 +506,7 @@ describe('presenting survives looking inside', () => {
     expect(store.getState().selectedFlowId).toBe(told.id);
     // In the frame it was being told in, whoever had the camera, and with its caption where it sat.
     expect(arrival()).toEqual({ path: [], camera: AT_TOP });
-    expect(useUiStore.getState().presentation).toMatchObject({ framing: 'manual', captionCorner: 'top-right', focus: { x: 1, y: 2, width: 3, height: 4 } });
+    expect(useUiStore.getState().presentation).toMatchObject({ framing: 'manual', narrative: 'top-right', focus: { x: 1, y: 2, width: 3, height: 4 } });
     // No selection ring while presenting.
     expect(store.getState().selection.nodes).toEqual([]);
   });

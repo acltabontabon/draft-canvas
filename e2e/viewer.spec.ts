@@ -210,6 +210,60 @@ test.describe('a window too small to edit in', () => {
     await expect(page.getByRole('toolbar', { name: 'Create' })).toBeVisible();
   });
 
+  test('tells a flow with the story’s own motion, in the page only while it is told', async ({ page }) => {
+    await page.goto('/');
+    await openStarter(page, 'Microservices');
+    await resize(page, PHONE);
+    await expect(viewer(page)).toBeVisible();
+    const canvas = page.locator('.dc-canvas');
+    const sheet = page.locator('style[data-dc-story]');
+    // Read and not yet told: the canvas is the plain one, and nothing reaches into its shapes.
+    await expect(sheet).toHaveCount(0);
+    await expect(canvas).not.toHaveAttribute('data-story', /.+/);
+
+    const walkthrough = page.getByRole('region', { name: 'Flow walkthrough' });
+    await walkthrough.getByRole('button', { name: /Start walkthrough|Next/ }).click();
+    await expect(sheet).toHaveCount(1);
+    await expect(canvas).toHaveAttribute('data-story', 'spotlight');
+    await expect(canvas).toHaveAttribute('data-beat', /.+/);
+    // Still a reading: the viewer never presents, and keeps its own controls.
+    expect((await state(page)).mode).toBe('edit');
+    await expect(page.getByRole('region', { name: 'Flow playback' })).toHaveCount(0);
+
+    // Going to a level puts the flow down, and the sheet goes with it.
+    await page.getByRole('button', { name: 'Contents' }).click();
+    await page.getByRole('navigation', { name: 'Diagram levels' }).getByRole('button').first().click();
+    await expect.poll(() => page.evaluate(async () => (await import('/src/store/editorStore.ts')).useEditorStore.getState().flowPlayback.active)).toBe(false);
+    await expect(sheet).toHaveCount(0);
+    await expect(canvas).not.toHaveAttribute('data-story', /.+/);
+  });
+
+  test('reads a walkthrough on the whole screen when asked, and gives the screen back with the viewer', async ({ page }) => {
+    await page.goto('/');
+    await openStarter(page, 'Microservices');
+    test.skip(!(await page.evaluate(() => document.fullscreenEnabled)), 'this browser cannot make a page full screen');
+    // The person's own diagram, read by choice in a window that could edit it.
+    await page.evaluate(async () => (await import('/src/commands/experience.ts')).setViewOnly(true));
+    await expect(viewer(page)).toBeVisible();
+    const isFull = () => page.evaluate(() => document.fullscreenElement !== null);
+    const walkthrough = page.getByRole('region', { name: 'Flow walkthrough' });
+    await walkthrough.getByRole('button', { name: 'Full screen' }).click();
+    await expect.poll(isFull).toBe(true);
+    await expect(walkthrough.getByRole('button', { name: 'Leave full screen' })).toBeVisible();
+    // The key is the window's, with the focus still on the button that was pressed.
+    await page.keyboard.press('f');
+    await expect.poll(isFull).toBe(false);
+    await page.keyboard.press('f');
+    await expect.poll(isFull).toBe(true);
+    // Nothing was presented for it, and nothing changed.
+    expect((await state(page)).mode).toBe('edit');
+
+    // Back to drawing: the screen that the walkthrough took is given back.
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(editor(page)).toBeVisible();
+    await expect.poll(isFull).toBe(false);
+  });
+
   test('is laid out for a reader: nothing overflows, controls are large enough, and it reads well to assistive technology', async ({ page }) => {
     await page.goto('/');
     await openStarter(page, 'Microservices');

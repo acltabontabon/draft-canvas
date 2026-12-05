@@ -5,12 +5,16 @@
  * Pure: reads resolved steps and nodes, never React or React Flow. The connector's own drawn
  * route is an optional input (`routeBoxes`, measured by the canvas from what is actually on
  * screen), because a bent or bundled connector can swing well outside the box its two endpoints
- * span, and a frame that cut its corner off would look like a mistake. Without it the endpoints
- * alone are used — which is also what a headless caller gets.
+ * span, and a frame that cut its corner off would look like a mistake. So are the words drawn on
+ * it (`labelBoxes`): a label sits wherever its route leaves room, which is as often outside the
+ * two shapes as between them, and a step framed without it showed the call and cut off what it
+ * was called. Without either the endpoints alone are used — which is also what a headless caller
+ * gets.
  */
 import { boundsOf, type Bounds } from '../document/geometry';
 import { lensNodeTier } from '../document/flow';
 import type { DraftEdge, DraftFlow, DraftNode, SeqMessage } from '../document/types';
+import { segmentBoxes } from '../lib/math';
 import { sequenceLayoutFor, sizingContext } from '../nodes/describe';
 import type { FlowPlaybackStep } from './steps';
 
@@ -23,6 +27,22 @@ export interface StepComposition {
   sources: string[];
   targets: string[];
 }
+
+/**
+ * What a step puts on stage, part by part, in the diagram's own units: the shapes it lights, the
+ * line between them and the words on that line. `StepComposition.bounds` is the one box round all
+ * of it, which is what a camera frames; a step's own words have to keep off the parts, and may sit
+ * in the empty middle of that box (`narrativePlacement.ts`).
+ */
+export interface Told {
+  shapes: Bounds[];
+  /** The route in short boxes, one a segment. */
+  route: Bounds[];
+  labels: Bounds[];
+}
+
+/** How wide a connector counts as, for something that must not sit on it: the line and its arrowhead. */
+const ROUTE_THICKNESS = 18;
 
 /** A boundary's header strip: where its name is drawn, and all the camera needs of a large one. */
 const BOUNDARY_HEADER_HEIGHT = 44;
@@ -102,6 +122,7 @@ export function stepComposition(
   step: FlowPlaybackStep,
   nodesById: ReadonlyMap<string, DraftNode>,
   routeBoxes?: ReadonlyMap<string, Bounds>,
+  labelBoxes?: ReadonlyMap<string, readonly Bounds[]>,
 ): StepComposition | null {
   // A step of a sequence is framed on its message and the two heads it runs between — the part of
   // the sequence the step is about — rather than on a sequence that may be several screens tall.
@@ -123,6 +144,8 @@ export function stepComposition(
     }
     const route = routeBoxes?.get(edge.id);
     if (route) boxes.push(route);
+    const labels = labelBoxes?.get(edge.id);
+    if (labels) boxes.push(...labels);
     if (source && target) {
       for (const boundary of crossedBoundaries(nodesById, source.id, target.id)) {
         if (!crossed.includes(boundary)) crossed.push(boundary);
@@ -173,4 +196,114 @@ export function flowOverviewBounds(
     }
   }
   return boundsOf(boxes);
+}
+
+/**
+ * The box everything drawn in a room takes up: every shape and boundary, and, where the canvas
+ * could measure them (`drawn`), the routes and words of its connectors. What a presentation
+ * establishes before a flow is told and returns to once it has been. `null` for an empty room.
+ *
+ * Every shape, not the shapes a flow touches: the opening is the architecture as it stands, with
+ * nothing yet picked out of it.
+ */
+export function roomContentBounds(nodes: readonly DraftNode[], drawn?: Iterable<Bounds>): Bounds | null {
+  const boxes: Bounds[] = nodes.map(rectOf);
+  if (boxes.length === 0) return null;
+  // Only alongside shapes: a route or a label measured in a room with nothing in it is a leftover
+  // of the room before, and framing it would open on empty canvas.
+  if (drawn) for (const box of drawn) boxes.push(box);
+  return boundsOf(boxes);
+}
+
+/**
+ * The parts of `step` (`Told`). `paths` and `labels` are what the canvas has drawn of its
+ * connectors (`canvas/drawnBoxes.ts`); without them a connector is taken as the straight line
+ * between its two shapes, which is where it is near enough when nothing has been drawn yet. A
+ * Boundary a step names is taken by its header strip: its box is most of the picture, and words
+ * that kept off all of it would have nowhere to go. A Boundary the step's connector crosses is lit
+ * along its outline while the step is told, so it is taken by that outline: its name and its four
+ * sides, and nothing of what it holds.
+ */
+export function toldOf(
+  step: FlowPlaybackStep,
+  nodesById: ReadonlyMap<string, DraftNode>,
+  paths?: ReadonlyMap<string, readonly { x: number; y: number }[]>,
+  labels?: ReadonlyMap<string, readonly Bounds[]>,
+): Told {
+  const told: Told = { shapes: [], route: [], labels: [] };
+  if (step.part) {
+    const host = nodesById.get(step.part.nodeId);
+    const box = sequenceStepBounds(host, step.part.message) ?? (host ? rectOf(host) : null);
+    if (box) told.shapes.push(box);
+    return told;
+  }
+  const seen = new Set<string>();
+  const add = (node: DraftNode | undefined) => {
+    if (!node || seen.has(node.id)) return;
+    seen.add(node.id);
+    told.shapes.push(
+      node.type === 'group' ? { x: node.x, y: node.y, width: Math.min(node.width, BOUNDARY_HEADER_WIDTH), height: Math.min(node.height, BOUNDARY_HEADER_HEIGHT) } : rectOf(node),
+    );
+  };
+  for (const edge of step.edges) {
+    const source = nodesById.get(edge.source);
+    const target = nodesById.get(edge.target);
+    add(source);
+    add(target);
+    const drawn = paths?.get(edge.id);
+    const line = drawn && drawn.length > 1 ? drawn : source && target ? [centreOf(source), centreOf(target)] : null;
+    if (line) told.route.push(...segmentBoxes(inShortRuns(line), ROUTE_THICKNESS));
+    for (const label of labels?.get(edge.id) ?? []) told.labels.push(label);
+    for (const crossed of crossedBoundaries(nodesById, edge.source, edge.target)) {
+      if (seen.has(crossed.id)) continue;
+      add(crossed);
+      told.shapes.push(...outlineOf(crossed));
+    }
+  }
+  for (const node of step.extraNodes) add(node);
+  return told;
+}
+
+/** A box's four sides, as strips the thickness a line counts as. */
+function outlineOf(box: Bounds): Bounds[] {
+  const half = ROUTE_THICKNESS / 2;
+  const across = { x: box.x - half, width: box.width + ROUTE_THICKNESS, height: ROUTE_THICKNESS };
+  const down = { y: box.y - half, width: ROUTE_THICKNESS, height: box.height + ROUTE_THICKNESS };
+  return [
+    { ...across, y: box.y - half },
+    { ...across, y: box.y + box.height - half },
+    { ...down, x: box.x - half },
+    { ...down, x: box.x + box.width - half },
+  ];
+}
+
+/** How far a run of a route may lean before it is cut in two: its box is then mostly the line. */
+const RUN_LEAN = 48;
+/** The most pieces one run is cut into. */
+const RUN_PIECES_MOST = 24;
+
+/**
+ * A route with its slanted runs cut short. A line takes part in placement as boxes, and the box of
+ * a long diagonal is the whole rectangle it crosses: a straight connector from one corner of the
+ * picture to the other would have claimed the entire screen, and its step's words would have had
+ * nowhere to go. Runs along an axis are already their own box and are left alone.
+ */
+function inShortRuns(points: readonly { x: number; y: number }[]): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  points.forEach((point, index) => {
+    const from = points[index - 1];
+    if (from) {
+      const pieces = Math.min(RUN_PIECES_MOST, Math.ceil(Math.min(Math.abs(point.x - from.x), Math.abs(point.y - from.y)) / RUN_LEAN));
+      for (let piece = 1; piece < pieces; piece++) {
+        const t = piece / pieces;
+        out.push({ x: from.x + (point.x - from.x) * t, y: from.y + (point.y - from.y) * t });
+      }
+    }
+    out.push({ x: point.x, y: point.y });
+  });
+  return out;
+}
+
+function centreOf(node: DraftNode): { x: number; y: number } {
+  return { x: node.x + node.width / 2, y: node.y + node.height / 2 };
 }
