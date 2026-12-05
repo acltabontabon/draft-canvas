@@ -108,6 +108,12 @@ export interface FollowState {
   step: number | null;
   /** The opening or closing overview rather than a numbered step, as `flowPlayback.stage`. */
   stage?: 'opening' | 'closing';
+  /**
+   * How much of the diagram the presenter chose to keep in the picture, as `flowPlayback.staging`
+   * (absent: all of it). Only the presenter's own choice travels: a flow its author built up is
+   * read as that from each follower's own copy of the flow.
+   */
+  staging?: 'isolation' | 'unfold';
 }
 
 export type RejectReason = 'view-only' | 'malformed' | 'limits' | 'too-much';
@@ -301,6 +307,9 @@ function readFollow(value: unknown): FollowState | null {
   if ((!sequenceNodeId && value.flowId !== null && flowId === null) || step === undefined) return null;
   if (value.stage !== undefined && value.stage !== 'opening' && value.stage !== 'closing') return null;
   const stage = value.stage;
+  // A way of staging this copy does not know is shown as all of the diagram, which every copy can
+  // do: the step and the camera are still the presenter's, and refusing them would lose both.
+  const staging = value.staging === 'isolation' || value.staging === 'unfold' ? value.staging : undefined;
   let view: FollowState['view'];
   if (value.view !== undefined) {
     if (!isRecord(value.view) || !isFiniteNumber(value.view.width) || !isFiniteNumber(value.view.height)) return null;
@@ -320,6 +329,7 @@ function readFollow(value: unknown): FollowState | null {
     ...(sequenceNodeId ? { sequenceNodeId } : {}),
     step,
     ...(stage ? { stage } : {}),
+    ...(staging ? { staging } : {}),
   };
 }
 

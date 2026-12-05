@@ -6,18 +6,50 @@
 import { categoryOf } from '../document/connectorSemantics';
 import { effectiveConnectorText } from '../document/edgeSemantics';
 import { displayNameFor } from '../document/factory';
-import type { DraftFlow, DraftNode } from '../document/types';
+import type { DraftEdge, DraftFlow, DraftNode } from '../document/types';
+import { isJunction } from '../junctions/groups';
+import { handoffAt, passedThrough, type ElsewhereMember, type Handoff, type HandoffSide } from '../junctions/narration';
 import type { FlowPlaybackStep } from './steps';
 
-/** The shapes a flow passes through, in the order its connectors first reach them. */
-export function routeOf(steps: readonly FlowPlaybackStep[], nodes: ReadonlyMap<string, DraftNode>): string[] {
+/**
+ * What a flow is told against, for naming what a Junction stands for (`junctions/narration.ts`):
+ * the room it is told in, the flow's own steps in order (what the flow itself says comes next is
+ * believed before anything the drawing suggests), and how to find a Junction's counterparts in
+ * other views. Without one, a step is named by its two ends exactly as they are labelled.
+ */
+export interface StepVoice {
+  nodes: readonly DraftNode[];
+  edges: readonly DraftEdge[];
+  steps: readonly FlowPlaybackStep[];
+  elsewhere?: (link: string) => readonly ElsewhereMember[];
+}
+
+/**
+ * The shapes a flow passes through, in the order its connectors first reach them.
+ *
+ * With a `voice`, a Junction the flow passes through is the way between two stops and not a stop:
+ * a linked pair used to be listed as it is labelled, twice over ("A → A"), and a route that said
+ * nothing of where the work went. One the flow only arrives at, or only leaves from, is still the
+ * end of what is told here and keeps its place, once for the pair.
+ */
+export function routeOf(steps: readonly FlowPlaybackStep[], nodes: ReadonlyMap<string, DraftNode>, voice?: StepVoice): string[] {
   const seen = new Set<string>();
   const names: string[] = [];
+  const told = voice ? steps.flatMap((step) => step.edges) : [];
   const add = (id: string) => {
     if (seen.has(id)) return;
     const node = nodes.get(id);
     if (!node) return;
     seen.add(id);
+    if (voice && isJunction(node)) {
+      if (passedThrough(voice.nodes, voice.edges, node, told)) return;
+      // The other end of a pair is the same stop.
+      const pair = node.link ? `link:${node.link}` : null;
+      if (pair) {
+        if (seen.has(pair)) return;
+        seen.add(pair);
+      }
+    }
     names.push(displayNameFor(node));
   };
   for (const step of steps) {
@@ -59,10 +91,57 @@ export interface StepStory {
   to?: string;
   /** The step's own caption, else what the connector says on the canvas. */
   caption?: string;
+  /**
+   * The Junction one of the two names was read through, and which half of the way the step shows:
+   * it `leaves` towards the Junction, or `arrives` from it. Said as the way, never as a participant.
+   */
+  via?: { label: string; leg: 'leaves' | 'arrives' };
+  /**
+   * What is known of a Junction whose far side cannot be named: where the line carries on, or that
+   * it does not. The headline keeps the Junction's own label, and this says the rest.
+   */
+  continues?: string;
 }
 
-/** The words a step is told with — every one already on the canvas or in the flow. */
-export function describeFlowStep(step: FlowPlaybackStep, nodes: ReadonlyMap<string, DraftNode>): StepStory {
+const junctionLabel = (junction: DraftNode): string => junction.text?.trim() || 'a Junction';
+
+/** What can be said of a Junction's far side when no shape can be named for it. */
+function unresolved(handoff: Exclude<Handoff, { state: 'resolved' }>, side: HandoffSide): string {
+  const label = junctionLabel(handoff.via);
+  switch (handoff.state) {
+    case 'elsewhere': {
+      const where = handoff.views > 1 ? `in ${handoff.views} other views` : handoff.where === null ? 'at the top of the diagram' : handoff.where ? `in ${handoff.where}` : 'in another view';
+      return side === 'after' ? `Continues at ${label} ${where}` : `Arrives from ${label} ${where}`;
+    }
+    case 'alone':
+      return `${label} is not drawn anywhere else`;
+    case 'several':
+      return side === 'after' ? `Continues from ${label} to ${handoff.count} shapes` : `Arrives at ${label} from ${handoff.count} shapes`;
+  }
+}
+
+/**
+ * The line under a step's two names when one of them was read through a Junction, or could not be:
+ * "leaves through A", "arrives through A", or what is known of where the line carries on.
+ */
+export function wayOf(story: Pick<StepStory, 'via' | 'continues'>): string | null {
+  if (story.continues) return story.continues;
+  if (story.via) return `${story.via.leg} through ${story.via.label}`;
+  return null;
+}
+
+/** The step's primary connectors either side of it in the flow: what the flow says came before and comes next. */
+function neighbours(step: FlowPlaybackStep, voice: StepVoice): { before?: DraftEdge; after?: DraftEdge } {
+  // `step` counts from one, so the entry before it is at `step - 2` and the one after at `step`.
+  return { before: voice.steps[step.step - 2]?.edge, after: voice.steps[step.step]?.edge };
+}
+
+/**
+ * The words a step is told with — every one already on the canvas or in the flow. With a `voice`,
+ * an end that is a Junction is named by the shape it stands for where that can be read, and what
+ * cannot be read is said (`junctions/narration.ts`).
+ */
+export function describeFlowStep(step: FlowPlaybackStep, nodes: ReadonlyMap<string, DraftNode>, voice?: StepVoice): StepStory {
   const primary = step.edge;
   // A step of a sequence: who the message is between, in the sequence's own names.
   if (step.part) {
@@ -80,8 +159,27 @@ export function describeFlowStep(step: FlowPlaybackStep, nodes: ReadonlyMap<stri
   }
   const source = nodes.get(primary.source);
   const target = nodes.get(primary.target);
-  const from = source ? displayNameFor(source) : 'Untitled';
-  const to = target ? displayNameFor(target) : 'Untitled';
+  let from = source ? displayNameFor(source) : 'Untitled';
+  let to = target ? displayNameFor(target) : 'Untitled';
+  let via: StepStory['via'];
+  let continues: string | undefined;
+  if (voice && ((source && isJunction(source)) || (target && isJunction(target)))) {
+    const { before, after } = neighbours(step, voice);
+    const read = (junction: DraftNode, side: HandoffSide) =>
+      handoffAt({ nodes: voice.nodes, edges: voice.edges, junction, side, hint: side === 'after' ? after : before, elsewhere: voice.elsewhere, nameOf: displayNameFor });
+    // Where it carries on to matters more than where it came from: with a Junction at both ends,
+    // the far one is the one named as the way.
+    const ahead = target && isJunction(target) ? read(target, 'after') : null;
+    const behind = source && isJunction(source) ? read(source, 'before') : null;
+    if (behind?.state === 'resolved') {
+      from = displayNameFor(behind.node);
+      via = { label: junctionLabel(behind.via), leg: 'arrives' };
+    } else if (behind) continues = unresolved(behind, 'before');
+    if (ahead?.state === 'resolved') {
+      to = displayNameFor(ahead.node);
+      via = { label: junctionLabel(ahead.via), leg: 'leaves' };
+    } else if (ahead) continues = unresolved(ahead, 'after');
+  }
   // `primary.label` alone left the caption silent on every connector whose meaning comes from its
   // relationship rather than typed text — see `effectiveConnectorText`.
   const caption =
@@ -91,7 +189,7 @@ export function describeFlowStep(step: FlowPlaybackStep, nodes: ReadonlyMap<stri
       target: target ? categoryOf(target) : undefined,
     }) ||
     undefined;
-  return { headline: `${from} to ${to}`, from, to, caption };
+  return { headline: `${from} to ${to}`, from, to, caption, ...(via ? { via } : {}), ...(continues ? { continues } : {}) };
 }
 
 /**

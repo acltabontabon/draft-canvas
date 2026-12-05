@@ -5,6 +5,7 @@ const COMMANDS: &[&str] = &[
     "host_ready",
     "report_state",
     "quit_ack",
+    "window_fullscreen",
     "open_handle",
     "save_document",
     "save_as",

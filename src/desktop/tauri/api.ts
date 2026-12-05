@@ -69,6 +69,7 @@ export function createTauriApi(): DesktopApi {
     },
     reportState: (state) => call('report_state', { state }),
     quitAck: (decision) => call('quit_ack', { decision }),
+    windowFullscreen: (on) => call('window_fullscreen', { on: on ?? null }),
 
     openHandle: (handle) => call('open_handle', { handle }),
     saveDocument: (handle, bytes, expectedStamp) =>

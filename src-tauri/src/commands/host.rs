@@ -8,7 +8,7 @@ use crate::quit::{self, QuitDecision};
 use crate::settings::{DesktopSettings, SettingsPatch};
 use crate::state::{AppState, HostEvent};
 use crate::util::lock;
-use crate::window::{apply_state, show_main, Platform, ReportedState};
+use crate::window::{apply_state, main_window, show_main, Platform, ReportedState};
 use serde::Serialize;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -99,6 +99,28 @@ pub async fn report_state(app: AppHandle, state: ReportedState) -> Result<(), Ap
         Ok(())
     })
     .await
+}
+
+/// The window made the whole screen for a presentation, or given back; with no `on`, only asked
+/// how it is. Answers with how the window is afterwards. The page's own Fullscreen API is the
+/// webview's, not the window's, so a presentation asks here instead (`src/lib/fullscreen.ts`).
+///
+/// It takes a yes or a no and nothing else: no window is named, sized or moved by the page.
+#[tauri::command]
+pub async fn window_fullscreen(app: AppHandle, on: Option<bool>) -> bool {
+    let Some(window) = main_window(&app) else {
+        return false;
+    };
+    let now = window.is_fullscreen().unwrap_or(false);
+    match on {
+        // Entering and leaving are animated where the system animates them, and the window says
+        // it has changed only once that is over: what was asked for and accepted is the answer.
+        Some(on) if on != now => match window.set_fullscreen(on) {
+            Ok(()) => on,
+            Err(_) => now,
+        },
+        _ => now,
+    }
 }
 
 #[tauri::command]

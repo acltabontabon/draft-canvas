@@ -115,13 +115,18 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   Use `src/canvas/EdgeLabels.tsx`, not React Flow's `<EdgeLabelRenderer>`.
 - Node mounts must not update React Flow's store. It measures new nodes in a batch; call
   `updateNodeInternals` only on a real size change.
+- A drop commits where the gesture's own frames left each shape (`canvas/dragStream.ts`), never
+  what `getNodes()` reports: that is the last frame React drew, and a release can arrive before
+  the last moves are drawn (`tests/drag-stream.test.ts`, and the same-frame journey in
+  `e2e/closest-attachments.spec.ts`).
 - Render handles in every mode, including presentation. Hide them with `visibility: hidden`, never
   `display: none` or opacity alone. Revealing a handle sets both `visibility: visible` and `opacity: 1`.
 - A stylesheet that is always loaded must not put `:has()` on a shape's or connector's wrapper, nor
   a rule over everything inside one: the browser keeps such rules answered on every canvas change
   whether or not they match, and that cost a third more main-thread time per drag. Styles that
-  need them are mounted only while their feature is on, as `canvas/BuildUpStyles.tsx` does
-  (`tests/performance.test.ts` holds the build-up names out of the always-loaded sheets).
+  need them are mounted only while their feature is on, as `canvas/BuildUpStyles.tsx` and
+  `canvas/StoryStyles.tsx` do (`tests/performance.test.ts` holds the build-up and story names out
+  of the always-loaded sheets).
 - Memoized routing and crossing plans must not retain planner scratch data through closures.
   Build returned lookup objects in module-level functions, as `planOf` in `crossings.ts` does.
 
@@ -146,9 +151,38 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Connector visuals have two renderers: `canvas/DraftEdgeView.tsx` and `edges/describe.ts`.
   Update both for badges, dashes, chips or other visual changes. Continuation and agent previews
   are not exported and reuse the shared ghost routing, dash and marker helpers.
-- Presentation is transient: `flowPlayback.stage` and `uiStore.presentation` are never saved,
-  undone or exported. Key signals and contour halos to the active transition; play once and remove
+- Presentation is transient: `flowPlayback.stage`, `staging` and `again`, and `uiStore.presentation`,
+  are never saved, undone or exported. Key signals and contour halos to the active transition
+  (`transitionKey`, which `again` re-keys for "Play this step again"); play once and remove
   outdated motion. Trace node silhouettes through `canvas/emphasis.ts`, never a surrounding box.
+- A step's signal says what kind of interaction is drawn (`presentation/interaction.ts`: request,
+  response, event, write, handoff, trace), read only from what the connector and its two ends
+  already say: never from a name or a caption, and from a technology only as the kind it gave
+  the shape it is assigned to (`messagingOf`: Kafka on a Queue is a stream; a connector carries
+  no technology). One stroke on the connector's own
+  drawn path (`canvas/presentation/EdgeSignal.tsx`), once; nothing loops, and with motion reduced
+  nothing travels. It states no rate, latency or delivery, and what is drawn as proposed is only
+  ever traced. The canvas asks through `presentation/stepSignal.ts`, which answers a string for
+  the step's own connector and shapes and `null` for every other. The variants are styled only
+  by `styles/story.css`, mounted while a story is told (`storyOn`): the editor presenting, or a
+  flow read in the viewer. A collaborator following along while still editing keeps the plain
+  stroke of `canvas.css`.
+- Where two connectors of one step meet at a queue, a topic or a stream, the one that leaves
+  waits for the one that arrives (`waitsOf`, bounded; `data-wait`). It is a delay on the same one
+  stroke and says an order, never a length of time. While a room change is in flight
+  (`presentation.crossing`) the step's signal and its landing are held and play once on arrival;
+  a per-shape or per-connector selector reads `crossing` only folded into a condition that is
+  false for everything but the step's own parts.
+- A step's connector that cites source wears one small mark while it is the step
+  (`canvas/presentation/EvidenceMark.tsx`, placed by `pointFromEnd`), and its words say "read in
+  source" or "inferred from source" (`presentation/evidence.ts`): never verified, confirmed or a
+  score. It is presentation chrome, never exported, and shows on no connector that is not being
+  told. What a step's words are tied to (technology of a store or messaging end, source, proposed)
+  is `presentation/stepChips.ts`, pure.
+- Code a step's connector carries is shown under the step's words only when asked for (`D`, or
+  **Show detail**): `uiStore.presentation.detail`, transient, keyed to the flow and step, never
+  opened by itself. A sequence's travelling point is told apart by the message's own kind
+  (`data-kind` on `.dc-seq-signal`), the one its arrowhead is drawn from.
 - Camera movement decisions belong in pure `presentation/framing.ts`. While a move is in flight,
   `useFlowPlayback` judges against the requested camera. A presenter's pan sets `framing: 'manual'`;
   guided framing stays off until requested again.
@@ -158,8 +192,36 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - A walkthrough is a flow: there is no second presentation engine, timeline or animation setting.
   A step may carry `note`, `frame` and `enter`; a flow may `buildUp`. A step's own view is `frame`,
   a world rectangle fitted to whatever window it is presented in (`fitFrame`); `viewport` is read
-  only where there is no `frame`, and nothing writes it. A scene (a view with nothing lit) is
-  presented undimmed: ask `explaining(state)`, not `flowPlayback.active`, for "is the canvas dimmed".
+  only where there is no `frame`, and nothing writes it. A scene (a view with nothing lit), the
+  flow picker, and the opening and closing of a flow are presented undimmed: ask `dimming(state)`
+  (`presentation/scene.ts`) for "is the canvas dimmed", `explaining(state)` for "is something
+  being told" (what told and lit states are read against), and never `flowPlayback.active` for either.
+- A flow is told in beats (`beatOf`: establish, isolate, follow, resolve), derived from playback
+  and never stored. How much of the diagram stays in the picture is the presenter's choice,
+  `flowPlayback.staging` (absent is Spotlight; the strip calls it Focus): Isolation and Unfold are
+  build-up's unseen sets (`buildUpOf`), not a second way to hide. A flow its author built up
+  (`buildUp: true`) is told that way whatever is chosen (`stagingLocked`), and only it opens on an
+  empty canvas. The opening and the closing show the whole room in every mode. A follower is sent
+  the presenter's choice (`FollowState.staging`); one their copy does not know is shown as all of
+  the diagram, never refused.
+- The opening, the closing and the overview frame what is drawn (`frameEstablishing`, measured by
+  `canvas/drawnBoxes.ts`) with the same room on every side: no column is kept for words. A step
+  that must move the camera anyway looks one step ahead (`frameStep`'s `ahead`), never across a
+  scene, a step's own `frame` or a room change.
+- A step's words are type on the picture (`ui/Editor/story/StoryNarrative.tsx`), put by
+  `presentation/narrativePlacement.ts` where the step leaves room: never over the step's shapes,
+  its route, its labels or a boundary it crosses (`toldOf`), staying where they are unless that
+  is no longer free, and along the bottom when nowhere is. Placement is pure; nothing measures the
+  DOM per frame.
+- While a flow is told the strip is the one set of controls and holds the one way out ("Exit
+  presentation"); the corner control shows only when Present has nothing being told. The strip
+  rests when nothing is pressed or moved (`useChromeRest`), never while a menu is open, a note
+  shows, the camera is in the presenter's hands or the pointer is coarse.
+- Full screen is `lib/fullscreen.ts`: the page's own API in a browser, the shell on the desktop
+  (`DesktopApi.windowFullscreen`, the one window command, which takes a yes or a no). It is
+  offered only where it can be had, entered only from a press or a key, and on leaving Present
+  gives back only a fullscreen it entered itself. The viewer offers it with its walkthrough's own
+  controls, by the same rules, and gives it back when those controls go.
 - A walkthrough across views is a stack: `flowPlayback.outer` holds the tellings a step that went
   inside left waiting, under what is told in the room on screen. Only `commands/presentation.ts`
   writes it; `crossingFor` is the one place that decides when Next or Previous changes rooms, and
@@ -753,9 +815,13 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   a table of groups or key anything on the label: two groups may read "A". The label is each
   member's `text`; only `renameJunctionGroup` writes it on all of them.
 - A link is not a connector. Routing, flows, Arrange, Tidy up, semantics, outage walks and image
-  export must not read it. The architecture model (`model/`) is the one exception, and reads it
-  for analysis only: nothing it finds is drawn, routed or stored. The ring a linked Junction wears
-  is canvas chrome in `styles/junctions.css`, never a shape in `nodes/describe.ts`.
+  export must not read it. There are two exceptions. The architecture model (`model/`) reads it
+  for analysis only: nothing it finds is drawn, routed or stored. And `junctions/narration.ts`
+  reads it for the words of a step told through a Junction ("Order Service → Partner Adapter", not
+  "A → A"): the flow's own next step says where it goes, the drawing only when it says one thing,
+  and what cannot be read is said. It lights nothing, adds no step and changes no flow. The ring a
+  linked Junction wears is canvas chrome in `styles/junctions.css`, never a shape in
+  `nodes/describe.ts`.
 - `src/junctions/` imports `document/` and `depth/` only. Validation reads `link` on its own, never
   against other Junctions: a shared session checks one node at a time, and a group of one is valid.
 - Every way to travel (the Go key, the peek card, menus, search, a click while presenting) goes

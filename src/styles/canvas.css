@@ -496,10 +496,12 @@
 
 /* Semantic zoom (`canvas/zoomBand.ts`): far out, the small print beside a line is too small to read
    and only fogs the structure, so it steps back and the shapes and lines carry the picture; further
-   out still, so do the labels. Never while presenting, where the camera is the presenter's and the
-   words are the point, and never a chip someone is typing in. Canvas only: an export draws it all. */
-.dc-canvas:not([data-explain='on']) .react-flow[data-zoom-band] .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-meta, .dc-edge-response-label, .dc-attachment-chip-row, .dc-edge-endpoint-hint):not(:focus-within),
-.dc-canvas:not([data-explain='on']) .react-flow[data-zoom-band='overview'] .dc-edge-overlay :is(.dc-edge-label, .dc-edge-step):not(:focus-within) {
+   out still, so do the labels. Never while a flow is told, where the camera is the presenter's and
+   the words are the point: at a step (`data-explain`), and at the opening and the closing
+   (`data-explain-stage`), which dim nothing but still tell the path, numbered. Never a chip
+   someone is typing in. Canvas only: an export draws it all. */
+.dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band] .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-meta, .dc-edge-response-label, .dc-attachment-chip-row, .dc-edge-endpoint-hint):not(:focus-within),
+.dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band='overview'] .dc-edge-overlay :is(.dc-edge-label, .dc-edge-step):not(:focus-within) {
   opacity: 0;
   pointer-events: none;
 }
@@ -1431,7 +1433,12 @@
  * plays nothing: the static emphasis (below, and `.dc-emphasis` on the step's shapes) carries the step alone.
  */
 .dc-canvas {
+  /* `SIGNAL_MS` and `ARRIVAL_MS` (`camera/moves.ts`): the same numbers, held equal by a test. */
   --dc-signal-ms: 760ms;
+  --dc-arrival-ms: 520ms;
+  /* `SIGNAL_HOLD_MS`: what landed on a queue, a topic or a stream rests this long before a
+     connector of the same step takes it on (`styles/story.css`). */
+  --dc-signal-hold-ms: 260ms;
   --dc-signal-dash: 0.26;
 }
 
@@ -5118,17 +5125,19 @@
   transition: opacity 180ms ease, filter 180ms ease;
 }
 
-/* Three tiers, and the surrounding architecture stays readable at the quietest of them: the
-   audience keeps its bearings by seeing where the rest of the system is, at lower emphasis, not
-   by having it taken away. */
+/* Three tiers. The quietest is still there to be seen: the audience keeps its bearings by seeing
+   where the rest of the system is, as shapes in their places, not by having it taken away (that
+   is Isolation, and the presenter's to ask for). It used to stand at 0.38, near enough to what
+   has been told (0.72) that a step on a busy diagram did not come forward; at 0.24, with most of
+   its colour let go, the rest reads as the room the step happens in. */
 .dc-canvas[data-explain='on'] .react-flow__node {
-  opacity: 0.38;
-  filter: grayscale(0.45);
+  opacity: 0.24;
+  filter: grayscale(0.7);
   transition: opacity 180ms ease, filter 180ms ease;
 }
 
 .dc-canvas[data-explain='on'] .dc-edge[data-dimmed='true'] {
-  opacity: 0.3;
+  opacity: 0.18;
   transition: opacity 180ms ease;
 }
 
@@ -5162,6 +5171,12 @@
   transition: opacity 180ms ease;
 }
 
+/* While a step is told they give way as far as their connectors do. Not for a flow's lens or
+   Focus, which read the rules above: there the rest of the diagram is still being worked on. */
+.dc-canvas[data-explain='on'] :is(.dc-edge-label, .dc-edge-caption, .dc-edge-step, .dc-edge-meta, .dc-edge-portal-label)[data-dimmed='true'] {
+  opacity: 0.18;
+}
+
 .dc-edge-label[data-shown='true'],
 .dc-edge-caption[data-shown='true'],
 .dc-edge-step[data-shown='true'],
@@ -5189,7 +5204,7 @@
 /* A connector's attachment chips are portalled like its label — they recede with their step too,
    so a quiet step's chip never competes with the one the story is on. */
 .dc-canvas[data-explain='on'] .dc-attachment-chip-row[data-explain-tier='hidden'] {
-  opacity: 0.3;
+  opacity: 0.18;
   transition: opacity 180ms ease;
 }
 
@@ -5198,15 +5213,11 @@
   transition: opacity 180ms ease;
 }
 
-/* The opening and the closing: the whole path at full strength, nothing singled out. Every member
-   is `shown` there (`edgeTierInPlayback`), so the overview is the shown tier lifted to full — the
-   rest of the diagram keeps its quiet place around it. */
-.dc-canvas[data-explain-stage='overview'] .react-flow__node:has(.dc-node[data-explain-shown='true']) {
-  opacity: 1;
-  filter: none;
-}
-
-.dc-canvas[data-explain-stage='overview'] .dc-edge[data-shown='true'],
+/* The opening and the closing: the room at full strength, nothing singled out and nothing quietened
+   (`presentation/scene.ts`: only a step dims). Shapes and lines need no rule for that, since the
+   tiers above ask for `data-explain`, which is off here. A connector's words are portalled and
+   read their own tier wherever they are, and every member is `shown` at an overview
+   (`edgeTierInPlayback`), so theirs is lifted to full. */
 .dc-canvas[data-explain-stage='overview'] .dc-edge-label[data-shown='true'],
 .dc-canvas[data-explain-stage='overview'] .dc-edge-caption[data-shown='true'],
 .dc-canvas[data-explain-stage='overview'] .dc-edge-step[data-shown='true'],
@@ -5260,7 +5271,7 @@
   .dc-emphasis[data-role='both'] {
   animation:
   dc-emphasis-in var(--dc-dur-slow) var(--dc-ease-out) both,
-  dc-emphasis-arrive 520ms var(--dc-ease-out) calc(var(--dc-signal-ms) * 0.82) both;
+  dc-emphasis-arrive var(--dc-arrival-ms) var(--dc-ease-out) calc(var(--dc-signal-ms) * 0.82) both;
   }
 
   @keyframes dc-emphasis-in {
@@ -7390,7 +7401,7 @@
 }
 
 .dc-canvas[data-explain='on'] .dc-open-point-marker[data-explain-tier='hidden'] {
-  opacity: 0.3;
+  opacity: 0.18;
 }
 
 /*

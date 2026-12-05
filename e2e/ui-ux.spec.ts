@@ -274,8 +274,8 @@ test('long presentation details remain scrollable within the camera footprint', 
   await expect.poll(() => page.locator('.dc-explain-flow-title').evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(100);
   await page.setViewportSize({ width: 375, height: 760 });
   await expect.poll(() => page.locator('.dc-explain-bar').evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(104);
-  await page.getByRole('button', { name: 'Exit', exact: true }).focus();
-  await expect(page.getByRole('button', { name: 'Exit', exact: true })).toBeInViewport();
+  await page.getByRole('button', { name: 'Exit presentation' }).focus();
+  await expect(page.getByRole('button', { name: 'Exit presentation' })).toBeInViewport();
   await expect(details.locator('.dc-present-text')).toHaveText(caption.trim());
   // Within the corner the camera keeps clear for it (CAPTION_SIZE, 224px): an ordinary step fits whole.
   await expect.poll(() => details.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(224);
@@ -283,9 +283,11 @@ test('long presentation details remain scrollable within the camera footprint', 
   await expect(details).toBeFocused();
   await page.keyboard.press('End');
   await expect.poll(() => details.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  await expect(details.locator('.dc-present-eyebrow')).toContainText('Step 1 of 2');
+  // Which step is being told is the strip's to say, once; the details are the step's own words.
+  const count = page.locator('.dc-explain-count');
+  await expect(count).toHaveText('Step 1 / 2');
   await page.keyboard.press('ArrowRight');
-  await expect(details.locator('.dc-present-eyebrow')).toContainText('Step 2 of 2');
+  await expect(count).toHaveText('Step 2 / 2');
   await expect(details).toBeFocused();
   await expect.poll(() => details.evaluate((element) => element.scrollTop)).toBe(0);
   // Linux browsers animate keyboard scrolling. Exercise an in-flight scroll explicitly too,
@@ -293,19 +295,21 @@ test('long presentation details remain scrollable within the camera footprint', 
   await details.evaluate((element) => element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' }));
   await expect.poll(() => details.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   await page.keyboard.press('ArrowLeft');
-  await expect(details.locator('.dc-present-eyebrow')).toContainText('Step 1 of 2');
+  await expect(count).toHaveText('Step 1 / 2');
   await expect(details).toBeFocused();
   await expect.poll(() => details.evaluate((element) => element.scrollTop)).toBe(0);
   await page.keyboard.press('ArrowRight');
-  await expect(details.locator('.dc-present-eyebrow')).toContainText('Step 2 of 2');
+  await expect(count).toHaveText('Step 2 / 2');
   await page.keyboard.press('ArrowRight');
-  const nextFlowButton = page.locator('.dc-explain-next-flow-button');
-  await expect(nextFlowButton).toHaveAccessibleName(`Next flow: ${nextTitle}`);
+  // The flow after this one is offered by name where the closing is said, once: a long name is cut
+  // short inside its button, never let run off the window.
+  const nextFlowButton = page.getByRole('button', { name: `Next: ${nextTitle}` });
   await nextFlowButton.focus();
   await expect(nextFlowButton).toBeInViewport();
   await expect.poll(() => nextFlowButton.evaluate((element) => {
-    const text = element.querySelector('.dc-explain-next-flow')!;
-    return text.getBoundingClientRect().height <= element.getBoundingClientRect().height;
+    const text = element.querySelector('.dc-present-next')!.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return text.right <= box.right + 0.5 && box.right <= window.innerWidth;
   })).toBe(true);
   await nextFlowButton.click();
   await expect(page.locator('.dc-explain-flow-title')).toHaveText(nextTitle);

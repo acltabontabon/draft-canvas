@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useReactFlow, useViewportStore } from '@xyflow/react';
 import { effectiveConnectorText } from '../../document/edgeSemantics';
@@ -15,12 +15,15 @@ import { collectRooms } from '../../export/rooms';
 import { openLink } from '../../host/openLink';
 import { readerAttachments, type ReaderContextItem } from '../../share/context';
 import type { ElementTarget } from '../../openPoints/locate';
+import { announce } from '../../lib/announce';
 import { fitPadding } from '../../lib/fitPadding';
+import { fullscreenAvailable, isFullscreen, leaveIfEntered, onFullscreenChange, syncFullscreen, toggleFullscreen } from '../../lib/fullscreen';
 import { isActivatableTarget, isEditableTarget } from '../../lib/isEditableTarget';
 import { coarsePointer } from '../../lib/pointer';
 import { motionMs } from '../../lib/motion';
 import { PRODUCT } from '../../product';
 import { describeFlowStep } from '../../presentation/flowChrome';
+import { useStepVoice } from '../../presentation/useStepVoice';
 import { useExplore } from '../../store/explore';
 import { nodeIndex } from '../../store/selectors';
 import { resolveFlowSteps, type FlowPlaybackController, type FlowPlaybackStep } from '../../presentation/useFlowPlayback';
@@ -113,7 +116,8 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
   const readerPadding = fitPadding(0.08);
   const steps = useMemo(() => chosen ? resolveFlowSteps(chosen, document.edges, document.nodes) : [], [chosen, document.edges, document.nodes]);
   const nodesById = useMemo(() => nodeIndex(document.nodes), [document.nodes]);
-  const stories = useMemo(() => steps.map((step) => describeFlowStep(step, nodesById)), [steps, nodesById]);
+  const voice = useStepVoice(steps);
+  const stories = useMemo(() => steps.map((step) => describeFlowStep(step, nodesById, voice)), [steps, nodesById, voice]);
   const node = selection.nodes.length === 1 && selection.edges.length === 0 ? nodesById.get(selection.nodes[0]!) : undefined;
   const edge = selection.edges.length === 1 && selection.nodes.length === 0 ? document.edges.find((entry) => entry.id === selection.edges[0]) : undefined;
   const { flow: liveFlow, steps: liveSteps, goTo } = playback;
@@ -195,6 +199,24 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
   // A walkthrough belongs to the viewer. Leaving the viewer ends it: the editor has its own way to present.
   const { stop } = playback;
   useEffect(() => () => { if (useEditorStore.getState().flowPlayback.active && useEditorStore.getState().mode === 'edit') stop(); }, [stop]);
+
+  // A walkthrough read on the whole screen. Offered with the walkthrough's own controls and only
+  // where the window can be made so; followed, not held, because the browser's own key and the
+  // system's controls change it without asking anyone here. Entered only from a press or a key
+  // (`toggleScreen`), and given back when the walkthrough's controls go, if it was taken from them.
+  const guided = Boolean(chosen) && !following;
+  const fullScreenNow = useSyncExternalStore(onFullscreenChange, isFullscreen, () => false);
+  const fullScreen = fullscreenAvailable() ? fullScreenNow : null;
+  useEffect(() => {
+    if (!guided) return;
+    // Where a shell is asked, what it last said may be old by now.
+    void syncFullscreen();
+    return () => { void leaveIfEntered(); };
+  }, [guided]);
+  const toggleScreen = () => {
+    if (!fullscreenAvailable()) return;
+    void toggleFullscreen().then((on) => announce(on ? 'Full screen' : 'Full screen off'));
+  };
 
   // The reading mode and whether Contents is open are states of the whole screen: the styles lay
   // the viewer out by them, on the editor's own root element.
@@ -295,7 +317,11 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
         useEditorStore.getState().setSelection({ nodes: [], edges: [] });
         return;
       }
-      if (isEditableTarget(event.target) || isActivatableTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isEditableTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      // The window's key, taken with a control focused too: a letter is not a button's, and the
+      // press that made the walkthrough the whole screen leaves the focus on its button.
+      if ((event.key === 'f' || event.key === 'F') && !event.shiftKey && !menuOpen && guided && fullScreen !== null) { event.preventDefault(); toggleScreen(); return; }
+      if (isActivatableTarget(event.target)) return;
       // The key that deletes in the editor does nothing here, and must not be left to the browser:
       // some take Backspace as Back, and the reader would lose the diagram for a slip of the hand.
       if (event.key === 'Backspace') { event.preventDefault(); return; }
@@ -399,7 +425,7 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
         {elementsOpen && <ul className="dc-reader-elements">{document.nodes.map((entry) => <li key={entry.id}><button type="button" onClick={() => useEditorStore.getState().setSelection({ nodes: [entry.id], edges: [] })}>{displayNameFor(entry)}</button></li>)}</ul>}
       </aside>
       <SharedReaderAttachments items={attachments} selected={attachment} onSelect={(item, target, reveal) => void revealAttachment(item, target, reveal)} onClose={closeAttachment} />
-      {chosen && !following && <SharedReaderWalkthrough key={chosen.id} flow={chosen} stories={stories} playback={playback} availableHeight={viewHeight} onJump={jump} onNext={next} onPrevious={previous} />}
+      {chosen && !following && <SharedReaderWalkthrough key={chosen.id} flow={chosen} stories={stories} playback={playback} availableHeight={viewHeight} fullScreen={fullScreen} onFullScreen={toggleScreen} onJump={jump} onNext={next} onPrevious={previous} />}
       {(node || edge) && (
         <section className="dc-reader-details" aria-label="Element details">
           <div>

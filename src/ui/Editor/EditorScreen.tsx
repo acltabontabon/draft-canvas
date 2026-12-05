@@ -2,6 +2,8 @@
 // Library, Home or desktop shell draws uses its rules. It still lands after `app.css` (and React
 // Flow's base styles), so its overrides keep winning.
 import '../../styles/canvas.css';
+// The words of a presentation: only the editor presents, so they ship with it.
+import '../../styles/presentation.css';
 import { ExampleBanner } from './ExampleBanner';
 import { InkSuggestionPopover } from './ink/InkSuggestionPopover';
 import { cancelSmartInk, flushSmartInk } from '../../canvas/inkSession';
@@ -101,9 +103,9 @@ import { ClipboardPermissionDialog } from '../common/ClipboardPermissionDialog';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { PanelBoundary } from '../common/PanelBoundary';
 import { retryableLazy } from '../common/retryableLazy';
+import { leaveIfEntered } from '../../lib/fullscreen';
 import { motionMs } from '../../lib/motion';
 import { CAMERA_MS } from '../../camera/moves';
-import { LANDING_MAX_ZOOM } from '../../camera/view';
 import { returnHome } from '../../host/hostInfo';
 import { APP_TITLE } from '../../product';
 
@@ -296,7 +298,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
 
   const theme = useThemeValue();
   const playback = useFlowPlayback({ reader: viewing });
-  const { fitView, getViewport, setViewport, screenToFlowPosition, flowToScreenPosition } = useReactFlow();
+  const { getViewport, setViewport, screenToFlowPosition, flowToScreenPosition } = useReactFlow();
 
   // Bumped to force a clean remount of the boundary + Canvas below, e.g. from
   // the "Reload canvas" recovery action — a fresh `key` discards whatever
@@ -561,18 +563,12 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       else if (walk) playback.startWalk(walk.flow);
       else if (playback.canStart) playback.start();
       // A flow that started has framed its own opening (`useFlowPlayback`'s directed camera). Only
-      // with none chosen — the picker, or nothing to present — is the whole diagram fitted, with
-      // room at the bottom for the control bar, which is over the canvas rather than beside it.
+      // with none chosen — the picker, or nothing to present — is the whole room shown, by the same
+      // rule an opening is: everything drawn in it, in the middle of what the control bar leaves.
       if (useEditorStore.getState().flowPlayback.flowId) return;
-      void fitView({
-        nodes: flowFitViewNodes(useEditorStore.getState()),
-        padding: { top: '9%', right: '9%', bottom: '128px', left: '9%' },
-        // The app's choice of view, not the presenter's: never closer than the diagram is drawn.
-        maxZoom: LANDING_MAX_ZOOM,
-        duration: motionMs(CAMERA_MS.nudge),
-      });
+      playback.showRoom();
     },
-    [playback, fitView, getViewport, setMode],
+    [playback, getViewport, setMode],
   );
 
 
@@ -590,6 +586,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       presentedFrom.current = viewport ? { viewport, documentId: state.document.metadata.id, roomKey: pathKey(state.path) } : null;
       return;
     }
+    // The screen, given back if presenting took it: a fullscreen someone chose themselves stays.
+    void leaveIfEntered();
     const going = presentedFrom.current;
     presentedFrom.current = null;
     if (!going || going.documentId !== state.document.metadata.id || going.roomKey !== pathKey(state.path)) return;
@@ -985,9 +983,11 @@ function EditorScreen({ session }: { session: DocumentSession }) {
           </>
           )}
 
-          {!viewing && presenting && (
+          {/* Only with nothing being told: once a flow or its picker is up, the strip's own Exit is the
+              one way out on screen, and a second in the corner was the same control twice. */}
+          {!viewing && presenting && !playback.active && (
             <div className="dc-present-exit" data-receded={chromeReceded ? 'true' : undefined}>
-              {!playback.active && playback.canStart && (
+              {playback.canStart && (
                 <Button variant="quiet" icon="play" onClick={playback.start}>
                   Present a flow
                 </Button>

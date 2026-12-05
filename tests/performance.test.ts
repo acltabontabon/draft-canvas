@@ -1054,4 +1054,22 @@ describe('build-up while nothing is being presented', () => {
     expect(canvas).toContain('<BuildUpStyles />');
     expect(readFileSync(resolve(process.cwd(), 'src/ui/Editor/EditorScreen.tsx'), 'utf8')).not.toContain('buildUp.css');
   });
+
+  it('keeps the story own rules out of the stylesheets the editor always has', () => {
+    // What kind of signal travels and how it lands are styled from the canvas's root over every
+    // shape and connector: a cost of presenting, mounted by `canvas/StoryStyles.tsx` and by
+    // nothing else (`tests/story-styles.test.tsx`).
+    const always = ['tokens.css', 'app.css', 'share.css', 'canvas.css'];
+    for (const name of always) {
+      const css = readFileSync(resolve(process.cwd(), 'src/styles', name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      expect(css, name).not.toMatch(/data-signal|data-arrival|data-via/);
+    }
+    const own = readFileSync(resolve(process.cwd(), 'src/styles/story.css'), 'utf8');
+    expect(own).toMatch(/\.dc-canvas\[data-story\] \.dc-signal\[data-signal='event'\]/);
+    const canvas = readFileSync(resolve(process.cwd(), 'src/canvas/Canvas.tsx'), 'utf8');
+    expect(canvas).toContain('<StoryStyles />');
+    for (const file of ['src/ui/Editor/EditorScreen.tsx', 'src/main.tsx']) {
+      expect(readFileSync(resolve(process.cwd(), file), 'utf8'), file).not.toContain('story.css');
+    }
+  });
 });

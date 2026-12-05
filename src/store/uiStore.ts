@@ -12,7 +12,8 @@ import type { DepthPath } from '../depth/tree';
 import type { Accent, DraftDocument, DraftEdge, DraftInk, DraftNode, DraftViewport, InkColor, OpenPointTarget } from '../document/types';
 import type { InkShapeChoice } from '../ink/choices';
 import type { Box } from '../ink/geometry';
-import type { CaptionCorner } from '../presentation/framing';
+import type { Told } from '../presentation/composition';
+import type { NarrativeRegion } from '../presentation/narrativePlacement';
 import type { ExportMode } from '../export/exportTypes';
 import type { PresentationReveal } from '../presentation/presentationAttachments';
 import { readPreference, writePreference } from '../lib/preferences';
@@ -465,8 +466,14 @@ export interface PresentationState {
    * step that has left the screen moves it.
    */
   framing: 'guided' | 'manual' | 'overview';
-  /** Where the step caption sits, worked out from the interaction's place on screen. */
-  captionCorner: CaptionCorner;
+  /** Where the step's words sit: the part of the picture the step leaves clear (`narrativePlacement.ts`). */
+  narrative: NarrativeRegion;
+  /**
+   * What the step puts on stage, part by part, in the diagram's units (`composition.ts`'s
+   * `toldOf`): what its words keep off, asked again when the presenter moves the camera by hand.
+   * `null` with no step told, or one that brought a picture of its own.
+   */
+  told: Told | null;
   /** The soft pointer that follows the cursor for calling attention to an area. */
   pointer: boolean;
   /** The control strip has receded: no pointer or key for a while, and nothing in it focused. */
@@ -486,16 +493,25 @@ export interface PresentationState {
    * what the words are about.
    */
   crossing: boolean;
+  /**
+   * The step whose detail has been asked for (`D`, or the control under its words), as
+   * `flowId:step`: the code a connector carries (`DraftEdge.details`: a payload, a header block,
+   * an error) is shown only then, and only for that step, so stepping on closes it. It may hold
+   * what nobody meant an audience to read, and used to open by itself with every step that had one.
+   */
+  detail: string | null;
 }
 
 export const PRESENTATION_AT_REST: PresentationState = {
   framing: 'guided',
-  captionCorner: 'bottom-left',
+  narrative: 'bottom-left',
+  told: null,
   pointer: false,
   idle: false,
   focus: null,
   notes: false,
   crossing: false,
+  detail: null,
 };
 
 /**

@@ -90,6 +90,12 @@ describe('a presentation picked up again', () => {
     expect(camera.writes).toEqual([]);
   });
 
+  it('carries on staged as the presenter had it: the look inside stopped playback, not the choice', () => {
+    renderHook(() => useFlowPlayback());
+    leaveAndComeBack({ active: true, flowId: saved.id, step: 2, staging: 'isolation' });
+    expect(store.getState().flowPlayback).toMatchObject({ active: true, flowId: saved.id, step: 2, staging: 'isolation' });
+  });
+
   it('a walk carries on at its step without moving the camera', () => {
     open([]);
     const walk = walkOfDiagram(store.getState().document)!.flow;

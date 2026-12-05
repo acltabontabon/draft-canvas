@@ -11,7 +11,12 @@ import { useShallow } from 'zustand/react/shallow';
 import type { DraftEdge, DraftNode, DraftPoint, EdgeRouting } from '../document/types';
 import { capabilityFor, categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { edgeTierInPlayback, findFlow, lensEdgeTier, stepIndexOf, type ExplainTier } from '../document/flow';
+import { dimming } from '../presentation/scene';
 import { explaining, stepContextOf } from '../presentation/stepContext';
+import { junctionEndOf, messagingForEdge, signalForEdge, waitForEdge } from '../presentation/stepSignal';
+import { citedOf } from '../presentation/evidence';
+import { EdgeSignal } from './presentation/EdgeSignal';
+import { EvidenceMark } from './presentation/EvidenceMark';
 import { hatchRef, markerRef, originRef } from '../render/svg/markers';
 import {
   rectOf,
@@ -32,7 +37,7 @@ import {
   type Side,
 } from '../edges/routing';
 import { routingPlan } from '../edges/bundles';
-import { labelGroupPlan, labelLeader, pointAlong } from '../edges/labelGroups';
+import { labelGroupPlan, labelLeader, pointAlong, pointFromEnd } from '../edges/labelGroups';
 import { replyLabelPlan } from '../edges/replyLabels';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y, LABEL_PADDING_X, LABEL_PADDING_Y, fittedConnectorCaption, labelChipSize, layoutEdgeLabel, layoutEdgeResponse, layoutRecoveryLabel } from '../edges/labelLayout';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from '../edges/kindStyle';
@@ -235,6 +240,9 @@ function attachmentRowTransform(anchor: 'start' | 'middle' | 'end', x: number, t
  * than from the document, which is what lets a connector follow a node smoothly
  * while it is being dragged, before anything has been committed.
  */
+/** How far short of a connector's far end its source mark sits: past the arrowhead and the shape's halo. */
+const EVIDENCE_BACK = 40;
+
 export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeProps) {
   const edge = useEditorStore((state) => selectEdge(state.document, id));
   // A primitive (an accent, or undefined), not the node object — so this
@@ -266,6 +274,9 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // Not merely "presenting": a scene (a step that lights nothing) shows the diagram as it is, so
   // nothing here is dimmed or shown-as-told for it (`explaining`).
   const playbackActive = useEditorStore(explaining);
+  // …and whether the rest is quietened for what is told: at a step, never at the opening or the
+  // closing, which tell the whole path with the room at full strength round it (`dimming`).
+  const playbackDimming = useEditorStore(dimming);
   // A flow that is built up as it is told: this connector is not in the picture yet, or has just
   // come into it (`presentation/buildUp.ts`). Derived from the flow and the step, never stored.
   const toldBuildUp = useEditorStore((state) => edgeBuildUp(state, id));
@@ -300,6 +311,20 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const transitionKey = useEditorStore((state) =>
     explainTierForEdge(state, id) === 'active' ? (stepContextOf(state)?.transitionKey ?? null) : null,
   );
+  // What kind of interaction the step tells this connector as, and which of its ends is a Junction:
+  // strings out of the step's one reading, and `null` for every connector but the step's own.
+  const signal = useEditorStore((state) => (explainTierForEdge(state, id) === 'active' ? signalForEdge(state, id) : null));
+  const signalVia = useEditorStore((state) => (explainTierForEdge(state, id) === 'active' ? junctionEndOf(state, id) : null));
+  // The messaging shape an event goes into or comes from, and whether this connector waits for
+  // another of the same step to land first: a string and a number, constant for every connector
+  // but the step's own.
+  const signalThrough = useEditorStore((state) => (explainTierForEdge(state, id) === 'active' ? messagingForEdge(state, id) : null));
+  const signalWait = useEditorStore((state) => (explainTierForEdge(state, id) === 'active' ? waitForEdge(state, id) : 0));
+  // A step a walkthrough lands on in another room is told when the room is there: while the room
+  // is still flying in (`presentation.crossing`) its signal waits, where it used to play out under
+  // the picture of the flight and be over by the time anyone could see it. `false` for every
+  // connector but the step's own, so a room change re-renders only that one.
+  const heldForLanding = useUiStore((state) => tier === 'active' && state.presentation.crossing);
   const stepNumber = useEditorStore((state) =>
     state.selectedFlowId ? stepIndexOf(findFlow(state.document, state.selectedFlowId), id) : undefined,
   );
@@ -566,7 +591,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // undefined at this point, hence the optional-chained guards throughout.
   const isActiveStep = playbackActive && tier === 'active';
   const isShownStep = playbackActive && tier === 'shown';
-  const dimmed = playbackActive && tier === 'hidden';
+  const dimmed = playbackDimming && tier === 'hidden';
   // Which of a request/response connector's two lines the active step's pulse animates — see
   // `FlowPlaybackState.phase`. Irrelevant, and always `'request'`, for a plain edge (no
   // `hasResponse`) or one not the active step, so existing single-line playback is entirely
@@ -875,6 +900,10 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const keepWobble = !transient;
   // A portal's stubs are drawn as they are: two short straight lines have nothing to wobble or bridge.
   const drawnPath = portal ? portal.d : bridgePath(connectorStrokePath(styledPath, `${seed}:0`, profile, keepWobble, crossings.length > 0), crossings);
+  // The step's own connector, when it cites source: where on its drawn line the mark for that
+  // sits, clear of the arrowhead. Worked out for that one connector and no other.
+  const cited = isActiveStep ? citedOf(edge) : null;
+  const evidenceAt = cited ? pointFromEnd(drawnPath, EVIDENCE_BACK) : null;
   const secondStrokePath =
     profile.strokes === 2 && !portal
       ? bridgePath(connectorStrokePath(styledPath, `${seed}:1`, profile, keepWobble, crossings.length > 0), crossings)
@@ -1139,35 +1168,26 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
         </>
       )}
 
-      {/* Presentation's signal: one stroke that travels this connector's own drawn path, source to
-          target (or back along the reply line in the response phase), once per step transition —
-          keyed on the transition so a repeat of the same connector at a later step plays again,
-          and unmounted the moment the step moves on so nothing stale finishes afterwards. Drawn
-          with `pathLength="1"` so the CSS keyframes are the same for a short bend and a long
-          sweep; the dash is the signal, the gap hides everything else. Canvas-only chrome, never
-          exported (`edges/describe.ts` keeps its own pulse for a decorated export instead). */}
-      {/* A connector coming into a built-up picture draws itself first (below), and is then told. */}
-      {isActiveStep && transitionKey !== null && !drawingIn && (
-        <g key={transitionKey} className="dc-signal" data-async={asyncSignal ? 'true' : undefined} aria-hidden="true">
-          <path
-            className="dc-signal-glow"
-            d={pulseTarget === 'response' && responseDrawnPath ? responseDrawnPath : drawnPath}
-            pathLength={1}
-            fill="none"
-            pointerEvents="none"
-            stroke={strokeColor}
-            strokeLinecap="round"
-          />
-          <path
-            className="dc-signal-stroke"
-            d={pulseTarget === 'response' && responseDrawnPath ? responseDrawnPath : drawnPath}
-            pathLength={1}
-            fill="none"
-            pointerEvents="none"
-            stroke={strokeColor}
-            strokeLinecap="round"
-          />
-        </g>
+      {/* Presentation's signal (`EdgeSignal`): once per step transition, keyed on it so a repeat of
+          the same connector at a later step plays again, and unmounted the moment the step moves on.
+          A connector coming into a built-up picture draws itself first (below), and is then told. */}
+      {isActiveStep && transitionKey !== null && !drawingIn && !heldForLanding && (
+        <EdgeSignal
+          key={transitionKey}
+          path={pulseTarget === 'response' && responseDrawnPath ? responseDrawnPath : drawnPath}
+          color={strokeColor}
+          signal={signal}
+          via={signalVia}
+          through={signalThrough}
+          wait={signalWait}
+          asynchronous={asyncSignal}
+        />
+      )}
+
+      {/* The step's connector cites source: said on the line, just short of where it lands
+          (`EvidenceMark`). Only for the step being told, so a diagram at rest carries nothing. */}
+      {isActiveStep && evidenceAt && cited && !drawingIn && (
+        <EvidenceMark x={evidenceAt.x} y={evidenceAt.y} cited={cited} color={strokeColor} canvas={theme.canvas} />
       )}
 
       {/* Build-up's draw: one plain stroke along the connector's own path, source to target, once,

@@ -238,6 +238,8 @@ describe('following the presenter', () => {
     expect(sameFollow(state, { ...state, path: ['a'] })).toBe(true);
     expect(sameFollow(state, { ...state, step: 1 })).toBe(false);
     expect(sameFollow(state, { ...state, stage: 'opening' })).toBe(false);
+    expect(sameFollow(state, { ...state, staging: 'isolation' })).toBe(false);
+    expect(sameFollow({ ...state, staging: 'unfold' }, { ...state, staging: 'unfold' })).toBe(true);
     expect(sameFollow(state, null)).toBe(false);
   });
 });

@@ -177,6 +177,7 @@ export function createHarness() {
     }),
     reportState: vi.fn(async (_state: DocState) => {}),
     quitAck: vi.fn(async (_decision: QuitDecision) => {}),
+    windowFullscreen: vi.fn(async (on?: boolean) => on ?? false),
     openHandle: vi.fn(async (handle: string) => {
       const file = files.get(handle);
       if (!file) throw new DesktopError('InvalidHandle', 'That file is no longer available.');

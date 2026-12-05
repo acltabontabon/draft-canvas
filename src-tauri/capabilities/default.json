@@ -7,6 +7,7 @@
     "allow-host-ready",
     "allow-report-state",
     "allow-quit-ack",
+    "allow-window-fullscreen",
     "allow-open-handle",
     "allow-save-document",
     "allow-save-as",

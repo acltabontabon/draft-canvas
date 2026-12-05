@@ -10,17 +10,23 @@
 import type { Insets, View } from '../camera/view';
 import type { Bounds } from '../document/geometry';
 import type { DraftEdge, DraftFlow, DraftNode, DraftViewport } from '../document/types';
-import { flowOverviewBounds, stepComposition } from './composition';
-import { captionCornerFor, composeStep, fitFrame, frameOverview, frameStep, screenRectOf, type CaptionCorner } from './framing';
-import { CAPTION_SIZE, SCENE_CAPTION_SIZE, overviewInsets } from './insets';
+import { flowOverviewBounds, roomContentBounds, stepComposition, toldOf, type Told } from './composition';
+import { composeStep, establishingBox, fitFrame, frameEstablishing, frameOverview, frameStep } from './framing';
+import { CAPTION_SIZE, establishInsets, narrativeFootprint, SCENE_CAPTION_SIZE } from './insets';
+import { regionFor, type NarrativeRegion } from './narrativePlacement';
 import type { FlowPlaybackStep } from './steps';
 
 export interface Landing {
   camera: DraftViewport;
-  /** What the camera frames, for the caption to keep off (`PresentationState.focus`). */
+  /** What the camera frames (`PresentationState.focus`). */
   focus: Bounds | null;
-  captionCorner: CaptionCorner;
+  /** Where the step's words sit, and the parts of the step they keep off (`PresentationState`). */
+  narrative: NarrativeRegion;
+  told: Told | null;
 }
+
+/** A step that brings a picture of its own, and a chapter's title, sit where they always have. */
+const AT_REST = { narrative: 'bottom-left', told: null } as const;
 
 interface Room {
   nodes: readonly DraftNode[];
@@ -48,24 +54,28 @@ export function stepLanding(step: FlowPlaybackStep, room: Room, flow: DraftFlow,
   const nodesById = new Map(room.nodes.map((node) => [node.id, node]));
   const composed = stepComposition(step, nodesById);
   if (step.frame) {
-    return { camera: fitFrame(step.frame, view, insets, captionFootprint(step)), focus: composed?.bounds ?? null, captionCorner: 'bottom-left' };
+    return { camera: fitFrame(step.frame, view, insets, captionFootprint(step)), focus: composed?.bounds ?? null, ...AT_REST };
   }
-  if (step.viewport) return { camera: step.viewport, focus: null, captionCorner: 'bottom-left' };
+  if (step.viewport) return { camera: step.viewport, focus: null, ...AT_REST };
   if (!composed) return null;
   const whole = flowOverviewBounds(room.nodes as DraftNode[], room.edges as DraftEdge[], flow);
   const centred = whole ? frameOverview(whole, view, insets) : null;
   const camera = centred && frameStep(composed.bounds, centred, view, insets).kind === 'stay' ? centred : composeStep(composed.bounds, view, insets);
-  return {
-    camera,
-    focus: composed.bounds,
-    captionCorner: captionCornerFor(screenRectOf(composed.bounds, camera), view, insets, CAPTION_SIZE),
-  };
+  // From the file alone, as the camera is: the route is the line between the two shapes until it is drawn.
+  const told = toldOf(step, nodesById);
+  return { camera, focus: composed.bounds, told, narrative: regionFor(told, camera, view, insets, narrativeFootprint(view, step.scene)) };
 }
 
-/** The camera a room is arrived in with to show the end of `flow`: its whole path, beside its card. */
+/**
+ * The camera a room is arrived in with to show the end of `flow`: the establishing view it was
+ * opened on (`establishingBox`), the room when that reads and the flow's own path when it does
+ * not. From the file alone: nothing of the room is drawn yet to measure a route or a label from.
+ */
 export function closingLanding(room: Room, flow: DraftFlow, view: View): Landing | null {
   if (view.width <= 0 || view.height <= 0) return null;
-  const bounds = flowOverviewBounds(room.nodes as DraftNode[], room.edges as DraftEdge[], flow);
-  if (!bounds) return null;
-  return { camera: frameOverview(bounds, view, overviewInsets(view)), focus: bounds, captionCorner: 'bottom-left' };
+  const path = flowOverviewBounds(room.nodes as DraftNode[], room.edges as DraftEdge[], flow);
+  if (!path) return null;
+  const around = establishInsets(view);
+  const bounds = establishingBox(roomContentBounds(room.nodes), path, view, around) ?? path;
+  return { camera: frameEstablishing(bounds, view, around), focus: bounds, ...AT_REST };
 }

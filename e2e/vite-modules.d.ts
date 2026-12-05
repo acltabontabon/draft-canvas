@@ -15,6 +15,10 @@ declare module '/src/*' {
   export const isInteracting: () => boolean;
   export const viewingIn: (ui: unknown) => boolean;
   export const viewerReasonIn: (ui: unknown) => 'permission' | 'requested' | 'workspace' | null;
+  /** The person's own choice to read their diagram without editing it (`commands/experience.ts`). */
+  export const setViewOnly: (requested: boolean) => void;
+  /** What assigning a technology puts on a shape: its kind among them (`document/technologyKind.ts`). */
+  export const technologyStart: (type: string, technology: string) => Record<string, unknown>;
   /* Enough of the document factory and operations to build a diagram a spec needs to assert on,
      rather than drawing it by hand through the UI when the drawing is not what is under test. */
   /** Where a view lands by itself (`canvas/depthCamera.ts`), for a spec to hold the camera on screen against. */

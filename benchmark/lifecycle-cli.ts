@@ -3,7 +3,7 @@
  *
  *   tsx benchmark/lifecycle-cli.ts [--sizes small,medium] [--label before] [--out path.json]
  *       [--skip-build] [--dist /path/to/dist] [--library 100] [--soak-cycles 25] [--edit-cycles 150]
- *       [--only load,export,library,soak-switch,soak-edit]
+ *       [--present-cycles 25] [--only load,export,library,soak-switch,soak-edit,soak-present]
  *
  * The other half of `interaction-cli.ts`: not a gesture but a whole action — open a diagram, export
  * it, find it among a hundred, or work for a long session — and whether memory settles after doing
@@ -20,6 +20,7 @@ import {
   measureLibrary,
   measureLoad,
   soakEditing,
+  soakPresenting,
   soakSwitching,
   type ExportResult,
   type LibraryResult,
@@ -38,7 +39,7 @@ function flag(name: string): string | undefined {
   return at === -1 ? undefined : process.argv[at + 1];
 }
 
-const ALL = ['load', 'export', 'library', 'soak-switch', 'soak-edit'] as const;
+const ALL = ['load', 'export', 'library', 'soak-switch', 'soak-edit', 'soak-present'] as const;
 type Part = (typeof ALL)[number];
 
 async function main(): Promise<void> {
@@ -50,6 +51,7 @@ async function main(): Promise<void> {
   const libraryCount = Number(flag('library') ?? 100);
   const soakCycles = Number(flag('soak-cycles') ?? 25);
   const editCycles = Number(flag('edit-cycles') ?? 150);
+  const presentCycles = Number(flag('present-cycles') ?? 25);
 
   const server = await startBenchServer({ port: PORT, skipBuild: process.argv.includes('--skip-build'), distDir: flag('dist') });
   const browser = await launchBrowser({ newHeadless: true });
@@ -112,6 +114,12 @@ async function main(): Promise<void> {
     if (parts.includes('soak-edit')) {
       process.stdout.write('soak: drag out and back … ');
       const soak = await soakEditing(browser, server.url, 'large', editCycles, Math.min(20, Math.floor(editCycles / 3)));
+      result.soak.push(soak);
+      console.log(`heap ${soak.heap.perCycleMiB >= 0 ? '+' : ''}${soak.heap.perCycleMiB.toFixed(3)} MiB/cycle (fit total ${soak.heap.totalMiB.toFixed(2)}), DOM ${soak.domNodes.perCycle.toFixed(1)}/cycle, listeners ${soak.listeners.perCycle.toFixed(1)}/cycle`);
+    }
+    if (parts.includes('soak-present')) {
+      process.stdout.write('soak: present a flow to its end … ');
+      const soak = await soakPresenting(browser, server.url, 'medium', presentCycles, Math.min(5, Math.floor(presentCycles / 3)));
       result.soak.push(soak);
       console.log(`heap ${soak.heap.perCycleMiB >= 0 ? '+' : ''}${soak.heap.perCycleMiB.toFixed(3)} MiB/cycle (fit total ${soak.heap.totalMiB.toFixed(2)}), DOM ${soak.domNodes.perCycle.toFixed(1)}/cycle, listeners ${soak.listeners.perCycle.toFixed(1)}/cycle`);
     }
