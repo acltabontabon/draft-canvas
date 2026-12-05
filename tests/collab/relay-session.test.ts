@@ -116,7 +116,9 @@ const textOf = (frames: CarryFrame[]) => frames.map((frame) => new TextDecoder('
 
 describe('a session a custom relay carries', () => {
   it('runs end to end through the relay, encrypted, with nothing readable on the way', async () => {
-    const { guestTransport, ownerTransport } = await admitOne();
+    // A name long enough not to turn up by chance: ciphertext read as text spells "Gus" in about
+    // one run in eighty.
+    const { guestTransport, ownerTransport } = await admitOne({ name: 'Gustavo Pereira' });
     expect(guestTransport.kind).toBe('relay');
     expect(await stateOf(guestTransport)).toBe('open');
     expect(await stateOf(ownerTransport)).toBe('open');
@@ -130,12 +132,19 @@ describe('a session a custom relay carries', () => {
     const big = 'x'.repeat(200_000);
     ownerTransport.send(JSON.stringify({ t: 'snapshot', big }), 'commit');
     await vi.waitFor(() => expect(heard).toHaveLength(3));
-    expect(heard[0]).toContain('the guest’s diagram text');
-    expect(heard.some((message) => message.includes(big))).toBe(true);
+    // Each direction keeps its own order; the two directions race each other (each side seals on
+    // its own, asynchronously), so which one is heard first is not something to assert.
+    const ownerHeard = heard.filter((message) => message.startsWith('owner:'));
+    const guestHeard = heard.filter((message) => message.startsWith('guest:'));
+    expect(ownerHeard).toHaveLength(1);
+    expect(ownerHeard[0]).toContain('the guest’s diagram text');
+    expect(guestHeard).toHaveLength(2);
+    expect(guestHeard[0]).toContain('the owner’s diagram text');
+    expect(guestHeard[1]).toContain(big);
 
     // What the relay saw: ciphertext only — no content, no names, no roles.
     const seen = textOf(relay.carried) + relay.relayed.join('');
-    for (const secret of ['diagram text', 'xxxxxxxxxx', 'Gus', 'Olive', 'editor', 'snapshot']) expect(seen).not.toContain(secret);
+    for (const secret of ['diagram text', 'xxxxxxxxxx', 'Gustavo Pereira', 'Olive', 'editor', 'snapshot']) expect(seen).not.toContain(secret);
     // Every socket went to the relay; nothing else was asked, and no peer connection was tried.
     expect(relay.sockets.every((socket) => socket.url.href.startsWith(`${ENDPOINT}/`))).toBe(true);
     expect(peerConnections).toBe(0);
@@ -178,6 +187,25 @@ describe('a session a custom relay carries', () => {
     expect(textOf(relay.carried)).not.toContain('Orders');
     guest.leave();
     host.end();
+  });
+
+  it('lets someone in whose leaving the door reaches the owner before their pairing does', async () => {
+    // The guest is paired, closes its knock and is gone from the door before the owner's channel
+    // hears "paired". Taken as walking away, that cancelled the channel the guest had just joined:
+    // the guest was dropped before the owner's welcome and knocked again as a stranger.
+    startRelay({ pairedToHostAfterMs: 50 });
+    const owner = await openOwner();
+    await vi.waitFor(() => expect(owner.statuses.at(-1)?.[0]).toBe('open'));
+    const guest = await knockAt(owner);
+    await vi.waitFor(() => expect(owner.knocks()).toHaveLength(1));
+    await owner.lobby.allow(owner.knocks()[0]!.id, 'editor');
+    const guestTransport = (await guest.handle.transport)!;
+    await vi.waitFor(() => expect(owner.admitted).toHaveLength(1));
+    expect(await stateOf(guestTransport)).toBe('open');
+    expect(await stateOf(owner.admitted[0]!.transport)).toBe('open');
+    expect(owner.failed).toEqual([]);
+    expect(owner.knocks()).toEqual([]);
+    await owner.lobby.close();
   });
 
   it('asks for an access token only when the relay does, and says why it can’t continue without one', async () => {
@@ -301,7 +329,9 @@ describe('a hostile relay', () => {
     // A second person is let in; the relay pairs them into the first person's channel instead.
     const second = await knockAt(owner, 'Bob');
     await vi.waitFor(() => expect(owner.knocks()).toHaveLength(1));
-    await owner.lobby.allow(owner.knocks()[0]!.id, 'editor');
+    // Not awaited: the owner's side of Bob's own channel is never paired, and waits for him until
+    // the answer timeout (Bob leaving the door is how he went to a channel, not walking away).
+    void owner.lobby.allow(owner.knocks()[0]!.id, 'editor');
     const secondTransport = await second.handle.transport;
     expect(secondTransport).not.toBeNull();
     // Their keys are for their own channel: what reaches the wrong owner side never opens, and the
