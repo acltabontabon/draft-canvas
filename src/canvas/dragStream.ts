@@ -41,6 +41,9 @@ export function streamPositions(
     moved = true;
   }
   if (!moved) return;
+  // Read by the drop, not only drawn: a dragged boundary's descendants are among the shapes the
+  // gesture moves (`Canvas`'s drag start adds them), so `droppedPositions` writes them from here.
+  // Left to where they were drawn, they lagged behind the boundary that carried them.
   for (const [groupId, carried] of swept) {
     const live = streamed.get(groupId);
     const home = committed(groupId);

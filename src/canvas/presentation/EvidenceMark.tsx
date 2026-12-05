@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type CSSProperties } from 'react';
 import type { Cited } from '../../presentation/evidence';
 
 /**
@@ -21,6 +21,7 @@ export const EvidenceMark = memo(function EvidenceMark({
   cited,
   color,
   canvas,
+  wait = 0,
 }: {
   /** Where on the connector's own line the mark sits, in the canvas's units. */
   x: number;
@@ -30,9 +31,22 @@ export const EvidenceMark = memo(function EvidenceMark({
   color: string;
   /** The canvas's colour: the plate hides the line under it. */
   canvas: string;
+  /**
+   * How many connectors of the step this one waits for (`waitsOf`): it comes in as its own signal
+   * lands, which is that many turns later (`--dc-signal-wait`, `styles/story.css`).
+   */
+  wait?: number;
 }) {
   return (
-    <g className="dc-edge-evidence" data-cited={cited} transform={`translate(${x} ${y})`} pointerEvents="none" aria-hidden="true">
+    <g
+      className="dc-edge-evidence"
+      data-cited={cited}
+      data-wait={wait > 0 ? wait : undefined}
+      style={wait > 0 ? ({ ['--dc-signal-wait']: wait } as CSSProperties) : undefined}
+      transform={`translate(${x} ${y})`}
+      pointerEvents="none"
+      aria-hidden="true"
+    >
       <rect x={-9} y={-6.5} width={18} height={13} rx={3.5} fill={canvas} stroke={color} strokeWidth={1.3} />
       <path d="M -2.4 -3 L -5.4 0 L -2.4 3 M 2.4 -3 L 5.4 0 L 2.4 3" fill="none" stroke={color} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
     </g>

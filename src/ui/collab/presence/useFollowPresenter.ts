@@ -7,7 +7,7 @@ import { motionMs } from '../../../lib/motion';
 import { useCollabStore } from '../../../store/collabStore';
 import { useEditorStore } from '../../../store/editorStore';
 import { useUiStore } from '../../../store/uiStore';
-import { decodeFollowViewport, easeOut, followedPlayback, followMotion, roomRoute, type FollowedPlayback, type FollowMotion } from './follow';
+import { decodeFollowViewport, easeOut, followedPlayback, followedRegion, followedTold, followMotion, roomRoute, type FollowedPlayback, type FollowedTold, type FollowMotion } from './follow';
 
 /**
  * Whether this collaborator's camera should track `presenter` right now. Their own presentation
@@ -72,6 +72,22 @@ export function useFollowPresenter(path: DepthPath): void {
     let shown = false;
     /** Set around `show`'s own writes, so they are not taken for the person ending playback. */
     let writing = false;
+    /**
+     * What the shown step's words keep off, worked out once per step and diagram: the presenter's
+     * camera arrives ten times a second, and a new `told` each time would be a store write each time.
+     */
+    let words: { followed: FollowedPlayback | null; document: unknown; told: FollowedTold | null } | null = null;
+    const toldFor = (followed: FollowedPlayback | null, document: Parameters<typeof followedTold>[1]): FollowedTold | null => {
+      const same =
+        words !== null &&
+        words.document === document &&
+        words.followed?.flowId === followed?.flowId &&
+        words.followed?.sequenceNodeId === followed?.sequenceNodeId &&
+        words.followed?.step === followed?.step &&
+        words.followed?.stage === followed?.stage;
+      if (!same) words = { followed, document, told: followedTold(followed, document) };
+      return words!.told;
+    };
     /** Lights the presenter's step on this canvas, or (`null`) puts back what following lit. */
     const show = (next: FollowedPlayback | null) => {
       if (!next && !shown) return;
@@ -81,7 +97,10 @@ export function useFollowPresenter(path: DepthPath): void {
         .getState()
         .setFlowPlayback(next ? { active: true, walk: undefined, ...next } : { active: false, flowId: null, sequenceNodeId: undefined, walk: undefined, step: 0, stage: undefined, staging: undefined });
       // The camera is the presenter's: playback's own guided framing must not reframe on a resize.
-      useUiStore.getState().setPresentation({ framing: next ? 'manual' : 'guided' });
+      // Under it, the step's words are kept off the step as the camera moves
+      // (`useNarrativeFollowsCamera`), once `run` has said what they keep off.
+      useUiStore.getState().setPresentation(next ? { framing: 'manual' } : { framing: 'guided', told: null });
+      if (!next) words = null;
       writing = false;
     };
 
@@ -111,11 +130,19 @@ export function useFollowPresenter(path: DepthPath): void {
         if (pathKey(useEditorStore.getState().path) === pathKey(editor.path)) walked.current = false;
         return;
       }
-      show(followedPlayback(presenter, editor.document));
+      const followed = followedPlayback(presenter, editor.document);
+      show(followed);
+      const told = toldFor(followed, editor.document);
       const { width, height } = storeApi.getState();
-      if (width === 0 || height === 0) return;
+      if (width === 0 || height === 0) {
+        useUiStore.getState().setPresentation({ told: told?.told ?? null });
+        return;
+      }
       const view = { width, height };
       const target = decodeFollowViewport(presenter.viewport, view, presenter.view);
+      // The step's words, seated for where the camera is going, as a presenter's are for theirs.
+      const ui = useUiStore.getState();
+      ui.setPresentation({ told: told?.told ?? null, narrative: followedRegion(told, target, view, ui.presentation.narrative) });
       // Just arrived, the camera is still the last room's and already moving to this one's: even a
       // target that happens to match where it stands must be set, to stop that move.
       const motion = followMotion(getViewport(), target, view) ?? (arrived ? ARRIVAL : null);

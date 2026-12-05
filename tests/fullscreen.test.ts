@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  enteredHere,
+  FULLSCREEN_SETTLE_MS,
   fullscreenAvailable,
   isFullscreen,
   leaveIfEntered,
@@ -174,6 +176,39 @@ describe('in the desktop app', () => {
     expect(await syncFullscreen()).toBe(true);
     expect(heard).toHaveBeenCalledTimes(1);
     stop();
+  });
+
+  it('leaves a fullscreen it asked for while the window is still on its way there', async () => {
+    // macOS animates a window into full screen: the shell has said yes, and asked again in the
+    // meantime it still says no. Believing that forgot the fullscreen was ours, so leaving Present
+    // within the animation left the window the whole screen.
+    let on = false;
+    const host: FullscreenHost = { get: vi.fn(async () => on), set: vi.fn(async (next: boolean) => (on = !next && on, next)) };
+    setFullscreenHost(host);
+    await vi.waitFor(() => expect(host.get).toHaveBeenCalledTimes(1));
+    expect(await setFullscreen(true)).toBe(true);
+    expect(await syncFullscreen()).toBe(true);
+    expect(enteredHere()).toBe(true);
+    await leaveIfEntered();
+    expect(host.set).toHaveBeenLastCalledWith(false);
+    expect(enteredHere()).toBe(false);
+  });
+
+  it('believes the shell again once the window has had time to get there', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const host: FullscreenHost = { get: vi.fn(async () => false), set: vi.fn(async (next: boolean) => next) };
+      setFullscreenHost(host);
+      expect(await setFullscreen(true)).toBe(true);
+      vi.setSystemTime(Date.now() + FULLSCREEN_SETTLE_MS + 1);
+      // Left by the system's own means, after it got there: nothing of ours is in force.
+      expect(await syncFullscreen()).toBe(false);
+      expect(enteredHere()).toBe(false);
+      await leaveIfEntered();
+      expect(host.set).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('answers with what the shell says, when the shell does not do as asked', async () => {

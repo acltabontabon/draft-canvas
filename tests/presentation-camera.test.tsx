@@ -5,7 +5,8 @@ import { headingTo, settled } from '../src/canvas/liveCamera';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import type { DraftFlow, DraftNode, DraftViewport } from '../src/document/types';
 import { screenRectOf } from '../src/presentation/framing';
-import { PRESENTATION_INSETS } from '../src/presentation/insets';
+import { narrativeFootprint, PRESENTATION_INSETS } from '../src/presentation/insets';
+import { regionFor } from '../src/presentation/narrativePlacement';
 import { useFlowPlayback } from '../src/presentation/useFlowPlayback';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
 import { PRESENTATION_AT_REST, useUiStore } from '../src/store/uiStore';
@@ -219,6 +220,38 @@ describe('what a presenter changes without moving the story on', () => {
     const { result } = renderHook(() => useFlowPlayback());
     act(() => result.current.replayStep());
     expect(store.getState().flowPlayback.again).toBeUndefined();
+  });
+});
+
+describe('Overview, keeping the step', () => {
+  /** A step told low on the left of a flow that goes up and away to the right. */
+  function lowLeft(): void {
+    const nodes = [service('a', 0, 2000), service('b', 420, 2000), service('c', 2000, 0), service('d', 4000, 0)];
+    const edges = [
+      createEdge({ id: 'a>b', source: 'a', target: 'b' }),
+      createEdge({ id: 'b>c', source: 'b', target: 'c' }),
+      createEdge({ id: 'c>d', source: 'c', target: 'd' }),
+    ];
+    const flow: DraftFlow = { id: 'wide', title: 'Wide', steps: [{ id: 'w1', edgeId: 'a>b' }, { id: 'w2', edgeId: 'b>c' }, { id: 'w3', edgeId: 'c>d' }] };
+    store.setState((state) => ({
+      document: { ...state.document, nodes, edges, flows: [flow] },
+      flowPlayback: { active: true, flowId: flow.id, step: 1 },
+      selectedFlowId: flow.id,
+    }));
+  }
+
+  it('seats the step’s words for the overview’s camera, clear of the step', () => {
+    lowLeft();
+    const { result } = renderHook(() => useFlowPlayback());
+    const before = useUiStore.getState().presentation.narrative;
+    act(() => result.current.overview());
+    const { told, narrative, framing } = useUiStore.getState().presentation;
+    expect(framing).toBe('overview');
+    expect(told).not.toBeNull();
+    // For its own camera the step's words sat bottom left; the overview takes the step there.
+    expect(before).toBe('bottom-left');
+    expect(narrative).toBe(regionFor(told, camera.at, VIEW, PRESENTATION_INSETS, narrativeFootprint(VIEW), before));
+    expect(narrative).not.toBe('bottom-left');
   });
 });
 

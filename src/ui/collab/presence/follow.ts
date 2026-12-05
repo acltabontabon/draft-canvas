@@ -4,7 +4,11 @@ import type { FollowState } from '../../../collab/protocol';
 import type { DepthPath } from '../../../depth/tree';
 import { playbackFlowOf } from '../../../document/sequenceFlow';
 import type { DraftDocument, DraftViewport } from '../../../document/types';
+import { toldOf, type Told } from '../../../presentation/composition';
+import { narrativeFootprint, PRESENTATION_INSETS } from '../../../presentation/insets';
+import { regionFor, type NarrativeRegion } from '../../../presentation/narrativePlacement';
 import { resolveFlowSteps } from '../../../presentation/useFlowPlayback';
+import { nodeIndex } from '../../../store/selectors';
 
 /**
  * Following the presenter — the camera half, as pure arithmetic beside `presentation/framing.ts`.
@@ -117,4 +121,29 @@ export function followedPlayback(presenter: FollowState, document: Pick<DraftDoc
     stage: followedStage(presenter),
     staging: presenter.staging,
   };
+}
+
+/** What the words of a followed step keep off, and whether they are a scene's caption. */
+export interface FollowedTold {
+  told: Told;
+  scene: boolean;
+}
+
+/**
+ * What the words of the step a follower is shown keep off (`toldOf`, from the shapes alone: this
+ * copy measures nothing of the presenter's drawing). A follower is shown the step by `flowPlayback`
+ * alone, and nothing else worked this out, so the words stayed bottom left, over the step when it
+ * was there. `null` at the opening, the closing, or with nothing shown: there are no step's words.
+ */
+export function followedTold(followed: FollowedPlayback | null, document: Pick<DraftDocument, 'flows' | 'nodes' | 'edges'>): FollowedTold | null {
+  if (!followed || followed.stage || followed.step < 1) return null;
+  const flow = playbackFlowOf(document, followed.flowId, followed.sequenceNodeId);
+  const step = flow ? resolveFlowSteps(flow, document.edges, document.nodes)[followed.step - 1] : undefined;
+  return step ? { told: toldOf(step, nodeIndex(document.nodes)), scene: !!step.scene } : null;
+}
+
+/** Where those words sit under `camera`, the one the follower's is going to; `current` with none to seat. */
+export function followedRegion(followed: FollowedTold | null, camera: DraftViewport, view: View, current: NarrativeRegion): NarrativeRegion {
+  if (!followed) return current;
+  return regionFor(followed.told, camera, view, PRESENTATION_INSETS, narrativeFootprint(view, followed.scene), current);
 }

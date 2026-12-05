@@ -90,6 +90,17 @@ describe('the mark on the line', () => {
     expect(mark.querySelector('path')!.getAttribute('stroke')).toBe('#123456');
   });
 
+  it('comes in when its signal lands: a connector that waits its turn in the step waits with it', () => {
+    expect(drawn('read').hasAttribute('data-wait')).toBe(false);
+    const waiting = render(
+      <svg>
+        <EvidenceMark x={0} y={0} cited="read" color="#123456" canvas="#ffffff" wait={2} />
+      </svg>,
+    ).container.querySelector('.dc-edge-evidence') as SVGGElement;
+    expect(waiting.getAttribute('data-wait')).toBe('2');
+    expect(waiting.style.getPropertyValue('--dc-signal-wait')).toBe('2');
+  });
+
   it('is placed short of the far end of the line, and never before its middle', () => {
     expect(pointFromEnd('M 0 0 L 200 0', 40)).toEqual({ x: 160, y: 0 });
     expect(pointFromEnd('M 0 0 L 100 0 L 100 100', 40)).toEqual({ x: 100, y: 60 });
