@@ -746,12 +746,20 @@ impl Living {
                 ops.push(PathOp::Watch(path.clone(), WatchPathConfig::new(*mode)));
                 adding.push((path, *mode));
             }
-            let refused = crate::watch::update_paths(&mut engine.watcher, ops);
-            for (path, mode) in adding {
-                if refused.contains(path) {
-                    failed.insert(path.clone());
-                } else {
-                    engine.held.insert(path.clone(), mode);
+            let applied = crate::watch::update_paths(&mut engine.watcher, ops);
+            if applied.stopped {
+                // The watcher is not running: nothing it holds is heard, so no folder is said to
+                // be watched (`pending` then looks by stat), and the next change asks for all of
+                // them again.
+                engine.held.clear();
+                failed.extend(want.keys().cloned());
+            } else {
+                for (path, mode) in adding {
+                    if applied.refused.contains(path) {
+                        failed.insert(path.clone());
+                    } else {
+                        engine.held.insert(path.clone(), mode);
+                    }
                 }
             }
         }

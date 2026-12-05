@@ -276,6 +276,26 @@ describe('the Evidence lens', () => {
     closeEvidenceLens();
   });
 
+  it('goes on showing what was kept as drawn in a later session, when nothing else is waiting', async () => {
+    const record = await renamed();
+    expect((await keepAsDrawn(SOURCE.id, record.id)).done).toBe(true);
+    const [before] = await listBaselines(openKey(), SOURCE.id);
+    // The next session: its first comparison finds nothing waiting, only what is kept as drawn.
+    __resetAnalysis();
+    resetLiving(openKey());
+    await analyseSource(SOURCE.id, { force: true });
+    expect(records()).toEqual([]);
+    // What intent holds back holds the baseline where it was.
+    expect((await listBaselines(openKey(), SOURCE.id))[0]!.at).toBe(before!.at);
+    openEvidenceLens();
+    await readLens();
+    const mark = lensNow().marks.find((entry) => entry.subject.id === record.subjects[0]!.id)!;
+    expect(mark.kept).toEqual(['name']);
+    expect(mark.held).toEqual([record.says]);
+    expect(lensNow().heldBack).toBe(1);
+    closeEvidenceLens();
+  });
+
   it('works nothing out while it is off, and is not offered where Living Architecture is off', async () => {
     await renamed();
     await readLens();
@@ -396,6 +416,40 @@ describe('a diagram that is not open', () => {
     expect(await lookAtClosed(doc, gone.signal)).toBe('stopped');
     expect(note).not.toHaveBeenCalled();
   });
+
+  it('stops once a diagram opens, even between two files read', async () => {
+    const folder = shell(SHOP());
+    const { key, doc, note } = await closed(folder);
+    folder.state.files = withTopic(folder.state.files);
+    const before = (await listAwareness()).get(key);
+    let open = false;
+    const source = doc.sources[0]!;
+    // The diagram opens after the folder was observed, before anything else is read.
+    const opening: ClosedDocument = { ...doc, wanted: () => !open, sources: [{ ...source, observe: async () => { const seen = await source.observe(); open = true; return seen; } }] };
+    expect(await lookAtClosed(opening, never)).toBe('stopped');
+    expect(note).not.toHaveBeenCalled();
+    expect((await listAwareness()).get(key)).toEqual(before);
+  });
+
+  it('notes the folder when its reading fails, so it is not read again on every look', async () => {
+    const folder = shell(SHOP());
+    const { key, doc, note } = await closed(folder);
+    folder.state.files = withTopic(folder.state.files);
+    const before = (await listAwareness()).get(key);
+    // No worker to read on: the reading fails, as it would again on the next look.
+    __setDiscoveryWorker(() => null);
+    expect(await lookAtClosed(doc, never)).toBe('noted');
+    expect(note).toHaveBeenCalledTimes(1);
+    expect(note.mock.calls[0]![0]).toMatchObject({ pending: before?.pending ?? 0 });
+    expect((await listAwareness()).get(key)).toEqual(before);
+  });
+
+  it('notes a source the file no longer lists, so it is not named again until its folder changes', async () => {
+    const folder = shell(SHOP());
+    const { doc, note } = await closed(folder);
+    expect(await lookAtClosed({ ...doc, read: async () => serializeDocument({ ...diagram, sources: [] }) }, never)).toBe('noted');
+    expect(note).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('lines of work', () => {
@@ -457,7 +511,31 @@ describe('lines of work', () => {
     const folder = shell(SHOP());
     setSourceAccess(folder.access);
     folder.state.busy = true;
-    expect(await analyseSource(SOURCE.id)).toBe('waiting');
+    expect(await analyseSource(SOURCE.id)).toBe('busy');
     expect(await listBaselines(openKey(), SOURCE.id)).toEqual([]);
   });
+
+  it('compares the person\'s own reading on the line of work the folder is on', async () => {
+    const folder = shell(SHOP());
+    setSourceAccess(folder.access);
+    await analyseSource(SOURCE.id);
+    folder.state.files = withTopic(folder.state.files);
+    // The Read button: a reading made at the commit the folder stands at, handed in as it is.
+    const mine = await read(folder.state.files, undefined, { commit: folder.state.commit });
+    expect(await analyseSource(SOURCE.id, { snapshot: mine })).toBe('compared');
+    const held = useLivingStore.getState().bySource[SOURCE.id]!;
+    expect(held.context).toBe(BRANCH_A);
+    expect(held.standing).toBe('same');
+    expect(records()).toHaveLength(1);
+    expect((await listBaselines(openKey(), SOURCE.id)).map((info) => info.context)).toEqual([BRANCH_A]);
+  }, READ_TIMEOUT);
+
+  it('keeps a reading brought in from another commit off the folder\'s line of work', async () => {
+    const folder = shell(SHOP());
+    setSourceAccess(folder.access);
+    await analyseSource(SOURCE.id);
+    const elsewhere = await read(withTopic(SHOP()), undefined, { commit: '9'.repeat(40) });
+    await analyseSource(SOURCE.id, { snapshot: elsewhere });
+    expect(useLivingStore.getState().bySource[SOURCE.id]!.context).toBe('unknown');
+  }, READ_TIMEOUT);
 });

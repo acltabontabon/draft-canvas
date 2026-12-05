@@ -25,7 +25,7 @@ import type { DocumentSource, DraftDocument } from '../src/document/types';
 import { deserializeDocument } from '../src/export/project';
 import type { ChangeRecord, Drift } from '../src/living/contract';
 import { driftOf } from '../src/living/drift';
-import { fileSystemReader } from './repo';
+import { fileSystemReader, hasSecondName } from './repo';
 import { baseOf, md, ReviewError } from './review';
 import { revisionReader, type RevisionReader } from './revision';
 import type { RepoReader } from '../src/checks/evidence/reader';
@@ -47,6 +47,11 @@ export interface DiagramChanges {
   /** The connected source the folder was read as. */
   source?: { id: string; name: string };
   drift?: Drift;
+  /**
+   * Whether the base revision was read to its end. When it was not, what it did not read is
+   * compared with nothing, so those records say "could not be compared" rather than "new in".
+   */
+  baseComplete?: boolean;
 }
 
 export interface Changes {
@@ -141,7 +146,7 @@ export async function changes(options: ChangesOptions): Promise<Changes> {
   const { dir, commit } = await baseOf(options.folder, options.base);
   const scope = options.scope ?? '';
   const now = fileSystemReader(dir, REPO_LIMITS, 'source');
-  const before = revisionReader(dir, commit);
+  const before = revisionReader(dir, commit, REPO_LIMITS, { passOver: (path) => hasSecondName(dir, path) });
   const listing = await now.list();
 
   // Every diagram in the folder, as a diagram is found by whoever checks one: a file a `.gitignore`
@@ -204,7 +209,7 @@ export async function changes(options: ChangesOptions): Promise<Changes> {
       currentFiles: reading.files.now,
       baseline: { snapshot: reading.baseline, files: reading.files.before },
     });
-    diagrams.push({ path, status: 'compared', source: { id: source.id, name: source.name }, drift });
+    diagrams.push({ path, status: 'compared', source: { id: source.id, name: source.name }, drift, baseComplete: reading.baseline.listing.complete });
   }
   return { base: options.base, commit, scope, diagrams, skipped: Math.max(0, paths.length - MAX_DIAGRAMS), incomplete: listing.truncated };
 }
@@ -290,6 +295,7 @@ export function changesMarkdown(result: Changes): string {
     }
     for (const note of drift.notes) lines.push(md(note, 400), '');
     if (!drift.current.complete) lines.push('The folder was not read to its end: nothing unread is said to be gone.', '');
+    if (diagram.baseComplete === false) lines.push(`${md(result.base, 120)} was not read to its end: what it did not read is compared with nothing.`, '');
   }
   const unconnected = result.diagrams.filter((diagram) => diagram.status === 'unconnected').length;
   if (compared.length === 0 && unconnected === result.diagrams.length) lines.push('No diagram here is connected to a source.', '');

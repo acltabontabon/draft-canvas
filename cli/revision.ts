@@ -31,8 +31,17 @@ export interface RevisionReader extends RepoReader {
   size(path: string): Promise<number | undefined>;
 }
 
+export interface RevisionOptions {
+  /**
+   * A path the folder this commit is compared with passes over: a file with a second name there
+   * is neither listed nor read by its reader, and Git cannot tell one. Passed over here too, the
+   * commit and the folder give one snapshot, and the file never reads as no longer found.
+   */
+  passOver?: (path: string) => boolean;
+}
+
 /** The repository at `dir` as it was at `commit` (a full object id), read as a source. */
-export function revisionReader(dir: string, commit: string, limits: RepoLimits = REPO_LIMITS): RevisionReader {
+export function revisionReader(dir: string, commit: string, limits: RepoLimits = REPO_LIMITS, options: RevisionOptions = {}): RevisionReader {
   const cache = {};
   /** Every file that may be read, by path, to the blob that holds it. */
   const blobs = new Map<string, string>();
@@ -97,6 +106,7 @@ export function revisionReader(dir: string, commit: string, limits: RepoLimits =
           }
           continue;
         }
+        if (options.passOver?.(path)) continue;
         const size = utf8Length(path);
         if (size > MAX_PATH_BYTES) {
           truncated = true;

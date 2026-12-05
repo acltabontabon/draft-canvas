@@ -634,11 +634,68 @@ mod imp {
     /// a placeholder marked recall-on-open is not fetched only to be refused. It asks by path, so
     /// it can be out of date by the open: it only spares a fetch, and the handle is asked again.
     fn away(path: &Path) -> bool {
-        use std::os::windows::ffi::OsStrExt;
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let wide = verbatim(path);
         // SAFETY: a path ending in a zero, as the call needs.
         let attributes = unsafe { GetFileAttributesW(wide.as_ptr()) };
         attributes != INVALID_FILE_ATTRIBUTES && attributes & NOT_ON_DISK != 0
+    }
+
+    /// `path` as the wide, zero-ended string the system is asked with, written `\\?\` so a path
+    /// past `MAX_PATH` is asked about too: the app is not long-path aware, and without it the
+    /// question failed there and the check was skipped, while the open itself (which the standard
+    /// library writes the same way) went on and fetched the placeholder. Paths here are already
+    /// canonical, which a `\\?\` path must be; anything else is asked as it is.
+    fn verbatim(path: &Path) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        use std::path::{Component, Prefix};
+        let plain = || path.as_os_str().encode_wide().chain([0]).collect();
+        let mut parts = path.components();
+        let (Some(Component::Prefix(prefix)), Some(Component::RootDir)) =
+            (parts.next(), parts.next())
+        else {
+            return plain();
+        };
+        let head: Vec<u16> = match prefix.kind() {
+            Prefix::Disk(_) => r"\\?\"
+                .encode_utf16()
+                .chain(prefix.as_os_str().encode_wide())
+                .collect(),
+            Prefix::UNC(server, share) => r"\\?\UNC\"
+                .encode_utf16()
+                .chain(server.encode_wide())
+                .chain([u16::from(b'\\')])
+                .chain(share.encode_wide())
+                .collect(),
+            // Already verbatim, or a device path: asked as it is.
+            _ => return plain(),
+        };
+        let mut wide = head;
+        let mut named = false;
+        for part in parts {
+            wide.push(u16::from(b'\\'));
+            wide.extend(part.as_os_str().encode_wide());
+            named = true;
+        }
+        // The root of a drive or a share is asked for with its own separator.
+        if !named {
+            wide.push(u16::from(b'\\'));
+        }
+        wide.push(0);
+        wide
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_path_is_asked_about_in_its_long_spelling() {
+        let asked = |path: &str| String::from_utf16(&verbatim(Path::new(path))).unwrap();
+        assert_eq!(asked(r"C:\work\shop"), "\\\\?\\C:\\work\\shop\0");
+        assert_eq!(asked(r"C:\"), "\\\\?\\C:\\\0");
+        assert_eq!(
+            asked(r"\\server\share\shop"),
+            "\\\\?\\UNC\\server\\share\\shop\0"
+        );
+        assert_eq!(asked(r"\\?\C:\work"), "\\\\?\\C:\\work\0");
+        assert_eq!(asked(r"work\shop"), "work\\shop\0");
     }
 
     /// The folder at `path`, checked to be a real folder that is where it was asked for. `shown`:
