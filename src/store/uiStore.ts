@@ -1073,15 +1073,18 @@ export interface UiStore {
   universalSearchOpen: boolean;
   /**
    * Where a diagram opened from search should land: the element a result pointed at, taken once by
-   * the editor when the diagram with `documentId` is on screen (`ui/Editor/usePendingFocus.ts`).
-   * Transient: never saved, undone or shared, and forgotten after `until`.
+   * the editor when library entry `entryId` has been opened (`opened`, set by `host/library.ts`'s
+   * `openEntry`) and its diagram is on screen (`ui/Editor/usePendingFocus.ts`). Copies share a
+   * document id, so `documentId` is only a check, never what decides. Transient: never saved, undone
+   * or shared, and forgotten after `until`.
    */
-  pendingFocus: { documentId: string; elementId: string; room: readonly string[]; until: number } | null;
+  pendingFocus: { entryId: string; documentId?: string; opened: boolean; elementId: string; room: readonly string[]; until: number } | null;
   /**
    * The diagram a search in the editor jumped away from, offered as the way back while the diagram it
-   * jumped to is on screen (`ui/Editor/CameFrom.tsx`). Transient.
+   * jumped to is on screen (`ui/Editor/CameFrom.tsx`). The way back is the library entry left
+   * (`entryId`, `null` when the library did not list it), with its document id as a check. Transient.
    */
-  cameFrom: { documentId: string; title: string; toDocumentId: string } | null;
+  cameFrom: { entryId: string | null; documentId: string; title: string; toDocumentId: string } | null;
   /**
    * A pending "may we read your clipboard?" ask — see `ClipboardPermissionDialog.tsx` and
    * `lib/clipboardPermission.ts`'s `requestClipboardRead`, the only caller. Holds the resolver for

@@ -11,6 +11,7 @@
 
 import type { DraftDocument, DraftNode } from '../document/types';
 import { C4_TEXT_TYPES } from '../document/types';
+import { sha256Hex } from '../lib/sha256';
 import { compareText } from './tokens';
 
 /** At most this long: a name, not a sentence. */
@@ -91,9 +92,22 @@ export function displayTitle(
   if (entry.meta.manualTitle) return { text: entry.meta.manualTitle, kind: 'authored' };
   if (!isDefaultTitle(entry.name)) return { text: entry.name, kind: 'authored' };
   const suggestion = entry.facts?.suggestion;
-  if (suggestion && !entry.meta.dismissed?.includes(titleKey(suggestion))) return { text: suggestion, kind: 'derived', suggestion };
+  if (suggestion && !isTitleDismissed(entry.meta.dismissed, suggestion)) return { text: suggestion, kind: 'derived', suggestion };
   return { text: `Untitled draft · ${day(entry.createdAt ?? entry.updatedAt)}`, kind: 'fallback' };
 }
 
-/** The key a dismissed name is kept under (`UserMeta.dismissed`). */
-export const titleKey = (suggestion: string) => `title:${suggestion}`.slice(0, 120);
+/**
+ * The key a dismissed name is kept under (`UserMeta.dismissed`): a digest of the name, never the
+ * name itself. The desktop shell takes only short keys of `[A-Za-z0-9_.:-]` (`is_key` in
+ * `library/store.rs`), and a name has spaces, punctuation and any script.
+ */
+export const titleKey = (suggestion: string) => `title:${sha256Hex(suggestion).slice(0, 32)}`;
+
+/** The key a browser kept before keys were digests: still honoured where it was stored. */
+const legacyTitleKey = (suggestion: string) => `title:${suggestion}`.slice(0, 120);
+
+/** Whether this name was dismissed, under either form of key. Hashes only when something was dismissed. */
+export function isTitleDismissed(dismissed: readonly string[] | undefined, suggestion: string): boolean {
+  if (!dismissed || dismissed.length === 0) return false;
+  return dismissed.includes(titleKey(suggestion)) || dismissed.includes(legacyTitleKey(suggestion));
+}

@@ -15,7 +15,7 @@ import { factsOf } from '../library/facts';
 import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from '../storage/previews';
-import { applyPatch, cleanCollectionName, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
+import { applyPatch, cleanCollectionName, newCollectionId, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
 import { EXTRACTOR_VERSION, type CatalogRow, type DeletedItem, type Folio, type FolioChange, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import { isRecord } from '../lib/isRecord';
 import type { DeskEntry, DesktopApi, LibraryCacheRecord, LibraryListing, LibraryPatch, LibraryRootState, LibraryUserMeta } from './api';
@@ -155,6 +155,12 @@ export class DesktopLibrary implements LibraryHost {
     return entry && entry.available ? this.previews.get(id, entry.revision, look, lookKey) : Promise.resolve(null);
   }
 
+  draw(input: unknown, look: PreviewLook): Promise<{ svg: string; background?: string } | null> {
+    if (!this.client.renders) return Promise.resolve(null);
+    return this.client.render('draw', input, { ...look, whole: true }).then((reply) => ('failed' in reply ? null : { svg: reply.svg, ...(reply.background ? { background: reply.background } : {}) }));
+  }
+
+
   /** The handle a recent file opens by, for an entry that is one. */
   static recentHandle(entry: LibraryEntry): string | null {
     return entry.id.startsWith(RECENT_PREFIX) ? entry.id.slice(RECENT_PREFIX.length) : null;
@@ -238,7 +244,8 @@ export class DesktopLibrary implements LibraryHost {
       root,
       origin: location?.draft ? 'draft' : 'file',
       name: desk.name,
-      documentId: desk.documentId,
+      // The shell knows a file's `metadata.id` only once it has been read; a kept record knows it too.
+      documentId: desk.documentId ?? derived?.documentId,
       relPath: location?.relPath,
       draft: location?.draft,
       project: root && root !== DRAFTS ? root : undefined,
@@ -298,6 +305,22 @@ export class DesktopLibrary implements LibraryHost {
    * Files opened outside any linked project (the shell's Recent): listed so the Library and search
    * reach them as Home's Recent row does. They are not the library's to read or organize.
    */
+  /** Each project's folder as the shell writes it for a person (`ProjectInfo.displayPath`), by handle. */
+  private projectPaths: ReadonlyMap<string, string> = new Map();
+
+  setProjectPaths(paths: ReadonlyMap<string, string>): void {
+    this.projectPaths = paths;
+  }
+
+  /** A project file's display path: its project's, then its place in it, with the shell's separator. */
+  filePath(entry: LibraryEntry): string | null {
+    const folder = entry.origin === 'file' && entry.relPath !== undefined ? this.projectPaths.get(entry.root) : undefined;
+    if (folder === undefined || entry.relPath === undefined) return null;
+    // Windows paths are written with `\`, as `display_path` writes them; everything else with `/`.
+    const separator = /^[A-Za-z]:\\|^\\\\/.test(folder) ? '\\' : '/';
+    return `${folder.replace(/[\\/]+$/, '')}${separator}${entry.relPath.split('/').join(separator)}`;
+  }
+
   setRecents(items: readonly { handle: string; name: string; lastOpenedMs: number }[]): void {
     for (const id of [...this.entries.keys()]) if (id.startsWith(RECENT_PREFIX)) this.entries.delete(id);
     this.recentItems = items;
@@ -410,7 +433,7 @@ export class DesktopLibrary implements LibraryHost {
   }
 
   /** The next root's worth of entries to read: urgent ones first, all from one root. */
-  private nextBatch(): { root: string; ids: string[] } | null {
+  private nextBatch(): { root: string; ids: string[]; urgent: boolean } | null {
     const pending = (id: string) => {
       const entry = this.entries.get(id);
       return entry && entry.available && entry.derivedState === 'pending' && this.roots.has(entry.root) ? entry : undefined;
@@ -428,11 +451,13 @@ export class DesktopLibrary implements LibraryHost {
       consider(id);
       if (ids.length === SHELL_BATCH) break;
     }
+    // Worked out now: by the time the batch is handed to the worker the urgent ones are no longer waiting.
+    const urgent = ids.length > 0;
     for (const id of this.entries.keys()) {
       if (ids.length === SHELL_BATCH) break;
       consider(id);
     }
-    return root === undefined ? null : { root, ids };
+    return root === undefined ? null : { root, ids, urgent };
   }
 
   private async readOn(): Promise<void> {
@@ -440,7 +465,7 @@ export class DesktopLibrary implements LibraryHost {
     this.reading = true;
     try {
       for (let batch = this.nextBatch(); batch && !this.paused && !this.closed; batch = this.nextBatch()) {
-        await this.readBatch(batch.root, batch.ids);
+        await this.readBatch(batch.root, batch.ids, batch.urgent);
         if (this.relistWanted) {
           this.relistWanted = false;
           this.reading = false;
@@ -453,7 +478,7 @@ export class DesktopLibrary implements LibraryHost {
     }
   }
 
-  private async readBatch(root: string, ids: string[]): Promise<void> {
+  private async readBatch(root: string, ids: string[], urgent: boolean): Promise<void> {
     const generation = this.roots.get(root)!.state.generation;
     const epoch = this.epoch;
     let items;
@@ -484,7 +509,7 @@ export class DesktopLibrary implements LibraryHost {
     // What the shell left out (past its byte budget) stays pending and comes round in the next batch.
     for (let i = 0; i < texts.length; i += WORKER_BATCH) {
       const chunk = texts.slice(i, i + WORKER_BATCH);
-      const reply = await this.client.read(root, generation, epoch, this.urgent.size > 0 ? 2 : 3, chunk);
+      const reply = await this.client.read(root, generation, epoch, urgent ? 2 : 3, chunk);
       if (reply.dropped || this.closed) return;
       const records: LibraryCacheRecord[] = [];
       for (const result of reply.results) {
@@ -492,7 +517,7 @@ export class DesktopLibrary implements LibraryHost {
           records.push({ id: result.id, revision: result.revision, record: result.derived });
           this.mark(result.id, 'fresh', result.revision);
           const read = this.entries.get(result.id);
-          if (read) this.entries.set(result.id, { ...read, shape: result.derived.shape, facts: factsOf(result.derived) });
+          if (read) this.entries.set(result.id, { ...read, documentId: result.derived.documentId, shape: result.derived.shape, facts: factsOf(result.derived) });
         } else this.mark(result.id, result.failed ?? 'unreadable', result.revision);
       }
       if (records.length > 0) {
@@ -562,7 +587,7 @@ export class DesktopLibrary implements LibraryHost {
 
   async createCollection(name: string, rule?: SavedSearch): Promise<{ id: string; name: string } | null> {
     const clean = cleanCollectionName(name);
-    const id = `c_${crypto.randomUUID().replace(/-/g, '')}`;
+    const id = newCollectionId();
     return clean && (await this.collections_([{ op: 'createCollection', id, name: clean, ...(rule ? { rule } : {}) }])) ? { id, name: clean } : null;
   }
 

@@ -34,17 +34,39 @@ export function setEntryOpener(next: EntryOpener | null): void {
 /** How long a result's place waits for its diagram to open before it is let go. */
 const FOCUS_WAIT_MS = 15_000;
 
+/** The entry last opened through `openEntry`: which copy is on screen when copies share a document id. */
+let shown: { entryId: string; documentId?: string } | null = null;
+
 /**
- * Opens a library entry; with `focus`, the editor lands on that element once the diagram is on
- * screen (`ui/Editor/usePendingFocus.ts`). `false` when there is nothing to open: the entry is gone
- * or not where it was.
+ * Opens a library entry; with `focus`, the editor lands on that element once this entry's diagram
+ * is on screen (`ui/Editor/usePendingFocus.ts`). `false` when there is nothing to open: the entry is
+ * gone or not where it was.
  */
 export async function openEntry(id: string, focus?: { elementId: string; room: readonly string[] }): Promise<boolean> {
   const entry = current?.entry(id);
   if (!entry || !entry.available || !opener) return false;
-  useUiStore.getState().setPendingFocus(focus ? { documentId: entry.documentId ?? entry.id, ...focus, until: Date.now() + FOCUS_WAIT_MS } : null);
+  const pending = focus ? { entryId: entry.id, ...(entry.documentId ? { documentId: entry.documentId } : {}), opened: false, ...focus, until: Date.now() + FOCUS_WAIT_MS } : null;
+  useUiStore.getState().setPendingFocus(pending);
   await opener(entry);
+  shown = { entryId: entry.id, ...(entry.documentId ? { documentId: entry.documentId } : {}) };
+  // Only now is the place this entry's: a copy that was on screen before shares its document id.
+  if (pending && useUiStore.getState().pendingFocus === pending) useUiStore.getState().setPendingFocus({ ...pending, opened: true });
   return true;
+}
+
+/**
+ * The library entry showing the open diagram, whose `metadata.id` is `documentId`: the one last
+ * opened through `openEntry` while it still holds that diagram, else the only entry that does.
+ * `null` when the library can't tell (none, or several copies).
+ */
+export function entryShowing(documentId: string): LibraryEntry | null {
+  if (!current) return null;
+  if (shown && (shown.documentId === undefined || shown.documentId === documentId)) {
+    const entry = current.entry(shown.entryId);
+    if (entry && (entry.documentId === undefined || entry.documentId === documentId)) return entry;
+  }
+  const holding = current.snapshot().entries.filter((entry) => entry.available && entry.documentId === documentId);
+  return holding.length === 1 ? holding[0]! : null;
 }
 
 let documentOpener: ((documentId: string) => Promise<void>) | null = null;
@@ -55,12 +77,20 @@ export function setDocumentOpener(next: ((documentId: string) => Promise<void>) 
 }
 
 /**
- * Opens the diagram with this `metadata.id`: its library entry when the library lists one, else by
- * its id where the host can (one made since the library last looked, while a diagram was open).
+ * Opens the diagram with this `metadata.id`. With `entryId`, that entry and no other: its document
+ * id only confirms it still holds that diagram, since copies share one. Without, its library entry
+ * when the library lists one, else by its id where the host can (one made since the library last
+ * looked, while a diagram was open).
  */
-export async function openDocumentEntry(documentId: string): Promise<boolean> {
-  const entry = current?.snapshot().entries.find((candidate) => candidate.available && (candidate.documentId ?? candidate.id) === documentId);
-  if (entry) return openEntry(entry.id);
+export async function openDocumentEntry(documentId: string, entryId: string | null = null): Promise<boolean> {
+  if (entryId !== null) {
+    const entry = current?.entry(entryId);
+    if (entry?.available && (entry.documentId === undefined || entry.documentId === documentId)) return openEntry(entry.id);
+  } else {
+    const entry = current?.snapshot().entries.find((candidate) => candidate.available && candidate.documentId === documentId);
+    if (entry) return openEntry(entry.id);
+  }
+  // In a browser a diagram's own id is its entry's, so this is that same diagram.
   if (!documentOpener) return false;
   await documentOpener(documentId);
   return true;

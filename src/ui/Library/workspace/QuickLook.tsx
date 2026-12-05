@@ -68,24 +68,35 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onCo
 
   // Versions: asked for, then listed; one picked is drawn here as it was, read-only.
   const [versions, setVersions] = useState<{ id: string; list: Version[] | null } | null>(null);
-  const [past, setPast] = useState<{ id: string; version: Version; url: string; document: DraftDocument } | null>(null);
+  const [past, setPast] = useState<{ id: string; version: Version; url: string | null; background?: string; document: DraftDocument } | null>(null);
+  // What is being looked at now, read when a version's drawing comes back: a value captured with
+  // the request would only ever equal itself.
+  const lookingAt = useRef<{ id: string | undefined; version: string | null }>({ id: entry?.id, version: null });
   useEffect(() => {
+    lookingAt.current = { id: entry?.id, version: null };
     setVersions(null);
     setPast(null);
   }, [entry?.id]);
+  /** Back to the diagram as it is now: a version still being drawn is no longer wanted. */
+  const leavePast = () => {
+    lookingAt.current.version = null;
+    setPast(null);
+  };
   useEffect(() => () => {
-    if (past) URL.revokeObjectURL(past.url);
+    if (past?.url) URL.revokeObjectURL(past.url);
   }, [past]);
   const showVersions = () => {
     if (!entry) return;
     const id = entry.id;
     setVersions({ id, list: null });
-    void versionsOf(entry).then((list) => setVersions((now) => (now?.id === id ? { id, list } : now)));
+    void versionsOf(entry, host).then((list) => setVersions((now) => (now?.id === id ? { id, list } : now)));
   };
   const showVersion = async (version: Version) => {
-    if (!entry) return;
+    if (!entry || !host) return;
     const id = entry.id;
-    const text = await versionText(entry, version.oid);
+    lookingAt.current.version = version.oid;
+    const still = () => lookingAt.current.id === id && lookingAt.current.version === version.oid;
+    const text = await versionText(entry, host, version.oid);
     let parsed: unknown = null;
     try {
       parsed = text === null ? null : JSON.parse(text);
@@ -93,12 +104,13 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onCo
       parsed = null;
     }
     const read = parsed === null ? null : parseDocument(parsed);
-    if (!read?.ok) return;
-    // The one diagram asked for, drawn on demand: Quick Look may draw on the page, a tile never does.
-    const { renderDocumentSvg } = await import('../../../render/svg/document');
-    const svg = renderDocumentSvg(read.document, { theme: look.theme, deviceStyle: look.deviceStyle, preset: look.preset }).svg;
-    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-    setPast((now) => (entry.id === id ? { id, version, url, document: read.document } : (URL.revokeObjectURL(url), now)));
+    if (!read?.ok || !still()) return;
+    // Drawn on the library worker like every preview, never on the page's thread.
+    const drawn = await host.draw(read.document, look);
+    // Moved on meanwhile (another diagram, another version): this drawing is no longer wanted.
+    if (!still()) return;
+    const url = drawn ? URL.createObjectURL(new Blob([drawn.svg], { type: 'image/svg+xml' })) : null;
+    setPast({ id, version, url, ...(drawn?.background ? { background: drawn.background } : {}), document: read.document });
   };
 
   useEffect(() => {
@@ -161,9 +173,13 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onCo
         aria-label={`Quick Look: ${titleOf(entry)}`}
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <div className="dc-ws-quicklook-picture" style={!past && shown?.background ? { backgroundColor: shown.background } : undefined}>
+        <div className="dc-ws-quicklook-picture" style={(past ? past.background : shown?.background) ? { backgroundColor: past ? past.background : shown?.background } : undefined}>
           {past && past.id === entry.id ? (
-            <img src={past.url} alt={`${titleOf(entry)} as it was ${relativeTime(past.version.at)}`} />
+            past.url ? (
+              <img src={past.url} alt={`${titleOf(entry)} as it was ${relativeTime(past.version.at)}`} />
+            ) : (
+              <span className="dc-ws-quicklook-wait">This version can’t be drawn here.</span>
+            )
           ) : shown ? (
             <img src={shown.url} alt={`The whole of ${titleOf(entry)}`} />
           ) : (
@@ -178,7 +194,7 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onCo
               ) : (
                 <ul>
                   <li>
-                    <button type="button" aria-current={!past ? 'true' : undefined} onClick={() => setPast(null)}>
+                    <button type="button" aria-current={!past ? 'true' : undefined} onClick={leavePast}>
                       <span>As it is now</span>
                     </button>
                   </li>
@@ -245,7 +261,7 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onCo
               </Button>
             )}
             {entry.organizable !== false && (
-              <Button variant="quiet" icon="timeline" aria-expanded={versions?.id === entry.id} onClick={() => (versions?.id === entry.id ? (setVersions(null), setPast(null)) : showVersions())}>
+              <Button variant="quiet" icon="timeline" aria-expanded={versions?.id === entry.id} onClick={() => (versions?.id === entry.id ? (setVersions(null), leavePast()) : showVersions())}>
                 Versions
               </Button>
             )}

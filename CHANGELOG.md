@@ -31,7 +31,8 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   nothing is reloaded or saved by the change.
 - **Search the library** — `⌘K` on Home finds diagrams by name and the shapes, flows and words
   inside them, with projects and a few commands. Each result says why it is there, and choosing a
-  shape opens its diagram on it, in the view it is drawn in. In a diagram, `⌘K` reaches **Other
+  shape opens its diagram on it, in the view it is drawn in; a flow opens in the **Flows** panel.
+  In a diagram, `⌘K` reaches **Other
   diagrams** too, with a way back. See
   [Search the library](docs/guides/keyboard-and-commands.md#search-the-library).
 - **Related diagrams** — Quick Look lists other diagrams that name the same parts or are

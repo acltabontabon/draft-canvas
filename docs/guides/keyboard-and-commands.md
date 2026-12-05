@@ -109,10 +109,11 @@ On Home and in your diagrams, `⌘K` (`Ctrl+K` on Windows and Linux) or the sear
 library's search. It finds diagrams by their names, the shapes, flows and connector words inside
 them, projects, and a few commands such as **New Quick Draft**. Each result says why it is there,
 for example **Name in Checkout saga · inside Orders**. Choose a shape and its diagram opens on it, in
-the view it is drawn in, selected.
+the view it is drawn in, selected. Choose a flow and it opens in the **Flows** panel, in its view,
+without playing.
 
 In a diagram, `⌘K` also lists matches in **Other diagrams**. Opening one leaves **Back to …** at the
-bottom left, to return to the diagram you came from.
+bottom left, to return to the diagram you came from, until you open another diagram.
 
 Diagrams are read for search in the background on Home and in your diagrams, never while one is
 open. Until every diagram has been read, the search says how many it could look into.

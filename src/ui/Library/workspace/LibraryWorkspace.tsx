@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { openEntry, useLibraryHost } from '../../../host/library';
-import type { SavedSearch } from '../../../library/meta';
+import { RULE_QUERY_MAX, type SavedSearch } from '../../../library/meta';
 import type { SearchHit } from '../../../library/searchIndex';
 import type { DeletedItem, LibraryEntry, LibrarySnapshot } from '../../../library/types';
 import { MOD_SYMBOL } from '../../../lib/platform';
@@ -240,14 +240,24 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
     setDeletedRead((count) => count + 1);
     useUiStore.getState().notify(`Moved ${removable.length === 1 ? titleOf(removable[0]!) : `${removable.length} diagrams`} to Recently deleted`, 'info', {
       label: 'Undo',
-      run: () => void host.restore(back).then(() => setDeletedRead((count) => count + 1)),
+      run: () =>
+        void host.restore(back).then((done) => {
+          setDeletedRead((count) => count + 1);
+          if (!done) useUiStore.getState().notify('That couldn’t all be put back: some of it has already gone for good.', 'error');
+        }),
     });
   };
   const restoreItem = async (item: DeletedItem) => {
     if (!host) return;
     const done = await host.restore([item.id]);
     setDeletedRead((count) => count + 1);
-    useUiStore.getState().notify(done ? `Restored ${item.title}` : `${item.title} couldn’t be restored.`, done ? 'info' : 'error');
+    if (done) {
+      useUiStore.getState().notify(`Restored ${item.title}`, 'info');
+      return;
+    }
+    // Deleted for good meanwhile (another tab, another window, its 30 days up): say so, not "Restored".
+    const still = await host.deleted().then((items) => items.some((candidate) => candidate.id === item.id), () => true);
+    useUiStore.getState().notify(still ? `${item.title} couldn’t be restored.` : `${item.title} has already been deleted for good.`, 'error');
   };
   const purgeItem = async (item: DeletedItem) => {
     if (!host) return;
@@ -469,6 +479,8 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
                 placeholder="Find a diagram, a shape, a project"
                 aria-label="Find in the library"
                 value={view.query}
+                // What is typed here can become a saved search, which holds at most this much.
+                maxLength={RULE_QUERY_MAX}
                 spellCheck={false}
                 autoComplete="off"
                 onChange={(event) => setView({ query: event.target.value, focused: 0 })}

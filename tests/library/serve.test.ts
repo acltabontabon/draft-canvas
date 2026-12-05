@@ -51,6 +51,22 @@ describe('library worker scheduling', () => {
     library.close();
   });
 
+  it('answers a related request still waiting when a newer search comes', async () => {
+    const library = client();
+    library.rows([{ id: 'a', name: 'Orders', activity: 0 }]);
+    // The first search runs at once; the related request waits behind it in the same queue, and the
+    // second search used to clear that queue whole, leaving the related request unanswered.
+    const answered = await Promise.race([
+      Promise.all([library.search('o'), library.related('a'), library.search('orders')]),
+      new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 500)),
+    ]);
+    expect(answered).not.toBe('hung');
+    const [, related, search] = answered as [unknown, unknown[], { result: { hits: { id: string }[] } } | null];
+    expect(related).toEqual([]);
+    expect(search?.result.hits.map((hit) => hit.id)).toEqual(['a']);
+    library.close();
+  });
+
   it('drops a read asked under an older generation or epoch', async () => {
     const library = client();
     library.rows([{ id: 'a', name: 'Orders', activity: 0 }]);

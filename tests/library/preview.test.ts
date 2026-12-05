@@ -5,7 +5,7 @@ import type { DraftDocument } from '../../src/document/types';
 import { LibraryClient, inPagePorts } from '../../src/library/client';
 import { PREVIEW_MAX_NODES, renderPreview } from '../../src/library/preview';
 import { serveLibrary } from '../../src/library/serve';
-import { __resetLibraryStore, clearLibraryCache, readPreview } from '../../src/storage/libraryStore';
+import { __resetLibraryStore, clearLibraryCache, putPreview, readPreview } from '../../src/storage/libraryStore';
 import { Previews } from '../../src/storage/previews';
 
 beforeEach(() => __resetLibraryStore());
@@ -77,6 +77,24 @@ describe('Previews', () => {
     await again.get('a', 'r1', { theme: 'light' }, 'light');
     await again.get('a', 'r2', { theme: 'light' }, 'light');
     expect(render).toHaveBeenCalledTimes(3);
+    client.close();
+    vi.unstubAllGlobals();
+  });
+
+  it('drops a drawing that arrives after a newer one is shown, and keeps the newer one’s URL', async () => {
+    const revoked: string[] = [];
+    let made = 0;
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => `blob:${(made += 1)}`), revokeObjectURL: vi.fn((url: string) => revoked.push(url)) }));
+    const client = workerClient();
+    const previews = new Previews(client, async (ids) => new Map(ids.map((id) => [id, shop()] as const)));
+    // The newer revision's drawing is kept; the older one has to be drawn, and arrives last.
+    await putPreview('a', Previews.keyOf('r2', 'dark'), '<svg xmlns="http://www.w3.org/2000/svg"/>', undefined);
+    const older = previews.get('a', 'r1', { theme: 'dark' }, 'dark');
+    const newer = await previews.get('a', 'r2', { theme: 'dark' }, 'dark');
+    expect(newer).not.toBeNull();
+    expect(await older).toBeNull();
+    expect(revoked).not.toContain(newer!.url);
+    expect((await previews.get('a', 'r2', { theme: 'dark' }, 'dark'))?.url).toBe(newer!.url);
     client.close();
     vi.unstubAllGlobals();
   });

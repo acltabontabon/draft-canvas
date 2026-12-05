@@ -44,6 +44,18 @@ test.describe('Searching the library', () => {
     await expect(page.locator('.react-flow__node.selected')).toContainText('Price rules');
   });
 
+  test('⌘K finds a flow inside a diagram and opens it in the Flows panel, in its view', async ({ page }) => {
+    await example(page);
+    await page.keyboard.press('ControlOrMeta+k');
+    const dialog = await searchFor(page, 'inside checkout', /Inside Checkout/);
+    await dialog.getByRole('option', { name: /Inside Checkout/ }).click();
+    await expect(dialog).toHaveCount(0);
+    const flows = page.getByRole('tree', { name: 'Flows' });
+    await expect(flows.getByRole('treeitem', { name: /Inside Checkout/, selected: true })).toBeVisible();
+    // Found where the result said: nothing to say about a shape that isn't there.
+    await expect(page.getByText('That shape isn’t in this diagram any more.')).toHaveCount(0);
+  });
+
   test('the editor’s ⌘K reaches other diagrams and leaves a way back', async ({ page }) => {
     await example(page);
     await page.getByRole('button', { name: /Quick Draft/ }).first().click();

@@ -4,11 +4,13 @@ import { addEdges, addNodes } from '../../src/document/operations';
 import type { DraftDocument } from '../../src/document/types';
 import { extractDocument } from '../../src/library/extract';
 import { factsOf } from '../../src/library/facts';
-import { readCollection } from '../../src/library/meta';
+import { newCollectionId, readCollection, readSavedSearch } from '../../src/library/meta';
 import { displayTitle, isDefaultTitle, suggestTitle, titleKey } from '../../src/library/titles';
 import type { Derived, LibraryEntry, LibrarySnapshot } from '../../src/library/types';
 import { __resetLibraryStore, createCollection, readLibraryState, renameCollection } from '../../src/storage/libraryStore';
-import { counts, dayLabel, duplicatesOf, listing, NO_FILTERS, titleOf } from '../../src/ui/Library/workspace/model';
+import { counts, dayLabel, duplicateKey, duplicatesOf, listing, NO_FILTERS, titleOf } from '../../src/ui/Library/workspace/model';
+import { relatedKey, relationsOf } from '../../src/ui/Library/workspace/relations';
+import type { LibraryHost } from '../../src/library/host';
 
 /**
  * The self-organizing library (#283): names worked out from a drawing, smart places by stated
@@ -68,6 +70,37 @@ describe('a name from the drawing', () => {
     expect(displayTitle({ ...base, name: 'Quick Draft', meta: { dismissed: [titleKey('Auth / Token')] }, facts: { suggestion: 'Auth / Token' } }, day)).toEqual({ text: 'Untitled draft · 2 Dec', kind: 'fallback' });
     expect(isDefaultTitle('Untitled diagram copy 2')).toBe(true);
     expect(isDefaultTitle('Untitled architecture review')).toBe(false);
+  });
+});
+
+/**
+ * The desktop shell's `is_key` (`src-tauri/src/library/store.rs`), restated: at most 64 characters
+ * of `[A-Za-z0-9_.:-]`. A key it refuses fails the whole patch, and the page hears nothing back, so
+ * every key the page makes must pass it. `store.rs`'s tests take the same examples.
+ */
+const isKey = (key: string) => key.length > 0 && [...key].length <= 64 && /^[A-Za-z0-9_.:-]+$/.test(key);
+
+describe('keys the desktop shell takes', () => {
+  it('makes every dismissal and collection key one the shell accepts', () => {
+    const contentHash = '2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881';
+    const keys = [
+      titleKey('Orders → Payments · Ünïcode'),
+      titleKey('Auth / Token'),
+      titleKey('x'.repeat(200)),
+      duplicateKey(contentHash),
+      relatedKey('e_0123456789abcdef0123456789abcdef'),
+      newCollectionId(),
+    ];
+    for (const key of keys) expect(isKey(key), key).toBe(true);
+    // The examples `store.rs` checks too.
+    expect(titleKey('Orders → Payments · Ünïcode')).toBe('title:93e4367018db66a3279c8fa4c00eb9a6');
+    expect(duplicateKey(contentHash)).toBe('dup:2d711642b726b04401627ca9fbac32f5c8530fb1');
+  });
+
+  it('still honours a name or duplicate dismissed under the old key a browser kept', () => {
+    const day = () => '2 Dec';
+    const old = { updatedAt: 0, name: 'Quick Draft', meta: { dismissed: ['title:Auth / Token'] }, facts: { suggestion: 'Auth / Token' } };
+    expect(displayTitle(old, day).kind).toBe('fallback');
   });
 });
 
@@ -136,8 +169,27 @@ describe('facts and smart places', () => {
     expect([...found.keys()].sort()).toEqual(['a', 'b', 'c', 'd']);
     expect(found.get('a')).toEqual({ hash: 'same', others: ['b'], sameDiagram: true });
     expect(found.get('c')?.sameDiagram).toBe(false);
-    const dismissed = snapshot(library.entries.map((e) => (e.id === 'c' ? { ...e, meta: { dismissed: ['dup:twin'] } } : e)));
+    const dismissed = snapshot(library.entries.map((e) => (e.id === 'c' ? { ...e, meta: { dismissed: [duplicateKey('twin')] } } : e)));
     expect(duplicatesOf(dismissed).has('d')).toBe(false);
+    // A browser kept the whole hash before keys were cut to fit the desktop shell's.
+    const long = 'f'.repeat(64);
+    const before = snapshot([
+      entry('p', { documentId: 'd6', facts: facts(long), meta: { dismissed: [`dup:${long}`] } }),
+      entry('q', { documentId: 'd7', facts: facts(long) }),
+    ]);
+    expect(duplicatesOf(before).has('q')).toBe(false);
+  });
+
+  it('lists related diagrams in one order, however a host happened to list them', async () => {
+    const me = entry('me', { project: 'p', facts: facts('m', { sources: ['Stripe'] }) });
+    const others = ['c', 'a', 'b'].map((id) => entry(id, { project: 'p', facts: facts(id, { sources: ['Stripe'] }) }));
+    const order = async (listed: LibraryEntry[]) => {
+      const host = { related: async () => [], snapshot: () => snapshot([me, ...listed]) } as unknown as LibraryHost;
+      return (await relationsOf(host, me)).map((relation) => `${relation.kind}:${relation.entry.id}`);
+    };
+    const expected = ['source:a', 'source:b', 'source:c', 'project:a', 'project:b', 'project:c'];
+    expect(await order(others)).toEqual(expected);
+    expect(await order([...others].reverse())).toEqual(expected);
   });
 
   it('shows a name from the drawing in the list and sorts by it', () => {
@@ -154,6 +206,21 @@ describe('saved searches', () => {
     const state = (await readLibraryState())!;
     expect(state.collections).toEqual([{ id: made.id, name: 'Payments', rule: { query: 'payments', projects: [], range: 'week' } }]);
     expect(readCollection({ id: 'c', name: 'Odd', rule: { query: 'x', projects: [], range: 'forever' } })).toEqual({ id: 'c', name: 'Odd' });
+  });
+
+  it('are held to the bounds the desktop shell holds them to, and refused whole when they break one', async () => {
+    // Rust counts characters (code points): 200 emoji are 400 UTF-16 units and still fit.
+    const emoji = '🧾'.repeat(200);
+    expect(readSavedSearch({ query: emoji, projects: [], range: 'any' })?.query).toBe(emoji);
+    expect(readSavedSearch({ query: `${emoji}x`, projects: [], range: 'any' })).toBeUndefined();
+    // A bad project refuses the rule: dropping it would widen the search, and none means every project.
+    expect(readSavedSearch({ query: 'x', projects: [42], range: 'any' })).toBeUndefined();
+    expect(readSavedSearch({ query: 'x', projects: ['p1', 'a\u0007b'], range: 'any' })).toBeUndefined();
+    expect(readSavedSearch({ query: 'x', projects: ['p'.repeat(513)], range: 'any' })).toBeUndefined();
+    expect(readSavedSearch({ query: 'x', projects: ['p1'], range: 'any' })).toEqual({ query: 'x', projects: ['p1'], range: 'any' });
+    // And never saved unchecked, to be dropped on the next read.
+    expect(await createCollection('Odd', { query: 'x'.repeat(201), projects: [], range: 'any' })).toBeNull();
+    expect((await readLibraryState())!.collections).toEqual([]);
   });
 });
 

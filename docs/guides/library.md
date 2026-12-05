@@ -117,7 +117,7 @@ deleted**, with **Undo**. Nothing asks first, because nothing is gone yet:
 - A browser's diagrams and the desktop app's Quick Drafts wait there for 30 days, each with the
   date it goes for good. **Restore** puts one back where it was, with its pins and collections.
   **Delete now…** deletes it for good after asking. A diagram restored while it was being deleted
-  elsewhere is kept.
+  elsewhere is kept; one already deleted for good elsewhere says so instead of coming back.
 - In the desktop app, a project's file is yours: **Move to Trash…** asks first, with its path, and
   moves it to the system's Trash (the Recycle Bin on Windows). Move it out of the Trash into its
   folder again and the project shows it again.

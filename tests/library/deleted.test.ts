@@ -42,6 +42,21 @@ describe('the deleted mark', () => {
 });
 
 describe('claiming before a permanent delete', () => {
+  it('refuses a restore once a purge claimed the record', async () => {
+    const repository = new MemoryRepository();
+    const doc = shop('Orders');
+    await repository.save(doc);
+    const library = new WebLibrary(repository, workerClient());
+    await library.start();
+    await library.remove([doc.metadata.id]);
+    // Another tab deleted it for good first.
+    expect(await claimDeleted([doc.metadata.id])).toEqual([doc.metadata.id]);
+    expect(await library.restore([doc.metadata.id])).toBe(false);
+    // Nothing was written for it: no record comes back from nowhere.
+    expect((await readLibraryState())!.meta.has(doc.metadata.id)).toBe(false);
+    library.close();
+  });
+
   it('claims only what is still marked, and takes its record with the mark', async () => {
     await patchLibrary([{ op: 'pin', ids: ['a', 'b'] }, { op: 'delete', ids: ['a', 'b'] }]);
     await patchLibrary([{ op: 'undelete', ids: ['b'] }]);
@@ -62,11 +77,11 @@ describe('claiming before a permanent delete', () => {
     await library.remove([doc.metadata.id]);
     // Both asked at once, as two tabs would.
     const [restored, purged] = await Promise.all([library.restore([doc.metadata.id]), library.purge([doc.metadata.id])]);
-    expect(restored).toBe(true);
     const kept = (await repository.list()).some((summary) => summary.id === doc.metadata.id);
-    // Whichever came first, the diagram is either back or deleted for good, never half of each.
-    if (purged.length === 0) expect(kept).toBe(true);
-    else expect(kept).toBe(false);
+    // Whichever came first, the diagram is either back or deleted for good, never half of each,
+    // and the restore says which.
+    expect(kept).toBe(purged.length === 0);
+    expect(restored).toBe(kept);
     expect((await readDeletedIds()).has(doc.metadata.id)).toBe(false);
     library.close();
   });

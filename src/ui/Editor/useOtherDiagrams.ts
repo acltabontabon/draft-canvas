@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { openEntry, useLibraryHost } from '../../host/library';
+import { entryShowing, openEntry, useLibraryHost } from '../../host/library';
 import type { Command } from '../../commands/types';
 import { fileOf, useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
@@ -23,15 +23,17 @@ export function useOtherDiagrams(query: string, active: boolean): { rows: Comman
       if (!live || !reply) return;
       const here = fileOf(useEditorStore.getState()).metadata;
       const snapshot = host.snapshot();
-      const fromHere = snapshot.entries.find((entry) => entry.available && (entry.documentId ?? entry.id) === here.id);
+      // The entry on screen, not the first that shares its document id: copies share one.
+      const fromHere = entryShowing(here.id);
       const leave = (toDocumentId: string) => {
-        useUiStore.getState().setCameFrom({ documentId: here.id, title: fromHere ? titleOf(fromHere) : here.title, toDocumentId });
+        useUiStore.getState().setCameFrom({ entryId: fromHere?.id ?? null, documentId: here.id, title: fromHere ? titleOf(fromHere) : here.title, toDocumentId });
       };
       const rows: Command[] = [];
       for (const row of searchGroups(query, reply, snapshot, []).flatMap((group) => group.rows)) {
         if (rows.length >= OTHERS_SHOWN || (row.kind !== 'diagram' && row.kind !== 'inside')) continue;
         const entry = host.entry(row.entryId);
-        if (!entry || (entry.documentId ?? entry.id) === here.id) continue;
+        // This diagram is not another one; a copy of it, with a document id of its own entry, is.
+        if (!entry || entry.id === fromHere?.id || (fromHere === null && entry.documentId === here.id)) continue;
         const toDocumentId = entry.documentId ?? entry.id;
         rows.push({
           id: `elsewhere-${row.key}`,
