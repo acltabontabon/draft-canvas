@@ -203,3 +203,22 @@ describe('Tooltip dismissal', () => {
     }
   });
 });
+
+describe('Tooltip under a resting pointer', () => {
+  it('waits for the pointer to move when a press slid its trigger under it', () => {
+    // Opening the element popover's colours grows it upward, so an action tile came to rest under
+    // the pointer that pressed the swatch and its hint opened over the colours.
+    vi.useFakeTimers();
+    const { a, b } = mountPair();
+    fireEvent.pointerDown(a, { clientX: 10, clientY: 10 });
+    fireEvent.mouseEnter(b, { clientX: 10, clientY: 10 });
+    fireEvent.mouseMove(b, { clientX: 10, clientY: 10 });
+    advance(COLD_DELAY);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    fireEvent.pointerMove(b, { clientX: 14, clientY: 12 });
+    fireEvent.mouseMove(b, { clientX: 14, clientY: 12 });
+    advance(COLD_DELAY);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('B');
+  });
+});

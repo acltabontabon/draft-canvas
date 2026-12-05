@@ -20,6 +20,11 @@ test.describe('element inspector popover', () => {
     const swatch = page.getByRole('button', { name: 'Element colour' });
     const before = await swatch.getAttribute('style');
     await swatch.click();
+    // Opening the palette grows the popover upward, so an action tile comes to rest under the
+    // pointer that pressed the swatch. Its hint waits for the pointer to move: past the show delay
+    // nothing covers the palette (it once did, and the next click could not reach a colour).
+    await page.waitForTimeout(600);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.getByRole('button', { name: 'Colour rose' }).click();
     await expect(swatch).not.toHaveAttribute('style', before ?? '');
 

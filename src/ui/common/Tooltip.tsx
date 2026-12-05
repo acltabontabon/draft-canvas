@@ -51,14 +51,36 @@ const TooltipWarmthContext = createContext<Warmth>(COLD);
  * (`:focus-visible` would say the same, but isn't reliable for focus moved by script.)
  */
 let pointerLast = false;
+/** Where the pointer last pressed, and what, for as long as it has not moved from there. */
+let pressedAt: { x: number; y: number; target: Node } | null = null;
 let tracking = false;
+function track() {
+  if (tracking || typeof window === 'undefined') return;
+  tracking = true;
+  window.addEventListener('pointerdown', (event) => {
+    pointerLast = true;
+    pressedAt = event.target instanceof Node ? { x: event.clientX, y: event.clientY, target: event.target } : null;
+  }, true);
+  window.addEventListener('pointermove', (event) => {
+    if (pressedAt && (Math.abs(event.clientX - pressedAt.x) > 1 || Math.abs(event.clientY - pressedAt.y) > 1)) pressedAt = null;
+  }, true);
+  window.addEventListener('keydown', () => (pointerLast = false), true);
+}
 function focusFromPointer(): boolean {
-  if (!tracking && typeof window !== 'undefined') {
-    tracking = true;
-    window.addEventListener('pointerdown', () => (pointerLast = true), true);
-    window.addEventListener('keydown', () => (pointerLast = false), true);
-  }
+  track();
   return pointerLast;
+}
+
+/**
+ * Whether a trigger the pointer has just entered came to the pointer rather than the pointer to
+ * it: the pointer has not moved since it pressed something that is still on the page. A press that
+ * opens a panel can grow a popover under a resting pointer (the element popover's colour palette
+ * moves its action row up to where the swatch was), and a hint opening there is one nobody asked
+ * for, laid over the panel they just opened. Once the pointer moves, hover means what it says.
+ */
+function cameUnderStillPointer(trigger: HTMLElement): boolean {
+  track();
+  return !!pressedAt && pressedAt.target.isConnected && !trigger.contains(pressedAt.target);
 }
 
 /**
@@ -110,6 +132,7 @@ export function TooltipGroup({ children }: { children: ReactNode }) {
 
 export interface TooltipTriggerProps {
   onMouseEnter: (event: React.MouseEvent<HTMLElement>) => void;
+  onMouseMove: () => void;
   onMouseLeave: () => void;
   onFocus: (event: React.FocusEvent<HTMLElement>) => void;
   onBlur: () => void;
@@ -158,6 +181,8 @@ export function Tooltip({ content, body, showOnClick = false, children }: Toolti
   const showTimer = useRef<number | null>(null);
   const hideTimer = useRef<number | null>(null);
   const retained = useRef(false);
+  /** Entered by a trigger that moved under a resting pointer; shown once the pointer moves. */
+  const awaitingMove = useRef(false);
   const warmth = useContext(TooltipWarmthContext);
   const id = useId();
   const description = [content.description, content.usageHint, content.shortcut && `Shortcut ${content.shortcut}`]
@@ -281,9 +306,22 @@ export function Tooltip({ content, body, showOnClick = false, children }: Toolti
   const triggerProps: TooltipTriggerProps = {
     onMouseEnter: (event) => {
       anchorRef.current = event.currentTarget;
+      // Moved under a resting pointer: wait for the pointer itself to move before asking.
+      if (cameUnderStillPointer(event.currentTarget)) {
+        awaitingMove.current = true;
+        return;
+      }
       scheduleShow();
     },
-    onMouseLeave: scheduleHide,
+    onMouseMove: () => {
+      if (!awaitingMove.current || pressedAt) return;
+      awaitingMove.current = false;
+      scheduleShow();
+    },
+    onMouseLeave: () => {
+      awaitingMove.current = false;
+      scheduleHide();
+    },
     onFocus: (event) => {
       // Ordinary toolbar actions wait for keyboard focus; an informational control explicitly
       // opts into focus/click activation as well as hover.

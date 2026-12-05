@@ -260,6 +260,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Dragging** — A shape let go of quickly, or while the app was busy, is saved where you let go
   of it. It could be drawn there while the diagram kept it short of that place, or where it
   started, and it jumped back at the next change.
+- **Hints** — A hint waits for you to move the pointer when a click moves a button under it, so
+  opening a shape's colours no longer brings up the hint of the button that slid into place, over
+  the colours you were about to pick.
 
 #### Removed
 
