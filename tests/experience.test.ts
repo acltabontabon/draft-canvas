@@ -11,6 +11,7 @@ const { createDocument, createNode } = await import('../src/document/factory');
 const { __resetInteraction, applyExternalChange, applyRecovery, fileOf, isInteracting, useEditorStore } = await import('../src/store/editorStore');
 const { desiredViewerIn, editingLockedIn, useUiStore, viewerReasonIn, viewingIn } = await import('../src/store/uiStore');
 const { authoringNow } = await import('../src/store/authoring');
+const { setFullscreen, setFullscreenHost, syncFullscreen } = await import('../src/lib/fullscreen');
 const { installExperience, onCancelGestures, onSettle, reconcileExperience, setViewOnly } = await import('../src/commands/experience');
 
 const store = useEditorStore;
@@ -489,6 +490,69 @@ describe('what a change waits for', () => {
     reconcileExperience();
     reconcileExperience();
     expect(ui.getState()).toBe(before);
+  });
+});
+
+describe('a viewer the window was made the whole screen for', () => {
+  // A viewer shown because the window was small offers Full screen. The whole screen is big enough
+  // to edit in, so the editor used to be committed: the viewer went, gave the screen back as it
+  // left, and the window, small again, brought the viewer back.
+  let on = false;
+  const shell = () => {
+    on = false;
+    setFullscreenHost({ get: async () => on, set: async (next: boolean) => (on = next) });
+  };
+  afterEach(() => setFullscreenHost(null));
+
+  it('stays the viewer while the fullscreen it entered lasts, and as it is given back', async () => {
+    shell();
+    ui.getState().setWorkspace('constrained');
+    expect(ui.getState().viewerFor).toBe('workspace');
+    const seen: unknown[] = [];
+    const stop = ui.subscribe((state) => seen.push(state.viewerFor));
+
+    expect(await setFullscreen(true)).toBe(true);
+    ui.getState().setWorkspace('adequate');
+    expect(ui.getState().viewerFor).toBe('workspace');
+    expect(on).toBe(true);
+
+    // Given back: the window is small again once its size settles, and nothing came and went.
+    await setFullscreen(false);
+    expect(ui.getState().viewerFor).toBe('workspace');
+    ui.getState().setWorkspace('constrained');
+    vi.runOnlyPendingTimers();
+    expect(ui.getState().viewerFor).toBe('workspace');
+    expect(seen.every((viewer) => viewer === 'workspace')).toBe(true);
+    stop();
+  });
+
+  it('gives the editor back once the fullscreen is left, where the window is big enough', async () => {
+    shell();
+    ui.getState().setWorkspace('constrained');
+    await setFullscreen(true);
+    ui.getState().setWorkspace('adequate');
+    expect(ui.getState().viewerFor).toBe('workspace');
+    await setFullscreen(false);
+    vi.runOnlyPendingTimers();
+    expect(ui.getState().viewerFor).toBeNull();
+  });
+
+  it('is left when the person who asked to look asks to edit, full screen or not', async () => {
+    shell();
+    setViewOnly(true);
+    expect(ui.getState().viewerFor).toBe('requested');
+    await setFullscreen(true);
+    setViewOnly(false);
+    expect(ui.getState().viewerFor).toBeNull();
+  });
+
+  it('is not held by a fullscreen the person chose themselves', async () => {
+    shell();
+    on = true;
+    await syncFullscreen();
+    ui.getState().setWorkspace('constrained');
+    ui.getState().setWorkspace('adequate');
+    expect(ui.getState().viewerFor).toBeNull();
   });
 });
 

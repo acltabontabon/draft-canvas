@@ -19,10 +19,16 @@
  *   being hidden all come back here; a gesture left open with no pointer down is closed.
  * - A change whose cause has gone is dropped, having changed nothing.
  * - A presentation or a walkthrough is not interrupted by the window: the change waits for it.
+ * - Nor is a viewer shown for the window's size that was made the whole screen from here
+ *   (`enteredHere`): the size it has is the fullscreen's, not the window's. Held while it lasts
+ *   and, once given back, until the window's own size has been heard. A viewer the person asked
+ *   for is not held: asking to edit is theirs to do, full screen or not.
  * - Nothing but the experience is written: not the selection, the room, the camera, the history
  *   or the file. Being in the viewer is not presenting, and this never says it is.
  */
+import { enteredHere, FULLSCREEN_SETTLE_MS, onFullscreenChange } from '../lib/fullscreen';
 import { isEditableTarget } from '../lib/isEditableTarget';
+import { SETTLE_MS } from '../store/capabilityWatch';
 import { beginSettlement, isInteracting, putDownAuthoring, settling, useEditorStore } from '../store/editorStore';
 import { closeLens } from '../store/evolution/historyView';
 import { desiredViewerIn, useUiStore } from '../store/uiStore';
@@ -35,6 +41,21 @@ let cancelled = false;
 let closeRelease: (() => void) | null = null;
 let releaseTimer: ReturnType<typeof setTimeout> | null = null;
 let reconciling = false;
+/**
+ * A fullscreen entered here has just been given back while it held the viewer. The window is going
+ * back to its own size, which the workspace hears only once it settles (`capabilityWatch.ts`), and
+ * the desktop animates first: until then the size last heard is still the whole screen's, and
+ * believing it would show the editor for a moment. A new size ends the wait; this is the backstop
+ * for a window that came back no smaller.
+ */
+let screenLeaving: ReturnType<typeof setTimeout> | null = null;
+const SCREEN_LEFT_MS = FULLSCREEN_SETTLE_MS + SETTLE_MS;
+
+function endScreenLeaving(): void {
+  if (screenLeaving === null) return;
+  clearTimeout(screenLeaving);
+  screenLeaving = null;
+}
 
 const settlers = new Set<() => void>();
 const cancellers = new Set<() => void>();
@@ -120,8 +141,11 @@ export function reconcileExperience(): void {
     const editor = useEditorStore.getState();
     if (want === null) {
       // The viewer holds nothing to settle. A walkthrough being read is not cut short by a window
-      // that grew: this runs again when it ends.
+      // that grew: this runs again when it ends. Nor is a viewer shown for the window's size that
+      // grew because it was made the whole screen from here: this runs again when the screen is
+      // given back. One the person asked for is left when they ask to edit, full screen or not.
       if (editor.flowPlayback.active) return;
+      if (ui.viewerFor === 'workspace' && (enteredHere() || screenLeaving !== null)) return;
       ui.commitViewer(null);
       return;
     }
@@ -247,6 +271,8 @@ export function installExperience(): () => void {
 
   const stopUi = useUiStore.subscribe((state, previous) => {
     if (state.readOnly !== null && previous.readOnly === null) afterRevocation();
+    // The window's own size, heard after a fullscreen was given back: nothing left to wait for.
+    if (state.workspace !== previous.workspace) endScreenLeaving();
     if (
       state.workspace !== previous.workspace ||
       state.viewOnlyRequested !== previous.viewOnlyRequested ||
@@ -272,6 +298,18 @@ export function installExperience(): () => void {
     // What held a change back has ended: a presentation was left, a walkthrough stopped.
     if ((previous.mode === 'present' && state.mode !== 'present') || (previous.flowPlayback.active && !state.flowPlayback.active)) reconcileExperience();
   });
+  const stopScreen = onFullscreenChange(() => {
+    // Given back while it held the viewer: wait for the window's own size (`screenLeaving`).
+    const ui = useUiStore.getState();
+    if (!enteredHere() && ui.readOnly === null && ui.viewerFor === 'workspace' && desiredViewerIn(ui) === null) {
+      endScreenLeaving();
+      screenLeaving = setTimeout(() => {
+        screenLeaving = null;
+        reconcileExperience();
+      }, SCREEN_LEFT_MS);
+    }
+    reconcileExperience();
+  });
   reconcileExperience();
 
   uninstall = () => {
@@ -280,6 +318,8 @@ export function installExperience(): () => void {
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', hidden);
     stopUi();
     stopEditor();
+    stopScreen();
+    endScreenLeaving();
     if (releaseTimer !== null) clearTimeout(releaseTimer);
     releaseTimer = null;
     closeRelease?.();

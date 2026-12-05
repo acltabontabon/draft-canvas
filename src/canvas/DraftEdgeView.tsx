@@ -1185,9 +1185,11 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
       )}
 
       {/* The step's connector cites source: said on the line, just short of where it lands
-          (`EvidenceMark`). Only for the step being told, so a diagram at rest carries nothing. */}
-      {isActiveStep && evidenceAt && cited && !drawingIn && (
-        <EvidenceMark x={evidenceAt.x} y={evidenceAt.y} cited={cited} color={strokeColor} canvas={theme.canvas} />
+          (`EvidenceMark`). Only for the step being told, so a diagram at rest carries nothing. It
+          comes in as the signal lands, so it is held with the signal while a room is landed, and
+          waits its turn with it where the step's connectors go one after another. */}
+      {isActiveStep && evidenceAt && cited && !drawingIn && !heldForLanding && (
+        <EvidenceMark x={evidenceAt.x} y={evidenceAt.y} cited={cited} color={strokeColor} canvas={theme.canvas} wait={signalWait} />
       )}
 
       {/* Build-up's draw: one plain stroke along the connector's own path, source to target, once,
@@ -1555,14 +1557,15 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
 
         {/* Mounted only when there is something to reveal — no cost, no listeners, when an
             edge has no attachment. Stays mounted in presentation mode (click-to-reveal still
-            works there); only pinning into edit mode is gated to edit mode, below. */}
+            works there); only pinning and editing are kept to authoring (`useAuthoring`), below:
+            not in a presentation, and not in the viewer either. */}
         {!portal && edge.attachments?.length && markRow?.attachments ? (
           <AttachmentChipRow
             hostKind="edge"
             hostId={edge.id}
             attachments={edge.attachments}
             cardSide={markRow?.below ? 'below' : 'above'}
-            editable={mode !== 'present'}
+            editable={authoring}
             actions={attachmentActions}
             dimmed={lensDimmed}
             explainTier={playbackActive ? tier : undefined}
