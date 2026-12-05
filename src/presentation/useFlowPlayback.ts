@@ -330,10 +330,11 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
    * Frame the whole flow. `guided` is the establishing view, for the opening and the closing: the
    * room the flow is told in when that still reads, else the flow's own path (`establishingBox`),
    * in the middle of the window. `overview` is the Overview action, a step kept: the flow's path
-   * alone, since the question it answers is where in the story this step is.
+   * alone, since the question it answers is where in the story this step is. The step kept is
+   * `kept`: its words stay on screen, so they are seated again for the camera the overview ends at.
    */
   const frameFlow = useCallback(
-    (target: DraftFlow, framing: 'guided' | 'overview', ms: number = OVERVIEW_MS) => {
+    (target: DraftFlow, framing: 'guided' | 'overview', ms: number = OVERVIEW_MS, kept?: FlowPlaybackStep | null) => {
       const { document } = useEditorStore.getState();
       const path = flowOverviewBounds(document.nodes, document.edges, target);
       const ui = useUiStore.getState();
@@ -344,8 +345,18 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
       const view = { width: viewWidth, height: viewHeight };
       if (framing === 'overview') {
         // A step kept shows no card, so the whole safe area is the picture.
-        moveTo(frameOverview(path, view, insets), ms, framing);
-        ui.setPresentation({ focus: path });
+        const camera = frameOverview(path, view, insets);
+        moveTo(camera, ms, framing);
+        if (!kept) {
+          ui.setPresentation({ focus: path });
+          return;
+        }
+        // Its words are still on screen: seated against where the step is under this camera, as
+        // `frameStepFor` seats them under its own. Left where the step's camera had them, they sat
+        // over the step once the overview had moved it there.
+        const told = toldFor(kept, document.nodes);
+        const narrative = regionFor(told, camera, view, insets, narrativeFootprint(view, kept.scene), ui.presentation.narrative);
+        ui.setPresentation({ focus: path, told, narrative });
         return;
       }
       // The reader has no title to leave a band for; the editor's sits under the picture.
@@ -354,7 +365,7 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
       moveTo(frameEstablishing(bounds, view, around), ms, framing);
       ui.setPresentation({ focus: bounds, narrative: 'bottom-left', told: null });
     },
-    [insets, moveTo, reader, roomBounds, viewHeight, viewWidth],
+    [insets, moveTo, reader, roomBounds, toldFor, viewHeight, viewWidth],
   );
 
   const showRoom = useCallback(
@@ -543,8 +554,9 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
   const overview = useCallback(() => {
     if (betweenRooms()) return;
     if (!flow) return;
-    frameFlow(flow, stage === 'step' ? 'overview' : 'guided');
-  }, [flow, frameFlow, stage]);
+    if (stage === 'step') frameFlow(flow, 'overview', OVERVIEW_MS, current);
+    else frameFlow(flow, 'guided');
+  }, [current, flow, frameFlow, stage]);
 
   const resumeFraming = useCallback(() => {
     if (betweenRooms()) return;
@@ -610,6 +622,15 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- current intentionally excluded, see comment above.
     // `again`: the presenter asked for this step once more, which is the request and its reply over.
   }, [flowPlayback.step, flowPlayback.flowId, flowPlayback.sequenceNodeId, flowPlayback.active, flowPlayback.stage, flowPlayback.again, setFlowPlayback]);
+
+  // A step's detail (`D`) belongs to the step it was asked on, so arriving anywhere else closes it:
+  // kept as `flowId:step` until `D` again, it used to be shown open on coming back to that step, or
+  // on a replay, which is opening it by itself. Keyed like the pulse above, without `again`: the same
+  // step told once more is still the step it was asked on.
+  useEffect(() => {
+    const ui = useUiStore.getState();
+    if (ui.presentation.detail !== null) ui.setPresentation({ detail: null });
+  }, [flowPlayback.step, flowPlayback.flowId, flowPlayback.sequenceNodeId, flowPlayback.active, flowPlayback.stage, flowPlayback.depth]);
 
   // The view changed size under a guided camera — the editor chrome leaving as presenting starts,
   // a window resized — so the same moment is framed again for the new size. A camera the presenter

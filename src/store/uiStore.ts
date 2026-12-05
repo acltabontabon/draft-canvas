@@ -1466,8 +1466,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setExportOpen: (exportOpen) => set({ exportOpen, ...(!exportOpen ? { shareFromHere: false } : {}) }),
   // A diagram that takes no edits has nothing in hand to place: left there, the next click would
   // try to put a drawing on a diagram that is being read, or on the live one behind the lens.
-  // A diagram that takes no edits has nothing in hand to place: left there, the next click would
-  // try to put a drawing on a diagram that is being read, or on the live one behind the lens.
   // Access taken away is the viewer, at once: `viewingIn` reads `readOnly` itself, so there is no
   // second write for the lock to wait on, and a change that was waiting has nothing left to wait for.
   setReadOnly: (readOnly) => set(readOnly ? { readOnly, junctionPlacing: null, experiencePending: null } : { readOnly }),

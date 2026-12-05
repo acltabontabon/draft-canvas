@@ -29,6 +29,16 @@ let host: FullscreenHost | null = null;
 let hostOn = false;
 /** Whether the fullscreen now in force is one this module entered. */
 let entered = false;
+/**
+ * How long a window asked to be the whole screen may take to get there before the shell's "no" is
+ * believed again. macOS animates the change (about 0.7 s), and a shell asked in the meantime says
+ * it is not fullscreen yet: taken at its word, that forgot the fullscreen was ours, so leaving
+ * Present within the animation left the window the whole screen.
+ */
+export const FULLSCREEN_SETTLE_MS = 1500;
+/** Until when a host "off" is not believed, after this module asked for "on" (0: not waiting). */
+let settlingUntil = 0;
+const settling = (): boolean => settlingUntil > Date.now();
 const listeners = new Set<Listener>();
 
 interface VendorDocument extends Document {
@@ -49,6 +59,8 @@ function tell(): void {
 /** Takes the shell's word for how the window is, and says so to whoever is listening if it changed. */
 function heardFromHost(from: FullscreenHost, on: boolean): void {
   if (host !== from) return;
+  // Still on its way to the whole screen it was asked for: "not yet" is not "left".
+  if (!on && settling()) return;
   // Not fullscreen any more, by whatever means: nothing of ours is in force.
   if (!on) entered = false;
   if (hostOn === on) return;
@@ -61,6 +73,7 @@ export function setFullscreenHost(next: FullscreenHost | null): void {
   host = next;
   hostOn = false;
   entered = false;
+  settlingUntil = 0;
   void syncFullscreen();
 }
 
@@ -106,13 +119,19 @@ export async function setFullscreen(on: boolean): Promise<boolean> {
       // How it is now, from the shell itself: a window already the whole screen by the person's
       // own hand is not one this module entered, and is not asked for again.
       const was = await asked.get();
-      if (was === on) {
+      // Asked to give the screen back while it is still on its way there: the shell's "not
+      // fullscreen" is the animation, not the window, so it is asked all the same.
+      const onItsWay = !on && settling();
+      if (was === on && !onItsWay) {
         heardFromHost(asked, was);
         return was;
       }
+      settlingUntil = on ? Date.now() + FULLSCREEN_SETTLE_MS : 0;
       const now = await asked.set(on);
       if (host === asked) {
         entered = now && on;
+        // Refused: there is nothing on its way.
+        if (on && !now) settlingUntil = 0;
         heardFromHost(asked, now);
       }
       return now;
@@ -140,6 +159,15 @@ export async function toggleFullscreen(): Promise<boolean> {
   // and some browsers count only what happens in the same turn as one.
   if (!host) return setFullscreen(!isFullscreen());
   return setFullscreen(!(await syncFullscreen()));
+}
+
+/**
+ * Whether the fullscreen now in force is one this module entered: a viewer the window made the
+ * whole screen is held as the viewer while it lasts (`commands/experience.ts`), since the size it
+ * now has is the fullscreen's, not the window's.
+ */
+export function enteredHere(): boolean {
+  return entered;
 }
 
 /** Gives the screen back only if this module took it: a fullscreen someone chose themselves stays. */

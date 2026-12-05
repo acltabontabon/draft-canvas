@@ -203,6 +203,11 @@
     animation: dc-story-evidence-in var(--dc-dur-slow) var(--dc-ease-out) calc(var(--dc-signal-ms) * 0.82) both;
   }
 
+  /* On a connector that waits its turn in the step (`data-wait`, above), as its own signal lands. */
+  .dc-canvas[data-story] .dc-edge-evidence[data-wait] {
+    animation-delay: calc(var(--dc-signal-ms) * 0.82 + var(--dc-signal-wait, 0) * (var(--dc-signal-ms) + var(--dc-signal-hold-ms)));
+  }
+
   @keyframes dc-story-evidence-in {
     from {
       opacity: 0;
