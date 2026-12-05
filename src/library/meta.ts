@@ -168,12 +168,30 @@ export interface SavedSearch {
 
 const RANGES = new Set(['any', 'today', 'week', 'month', 'older']);
 
-/** A stored or imported saved search, held to the same bounds the desktop shell holds it to. */
+/** The longest saved search query, in characters (code points, as Rust counts them). */
+export const RULE_QUERY_MAX = 200;
+const RULE_PROJECTS_MAX = 50;
+const RULE_PROJECT_MAX = 512;
+
+/** Characters as Rust's `chars().count()` counts them: code points, not UTF-16 units. */
+const charCount = (text: string) => {
+  let count = 0;
+  for (const _char of text) count += 1;
+  return count;
+};
+
+/** No more than `most` characters and no control character, as `is_plausible` holds a rule's text. */
+const fits = (text: unknown, most: number): text is string => typeof text === 'string' && charCount(text) <= most && !/\p{Cc}/u.test(text);
+
+/**
+ * A stored or imported saved search, held to the same bounds the desktop shell holds it to
+ * (`SavedSearch::is_plausible`): one that breaks any of them is refused whole. Dropping only a bad
+ * project would leave fewer projects, and none at all means every project: a widened search.
+ */
 export function readSavedSearch(raw: unknown): SavedSearch | undefined {
-  if (!isRecord(raw) || typeof raw.query !== 'string' || !Array.isArray(raw.projects) || typeof raw.range !== 'string') return undefined;
-  if (raw.query.length > 200 || /[\p{Cc}]/u.test(raw.query) || !RANGES.has(raw.range) || raw.projects.length > 50) return undefined;
-  const projects = raw.projects.filter((project): project is string => typeof project === 'string' && project.length <= 512);
-  return { query: raw.query, projects, range: raw.range as SavedSearch['range'] };
+  if (!isRecord(raw) || !fits(raw.query, RULE_QUERY_MAX) || !Array.isArray(raw.projects) || typeof raw.range !== 'string') return undefined;
+  if (!RANGES.has(raw.range) || raw.projects.length > RULE_PROJECTS_MAX || !raw.projects.every((project) => fits(project, RULE_PROJECT_MAX))) return undefined;
+  return { query: raw.query, projects: [...(raw.projects as string[])], range: raw.range as SavedSearch['range'] };
 }
 
 /** A stored or imported collection, or `null` when it is not one. */
@@ -184,6 +202,9 @@ export function readCollection(raw: unknown): Collection | null {
   const rule = readSavedSearch(raw.rule);
   return { id: raw.id, name, ...(rule ? { rule } : {}) };
 }
+
+/** A new collection's id: `c_` and 32 hex digits, a key the desktop shell takes (`is_key`). */
+export const newCollectionId = () => `c_${crypto.randomUUID().replace(/-/g, '')}`;
 
 export function cleanCollectionName(name: string): string {
   return cleanText(name, META_LIMITS.collectionName);

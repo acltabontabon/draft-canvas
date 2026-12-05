@@ -84,6 +84,8 @@ export function serveLibrary(port: Port<ToWorker, FromWorker>, index = new Searc
   const queues: Job[][] = [[], [], [], [], []];
   const current = new Map<string, { generation: number; epoch: number }>();
   let running = false;
+  /** The job a unit of which is running now: it is answered by its own step, never as superseded. */
+  let active: Job | undefined;
 
   const isCurrent = (job: ReadJob) => {
     const now = current.get(job.root);
@@ -92,11 +94,12 @@ export function serveLibrary(port: Port<ToWorker, FromWorker>, index = new Searc
 
   const enqueue = (priority: Priority, job: Job) => {
     if (job.kind === 'search') {
-      // Only the newest search is worth answering.
-      const waiting = queues[0]!.splice(0);
-      for (const old of waiting) {
-        if (old.kind === 'search') port.postMessage({ kind: 'search', job: old.job, result: { hits: [], total: 0 }, listed: index.size, read: index.readCount, superseded: true });
-      }
+      // Only the newest search is worth answering. Searches alone are replaced: a related request
+      // shares the queue, and dropping it would leave its asker waiting for ever.
+      const queue = queues[0]!;
+      const superseded = queue.filter((old): old is SearchJob => old.kind === 'search' && old !== active);
+      queues[0] = queue.filter((old) => !superseded.includes(old as SearchJob));
+      for (const old of superseded) port.postMessage({ kind: 'search', job: old.job, result: { hits: [], total: 0 }, listed: index.size, read: index.readCount, superseded: true });
     }
     queues[priority]!.push(job);
     void pump();
@@ -158,10 +161,13 @@ export function serveLibrary(port: Port<ToWorker, FromWorker>, index = new Searc
     running = true;
     try {
       for (let job = take(); job; job = take()) {
+        active = job;
         if (await step(job)) finish(job);
+        active = undefined;
         await nextTurn();
       }
     } finally {
+      active = undefined;
       running = false;
     }
   }

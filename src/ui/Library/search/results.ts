@@ -66,7 +66,7 @@ export function searchGroups(query: string, reply: SearchReply | null, snapshot:
   const byId = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
   if (!query.trim()) {
     const recent = [...snapshot.entries]
-      .filter((entry) => entry.available && entry.meta.archived === undefined)
+      .filter((entry) => entry.available && entry.meta.archived === undefined && entry.meta.deleted === undefined)
       .sort((a, b) => Math.max(b.updatedAt, b.meta.openedAt ?? 0) - Math.max(a.updatedAt, a.meta.openedAt ?? 0))
       .slice(0, LIMITS.recent)
       .map((entry): SearchRow => ({ kind: 'diagram', key: `d:${entry.id}`, entryId: entry.id, title: titleOf(entry), why: placeOf(entry, snapshot) }));

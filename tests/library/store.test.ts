@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument, createNode } from '../../src/document/factory';
 import { addNodes } from '../../src/document/operations';
 import { LibraryClient, inPagePorts } from '../../src/library/client';
-import { applyPatch, mergeMeta, readMeta } from '../../src/library/meta';
+import { applyPatch, META_LIMITS, mergeMeta, readMeta } from '../../src/library/meta';
 import { serveLibrary } from '../../src/library/serve';
 import { EXTRACTOR_VERSION, type Derived } from '../../src/library/types';
 import { buildBackup, restoreBackup } from '../../src/storage/backup';
@@ -12,6 +12,7 @@ import {
   clearLibraryCache,
   createCollection,
   deleteCollection,
+  onLibraryChanged,
   patchLibrary,
   putDerived,
   readDerived,
@@ -109,6 +110,68 @@ async function settled(library: WebLibrary, read: number): Promise<void> {
 }
 
 describe('WebLibrary', () => {
+  it('tells a tab its own changes from another tab’s, and lists again only for another’s', async () => {
+    const heard: boolean[] = [];
+    const stop = onLibraryChanged((fromHere) => heard.push(fromHere));
+    const repository = new MemoryRepository();
+    const doc = shopDocument('Orders');
+    await repository.save(doc);
+    const library = new WebLibrary(repository);
+    await library.start();
+    const list = vi.spyOn(repository, 'list');
+    await library.update([{ op: 'pin', ids: [doc.metadata.id] }]);
+    await vi.waitFor(() => expect(heard).toEqual([true]));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(list).not.toHaveBeenCalled();
+    // Another tab's change is looked at.
+    const otherTab = new BroadcastChannel('draft-canvas-library');
+    otherTab.postMessage({ from: 'another-tab' });
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    expect(heard).toEqual([true, false]);
+    otherTab.close();
+    stop();
+    library.close();
+  });
+
+  it('reads what is on screen at the priority for it', async () => {
+    const repository = new MemoryRepository();
+    const doc = shopDocument('Orders');
+    await repository.save(doc);
+    const client = workerClient();
+    const read = vi.spyOn(client, 'read');
+    const library = new WebLibrary(repository, client);
+    library.pause();
+    await library.start();
+    library.prioritize([doc.metadata.id]);
+    library.resume();
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    expect(read.mock.calls[0]![3]).toBe(2);
+    library.close();
+  });
+
+  it('lists one at a time, so the newest listing is the one that stands', async () => {
+    const repository = new MemoryRepository();
+    await repository.save(shopDocument('Orders'));
+    const library = new WebLibrary(repository);
+    await library.start();
+    // The first listing is slow to come back; a newer one, asked after a save, is quick.
+    const plain = repository.list.bind(repository);
+    let calls = 0;
+    vi.spyOn(repository, 'list').mockImplementation(async () => {
+      const listed = await plain();
+      calls += 1;
+      if (calls === 1) await new Promise((resolve) => setTimeout(resolve, 40));
+      return listed;
+    });
+    const older = library.relist();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await repository.save(shopDocument('Billing'));
+    const newer = library.relist();
+    await Promise.all([older, newer]);
+    expect(library.snapshot().entries).toHaveLength(2);
+    library.close();
+  });
+
   it('lists at once, reads in the background, and keeps what it read for the next session', async () => {
     const repository = new MemoryRepository();
     const orders = shopDocument('Orders');
@@ -209,5 +272,26 @@ describe('backup and restore of library decisions', () => {
     await restoreBackup(new MemoryRepository(), backup.bytes);
     const names = (await readLibraryState())!.collections.map((c) => c.name).sort();
     expect(names).toEqual(['Done', 'Review (restored)']);
+    // The same backup again: no second "(restored)".
+    await restoreBackup(new MemoryRepository(), backup.bytes);
+    expect((await readLibraryState())!.collections.map((c) => c.name).sort()).toEqual(['Done', 'Review (restored)']);
+  });
+
+  it('restores no collection past the limit, nor memberships in one left out', async () => {
+    const source = new MemoryRepository();
+    const doc = shopDocument('Orders');
+    await source.save(doc);
+    const theirs = (await createCollection('Theirs'))!;
+    await patchLibrary([{ op: 'pin', ids: [doc.metadata.id] }, { op: 'addTo', ids: [doc.metadata.id], collection: theirs.id }]);
+    const backup = await buildBackup(source);
+    await __resetLibraryStore();
+    for (let i = 0; i < META_LIMITS.collections; i += 1) await createCollection(`Mine ${i}`);
+    const target = new MemoryRepository();
+    await restoreBackup(target, backup.bytes);
+    const state = (await readLibraryState())!;
+    expect(state.collections).toHaveLength(META_LIMITS.collections);
+    expect(state.collections.some((c) => c.id === theirs.id)).toBe(false);
+    const restored = (await target.list())[0]!;
+    expect(state.meta.get(restored.id)).toEqual({ pinned: expect.any(Number) });
   });
 });

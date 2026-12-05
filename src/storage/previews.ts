@@ -31,6 +31,8 @@ export class Previews {
   /** Keys that could not be drawn: not asked for again until the diagram or the look changes. */
   private readonly failed = new Set<string>();
   private readonly waiting = new Map<string, { key: string; look: PreviewLook; resolvers: ((image: PreviewImage | null) => void)[] }>();
+  /** The key last asked for each id: a drawing that arrives for an older one is not shown. */
+  private readonly wanted = new Map<string, string>();
   private flushing = false;
 
   constructor(client: LibraryClient, inputs: PreviewInputs) {
@@ -48,6 +50,7 @@ export class Previews {
     // The whole drawing (Quick Look) is kept apart from a tile's framed one.
     const id = look.whole ? `${entryId}#whole` : entryId;
     const key = Previews.keyOf(revision, look.whole ? `${lookKey}.whole` : lookKey);
+    this.wanted.set(id, key);
     const held = this.urls.get(id);
     if (held?.key === key) {
       // Most recently asked for last.
@@ -57,7 +60,7 @@ export class Previews {
     }
     if (this.failed.has(key) || !this.client.renders) return null;
     const kept = await readPreview(id, key);
-    if (kept !== null) return this.hold(id, key, kept.svg, kept.background);
+    if (kept !== null) return this.keep(id, key, kept.svg, kept.background);
     return new Promise((resolve) => {
       const wait = this.waiting.get(id);
       if (wait && wait.key === key) wait.resolvers.push(resolve);
@@ -67,6 +70,19 @@ export class Previews {
       }
       void this.flush();
     });
+  }
+
+  /**
+   * Holds a drawing that arrived, read from the cache or drawn, unless it came late: one already
+   * held for its key is shown as it is, and one for a key no longer wanted is dropped. Holding it
+   * would revoke the URL a tile is showing and put an older drawing in its place.
+   */
+  private keep(id: string, key: string, svg: string, background: string | undefined): PreviewImage | null {
+    const held = this.urls.get(id);
+    if (held?.key === key) return held.image;
+    if (this.wanted.get(id) !== key) return null;
+    this.wanted.delete(id);
+    return this.hold(id, key, svg, background);
   }
 
   private hold(id: string, key: string, svg: string, background: string | undefined): PreviewImage {
@@ -105,7 +121,7 @@ export class Previews {
               return settle(null);
             }
             void putPreview(id, wait.key, reply.svg, reply.background);
-            settle(this.hold(id, wait.key, reply.svg, reply.background));
+            settle(this.keep(id, wait.key, reply.svg, reply.background));
           }),
         );
       }
@@ -118,6 +134,7 @@ export class Previews {
   close(): void {
     for (const { image } of this.urls.values()) URL.revokeObjectURL(image.url);
     this.urls.clear();
+    this.wanted.clear();
     for (const wait of this.waiting.values()) wait.resolvers.forEach((resolve) => resolve(null));
     this.waiting.clear();
   }
