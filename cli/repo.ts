@@ -106,6 +106,20 @@ function singleName(path: string): boolean {
   }
 }
 
+/**
+ * Whether `path` inside `folder` is a file there with a second name (a hard link): one the folder's
+ * own reader neither lists nor reads. Not there at all is not this, so a file taken away still
+ * reads as taken away.
+ */
+export function hasSecondName(folder: string, path: string): boolean {
+  try {
+    const stat = lstatSync(join(folder, path));
+    return stat.isFile() && stat.nlink > 1;
+  } catch {
+    return false;
+  }
+}
+
 export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMITS, as: ReadAs = 'cited'): RepoReader {
   let root: string;
   try {
