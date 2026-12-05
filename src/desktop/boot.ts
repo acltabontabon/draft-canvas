@@ -121,6 +121,7 @@ export async function bootDesktop(): Promise<void> {
       const changed = state.projects.filter((project) => listed.has(project.info.handle) && listed.get(project.info.handle) !== project.files).map((project) => project.info.handle);
       for (const project of state.projects) listed.set(project.info.handle, project.files);
       if (changed.length > 0) library.diskChanged(changed, false);
+      library.setProjectPaths(new Map(state.projects.map((project) => [project.info.handle, project.info.displayPath])));
       library.setRecents(state.recents.filter((item) => item.kind === 'file').map((item) => ({ handle: item.handle, name: item.name, lastOpenedMs: item.lastOpenedMs })));
       const now = state.projects.map((project) => project.info.handle).join('|');
       if (now !== projects) {

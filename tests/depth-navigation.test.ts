@@ -6,6 +6,7 @@ import { hasTelling } from '../src/commands/telling';
 import { forgetTrail } from '../src/commands/travel';
 import { stepTrail, trailCommands, trailState } from '../src/commands/travel';
 import { jumpCamera, jumpCommands } from '../src/commands/search';
+import { landOn } from '../src/commands/landing';
 import type { CommandContext } from '../src/commands/types';
 import { EMPTY_PLACES, holdsJump, travel } from '../src/depth/history';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
@@ -388,6 +389,27 @@ describe('going to a room or an element elsewhere', () => {
     expect(setViewport).not.toHaveBeenCalled();
     expect(arrival()!.path).toEqual(['shop']);
     expect(stops().at(-1)).toEqual(['jump', 'shop', 'Inside the shop · inside Shop']);
+  });
+});
+
+describe('landing on a library search result', () => {
+  it('opens a flow it names in the Flows panel, in its own room, and never plays it', async () => {
+    const { ctx } = camera();
+    useUiStore.setState({ flowPanelOpen: false });
+    await landOn({ elementId: toldInShop.id, room: ['shop'] }, ctx);
+    await vi.waitFor(() => expect(store.getState().selectedFlowId).toBe(toldInShop.id));
+    expect(store.getState().path).toEqual(['shop']);
+    expect(useUiStore.getState().flowPanelOpen).toBe(true);
+    expect(store.getState().flowPlayback.active).toBe(false);
+    // Found where the result said: nothing to say about a missing shape.
+    expect(useUiStore.getState().toasts).toEqual([]);
+  });
+
+  it('still says when what it named is gone, on its room', async () => {
+    const { ctx } = camera();
+    await landOn({ elementId: 'nothing-here', room: ['shop'] }, ctx);
+    await vi.waitFor(() => expect(store.getState().path).toEqual(['shop']));
+    expect(useUiStore.getState().toasts.map((toast) => toast.message)).toEqual(['That shape isn’t in this diagram any more.']);
   });
 });
 

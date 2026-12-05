@@ -7,7 +7,8 @@ import { Tooltip } from '../common/Tooltip';
 /**
  * The way back to the diagram a search jumped away from (`uiStore.cameFrom`), while the diagram it
  * jumped to is on screen. Opening it again lands where that diagram was last left. One step only:
- * it is not a history, and it goes once used, closed, or another diagram is opened.
+ * it is not a history, and it goes once used, closed, or another diagram is opened
+ * (`usePendingFocus`). Back is to the library entry left, never another copy of it.
  */
 export function CameFrom() {
   const documentId = useEditorStore((state) => fileOf(state).metadata.id);
@@ -15,7 +16,7 @@ export function CameFrom() {
   if (!cameFrom || cameFrom.toDocumentId !== documentId) return null;
   const back = () => {
     useUiStore.getState().setCameFrom(null);
-    void openDocumentEntry(cameFrom.documentId).then((opened) => {
+    void openDocumentEntry(cameFrom.documentId, cameFrom.entryId).then((opened) => {
       if (!opened) useUiStore.getState().notify(`${cameFrom.title} isn’t in the library any more.`);
     });
   };

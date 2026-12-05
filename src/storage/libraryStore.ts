@@ -16,7 +16,7 @@
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { isRecord } from '../lib/isRecord';
-import { applyPatch, cleanCollectionName, isEmptyMeta, META_LIMITS, mergeMeta, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
+import { applyPatch, cleanCollectionName, isEmptyMeta, META_LIMITS, mergeMeta, newCollectionId, readCollection, readMeta, readSavedSearch, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
 import { EXTRACTOR_VERSION, type Derived, type Folio, type FolioChange, type UserMeta } from '../library/types';
 
 const META_DB = 'draft-canvas-library';
@@ -106,17 +106,27 @@ function cacheDb(): Promise<IDBPDatabase<CacheDb> | null> {
 }
 
 let channel: BroadcastChannel | null = null;
+/**
+ * This tab, on the messages it sends. Each listener has a channel of its own, and a channel hears
+ * every other one in the same tab too: without this a tab's own write came back to it as if
+ * another tab had made it.
+ */
+const TAB = Math.random().toString(36).slice(2);
+
 function announce(): void {
   if (typeof BroadcastChannel === 'undefined') return;
   channel ??= new BroadcastChannel(CHANNEL);
-  channel.postMessage('changed');
+  channel.postMessage({ from: TAB });
 }
 
-/** Calls `listener` when another tab changed the library's metadata. */
-export function onLibraryChanged(listener: () => void): () => void {
+/**
+ * Calls `listener` when the library's metadata changed, saying whether it was this tab that changed
+ * it: what this tab wrote it has already taken in, and only another tab's change needs looking at.
+ */
+export function onLibraryChanged(listener: (fromHere: boolean) => void): () => void {
   if (typeof BroadcastChannel === 'undefined') return () => {};
   const ear = new BroadcastChannel(CHANNEL);
-  ear.onmessage = () => listener();
+  ear.onmessage = (event: MessageEvent<unknown>) => listener(isRecord(event.data) && event.data.from === TAB);
   return () => ear.close();
 }
 
@@ -153,7 +163,8 @@ export async function readLibraryState(): Promise<LibraryState | null> {
 
 /**
  * Applies patches in one transaction, in order, each with the next sequence number. Returns the
- * records as they now stand, or `null` when nothing could be written.
+ * records as they now stand, or `null` when nothing could be written. An `undelete` leaves out
+ * (and does not return) a record that is not in Recently deleted.
  */
 export async function patchLibrary(patches: readonly MetaPatch[], now = Date.now()): Promise<Map<string, UserMeta> | null> {
   const db = await metaDb();
@@ -169,6 +180,9 @@ export async function patchLibrary(patches: readonly MetaPatch[], now = Date.now
       seq += 1;
       for (const id of patch.ids) {
         const before = changed.get(id) ?? readMeta(await entries.get(id));
+        // Only what is in Recently deleted comes back from it. One a purge already claimed (its
+        // record taken in `claimDeleted`) is gone, and restoring it must say so, not succeed.
+        if (patch.op === 'undelete' && before.deleted === undefined) continue;
         const after = applyPatch(before, patch, seq, now);
         changed.set(id, after);
       }
@@ -186,14 +200,18 @@ export async function patchLibrary(patches: readonly MetaPatch[], now = Date.now
   }
 }
 
-export async function createCollection(name: string, rule?: SavedSearch): Promise<Collection | null> {
+export async function createCollection(name: string, asked?: SavedSearch): Promise<Collection | null> {
   const clean = cleanCollectionName(name);
+  // Held to the bounds a stored one is read back with (and the desktop shell holds it to): one
+  // saved unchecked would be dropped on the next read, leaving a collection that finds nothing.
+  const rule = asked === undefined ? undefined : readSavedSearch(asked);
+  if (asked !== undefined && rule === undefined) return null;
   const db = await metaDb();
   if (!clean || !db) return null;
   try {
     const tx = db.transaction('collections', 'readwrite');
     if ((await tx.store.count()) >= META_LIMITS.collections) return null;
-    const collection: Collection = { id: `c_${crypto.randomUUID().replace(/-/g, '')}`, name: clean, ...(rule ? { rule } : {}) };
+    const collection: Collection = { id: newCollectionId(), name: clean, ...(rule ? { rule } : {}) };
     await tx.store.put(collection);
     await tx.done;
     announce();
@@ -496,7 +514,8 @@ export function readLibraryBackup(raw: unknown): LibraryBackup | null {
 /**
  * Joins a backup's decisions into this library: `ids` maps each restored diagram's id in the backup
  * to the id it now has here. What is here wins wherever both say something. A collection with the
- * backup's id but another name here is kept, and the backup's arrives beside it as "… (restored)".
+ * backup's id but another name here is kept, and the backup's arrives beside it as "… (restored)",
+ * once: restoring the same backup again joins that one. Never past `META_LIMITS.collections`.
  */
 export async function importLibrary(backup: LibraryBackup, ids: ReadonlyMap<string, string>): Promise<boolean> {
   const db = await metaDb();
@@ -504,22 +523,39 @@ export async function importLibrary(backup: LibraryBackup, ids: ReadonlyMap<stri
   try {
     const tx = db.transaction(['entries', 'collections'], 'readwrite');
     const collections = tx.objectStore('collections');
+    const known = ((await collections.getAll()) as unknown[]).map(readCollection).filter((c): c is Collection => c !== null);
     const renamed = new Map<string, string>();
+    /** Collections there was no room for (`META_LIMITS.collections`): their memberships are left out too. */
+    const left = new Set<string>();
+    const sameRule = (a: Collection, b: Collection) => JSON.stringify(a.rule ?? null) === JSON.stringify(b.rule ?? null);
     for (const collection of backup.collections) {
-      const here = await collections.get(collection.id);
-      if (!here) await collections.put(collection);
-      else if (here.name !== collection.name) {
-        const id = `c_${crypto.randomUUID().replace(/-/g, '')}`;
-        renamed.set(collection.id, id);
-        await collections.put({ ...collection, id, name: cleanCollectionName(`${collection.name} (restored)`) });
+      const here = known.find((candidate) => candidate.id === collection.id);
+      if (here && here.name === collection.name) continue;
+      const made = here ? { ...collection, id: newCollectionId(), name: cleanCollectionName(`${collection.name} (restored)`) } : collection;
+      // The same backup restored again joins what it restored the first time: one "(restored)".
+      const before = here ? known.find((candidate) => candidate.name === made.name && sameRule(candidate, made)) : undefined;
+      if (before) {
+        renamed.set(collection.id, before.id);
+        continue;
       }
+      if (known.length >= META_LIMITS.collections) {
+        left.add(collection.id);
+        continue;
+      }
+      if (here) renamed.set(collection.id, made.id);
+      await collections.put(made);
+      known.push(made);
     }
     const entries = tx.objectStore('entries');
     for (const [from, meta] of Object.entries(backup.entries)) {
       const to = ids.get(from);
       if (!to) continue;
       const incoming: UserMeta = meta.collections
-        ? { ...meta, collections: Object.fromEntries(Object.entries(meta.collections).map(([id, seq]) => [renamed.get(id) ?? id, seq])) }
+        ? (() => {
+            const kept = Object.entries(meta.collections).filter(([id]) => !left.has(id));
+            const { collections: _all, ...rest } = meta;
+            return kept.length > 0 ? { ...rest, collections: Object.fromEntries(kept.map(([id, seq]) => [renamed.get(id) ?? id, seq])) } : rest;
+          })()
         : meta;
       await entries.put(mergeMeta(readMeta(await entries.get(to)), incoming), to);
     }

@@ -88,13 +88,21 @@ export class WebLibrary implements LibraryHost {
     return entry ? this.previews.get(id, entry.revision, look, lookKey) : Promise.resolve(null);
   }
 
+  draw(input: unknown, look: PreviewLook): Promise<{ svg: string; background?: string } | null> {
+    if (!this.client.renders) return Promise.resolve(null);
+    return this.client.render('draw', input, { ...look, whole: true }).then((reply) => ('failed' in reply ? null : { svg: reply.svg, ...(reply.background ? { background: reply.background } : {}) }));
+  }
+
   /** Lists the library and starts reading what has not been read. Resolves once listed. */
   /** Told which diagrams were deleted for good, to forget what else was kept for them. */
   onPurged: (ids: readonly string[]) => void = () => {};
 
   async start(now = Date.now()): Promise<void> {
     await this.relist();
-    this.stopListening = onLibraryChanged(() => void this.relist());
+    // Another tab's change; what this one wrote is in already.
+    this.stopListening = onLibraryChanged((fromHere) => {
+      if (!fromHere) void this.relist();
+    });
     // What has been in Recently deleted for 30 days goes now, and only once the library's own store
     // was read: a store that can't be read marks nothing deleted, so nothing goes.
     const expired = [...this.entries.values()].filter((entry) => entry.meta.deletedAt !== undefined && now - entry.meta.deletedAt >= DELETED_KEPT_MS);
@@ -116,8 +124,10 @@ export class WebLibrary implements LibraryHost {
     return this.update([{ op: 'delete', ids: [...ids] }]);
   }
 
-  restore(ids: readonly string[]): Promise<boolean> {
-    return this.update([{ op: 'undelete', ids: [...ids] }]);
+  /** `true` only when every one of them was in Recently deleted and is back: one purged meanwhile is gone. */
+  async restore(ids: readonly string[]): Promise<boolean> {
+    const changed = await this.apply([{ op: 'undelete', ids: [...ids] }]);
+    return changed !== null && ids.every((id) => changed.has(id));
   }
 
   async deleted(): Promise<DeletedItem[]> {
@@ -203,8 +213,27 @@ export class WebLibrary implements LibraryHost {
     };
   }
 
-  /** Lists summaries and decisions again; call after a save, delete or import. */
-  async relist(): Promise<void> {
+  /** The relist running now, and the one asked for while it ran (which every later ask joins). */
+  private listing: Promise<void> = Promise.resolve();
+  private nextListing: Promise<void> | null = null;
+
+  /**
+   * Lists summaries and decisions again; call after a save, delete or import. One at a time: two
+   * running at once could finish out of order and leave the older listing standing. An ask while
+   * one runs waits for a fresh one after it, so the newest always wins and its asker sees it.
+   */
+  relist(): Promise<void> {
+    if (this.nextListing) return this.nextListing;
+    const next = this.listing.then(() => {
+      this.nextListing = null;
+      return this.listNow();
+    });
+    this.nextListing = next;
+    this.listing = next.catch(() => {});
+    return next;
+  }
+
+  private async listNow(): Promise<void> {
     const [summaries, projects, state] = await Promise.all([
       this.repository.list(),
       this.repository.listProjects().catch(() => [] as Project[]),
@@ -295,18 +324,20 @@ export class WebLibrary implements LibraryHost {
     void this.readOn();
   }
 
-  private nextBatch(): string[] {
+  /** The next diagrams to read, urgent ones first, and whether any were (said now: `urgent` is emptied here). */
+  private nextBatch(): { ids: string[]; urgent: boolean } {
     const batch: string[] = [];
     for (const id of this.urgent) {
       this.urgent.delete(id);
       if (this.entries.get(id)?.derivedState === 'pending') batch.push(id);
-      if (batch.length === READ_BATCH) return batch;
+      if (batch.length === READ_BATCH) return { ids: batch, urgent: true };
     }
+    const urgent = batch.length > 0;
     for (const entry of this.entries.values()) {
       if (entry.derivedState === 'pending' && !batch.includes(entry.id)) batch.push(entry.id);
       if (batch.length === READ_BATCH) break;
     }
-    return batch;
+    return { ids: batch, urgent };
   }
 
   /** One batch at a time, until nothing is left, the library is closed or a diagram opens. */
@@ -314,13 +345,14 @@ export class WebLibrary implements LibraryHost {
     if (this.reading || this.paused || this.closed || !this.client.reads || !this.repository.peekBodies) return;
     this.reading = true;
     try {
-      for (let batch = this.nextBatch(); batch.length > 0 && !this.paused && !this.closed; batch = this.nextBatch()) {
+      for (let next = this.nextBatch(); next.ids.length > 0 && !this.paused && !this.closed; next = this.nextBatch()) {
+        const batch = next.ids;
         const epoch = this.epoch;
         const revisions = new Map(batch.map((id) => [id, this.entries.get(id)!.revision]));
         const bodies = await this.repository.peekBodies(batch);
         const items = batch.flatMap((id) => (bodies.has(id) ? [{ id, revision: revisions.get(id)!, input: bodies.get(id) }] : []));
         for (const id of batch) if (!bodies.has(id)) this.mark(id, revisions.get(id)!, 'unreadable');
-        const reply = items.length > 0 ? await this.client.read(ROOT, 0, epoch, this.urgent.size > 0 ? 2 : 3, items) : { results: [], dropped: false };
+        const reply = items.length > 0 ? await this.client.read(ROOT, 0, epoch, next.urgent ? 2 : 3, items) : { results: [], dropped: false };
         if (reply.dropped || epoch !== this.epoch || this.closed) continue;
         const keep: { id: string; revision: string; derived: Derived }[] = [];
         for (const result of reply.results) {
@@ -360,9 +392,13 @@ export class WebLibrary implements LibraryHost {
 
   /** Applies decisions; the list and the search index follow at once. */
   async update(patches: readonly MetaPatch[]): Promise<boolean> {
-    if (this.readOnly) return false;
+    return (await this.apply(patches)) !== null;
+  }
+
+  private async apply(patches: readonly MetaPatch[]): Promise<Map<string, UserMeta> | null> {
+    if (this.readOnly) return null;
     const changed = await patchLibrary(patches);
-    if (!changed) return false;
+    if (!changed) return null;
     const rows: CatalogRow[] = [];
     for (const [id, meta] of changed) {
       const entry = this.entries.get(id);
@@ -373,7 +409,7 @@ export class WebLibrary implements LibraryHost {
     }
     this.client.rows(rows);
     this.changed();
-    return true;
+    return changed;
   }
 
   async createCollection(name: string, rule?: SavedSearch): Promise<{ id: string; name: string } | null> {

@@ -61,6 +61,12 @@ describe('searchGroups', () => {
     expect(groups.map((group) => group.label)).toEqual(['Recent', 'Commands']);
     expect(groups[0]!.rows.map((row) => row.title)).toEqual(['Payments', 'Checkout saga']);
   });
+
+  it('never offers a diagram in Recently deleted as recent', () => {
+    const withDeleted = { ...snapshot, entries: [...snapshot.entries, entry('binned', 'Binned', { meta: { deleted: 4, deletedAt: Date.now() } })] };
+    const rows = searchGroups('', null, withDeleted, commands)[0]!.rows;
+    expect(rows.map((row) => row.title)).toEqual(['Payments', 'Checkout saga']);
+  });
 });
 
 describe('coverageLine', () => {

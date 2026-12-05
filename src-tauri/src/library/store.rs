@@ -563,4 +563,26 @@ mod tests {
             assert!(!is_entry_id(id), "{id}");
         }
     }
+
+    /// The keys the page makes (`titleKey`, `duplicateKey`, `relatedKey`, `newCollectionId`): the
+    /// same examples `tests/library/organize.test.ts` checks. One refused fails the whole patch.
+    #[test]
+    fn page_made_keys_are_keys() {
+        for key in [
+            "title:93e4367018db66a3279c8fa4c00eb9a6",
+            "dup:2d711642b726b04401627ca9fbac32f5c8530fb1",
+            "rel:e_0123456789abcdef0123456789abcdef",
+            "c_0123456789abcdef0123456789abcdef",
+        ] {
+            assert!(is_key(key), "{key}");
+        }
+        // What the page made before: a name as it is, and the whole content hash.
+        for key in [
+            "title:Orders → Payments · Ünïcode",
+            "title:Auth / Token",
+            "dup:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+        ] {
+            assert!(!is_key(key), "{key}");
+        }
+    }
 }

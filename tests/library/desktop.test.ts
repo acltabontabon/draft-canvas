@@ -75,6 +75,24 @@ describe('DesktopLibrary', () => {
     library.close();
   });
 
+  it('learns each diagram’s document id from reading it, so a shape result can land', async () => {
+    const orders = text('Orders');
+    const documentId = (JSON.parse(orders) as { metadata: { id: string } }).metadata.id;
+    const shell = fakeShell([desk('e_1', 'Orders')], { e_1: orders });
+    const library = new DesktopLibrary(shell as never, workerClient());
+    await library.start();
+    await until(() => library.snapshot().entries[0]!.derivedState === 'fresh');
+    expect(library.snapshot().entries[0]!.documentId).toBe(documentId);
+    const record = (shell.libraryCachePut.mock.calls[0]![3] as { record: unknown }[])[0]!.record;
+    library.close();
+
+    // Started warm from the kept record, before the shell has read the file itself.
+    const warm = new DesktopLibrary(fakeShell([desk('e_1', 'Orders', { derived: { revision: 'r-e_1', record } })], {}) as never, workerClient());
+    await warm.start();
+    expect(warm.snapshot().entries[0]!.documentId).toBe(documentId);
+    warm.close();
+  });
+
   it('starts warm from records the shell kept, reading nothing', async () => {
     const first = fakeShell([desk('e_1', 'Orders')], { e_1: text('Orders') });
     const library = new DesktopLibrary(first as never, workerClient());
@@ -103,6 +121,21 @@ describe('DesktopLibrary', () => {
     expect(shell.libraryList).toHaveBeenCalledTimes(2);
     await until(() => library.snapshot().entries[0]!.derivedState === 'fresh');
     expect(shell.libraryCachePut).toHaveBeenLastCalledWith('p1', 2, 0, expect.any(Array));
+    library.close();
+  });
+
+  it('reads what is on screen at the priority for it', async () => {
+    const shell = fakeShell([desk('e_1', 'Orders'), desk('e_2', 'Billing')], { e_1: text('Orders'), e_2: text('Billing') });
+    const client = workerClient();
+    const read = vi.spyOn(client, 'read');
+    const library = new DesktopLibrary(shell as never, client);
+    library.pause();
+    await library.start();
+    library.prioritize(['e_2']);
+    library.resume();
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    expect(read.mock.calls[0]![3]).toBe(2);
+    expect(shell.libraryReadBatch.mock.calls[0]![2][0]).toBe('e_2');
     library.close();
   });
 

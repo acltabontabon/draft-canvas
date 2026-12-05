@@ -28,6 +28,16 @@ export interface LibraryHost {
   related(id: string): Promise<RelatedResult[]>;
   /** An object URL of an entry's preview drawn in this look, or `null` for its silhouette. */
   preview(id: string, look: PreviewLook, lookKey: string): Promise<PreviewImage | null>;
+  /**
+   * One diagram that is not an entry as it stands (a saved version), drawn whole on the library
+   * worker, never on the page's thread. `null` when it can't be drawn there.
+   */
+  draw(input: unknown, look: PreviewLook): Promise<{ svg: string; background?: string } | null>;
+  /**
+   * Where a project file entry is, as the shell writes a path for a person: what the file's history
+   * is bound by (`evolution/identity.ts`). Desktop only; `null` when it can't be told.
+   */
+  filePath?(entry: LibraryEntry): string | null;
   update(patches: readonly MetaPatch[]): Promise<boolean>;
   /** Collections: names a person gives to sets of diagrams. Removing one leaves its diagrams as they are. */
   /** A collection, or with `rule` a saved search that lists what it finds. */

@@ -21,6 +21,9 @@ export const relatedKey = (id: string) => `rel:${id}`.slice(0, 120);
 
 const EACH = 6;
 
+/** Code-point order of ids, the last tie-break: the same on every engine and every listing. */
+const idOrder = (a: LibraryEntry, b: LibraryEntry) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 export async function relationsOf(host: LibraryHost, entry: LibraryEntry): Promise<Relation[]> {
   const found = await host.related(entry.id);
   const snapshot = host.snapshot();
@@ -41,6 +44,8 @@ export async function relationsOf(host: LibraryHost, entry: LibraryEntry): Promi
       .filter(live)
       .map((other) => ({ other, both: (other.facts?.sources ?? []).filter((name) => mine.has(name)) }))
       .filter(({ both }) => both.length > 0)
+      // The most shared first, then by id: never the order a host happened to list them in.
+      .sort((a, b) => b.both.length - a.both.length || idOrder(a.other, b.other))
       .slice(0, EACH);
     for (const { other, both } of shared) out.push({ entry: other, kind: 'source', why: `connected to ${both.join(', ')}, as this is` });
   }
@@ -48,7 +53,7 @@ export async function relationsOf(host: LibraryHost, entry: LibraryEntry): Promi
     const project = snapshot.projects.find((candidate) => candidate.id === entry.project)?.name ?? 'this project';
     const siblings = snapshot.entries
       .filter((other) => live(other) && other.project === entry.project)
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .sort((a, b) => b.updatedAt - a.updatedAt || idOrder(a, b))
       .slice(0, EACH);
     for (const other of siblings) out.push({ entry: other, kind: 'project', why: `also in ${project}` });
   }

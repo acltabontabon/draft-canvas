@@ -77,8 +77,15 @@ export interface Duplicate {
   sameDiagram: boolean;
 }
 
-/** The key a dismissed duplicate is kept under (`UserMeta.dismissed`). */
-export const duplicateKey = (hash: string) => `dup:${hash}`.slice(0, 120);
+/**
+ * The key a dismissed duplicate is kept under (`UserMeta.dismissed`): the content hash cut to 40
+ * characters, so it fits the desktop shell's 64-character keys (`is_key` in `library/store.rs`).
+ */
+export const duplicateKey = (hash: string) => `dup:${hash.slice(0, 40)}`;
+
+/** Whether "not a duplicate" was said for this drawing, under either form of key (a browser kept the whole hash before). */
+const isDuplicateDismissed = (dismissed: readonly string[] | undefined, hash: string) =>
+  dismissed !== undefined && (dismissed.includes(duplicateKey(hash)) || dismissed.includes(`dup:${hash}`.slice(0, 120)));
 
 /**
  * Entries whose drawings are the same (`Facts.contentHash`), read so far, still listed, and not
@@ -88,7 +95,7 @@ export function duplicatesOf(snapshot: LibrarySnapshot): Map<string, Duplicate> 
   const groups = new Map<string, LibraryEntry[]>();
   for (const entry of snapshot.entries) {
     const hash = entry.facts?.contentHash;
-    if (!hash || !entry.available || entry.meta.deleted !== undefined || entry.meta.dismissed?.includes(duplicateKey(hash))) continue;
+    if (!hash || !entry.available || entry.meta.deleted !== undefined || isDuplicateDismissed(entry.meta.dismissed, hash)) continue;
     const group = groups.get(hash);
     if (group) group.push(entry);
     else groups.set(hash, [entry]);

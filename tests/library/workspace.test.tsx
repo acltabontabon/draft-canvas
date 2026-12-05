@@ -9,6 +9,17 @@ import { useUiStore } from '../../src/store/uiStore';
 import { LibraryWorkspace } from '../../src/ui/Library/workspace/LibraryWorkspace';
 import { counts, foldersIn, listing, NO_FILTERS } from '../../src/ui/Library/workspace/model';
 
+// A saved version to look at, and the page's own renderer, which Quick Look must never call.
+vi.mock('../../src/ui/Library/workspace/versions', async () => {
+  const { createDocument } = await import('../../src/document/factory');
+  return {
+    versionsOf: async () => [{ oid: 'v1', at: Date.UTC(2026, 10, 30), message: 'Before the split' }],
+    versionText: async () => JSON.stringify(createDocument('Checkout saga')),
+  };
+});
+const pageRender = vi.hoisted(() => vi.fn());
+vi.mock('../../src/render/svg/document', async (original) => ({ ...(await original<object>()), renderDocumentSvg: pageRender }));
+
 const NOW = Date.UTC(2026, 11, 2);
 const DAY = 86_400_000;
 
@@ -97,6 +108,7 @@ function fakeHost(snapshot: LibrarySnapshot) {
       return { result: { hits, total: hits.length }, listed: current.entries.length, read: current.entries.length };
     },
     preview: async () => null,
+    draw: async () => null,
     update: async (patches) => {
       host.patches.push(...patches);
       seq += 1;
@@ -209,6 +221,25 @@ describe('LibraryWorkspace', () => {
     expect(within(look).getByRole('button', { name: 'Open' })).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('draws a saved version on the library worker, never on the page', async () => {
+    const { host } = show();
+    const draw = vi.fn(async () => ({ svg: '<svg xmlns="http://www.w3.org/2000/svg"/>', background: '#ffffff' }));
+    host.draw = draw;
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:version'), revokeObjectURL: vi.fn() }));
+    try {
+      screen.getByRole('button', { name: /^Checkout saga/ }).focus();
+      await userEvent.keyboard(' ');
+      const look = screen.getByRole('dialog', { name: 'Quick Look: Checkout saga' });
+      await userEvent.click(within(look).getByRole('button', { name: /Versions/ }));
+      await userEvent.click(await within(look).findByRole('button', { name: /Before the split/ }));
+      await waitFor(() => expect(within(look).getByRole('img', { name: /as it was/ })).toHaveAttribute('src', 'blob:version'));
+      expect(draw).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ title: 'Checkout saga' }) }), expect.objectContaining({ theme: expect.any(String) }));
+      expect(pageRender).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('shows the rail on Browse, with places, projects and collections', async () => {
