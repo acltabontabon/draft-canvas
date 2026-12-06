@@ -577,38 +577,6 @@
   color: var(--dc-text-muted);
 }
 
-.dc-prefs-range {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-}
-
-.dc-prefs-range-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.dc-prefs-range-value {
-  font-family: var(--dc-mono);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--dc-text-muted);
-}
-
-.dc-prefs-range input {
-  width: 100%;
-  margin: 0;
-  accent-color: var(--dc-prefs-accent);
-}
-
-.dc-prefs-range input:focus-visible {
-  outline: 2px solid var(--dc-prefs-accent);
-  outline-offset: 3px;
-  border-radius: var(--dc-radius-sm);
-}
-
 /* ---- a smaller window --------------------------------------------------------- */
 
 /* The rail becomes a row of tabs above the page: every page still a click away, nothing scrolls sideways

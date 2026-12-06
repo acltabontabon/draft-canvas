@@ -4951,46 +4951,6 @@
   line-height: 20px;
 }
 
-.dc-starter-picker .dc-starter {
-  width: 100%;
-  min-width: 0;
-  padding: 10px 8px;
-  border: 1px solid var(--dc-border);
-  border-radius: 8px;
-  background: var(--dc-canvas);
-}
-
-.dc-starter-picker .dc-starter:focus-visible {
-  outline: 2px solid var(--dc-selection);
-  outline-offset: 2px;
-}
-
-.dc-starter-picker .dc-starter:hover {
-  border-color: var(--dc-selection);
-}
-
-.dc-starter-picker .dc-starter-swatch,
-.dc-starter-picker .dc-starter-glyph {
-  width: 100%;
-  max-width: 144px;
-}
-
-.dc-starter-picker .dc-starter-swatch {
-  margin: 0 auto;
-}
-
-.dc-starter-picker .dc-starter-swatch::before,
-.dc-starter-picker .dc-chrome {
-  display: none;
-}
-
-.dc-starter-picker .dc-starter-description {
-  margin-top: 5px;
-  opacity: 1;
-  transform: none;
-  font-size: 11px;
-}
-
 /* ---- arrival and exit -------------------------------------------------- */
 
 /*
