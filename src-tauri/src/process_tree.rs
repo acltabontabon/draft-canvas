@@ -95,9 +95,9 @@ pub(crate) fn spawn(command: &mut Command) -> io::Result<(Child, ProcessTree)> {
     let tree = ProcessTree::new()?;
     command.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
     // An agent CLI installed by npm is a `.cmd` shim, and cmd.exe looks for the `node` it names in the
-    // working directory before PATH — a diagram's folder or the person's code folder, where a planted
-    // `node.exe` would run. This variable is the documented way to leave the working directory out of
-    // that search, for cmd.exe and for whatever it starts in turn.
+    // working directory before PATH — a diagram's folder or the project folder git runs in, where a
+    // planted `node.exe` would run. This variable is the documented way to leave the working
+    // directory out of that search, for cmd.exe and for whatever it starts in turn.
     command.env("NoDefaultCurrentDirectoryInExePath", "1");
     let mut child = command.spawn()?;
     if let Err(error) = tree.assign_and_resume(&child) {
