@@ -56,8 +56,6 @@ export interface LibraryWorkspaceView {
   scope: { kind: 'everything' | 'recent' | 'pinned' | 'drafts' | 'archive' } | { kind: 'project'; id: string; folder?: string } | { kind: 'collection'; id: string } | { kind: 'deleted' } | { kind: 'smart'; id: 'unfinished' | 'architecture' | 'interactions' | 'code' | 'attention' | 'older' | 'duplicates' } | { kind: 'connections'; id: string };
   filters: { projects: readonly string[]; range: 'any' | 'today' | 'week' | 'month' | 'older' };
   query: string;
-  /** Whether the filter chips are showing. */
-  filtering: boolean;
   focused: number;
   scrollTop: number;
 }
@@ -1066,7 +1064,7 @@ export interface UiStore {
   libraryBrowsing: boolean;
   /**
    * Where the Library was left (`ui/Library/workspace/`): what it showed and where, kept across a trip
-   * to the editor and back. Transient; the view mode, rail and sort are also kept as preferences.
+   * to the editor and back. Transient; the view mode, sidebar and order are also kept as preferences.
    */
   libraryWorkspace: LibraryWorkspaceView;
   /** Whether the library's search (`ui/Library/search/UniversalSearch.tsx`) is open. Transient. */
@@ -1444,7 +1442,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
     scope: { kind: 'everything' },
     filters: { projects: [], range: 'any' },
     query: '',
-    filtering: false,
     focused: 0,
     scrollTop: 0,
   },

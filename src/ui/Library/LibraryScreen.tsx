@@ -292,7 +292,8 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
 
   const summaryOf = (id: string) => session.library.find((summary) => summary.id === id) ?? null;
   const actions: WorkspaceActions = {
-    newDiagram: (project) => void session.newDocument(undefined, undefined, project),
+    // A browser's project is a grouping, with no folders: a new diagram is in it or in none.
+    newDiagram: (place) => void session.newDocument(undefined, undefined, place?.project),
     rename: (entry) => setRenaming(summaryOf(entry.id)),
     duplicate: (entry) => void session.duplicateDocument(entry.id),
     moveTargets: (entry) => [
@@ -301,7 +302,7 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
         .sort((a, b) => compareText(fold(a.name), fold(b.name)))
         .map((project) => ({ label: project.name, checked: entry.project === project.id, run: () => void session.moveDocumentToProject(entry.id, project.id) })),
     ],
-    newProject: () => setProjectAsk({ kind: 'new' }),
+    addProject: { label: 'New project', run: () => setProjectAsk({ kind: 'new' }) },
     noteOf: (entry) => awarenessWords(awareness.get(entry.id)) || null,
     needsAttention,
     // A copy with an id of its own: the diagram it came from is untouched.
@@ -311,39 +312,28 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
       if ((awareness.get(entry.id)?.pending ?? 0) > 0) reviewWhenRead();
     },
     notice: movedNotice,
-    projectTools: (id) => {
+    projectMenu: (id) => {
       const project = session.projects.find((candidate) => candidate.id === id);
-      return project ? (
-        <>
-          <Button variant="quiet" icon="pencil" onClick={() => setProjectAsk({ kind: 'rename', project })}>Rename project</Button>
-          <Button variant="quiet" icon="trash" onClick={() => setProjectAsk({ kind: 'delete', project })}>Delete project…</Button>
-        </>
-      ) : null;
+      return project
+        ? [
+            { label: 'Rename project…', run: () => setProjectAsk({ kind: 'rename', project }) },
+            { label: 'Delete project…', careful: true, run: () => setProjectAsk({ kind: 'delete', project }) },
+          ]
+        : [];
     },
-    header: (
-      <>
-        {/* The whole Library in one file and back — only where a repository stands behind it. */}
-        {session.repository && (
-          <>
-            <Button variant="quiet" icon="export" aria-label="Back up all diagrams" onClick={() => void backUpLibrary(session.repository!, notify)}>
-              Back up
-            </Button>
-            <Button variant="quiet" icon="file" aria-label="Restore from backup…" onClick={() => restoreInput.current?.click()}>
-              Restore…
-            </Button>
-          </>
-        )}
-        <Button variant="quiet" icon="upload" onClick={() => fileInput.current?.click()}>
-          Import
-        </Button>
-        {/* Draft Canvas Preview's way to copy diagrams to Stable (`BringToStable.tsx`). */}
-        {PREVIEW && !__DESKTOP__ && hostKind() === null && session.repository && session.library.length > 0 && (
-          <Button variant="quiet" icon="forward" onClick={() => useUiStore.getState().setBringToStableOpen(true)}>
-            Bring to Stable…
-          </Button>
-        )}
-      </>
-    ),
+    // What is done to the whole library, in every view's menu rather than always on screen.
+    libraryMenu: [
+      { label: 'Import…', run: () => fileInput.current?.click() },
+      // The whole Library in one file and back: only where a repository stands behind it.
+      ...(session.repository
+        ? [
+            { label: 'Back up all diagrams', run: () => void backUpLibrary(session.repository!, notify) },
+            { label: 'Restore from backup…', run: () => restoreInput.current?.click() },
+          ]
+        : []),
+      // Draft Canvas Preview's way to copy diagrams to Stable (`BringToStable.tsx`).
+      ...(PREVIEW && !__DESKTOP__ && hostKind() === null && session.repository && session.library.length > 0 ? [{ label: 'Bring to Stable…', run: () => useUiStore.getState().setBringToStableOpen(true) }] : []),
+    ],
     footer: <LocalNote durable={session.durable} repository={session.repository} backupWorthwhile={worthBackingUp(session.library)} />,
   };
 

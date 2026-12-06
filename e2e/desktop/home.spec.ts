@@ -211,10 +211,10 @@ test('carries no management on Home: one Library entry holds View all, Add proje
   await expect(page.getByRole('heading', { name: 'Everything', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add project…', exact: true })).toBeVisible();
   // Recent is where the files opened lately are listed, so that is where they are cleared.
-  // The rail opens when asked for.
-  if (!(await page.getByRole('navigation', { name: 'Library' }).isVisible())) await page.getByRole('button', { name: 'Browse', exact: true }).click();
   await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Recent(?!ly)/ }).click();
-  await expect(page.getByRole('button', { name: 'Clear recent', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Library options' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Clear recent', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   // Back to Home, the way in is still there and the shelf is as it was.
   await page.keyboard.press('Escape');
   await expect(page.locator('.dc-desk-shelf .dc-desk-tile')).toHaveCount(5);

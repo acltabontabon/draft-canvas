@@ -44,7 +44,8 @@ test('a v34 diagram stays byte-identical through open, backup and rename; the fi
   // Back up everything: still nothing written.
   await backToLibrary(page);
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Back up all diagrams' }).click();
+  await page.getByRole('button', { name: 'Library options' }).click();
+  await page.getByRole('menuitem', { name: 'Back up all diagrams' }).click();
   await download;
   now = await snapshot(page);
   expect(now.bodies['v34-food']).toBe(before);

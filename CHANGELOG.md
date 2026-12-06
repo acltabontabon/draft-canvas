@@ -211,6 +211,14 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **A Library that knows where it is** — The Library's page is named for what you are looking at
+  (a project, a collection, **Recent**) and says that place's own numbers. One row finds, filters,
+  orders and switches between gallery and list; one **New diagram** makes a diagram where you are;
+  and what is done to a place is in its **⋯** menu. The sidebar starts open as an index of your
+  places, and **Browse** puts it away. The list shows a small drawing, where each diagram is and
+  when it was edited, and a blank diagram says **Still a blank page** instead of showing an empty
+  frame. A diagram found by something drawn in it opens there. See
+  [The Library](docs/guides/library.md). <!-- highlight -->
 - **A canvas to the edge** — The status bar is gone. Two small groups float in the canvas's bottom
   corners: the diagram's state on the left, the canvas's own controls on the right. At rest the left
   shows only the history clock; a dot while a change is being stored, **Saved** for a moment after,
@@ -313,6 +321,14 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **Projects keep themselves in step** — **Scan again** is gone: a project's folder is followed
+  without being asked, and a diagram added, renamed, moved or deleted by something else shows in
+  the Library shortly after. Only the project that changed is looked at again. When a folder can't
+  be reached the Library says so and keeps what it last knew; **Refresh** in the project's **⋯**
+  menu looks at once. **Remove from Home** is now **Disconnect project…**, which asks first and
+  says the files stay. **New canvas here** is the same **New diagram** as everywhere else, and
+  **Add project…** is the **+** beside **Projects**. See
+  [Folders keep themselves in step](docs/guides/library.md#folders-keep-themselves-in-step).
 - **Home, a studio** — Home is the headline with **Quick Draft**, and under it one small shelf:
   the diagrams you were working on and your projects, each group as wide as what is in it and
   centred together. It fits one screen in an ordinary window, shrinking the picture before the

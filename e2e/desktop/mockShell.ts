@@ -39,6 +39,14 @@ export interface ShellHandle {
     projects?: { name: string; path?: string; agent?: boolean; diagrams: { path: string; text: string; ago: number }[] }[];
   }): void;
   failNextExplorer(message: string): void;
+  /**
+   * Changes a project's folder behind the app's back, as a sync client or `git pull` would: puts a
+   * diagram at `path` (or, with `null`, removes it), then tells the app its folder changed, the way
+   * the shell's watcher does. `quietly` leaves the telling out: a change no watcher heard.
+   */
+  setProjectFile(project: string, path: string, text: string | null, quietly?: boolean): void;
+  /** The project's folder can't be reached (an unplugged drive), or can again. Nothing is told. */
+  setProjectAway(project: string, away: boolean): void;
   /** What the next folder dialog picks: a project by name (from `seed`), or `null` to cancel. */
   nextFolder(name: string | null): void;
   /** Something the shell tells the app on its own: a menu pick, a file the OS opened. */
@@ -183,11 +191,14 @@ export async function installMockShell(page: Page): Promise<void> {
     /** Handles granted for a file inside a project, and which file. */
     const granted = new Map<string, { project: string; relPath: string }>();
     let pickedFolder: string | null = null;
+    /** Projects whose folders can't be reached right now (`setProjectAway`). */
+    const away = new Set<string>();
     const folder = (handle: string) => {
       const found = folders.get(handle);
       if (!found) throw { kind: 'NotFound', message: 'That folder is no longer there.' };
       return found;
     };
+    const handleOf = (name: string) => [...folders.values()].find((project) => project.info.name === name)?.info.handle;
     const stemOf = (relPath: string) => relPath.slice(relPath.lastIndexOf('/') + 1).replace(/\.draftcanvas$/, '');
     /**
      * The shell grants one handle per file on disk, however it is reached — so a project nested inside
@@ -547,10 +558,13 @@ export async function installMockShell(page: Page): Promise<void> {
         listedProjects = listedProjects.filter((known) => known !== args.handle);
         library.generations.set(args.handle, (library.generations.get(args.handle) ?? 0) + 1);
       },
-      project_scan: (args: { handle: string }) => ({
-        files: [...folder(args.handle).files].map(([relPath, file]) => ({ relPath, name: stemOf(relPath), mtimeMs: file.mtimeMs, size: file.text.length })),
-        truncatedDirs: [],
-      }),
+      project_scan: (args: { handle: string }) => {
+        if (away.has(args.handle)) throw { kind: 'NotFound', message: 'That folder is no longer there.' };
+        return {
+          files: [...folder(args.handle).files].map(([relPath, file]) => ({ relPath, name: stemOf(relPath), mtimeMs: file.mtimeMs, size: file.text.length })),
+          truncatedDirs: [],
+        };
+      },
       project_open_file: (args: { projectHandle: string; relPath: string }) => {
         const project = folder(args.projectHandle);
         const text = project.files.get(args.relPath)?.text;
@@ -570,6 +584,11 @@ export async function installMockShell(page: Page): Promise<void> {
         folios: [...library.folios].map(([root, folio]) => ({ root, ...folio })),
       }),
       library_scan: (args: { root: string }) => {
+        // A root that can't be reached concludes nothing: its entries stay as they were last known.
+        if (away.has(args.root)) {
+          const known = [...library.entries.values()].filter((entry) => entry.root === args.root && entry.place !== undefined).length;
+          return { root: args.root, generation: library.generations.get(args.root) ?? 0, coverage: { state: 'unavailable', listed: known, truncatedDirs: [] }, added: [], changed: [], unavailable: [] };
+        }
         const places = libraryPlaces(args.root);
         const added: string[] = [];
         for (const [place] of places) {
@@ -862,6 +881,19 @@ export async function installMockShell(page: Page): Promise<void> {
             entry: { id, title: draft.title, updatedAt: Date.now() - draft.ago, bytes: draft.text.length, origin: { kind: 'quick' } },
           });
         });
+      },
+      setProjectFile: (project, path, text, quietly) => {
+        const handle = handleOf(project);
+        if (!handle) return;
+        if (text === null) folder(handle).files.delete(path);
+        else folder(handle).files.set(path, { text, mtimeMs: Date.now() });
+        if (!quietly) emit({ type: 'disk-changed', projects: [handle], overflow: false });
+      },
+      setProjectAway: (project, gone) => {
+        const handle = handleOf(project);
+        if (!handle) return;
+        if (gone) away.add(handle);
+        else away.delete(handle);
       },
       failNextExplorer: (message) => { explorerFailure = message; },
       nextFolder: (name) => {

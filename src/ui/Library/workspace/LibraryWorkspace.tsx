@@ -3,8 +3,8 @@ import { openEntry, useLibraryHost } from '../../../host/library';
 import { RULE_QUERY_MAX, type SavedSearch } from '../../../library/meta';
 import type { SearchHit } from '../../../library/searchIndex';
 import type { DeletedItem, LibraryEntry, LibrarySnapshot } from '../../../library/types';
-import { MOD_SYMBOL } from '../../../lib/platform';
 import { readPreference, writePreference } from '../../../lib/preferences';
+import { relativeTime } from '../../../lib/relativeTime';
 import { useUiStore } from '../../../store/uiStore';
 import { Button } from '../../common/Button';
 import { Icon } from '../../common/Icon';
@@ -12,8 +12,8 @@ import { ProjectNameDialog } from '../ProjectDialogs';
 import { coverageLine } from '../search/results';
 import type { WorkspaceActions } from './actions';
 import { Cards } from './Cards';
-import { Menu, type MenuItem } from './Menu';
-import { counts as countsOf, dayLabel, duplicateKey, duplicatesOf, listing, SMART, titleOf, type Scope, type Sort, type TimeRange } from './model';
+import { Menu, type MenuEntry, type MenuItem } from './Menu';
+import { counts as countsOf, dayLabel, duplicateKey, duplicatesOf, headingOf, listing, newDiagramPlace, projectReachable, scopeKey, SMART, syncNote, titleOf, whenOf, whereOf, type Scope, type Sort, type TimeRange } from './model';
 import { Connections } from './Connections';
 import { Folio } from './Folio';
 import { QuickLook } from './QuickLook';
@@ -24,12 +24,13 @@ import './workspace.css';
 
 const EMPTY: LibrarySnapshot = { entries: [], projects: [], collections: [], coverage: [], readOnly: true };
 
-const RANGES: { value: TimeRange; label: string }[] = [
-  { value: 'any', label: 'Any time' },
-  { value: 'today', label: 'Edited today' },
-  { value: 'week', label: 'Edited this week' },
-  { value: 'month', label: 'Edited this month' },
-  { value: 'older', label: 'Older than a month' },
+/** When a diagram was edited, as the Filter menu offers it (under "Edited") and as its chip says it. */
+const RANGES: { value: TimeRange; label: string; chip: string }[] = [
+  { value: 'any', label: 'Any time', chip: 'Any time' },
+  { value: 'today', label: 'Today', chip: 'Edited today' },
+  { value: 'week', label: 'This week', chip: 'Edited this week' },
+  { value: 'month', label: 'This month', chip: 'Edited this month' },
+  { value: 'older', label: 'Longer ago', chip: 'Edited over a month ago' },
 ];
 
 const SORTS: { value: Sort; label: string }[] = [
@@ -61,6 +62,22 @@ function usePreference<T extends string>(key: string, allowed: readonly T[], fal
   ];
 }
 
+/** True once `active` has lasted `ms`: for what is worth saying only if it goes on (reading a large project). */
+function useLasting(active: boolean, ms: number): boolean {
+  const [lasted, setLasted] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setLasted(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setLasted(true), ms);
+    return () => window.clearTimeout(timer);
+  }, [active, ms]);
+  return active && lasted;
+}
+
+const plural = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`;
+
 interface LibraryWorkspaceProps {
   actions: WorkspaceActions;
   /** The way back to Home: Escape with nothing selected, and the breadcrumb. */
@@ -70,9 +87,12 @@ interface LibraryWorkspaceProps {
 }
 
 /**
- * The Library (#282, composition A): a quiet gallery of real drawings with one search field. The
- * rail (Browse), filters (Filter), the list view and bulk actions appear only when asked for. Shared
- * by the browser and the desktop app; what differs comes in as `actions`.
+ * The Library: an archive of real drawings, looked at from one place at a time. The page is named
+ * for that place (a project, a collection, Recent) and says what is known of it; one row finds,
+ * filters, orders and switches between the gallery and the index; one button makes a diagram, where
+ * the place can hold one; and what is done to the place itself is in its menu. Keeping a project in
+ * step with its folder is the host's work and is said only when something is wrong. Shared by the
+ * browser and the desktop app; what differs comes in as `actions`.
  */
 export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspaceProps) {
   const host = useLibraryHost();
@@ -83,7 +103,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   const view = useUiStore((state) => state.libraryWorkspace);
   const setView = useUiStore((state) => state.setLibraryWorkspace);
   const [mode, setMode] = usePreference('library-mode', ['grid', 'list'] as const, 'grid');
-  const [railPreference, setRailPreference] = usePreference('library-rail', ['shown', 'hidden'] as const, 'hidden');
+  const [railPreference, setRailPreference] = usePreference('library-rail', ['shown', 'hidden'] as const, 'shown');
   // A narrow window floats the rail over the list (see workspace.css). There it opens only when asked,
   // for that visit, and gives way to whatever is picked; the wide window's preference stays as it was.
   const narrow = useNarrow();
@@ -94,12 +114,12 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   const [sort, setSort] = usePreference('library-order', ['edited', 'opened', 'name'] as const, 'edited');
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: (MenuItem | 'separator')[]; label: string } | null>(null);
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuEntry[]; label: string } | null>(null);
   const [look, setLook] = useState<{ at: number; from: DOMRect | null } | null>(null);
   /** Naming a collection: a new one (for these entries, if any) or one renamed. */
   const [naming, setNaming] = useState<{ kind: 'new'; for: readonly LibraryEntry[] } | { kind: 'rename'; id: string; name: string } | { kind: 'saved'; rule: SavedSearch } | null>(null);
   const [deleted, setDeleted] = useState<readonly DeletedItem[]>([]);
-  const [hits, setHits] = useState<{ query: string; ids: string[]; why: Map<string, string>; read: number; listed: number } | null>(null);
+  const [hits, setHits] = useState<{ query: string; ids: string[]; why: Map<string, string>; at: Map<string, { elementId: string; room: readonly string[] }>; read: number; listed: number } | null>(null);
   const scroller = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const now = useMemo(() => Date.now(), [snapshot]);
@@ -117,13 +137,16 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
     void host.search(query, { limit: 500, archived: true }).then((reply) => {
       if (!live || !reply) return;
       const why = new Map<string, string>();
+      const at = new Map<string, { elementId: string; room: readonly string[] }>();
       const ids: string[] = [];
       for (const hit of reply.result.hits) {
         if (why.has(hit.id)) continue;
         why.set(hit.id, whyOf(hit));
+        // Found by something drawn in it: opening it goes there, as the card says where.
+        if (hit.elementId && hit.room && hit.tier.startsWith('label')) at.set(hit.id, { elementId: hit.elementId, room: hit.room });
         ids.push(hit.id);
       }
-      setHits({ query, ids, why, read: reply.read, listed: reply.listed });
+      setHits({ query, ids, why, at, read: reply.read, listed: reply.listed });
     });
     return () => {
       live = false;
@@ -200,7 +223,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   const open = (entry: LibraryEntry) => {
     setView({ scrollTop: scroller.current?.scrollTop ?? 0 });
     actions.beforeOpen?.(entry);
-    void openEntry(entry.id).then((opened) => {
+    void openEntry(entry.id, found?.at.get(entry.id)).then((opened) => {
       if (!opened) useUiStore.getState().notify(`${titleOf(entry)} isn’t where it was. It may have been moved or its folder isn’t connected.`);
     });
   };
@@ -379,24 +402,23 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
 
   const selectedEntries = shown.entries.filter((entry) => selected.has(entry.id) && entry.organizable !== false);
   const coverage = coverageLine(found ? { result: { hits: [], total: 0 }, read: found.read, listed: found.listed } : null, snapshot);
-  const total = snapshot.entries.filter((entry) => entry.meta.archived === undefined && entry.meta.deleted === undefined && entry.available).length;
-  const heading = `${total} ${total === 1 ? 'diagram' : 'diagrams'}${snapshot.projects.length > 0 ? ` · ${snapshot.projects.length} ${snapshot.projects.length === 1 ? 'project' : 'projects'}` : ''}`;
+  // Where the Library is, in its own name and numbers (`headingOf`): never the whole library's beside a project's.
+  const viewKeyed = JSON.stringify(viewScope);
+  const heading = useMemo(
+    () => headingOf(snapshot, viewScope, now, relativeTime, context),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [snapshot, viewKeyed, now, context],
+  );
+  const narrowed = !saved && viewScope.kind !== 'everything' && viewScope.kind !== 'connections';
   const summary = query
-    ? `${shown.entries.length} ${shown.entries.length === 1 ? 'diagram matches' : 'diagrams match'} “${query}”${shown.inArchive > 0 ? ` · ${shown.inArchive} more in Archive` : ''}`
+    ? `${shown.entries.length} ${shown.entries.length === 1 ? 'diagram matches' : 'diagrams match'} “${query}”${narrowed ? ` in ${heading.title}` : ''}${shown.inArchive > 0 ? ` · ${shown.inArchive} more in Archive` : ''}`
     : null;
   // What is being searched or filtered can be kept as a collection that keeps finding it.
-  const filtering = (view.filters.projects as string[]).length > 0 || view.filters.range !== 'any';
+  const projectsFiltered = viewScope.kind === 'project' ? [] : (view.filters.projects as string[]).filter((id) => projectName(id) !== undefined);
+  const range = RANGES.find((candidate) => candidate.value === view.filters.range)!;
+  const filtering = !saved && (projectsFiltered.length > 0 || view.filters.range !== 'any');
   const savable = !saved && (viewScope.kind === 'everything' || viewScope.kind === 'recent') && (view.query.trim() !== '' || filtering);
-  // Where the Library is: a place, a project (and folder) or a collection.
-  const scopeLabel =
-    viewScope.kind === 'project'
-      ? [projectName(viewScope.id) ?? 'Project', viewScope.folder].filter(Boolean).join(' / ')
-      : viewScope.kind === 'collection'
-        ? (snapshot.collections.find((collection) => collection.id === viewScope.id)?.name ?? 'Collection')
-        : viewScope.kind === 'smart'
-          ? (SMART.find((smart) => smart.id === viewScope.id)?.label ?? 'Library')
-          : { everything: 'Everything', recent: 'Recent', pinned: 'Pinned', drafts: 'Drafts', archive: 'Archive', deleted: 'Recently deleted', connections: 'Connections' }[viewScope.kind];
-  // A smart place says the rule it lists by, and, until every diagram is read, that it can't say more.
+  // A smart view says the rule it lists by, and, until every diagram is read, that it can't say more.
   const unread = snapshot.coverage.reduce((sum, root) => sum + Math.max(0, root.listed - root.read), 0);
   const smartRule =
     scope.kind === 'smart' && scope.id !== 'unfinished' && scope.id !== 'older' && scope.id !== 'attention' && unread > 0
@@ -404,50 +426,187 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
       : scope.kind === 'smart'
         ? SMART.find((smart) => smart.id === scope.id)?.rule
         : null;
-  const projectFilter = (view.filters.projects as string[]).map(projectName).filter(Boolean).join(', ');
-  const range = RANGES.find((candidate) => candidate.value === view.filters.range)!;
+  const facts = saved ? [`${plural(shown.entries.length, 'diagram')} found`, `Lists whatever matches ${saved.query ? `“${saved.query}”` : 'its filters'}, as diagrams change`] : heading.facts;
+
+  // Keeping a project in step with its folder is the host's (`visitProject`), told as one comes into
+  // view; what there is to say about it (`syncNote`) is said in passing, and reading only if it goes on.
+  const visited = viewScope.kind === 'project' ? viewScope.id : null;
+  const visitProject = actions.visitProject;
+  useEffect(() => {
+    if (visited) visitProject?.(visited);
+  }, [visited, visitProject]);
+  // A project or collection that was here and is gone (disconnected, deleted, removed in another
+  // window) leaves nothing to stand on: back to everything. Only one seen since the Library opened,
+  // so a place asked for before its listing arrives is waited for, not left.
+  const known = useRef(new Set<string>());
+  const placeKey = viewScope.kind === 'project' ? `project:${viewScope.id}` : viewScope.kind === 'collection' ? `collection:${viewScope.id}` : null;
+  useEffect(() => {
+    const now = new Set([...snapshot.projects.map((project) => `project:${project.id}`), ...snapshot.collections.map((collection) => `collection:${collection.id}`)]);
+    if (placeKey && !now.has(placeKey) && known.current.has(placeKey)) setView({ scope: { kind: 'everything' }, focused: 0, scrollTop: 0 });
+    for (const key of now) known.current.add(key);
+  }, [snapshot, placeKey, setView]);
+  const sync = useMemo(
+    () => syncNote(snapshot, viewScope),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [snapshot, viewKeyed],
+  );
+  const lasting = useLasting(sync?.tone === 'quiet', 1200);
+  const syncShown = sync && (sync.tone === 'caution' || lasting) ? sync : null;
+
+  // One way to make a diagram, wherever the page is: in the project on screen, else the host's own start.
+  const place = newDiagramPlace(viewScope);
+  const placeAway = place !== null && place !== 'default' && !projectReachable(snapshot, place.project);
+  const placeWords = place === null || place === 'default' ? undefined : placeAway ? `${projectName(place.project) ?? 'This project'} can’t be reached right now` : `In ${[projectName(place.project), place.folder].filter(Boolean).join(' / ')}`;
+
+  const menuUnder = (anchor: HTMLElement, items: MenuEntry[], label: string, align: 'left' | 'right' = 'left') => {
+    const rect = anchor.getBoundingClientRect();
+    setMenu({ at: { x: align === 'right' ? rect.right - 220 : rect.left, y: rect.bottom + 4 }, items, label });
+  };
+  /** What is done to a project itself: pinning it, looking at its folder again, and what the host adds. */
+  const projectItems = (id: string): MenuEntry[] => {
+    const project = snapshot.projects.find((candidate) => candidate.id === id);
+    if (!project) return [];
+    const pinned = project.folio?.pinned === true;
+    const own: MenuEntry[] = [];
+    if (host && !snapshot.readOnly) own.push({ label: pinned ? 'Unpin project' : 'Pin project', run: () => void host.setFolio(id, { pinned: !pinned }) });
+    if (actions.refreshProject) own.push({ label: 'Refresh', run: () => actions.refreshProject!(id) });
+    const more = actions.projectMenu?.(id) ?? [];
+    return [...own, ...(own.length > 0 && more.length > 0 ? (['separator'] as const) : []), ...more];
+  };
+  const collectionOwn = (id: string): MenuEntry[] => {
+    const collection = snapshot.collections.find((candidate) => candidate.id === id);
+    return [
+      { label: 'Rename…', run: () => setNaming({ kind: 'rename', id, name: collection?.name ?? '' }) },
+      {
+        label: 'Remove collection',
+        careful: true,
+        run: () => {
+          void host?.deleteCollection(id);
+          if (viewScope.kind === 'collection' && viewScope.id === id) go({ kind: 'everything' });
+        },
+      },
+    ];
+  };
+  // The page's menu: what is done to the place on screen, then what this host does to the library.
+  const own: MenuEntry[] = viewScope.kind === 'project' ? projectItems(viewScope.id) : viewScope.kind === 'collection' ? collectionOwn(viewScope.id) : viewScope.kind === 'recent' ? (actions.recentMenu ?? []) : [];
+  const libraryMenu = actions.libraryMenu ?? [];
+  const pageMenu: MenuEntry[] = [...own, ...(own.length > 0 && libraryMenu.length > 0 ? (['separator'] as const) : []), ...libraryMenu];
+  const pageMenuLabel = `${viewScope.kind === 'project' && own.length > 0 ? 'Project' : viewScope.kind === 'collection' ? 'Collection' : 'Library'} options`;
+
+  const setFilters = (next: { projects: readonly string[]; range: TimeRange }) => setView({ filters: next, focused: 0 });
+  const filterMenu: MenuEntry[] = [
+    { heading: 'Edited' },
+    ...RANGES.map((option) => ({ label: option.label, checked: option.value === view.filters.range, run: () => setFilters({ ...view.filters, range: option.value }) })),
+    // Inside a project there is one project: nothing to choose between.
+    ...(viewScope.kind !== 'project' && snapshot.projects.length > 0
+      ? ([
+          'separator',
+          { heading: 'Project' },
+          ...snapshot.projects.map((project) => {
+            const on = view.filters.projects.includes(project.id);
+            return { label: project.name, checked: on, run: () => setFilters({ ...view.filters, projects: on ? view.filters.projects.filter((id) => id !== project.id) : [...view.filters.projects, project.id] }) };
+          }),
+        ] as MenuEntry[])
+      : []),
+  ];
+  // The order is the view's own where it has one: a search's best match first, Recent by what was touched last.
+  const fixedOrder = query ? 'Best match' : scope.kind === 'recent' ? 'Latest first' : scope.kind === 'smart' && scope.id === 'duplicates' ? 'Copies together' : null;
+  const orderLabel = fixedOrder ?? SORTS.find((option) => option.value === sort)!.label;
+  const byOpening = !query && (scope.kind === 'recent' || sort === 'opened');
+  const listed = scope.kind !== 'deleted' && !(viewScope.kind === 'connections' && !query);
+
+  const emptyWords = (): [string, string] => {
+    if (!host || snapshot === EMPTY) return ['Opening your library…', ''];
+    if (query && !found) return ['Searching…', ''];
+    if (query) return ['Nothing here goes by that name.', narrowed ? `Try part of a word, or look beyond ${heading.title}.` : 'Try part of a word, or the name of something drawn in it.'];
+    if (filtering) return ['Nothing matches these filters.', 'Remove one to see more.'];
+    switch (viewScope.kind) {
+      case 'archive':
+        return ['Nothing is archived.', 'Archiving hides a diagram from everywhere else, and keeps it.'];
+      case 'pinned':
+        return ['Nothing is pinned yet.', 'Pin a diagram from its menu to keep it first.'];
+      case 'collection':
+        return saved ? ['Nothing matches this saved search yet.', 'It lists a diagram as soon as one does.'] : ['This collection is empty.', 'Add diagrams to it from their menu.'];
+      case 'recent':
+        return ['Nothing lately.', `What is opened or edited shows here for ${14} days.`];
+      case 'project':
+        return placeAway ? ['Nothing to show right now.', 'Its diagrams are listed again once the folder can be reached.'] : ['No diagrams here yet.', place ? 'New diagram starts one in this folder.' : ''];
+      default:
+        return ['Nothing here yet.', place ? 'New diagram starts one.' : ''];
+    }
+  };
+
+  const saveAsCollection = (
+    <button
+      type="button"
+      className="dc-ws-link"
+      onClick={() => setNaming({ kind: 'saved', rule: { query: view.query.trim(), projects: [...(view.filters.projects as string[])], range: view.filters.range as TimeRange } })}
+    >
+      Save as collection…
+    </button>
+  );
+  const sideToggle = (
+    <button
+      type="button"
+      className="dc-ws-side-toggle"
+      aria-expanded={rail === 'shown'}
+      aria-controls="dc-ws-rail"
+      title={rail === 'shown' ? 'Hide the sidebar' : 'Show the sidebar'}
+      onClick={() => setRail(rail === 'shown' ? 'hidden' : 'shown')}
+    >
+      <Icon name="sidebar" size={16} />
+      <span className="dc-ws-side-toggle-label">Browse</span>
+    </button>
+  );
+  const railElement = (
+    <Rail
+      snapshot={snapshot}
+      counts={counts}
+      scope={viewScope}
+      onScope={go}
+      deletedCount={deleted.length}
+      dropTargets={Boolean(actions.drag)}
+      dropState={actions.drag?.dropState}
+      onNewCollection={(name) => void host?.createCollection(name)}
+      addProject={actions.addProject}
+      onProjectMenu={(id, anchor) => {
+        const items = projectItems(id);
+        if (items.length > 0) menuUnder(anchor, items, `Actions for ${projectName(id) ?? 'this project'}`);
+      }}
+      onCollectionMenu={(id, anchor) => menuUnder(anchor, collectionOwn(id), `Actions for ${snapshot.collections.find((candidate) => candidate.id === id)?.name ?? 'this collection'}`)}
+    />
+  );
+  const [emptyTitle, emptyHint] = listed && shown.entries.length === 0 ? emptyWords() : ['', ''];
 
   return (
     <div className="dc-ws" data-rail={rail === 'shown' ? '' : undefined}>
       <header className="dc-ws-header">
         {brand}
-        <span className="dc-ws-crumb" aria-hidden="true">/</span>
-        <button type="button" className="dc-ws-crumb-home" onClick={onClose}>
-          Home
-        </button>
-        <span className="dc-ws-header-spacer" />
-        {actions.header}
-        {/* The shortcut is drawn by CSS from `data-shortcut`: a hint to the eye, not part of the button's name. */}
-        <Button variant="quiet" icon="search" className="dc-ws-search-open" data-shortcut={`${MOD_SYMBOL}K`} aria-label="Search the library" title={`Search the library (${MOD_SYMBOL}K)`} onClick={() => useUiStore.getState().setUniversalSearchOpen(true)}>
-          Search
-        </Button>
+        <nav className="dc-ws-crumbs" aria-label="Where you are">
+          <span className="dc-ws-crumb" aria-hidden="true">/</span>
+          <button type="button" className="dc-ws-crumb-link dc-ws-crumb-home" onClick={onClose}>
+            Home
+          </button>
+          <span className="dc-ws-crumb" aria-hidden="true">/</span>
+          {/* The Library is where every view is looked at from: pressing it is the way back to all of it. */}
+          <button type="button" className="dc-ws-crumb-link" aria-current={viewScope.kind === 'everything' ? 'page' : undefined} onClick={() => go({ kind: 'everything' })}>
+            Library
+          </button>
+        </nav>
       </header>
       <div className="dc-ws-body">
-        {narrow && floating && <div className="dc-ws-scrim" aria-hidden="true" onClick={() => setFloating(false)} />}
-        {rail === 'shown' && (
-          <Rail
-            snapshot={snapshot}
-            counts={counts}
-            scope={viewScope}
-            onScope={go}
-            deletedCount={deleted.length}
-            dropTargets={Boolean(actions.drag)}
-            dropState={actions.drag?.dropState}
-            onNewCollection={(name) => void host?.createCollection(name)}
-            onNewProject={actions.newProject}
-            onCollectionMenu={(id, anchor) => {
-              const rect = anchor.getBoundingClientRect();
-              const collection = snapshot.collections.find((candidate) => candidate.id === id);
-              setMenu({
-                at: { x: rect.left + 24, y: rect.bottom },
-                label: `Actions for ${collection?.name ?? 'this collection'}`,
-                items: [
-                  { label: 'Rename…', run: () => setNaming({ kind: 'rename', id, name: collection?.name ?? '' }) },
-                  { label: 'Remove collection', careful: true, run: () => { void host?.deleteCollection(id); if (scope.kind === 'collection' && scope.id === id) go({ kind: 'everything' }); } },
-                ],
-              });
-            }}
-          />
+        {narrow ? (
+          floating && (
+            <>
+              <div className="dc-ws-scrim" aria-hidden="true" onClick={() => setFloating(false)} />
+              {railElement}
+            </>
+          )
+        ) : (
+          <aside className="dc-ws-side">
+            {sideToggle}
+            {rail === 'shown' && railElement}
+          </aside>
         )}
         <main
           ref={scroller}
@@ -458,162 +617,188 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
           }}
         >
           {actions.notice}
-          <div className="dc-ws-title-row">
-            <h1 className="dc-ws-title">Library</h1>
-            <span className="dc-ws-subtitle">{heading}</span>
-            <span className="dc-ws-header-spacer" />
-            {/* A new diagram is drawn, so it is offered where there is room to draw (`capability/policy.ts`).
-                The desktop app's window is never smaller than that. */}
-            {(__DESKTOP__ || drawable) && (
-              <Button variant="solid" icon="plus" onClick={() => actions.newDiagram(scope.kind === 'project' ? scope.id : undefined)}>
-                New diagram
-              </Button>
-            )}
+          <div className="dc-ws-heading">
+            <div className="dc-ws-heading-text">
+              <p className="dc-ws-eyebrow">
+                {/* A folder says what it is in, each step a way back up; anything else says what kind of place it is. */}
+                {heading.trail.map((step, at) => (
+                  <span key={scopeKey(step.scope)}>
+                    {at > 0 && <span aria-hidden="true"> / </span>}
+                    <button type="button" className="dc-ws-eyebrow-link" onClick={() => go(step.scope)}>
+                      {step.label}
+                    </button>
+                  </span>
+                ))}
+                {heading.trail.length === 0 && heading.eyebrow}
+              </p>
+              <h1 className="dc-ws-title" title={(viewScope.kind === 'project' && actions.projectPath?.(viewScope.id)) || (heading.title.length > 28 ? heading.title : undefined)}>
+                {heading.title}
+              </h1>
+              {(facts.length > 0 || syncShown) && (
+                <p className="dc-ws-facts">
+                  {facts.join(' · ')}
+                  {syncShown && (
+                    <span className="dc-ws-sync" data-tone={syncShown.tone} role="status">
+                      {facts.length > 0 && <span aria-hidden="true"> · </span>}
+                      {syncShown.text}
+                      {syncShown.retry && actions.refreshProject && (
+                        <>
+                          {' '}
+                          <button type="button" className="dc-ws-link" onClick={() => actions.refreshProject!(syncShown.retry!)}>
+                            Look again
+                          </button>
+                        </>
+                      )}
+                    </span>
+                  )}
+                </p>
+              )}
+              {smartRule && <p className="dc-ws-rule">{smartRule}</p>}
+            </div>
+            <div className="dc-ws-heading-actions">
+              {/* A new diagram is drawn, so it is offered where there is room to draw (`capability/policy.ts`).
+                  The desktop app's window is never smaller than that. */}
+              {place !== null && (__DESKTOP__ || drawable) && (
+                <Button variant="solid" icon="plus" disabled={placeAway} title={placeWords} onClick={() => actions.newDiagram(place === 'default' ? undefined : place)}>
+                  New diagram
+                </Button>
+              )}
+              {pageMenu.length > 0 && (
+                <Button variant="quiet" icon="more" className="dc-ws-more" aria-label={pageMenuLabel} title={pageMenuLabel} aria-haspopup="menu" onClick={(event) => menuUnder(event.currentTarget, pageMenu, pageMenuLabel, 'right')} />
+              )}
+            </div>
           </div>
-          <div className="dc-ws-toolbar">
-            <label className="dc-ws-search">
-              <Icon name="search" size={16} />
-              <input
-                ref={searchInput}
-                type="search"
-                placeholder="Find a diagram, a shape, a project"
-                aria-label="Find in the library"
-                value={view.query}
-                // What is typed here can become a saved search, which holds at most this much.
-                maxLength={RULE_QUERY_MAX}
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(event) => setView({ query: event.target.value, focused: 0 })}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' && view.query) {
-                    event.preventDefault();
-                    setView({ query: '' });
-                  } else if (event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    scroller.current?.querySelector<HTMLElement>('.dc-ws-card-open[tabindex="0"]')?.focus();
-                  }
-                }}
-              />
-            </label>
-            <Button variant="quiet" icon="listBullet" active={rail === 'shown'} onClick={() => setRail(rail === 'shown' ? 'hidden' : 'shown')}>
-              Browse
-            </Button>
-            <Button variant="quiet" icon="sliders" active={view.filtering} onClick={() => setView({ filtering: !view.filtering })}>
-              Filter
-            </Button>
-            <span className="dc-ws-modes" role="group" aria-label="Show as">
-              <Button variant="quiet" icon="overview" aria-label="Gallery" active={mode === 'grid'} onClick={() => setMode('grid')} />
-              <Button variant="quiet" icon="listNumber" aria-label="List" active={mode === 'list'} onClick={() => setMode('list')} />
-            </span>
-          </div>
-          {view.filtering && (
+          {/* Recently deleted is listed by the host and has nothing to find or order; in a narrow
+              window the row stays for the sidebar's control alone. */}
+          {(scope.kind !== 'deleted' || narrow) && (
+            <div className="dc-ws-toolbar">
+              {narrow && sideToggle}
+              {scope.kind !== 'deleted' && (
+                <>
+                  <label className="dc-ws-search">
+                    <Icon name="search" size={16} />
+                    <input
+                      ref={searchInput}
+                      type="search"
+                      placeholder={
+                        saved || viewScope.kind === 'everything' || viewScope.kind === 'connections'
+                          ? 'Find a diagram, a shape, a project'
+                          : viewScope.kind === 'project'
+                            ? 'Find something in this project…'
+                            : viewScope.kind === 'collection'
+                              ? 'Find something in this collection…'
+                              : `Find something in ${heading.title}…`
+                      }
+                      aria-label="Find in the library"
+                      value={view.query}
+                      // What is typed here can become a saved search, which holds at most this much.
+                      maxLength={RULE_QUERY_MAX}
+                      spellCheck={false}
+                      autoComplete="off"
+                      onChange={(event) => setView({ query: event.target.value, focused: 0 })}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape' && view.query) {
+                          event.preventDefault();
+                          setView({ query: '' });
+                        } else if (event.key === 'ArrowDown') {
+                          event.preventDefault();
+                          scroller.current?.querySelector<HTMLElement>('.dc-ws-card-open[tabindex="0"]')?.focus();
+                        }
+                      }}
+                    />
+                  </label>
+                  {!saved && (
+                    <Button variant="quiet" icon="sliders" active={filtering} aria-haspopup="menu" onClick={(event) => menuUnder(event.currentTarget, filterMenu, 'Filter')}>
+                      Filter
+                    </Button>
+                  )}
+                  <Button
+                    variant="quiet"
+                    className="dc-ws-order"
+                    aria-haspopup="menu"
+                    aria-label={`Order: ${orderLabel}`}
+                    disabled={fixedOrder !== null}
+                    onClick={(event) => menuUnder(event.currentTarget, SORTS.map((option) => ({ label: option.label, checked: option.value === sort, run: () => setSort(option.value) })), 'Order')}
+                  >
+                    {orderLabel}
+                    <Icon name="down" size={12} />
+                  </Button>
+                  <span className="dc-ws-modes" role="group" aria-label="Show as">
+                    <Button variant="quiet" icon="grid" aria-label="Gallery" title="Gallery" active={mode === 'grid'} onClick={() => setMode('grid')} />
+                    <Button variant="quiet" icon="rows" aria-label="List" title="List" active={mode === 'list'} onClick={() => setMode('list')} />
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+          {filtering && scope.kind !== 'deleted' && (
             <div className="dc-ws-chips" role="group" aria-label="Filters">
-              {snapshot.projects.length > 0 && (
-                <button
-                  type="button"
-                  className="dc-ws-chip"
-                  data-on={projectFilter ? '' : undefined}
-                  aria-haspopup="menu"
-                  onClick={(event) => {
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setMenu({
-                      at: { x: rect.left, y: rect.bottom + 4 },
-                      label: 'Projects',
-                      items: snapshot.projects.map((project) => {
-                        const on = view.filters.projects.includes(project.id);
-                        return { label: project.name, checked: on, run: () => setView({ filters: { ...view.filters, projects: on ? view.filters.projects.filter((id) => id !== project.id) : [...view.filters.projects, project.id] } }) };
-                      }),
-                    });
-                  }}
-                >
-                  {projectFilter ? `Project: ${projectFilter}` : 'Any project'}
+              {!saved && view.filters.range !== 'any' && (
+                <button type="button" className="dc-ws-chip" aria-label={`Remove filter: ${range.chip}`} onClick={() => setFilters({ ...view.filters, range: 'any' })}>
+                  {range.chip}
+                  <Icon name="close" size={11} />
                 </button>
               )}
-              <button
-                type="button"
-                className="dc-ws-chip"
-                data-on={view.filters.range !== 'any' ? '' : undefined}
-                aria-haspopup="menu"
-                onClick={(event) => {
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  setMenu({ at: { x: rect.left, y: rect.bottom + 4 }, label: 'When', items: RANGES.map((option) => ({ label: option.label, checked: option.value === view.filters.range, run: () => setView({ filters: { ...view.filters, range: option.value } }) })) });
-                }}
-              >
-                {range.label}
-              </button>
-              {!query && (
-                <button
-                  type="button"
-                  className="dc-ws-chip"
-                  aria-haspopup="menu"
-                  onClick={(event) => {
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setMenu({ at: { x: rect.left, y: rect.bottom + 4 }, label: 'Order', items: SORTS.map((option) => ({ label: option.label, checked: option.value === sort, run: () => setSort(option.value) })) });
-                  }}
-                >
-                  {SORTS.find((option) => option.value === sort)!.label}
+              {projectsFiltered.map((id) => (
+                <button key={id} type="button" className="dc-ws-chip" aria-label={`Remove filter: ${projectName(id)}`} onClick={() => setFilters({ ...view.filters, projects: view.filters.projects.filter((candidate) => candidate !== id) })}>
+                  {projectName(id)}
+                  <Icon name="close" size={11} />
                 </button>
-              )}
-              {(projectFilter || view.filters.range !== 'any') && (
-                <button type="button" className="dc-ws-chip-clear" onClick={() => setView({ filters: { projects: [], range: 'any' } })}>
+              ))}
+              {Number(view.filters.range !== 'any') + projectsFiltered.length > 1 && (
+                <button type="button" className="dc-ws-link" onClick={() => setFilters({ projects: [], range: 'any' })}>
                   Clear filters
                 </button>
               )}
+              {savable && !summary && saveAsCollection}
             </div>
           )}
-          <h2 className="dc-ws-scope">{scopeLabel}</h2>
-          {smartRule && <p className="dc-ws-scope-rule">{smartRule}</p>}
-          {viewScope.kind === 'project' && !viewScope.folder && !query && host && (() => {
-            const project = snapshot.projects.find((candidate) => candidate.id === viewScope.id);
-            return project ? (
-              <Folio
-                project={project}
-                snapshot={snapshot}
-                onOpen={open}
-                onPin={(pinned) => void host.setFolio(project.id, { pinned })}
-                onClearStart={() => void host.setFolio(project.id, { entry: null })}
-              />
-            ) : null;
-          })()}
-          {scope.kind === 'project' && actions.projectTools && <div className="dc-ws-project-tools">{actions.projectTools(scope.id, scope.folder)}</div>}
-          {scope.kind === 'recent' && actions.recentTools && <div className="dc-ws-project-tools">{actions.recentTools}</div>}
           {(summary || coverage) && (
             <p className="dc-ws-summary" role="status">
               {[summary, coverage].filter(Boolean).join(' · ')}
+              {query && narrowed && (
+                <>
+                  {' '}
+                  <button type="button" className="dc-ws-link" onClick={() => go({ kind: 'everything' })}>
+                    Search everything
+                  </button>
+                </>
+              )}
+              {/* A search worth keeping is kept from where it is counted. */}
+              {savable && summary && <> {saveAsCollection}</>}
             </p>
           )}
-          {savable && (
-            <button
-              type="button"
-              className="dc-ws-chip-clear"
-              onClick={() => setNaming({ kind: 'saved', rule: { query: view.query.trim(), projects: [...(view.filters.projects as string[])], range: view.filters.range as TimeRange } })}
-            >
-              Save as collection…
-            </button>
-          )}
-          {saved && <p className="dc-ws-scope-rule">A saved search: it lists whatever matches {saved.query ? `“${saved.query}”` : 'its filters'}, as diagrams change.</p>}
-          {viewScope.kind === 'connections' && !query ? (
-            <Connections start={viewScope.id} snapshot={snapshot} onOpen={open} onClose={() => go(connectionsFrom)} />
-          ) : scope.kind === 'deleted' ? (
-            <RecentlyDeleted items={deleted} projectName={projectName} onRestore={(item) => void restoreItem(item)} onPurge={(item) => void purgeItem(item)} />
-          ) : shown.entries.length === 0 ? (
-            <div className="dc-ws-empty">
-              {!host || snapshot === EMPTY ? 'Opening your library…' : query && !found ? 'Searching…' : query ? 'Nothing here goes by that name. Try part of a word, or look in Everything.' : scope.kind === 'archive' ? 'Nothing is archived. Archiving hides a diagram from everywhere else and keeps it.' : scope.kind === 'pinned' ? 'Nothing is pinned yet. Pin a diagram to keep it first.' : scope.kind === 'collection' ? 'This collection is empty. Add diagrams from their menu.' : 'Nothing here yet.'}
-            </div>
-          ) : (
-            <Cards
-              entries={shown.entries}
-              mode={mode}
-              selected={selected}
-              why={duplicateWhy ?? found?.why ?? new Map()}
-              projectName={projectName}
-              noteOf={actions.noteOf}
-              scroller={scroller}
-              focused={view.focused}
-              onFocused={(focused) => setView({ focused })}
-              events={{ open, quickLook, menu: entryMenu, select, pointerDown: actions.drag?.onPointerDown }}
-            />
-          )}
+          {/* Keyed by the place: going somewhere else is a new page arriving, not this one rearranged. */}
+          <div className="dc-ws-content" key={scopeKey(viewScope)}>
+            {viewScope.kind === 'project' && !viewScope.folder && !query && host && (() => {
+              const project = snapshot.projects.find((candidate) => candidate.id === viewScope.id);
+              return project ? <Folio project={project} snapshot={snapshot} onOpen={open} onClearStart={() => void host.setFolio(project.id, { entry: null })} /> : null;
+            })()}
+            {viewScope.kind === 'connections' && !query ? (
+              <Connections start={viewScope.id} snapshot={snapshot} onOpen={open} onClose={() => go(connectionsFrom)} />
+            ) : scope.kind === 'deleted' ? (
+              <RecentlyDeleted items={deleted} projectName={projectName} onRestore={(item) => void restoreItem(item)} onPurge={(item) => void purgeItem(item)} />
+            ) : shown.entries.length === 0 ? (
+              <div className="dc-ws-empty">
+                <p className="dc-ws-empty-title">{emptyTitle}</p>
+                {emptyHint && <p className="dc-ws-empty-hint">{emptyHint}</p>}
+              </div>
+            ) : (
+              <Cards
+                entries={shown.entries}
+                mode={mode}
+                selected={selected}
+                why={duplicateWhy ?? found?.why ?? new Map()}
+                where={(entry) => whereOf(entry, scope, projectName)}
+                when={(entry) => whenOf(entry, byOpening, relativeTime)}
+                noteOf={actions.noteOf}
+                scroller={scroller}
+                focused={view.focused}
+                onFocused={(focused) => setView({ focused })}
+                events={{ open, quickLook, menu: entryMenu, select, pointerDown: actions.drag?.onPointerDown }}
+              />
+            )}
+          </div>
           {actions.footer && <footer className="dc-ws-footer">{actions.footer}</footer>}
         </main>
       </div>
@@ -647,9 +832,9 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
             else if (asked.kind === 'saved')
               void host.createCollection(name, asked.rule).then((made) => {
                 if (!made) return;
-                // What was typed is the collection's now: not typed on top of it again.
+                // What was typed and filtered is the collection's now: not put on top of it again.
                 go({ kind: 'collection', id: made.id });
-                setView({ query: '' });
+                setView({ query: '', filters: { projects: [], range: 'any' } });
               });
             else
               void host.createCollection(name).then((made) => {

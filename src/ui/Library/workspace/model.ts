@@ -206,11 +206,13 @@ export interface Listing {
  * by `sort`.
  */
 export function listing(snapshot: LibrarySnapshot, scope: Scope, filters: Filters, sort: Sort, now: number, matched?: readonly string[], context: ScopeContext = {}): Listing {
-  const kept = (entry: LibraryEntry) => inScope(entry, scope, now, context) && passes(entry, filters, now);
+  // Inside a project the project filter says nothing: it is already the only one listed.
+  const within = scope.kind === 'project' ? { ...filters, projects: [] } : filters;
+  const kept = (entry: LibraryEntry) => inScope(entry, scope, now, context) && passes(entry, within, now);
   if (matched) {
     const byId = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
     const found = matched.map((id) => byId.get(id)).filter((entry): entry is LibraryEntry => entry !== undefined);
-    const inArchive = scope.kind === 'archive' ? 0 : found.filter((entry) => archived(entry) && passes(entry, filters, now)).length;
+    const inArchive = scope.kind === 'archive' ? 0 : found.filter((entry) => archived(entry) && passes(entry, within, now)).length;
     return { entries: found.filter(kept), inArchive };
   }
   const entries = snapshot.entries.filter(kept);
@@ -260,4 +262,149 @@ export function foldersIn(snapshot: LibrarySnapshot, project: string, folder = '
     if (slash > 0) names.add(rest.slice(0, slash));
   }
   return [...names].sort((a, b) => compareText(fold(a), fold(b)));
+}
+
+/** The built-in places, by what the sidebar and the page call them. */
+export const PLACES = { everything: 'Everything', recent: 'Recent', pinned: 'Pinned', drafts: 'Drafts', archive: 'Archive', deleted: 'Recently deleted', connections: 'Connections' } as const;
+
+/** Where a new diagram goes: a project, and a folder inside it. */
+export interface NewDiagramPlace {
+  project: string;
+  folder?: string;
+}
+
+/**
+ * Where "New diagram" makes one from a view. A project (and the folder on screen) is a place files
+ * are kept, so it goes there. A smart view, a collection, Pinned and Recent are ways of looking, not
+ * places: there it starts wherever the host starts one (`'default'`), and is never filed somewhere a
+ * person did not choose. Archive and Recently deleted hold what was put away: nothing is made there.
+ */
+export function newDiagramPlace(scope: Scope): NewDiagramPlace | 'default' | null {
+  if (scope.kind === 'project') return { project: scope.id, ...(scope.folder ? { folder: scope.folder } : {}) };
+  return scope.kind === 'archive' || scope.kind === 'deleted' ? null : 'default';
+}
+
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** What the page says about where it is: the kind of place, the places above it, its name and what is known of it. */
+export interface Heading {
+  /** The kind of place: `Library` for the built-in ones, else `Project`, `Collection`, `Saved search` or `Smart view`. */
+  eyebrow: string;
+  /** The places above this one, outermost first: a project above its folders. */
+  trail: { label: string; scope: Scope }[];
+  title: string;
+  /** Facts about what this place holds, most telling first. Never the whole library's beside a project's. */
+  facts: string[];
+}
+
+/**
+ * The page's heading for a view: its own name and its own numbers. `ago` words a time ("27 days
+ * ago"); it is passed in so this stays free of the clock and of `Intl`.
+ */
+export function headingOf(snapshot: LibrarySnapshot, scope: Scope, now: number, ago: (ms: number) => string, context: ScopeContext = {}): Heading {
+  const held = snapshot.entries.filter((entry) => inScope(entry, scope, now, context));
+  // An empty place says so under its heading; "0 diagrams" over that would say it twice.
+  const count = held.length > 0 ? [plural(held.length, 'diagram')] : [];
+  switch (scope.kind) {
+    case 'everything': {
+      const projects = snapshot.projects.length;
+      return { eyebrow: 'Library', trail: [], title: PLACES.everything, facts: [...count, ...(projects > 0 ? [plural(projects, 'project')] : [])] };
+    }
+    case 'recent':
+      return { eyebrow: 'Library', trail: [], title: PLACES.recent, facts: [...count, `Opened or edited in the last ${RECENT_DAYS} days`] };
+    case 'pinned':
+      return { eyebrow: 'Library', trail: [], title: PLACES.pinned, facts: count };
+    case 'drafts':
+      return { eyebrow: 'Library', trail: [], title: PLACES.drafts, facts: count };
+    case 'archive':
+      return { eyebrow: 'Library', trail: [], title: PLACES.archive, facts: [...count, 'Hidden everywhere else, and kept'] };
+    case 'deleted':
+      return { eyebrow: 'Library', trail: [], title: PLACES.deleted, facts: [] };
+    case 'connections':
+      return { eyebrow: 'Library', trail: [], title: PLACES.connections, facts: [] };
+    case 'smart': {
+      const smart = SMART.find((candidate) => candidate.id === scope.id);
+      return { eyebrow: 'Smart view', trail: [], title: smart?.label ?? 'Smart view', facts: count };
+    }
+    case 'collection': {
+      const collection = snapshot.collections.find((candidate) => candidate.id === scope.id);
+      // A saved search holds nothing itself: what it finds is counted where it is listed.
+      return { eyebrow: collection?.rule ? 'Saved search' : 'Collection', trail: [], title: collection?.name ?? 'Collection', facts: collection?.rule ? [] : count };
+    }
+    case 'project': {
+      const project = snapshot.projects.find((candidate) => candidate.id === scope.id);
+      const name = project?.name ?? 'Project';
+      const parts = scope.folder ? scope.folder.split('/') : [];
+      const trail = parts.map((_, at) => ({ label: at === 0 ? name : parts[at - 1]!, scope: { kind: 'project' as const, id: scope.id, ...(at > 0 ? { folder: parts.slice(0, at).join('/') } : {}) } }));
+      const latest = held.reduce((best, entry) => Math.max(best, entry.updatedAt), 0);
+      const sources = [...new Set(held.flatMap((entry) => entry.facts?.sources ?? []))].sort();
+      return {
+        eyebrow: scope.folder ? 'Folder' : 'Project',
+        trail,
+        title: parts.length > 0 ? parts[parts.length - 1]! : name,
+        facts: [...count, ...(latest > 0 ? [`Edited ${ago(latest)}`] : []), ...(sources.length > 0 ? [`Connected to ${sources.join(', ')}`] : [])],
+      };
+    }
+  }
+}
+
+/**
+ * What the Library says about keeping a view in step with its folders, and only when it matters: a
+ * folder that can't be reached, a listing that stopped short, or diagrams still being read. `null`
+ * when all is well, which is most of the time and says nothing.
+ */
+export interface SyncNote {
+  /** `caution`: something is not as listed and may need a person. `quiet`: work under way, said in passing. */
+  tone: 'caution' | 'quiet';
+  text: string;
+  /** The project to look at again, when looking again may help. */
+  retry?: string;
+}
+
+/** Diagrams listed and not read yet. One that can't be read (unreadable, too large, names only) is not waiting. */
+const waiting = (snapshot: LibrarySnapshot, project?: string) =>
+  snapshot.entries.filter((entry) => (project === undefined || entry.project === project) && entry.available && entry.meta.deleted === undefined && (entry.derivedState === 'pending' || entry.derivedState === 'stale')).length;
+
+export function syncNote(snapshot: LibrarySnapshot, scope: Scope): SyncNote | null {
+  const names = new Map(snapshot.projects.map((project) => [project.id, project.name]));
+  if (scope.kind === 'project') {
+    // A project that is a folder has a listing of its own to speak of; a browser's project has none.
+    const coverage = snapshot.coverage.find((root) => root.root === scope.id);
+    if (coverage?.state === 'unavailable') return { tone: 'caution', text: 'This folder can’t be reached right now. What was last known about it is kept.', retry: scope.id };
+    if (coverage?.state === 'interrupted') return { tone: 'caution', text: 'Looking through this folder was cut short, so this may not be all of it.', retry: scope.id };
+    if (coverage?.state === 'partial') return { tone: 'quiet', text: 'This folder holds more than is listed here' };
+    const unread = waiting(snapshot, scope.id);
+    return unread > 0 ? { tone: 'quiet', text: `Reading ${plural(unread, 'more diagram')}…` } : null;
+  }
+  if (scope.kind === 'deleted' || scope.kind === 'connections') return null;
+  const away = snapshot.coverage.filter((root) => root.state === 'unavailable' && names.has(root.root));
+  if (away.length > 0) return { tone: 'caution', text: away.length === 1 ? `${names.get(away[0]!.root)} can’t be reached right now` : `${away.length} projects can’t be reached right now` };
+  const unread = waiting(snapshot);
+  return unread > 0 ? { tone: 'quiet', text: `Reading ${plural(unread, 'more diagram')}…` } : null;
+}
+
+/** Whether a project's folder could be reached when it was last looked at. */
+export const projectReachable = (snapshot: LibrarySnapshot, project: string) => snapshot.coverage.find((root) => root.root === project)?.state !== 'unavailable';
+
+/**
+ * Where an entry is, said only as far as the view does not already say it: inside a project its
+ * project's name is left out and a folder is given from the folder on screen. A draft says so.
+ */
+export function whereOf(entry: LibraryEntry, scope: Scope, projectName: (id: string | undefined) => string | undefined): string {
+  if (entry.origin === 'draft') return scope.kind === 'drafts' ? '' : 'Draft';
+  const folder = entry.relPath?.includes('/') ? entry.relPath.slice(0, entry.relPath.lastIndexOf('/')) : '';
+  if (scope.kind === 'project' && entry.project === scope.id) {
+    const inside = scope.folder && folder.startsWith(scope.folder) ? folder.slice(scope.folder.length).replace(/^\//, '') : folder;
+    return inside;
+  }
+  return [projectName(entry.project), folder].filter(Boolean).join(' / ');
+}
+
+/**
+ * When an entry was last touched, as its card says it: when it was edited, unless the view is in
+ * order of opening and it was opened since, where saying "edited" would be the wrong date to read.
+ */
+export function whenOf(entry: LibraryEntry, byOpening: boolean, ago: (ms: number) => string): string {
+  const opened = entry.meta.openedAt ?? 0;
+  return byOpening && opened > entry.updatedAt ? `Opened ${ago(opened)}` : ago(entry.updatedAt);
 }
