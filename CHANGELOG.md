@@ -295,6 +295,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **A thought for the day** — Home's headline changes from day to day: forty of them, each set by
+  hand with its own emphasis and pencil mark, one a day and none twice until all have had a turn.
+  It begins with *It starts with a thought.* and stays the same all day. Kept on this computer
+  only; nothing to set.
 - **Changes waiting, on Home** — When the folder of a closed diagram's source has changed, Home
   reads it again and the diagram's tile says **3 changes to review** without the diagram being
   opened. Nothing is changed or kept but that line, and a branch you have not reviewed in that

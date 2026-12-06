@@ -24,6 +24,9 @@ ready-made one.
 
 ![Desktop Home with Quick Draft, Open file and Connect an agent.](../media/guides/desktop-home.png)
 
+The headline on Home is one of forty, a different one each day you open it and the same all that
+day. Which ones you have seen is kept on this computer only.
+
 ## Files
 
 | Action | How |

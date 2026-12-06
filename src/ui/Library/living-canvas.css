@@ -39,7 +39,8 @@
 }
 
 .dc-living-subtitle {
-  margin: calc(12px * var(--k)) 0 0;
+  /* Clear of whatever pencil mark runs under the headline's last line. */
+  margin: calc(20px * var(--k)) 0 0;
   color: var(--dc-text-muted);
   font-size: 14px;
   line-height: 20px;
@@ -56,14 +57,15 @@
 .dc-living-map::before {
   content: '';
   position: absolute;
-  inset: -18% 0 -22%;
-  background: radial-gradient(ellipse 50% 50% at 50% 47%, color-mix(in srgb, var(--dc-library-action) 4%, transparent), transparent 100%);
+  /* Never past the scene's foot: with no shelf beneath, that would be the page's own edge. */
+  inset: -18% 0 0;
+  background: radial-gradient(ellipse 50% 52% at 50% 54%, color-mix(in srgb, var(--dc-library-action) 4%, transparent), transparent 100%);
   pointer-events: none;
 }
 
 /* On a dark desk the same light needs a little more to be there at all. */
 :root[data-theme='dark'] .dc-living-map::before {
-  background: radial-gradient(ellipse 50% 50% at 50% 47%, color-mix(in srgb, var(--dc-library-action) 8%, transparent), transparent 100%);
+  background: radial-gradient(ellipse 50% 52% at 50% 54%, color-mix(in srgb, var(--dc-library-action) 8%, transparent), transparent 100%);
 }
 
 .dc-living-wires {

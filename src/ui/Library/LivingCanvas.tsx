@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { InkedWords } from './InkedWords';
+import { Headline } from './headline/Headline';
+import { THOUGHTS, type Thought } from './headline/thoughts';
 import './living-canvas.css';
 
 /**
@@ -9,11 +10,13 @@ import './living-canvas.css';
  * the words and the map are laid out in that proportion, and what only decorates is dropped by
  * the `eyebrow`, `subtitle` and `note` flags before anything a person uses is made smaller.
  */
-export function LivingCanvas({ start, example, open, companion, scale = 1, eyebrow = true, subtitle = true, note = true }: {
+export function LivingCanvas({ start, example, open, companion, thought = THOUGHTS[0]!, scale = 1, eyebrow = true, subtitle = true, note = true }: {
   start: ReactNode;
   example: ReactNode;
   open: ReactNode;
   companion?: ReactNode;
+  /** The headline it wears today (`headline/rotation.ts`); the signature unless told. */
+  thought?: Thought;
   /** The scene's size: 1 is the design (810 by 270), `--hero` for the stylesheet. */
   scale?: number;
   eyebrow?: boolean;
@@ -26,7 +29,7 @@ export function LivingCanvas({ start, example, open, companion, scale = 1, eyebr
     <section className="dc-living" aria-label="Start drawing" style={{ '--hero': scale } as CSSProperties}>
       <header className="dc-living-heading">
         {eyebrow && <p className="dc-living-eyebrow">Good ideas need a little space</p>}
-        <h2>It starts with <em><InkedWords>a thought</InkedWords>.</em></h2>
+        <Headline thought={thought} />
         {subtitle && <p className="dc-living-subtitle">Give it a shape. See where it goes.</p>}
       </header>
       <div className="dc-living-map">

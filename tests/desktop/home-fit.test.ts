@@ -89,6 +89,17 @@ describe('fitHome', () => {
     expect(bare).toMatchObject({ workCount: 0, projectCount: 0 });
   });
 
+  it('makes room for a headline set in two lines, still in one view', () => {
+    for (const [width, height] of [...WINDOWS, [800, 560]] as const) {
+      const one = fitHome({ width, height: stageOf(height), work: 6, projects: 4, lines: 1 });
+      const two = fitHome({ width, height: stageOf(height), work: 6, projects: 4, lines: 2 });
+      expect(two.scrolls, `${width}x${height}`).toBe(false);
+      expect(two.hero).toBeLessThanOrEqual(one.hero);
+      // The shelf holds the same things whatever the headline says.
+      expect([two.workCount, two.projectCount, two.tile]).toEqual([one.workCount, one.projectCount, one.tile]);
+    }
+  });
+
   it('shares its numbers with the stylesheet', () => {
     expect(headlineSize(1)).toBe(58);
     expect(MAP).toBe(270);

@@ -12,6 +12,7 @@ import { Icon } from '../../ui/common/Icon';
 import { LibraryBrand } from '../../ui/Library/LibraryBrand';
 import { DesktopMajorWelcome } from '../../ui/Library/MajorWelcome';
 import { LivingCanvas } from '../../ui/Library/LivingCanvas';
+import { todaysThought } from '../../ui/Library/headline/rotation';
 import type { ProjectFile } from '../api';
 import { desktopStore } from '../store';
 import type { DesktopController } from '../controller';
@@ -55,6 +56,9 @@ export function DesktopHome() {
   const noticeRef = useRef<HTMLDivElement>(null);
   const actionRef = useRef<HTMLButtonElement>(null);
   const mac = state.platform !== 'windows' && state.platform !== 'linux';
+  // Today's headline, asked for once as Home is entered and kept while it is on screen: it changes
+  // between visits on different days, never under someone's eyes.
+  const [thought] = useState(todaysThought);
   const returning = hasWork(state);
   const hasDiagrams = state.recovery.length > 0 || state.recents.some((item) => item.kind === 'file') || state.projects.some((project) => project.files.length > 0);
   // What each diagram's connected sources last said, for the tiles' lines: asked again whenever Home
@@ -91,7 +95,7 @@ export function DesktopHome() {
   const shelf = useMemo(() => shelfFor(state, controller, snapshot, (scope) => setBrowse(scope)), [state, controller, snapshot]);
 
   // How much of Home the window holds. Browsing unmounts the stage; coming back measures it again.
-  const fit = useHomeFit(rootRef, topRef, noticeRef, shelf.work.length, shelf.projects.length, browse !== null || !state.listed);
+  const fit = useHomeFit(rootRef, topRef, noticeRef, shelf.work.length, shelf.projects.length, thought.lines.length, browse !== null || !state.listed);
   const work = curate(shelf.work, fit.workCount);
   const projects = shelf.projects.slice(0, fit.projectCount);
 
@@ -197,6 +201,7 @@ export function DesktopHome() {
         {state.listed && (
           <>
             <LivingCanvas
+              thought={thought}
               scale={fit.hero}
               eyebrow={fit.eyebrow}
               subtitle={fit.subtitle}
@@ -290,6 +295,7 @@ function useHomeFit(
   noticeRef: RefObject<HTMLElement | null>,
   work: number,
   projects: number,
+  lines: number,
   away: boolean,
 ): HomeFit {
   const [room, setRoom] = useState({ width: 1280, height: 664 });
@@ -310,7 +316,7 @@ function useHomeFit(
     if (noticeRef.current) observer.observe(noticeRef.current);
     return () => observer.disconnect();
   }, [rootRef, topRef, noticeRef, away]);
-  return useMemo(() => fitHome({ ...room, work, projects }), [room, work, projects]);
+  return useMemo(() => fitHome({ ...room, work, projects, lines }), [room, work, projects, lines]);
 }
 
 /** A shortcut the way the platform writes one: ⇧⌘N on a Mac, Ctrl+Shift+N elsewhere. */

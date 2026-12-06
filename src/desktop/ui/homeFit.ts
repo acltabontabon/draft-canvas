@@ -25,6 +25,8 @@ export interface HomeInput {
   /** Diagrams there are to continue with, and projects. */
   work: number;
   projects: number;
+  /** Lines today's headline is set in: one, or two for a long one. */
+  lines?: number;
 }
 
 export interface HomeFit {
@@ -79,11 +81,11 @@ export function headlineSize(k: number): number {
 }
 
 /** What the pieces cost in height, by the hero's scale `k` and the sheet's height. */
-function heights(k: number, sheet: number, words: { eyebrow: boolean; subtitle: boolean }, shelf: boolean) {
+function heights(k: number, sheet: number, words: { eyebrow: boolean; subtitle: boolean }, shelf: boolean, lines: number) {
   const lead = Math.round(4 + 12 * k);
   const eyebrow = words.eyebrow ? 12 + Math.round(14 * k) : 0;
-  const headline = Math.round(headlineSize(k) * 1.15);
-  const subtitle = words.subtitle ? 20 + Math.round(12 * k) : 0;
+  const headline = lines * Math.round(headlineSize(k) * 1.15);
+  const subtitle = words.subtitle ? 20 + Math.round(20 * k) : 0;
   const map = Math.round(MAP * k) + Math.round(14 * k);
   const below = shelf ? Math.round(10 + 14 * k) + SHELF_CHROME + sheet : 0;
   const foot = Math.round(16 + 10 * k);
@@ -113,7 +115,7 @@ function counts(stage: number, work: number, projects: number, tile: number): { 
   return { workCount, projectCount };
 }
 
-export function fitHome({ width, height, work, projects }: HomeInput): HomeFit {
+export function fitHome({ width, height, work, projects, lines = 1 }: HomeInput): HomeFit {
   const stage = Math.max(280, Math.min(STAGE_MAX, width - SIDE * 2));
   const layout: HomeFit['layout'] = work + projects > 0 ? 'shelf' : 'bare';
   // One size of tile, but for a window so narrow that not even one of each would fit side by side.
@@ -136,16 +138,16 @@ export function fitHome({ width, height, work, projects }: HomeInput): HomeFit {
   // is left over afterward.
   // A window with room to spare gives it to the hero, but only once the previews are at their fullest.
   for (const k of shelf ? steps(HERO_MAX).filter((step) => step > 1) : []) {
-    if (heights(k, SHEET_MAX, wordings[0]!, true) > room) continue;
-    const spare = room - heights(k, SHEET_MAX, wordings[0]!, true);
+    if (heights(k, SHEET_MAX, wordings[0]!, true, lines) > room) continue;
+    const spare = room - heights(k, SHEET_MAX, wordings[0]!, true, lines);
     return { ...base, hero: k, ...wordings[0]!, note: true, sheet: SHEET_MAX, air: Math.max(0, Math.min(34, Math.floor(spare / 5))), scrolls: false };
   }
   for (const words of wordings) {
     for (const k of steps(shelf ? 1 : HERO_ALONE)) {
-      if (heights(k, SHEET_MIN, words, shelf) > room) continue;
+      if (heights(k, SHEET_MIN, words, shelf, lines) > room) continue;
       let sheet = SHEET_MIN;
-      while (sheet < SHEET_MAX && heights(k, sheet + 1, words, shelf) <= room) sheet += 1;
-      const spare = room - heights(k, sheet, words, shelf);
+      while (sheet < SHEET_MAX && heights(k, sheet + 1, words, shelf, lines) <= room) sheet += 1;
+      const spare = room - heights(k, sheet, words, shelf, lines);
       return { ...base, hero: k, ...words, note: k >= 0.8, sheet, air: Math.max(0, Math.min(34, Math.floor(spare / 5))), scrolls: false };
     }
   }

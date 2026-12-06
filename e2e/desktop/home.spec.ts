@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installMockShell } from './mockShell';
 import { documentText, reloadSeeded } from './seed';
+import { THOUGHTS, textOf } from '../../src/ui/Library/headline/thoughts';
 
 /**
  * Desktop Home as one composition: the hero, and under it one shelf of the diagrams to come back to
@@ -277,4 +278,80 @@ test('shows every way to begin and the Library without a hover, in both themes, 
     const results = await new AxeBuilder({ page }).include('.dc-desk').disableRules(['label-content-name-mismatch']).analyze();
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
   }
+});
+
+test.describe('the headline of the day', () => {
+  const headline = (page: Page) => page.locator('.dc-living-heading h2');
+  const kept = (page: Page) => page.evaluate(() => ['day', 'id', 'seen'].map((key) => localStorage.getItem(`draft-canvas.headline.${key}`)));
+
+  test('is the signature on a first visit, stays all day and across restarts, and is another the next day', async ({ page }) => {
+    await page.clock.install({ time: new Date(2026, 11, 6, 9, 0) });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: /^It starts with a thought\s*\.$/ })).toBeVisible();
+    await expect(headline(page)).toHaveAttribute('data-thought', 'thought');
+    expect(await kept(page)).toEqual(['2026-12-06', 'thought', '1']);
+
+    // Later the same day, after a restart: the same.
+    await page.clock.setFixedTime(new Date(2026, 11, 6, 23, 30));
+    await page.reload();
+    await expect(headline(page)).toHaveAttribute('data-thought', 'thought');
+
+    // Past midnight with Home still open: nothing changes under the person's eyes, and no timer runs for it.
+    await page.clock.setFixedTime(new Date(2026, 11, 7, 0, 30));
+    await page.clock.runFor(60_000);
+    await expect(headline(page)).toHaveAttribute('data-thought', 'thought');
+
+    // Entered on another day: another headline, and it is the day's from then on.
+    await page.reload();
+    await expect(headline(page)).not.toHaveAttribute('data-thought', 'thought');
+    const second = await headline(page).getAttribute('data-thought');
+    expect((await kept(page))[0]).toBe('2026-12-07');
+    await page.reload();
+    await expect(headline(page)).toHaveAttribute('data-thought', second!);
+
+    // A week away uses up nothing: one headline on, two seen before it.
+    await page.clock.setFixedTime(new Date(2026, 11, 14, 10, 0));
+    await page.reload();
+    const third = await headline(page).getAttribute('data-thought');
+    expect([second, 'thought']).not.toContain(third);
+    const seen = BigInt(`0x${(await kept(page))[2]}`);
+    expect(seen.toString(2).replaceAll('0', '')).toHaveLength(3);
+  });
+
+  test('going to a diagram and back the same day keeps it, without drawing its mark in again', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/');
+    await expect(headline(page)).not.toHaveAttribute('data-still', '');
+    await page.getByRole('button', { name: 'New Quick Draft' }).click();
+    await expect(page.locator('.dc-editor')).toBeVisible();
+    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await expect(headline(page)).toHaveAttribute('data-thought', 'thought');
+    await expect(headline(page)).toHaveAttribute('data-still', '');
+    const running = await headline(page).evaluate((el) => el.getAnimations({ subtree: true }).filter((animation) => animation.playState === 'running' && (animation.effect as KeyframeEffect).target?.closest('.dc-mark')).length);
+    expect(running).toBe(0);
+  });
+
+  test('every headline is one heading of plain words, its mark hidden from assistive technology, and Home still one view', async ({ page }) => {
+    const all = THOUGHTS.map((thought) => ({ id: thought.id, text: textOf(thought), lines: thought.lines.length }));
+    await page.goto('/');
+    // The longest, the two-line ones and one of each mark: set as today's, as storage would have it.
+    const picks = ['curiosity', 'extraordinary', 'small-once', 'what-else', 'a-sketch', 'follow', 'anywhere', 'simpler'];
+    for (const id of picks) {
+      const thought = all.find((candidate) => candidate.id === id)!;
+      await page.evaluate(([day, id]) => {
+        localStorage.setItem('draft-canvas.headline.day', day!);
+        localStorage.setItem('draft-canvas.headline.id', id!);
+      }, [await page.evaluate(() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; }), id]);
+      await page.reload();
+      await expect(headline(page)).toHaveAttribute('data-thought', id);
+      await expect(page.getByRole('heading', { level: 2, name: thought.text, exact: true })).toBeVisible();
+      await expect(headline(page).locator('.dc-headline-line')).toHaveCount(thought.lines);
+      // Each composed line sits on one line, in the window as it is.
+      const wrapped = await headline(page).evaluate((el) => [...el.querySelectorAll('.dc-headline-line')].some((line) => line.getBoundingClientRect().height > parseFloat(getComputedStyle(el).fontSize) * 1.3));
+      expect(wrapped, id).toBe(false);
+      for (const mark of await headline(page).locator('svg').all()) await expect(mark).toHaveAttribute('aria-hidden', 'true');
+      expect((await overflow(page)).y, id).toBeLessThanOrEqual(1);
+      await expect(page.getByRole('button', { name: 'New Quick Draft' })).toBeInViewport({ ratio: 1 });
+    }
+  });
 });
