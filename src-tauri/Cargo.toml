@@ -55,7 +55,7 @@ uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
 dunce = "1"
 ts-rs = "12"
-notify = "8"
+notify = "9"
 # Edits Codex's config.toml keeping its comments and order (`agent/clients.rs`).
 toml_edit = "0.25"
 # Canvas Evolution's desktop history (`history/`): bare repositories in the app's own data folder,
