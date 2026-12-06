@@ -9,7 +9,13 @@
   margin: 0 auto;
 }
 
+/* The words may be as wide as the stage, wider than the map beneath them: a long headline, or one
+   in a wider serif than it was composed in, keeps to its lines where there is room for them. */
 .dc-living-heading {
+  position: relative;
+  left: 50%;
+  width: min(1040px, calc(100vw - 48px));
+  translate: -50% 0;
   text-align: center;
 }
 

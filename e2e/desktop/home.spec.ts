@@ -331,6 +331,28 @@ test.describe('the headline of the day', () => {
     expect(running).toBe(0);
   });
 
+  test('still fits one view where the type runs wide and a headline wraps: the lines it takes are counted, not assumed', async ({ page }) => {
+    // A machine without the serifs the headlines were composed in: far wider letters, so lines wrap.
+    await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style');
+        style.textContent = ".dc-living-heading h2 { font-family: 'Courier New', monospace !important; letter-spacing: 0.34em !important; }";
+        document.head.append(style);
+      });
+    });
+    for (const [width, height] of [[1280, 720], [1000, 640], [800, 560]] as const) {
+      await page.setViewportSize({ width, height });
+      await seeded(page, MUCH);
+      const lines = await headline(page).evaluate((el) => Math.round((el as HTMLElement).offsetHeight / parseFloat(getComputedStyle(el).lineHeight)));
+      // The signature is composed for one line; here it takes more, and Home makes room for them.
+      expect(lines, `${width}`).toBeGreaterThan(1);
+      expect((await overflow(page)).y, `${width}x${height}`).toBeLessThanOrEqual(1);
+      expect((await overflow(page)).x, `${width}x${height}`).toBeLessThanOrEqual(0);
+      await expect(page.getByRole('button', { name: 'New Quick Draft' })).toBeInViewport({ ratio: 1 });
+      for (const tile of await page.locator('.dc-desk-row .dc-desk-tile').all()) await expect(tile).toBeInViewport({ ratio: 1 });
+    }
+  });
+
   test('every headline is one heading of plain words, its mark hidden from assistive technology, and Home still one view', async ({ page }) => {
     const all = THOUGHTS.map((thought) => ({ id: thought.id, text: textOf(thought), lines: thought.lines.length }));
     await page.goto('/');
@@ -346,9 +368,6 @@ test.describe('the headline of the day', () => {
       await expect(headline(page)).toHaveAttribute('data-thought', id);
       await expect(page.getByRole('heading', { level: 2, name: thought.text, exact: true })).toBeVisible();
       await expect(headline(page).locator('.dc-headline-line')).toHaveCount(thought.lines);
-      // Each composed line sits on one line, in the window as it is.
-      const wrapped = await headline(page).evaluate((el) => [...el.querySelectorAll('.dc-headline-line')].some((line) => line.getBoundingClientRect().height > parseFloat(getComputedStyle(el).fontSize) * 1.3));
-      expect(wrapped, id).toBe(false);
       for (const mark of await headline(page).locator('svg').all()) await expect(mark).toHaveAttribute('aria-hidden', 'true');
       expect((await overflow(page)).y, id).toBeLessThanOrEqual(1);
       await expect(page.getByRole('button', { name: 'New Quick Draft' })).toBeInViewport({ ratio: 1 });

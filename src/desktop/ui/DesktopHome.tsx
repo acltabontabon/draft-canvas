@@ -286,8 +286,9 @@ function hasWork(state: DesktopState): boolean {
 
 /**
  * How much of Home this window holds, kept up to date as it is resized, zoomed or given a notice.
- * It measures the room under Home's own header and hands it to the pure `fitHome`; the first
- * answer is worked out before anything is painted, so the page is never seen being fitted.
+ * It measures the room under Home's own header, and how many lines the headline takes in this
+ * machine's type, and hands both to the pure `fitHome`; the answer is worked out before anything
+ * is painted, so the page is never seen being fitted.
  */
 function useHomeFit(
   rootRef: RefObject<HTMLElement | null>,
@@ -316,7 +317,22 @@ function useHomeFit(
     if (noticeRef.current) observer.observe(noticeRef.current);
     return () => observer.disconnect();
   }, [rootRef, topRef, noticeRef, away]);
-  return useMemo(() => fitHome({ ...room, work, projects, lines }), [room, work, projects, lines]);
+  // The headline was composed for `lines` lines, but type is the machine's: where its serif runs
+  // wider (no Iowan, no Palatino) a line can wrap. So the lines it really takes are counted once it
+  // is laid out, and the fit is given that. The count only ever goes up for one window width: a
+  // smaller hero might fit the line again, and going back would only wrap it again.
+  const [taken, setTaken] = useState({ width: room.width, lines });
+  const held = taken.width === room.width ? Math.max(lines, taken.lines) : lines;
+  const fit = useMemo(() => fitHome({ ...room, work, projects, lines: held }), [room, work, projects, held]);
+  useLayoutEffect(() => {
+    const headline = rootRef.current?.querySelector<HTMLElement>('.dc-headline');
+    if (away || !headline) return;
+    const line = parseFloat(getComputedStyle(headline).lineHeight);
+    if (!(line > 0)) return;
+    const counted = Math.min(4, Math.round(headline.offsetHeight / line));
+    if (counted > held) setTaken({ width: room.width, lines: counted });
+  }, [rootRef, away, room.width, held, fit]);
+  return fit;
 }
 
 /** A shortcut the way the platform writes one: ⇧⌘N on a Mac, Ctrl+Shift+N elsewhere. */
