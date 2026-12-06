@@ -8081,29 +8081,6 @@ g[data-ink-erasing='true'] .dc-ink-stroke {
   pointer-events: none;
 }
 
-/* A drawing resolving into the shape it became: the ink lets go as the shape arrives. */
-.dc-ink-resolving {
-  pointer-events: none;
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .dc-ink-resolving {
-    animation: dc-ink-resolve 260ms var(--dc-ease-out) both;
-  }
-}
-
-@keyframes dc-ink-resolve {
-  from {
-    opacity: 0.85;
-    filter: blur(0);
-  }
-  to {
-    opacity: 0;
-    filter: blur(1.5px);
-  }
-}
-
 /* With the Pencil in hand, the canvas is paper: a fine crosshair to draw with, a ring to erase with,
    and no browser gesture (scroll, text selection) stealing a stroke. Panning stays on the wheel,
    the middle button and a pinch. */
