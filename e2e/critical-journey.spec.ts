@@ -260,7 +260,7 @@ test.describe('Draft Canvas', () => {
 
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await openGallery(page);
-    await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Everything', exact: true })).toBeVisible();
 
     await page.locator('.dc-ws-card', { hasText: 'Payment Flow' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();

@@ -24,7 +24,6 @@ test.describe('Projects', () => {
   test('create, move, search, and delete without losing the canvas', async ({ page }) => {
     await page.goto('/');
     await newCanvas(page, 'Checkout Flow');
-    await page.getByRole('button', { name: 'Browse', exact: true }).click();
 
     // In no project, a browser diagram is one of the Drafts.
     await rail(page).getByRole('button', { name: /^Drafts/ }).click();
@@ -35,7 +34,8 @@ test.describe('Projects', () => {
     const dialog = page.getByRole('dialog', { name: 'New project' });
     await dialog.getByLabel('Name').fill('Payments Platform');
     await dialog.getByRole('button', { name: 'Create' }).click();
-    await expect(page.getByText('Nothing here yet.')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Payments Platform' })).toBeVisible();
+    await expect(page.getByText('No diagrams here yet.')).toBeVisible();
 
     // Moved in from its card's menu.
     await rail(page).getByRole('button', { name: /^Drafts/ }).click();
@@ -54,7 +54,9 @@ test.describe('Projects', () => {
 
     // Deleting the project keeps the diagram, in no project again.
     await rail(page).getByRole('button', { name: /^Payments Platform/ }).click();
-    await page.getByRole('button', { name: 'Delete project…' }).click();
+    // What is done to the project itself is in its menu.
+    await page.getByRole('button', { name: 'Project options' }).click();
+    await page.getByRole('menuitem', { name: 'Delete project…' }).click();
     await page.getByRole('dialog', { name: 'Delete this project?' }).getByRole('button', { name: 'Delete' }).click();
     await expect(rail(page).getByRole('button', { name: /^Payments Platform/ })).toHaveCount(0);
     await rail(page).getByRole('button', { name: /^Drafts/ }).click();
@@ -66,7 +68,6 @@ test.describe('Projects', () => {
     await newCanvas(page, 'Overview');
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await newCanvas(page, 'Checkout');
-    await page.getByRole('button', { name: 'Browse', exact: true }).click();
     for (const name of ['Payments', 'Shipping']) {
       await rail(page).getByRole('button', { name: 'New project', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'New project' });
@@ -82,9 +83,10 @@ test.describe('Projects', () => {
 
     // A plain project says what it holds and asks for nothing.
     await rail(page).getByRole('button', { name: /^Shipping/ }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Shipping' })).toBeVisible();
+    await expect(page.locator('.dc-ws-facts')).toContainText('2 diagrams');
     const about = page.getByRole('region', { name: 'About Shipping' });
-    await expect(about).toContainText('2 diagrams');
-    await expect(about.getByText('Start here')).toHaveCount(0);
+    await expect(about).toHaveCount(0);
 
     // Start here: chosen from a card's menu, opened from the top of the project, the file untouched.
     await card(page, 'Overview').click({ button: 'right' });
@@ -96,8 +98,11 @@ test.describe('Projects', () => {
     await expect(page.getByRole('heading', { name: 'Shipping', exact: true })).toBeVisible();
 
     // Pinned, it comes first among projects, before Payments.
-    await about.getByRole('button', { name: 'Pin project' }).click();
-    await expect(about.getByRole('button', { name: 'Unpin project' })).toBeVisible();
+    await page.getByRole('button', { name: 'Project options' }).click();
+    await page.getByRole('menuitem', { name: 'Pin project' }).click();
+    await page.getByRole('button', { name: 'Project options' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Unpin project' })).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(rail(page).locator('[data-drop-project], .dc-ws-rail-item').filter({ hasText: /^(Payments|Shipping)/ }).first()).toContainText('Shipping');
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Projects', exact: true }).locator('.dc-home-draft-name').first()).toHaveText('Shipping');

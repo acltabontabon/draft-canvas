@@ -9,15 +9,25 @@ export interface MenuItem {
   careful?: boolean;
 }
 
+/** A word over the choices that follow it ("Edited", "Project"): read, never chosen. */
+export interface MenuHeading {
+  heading: string;
+}
+
+export type MenuEntry = MenuItem | MenuHeading | 'separator';
+
+const isItem = (entry: MenuEntry): entry is MenuItem => entry !== 'separator' && !('heading' in entry);
+
 /**
  * A small menu at a point or under an element: arrow keys move, Enter chooses, Escape and a click
- * outside close it, and focus goes back where it was. Used for a card's actions and a collection's.
+ * outside close it, and focus goes back where it was. Used for a card's actions, a place's own (a
+ * project's, a collection's) and the toolbar's Filter and order.
  */
-export function Menu({ at, items, label, onClose }: { at: { x: number; y: number }; items: (MenuItem | 'separator')[]; label: string; onClose: () => void }) {
+export function Menu({ at, items, label, onClose }: { at: { x: number; y: number }; items: MenuEntry[]; label: string; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState(at);
   const [active, setActive] = useState(0);
-  const choices = items.filter((item): item is MenuItem => item !== 'separator');
+  const choices = items.filter(isItem);
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
@@ -74,11 +84,12 @@ export function Menu({ at, items, label, onClose }: { at: { x: number; y: number
     >
       {items.map((item, i) => {
         if (item === 'separator') return <div key={`s${i}`} className="dc-ws-menu-separator" role="separator" />;
+        if (!isItem(item)) return <div key={`h${i}`} className="dc-ws-menu-heading" role="presentation">{item.heading}</div>;
         index += 1;
         const at = index;
         return (
           <button
-            key={item.label}
+            key={`${i}:${item.label}`}
             type="button"
             role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
             aria-checked={item.checked}

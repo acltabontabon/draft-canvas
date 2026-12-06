@@ -4,12 +4,13 @@ import { createPortal } from 'react-dom';
 import type { LibraryEntry } from '../../library/types';
 import { awarenessWords } from '../../living/review';
 import { reviewWhenRead } from '../../store/living/review';
-import { Button } from '../../ui/common/Button';
 import { warmExplorer } from './DesktopExplorer';
 import { LibraryBrand } from '../../ui/Library/LibraryBrand';
 import { LibraryWorkspace } from '../../ui/Library/workspace/LibraryWorkspace';
 import type { WorkspaceActions } from '../../ui/Library/workspace/actions';
+import { libraryHost } from '../../host/library';
 import { DesktopError, type Handle } from '../api';
+import type { DesktopLibrary } from '../libraryHost';
 import type { DesktopController } from '../controller';
 import { sourceKeyOf } from '../sources';
 import { desktopStore, type DesktopState, type FileTarget } from '../store';
@@ -24,8 +25,10 @@ function fileOf(entry: LibraryEntry): FileTarget | null {
 /**
  * The desktop's Library: the shared one (`ui/Library/workspace/`) over the shell's library, with
  * what only files have. A file is renamed, moved (also by dropping its card on a project in the
- * rail) and shown in its folder; a draft is discarded after the shell asks; a project is scanned
- * again, forgotten (its files stay) or given a new canvas in the folder on screen.
+ * sidebar) and shown in its folder; a draft is discarded after the shell asks. A project's folder is
+ * kept in step by the controller (watching, coming back to the window, and a look when it comes into
+ * view), so nothing here asks a person to scan; Refresh in its menu is the way out when something was
+ * missed, and Disconnect takes it off the list and leaves its files.
  */
 export function DeskLibrary({ state, controller, onClose, onAddProject }: { state: DesktopState; controller: DesktopController; onClose: () => void; onAddProject: () => void }) {
   // What its connected sources said: a draft's from what the device keeps, a project file's from its scan.
@@ -58,9 +61,15 @@ export function DeskLibrary({ state, controller, onClose, onAddProject }: { stat
     },
   });
 
+  // Files with edits that were never saved to them: the shell kept those when the app closed, and
+  // names each by where it is, as Home's shelf does.
+  const unsaved = new Set(state.recovery.flatMap((entry) => (entry.origin.kind === 'file' ? [entry.origin.displayPath] : [])));
+  const hasUnsaved = (entry: LibraryEntry) =>
+    entry.origin === 'file' && entry.relPath !== undefined && unsaved.has(`${state.projects.find((project) => project.info.handle === entry.root)?.info.displayPath ?? ''}/${entry.relPath}`);
   const actions = useMemo<WorkspaceActions>(
     () => ({
-      newDiagram: (project) => void (project ? controller.newCanvasIn(project) : controller.newQuickDraft()),
+      // In the project on screen, in the folder on screen; anywhere else a Quick Draft, saved where a person says.
+      newDiagram: (place) => void (place ? controller.newCanvasIn(place.project, place.folder ?? '') : controller.newQuickDraft()),
       beforeOpen: (entry) => {
         if ((livingOf(entry)?.pending ?? 0) > 0) reviewWhenRead();
       },
@@ -78,38 +87,20 @@ export function DeskLibrary({ state, controller, onClose, onAddProject }: { stat
       trash: (entry) => {
         if (entry.origin === 'file' && entry.relPath) void controller.trashProjectFile(entry.root, entry.relPath);
       },
-      noteOf: (entry) => awarenessWords(livingOf(entry)) || null,
+      // Edits to a file that were never saved (kept by the shell when the app closed): said before anything else.
+      noteOf: (entry) => [hasUnsaved(entry) ? 'Unsaved changes' : '', awarenessWords(livingOf(entry))].filter(Boolean).join(' · ') || null,
       needsAttention: (entry) => (livingOf(entry)?.pending ?? 0) > 0,
       // A saved version opens as a new Quick Draft; the file it came from is untouched.
       openVersionCopy: (_entry, document, title) => void controller.newQuickDraft(cloneDocumentAsNew(document, title)),
-      header: (
-        <Button variant="quiet" icon="folder" onPointerEnter={warmExplorer} onFocus={warmExplorer} onClick={onAddProject}>
-          Add project…
-        </Button>
-      ),
+      addProject: { label: 'Add project…', run: onAddProject, warm: warmExplorer },
       // The files opened lately are the shell's list: forgetting them is offered where they are listed.
-      ...(state.recents.some((item) => item.kind === 'file')
-        ? {
-            recentTools: (
-              <Button variant="quiet" onClick={() => void controller.clearRecents()}>
-                Clear recent
-              </Button>
-            ),
-          }
-        : {}),
-      projectTools: (project, folder) => (
-        <>
-          <Button variant="quiet" icon="plus" onClick={() => void controller.newCanvasIn(project, folder ?? '')}>
-            New canvas here
-          </Button>
-          <Button variant="quiet" icon="refresh" onClick={() => void controller.scanProjects([project], { again: true })}>
-            Scan again
-          </Button>
-          <Button variant="quiet" onClick={() => void controller.forgetProject(project)}>
-            Remove from Home
-          </Button>
-        </>
-      ),
+      ...(state.recents.some((item) => item.kind === 'file') ? { recentMenu: [{ label: 'Clear recent', run: () => void controller.clearRecents() }] } : {}),
+      visitProject: (project) => controller.visitProject(project),
+      // Asked for by a person: the folder is listed again and the library looks too, even when the
+      // listing came back the same (which otherwise tells the library there is nothing to do).
+      refreshProject: (project) => void controller.scanProjects([project], { again: true }).then(() => (libraryHost() as DesktopLibrary | null)?.scan(project)),
+      projectPath: (project) => state.projects.find((candidate) => candidate.info.handle === project)?.info.displayPath,
+      projectMenu: (project) => [{ label: 'Disconnect project…', careful: true, run: () => void controller.disconnectProject(project) }],
       drag: {
         onPointerDown: (event, entry, element) => {
           if ((event.target as HTMLElement).closest('.dc-ws-card-check, .dc-ws-card-more') || !fileOf(entry)) return;

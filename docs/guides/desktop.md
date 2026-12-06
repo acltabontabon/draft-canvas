@@ -51,7 +51,7 @@ open the file. Encrypted `.dcenc` files open only in the web app.
 
 ## Folders as projects
 
-1. Press `⌘⇧O`, or open **Library** on Home and choose **Add project…**.
+1. Press `⌘⇧O`, or open **Library** on Home and choose **+** beside **Projects** in its sidebar.
 2. Pick a folder, or make one with **New folder**.
 3. Choose **Add project**.
 
@@ -61,17 +61,19 @@ A project is an ordinary folder of `.draftcanvas` files, and it is in [the Libra
 with your recent files and Quick Drafts. `⌘F` on Home opens the Library to find a diagram, and
 `⌘K` searches inside diagrams too; see
 [Search the library](keyboard-and-commands.md#search-the-library). In a project's view,
-**New canvas here** adds a diagram to the folder you are in, and **Remove from Home** forgets the
-project; its files stay.
+**New diagram** adds a diagram to the folder you are in, and **Disconnect project…** in its **⋯**
+menu takes the project off the list after asking; its files stay. Draft Canvas follows a project's
+folder by itself, so there is nothing to scan; see
+[Folders keep themselves in step](library.md#folders-keep-themselves-in-step).
 
 To move a diagram to another project, point at its tile on Home and choose **Move to a project**,
 or in the Library right-click its card and choose **Move to project…**, or drag the card onto a
-project in the rail (**Browse**). For the open diagram, use **File → Move to Project…**. It lands in the project's top folder. If the project has a diagram with that
+project in the sidebar. For the open diagram, use **File → Move to Project…**. It lands in the project's top folder. If the project has a diagram with that
 name, Draft Canvas asks first: **Keep both** numbers the moved one, and nothing is replaced.
 
 ![Move "checkout": the project it is in now, and Payments asking to keep both copies.](../media/guides/desktop-move.png)
 
-![A diagram dragged onto the Fulfilment project in the Library's rail.](../media/guides/desktop-move-drag.png)
+![A diagram dragged onto the Fulfilment project in the Library's sidebar.](../media/guides/desktop-move-drag.png)
 
 ## Menu bar and system tray
 

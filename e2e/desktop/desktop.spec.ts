@@ -325,7 +325,8 @@ test('the gallery shares white light surfaces and teal actions with Home, and re
   await expect(page.locator('.dc-ws-card')).toHaveCount(7);
   expect(await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim())).toBe(homeAccent);
   expect(homeAccent).toBe('#eae7e1');
-  for (const [width, columns] of [[1200, 4], [760, 2], [375, 1]]) {
+  // Beside the sidebar at 1200; under 760 the sidebar is a drawer and the page has the window.
+  for (const [width, columns] of [[1200, 3], [760, 2], [375, 1]]) {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => page.locator('.dc-ws-cards-window').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(columns);
     await expect.poll(() => page.locator('.dc-ws-main').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -334,7 +335,7 @@ test('the gallery shares white light surfaces and teal actions with Home, and re
   await expect(page.locator(':root')).toHaveAttribute('data-theme', 'light');
   expect(await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim())).toBe('#292827');
   await expect(page.locator('.dc-desk')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  const primary = page.locator('.dc-ws-title-row .dc-button-solid');
+  const primary = page.locator('.dc-ws-heading-actions .dc-button-solid');
   await expect(primary).toHaveCSS('background-color', 'rgb(13, 110, 101)');
   await primary.hover();
   await expect(primary).toHaveCSS('color', 'rgb(255, 255, 255)');
@@ -513,11 +514,11 @@ test('clearing Recent empties Continue working and leaves the projects', async (
   // Clearing what was opened lately is the Library's, where Recent is listed; Home carries no control for it.
   await expect(page.getByRole('button', { name: 'Clear recent', exact: true })).toHaveCount(0);
   await openLibrary(page);
-  // The rail opens when asked for.
-  if (!(await page.getByRole('navigation', { name: 'Library' }).isVisible())) await page.getByRole('button', { name: 'Browse', exact: true }).click();
   await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Recent(?!ly)/ }).click();
-  await page.getByRole('button', { name: 'Clear recent', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Clear recent', exact: true })).toHaveCount(0);
+  // Recent's own menu, there only while there is something to clear.
+  await page.getByRole('button', { name: 'Library options' }).click();
+  await page.getByRole('menuitem', { name: 'Clear recent', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Library options' })).toHaveCount(0);
   await backHome(page);
   await expect(page.getByRole('group', { name: 'Continue working', exact: true })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
@@ -662,7 +663,6 @@ test('holds many projects: one Projects tab, a row of the newest, and everything
   expect(await page.locator('.dc-ws-card').count()).toBeLessThan(100);
 
   // Everything, then a search across all ten projects, found by the library as it reads them.
-  await page.getByRole('button', { name: 'Browse', exact: true }).click();
   await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Everything/ }).click();
   const search = page.getByRole('searchbox', { name: 'Find in the library' });
   await expect(async () => {
@@ -706,15 +706,18 @@ test('narrows a project to one of its folders from the rail, and back', async ({
 
   await page.locator('.dc-desk-row').getByRole('button', { name: 'Show the Shop project' }).click();
   await expect(page.getByRole('heading', { name: 'Shop', exact: true })).toBeVisible();
-  // The whole project, its folder's diagrams with it, each saying the folder it is in.
+  // The whole project, its folder's diagrams with it, each saying the folder it is in and not the
+  // project, which the page is already named for.
   await expect(page.locator('.dc-ws-card')).toHaveCount(4);
-  await expect(page.locator('.dc-ws-card', { hasText: 'step-1' })).toContainText('Shop / checkout');
+  await expect(page.locator('.dc-ws-card', { hasText: 'step-1' })).toContainText('checkout ·');
+  await expect(page.locator('.dc-ws-card', { hasText: 'step-1' })).not.toContainText('Shop');
 
   // Its folders are in the rail under it: one narrows the list to what is inside it.
-  await page.getByRole('button', { name: 'Browse', exact: true }).click();
   const rail = page.getByRole('navigation', { name: 'Library' });
   await rail.getByRole('button', { name: 'checkout', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Shop / checkout', exact: true })).toBeVisible();
+  // The page is the folder's now, under its project, which is the way back up.
+  await expect(page.getByRole('heading', { level: 1, name: 'checkout', exact: true })).toBeVisible();
+  await expect(page.locator('.dc-ws-eyebrow').getByRole('button', { name: 'Shop', exact: true })).toBeVisible();
   await expect(page.locator('.dc-ws-card')).toHaveCount(2);
   await expect(page.locator('.dc-ws-card', { hasText: 'home' })).toHaveCount(0);
 
@@ -737,7 +740,6 @@ test('moves a diagram to another project from its menu, or by dropping it on the
   await reloadSeeded(page);
 
   await page.locator('.dc-desk-row').getByRole('button', { name: 'Show the Shop project' }).click();
-  await page.getByRole('button', { name: 'Browse', exact: true }).click();
   const billing = page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Billing/ });
   const cards = page.locator('.dc-ws-card');
   await expect(cards).toHaveCount(2);
@@ -817,14 +819,16 @@ test('opens diagrams from a project’s root and its subfolders, namesakes and n
       await expect(page.getByText('Something went wrong')).toHaveCount(0);
     } else {
       await page.locator('.dc-desk-row').getByRole('button', { name: `Show the ${step.project} project` }).click();
-      await page.getByRole('button', { name: 'Browse', exact: true }).click();
     }
     const rail = page.getByRole('navigation', { name: 'Library' });
     await rail.getByRole('button', { name: new RegExp(`^${step.project}`) }).first().click();
-    // The one in this folder: its card says the project and the folder it is in. Named "Untitled
-    // canvas" on disk, each is called by what it draws.
-    const where = [step.project, step.folders.join('/')].filter(Boolean).join(' / ');
-    const card = page.locator('.dc-ws-card').filter({ hasText: new RegExp(`${where.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ·`) });
+    // The one in this folder: inside a project its card says the folder it is in, and nothing for the
+    // project's own top. Named "Untitled canvas" on disk, each is called by what it draws.
+    const where = step.folders.join('/');
+    const inFolder = page.locator('.dc-ws-card-meta', { hasText: ' · ' });
+    const card = where
+      ? page.locator('.dc-ws-card').filter({ hasText: new RegExp(`${where.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ·`) })
+      : page.locator('.dc-ws-card').filter({ hasNot: inFolder });
     await card.first().locator('.dc-library-item').click();
 
     await expect(status(page)).toContainText(`~/work/${step.path}.draftcanvas`);
@@ -1569,4 +1573,66 @@ test('opens the diagram open last when asked to in Settings', async ({ page }) =
   await reloadSeeded(page);
   await expect(page.locator('.dc-editor')).toBeVisible();
   await expect(page.locator('.dc-status-left')).toContainText('payment-flow');
+});
+
+test('a project keeps itself in step: nothing to scan, outside changes show, and a folder that can’t be reached keeps what was known', async ({ page }) => {
+  await page.goto('/');
+  const text = await documentText(page, 'Flow', 1);
+  await page.addInitScript((text) => {
+    window.__shell.seed({ projects: [{ name: 'Shop', diagrams: [{ path: 'home.draftcanvas', text, ago: 60_000 }] }] });
+  }, text);
+  await reloadSeeded(page);
+  await page.locator('.dc-desk-row').getByRole('button', { name: 'Show the Shop project' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Shop' })).toBeVisible();
+  const cards = page.locator('.dc-ws-card');
+  await expect(cards).toHaveCount(1);
+  // Nothing on the page maintains the project: one way to make a diagram, and its menu.
+  for (const name of [/Scan again/, /New canvas here/, /Remove from Home/, /Refresh/]) await expect(page.getByRole('button', { name })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New diagram', exact: true })).toHaveCount(1);
+
+  // Something else puts a diagram in the folder: it shows without being asked for.
+  await page.evaluate((text) => window.__shell.setProjectFile('Shop', 'cart.draftcanvas', text), text);
+  await expect(cards).toHaveCount(2);
+  await expect(page.locator('.dc-ws-facts')).toContainText('2 diagrams');
+  // And takes one away.
+  await page.evaluate(() => window.__shell.setProjectFile('Shop', 'home.draftcanvas', null));
+  await expect(cards).toHaveCount(1);
+
+  // A change no watcher heard is found by Refresh, in the project's menu.
+  await page.evaluate((text) => window.__shell.setProjectFile('Shop', 'orders.draftcanvas', text, true), text);
+  const refresh = async () => {
+    await page.getByRole('button', { name: 'Project options' }).click();
+    await page.getByRole('menuitem', { name: 'Refresh' }).click();
+  };
+  await refresh();
+  await expect(cards).toHaveCount(2);
+
+  // The folder goes away: said once, and what was known about it stays listed.
+  await page.evaluate(() => window.__shell.setProjectAway('Shop', true));
+  await refresh();
+  const away = page.getByRole('status').filter({ hasText: 'can’t be reached right now' });
+  await expect(away).toBeVisible();
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'New diagram', exact: true })).toBeDisabled();
+  // Back again: Look again, and it is as it was.
+  await page.evaluate(() => window.__shell.setProjectAway('Shop', false));
+  await away.getByRole('button', { name: 'Look again' }).click();
+  await expect(away).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New diagram', exact: true })).toBeEnabled();
+  await expect(cards).toHaveCount(2);
+
+  // Disconnecting asks first and says the files stay; Cancel leaves it listed.
+  const disconnect = async () => {
+    await page.getByRole('button', { name: 'Project options' }).click();
+    await page.getByRole('menuitem', { name: 'Disconnect project…' }).click();
+  };
+  await disconnect();
+  await expect(page.getByRole('heading', { level: 1, name: 'Shop' })).toBeVisible();
+  const asked = (await page.evaluate(() => window.__shell.asked())).at(-1)!;
+  expect(asked.title).toBe('Disconnect “Shop”?');
+  expect(asked.message).toContain('stay exactly where they are');
+  await page.evaluate(() => window.__shell.answer(0));
+  await disconnect();
+  await expect(page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Shop/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Everything' })).toBeVisible();
 });

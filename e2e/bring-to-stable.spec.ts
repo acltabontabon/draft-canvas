@@ -25,7 +25,7 @@ async function drawInPreview(page: Page, title: string) {
   await page.goto(`${PREVIEW}/`);
 }
 
-/** The Library (Home's "View all"), where Bring to Stable sits beside Back up and Restore. */
+/** The Library (Home's "View all"), where Bring to Stable is in the page's menu with Back up and Restore. */
 async function openLibrary(page: Page) {
   await page.getByRole('button', { name: /^View all/ }).click();
 }
@@ -38,7 +38,8 @@ async function stableRows(stable: Page, title: string) {
 }
 
 async function bring(page: Page, label: RegExp) {
-  await page.getByRole('button', { name: 'Bring to Stable…' }).click();
+  await page.getByRole('button', { name: 'Library options' }).click();
+  await page.getByRole('menuitem', { name: 'Bring to Stable…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Bring to Stable' });
   const popup = page.waitForEvent('popup');
   await dialog.getByRole('button', { name: label }).click();
