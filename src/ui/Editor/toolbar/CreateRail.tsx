@@ -64,7 +64,6 @@ export function CreateRail({ onPlace }: {
   const armed = useUiStore((state) => state.armed);
   const arm = useUiStore((state) => state.arm);
   const pencil = useUiStore((state) => state.pencil);
-  const smart = useUiStore((state) => state.inkPrefs.smart);
   const setPencil = useUiStore((state) => state.setPencil);
   const selecting = armed === null && pencil === null;
   const railRef = useRef<HTMLDivElement>(null);
@@ -136,7 +135,7 @@ export function CreateRail({ onPlace }: {
     const active = items.findIndex((button) => button.getAttribute('aria-pressed') === 'true');
     const home = active === -1 ? 0 : active;
     for (const [index, button] of items.entries()) button.tabIndex = index === home ? 0 : -1;
-  }, [armed, pencil, smart]);
+  }, [armed, pencil]);
 
   // A rail scrolled sideways would leave the picker hanging off a button that is no longer there.
   useEffect(() => {
@@ -223,7 +222,7 @@ export function CreateRail({ onPlace }: {
             <Tooltip content={PENCIL_TOOLTIP}>
               {(tip) => (
                 <Button variant="ghost" className="dc-tool" aria-pressed={false} aria-label="Pencil" onClick={() => setPencil('pen')} {...tip}>
-                  <ToolContent id={smart ? 'smart' : 'pencil'} label="Pencil" shortcut="P" />
+                  <ToolContent id="pencil" label="Pencil" shortcut="P" />
                 </Button>
               )}
             </Tooltip>

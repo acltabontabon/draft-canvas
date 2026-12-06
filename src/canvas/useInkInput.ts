@@ -8,7 +8,6 @@ import { INK_SIZES, inkPaint } from '../render/ink';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore, type PencilTool } from '../store/uiStore';
 import { useThemeValue } from '../theme/useTheme';
-import { cancelSmartInk, flushSmartInk, smartStrokeKept, strokeAbandoned, strokeStarted, warmSmartInk } from './inkSession';
 import { liveInkSurface } from './liveInk';
 
 /** The eraser's reach, in screen pixels. */
@@ -21,7 +20,7 @@ const ERASER_RADIUS = 9;
 let penSeen = false;
 
 /** What the canvas hands to Pointer Events while drawing: nothing it would claim for itself. */
-const PASS_THROUGH = '.react-flow__panel, .react-flow__minimap, .react-flow__controls, .dc-popover, .dc-ink-suggestion, button, input, textarea, select, [contenteditable="true"]';
+const PASS_THROUGH = '.react-flow__panel, .react-flow__minimap, .react-flow__controls, .dc-popover, button, input, textarea, select, [contenteditable="true"]';
 
 interface Active {
   pointerId: number;
@@ -54,7 +53,6 @@ export function useInkInput(paneRef: RefObject<HTMLDivElement | null>, enabled: 
     const pane = paneRef.current;
     if (!enabled || !pane) return;
     let active: Active | null = null;
-    if (useUiStore.getState().inkPrefs.smart) warmSmartInk();
 
     const flowPoint = (event: PointerEvent, state: Active): InkSample => {
       const [tx, ty, zoom] = viewportStore.getState().transform;
@@ -155,26 +153,14 @@ export function useInkInput(paneRef: RefObject<HTMLDivElement | null>, enabled: 
       pane.removeAttribute('data-ink-drawing');
       if (pane.hasPointerCapture?.(done.pointerId)) pane.releasePointerCapture(done.pointerId);
       clearLive();
-      // A pen stroke that began (and so stopped the drawing's resting clock) but is not kept.
-      if (!commit) {
-        if (done.tool === 'pen') strokeAbandoned();
-        return;
-      }
+      if (!commit) return;
       const editor = useEditorStore.getState();
       if (done.tool === 'eraser') {
-        if (done.erasing.size > 0) {
-          cancelSmartInk();
-          editor.eraseInk([...done.erasing]);
-        }
+        if (done.erasing.size > 0) editor.eraseInk([...done.erasing]);
         return;
       }
       const stroke = buildStroke(done.samples, style(done.tool, done.zoom), { zoom: done.zoom, pressure: done.pressure });
-      if (!stroke || !editor.drawInk(stroke)) {
-        if (done.tool === 'pen') strokeAbandoned();
-        return;
-      }
-      const ui = useUiStore.getState();
-      if (done.tool === 'pen' && ui.inkPrefs.smart) smartStrokeKept(stroke, done.zoom);
+      if (stroke) editor.drawInk(stroke);
     };
 
     const onPointerDown = (event: PointerEvent) => {
@@ -219,11 +205,8 @@ export function useInkInput(paneRef: RefObject<HTMLDivElement | null>, enabled: 
         // A pointer the browser no longer tracks: draw without capture.
       }
       const ui = useUiStore.getState();
-      // Drawing on is accepting: the last drawing's offer is put away, and so is a selection.
-      if (ui.inkSuggestion) ui.setInkSuggestion(null);
+      // Drawing on puts a selection of strokes down.
       if (ui.inkSelection.length > 0) ui.setInkSelection([]);
-      const first = flowPoint(event, active);
-      if (active.tool === 'pen') strokeStarted(first, zoom);
       add(event);
     };
 
@@ -280,7 +263,6 @@ export function useInkInput(paneRef: RefObject<HTMLDivElement | null>, enabled: 
       window.removeEventListener('keydown', onKeyDown, true);
       // Put down mid-stroke (a key switched tools): what was drawn so far is kept, never dropped.
       finish(active !== null && active.tool !== 'eraser' && active.samples.length > 1);
-      flushSmartInk();
     };
   }, [enabled, paneRef, optionsStore, viewportStore, themeName]);
 }

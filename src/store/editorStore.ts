@@ -219,8 +219,6 @@ import { ACTOR_KINDS, C4_TEXT_TYPES } from '../document/types';
 import { addInk, inkOf, inkUnionBounds, reissueInk, removeInk, translateInk } from '../document/ink';
 import { createId } from '../document/ids';
 import { flowFromWalk, tellNext } from '../presentation/walk';
-import { boxForChoice, INK_CHOICE_LABEL, INK_CHOICE_TYPE, type InkShapeChoice } from '../ink/choices';
-import type { Box } from '../ink/geometry';
 import { routingPlan } from '../edges/bundles';
 import { anchorOnSide, anchorPoint, rectOf, trunkCoordinate } from '../edges/routing';
 import { connectorRoutes } from '../edges/connectorRoutes';
@@ -554,22 +552,11 @@ export interface EditorStore {
   /* Editing commands */
   addNode: (input: CreateNodeInput) => DraftNode;
 
-  /* Sketches (`DraftInk`) and Smart Ink */
+  /* Sketches (`DraftInk`) */
   /** Keeps a finished stroke. False when it could not be kept (the canvas is full, or the room is empty). */
   drawInk: (stroke: DraftInk) => boolean;
   eraseInk: (ids: readonly string[]) => void;
   moveInk: (ids: readonly string[], dx: number, dy: number) => void;
-  /**
-   * Turns strokes into a shape, as one undo step that undo reverses back to the strokes. Returns
-   * the shape's id, or null when nothing was made.
-   */
-  inkToShape: (strokeIds: readonly string[], choice: InkShapeChoice, drawn: Box, encloses: readonly string[]) => string | null;
-  /** The shape a drawing just became, made as another choice instead — revising that same step. */
-  retypeInkShape: (nodeId: string, strokes: readonly DraftInk[], choice: InkShapeChoice, drawn: Box, encloses: readonly string[]) => void;
-  /** The shape a drawing became, back to the drawing. */
-  revertInkShape: (nodeId: string, strokes: readonly DraftInk[]) => void;
-  /** Turns strokes into a connector between two shapes, as one undo step. Returns its id, or null. */
-  inkToConnector: (strokeIds: readonly string[], source: string, target: string, directed: boolean, via?: readonly DraftPoint[]) => string | null;
   /** One undoable bulk add. `flows` (a starter's predefined walkthroughs) join the same entry, so
    *  a single ⌘Z takes the whole composition back out — nodes, edges and flows together. False
    *  (and nothing added) when the result would pass the document limits. */
@@ -1041,8 +1028,6 @@ const AS_GIVEN: ApplyToFileOptions = Object.freeze({ asGiven: true });
 export interface ApplyOptions {
   /** Entries with the same key merge, so text editing is one undo step. */
   coalesceKey?: string;
-  /** Replaces the last entry if it carries the same key, at any distance in time (`HistoryEntry.amendKey`). */
-  amendKey?: string;
   selection?: Selection;
   /** See `FlowSessionSnapshot` in `history/HistoryStack.ts`. Only `deleteFlow` sets these. */
   flowSessionBefore?: FlowSessionSnapshot;
@@ -1655,10 +1640,8 @@ function resetViewSession(): Pick<EditorStore, 'selection' | 'flowPlayback' | 'e
     openPointPopover: null,
     junctionPeek: null,
     junctionPeerLink: null,
-    // Strokes and a drawing's offer belong to the room being left.
+    // Chosen strokes belong to the room being left.
     inkSelection: [],
-    inkSuggestion: null,
-    inkResolving: null,
   });
   return {
     selection: EMPTY_SELECTION,
@@ -1849,7 +1832,7 @@ function recorded(
   path: readonly string[],
   selectionBefore: Selection,
   selectionAfter: Selection,
-  extra?: Pick<HistoryEntry, 'coalesceKey' | 'amendKey' | 'flowSessionBefore' | 'flowSessionAfter'>,
+  extra?: Pick<HistoryEntry, 'coalesceKey' | 'flowSessionBefore' | 'flowSessionAfter'>,
 ): HistoryEntry {
   return {
     label,
@@ -2234,7 +2217,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const fileAfter = replaced?.file ?? fileOf({ ...state, document: next });
     const entry = recorded(label, fileBefore, fileAfter, state.path, state.selection, selectionAfter, {
       coalesceKey: options?.coalesceKey,
-      amendKey: options?.amendKey,
       flowSessionBefore: options?.flowSessionBefore,
       flowSessionAfter: options?.flowSessionAfter,
     });
@@ -2388,102 +2370,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   moveInk(ids, dx, dy) {
     if (ids.length === 0) return;
     get().apply('Move sketch', (doc) => translateInk(doc, ids, dx, dy));
-  },
-
-  inkToShape(strokeIds, choice, drawn, encloses) {
-    const state = get();
-    if (!roomFor(1, 0)) return null;
-    const node = inkShapeNode(state.document, choice, drawn, encloses);
-    const before = state.document;
-    state.apply(`Draw ${INK_CHOICE_LABEL[choice]}`, (doc) => placeInkShape(removeInk(doc, strokeIds), node, choice, encloses), {
-      selection: EMPTY_SELECTION,
-      amendKey: inkAmendKey(node.id),
-    });
-    return get().document !== before && get().document.nodes.some((n) => n.id === node.id) ? node.id : null;
-  },
-
-  retypeInkShape(nodeId, strokes, choice, drawn, encloses) {
-    const state = get();
-    const current = state.document.nodes.find((n) => n.id === nodeId);
-    if (!current) return;
-    const label = `Draw ${INK_CHOICE_LABEL[choice]}`;
-    const top = state.history.past[state.history.past.length - 1];
-    // Only while the file is still exactly what the drawing's step left: a collaborator's edit lands
-    // without a step of its own, so that step stays on top, and making the choice again from its
-    // `before` threw their edit away (at the root, every room, open point and the title with it) and
-    // sent the loss to everyone as this person's edit. `finishTextEdit` asks the same.
-    if (top?.amendKey === inkAmendKey(nodeId) && samePath(top.path, state.path) && !top.crossed && top.after === fileOf(state)) {
-      // The drawing's own step is still the last one: make the drawing into the new choice from
-      // scratch, revising that step — undo still takes it straight back to the strokes.
-      const base = viewOf(top.before, state.path);
-      if (!base) return;
-      const strokeIds = strokes.map((stroke) => stroke.id);
-      const node = { ...inkShapeNode(base, choice, drawn, encloses), id: nodeId };
-      state.apply(label, () => placeInkShape(removeInk(base, strokeIds), node, choice, encloses), {
-        selection: EMPTY_SELECTION,
-        amendKey: inkAmendKey(nodeId),
-      });
-      return;
-    }
-    // Something else happened since: change the shape where it stands, keeping its id, name and
-    // connectors, as a step of its own.
-    const fresh = inkShapeNode(state.document, choice, { x: current.x, y: current.y, width: current.width, height: current.height }, encloses);
-    const explicitText = current.textOrigin !== 'auto' && current.text ? { text: current.text, textOrigin: current.textOrigin } : {};
-    const next: DraftNode = { ...fresh, ...explicitText, id: nodeId, ...(current.parentId ? { parentId: current.parentId } : {}) };
-    state.apply(label, (doc) => {
-      const released = current.type === 'group' && choice !== 'boundary' ? setParent(doc, doc.nodes.filter((n) => n.parentId === nodeId).map((n) => n.id), current.parentId) : doc;
-      const nodes = released.nodes.map((n) => (n.id === nodeId ? next : n));
-      const replaced = { ...released, nodes };
-      return choice === 'boundary' ? reconcileMembershipOp(replaced, [nodeId, ...encloses]) : replaced;
-    }, { selection: EMPTY_SELECTION });
-  },
-
-  revertInkShape(nodeId, strokes) {
-    const state = get();
-    const top = state.history.past[state.history.past.length - 1];
-    if (top?.amendKey === inkAmendKey(nodeId) && samePath(top.path, state.path)) {
-      // Back exactly to before the drawing became a shape — and redo can still make it one again.
-      state.undo();
-      return;
-    }
-    if (!state.document.nodes.some((n) => n.id === nodeId)) return;
-    state.apply('Back to sketch', (doc) => addInk(removeElements(doc, [nodeId], []), strokes), { selection: EMPTY_SELECTION });
-  },
-
-  inkToConnector(strokeIds, source, target, directed, via) {
-    const state = get();
-    const sourceNode = state.document.nodes.find((n) => n.id === source);
-    const targetNode = state.document.nodes.find((n) => n.id === target);
-    if (!sourceNode || !targetNode || source === target) return null;
-    const joined = state.document.edges.some((e) => (e.source === source && e.target === target) || (e.source === target && e.target === source));
-    if (joined) {
-      useUiStore.getState().notify('Those two are already connected — your line stays a sketch.');
-      return null;
-    }
-    if (!roomFor(0, 1)) return null;
-    // An arrow says which way; what it carries is inferred exactly as a dragged connector's is. A
-    // plain line says only that the two are related, so it stays a plain association.
-    const relationship = directed ? inferRelationshipThroughJunctions(state.document, sourceNode, targetNode) : undefined;
-    const edge = createEdge({
-      source,
-      target,
-      directed,
-      kind: relationship?.kind,
-      semantic: relationship?.semantic,
-      async: relationship?.async,
-      semanticsOrigin: relationship ? 'inferred' : undefined,
-    });
-    // A path drawn by hand between the two is the route the person asked for: its corners are kept
-    // as the connector's bends, exactly as if they had been dragged there.
-    state.apply(
-      directed ? 'Draw connector' : 'Draw line',
-      (doc) => {
-        const drawn = addEdges(removeInk(doc, strokeIds), [edge]);
-        return via?.length ? setEdgeWaypointsOp(drawn, edge.id, via) : drawn;
-      },
-      { selection: EMPTY_SELECTION },
-    );
-    return get().document.edges.some((e) => e.id === edge.id) ? edge.id : null;
   },
 
   addNodesWithEdges(nodes, edges, label, flows = [], title) {
@@ -4861,7 +4747,7 @@ function sameIdList(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
-/* ----------------------------------------------------------- Smart Ink -- */
+/* ------------------------------------------------------------ Sketches -- */
 
 /** The chosen sketch strokes, as they are in the room. */
 function chosenInk(document: DraftDocument): DraftInk[] {
@@ -4880,10 +4766,6 @@ function withChosenInk<T extends { ink?: DraftInk[] }>(fragment: T, strokes: Dra
   return strokes.length > 0 ? { ...fragment, ink: strokes } : fragment;
 }
 
-function inkAmendKey(nodeId: string): string {
-  return `ink:${nodeId}`;
-}
-
 /** Ink selection that still names strokes in the room — after an erase, an undo, a remote change. */
 function pruneInkSelection(document: DraftDocument): void {
   const ui = useUiStore.getState();
@@ -4891,31 +4773,6 @@ function pruneInkSelection(document: DraftDocument): void {
   const present = new Set(inkOf(document).map((stroke) => stroke.id));
   const kept = ui.inkSelection.filter((id) => present.has(id));
   if (kept.length !== ui.inkSelection.length) ui.setInkSelection(kept);
-}
-
-/**
- * The element a drawing becomes. A Boundary drawn round shapes stacks beneath every boundary it
- * goes round, so it never covers them; everything else takes the next place on top.
- */
-function inkShapeNode(doc: DraftDocument, choice: InkShapeChoice, drawn: Box, encloses: readonly string[]): DraftNode {
-  const type = INK_CHOICE_TYPE[choice];
-  const box = boxForChoice(choice, drawn, defaultSizeFor(type));
-  const inside = new Set(encloses);
-  const enclosedBoundaries = doc.nodes.filter((n) => n.type === 'group' && inside.has(n.id));
-  const z =
-    choice === 'boundary'
-      ? enclosedBoundaries.length > 0
-        ? Math.min(...enclosedBoundaries.map((n) => n.z)) - 1
-        : Math.min(0, ...doc.nodes.filter((n) => inside.has(n.id)).map((n) => n.z)) - (encloses.length > 0 ? 1 : 0)
-      : doc.nodes.reduce((top, n) => Math.max(top, n.z), 0) + 1;
-  return createNode({ type, x: box.x, y: box.y, width: box.width, height: box.height, z, ...(choice === 'boundary' ? { text: 'Boundary' } : {}) });
-}
-
-/** Adds the shape a drawing became, homed by the rule a placed shape follows — and, for a Boundary,
- *  taking in the shapes drawn round. */
-function placeInkShape(doc: DraftDocument, node: DraftNode, choice: InkShapeChoice, encloses: readonly string[]): DraftDocument {
-  const homed = choice === 'boundary' ? [node.id, ...encloses] : [node.id];
-  return reconcileMembershipOp(addNodes(doc, [node]), homed);
 }
 
 /**
@@ -4978,8 +4835,6 @@ export function putDownAuthoring(): void {
     hoveredRecoveryParentId: null,
     openPointPopover: null,
     inkSelection: [],
-    inkSuggestion: null,
-    inkResolving: null,
     makeRoom: null,
     pencil: null,
     junctionPlacing: null,

@@ -5,8 +5,6 @@ import '../../styles/canvas.css';
 // The words of a presentation: only the editor presents, so they ship with it.
 import '../../styles/presentation.css';
 import { ExampleBanner } from './ExampleBanner';
-import { InkSuggestionPopover } from './ink/InkSuggestionPopover';
-import { cancelSmartInk, flushSmartInk } from '../../canvas/inkSession';
 import { StarterUpdateBanner } from './StarterUpdateBanner';
 import { StartersDialog } from '../Gallery/StartersDialog';
 import { FlowTraceBar } from './FlowTraceBar';
@@ -953,7 +951,6 @@ function EditorScreen({ session }: { session: DocumentSession }) {
             <ElementInspectorPopover buildCommandContext={buildCommandContext} />
           )}
           {!presenting && !tracing && <ExampleBanner onPresent={onPresent} />}
-          {!presenting && !tracing && <InkSuggestionPopover />}
           {!presenting && !tracing && <StarterUpdateBanner />}
           <StartersDialog onAdd={addStarter} />
           <FlowTraceBar />
@@ -1629,7 +1626,6 @@ export function useKeyboard({
           arm(null);
           // The Pencil goes down first: Escape is how you get back to selecting.
           if (useUiStore.getState().pencil) {
-            flushSmartInk();
             useUiStore.getState().setPencil(null);
             return;
           }
@@ -1882,25 +1878,15 @@ export function useKeyboard({
       }
 
       if (event.shiftKey || event.altKey) return;
-      // The Pencil: P picks it up (and, in hand, switches Sketch ↔ Smart Ink), H highlights, E erases.
+      // The Pencil: P picks it up to sketch, H highlights, E erases. Each key is one tool: pressed
+      // again, it keeps the tool it already has in hand.
       // Read-only canvases and presentations returned above; a view-only collaborator draws nothing.
       if (['p', 'h', 'e'].includes(event.key.toLowerCase()) && !(!focusIsOnCanvas() && keyboardFocusIsOnControl())) {
         if (useUiStore.getState().readOnly) return;
         event.preventDefault();
         if (event.repeat) return;
-        const ui = useUiStore.getState();
         const key = event.key.toLowerCase();
-        if (key === 'p') {
-          if (ui.pencil === 'pen') {
-            const smart = !ui.inkPrefs.smart;
-            if (!smart) cancelSmartInk();
-            ui.setInkPrefs({ smart });
-            ui.notify(smart ? 'Smart Ink — rough shapes and arrows become real ones.' : 'Sketch — ink stays as drawn.');
-          } else ui.setPencil('pen');
-        } else {
-          flushSmartInk();
-          ui.setPencil(key === 'h' ? 'highlighter' : 'eraser');
-        }
+        useUiStore.getState().setPencil(key === 'p' ? 'pen' : key === 'h' ? 'highlighter' : 'eraser');
         return;
       }
       // Not while someone is working a control from the keyboard — Tabbed onto a toolbar, panel or

@@ -26,14 +26,6 @@ const GLYPHS: Record<string, ReactElement> = {
       <path d="M3 17.2c1.6-1 3-1 4.4-.1s2.9.9 4.4 0" />
     </>
   ),
-  // Smart Ink: the pencil, and the clean shape its rough line became.
-  smart: (
-    <>
-      <path d="M3.4 11.6 4.1 8.9 9.6 3.4a1.5 1.5 0 0 1 2.1 2.1L6.2 11Z" />
-      <path d="M8.5 4.5l2 2" />
-      <rect x="10.5" y="11" width="7" height="5.6" rx="1.3" />
-    </>
-  ),
   highlighter: (
     <>
       <path d="M6.3 12.9 12.9 6.3a1.7 1.7 0 0 1 2.4 0l.4.4a1.7 1.7 0 0 1 0 2.4l-6.6 6.6Z" />

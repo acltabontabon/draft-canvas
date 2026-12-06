@@ -7465,8 +7465,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
 }
 
 .dc-ink-swatch:focus-visible,
-.dc-ink-size:focus-visible,
-.dc-ink-choice:focus-visible {
+.dc-ink-size:focus-visible {
   outline: 2px solid var(--dc-selection);
   outline-offset: -2px;
 }
@@ -7514,116 +7513,6 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
-}
-
-/* The suggestion strip's buttons. */
-.dc-ink-choice {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  padding: 0 9px 0 7px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: color-mix(in srgb, var(--dc-text) 62%, transparent);
-  font: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--dc-dur-fast) var(--dc-ease-out), color var(--dc-dur-fast) var(--dc-ease-out);
-}
-
-.dc-ink-choice:hover {
-  background: color-mix(in srgb, var(--dc-text) 7%, transparent);
-  color: var(--dc-text);
-}
-
-.dc-ink-choice[data-active='true'] {
-  background: var(--dc-selection-soft);
-  color: var(--dc-selection);
-  font-weight: 600;
-}
-
-.dc-ink-suggestion .dc-ink-sep {
-  flex: none;
-  width: 1px;
-  height: 18px;
-  margin: 0 2px;
-  background: var(--dc-border);
-}
-
-/* ── Smart Ink's offer ───────────────────────────────────────────────────────────────────────────
-   `ui/Editor/ink/InkSuggestionPopover.tsx`: a strip beside the drawing — what it became and what
-   else it could be. Screen space, like every canvas popover, so it keeps its size at any zoom. */
-.dc-ink-suggestion {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: var(--dc-z-popover);
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  padding: 3px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-overlay-radius);
-  background: var(--dc-surface);
-  box-shadow: var(--dc-shadow-panel);
-  pointer-events: all;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .dc-ink-suggestion {
-    animation: dc-ink-suggestion-in 200ms var(--dc-ease-out) 120ms both;
-  }
-}
-
-@keyframes dc-ink-suggestion-in {
-  from {
-    opacity: 0;
-  }
-}
-
-.dc-ink-suggestion .dc-ink-choice {
-  height: 26px;
-  font-size: 11.5px;
-}
-
-.dc-ink-suggestion .dc-tool-glyph {
-  width: 15px;
-  height: 15px;
-}
-
-/* The suggested choice, while nothing is chosen yet: a quiet dot beside its name. */
-.dc-ink-suggestion[data-mode='offer'] .dc-ink-choice[data-recommended='true']::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--dc-selection);
-}
-
-.dc-ink-suggestion-lead {
-  padding: 0 6px 0 8px;
-  color: var(--dc-text-faint);
-  font-family: var(--dc-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.dc-ink-choice-count {
-  min-width: 15px;
-  padding: 0 4px;
-  border-radius: var(--dc-radius-pill);
-  background: color-mix(in srgb, currentColor 14%, transparent);
-  font-size: 10px;
-  line-height: 15px;
-  text-align: center;
-}
-
-.dc-ink-keep {
-  color: var(--dc-text-faint);
 }
 
 /* ------------------------------------------------------- touch targets -- */
