@@ -343,8 +343,9 @@ const GAP = 14;
  *  Kept as an independent constant rather than imported, so this file can never regress the
  *  connector popover and vice versa. */
 const TOP_CLEARANCE = 56;
-/** `--dc-status-height: 32px` + margin — the status bar shows whenever this popover can. */
-const BOTTOM_CLEARANCE = 44;
+/** `--dc-status-height: 46px` (the status corners floating over the canvas's foot) + margin — the
+ *  corners show whenever this popover can. */
+const BOTTOM_CLEARANCE = 54;
 /** No left rail exists; just a small screen-edge margin. */
 const LEFT_CLEARANCE = 12;
 

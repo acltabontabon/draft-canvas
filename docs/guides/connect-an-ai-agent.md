@@ -96,7 +96,10 @@ agent changes only what was selected when it read the selection.
 
 ## Watch and undo
 
-- Longer requests show progress above the status bar, with **Show** for a new diagram.
+- While agent access is on, a small agent mark sits in the canvas's bottom-left corner. It counts
+  connected agents and turns the accent colour while one is changing a diagram; click it for
+  **Settings → AI agents**.
+- Longer requests show progress above the canvas's bottom corners, with **Show** for a new diagram.
 - **Cancel** works until the line says *Applying…*. After that, use Undo; each change is one undo
   step.
 - A change saves automatically if you had no unsaved edits. Otherwise you save it.

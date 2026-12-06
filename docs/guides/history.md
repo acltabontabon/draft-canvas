@@ -9,8 +9,10 @@ A revision is added after 30 seconds without changes, and at least every 2 minut
 drawing; change either in [Settings](#settings). If a diagram is open in two browser tabs, only one
 records its history.
 
-The clock beside the save mark in the status bar shows when history last recorded a change. Click
-it to **Open timeline**, **Add to history now** or open **History settings…**.
+The clock in the canvas's bottom-left corner opens a short journal of the diagram: the current
+version, when history last recorded it, and what is kept from before. From there, **Explore
+timeline**, **Add to history now** or open **History settings…**. Its last lines say where the
+diagram itself is kept and that history keeps earlier versions on this device.
 
 The clock shows words only when it needs you: **Continue history?**, **History paused**,
 **History paused: storage full** or **History unavailable**. In each case your diagram is still

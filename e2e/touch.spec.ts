@@ -115,7 +115,10 @@ test.describe('touch', () => {
   test('a long-press on empty canvas opens the Add menu', async ({ page, browserName }) => {
     await newCanvas(page, 'Touch long-press pane');
     await addService(page);
-    await hold(page, browserName, { x: 40, y: 760 }, 700);
+    // Empty canvas below the shape the fit centred, above the corners that float over the pane's foot.
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    const corner = (await page.locator('.dc-status-left').boundingBox())!;
+    await hold(page, browserName, { x: pane.x + pane.width / 2, y: corner.y - 24 }, 700);
     const menu = page.locator('.dc-context-menu');
     await expect(menu).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Service', exact: true })).toBeVisible();
@@ -169,6 +172,9 @@ test.describe('touch', () => {
 
   test("the create rail's chevron pages the tools that don't fit", async ({ page }) => {
     await newCanvas(page, 'Touch rail');
+    // With a shape drawn Present arrives beside Share and the rail has its least room; an empty
+    // canvas leaves it nearly enough, so the page is only a few pixels.
+    await addService(page);
     const rail = page.locator('.dc-create-rail');
     await expect(rail).toBeVisible();
     const more = page.getByRole('button', { name: 'Show more tools' });

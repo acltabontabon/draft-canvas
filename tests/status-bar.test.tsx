@@ -57,13 +57,46 @@ describe('StatusBar while editing', () => {
     useEditorStore.setState({ save: { status: 'error', conflict: 'deleted' } });
     mount(false);
     expect(screen.getByText('Keep this diagram')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '100%, fit to view' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Zoom, 100%' })).toBeInTheDocument();
     expect(screen.queryByText(/connectors/)).toBeNull();
   });
 
-  it('shows the zoom as a whole percentage that fits to view', () => {
+  it('shows the zoom as one whole percentage, with no − and + beside it', () => {
     mount(false);
-    expect(screen.getByRole('button', { name: '100%, fit to view' })).toHaveTextContent('100%');
+    expect(screen.getByRole('button', { name: 'Zoom, 100%' })).toHaveTextContent('100%');
+    expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Zoom out' })).toBeNull();
+  });
+
+  it('opens the zoom as a small dialog, and Escape gives focus back to the percentage', () => {
+    mount(false);
+    const value = screen.getByRole('button', { name: 'Zoom, 100%' });
+    fireEvent.click(value);
+    const dialog = screen.getByRole('dialog', { name: 'Zoom' });
+    expect(value).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('slider', { name: 'Zoom level' })).toHaveFocus();
+    for (const preset of ['50%', '100%', '200%']) expect(screen.getByRole('button', { name: preset })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '100%' })).toHaveAttribute('aria-pressed', 'true');
+    // Nothing drawn: nothing to fit, so no fit is offered.
+    expect(screen.queryByRole('button', { name: /Fit to view/ })).toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(dialog).not.toBeInTheDocument();
+    expect(value).toHaveFocus();
+  });
+
+  it('offers Fit selection only with something selected', async () => {
+    const { createNode } = await import('../src/document/factory');
+    const node = createNode({ type: 'service', x: 0, y: 0 });
+    useEditorStore.setState({ document: { ...createDocument('Shop'), nodes: [node] }, selection: { nodes: [], edges: [] } });
+    const first = mount(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom, 100%' }));
+    expect(screen.getByRole('button', { name: /Fit to view/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fit selection' })).toBeNull();
+    first.unmount();
+    useEditorStore.setState({ selection: { nodes: [node.id], edges: [] } });
+    mount(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom, 100%' }));
+    expect(screen.getByRole('button', { name: 'Fit selection' })).toBeInTheDocument();
   });
 });
 
@@ -122,7 +155,7 @@ describe('StatusBar after a save failed', () => {
     expect(screen.getByText('Storage full — not saved')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     expect(choices.exportCopy).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('button', { name: '100%, fit to view' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Zoom, 100%' })).toBeNull();
   });
 
   it('shows nothing extra while presenting when nothing failed, and does not replace a conflict choice', () => {
@@ -139,6 +172,7 @@ describe('StatusBar after a save failed', () => {
 describe('StatusBar controls say what they do', () => {
   it('names the zoom buttons through the shared tooltip, with the keys that are really bound', () => {
     mount(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom, 100%' }));
     const describedBy = (name: string) => {
       const button = screen.getByRole('button', { name });
       // Not the native title: it cannot carry a key, and it appeared on its own after a delay.
@@ -148,7 +182,16 @@ describe('StatusBar controls say what they do', () => {
     };
     expect(describedBy('Zoom in')).toMatch(/Shortcut .*\+/);
     expect(describedBy('Zoom out')).toMatch(/Shortcut .*[−-]/);
-    expect(describedBy('100%, fit to view')).toMatch(/Shortcut .*1/);
+  });
+
+  it('rests on the history mark alone: no lock, no "Saved" on screen, the words kept for a screen reader', async () => {
+    const { useEvolutionStore } = await import('../src/store/evolution/evolutionStore');
+    useEvolutionStore.setState({ capture: { kind: 'up-to-date' } });
+    useEditorStore.setState({ save: { status: 'saved' } });
+    const { container } = mount(false);
+    expect(container.querySelector('.dc-save svg')).toBeNull();
+    expect(container.querySelector('.dc-save-word')).toHaveAttribute('data-recede', 'hidden');
+    expect(container.querySelector('.dc-save')).toHaveTextContent('Saved locally');
   });
 
   it('leaves undo and redo to the keyboard and ⌘K, keeping the bar to one history control', () => {

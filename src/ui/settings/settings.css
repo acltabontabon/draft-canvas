@@ -1790,37 +1790,7 @@
     visibility 0s 220ms;
 }
 
-/* The status bar sinks away and gives its height to the canvas, and rises back the same way. A
-   ceiling is what moves: the bar has no height of its own to animate from. */
-.dc-status {
-  max-height: 72px;
-  transition:
-    max-height 280ms var(--dc-ease-out),
-    min-height 280ms var(--dc-ease-out),
-    padding 280ms var(--dc-ease-out),
-    opacity var(--dc-dur-slow) ease 60ms,
-    border-color var(--dc-dur-slow) ease,
-    background-color 320ms ease,
-    color 320ms ease,
-    visibility 0s;
-}
-
-.dc-editor[data-studio] .dc-status {
-  max-height: 0;
-  min-height: 0;
-  padding-block: 0;
-  overflow: hidden;
-  border-color: transparent;
-  visibility: hidden;
-  opacity: 0;
-  transition:
-    max-height 260ms cubic-bezier(0.4, 0, 0.6, 1),
-    min-height 260ms cubic-bezier(0.4, 0, 0.6, 1),
-    padding 260ms cubic-bezier(0.4, 0, 0.6, 1),
-    opacity var(--dc-dur) ease,
-    border-color var(--dc-dur) ease,
-    visibility 0s 260ms;
-}
+/* The status corners step back while Appearance is open: `ui/Editor/ambient/ambient.css`. */
 
 /*
  * A change of style arrives, it does not cut: the paper, the bars and the panel take their new
@@ -1867,10 +1837,8 @@
 @media (prefers-reduced-motion: reduce) {
   .dc-toolbar > :not(.dc-toolbar-lead),
   .dc-depth,
-  .dc-status,
   .dc-editor[data-studio] .dc-toolbar > :not(.dc-toolbar-lead),
-  .dc-editor[data-studio] .dc-depth,
-  .dc-editor[data-studio] .dc-status {
+  .dc-editor[data-studio] .dc-depth {
     transition: none;
     transform: none;
   }

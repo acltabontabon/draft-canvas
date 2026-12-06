@@ -106,7 +106,8 @@ test('two tabs editing the same 1.x diagram keep exactly one original', async ({
   const other = await context.newPage();
   await openDiagram(page, 'v34-bff');
   await openDiagram(other, 'v34-bff');
-  await Promise.all([create(page, 'Service', { x: 520, y: 420 }), create(other, 'Service', { x: 700, y: 420 })]);
+  // Clear of every drawn shape: the strip right of the Streaming platform boundary, under any fit.
+  await Promise.all([create(page, 'Service', { x: 1150, y: 220 }), create(other, 'Service', { x: 1150, y: 460 })]);
   // One saves; the other finds the row changed and asks.
   await expect
     .poll(async () => (await page.locator('.dc-save-conflict').count()) + (await other.locator('.dc-save-conflict').count()), { timeout: 15_000 })

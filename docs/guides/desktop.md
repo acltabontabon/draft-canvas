@@ -18,8 +18,9 @@ or **More info → Run anyway** in Windows SmartScreen.
 ## Quick Draft
 
 Choose **Quick Draft** on Home (`⌘N`) and start drawing, with no name or folder. Quick Drafts stay
-under **Continue working** on Home, across restarts, until you save or delete them. **Try an
-example** opens a ready-made one.
+under **Continue working** on Home, across restarts, until you save or delete them. Once you have
+drawn something, **Save…** appears in the canvas's bottom-left corner. **Try an example** opens a
+ready-made one.
 
 ![Desktop Home with Quick Draft, Open file and Connect an agent.](../media/guides/desktop-home.png)
 
@@ -89,7 +90,7 @@ proposes on the canvas. Set it up in **Settings → AI agents**: see
 | --- | --- |
 | **General** | What closing the window does |
 | **Appearance** | Your style, and using it in the open diagram |
-| **Canvas** | Next-shape suggestions. **Canvas Settings…** in the menu bar and the sliders button in the status bar open this page |
+| **Canvas** | Next-shape suggestions. **Canvas Settings…** in the menu bar and the palette button in the canvas's bottom-right corner open this page |
 | **History** | Recording and publishing each diagram's history; see [Diagram history](history.md#settings) |
 | **Collaboration** | Peer-to-peer or a custom relay, and your relays; see [Use your own relay](collaborating.md#use-your-own-relay) |
 | **AI agents** | Agent access; see [Connect an AI agent](connect-an-ai-agent.md) |

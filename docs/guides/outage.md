@@ -15,7 +15,7 @@ data store, or publishing to or consuming from a queue. Then:
 
 - Right-click a Service, Queue or Data Store → **Take down**, a Boundary → **Take everything inside
   down**, or a connector → **Take this connection down**.
-- Or select one and click **Outage** in the status bar, or run **Take down** from `⌘K`.
+- Or select one and click **Outage** in the canvas's bottom-right corner, or run **Take down** from `⌘K`.
 - Click **Outage** with nothing selected to [see every outage at once](#see-every-outage-at-once).
 
 While it is open, click another shape or connector to take that down instead. The card at the

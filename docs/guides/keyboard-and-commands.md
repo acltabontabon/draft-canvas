@@ -41,7 +41,7 @@ suggestions** from `⌘K`, or use the switch on the **Canvas** tab of
 | Hold `⌥` while dragging or resizing | Turn off [snapping](shapes-and-connectors.md#line-things-up) |
 | Hold `Shift` and rest on a shape | Light up everything its data comes from and feeds |
 | `⇧1` | Fit the diagram in view |
-| `⌘+` / `⌘−` / `⌘0` | Zoom in / out / to 100% |
+| `⌘+` / `⌘−` / `⌘0` | Zoom in / out / to 100%; the percentage in the canvas's bottom-right corner opens a slider, presets and fit |
 | `Space` + drag | Pan (scrolling also pans) |
 | `⌘↓` / `⌘↑` | [Look inside](depth.md) the selected shape / back out, to the view you left; `⌘↓` also steps into a selected sequence |
 | `⌥O` | Outline: arrows move and expand, `Enter` edits, `Esc` closes |

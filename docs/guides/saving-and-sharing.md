@@ -4,16 +4,17 @@ Where your diagrams are kept, and how to back them up, export, import and share 
 
 ## Save your work
 
-- **Web:** diagrams save automatically in this browser profile. Wait for **Saved locally** before
-  closing.
+- **Web:** diagrams save automatically in this browser profile. While a change is on its way to
+  storage, a small dot shows beside the history clock in the canvas's bottom-left corner; **Saved**
+  shows for a moment once it is stored. Wait for the dot to clear before closing.
 - **Desktop:** `⌘S` saves to a file; see [desktop files](desktop.md#files).
 
 Browser diagrams don't sync between devices, browsers or sites, and clearing site data deletes them.
-If the status bar says **In memory only**, nothing is stored: export before closing. If another tab
+If the bottom-left corner says **In memory only**, nothing is stored: export before closing. If another tab
 changed the same diagram, choose **Keep both** (your changes become a copy beside it), **Keep mine**
 or **Load the other tab's**.
 
-If a save fails, the status bar says why and offers **Retry**, **Export** and **Leave without
+If a save fails, the bottom-left corner says why and offers **Retry**, **Export** and **Leave without
 saving**. **Export** downloads the diagram as it is on screen. To free space, export first, then
 delete diagrams you no longer need from the Library and delete them for good from **Recently
 deleted** ([The Library](library.md#delete-and-restore)).

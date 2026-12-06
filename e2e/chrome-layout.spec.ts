@@ -22,7 +22,7 @@ const MINIMUM = { width: 713, height: 500 };
 
 test.describe('the smallest window the editor is shown in', () => {
   for (const width of [MINIMUM.width, 760]) {
-    test(`the status bar holds together at ${width}px with every chip on it: nothing overflows or runs under the undo and zoom cluster`, async ({ page }) => {
+    test(`the status corners hold together at ${width}px with every chip on them: nothing overflows the window or runs into the other corner`, async ({ page }) => {
       await page.setViewportSize({ width, height: 700 });
       await newCanvas(page, `Status bar ${width}`);
       // Every chip the bar can carry at once. Stand-ins with exactly the classes the real ones have,
@@ -45,8 +45,9 @@ test.describe('the smallest window the editor is shown in', () => {
         return {
           overflows: element.scrollWidth > element.clientWidth,
           overlap: left.left < right.right && right.left < left.right && left.top < right.bottom && right.top < left.bottom,
+          // The corners float over the canvas, inset from its edges: measured against the layer's own box.
           rightEdge: right.right,
-          width: element.clientWidth,
+          width: element.getBoundingClientRect().right,
         };
       });
       expect(bar.overflows).toBe(false);
@@ -166,9 +167,9 @@ test.describe('a coarse pointer', () => {
       page.locator(selector).evaluateAll((elements) =>
         elements.filter((element) => getComputedStyle(element).display !== 'none').map((element) => Math.round(element.getBoundingClientRect().height)),
       );
-    // The status bar: zoom out / in and the percentage, Appearance, Help.
+    // The canvas's right corner: the zoom percentage, Appearance, Help.
     const status = await heights('.dc-status .dc-status-right button');
-    expect(status.length).toBeGreaterThanOrEqual(4);
+    expect(status.length).toBeGreaterThanOrEqual(3);
     for (const height of status) expect(height).toBeGreaterThanOrEqual(40);
 
     // The selected shape's popover: every control in its row.
@@ -194,8 +195,8 @@ test('a mouse keeps the compact chrome in a small window too', async ({ page }) 
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(false);
   await create(page, 'Service', { x: 200, y: 300 });
   await page.locator('.dc-node').first().click();
-  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
-  expect((await zoomIn.boundingBox())!.height).toBeLessThan(36);
+  const zoom = page.locator('.dc-zoom-value');
+  expect((await zoom.boundingBox())!.height).toBeLessThan(36);
 });
 
 test('the Add to canvas picker stays inside the shortest window the editor has, and the keyboard’s row is always in view', async ({ page }) => {

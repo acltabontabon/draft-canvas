@@ -6,7 +6,7 @@ changes a diagram, and none of it asks a model.
 
 ## In the editor
 
-When the drawing has something to say, the status bar shows a quiet count, such as **2 notes**. Click
+When the drawing has something to say, the canvas's bottom-right corner shows a quiet count, such as **2 notes**. Click
 it, or choose **Check this diagram** from the command palette (`⌘K`), to open the list.
 
 - Each row is one finding, in every view of the file: a queue nothing consumes, a database two
@@ -29,7 +29,7 @@ read: these checks read what exists.**
 
 Tick **Include proposed** in the list's header to read the design as it would be, with the change in
 it. The box is there only when something is proposed, starts unticked for every diagram you open,
-and is never saved or shared. The count in the status bar always reads what exists.
+and is never saved or shared. The count in the corner always reads what exists.
 
 A part drawn in several views exists when any drawing of it does: a drawing marked proposed in one
 view is then only a drawing, and the part is read in every view.
