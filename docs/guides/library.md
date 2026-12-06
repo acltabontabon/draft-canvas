@@ -3,9 +3,18 @@
 Every diagram you keep, as it looks, in one place: in a browser, the diagrams stored in it; in the
 desktop app, your project folders, recent files and Quick Drafts.
 
-Home shows two rows together: **Continue working**, with pinned diagrams first and then what you
-worked on last, and **Projects**. Choose **View all** to open the Library. **Home** at the top left
-goes back.
+Home shows a few of the diagrams you worked on last (**Continue working**, pinned ones first) and
+a few of your **Projects**. The Library holds all of them.
+
+In the desktop app, Home is the headline with **Quick Draft** and one small shelf beneath it, as
+wide as what is on it; with nothing to come back to yet there is no shelf. **Library**, at the top
+right beside the search, opens the Library, and **Home** at its top left goes back. Home fits one
+screen in an ordinary window, shrinking its picture before your previews, and scrolls only in a
+very small or zoomed one. A Quick Draft nothing has been drawn on waits behind the diagrams that
+hold work, and only one is shown; none is ever deleted for it. **Add project…** is in the Library's
+header, and **Clear recent** is in its **Recent** view; both are also in `⌘K` on Home.
+
+In a browser, **View all** on Home opens the Library.
 
 Draft Canvas can open on the diagram you had open last instead of Home: in the desktop app, choose
 **Settings → General → When Draft Canvas opens**; in a browser, search Home for **Open the last
@@ -122,7 +131,7 @@ deleted**, with **Undo**. Nothing asks first, because nothing is gone yet:
   moves it to the system's Trash (the Recycle Bin on Windows). Move it out of the Trash into its
   folder again and the project shows it again.
 
-**Recently deleted** shows in the rail and on Home only while something is in it.
+**Recently deleted** shows in the rail (and on the web Home) only while something is in it.
 
 A browser backup keeps what is in Recently deleted there after a restore. Versions of Draft Canvas
 from before Recently deleted show a deleted browser diagram as an ordinary one, and don't show a

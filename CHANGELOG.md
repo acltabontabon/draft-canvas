@@ -295,6 +295,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Added
 
+- **A thought for the day** — Home's headline changes from day to day: forty of them, each set by
+  hand with its own emphasis and pencil mark, one a day and none twice until all have had a turn.
+  It begins with *It starts with a thought.* and stays the same all day. Kept on this computer
+  only; nothing to set.
 - **Changes waiting, on Home** — When the folder of a closed diagram's source has changed, Home
   reads it again and the diagram's tile says **3 changes to review** without the diagram being
   opened. Nothing is changed or kept but that line, and a branch you have not reviewed in that
@@ -309,6 +313,16 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **Home, a studio** — Home is the headline with **Quick Draft**, and under it one small shelf:
+  the diagrams you were working on and your projects, each group as wide as what is in it and
+  centred together. It fits one screen in an ordinary window, shrinking the picture before the
+  previews, and scrolls only in a very small or zoomed one. With nothing to come back to, the
+  headline stands alone. **Library**, beside the search, is the way to everything else: all
+  diagrams and projects, **Add project…**, **Clear recent** (in **Recent**) and Recently deleted;
+  the same are in `⌘K`. Diagrams you have drawn on come before blank Quick Drafts (nothing is
+  deleted) and a long title keeps to one line. The connectors draw themselves in as Home opens,
+  **Quick Draft** straightens when you reach for it and a project's sheets fan out; none of it
+  moves when motion is reduced. <!-- highlight -->
 - **Connect your agent** — Settings → AI agents opens on whether an agent is connected, with
   one-click setup for an agent found on your computer.
 

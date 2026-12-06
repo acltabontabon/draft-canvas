@@ -1,15 +1,26 @@
+/* The scene's size is one number, `--hero`, which Home sets from the room the window has: 1 is the
+   drawing as designed (a 810 by 270 map), less where the window is short, more where nothing else
+   is yet on the page. Positions are the design's own, in the map's units, times that number; a
+   satellite is placed by its centre so the connector meets it at any size. */
 .dc-living {
+  --k: var(--hero, 1);
   width: 100%;
   max-width: 810px;
   margin: 0 auto;
 }
 
+/* The words may be as wide as the stage, wider than the map beneath them: a long headline, or one
+   in a wider serif than it was composed in, keeps to its lines where there is room for them. */
 .dc-living-heading {
+  position: relative;
+  left: 50%;
+  width: min(1040px, calc(100vw - 48px));
+  translate: -50% 0;
   text-align: center;
 }
 
 .dc-living-eyebrow {
-  margin: 0 0 18px;
+  margin: 0 0 calc(18px * var(--k));
   color: var(--dc-text-muted);
   font-size: 10px;
   font-weight: 500;
@@ -21,7 +32,8 @@
   margin: 0;
   color: var(--dc-text);
   font-family: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
-  font-size: clamp(38px, 4.2vw, 58px);
+  /* `headlineSize` in `homeFit.ts` is the same line: Home reserves the height this makes. */
+  font-size: calc(30px + 28px * min(var(--k), 1.3));
   font-weight: 400;
   letter-spacing: -0.04em;
   line-height: 1.15;
@@ -33,15 +45,33 @@
 }
 
 .dc-living-subtitle {
-  margin: 14px 0 0;
+  /* Clear of whatever pencil mark runs under the headline's last line. */
+  margin: calc(20px * var(--k)) 0 0;
   color: var(--dc-text-muted);
   font-size: 14px;
+  line-height: 20px;
 }
 
 .dc-living-map {
   position: relative;
-  height: 270px;
-  margin-top: 20px;
+  height: calc(270px * var(--k));
+  margin-top: calc(14px * var(--k));
+}
+
+/* The faintest light on the desk where the work begins: felt more than seen, and no gradient
+   anywhere else. It sits under the connectors and everything they join. */
+.dc-living-map::before {
+  content: '';
+  position: absolute;
+  /* Never past the scene's foot: with no shelf beneath, that would be the page's own edge. */
+  inset: -18% 0 0;
+  background: radial-gradient(ellipse 50% 52% at 50% 54%, color-mix(in srgb, var(--dc-library-action) 4%, transparent), transparent 100%);
+  pointer-events: none;
+}
+
+/* On a dark desk the same light needs a little more to be there at all. */
+:root[data-theme='dark'] .dc-living-map::before {
+  background: radial-gradient(ellipse 50% 52% at 50% 54%, color-mix(in srgb, var(--dc-library-action) 8%, transparent), transparent 100%);
 }
 
 .dc-living-wires {
@@ -58,6 +88,7 @@
   stroke: var(--dc-text-faint);
   stroke-width: 1.1;
   opacity: 0.65;
+  transition: stroke var(--dc-dur-fast) ease, opacity var(--dc-dur-fast) ease;
 }
 
 .dc-living-wires circle {
@@ -66,12 +97,21 @@
   stroke-width: 1;
 }
 
+/* A satellite answers along its own connector: the line takes the accent while the pointer or focus
+   is on it. Only the home scene carries this, so the rule reaches no shape on a canvas. */
+.dc-living-map:has(.dc-living-satellite[data-wire='example']:is(:hover, :focus-within)) path[data-wire='example'],
+.dc-living-map:has(.dc-living-satellite[data-wire='open']:is(:hover, :focus-within)) path[data-wire='open'],
+.dc-living-map:has(.dc-living-satellite[data-wire='companion']:is(:hover, :focus-within)) path[data-wire='companion'] {
+  stroke: var(--dc-selection);
+  opacity: 1;
+}
+
 .dc-living-start {
   position: absolute;
-  top: 73px;
+  top: calc(127px * var(--k));
   left: 34%;
   width: 32%;
-  transform: rotate(-2deg);
+  translate: 0 -50%;
 }
 
 .dc-living .dc-living-primary {
@@ -80,10 +120,11 @@
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 108px;
+  height: calc(78px + 30px * var(--k));
+  min-height: 0;
   max-height: none;
   margin: 0;
-  padding: 19px 22px;
+  padding: 0 22px;
   border: 0;
   border-radius: 9px;
   background: var(--dc-library-action);
@@ -92,11 +133,32 @@
   text-align: left;
   cursor: pointer;
   box-shadow: 7px 7px 0 var(--dc-selection-soft);
+  transform: rotate(-2deg);
   transition: filter var(--dc-dur-fast) ease;
 }
 
 .dc-living .dc-living-primary:hover {
   filter: brightness(1.06);
+}
+
+/* Picked up: the card straightens and lifts off its shadow, a hand's worth, and settles back. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-living .dc-living-primary {
+    transition:
+      filter var(--dc-dur-fast) ease,
+      transform var(--dc-dur) var(--dc-ease-out),
+      box-shadow var(--dc-dur) var(--dc-ease-out);
+  }
+
+  .dc-living .dc-living-primary:is(:hover, :focus-visible) {
+    box-shadow: 9px 10px 0 var(--dc-selection-soft);
+    transform: rotate(0deg) translate(-1px, -2px);
+  }
+
+  .dc-living .dc-living-primary:active {
+    box-shadow: 4px 4px 0 var(--dc-selection-soft);
+    transform: rotate(0deg) translate(2px, 2px);
+  }
 }
 
 .dc-living .dc-living-primary:focus-visible {
@@ -106,7 +168,7 @@
 
 .dc-living-primary > svg {
   position: absolute;
-  top: 25px;
+  top: calc(16px + 9px * var(--k));
   left: 22px;
 }
 
@@ -114,7 +176,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -132,7 +194,7 @@
 
 .dc-living-primary kbd {
   position: absolute;
-  top: 23px;
+  top: calc(14px + 9px * var(--k));
   right: 17px;
   flex-shrink: 0;
   min-width: 0;
@@ -146,6 +208,7 @@
 
 .dc-living-satellite {
   position: absolute;
+  translate: 0 -50%;
 }
 
 .dc-living-satellite .dc-button {
@@ -168,26 +231,27 @@
   color: var(--dc-selection);
 }
 
+/* Each is a little off true, as if set down by hand. */
 .dc-living-example {
-  top: 40px;
+  top: calc(67px * var(--k));
   left: 7%;
-  transform: rotate(-4deg);
+  rotate: -4deg;
 }
 
 .dc-living-open {
-  top: 48px;
+  top: calc(74px * var(--k));
   right: 3%;
-  transform: rotate(3deg);
+  rotate: 3deg;
 }
 
 .dc-living-companion {
+  top: calc(214px * var(--k));
   right: 6%;
-  bottom: 32px;
 }
 
 .dc-living-note {
   position: absolute;
-  bottom: 27px;
+  bottom: calc(27px * var(--k));
   left: 10%;
   margin: 0;
   color: var(--dc-text-muted);
@@ -197,10 +261,74 @@
   transform: rotate(-5deg);
 }
 
+/* Arriving: the words rise one after another and the connectors draw themselves in, then the
+   places they reach settle. About half a second, never in the way (every control is live from the
+   first frame), and not at all when motion is reduced. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-living-heading > * {
+    animation: dc-living-rise 380ms var(--dc-ease-out) both;
+    animation-delay: calc(var(--n, 0) * 70ms);
+  }
+
+  .dc-living-eyebrow {
+    --n: 0;
+  }
+
+  .dc-living-heading h2 {
+    --n: 1;
+  }
+
+  .dc-living-subtitle {
+    --n: 2;
+  }
+
+  .dc-living-wires path {
+    stroke-dasharray: 1;
+    animation: dc-living-draw 520ms var(--dc-ease-out) 260ms both;
+  }
+
+  .dc-living-wires circle,
+  .dc-living-satellite,
+  .dc-living-note {
+    animation: dc-living-settle 300ms var(--dc-ease-out) 380ms both;
+  }
+
+  .dc-living-start {
+    animation: dc-living-settle 300ms var(--dc-ease-out) 180ms both;
+  }
+}
+
+@keyframes dc-living-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes dc-living-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes dc-living-settle {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (max-width: 720px) {
   .dc-living-map {
     height: 310px;
     margin-top: 24px;
+  }
+
+  .dc-living-start,
+  .dc-living-satellite {
+    translate: none;
   }
 
   .dc-living-wires {
