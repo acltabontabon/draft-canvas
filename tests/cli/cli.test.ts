@@ -10,6 +10,7 @@ import { createDocument, createEdge, createNode } from '../../src/document/facto
 import type { DraftDocument, DraftNode, SourceEvidence } from '../../src/document/types';
 import { serializeDocument } from '../../src/export/project';
 import { line, plainStore, reshaped, shape, storeDrawnThrice } from '../fixtures/drawnAgain';
+import { scrubDir, symlinksAllowed } from '../platform';
 
 const dir = mkdtempSync(join(tmpdir(), 'draftcanvas-cli-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -236,7 +237,7 @@ describe('the repository reader', () => {
     expect((await reader.read('src')).status).toBe('unreadable');
   });
 
-  it('does not follow a link out of the folder, or list through one', async () => {
+  it.skipIf(!symlinksAllowed)('does not follow a link out of the folder, or list through one', async () => {
     symlinkSync(join(dir, 'secret.txt'), join(repo, 'src', 'leak.txt'));
     symlinkSync(dir, join(repo, 'up'));
     const linked = fileSystemReader(repo);
@@ -263,7 +264,7 @@ describe('the repository reader', () => {
     expect(await fileSystemReader(repo, { ...REPO_LIMITS, maxDepth: 0 }).list()).toMatchObject({ truncated: true });
   });
 
-  it('never opens version-control metadata, whatever a diagram cites', async () => {
+  it.skipIf(!symlinksAllowed)('never opens version-control metadata, whatever a diagram cites', async () => {
     const checkout = join(dir, 'checkout');
     for (const vcs of ['.git', '.hg', '.svn', '.GIT']) {
       mkdirSync(join(checkout, vcs, 'refs'), { recursive: true });
@@ -395,14 +396,14 @@ describe('draftcanvas on a diagram where every part is drawn once', () => {
       waivers: [],
     }),
   );
-  const text = async (...args: string[]) => (await main(args)).stdout.split(pinned).join('<dir>');
+  const text = async (...args: string[]) => scrubDir((await main(args)).stdout, pinned);
   /** A JSON report as one value: the folder and the tool's version, which are not the diagram's, taken out. */
   const report = async (...args: string[]) => {
     const parsed = JSON.parse((await main([...args, '--json'])).stdout);
     parsed.tool.version = 'x';
     // As it always was but for the document format it names, which moves with every new field.
     if (parsed.diagram) parsed.diagram.format = 38;
-    return fingerprint(JSON.stringify(parsed).split(pinned).join('<dir>'));
+    return fingerprint(scrubDir(JSON.stringify(parsed), pinned));
   };
 
   it('prints inspect as it always has', async () => {

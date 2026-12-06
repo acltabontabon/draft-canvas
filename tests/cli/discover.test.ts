@@ -11,6 +11,7 @@ import { createDocument, createEdge, createNode } from '../../src/document/facto
 import { withSources } from '../../src/document/sources';
 import { parseSnapshot, type Snapshot } from '../../src/discovery';
 import { serializeDocument } from '../../src/export/project';
+import { scrubDir, symlinksAllowed } from '../platform';
 
 const dir = mkdtempSync(join(tmpdir(), 'draftcanvas-discover-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -138,7 +139,7 @@ describe('draftcanvas discover', () => {
     }
   });
 
-  it('never reads through a link that leaves the repository', async () => {
+  it.skipIf(!symlinksAllowed)('never reads through a link that leaves the repository', async () => {
     const linked = repository('linked');
     writeFileSync(join(dir, 'outside-compose.yml'), 'services:\n  leaked-service: {}\n');
     symlinkSync(join(dir, 'outside-compose.yml'), join(linked, 'compose.yml'));
@@ -276,7 +277,7 @@ describe('draftcanvas check prints what it did before discovery read Compose fil
   };
   const file = join(dir, 'shop.draftcanvas');
   writeFileSync(file, serializeDocument(document));
-  const scrub = (text: string) => text.split(dir).join('<dir>');
+  const scrub = (text: string) => scrubDir(text, dir);
 
   it('as text, byte for byte', async () => {
     const result = await main(['check', file, '--repo', pinned, '--today', '2026-01-01']);
