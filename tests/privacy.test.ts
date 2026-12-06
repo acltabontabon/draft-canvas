@@ -99,7 +99,7 @@ describe('the headless CLI reads files and nothing else', () => {
 
   it('writes only the output file it is given', () => {
     const writers = files.filter((file) => /\b(writeFileSync|writeFile|appendFile\w*|rm(Sync)?|unlink\w*|rename\w*|mkdir\w*|copyFile\w*)\s*\(/.test(code(file)));
-    expect(writers.map((file) => relative(ROOT, file))).toEqual(['cli/commands.ts']);
+    expect(writers.map((file) => relative(ROOT, file).split(sep).join('/'))).toEqual(['cli/commands.ts']);
     expect(code(join(ROOT, 'cli', 'commands.ts')).match(/\bwriteFileSync\s*\(/g)).toHaveLength(1);
   });
 });
