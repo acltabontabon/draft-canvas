@@ -1405,9 +1405,13 @@ kbd {
   clip-path: inset(calc(-1 * var(--dc-toolbar-height, var(--dc-bar-height))) 0 0 0);
 }
 
-.dc-editor[data-authoring] .dc-canvas .react-flow__background {
-  top: calc(-1 * var(--dc-toolbar-height, var(--dc-bar-height)));
-  height: calc(100% + var(--dc-toolbar-height, var(--dc-bar-height)));
+/* The grid, drawn 240px above the canvas's box (`canvas/CanvasGrid.tsx`, which shifts the pattern
+   back so no dot moves); the clip above shows the header's height of it. `!important`: React Flow
+   sizes the grid with inline styles, which is how an earlier rule here stopped applying and left a
+   plain band behind the header. */
+.dc-canvas .react-flow__background.dc-grid-bleed {
+  top: -240px !important;
+  height: calc(100% + 240px) !important;
 }
 
 /* The islands. The lead is not one: the back arrow and diagram's name sit on the sheet, like the
