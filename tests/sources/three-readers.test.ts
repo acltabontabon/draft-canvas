@@ -6,6 +6,7 @@ import { fileSystemReader } from '../../cli/repo';
 import { REPO_LIMITS } from '../../src/checks/evidence/reader';
 import { composeProvider, discover, manifestProvider, type ReadResult, type RepoReader } from '../../src/discovery';
 import { directoryHandleReader } from '../../src/sources/directoryReader';
+import { symlinksAllowed } from '../platform';
 import { folder, type Tree } from './support';
 
 /**
@@ -46,26 +47,27 @@ beforeAll(() => {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), text);
   }
-  for (const [path, target] of Object.entries(fixture.links)) symlinkSync(join(dir, target), join(dir, path));
+  // Without them the folder on disk is not the fixture, so only the browser's reading of it is held to it.
+  if (symlinksAllowed) for (const [path, target] of Object.entries(fixture.links)) symlinkSync(join(dir, target), join(dir, path));
   onDisk = fileSystemReader(dir, undefined, 'source');
 });
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe.each([
-  ['the command line, reading a source', () => onDisk],
-  ['a folder picked in a browser', () => directoryHandleReader(folder(asHandles()))],
-] as const)('%s', (_name, reader) => {
-  it('lists exactly what every reader lists', async () => {
+  ['the command line, reading a source', () => onDisk, true],
+  ['a folder picked in a browser', () => directoryHandleReader(folder(asHandles())), false],
+] as const)('%s', (_name, reader, onDiskLinks) => {
+  it.skipIf(onDiskLinks && !symlinksAllowed)('lists exactly what every reader lists', async () => {
     expect(await reader().list()).toEqual({ paths: fixture.listed, truncated: false });
   });
 
-  it.each(Object.entries(fixture.reads))('answers %s as every reader does', async (path, expected) => {
+  it.skipIf(onDiskLinks && !symlinksAllowed).each(Object.entries(fixture.reads))('answers %s as every reader does', async (path, expected) => {
     expect(await reader().read(path)).toEqual(expected);
   });
 });
 
-describe('the same folder is the same snapshot from each reader', () => {
+describe.skipIf(!symlinksAllowed)('the same folder is the same snapshot from each reader', () => {
   const snapshotOf = (reader: RepoReader) => discover(reader, { source: { id: 'src_shop', name: 'shop' }, providers: [composeProvider, manifestProvider], now: () => 0 });
 
   it('finds the same facts in the same files, and nothing from what is never read', async () => {
@@ -146,7 +148,7 @@ describe('a file with a second name', () => {
   });
 });
 
-describe('the command line, reading what a diagram cites', () => {
+describe.skipIf(!symlinksAllowed)('the command line, reading what a diagram cites', () => {
   it('lists as it always has, and opens no file whose name says it holds credentials', async () => {
     const cited = fileSystemReader(dir);
     const listing = await cited.list();
