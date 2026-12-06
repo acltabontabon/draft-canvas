@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { desktopNotes, majorNotice } from '../../scripts/update-manifest.mjs';
 import { installMockShell } from './mockShell';
 import { chooseWorkFile } from './explorer';
+import { documentText, reloadSeeded } from './seed';
 
 /**
  * The desktop app's flow, end to end in the browser: the real editor and the real controller, with
@@ -19,49 +20,6 @@ test.beforeEach(async ({ page }) => {
   await installMockShell(page);
 });
 
-/**
- * The reload that lets a test's seed (an init script) reach the faked shell. The app warms the editor
- * chunk once the page is idle (`App.tsx`), and a reload landing mid-import made WebKit report it as
- * "Importing a module script failed" (a page error some tests count as a crash) or fail the reload
- * itself with "WebKit encountered an internal error". Importing the same module here waits for that
- * graph — a module loads once — so the warm-up has nothing left to fetch, whenever it fires.
- * The desktop shell also renders Home, Settings and AgentActivity as lazy chunks at start-up; a
- * reload that cut Home or Settings off mid-import failed the same way (6 runs in 15), so this waits
- * for every chunk `App.tsx` loads before anyone asks. The library's worker is started at boot too
- * and loads a module graph of its own; a reload that cancelled it was reported the same way (1 run
- * in 6), so this also waits for the worker's first answer.
- */
-async function reloadSeeded(page: Page) {
-  await page.evaluate(async () => {
-    await Promise.all([
-      import('/src/ui/Editor/EditorScreen.tsx'),
-      import('/src/desktop/ui/DesktopHome.tsx'),
-      import('/src/desktop/ui/settings/SettingsDialog.tsx'),
-      import('/src/desktop/ui/AgentActivity.tsx'),
-    ]);
-    const { libraryHost } = await import('/src/host/library.ts');
-    for (let i = 0; i < 200 && !libraryHost(); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
-    // A search is answered by the worker once its modules have loaded.
-    await libraryHost()?.search('ready');
-  });
-  await page.reload();
-}
-
-/** A `.draftcanvas` file's text, made the way the app makes one. */
-async function documentText(page: Page, title: string, nodes = 0): Promise<string> {
-  return page.evaluate(
-    async ({ title, nodes }) => {
-      const { createDocument, createNode } = await import('/src/document/factory.ts');
-      const { addNodes } = await import('/src/document/operations.ts');
-      const { serializeDocument } = await import('/src/export/project.ts');
-      const doc = createDocument(title);
-      const shapes = Array.from({ length: nodes }, (_, index) => createNode({ type: 'service', x: 100 + index * 200, y: 100 }));
-      return serializeDocument(nodes > 0 ? addNodes(doc, shapes) : doc);
-    },
-    { title, nodes },
-  );
-}
-
 async function drawService(page: Page, at = { x: 300, y: 220 }) {
   await page.getByRole('button', { name: 'Service', exact: true }).click();
   await page.locator(CANVAS).click({ position: at });
@@ -69,13 +27,22 @@ async function drawService(page: Page, at = { x: 300, y: 220 }) {
 
 const status = (page: Page) => page.locator('.dc-status-left');
 
+/** Home keeps one way to everything kept: the Library, where a project is added. */
+const openLibrary = (page: Page) => page.getByRole('button', { name: 'Library', exact: true }).click();
+const backHome = (page: Page) => page.locator('.dc-ws-crumb-home').click();
+async function addProjectFromHome(page: Page) {
+  await openLibrary(page);
+  await page.getByRole('button', { name: 'Add project…', exact: true }).click();
+}
+
 test('opens on its own Home, not the browser’s library', async ({ page }) => {
   await page.goto('/');
 
   await expect(page.getByRole('button', { name: 'New Quick Draft' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open file…' })).toBeVisible();
-  // A first run offers Projects; empty history tabs stay out of the way.
-  await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
+  // A first run is the hero alone: no empty shelf, and the Library one press away.
+  await expect(page.locator('.dc-desk-shelf')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Library', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Recent' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Drafts' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Starters' })).toHaveCount(0);
@@ -117,10 +84,11 @@ test('Projects browses folders in-app, cancels without linking, and adds the sel
   await page.goto('/');
   const text = await documentText(page, 'Overview', 2);
   await page.evaluate((text) => window.__shell.seed({ explorer: [{ name: 'Architecture', path: '~/Documents/Architecture', diagrams: [{ path: 'overview.draftcanvas', text, ago: 1000 }] }] }), text);
-  await page.getByRole('button', { name: 'New Quick Draft' }).focus();
-  await page.keyboard.press('ArrowDown');
-  const panel = page.getByRole('group', { name: 'Projects', exact: true });
-  await expect(panel.getByRole('button', { name: 'Add project…' })).toBeFocused();
+  // Nothing to come back to yet: Home is the hero alone, with no empty shelf and no Projects heading.
+  await expect(page.locator('.dc-desk-shelf')).toHaveCount(0);
+  await openLibrary(page);
+  const add = page.getByRole('button', { name: 'Add project…', exact: true });
+  await add.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Add a project', exact: true });
   await expect(dialog.getByRole('listbox', { name: 'Folders and diagrams' })).toBeVisible();
@@ -132,8 +100,7 @@ test('Projects browses folders in-app, cancels without linking, and adds the sel
   await expect(dialog.getByRole('complementary', { name: 'Selection preview' }).locator('.dc-explorer-paper svg')).toBeVisible();
   expect(await page.evaluate(() => window.__shell.calls().filter(call => call.command === 'explorer_add_project').length)).toBe(0);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(panel).toContainText('A home for related ideas.');
-  await expect(panel.getByRole('button', { name: 'Add project…' })).toBeFocused();
+  await expect(add).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.__shell.calls().filter(call => call.command === 'explorer_close').length)).toBeGreaterThan(0);
 
   await page.keyboard.press('Enter');
@@ -143,6 +110,9 @@ test('Projects browses folders in-app, cancels without linking, and adds the sel
   await expect(dialog.getByRole('option', { name: 'overview.draftcanvas' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Add project', exact: true }).click();
   await expect(dialog).toBeHidden();
+  // The project is on Home's shelf from now on, under its own small heading.
+  await backHome(page);
+  const panel = page.getByRole('group', { name: 'Projects', exact: true });
   await expect(panel.getByRole('button', { name: 'Show the Architecture project' })).toBeVisible();
   expect(await page.evaluate(() => window.__shell.calls().filter(call => call.command === 'pick_project').length)).toBe(0);
   await panel.getByRole('button', { name: 'Show the Architecture project' }).click();
@@ -256,7 +226,7 @@ test('Open file shares the explorer with file selection, previews, and native me
 test('explorer creates a folder inline, handles errors, and adds it only on request', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Troubleshooting', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Add project…', exact: true }).click();
+  await addProjectFromHome(page);
   const dialog = page.getByRole('dialog', { name: 'Add a project', exact: true });
   await dialog.getByRole('complementary', { name: 'Places' }).getByRole('button', { name: 'Documents', exact: true }).click();
   await dialog.getByRole('button', { name: 'New folder', exact: true }).click();
@@ -296,7 +266,7 @@ test('explorer creates a folder inline, handles errors, and adds it only on requ
   await expect(form.getByRole('alert')).toContainText('already exists');
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.getByRole('group', { name: 'Projects', exact: true })).toContainText('A home for related ideas.');
+  await expect(page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^New ideas/ })).toHaveCount(0);
 
   // Creating is durable, but cancelling the explorer has not linked the folder as a project.
   await page.getByRole('button', { name: 'Add project…', exact: true }).click();
@@ -304,6 +274,7 @@ test('explorer creates a folder inline, handles errors, and adds it only on requ
   await dialog.getByRole('option', { name: 'New ideas', exact: true }).click();
   await dialog.getByRole('button', { name: 'Add project', exact: true }).click();
   await expect(dialog).toBeHidden();
+  await backHome(page);
   await expect(page.getByRole('button', { name: 'Show the New ideas project', exact: true })).toBeVisible();
 });
 
@@ -311,7 +282,7 @@ test('explorer opens a selected diagram without adding a project', async ({ page
   await page.goto('/');
   const text = await documentText(page, 'Opened in explorer', 2);
   await page.evaluate((text) => window.__shell.seed({ explorer: [{ name: 'Documents', path: '~/Documents', diagrams: [{ path: 'overview.draftcanvas', text, ago: 1000 }] }] }), text);
-  await page.getByRole('button', { name: 'Add project…', exact: true }).click();
+  await addProjectFromHome(page);
   const dialog = page.getByRole('dialog', { name: 'Add a project', exact: true });
   await dialog.getByRole('complementary', { name: 'Places' }).getByRole('button', { name: 'Documents', exact: true }).click();
   await dialog.getByRole('option', { name: 'overview.draftcanvas' }).focus();
@@ -350,7 +321,7 @@ test('the gallery shares white light surfaces and teal actions with Home, and re
   await expect(page.locator('.dc-living-primary')).toHaveCSS('background-color', 'rgb(13, 110, 101)');
   await expect(page.locator('.dc-living-primary')).toHaveCSS('color', 'rgb(255, 255, 255)');
   const homeAccent = await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim());
-  await page.getByRole('button', { name: /^All \d+/ }).click();
+  await openLibrary(page);
   await expect(page.locator('.dc-ws-card')).toHaveCount(7);
   expect(await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim())).toBe(homeAccent);
   expect(homeAccent).toBe('#eae7e1');
@@ -511,8 +482,8 @@ test('what is unsaved is kept, and offered back from Home', async ({ page }) => 
 
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   // The shared welcome stays in place as the first drawing appears on the shelf.
-  // The work and the projects together, no tabs.
-  await expect(page.locator('.dc-desk-shelf-title')).toHaveText(['Continue working', 'Projects']);
+  // One group on the shelf, for the one kind of thing there is: no Projects heading over nothing.
+  await expect(page.locator('.dc-desk-shelf-title')).toHaveText(['Continue working']);
   await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(page.locator('.dc-desk')).toHaveAttribute('data-mode', 'returning');
   await expect(page.getByRole('heading', { name: HOME_HEADLINE })).toBeVisible();
@@ -539,13 +510,21 @@ test('clearing Recent empties Continue working and leaves the projects', async (
   await reloadSeeded(page);
 
   await expect(page.getByRole('group', { name: 'Continue working', exact: true }).getByRole('button', { name: 'Open payment-flow-1' })).toBeVisible();
+  // Clearing what was opened lately is the Library's, where Recent is listed; Home carries no control for it.
+  await expect(page.getByRole('button', { name: 'Clear recent', exact: true })).toHaveCount(0);
+  await openLibrary(page);
+  // The rail opens when asked for.
+  if (!(await page.getByRole('navigation', { name: 'Library' }).isVisible())) await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Recent(?!ly)/ }).click();
   await page.getByRole('button', { name: 'Clear recent', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Clear recent', exact: true })).toHaveCount(0);
+  await backHome(page);
   await expect(page.getByRole('group', { name: 'Continue working', exact: true })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Projects', exact: true }).getByRole('button', { name: 'Show the Payments project' })).toBeVisible();
 });
 
-test('removing the last recent keeps the draft, then deleting the last draft leaves Projects', async ({ page }) => {
+test('removing the last recent keeps the draft, then deleting the last draft leaves the hero alone', async ({ page }) => {
   await page.goto('/');
   const text = await documentText(page, 'Flow', 2);
   await page.addInitScript((text) => {
@@ -561,7 +540,8 @@ test('removing the last recent keeps the draft, then deleting the last draft lea
   // To Recently deleted, unasked, with Undo.
   await page.getByRole('button', { name: 'Delete Auth rework' }).click();
   await expect(work).toHaveCount(0);
-  await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
+  // Nothing left to come back to: the shelf goes, and the hero stands alone again.
+  await expect(page.locator('.dc-desk-shelf')).toHaveCount(0);
   await expect(page.locator('.dc-desk')).toHaveAttribute('data-mode', 'first');
   await expect(page.getByRole('heading', { name: HOME_HEADLINE })).toBeVisible();
 });
@@ -631,7 +611,7 @@ test('keeps the row to one line, with the rest one click away', async ({ page })
   await reloadSeeded(page);
 
   const row = page.locator('.dc-desk-row[data-source="work"]');
-  const more = page.getByRole('button', { name: 'All 8' });
+  const more = page.getByRole('button', { name: 'Library', exact: true });
   await expect(more).toBeVisible();
   // Every tile in one row: nothing wraps under the connectors.
   const tops = await row.locator('.dc-desk-tile').evaluateAll((tiles) => new Set(tiles.map((tile) => (tile as HTMLElement).offsetTop)).size);
@@ -667,7 +647,7 @@ test('holds many projects: one Projects tab, a row of the newest, and everything
   await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
   const row = page.locator('.dc-desk-row');
-  await expect(page.getByRole('button', { name: 'All 10' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Library', exact: true })).toBeVisible();
   await expect(row.getByRole('button', { name: 'Show the project-1 project' })).toContainText('200 diagrams');
 
   // Only the projects in the row were listed, and nothing was read beyond their front drawings.
@@ -1545,9 +1525,12 @@ test('a Quick Draft deleted from Home waits in Recently deleted and comes back; 
   await expect(page.locator('.dc-desk-row .dc-desk-tile', { hasText: 'Auth rework' })).toHaveCount(0);
   expect(await page.evaluate(() => window.__shell.asked().length)).toBe(0);
 
-  // Home leads there while it holds something; it lists when each goes for good, and Restore puts it back.
-  await page.getByRole('button', { name: /^Recently deleted 1/ }).click();
+  // Home keeps no link to it: the Library's rail lists it while it holds something, with when each
+  // goes for good, and Restore puts it back.
+  await expect(page.getByRole('button', { name: /Recently deleted/ })).toHaveCount(0);
+  await openLibrary(page);
   if (!(await page.getByRole('navigation', { name: 'Library' }).isVisible())) await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Recently deleted/ }).click();
   const deleted = page.getByRole('region', { name: 'Recently deleted' });
   await expect(deleted).toContainText('Auth rework');
   await expect(deleted).toContainText(/goes for good on/);

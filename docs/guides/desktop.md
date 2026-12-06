@@ -24,6 +24,9 @@ ready-made one.
 
 ![Desktop Home with Quick Draft, Open file and Connect an agent.](../media/guides/desktop-home.png)
 
+The headline on Home is one of forty, a different one each day you open it and the same all that
+day. Which ones you have seen is kept on this computer only.
+
 ## Files
 
 | Action | How |
@@ -48,7 +51,7 @@ open the file. Encrypted `.dcenc` files open only in the web app.
 
 ## Folders as projects
 
-1. On Home, choose **Add project…** (`⌘⇧O`).
+1. Press `⌘⇧O`, or open **Library** on Home and choose **Add project…**.
 2. Pick a folder, or make one with **New folder**.
 3. Choose **Add project**.
 

@@ -83,14 +83,18 @@
 
 /* ---- the stage ---------------------------------------------------------- */
 
+/* Home is one composition: the hero, and under it one shelf. `homeFit.ts` works out from the window
+   how large the hero is and how many tiles the shelf holds, and says so in `--sheet`, `--tile`,
+   `--air` and the hero's own `--hero`. The stage keeps a width it never exceeds, so a wide window
+   is margin, not stretch. */
 .dc-desk-stage {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: min(980px, calc(100% - 48px));
+  width: min(1040px, calc(100% - 48px));
   margin: auto;
-  padding: clamp(8px, 2vh, 24px) 0 clamp(24px, 4vh, 48px);
+  padding: calc(4px + var(--air, 0px) * 0.4) 0 calc(14px + var(--air, 0px) * 0.6);
 }
 
 /* Only mounted while Home's own stage is showing (Browse renders in its place, see DesktopHome.tsx),
@@ -98,87 +102,69 @@
    `dc-screen-in` is defined once, in app.css, and shared with `.dc-editor`. */
 @media (prefers-reduced-motion: no-preference) {
   .dc-desk-stage {
-  animation: dc-screen-in var(--dc-dur) var(--dc-ease-out) both;
+    animation: dc-screen-in var(--dc-dur) var(--dc-ease-out) both;
   }
 }
 
-/* ---- the sketch shelf -------------------------------------------------- */
-
-.dc-desk-shelf {
-  width: min(810px, 100%);
-  margin-top: 10px;
+/* The way to everything kept, beside the search: words, so it is found without a hover. */
+.dc-desk-library {
+  height: 30px;
+  padding: 0 8px;
+  color: var(--dc-text-muted);
+  font-size: 12.5px;
 }
 
-.dc-desk-shelf-head {
+.dc-desk-library:hover {
+  color: var(--dc-text);
+}
+
+/* ---- the shelf ---------------------------------------------------------- */
+
+/* What was left on the desk: the diagrams to come back to and the projects, each group as wide as
+   what is in it and no wider, the two centred as one under the hero. No slot is kept for what is
+   not there, and nothing stretches to fill a column. It wraps only in a window too narrow for it. */
+.dc-desk-shelf {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 20px;
-  padding-bottom: 11px;
-  border-bottom: 1px solid var(--dc-border);
+  justify-content: center;
+  align-items: flex-start;
+  gap: 20px 28px;
+  max-width: 100%;
+  margin-top: calc(var(--air, 0px) * 0.7);
 }
 
+.dc-desk-ledger {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A label small enough to be read after the work it names, centred over its own group. */
 .dc-desk-shelf-title {
-  margin: 0;
-  padding: 6px 0;
-  color: var(--dc-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-/* The two rows, the work first. */
-.dc-desk-ledger + .dc-desk-ledger {
-  margin-top: 30px;
-}
-
-.dc-desk-view-all {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 0 6px 10px;
-  border: 0;
-  background: none;
+  margin: 0 0 8px;
   color: var(--dc-text-muted);
   font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dc-desk-view-all > span {
-  color: var(--dc-text-faint);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.dc-desk-view-all:hover {
-  color: var(--dc-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0.01em;
+  text-align: center;
 }
 
 .dc-desk-row {
-  display: grid;
-  grid-template-columns: repeat(var(--shelf-columns, 3), minmax(0, 1fr));
-  align-items: start;
-  gap: 20px;
-  /* An empty tab takes the same space as a short-titled preview, so its navigation stays put. */
-  min-height: 174px;
-  margin-top: 22px;
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
 }
 
-.dc-desk-empty {
-  grid-column: 1 / -1;
-  align-self: center;
-  max-width: 360px;
-  margin: 0 auto;
-  padding: 12px 18px;
-  background: var(--dc-canvas);
-  color: var(--dc-text-muted);
-  font-size: 13px;
-  line-height: 1.5;
-  text-align: center;
-  text-wrap: balance;
+/* One hairline between the two groups, the height of the sheets and no more. */
+.dc-desk-shelf-rule {
+  flex: none;
+  align-self: flex-start;
+  width: 1px;
+  height: var(--sheet, 96px);
+  margin-top: 26px;
+  background: var(--dc-border);
 }
 
 .dc-desk-tile {
@@ -199,9 +185,11 @@
   mask-image: none;
 }
 
-/* A page and its fine second edge suggest a folio without tilting the drawings or their text. */
+/* A page and its fine second edge suggest a folio without tilting the drawings or their text.
+   Every tile on the shelf is one size: the shelf grows by holding more of them, never by stretching one. */
 .dc-desk-row .dc-desk-tile {
-  width: 100%;
+  flex: none;
+  width: var(--tile, 172px);
 }
 
 .dc-desk-row .dc-starter {
@@ -216,14 +204,31 @@
   outline-color: var(--dc-selection);
 }
 
+/* A sheet left on the desk: plain paper, a fine second edge beneath it. */
 .dc-desk-row .dc-starter-swatch {
   width: 100%;
-  height: 118px;
+  height: var(--sheet, 96px);
   border: 1px solid var(--dc-border);
   border-radius: 5px 5px 3px 3px;
   background: var(--dc-canvas);
   box-shadow: 0 3px 0 var(--dc-canvas), 0 4px 0 var(--dc-border);
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color var(--dc-dur) ease, background-color var(--dc-dur) ease;
+}
+
+/* Lifted a little, and set down again: a sheet picked up from a desk. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-desk-row .dc-starter-swatch {
+    transition:
+      border-color var(--dc-dur) ease,
+      background-color var(--dc-dur) ease,
+      transform var(--dc-dur) var(--dc-ease-out),
+      box-shadow var(--dc-dur) var(--dc-ease-out);
+  }
+
+  .dc-desk-row .dc-starter:is(:hover, :focus-visible) .dc-starter-swatch {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 0 var(--dc-canvas), 0 6px 0 var(--dc-border), 0 10px 18px -10px color-mix(in srgb, var(--dc-text) 38%, transparent);
+  }
 }
 
 .dc-desk-row .dc-starter:hover .dc-starter-swatch {
@@ -233,8 +238,7 @@
 
 .dc-desk-row .dc-starter-glyph {
   width: 80%;
-  max-width: 180px;
-  height: 94px;
+  height: calc(var(--sheet, 96px) - 20px);
 }
 
 .dc-desk-row .dc-starter-swatch::before,
@@ -242,20 +246,25 @@
   display: none;
 }
 
+/* One line: a long title is cut with an ellipsis, and read whole in the tile's tooltip and name. */
 .dc-desk-row .dc-starter-name {
   display: block;
   padding: 0 2px;
+  overflow: hidden;
   font-size: 13px;
   font-weight: 500;
   line-height: 19px;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dc-desk-row .dc-desk-tile-meta {
   margin-top: -7px;
   padding: 0 2px;
+  overflow: hidden;
   font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A diagram whose connected sources read differently: its meta line says so, in the accent, quietly. */
@@ -278,98 +287,6 @@
   margin-bottom: 12px;
   border-bottom: 1px solid currentColor;
   transform: rotate(-7deg);
-}
-
-/* Projects are visible before the first folder is added; the invitation lives in their own tab. */
-.dc-desk-shelf-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 18px;
-  margin-left: auto;
-}
-
-.dc-desk-project-add {
-  height: 28px;
-  padding: 0;
-  color: var(--dc-text-muted);
-  font-size: 12px;
-}
-
-.dc-desk-project-welcome {
-  grid-column: 1 / -1;
-  align-self: center;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 20px 28px;
-  padding: 20px 12px;
-}
-
-.dc-desk-project-art {
-  position: relative;
-  display: flex;
-  margin: 6px 10px;
-  color: var(--dc-text-muted);
-  transform: rotate(-6deg);
-}
-
-.dc-desk-project-art::before {
-  content: '';
-  position: absolute;
-  inset: 12px -8px 1px 8px;
-  z-index: -1;
-  border: 1px solid var(--dc-border);
-  border-radius: 3px;
-  transform: rotate(12deg);
-}
-
-.dc-desk-project-welcome h3 {
-  margin: 0 0 8px;
-  color: var(--dc-text);
-  font-family: 'Iowan Old Style', Georgia, serif;
-  font-size: 23px;
-  font-weight: 400;
-  letter-spacing: -.5px;
-}
-
-.dc-desk-project-welcome p {
-  max-width: 285px;
-  margin: 0;
-  color: var(--dc-text-muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.dc-desk-project-welcome .dc-desk-project-add {
-  margin-left: auto;
-  border-radius: 0;
-  border-bottom: 1px solid currentColor;
-  color: var(--dc-text);
-}
-
-@media (max-width: 520px) {
-  .dc-desk-shelf-head {
-    align-items: flex-start;
-  }
-
-  .dc-desk-project-welcome {
-    gap: 16px;
-    padding: 12px 0;
-  }
-
-  .dc-desk-project-art {
-    margin: 4px;
-  }
-
-  .dc-desk-project-welcome > div {
-    flex: 1;
-    min-width: 185px;
-  }
-
-  .dc-desk-project-welcome .dc-desk-project-add {
-    margin: 0 0 0 80px;
-  }
 }
 
 .dc-desk-tile-meta {
@@ -459,6 +376,27 @@
   opacity: 0.35;
 }
 
+/* The sheets of a project fan out when it is reached for, a hand riffling a stack, and square up
+   again when it is let go. Each turns about its own lower left corner. */
+.dc-desk-stack-sheet {
+  transform-box: fill-box;
+  transform-origin: 0 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dc-desk-stack-sheet {
+    transition: transform var(--dc-dur) var(--dc-ease-out);
+  }
+
+  .dc-desk-tile[data-kind='project'] .dc-starter:is(:hover, :focus-visible) .dc-desk-stack-sheet[data-depth='1'] {
+    transform: translate(2px, -1px) rotate(-3deg);
+  }
+
+  .dc-desk-tile[data-kind='project'] .dc-starter:is(:hover, :focus-visible) .dc-desk-stack-sheet[data-depth='2'] {
+    transform: translate(5px, -2px) rotate(-6.5deg);
+  }
+}
+
 .dc-desk-tile[data-missing] .dc-starter {
   opacity: 0.45;
 }
@@ -514,24 +452,6 @@
   .dc-desk-tile-action {
   opacity: 1;
   }
-}
-
-/* ---- under the row ------------------------------------------------------ */
-
-.dc-desk-aside {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 2px 4px;
-  margin-top: 4px;
-  animation: dc-fade-in var(--dc-dur) ease both;
-}
-
-.dc-desk-aside-action {
-  height: 26px;
-  color: var(--dc-text-muted);
-  font-size: 12px;
 }
 
 /* ---- "Rename file…" -------------------------------------------------------- */
@@ -1318,11 +1238,4 @@
   .dc-desk-tile-image {
     transition: none;
   }
-}
-
-/* Recently deleted, below the shelf while it holds something: quiet, like "View all". */
-.dc-desk-deleted {
-  align-self: flex-start;
-  margin-top: 18px;
-  padding-left: 0;
 }
