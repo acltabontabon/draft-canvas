@@ -1,3 +1,4 @@
+import { presentable } from '../presentation/presentable';
 import { mayTakeDown } from '../traffic';
 import { useLivingStore } from '../store/livingStore';
 import { startReview } from '../store/living/review';
@@ -519,7 +520,10 @@ function flowCommands(ctx: CommandContext): Command[] {
   }))];
   // Present walks a selection that makes a story before anything else (`presentation/walk.ts`).
   const selectionWalk = walkOfSelection(ctx.editor.document, ctx.editor.selection);
-  if (flows.length > 0) {
+  // A room with nothing drawn has nothing to present (`presentation/presentable.ts`), so no Present
+  // is offered; the Flows panel and New flow below still are, since flows are not presentation.
+  const canPresent = presentable(ctx.editor.document);
+  if (canPresent && flows.length > 0) {
     commands.push({
       id: 'present',
       title: selectionWalk ? 'Present selection' : 'Start presentation',
@@ -547,6 +551,19 @@ function flowCommands(ctx: CommandContext): Command[] {
         run: presentFlowStage,
       });
     }
+  } else if (canPresent) {
+    commands.push({
+      id: 'present',
+      title: selectionWalk ? 'Present selection' : 'Start presentation',
+      group: 'flow',
+      keywords: ['present', 'walkthrough', 'play'],
+      shortcut: `${MOD_SYMBOL} Enter`,
+      hint: selectionWalk ? selectionWalk.flow.title : 'Walks the diagram in arrow order',
+      run: startPresentation,
+    });
+  }
+  // Choosing which flow the canvas is lit for is drawing, not presenting: offered whenever there are flows.
+  if (flows.length > 0) {
     commands.push({
       id: 'switch-flow',
       title: 'Switch flow…',
@@ -564,16 +581,6 @@ function flowCommands(ctx: CommandContext): Command[] {
           ...inner.editor.document.flows.map((flow) => lensOption(inner, flow, (deep, flowId) => deep.editor.setSelectedFlowId(flowId))),
         ],
       }),
-    });
-  } else {
-    commands.push({
-      id: 'present',
-      title: selectionWalk ? 'Present selection' : 'Start presentation',
-      group: 'flow',
-      keywords: ['present', 'walkthrough', 'play'],
-      shortcut: `${MOD_SYMBOL} Enter`,
-      hint: selectionWalk ? selectionWalk.flow.title : 'Walks the diagram in arrow order',
-      run: startPresentation,
     });
   }
   // Not offered once the document holds `LIMITS.maxFlows` — `createFlow` would silently refuse.

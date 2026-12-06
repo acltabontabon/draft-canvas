@@ -3,8 +3,6 @@ import { FlowTraceBadges } from './FlowTraceBadges';
 import { OutageDock, OutageLayer } from './OutageLayer';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
-  Background,
-  BackgroundVariant,
   ConnectionMode,
   ReactFlow,
   EdgeChangeset,
@@ -115,6 +113,8 @@ import { useLivePresence } from '../ui/collab/presence/useLivePresence';
 import { useContinuation } from './useContinuation';
 import { InkLayer } from './InkLayer';
 import { useInkInput } from './useInkInput';
+import { CANVAS_ZOOM } from '../camera/view';
+import { CanvasGrid } from './CanvasGrid';
 
 /**
  * These must be module-scope constants. An object literal defined during render
@@ -2494,8 +2494,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         onMove={onMove}
         onMoveEnd={onMoveEnd}
         defaultViewport={document.viewport}
-        minZoom={0.1}
-        maxZoom={4}
+        minZoom={CANVAS_ZOOM.min}
+        maxZoom={CANVAS_ZOOM.max}
         // Every handle both starts and accepts a connection. Strict mode would
         // force the user to aim at the one handle designated as a target, which
         // is exactly the fiddling this tool exists to avoid.
@@ -2558,17 +2558,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         connectionLineStyle={connectionLineStyle}
       >
         {grid !== 'none' && (
-          <Background
-            variant={grid === 'lines' ? BackgroundVariant.Lines : BackgroundVariant.Dots}
-            gap={grid === 'lines' ? 32 : 22}
-            size={grid === 'lines' ? 1 : 1.4}
-            color={theme.grid}
-            // React Flow's own grid layer paints an opaque backdrop by
-            // default — without this, it silently covers `.dc-canvas`'s own
-            // background (and the style's backdrop) with its own dark fill, coincidentally close enough to
-            // the app's dark theme that this went unnoticed until now.
-            bgColor="transparent"
-          />
+          <CanvasGrid grid={grid} color={theme.grid} bleed={authoring} />
         )}
 
         <ViewportLayer>

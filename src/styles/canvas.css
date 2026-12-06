@@ -5722,8 +5722,8 @@
    bar, quiet enough to be ignored and near enough to be found. Never in the way of a drag. */
 .dc-canvas-legend {
   position: absolute;
-  left: 14px;
-  bottom: 52px;
+  left: 12px;
+  bottom: calc(var(--dc-status-height) + 8px);
   z-index: 5;
   max-width: calc(100% - 28px);
   padding: 6px 10px;
@@ -6301,10 +6301,11 @@
 }
 
 /* The walk's own strip stays at the canvas edge, outside the zooming drawing, so it reads at any zoom. */
+/* Above the status corner in the canvas's lower left (`ambient.css`), never over it. */
 .dc-outage-dock {
   max-width: calc(100% - 32px);
-  max-height: calc(100% - 96px);
-  margin: 16px;
+  max-height: calc(100% - 96px - var(--dc-status-height));
+  margin: 16px 16px calc(var(--dc-status-height) + 8px) 12px;
 }
 
 /* The walk's one card. Its title is in the walk's own hand; everything under it is the quiet type

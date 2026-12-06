@@ -106,7 +106,9 @@ press `Esc` with nothing selected.
 
 ## Present
 
-Click **Present** (`⌘Enter`). What it walks through depends on what you have:
+Click **Present** (`⌘Enter`). It appears in the toolbar once something is drawn; on an empty canvas
+**Share** stands alone, and **Flows** (`F`) stays a key away. What it walks through depends on what
+you have:
 
 | You have | Present walks |
 | --- | --- |

@@ -150,7 +150,7 @@ Curved starts its route afresh.
 The connector's panel keeps clear of its ends, bends and words while it is open, so you can drag
 them without closing it. Drag toward the panel and it folds to its header until you let go. Drag the
 header to keep the panel somewhere else beside the connector; **×** or `Esc` closes it. When the
-window has no room beside the connector, **Connector options** in the status bar opens it.
+window has no room beside the connector, **Connector options** in the canvas's bottom-right corner opens it.
 
 ## Sync, async and the reply
 
@@ -255,7 +255,7 @@ Click a marker to change its kind, edit the context, delete it or **Resolve** it
 the marker and moves the point to the resolved list, where you can add a note, reopen or delete it.
 On a shared point, **Not this one** takes it off this shape or connector only.
 
-Click the open-point count in the status bar to list the points in every room, and choose a row to
+Click the open-point count in the canvas's bottom-right corner to list the points in every room, and choose a row to
 go to what it marks. **Spotlight open points** dims everything else; `Esc` or **Exit spotlight**
 ends it.
 
@@ -356,7 +356,7 @@ On a large diagram, Tidy up and Arrange run in the background with a **Cancel**.
 **Appearance…** on the canvas's right-click menu, or `⌘K`. In the desktop app it is also in
 **Settings → Appearance**, for when no diagram is open.
 
-It opens beside the canvas, and the tools, **Present**, **Share** and the status bar step back until
+It opens beside the canvas, and the tools, **Present**, **Share** and the canvas's corner controls step back until
 you press **Done**. It has three tabs:
 
 - **Styles**: pick **Clean**, **Draft**, **Sketch** or one of your own. Your first change on the

@@ -211,6 +211,16 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **A canvas to the edge** — The status bar is gone. Two small groups float in the canvas's bottom
+  corners: the diagram's state on the left, the canvas's own controls on the right. At rest the left
+  shows only the history clock; a dot while a change is being stored, **Saved** for a moment after,
+  and a failed save, a live session, a connected source or agent access only while each is true.
+  The zoom is one percentage that opens a slider, presets and **Fit to view**; `⌘+`, `⌘−` and the
+  wheel work as before. <!-- highlight -->
+- **History, as a journal** — The history clock opens a short journal: the current version, what is
+  kept from before, **Explore timeline** and **History settings…**, and where the diagram is kept.
+- **Present appears when there is something to present** — On an empty canvas **Share** stands
+  alone; **Present** arrives beside it with the first thing drawn. **Flows** (`F`) is always there.
 - **Presenting puts the diagram first** — **Present** opens on the whole view as it is drawn, with
   nothing dimmed and no column kept aside for words, tells each step with its words set on the
   picture where the step leaves room, and gives the whole view back at the end. The stroke along a

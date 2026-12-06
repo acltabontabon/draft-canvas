@@ -21,6 +21,9 @@ import type { DraftViewport } from '../document/types';
  */
 export const LANDING_MAX_ZOOM = 1;
 
+/** How far the canvas zooms out and in: the pane's own limits, and the ends of the zoom slider. */
+export const CANVAS_ZOOM = { min: 0.1, max: 4 } as const;
+
 /** The canvas pane, in screen pixels. */
 export interface View {
   width: number;

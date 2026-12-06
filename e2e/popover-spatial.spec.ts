@@ -199,13 +199,14 @@ test.describe('the connector editor keeps out of the connector’s way', () => {
     await page.setViewportSize({ width: 713, height: 500 });
     // Brought into view on the small window, so the connector is there to keep clear of.
     await page.locator('.dc-zoom-value').click();
+    await page.getByRole('dialog', { name: 'Zoom' }).getByRole('button', { name: /^Fit to view/ }).click();
     const editor = page.locator('.dc-edge-inspector');
     await expect.poll(async () => (await controlPoints(page)).filter((point) => point.x > 0 && point.x < 713 && point.y > 0 && point.y < 500).length).toBeGreaterThan(1);
     await page.waitForTimeout(400);
     const presentation = await editor.getAttribute('data-presentation');
     expect(presentation).toMatch(/compact|full|docked|retracted|tucked|away/);
     if (presentation === 'away') {
-      // Handed to the status bar; opening it there is the person's choice, shown as such.
+      // Handed to the canvas's corner; opening it there is the person's choice, shown as such.
       await page.getByRole('button', { name: 'Connector options' }).click();
       await expect(editor).toHaveAttribute('data-overriding', 'true');
       await page.keyboard.press('Escape');

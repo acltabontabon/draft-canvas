@@ -562,12 +562,13 @@ test.describe('context menu — cross-cutting hardening', () => {
   test('flips away from the bottom-right corner to stay fully inside the viewport', async ({ page }) => {
     await newCanvas(page, 'Context menu edge flip');
     const viewport = page.viewportSize()!;
-    // Near the pane's own bottom-right corner, not the raw viewport's — a status bar (or other
-    // chrome) below the pane would otherwise intercept a click aimed at the literal viewport corner.
+    // Near the pane's own bottom-right corner, just above the canvas utilities that float in it:
+    // a click aimed at the literal corner lands on those, not on the canvas.
     const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    const utilities = (await page.locator('.dc-status-right').boundingBox())!;
     await page.locator('.react-flow__pane').click({
       button: 'right',
-      position: { x: pane.width - 20, y: pane.height - 20 },
+      position: { x: pane.width - 20, y: utilities.y - pane.y - 16 },
     });
     const box = (await menu(page).boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);

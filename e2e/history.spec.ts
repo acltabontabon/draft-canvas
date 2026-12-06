@@ -20,7 +20,7 @@ async function recorded(page: Page) {
 
 async function openTimeline(page: Page) {
   await clock(page).click();
-  await page.getByRole('button', { name: 'Open timeline' }).click();
+  await page.getByRole('button', { name: 'Explore timeline' }).click();
   await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible();
 }
 

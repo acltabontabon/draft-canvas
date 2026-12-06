@@ -60,7 +60,7 @@ import { chromium, expect, type Browser, type Locator, type Page } from '@playwr
 /** Home's start card is "Quick Draft"; the Library's own button for the same thing is "New canvas".
  * Matched as a prefix: since controls are named by the words they show, the card's name carries its
  * line under the title too ("Quick Draft No title needed. Just begin."). */
-const START_BUTTON = /^(Quick Draft|New canvas)\b/;
+const START_BUTTON = /^(Quick Draft|New canvas|New diagram)\b/;
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -528,7 +528,7 @@ async function historyScreenshots(page: Page) {
 
   // The timeline, from the clock's details, and the first sketch shown in its lens.
   await clock.click();
-  await page.getByRole('button', { name: 'Open timeline' }).click();
+  await page.getByRole('button', { name: 'Explore timeline' }).click();
   await expect(timeline).toBeVisible();
   await expect(page.locator('.dc-editor')).toHaveAttribute('data-timeline', '');
   const marks = page.locator('.dc-timeline-mark');
@@ -1396,8 +1396,8 @@ async function main() {
     await page.keyboard.press('Escape');
     await page.locator('.dc-edge-caption', { hasText: 'consumed by' }).click({ force: true });
     await inspector.getByRole('button', { name: 'Add to Place an order' }).click();
-    // Empty canvas, clear of the connector's toolbar below it: deselect, leaving the Flows panel open.
-    await page.mouse.click(300, 560);
+    // Empty canvas, clear of the connector's popover and the shapes: deselect, leaving the Flows panel open.
+    await page.mouse.click(800, 420);
     await expect(page.locator('.dc-edge-inspector')).toHaveCount(0);
     await shot(page, 'flows-panel');
 

@@ -281,9 +281,10 @@ test.describe('keyboard focus around the canvas', () => {
     // a key goes down on it, before the page hears the key. A guard asking then took the button for
     // one reached from the keyboard, and Delete did nothing.
     await nodes.first().click();
-    const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
-    await zoomIn.click();
-    if (browserName === 'chromium') await expect(zoomIn).toBeFocused();
+    // A chrome button that opens nothing: the toolbar's Select tool.
+    const plain = page.locator('.dc-create-rail .dc-tool').first();
+    await plain.click();
+    if (browserName === 'chromium') await expect(plain).toBeFocused();
     await page.keyboard.press('Delete');
     await expect(nodes).toHaveCount(1);
 
