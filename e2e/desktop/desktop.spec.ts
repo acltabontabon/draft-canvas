@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { desktopNotes, majorNotice } from '../../scripts/update-manifest.mjs';
 import { installMockShell } from './mockShell';
 import { chooseWorkFile } from './explorer';
+import { documentText, reloadSeeded } from './seed';
 
 /**
  * The desktop app's flow, end to end in the browser: the real editor and the real controller, with
@@ -18,49 +19,6 @@ const HOME_HEADLINE = /^It starts with a thought\s*\.$/;
 test.beforeEach(async ({ page }) => {
   await installMockShell(page);
 });
-
-/**
- * The reload that lets a test's seed (an init script) reach the faked shell. The app warms the editor
- * chunk once the page is idle (`App.tsx`), and a reload landing mid-import made WebKit report it as
- * "Importing a module script failed" (a page error some tests count as a crash) or fail the reload
- * itself with "WebKit encountered an internal error". Importing the same module here waits for that
- * graph — a module loads once — so the warm-up has nothing left to fetch, whenever it fires.
- * The desktop shell also renders Home, Settings and AgentActivity as lazy chunks at start-up; a
- * reload that cut Home or Settings off mid-import failed the same way (6 runs in 15), so this waits
- * for every chunk `App.tsx` loads before anyone asks. The library's worker is started at boot too
- * and loads a module graph of its own; a reload that cancelled it was reported the same way (1 run
- * in 6), so this also waits for the worker's first answer.
- */
-async function reloadSeeded(page: Page) {
-  await page.evaluate(async () => {
-    await Promise.all([
-      import('/src/ui/Editor/EditorScreen.tsx'),
-      import('/src/desktop/ui/DesktopHome.tsx'),
-      import('/src/desktop/ui/settings/SettingsDialog.tsx'),
-      import('/src/desktop/ui/AgentActivity.tsx'),
-    ]);
-    const { libraryHost } = await import('/src/host/library.ts');
-    for (let i = 0; i < 200 && !libraryHost(); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
-    // A search is answered by the worker once its modules have loaded.
-    await libraryHost()?.search('ready');
-  });
-  await page.reload();
-}
-
-/** A `.draftcanvas` file's text, made the way the app makes one. */
-async function documentText(page: Page, title: string, nodes = 0): Promise<string> {
-  return page.evaluate(
-    async ({ title, nodes }) => {
-      const { createDocument, createNode } = await import('/src/document/factory.ts');
-      const { addNodes } = await import('/src/document/operations.ts');
-      const { serializeDocument } = await import('/src/export/project.ts');
-      const doc = createDocument(title);
-      const shapes = Array.from({ length: nodes }, (_, index) => createNode({ type: 'service', x: 100 + index * 200, y: 100 }));
-      return serializeDocument(nodes > 0 ? addNodes(doc, shapes) : doc);
-    },
-    { title, nodes },
-  );
-}
 
 async function drawService(page: Page, at = { x: 300, y: 220 }) {
   await page.getByRole('button', { name: 'Service', exact: true }).click();
@@ -132,7 +90,7 @@ test('Projects browses folders in-app, cancels without linking, and adds the sel
   await expect(dialog.getByRole('complementary', { name: 'Selection preview' }).locator('.dc-explorer-paper svg')).toBeVisible();
   expect(await page.evaluate(() => window.__shell.calls().filter(call => call.command === 'explorer_add_project').length)).toBe(0);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(panel).toContainText('A home for related ideas.');
+  await expect(panel).toContainText('Ideas belong together.');
   await expect(panel.getByRole('button', { name: 'Add project…' })).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.__shell.calls().filter(call => call.command === 'explorer_close').length)).toBeGreaterThan(0);
 
@@ -296,7 +254,7 @@ test('explorer creates a folder inline, handles errors, and adds it only on requ
   await expect(form.getByRole('alert')).toContainText('already exists');
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.getByRole('group', { name: 'Projects', exact: true })).toContainText('A home for related ideas.');
+  await expect(page.getByRole('group', { name: 'Projects', exact: true })).toContainText('Ideas belong together.');
 
   // Creating is durable, but cancelling the explorer has not linked the folder as a project.
   await page.getByRole('button', { name: 'Add project…', exact: true }).click();
@@ -350,7 +308,7 @@ test('the gallery shares white light surfaces and teal actions with Home, and re
   await expect(page.locator('.dc-living-primary')).toHaveCSS('background-color', 'rgb(13, 110, 101)');
   await expect(page.locator('.dc-living-primary')).toHaveCSS('color', 'rgb(255, 255, 255)');
   const homeAccent = await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim());
-  await page.getByRole('button', { name: /^All \d+/ }).click();
+  await page.getByRole('button', { name: 'View all diagrams' }).click();
   await expect(page.locator('.dc-ws-card')).toHaveCount(7);
   expect(await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim())).toBe(homeAccent);
   expect(homeAccent).toBe('#eae7e1');
@@ -539,7 +497,10 @@ test('clearing Recent empties Continue working and leaves the projects', async (
   await reloadSeeded(page);
 
   await expect(page.getByRole('group', { name: 'Continue working', exact: true }).getByRole('button', { name: 'Open payment-flow-1' })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear recent', exact: true }).click();
+  // Clearing what was opened lately is kept out of sight, under the shelf's own menu.
+  await expect(page.getByRole('button', { name: 'Clear recent', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'More for recent work' }).click();
+  await page.getByRole('menuitem', { name: 'Clear recent' }).click();
   await expect(page.getByRole('group', { name: 'Continue working', exact: true })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Projects', exact: true }).getByRole('button', { name: 'Show the Payments project' })).toBeVisible();
@@ -631,7 +592,7 @@ test('keeps the row to one line, with the rest one click away', async ({ page })
   await reloadSeeded(page);
 
   const row = page.locator('.dc-desk-row[data-source="work"]');
-  const more = page.getByRole('button', { name: 'All 8' });
+  const more = page.getByRole('button', { name: 'View all diagrams' });
   await expect(more).toBeVisible();
   // Every tile in one row: nothing wraps under the connectors.
   const tops = await row.locator('.dc-desk-tile').evaluateAll((tiles) => new Set(tiles.map((tile) => (tile as HTMLElement).offsetTop)).size);
@@ -667,7 +628,7 @@ test('holds many projects: one Projects tab, a row of the newest, and everything
   await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
   const row = page.locator('.dc-desk-row');
-  await expect(page.getByRole('button', { name: 'All 10' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View all projects' })).toBeVisible();
   await expect(row.getByRole('button', { name: 'Show the project-1 project' })).toContainText('200 diagrams');
 
   // Only the projects in the row were listed, and nothing was read beyond their front drawings.
@@ -1545,9 +1506,12 @@ test('a Quick Draft deleted from Home waits in Recently deleted and comes back; 
   await expect(page.locator('.dc-desk-row .dc-desk-tile', { hasText: 'Auth rework' })).toHaveCount(0);
   expect(await page.evaluate(() => window.__shell.asked().length)).toBe(0);
 
-  // Home leads there while it holds something; it lists when each goes for good, and Restore puts it back.
-  await page.getByRole('button', { name: /^Recently deleted 1/ }).click();
+  // Home keeps no link to it: the Library's rail lists it while it holds something, with when each
+  // goes for good, and Restore puts it back.
+  await expect(page.getByRole('button', { name: /Recently deleted/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'View all projects' }).click();
   if (!(await page.getByRole('navigation', { name: 'Library' }).isVisible())) await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Recently deleted/ }).click();
   const deleted = page.getByRole('region', { name: 'Recently deleted' });
   await expect(deleted).toContainText('Auth rework');
   await expect(deleted).toContainText(/goes for good on/);

@@ -309,6 +309,14 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **Home fits one screen** — Continue working and Projects sit side by side beneath the headline,
+  as many of each as the window has room for, so Home no longer scrolls in an ordinary window; a
+  smaller window shrinks the picture before the previews, and a very small or zoomed one scrolls.
+  **View all** opens the Library for the rest. Diagrams you have drawn on come before blank
+  Quick Drafts (nothing is deleted), a long title keeps to one line, **Clear recent** is in the
+  **⋯** beside Continue working, and Recently deleted is in the Library. The connectors draw
+  themselves in as Home opens, **Quick Draft** straightens when you reach for it and a project's
+  sheets fan out; none of it moves when motion is reduced. <!-- highlight -->
 - **Connect your agent** — Settings → AI agents opens on whether an agent is connected, with
   one-click setup for an agent found on your computer.
 

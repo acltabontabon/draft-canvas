@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { relativeTime } from '../../lib/relativeTime';
 import { Button } from '../../ui/common/Button';
@@ -9,6 +9,7 @@ import { useLibraryHost } from '../../host/library';
 import type { LibraryEntry, LibrarySnapshot } from '../../library/types';
 import { titleOf } from '../../ui/Library/workspace/model';
 import { Icon } from '../../ui/common/Icon';
+import { Menu } from '../../ui/Library/workspace/Menu';
 import { LibraryBrand } from '../../ui/Library/LibraryBrand';
 import { DesktopMajorWelcome } from '../../ui/Library/MajorWelcome';
 import { LivingCanvas } from '../../ui/Library/LivingCanvas';
@@ -23,31 +24,25 @@ import { DocTile } from './DocTile';
 import { warmExplorer } from './DesktopExplorer';
 import { draftTile, pinnedTile, recentTile } from './tiles';
 import { UpdateChip } from './Updates';
+import { curate, type Candidate } from './curate';
+import { fitHome, type HomeFit } from './homeFit';
 import './desktop.css';
-
-const SHELF_GAP = 20;
-const TILE_WIDTH = 210;
-/** However wide the window, one row stays one glance. */
-const MAX_TILES = 5;
 
 type TileSpec = BrowseTile;
 
-/** One thing the shelf can show: the drafts, the recent files, the open projects. */
-interface Source {
-  id: string;
-  label: string;
-  tiles: TileSpec[];
-  /** The shelf header's link into the complete library view. */
-  more?: { label: string; description: string; run: () => void };
-  /** A line of the source's own actions, under the previews. */
-  aside?: ReactNode;
-  /** What the row says when there is nothing in it. */
-  empty?: string;
+/** What Home draws from: the diagrams to come back to (curated for the room there is) and the projects. */
+interface Shelf {
+  work: Candidate<TileSpec>[];
+  /** How many of the work are files opened lately, which is what "Clear recent" forgets. */
+  recents: number;
+  projects: TileSpec[];
 }
 
 /**
- * The shared Living Canvas scene, with native file actions and a row of the person's own work.
- * Drafts and Recent appear while they have work; Projects stays discoverable before a folder is linked.
+ * The shared Living Canvas scene, with native file actions and a glance at the person's own work.
+ * The work to come back to and the projects sit side by side beneath it, as much of each as the
+ * window has room for (`homeFit.ts`), so Home is one view and "View all" is the way to the rest.
+ * Before there is any, the scene has the page to itself.
  *
  * It knows names and dates first. A file's drawing is read only once its tile is on screen, a
  * handful at a time, and never through anything that would count as opening it.
@@ -56,9 +51,9 @@ export function DesktopHome() {
   const state = useDesktopState();
   const controller = useDesktopController();
   const rootRef = useRef<HTMLDivElement>(null);
-  const shelfRef = useRef<HTMLDivElement>(null);
+  const topRef = useRef<HTMLElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
   const actionRef = useRef<HTMLButtonElement>(null);
-  const rowRef = useRef<HTMLDivElement>(null);
   const mac = state.platform !== 'windows' && state.platform !== 'linux';
   const returning = hasWork(state);
   const hasDiagrams = state.recovery.length > 0 || state.recents.some((item) => item.kind === 'file') || state.projects.some((project) => project.files.length > 0);
@@ -90,37 +85,18 @@ export function DesktopHome() {
     });
     ui.setLibraryBrowsing(true);
   };
-  // Something in Recently deleted: a way there, only while it holds something.
+
   const host = useLibraryHost();
-  const [deletedCount, setDeletedCount] = useState(0);
-  useEffect(() => {
-    let live = true;
-    void host?.deleted().then((items) => {
-      if (live) setDeletedCount(items.length);
-    });
-    return () => {
-      live = false;
-    };
-  }, [host, state.recovery]);
-  const showDeleted = () => {
-    const ui = useUiStore.getState();
-    ui.setLibraryWorkspace({ scope: { kind: 'deleted' }, query: '', focused: 0, scrollTop: 0 });
-    ui.setLibraryBrowsing(true);
-  };
-  // Browsing unmounts the shelf; coming back is a new one to measure and observe.
-  const capacity = useCapacity(shelfRef, TILE_WIDTH, browse !== null || !state.listed);
-
   const snapshot = useSyncExternalStore((listener) => host?.subscribe(listener) ?? (() => {}), () => host?.snapshot() ?? null);
-  const sources = sourcesFor(state, controller, snapshot, {
-    showAll: (scope) => setBrowse(scope),
-  });
+  const shelf = useMemo(() => shelfFor(state, controller, snapshot, (scope) => setBrowse(scope)), [state, controller, snapshot]);
 
-  // Every slot is a real preview. The library link lives in each row's header, so a stack of sheets
-  // never competes with the person's drawings or takes their last preview's place.
-  const room = Math.max(1, capacity);
+  // How much of Home the window holds. Browsing unmounts the stage; coming back measures it again.
+  const fit = useHomeFit(rootRef, topRef, noticeRef, shelf.work.length, shelf.projects.length, browse !== null || !state.listed);
+  const work = curate(shelf.work, fit.workCount);
+  const projects = shelf.projects.slice(0, fit.projectCount);
 
   // The projects in the row are listed (names and dates) so their stacks can be drawn; the rest wait.
-  const rowProjects = (sources.find((source) => source.id === 'projects')?.tiles ?? []).slice(0, room).map((tile) => tile.entryKey.slice('projects:'.length)).join('|');
+  const rowProjects = projects.map((tile) => tile.entryKey.slice('projects:'.length)).join('|');
   useEffect(() => {
     if (rowProjects) void controller.scanProjects(rowProjects.split('|'));
   }, [controller, rowProjects]);
@@ -147,23 +123,31 @@ export function DesktopHome() {
   }, [controller, browse, mac, hasDiagrams]);
 
   const rows = () => [...(rootRef.current?.querySelectorAll<HTMLElement>('.dc-desk-row') ?? [])];
-  const focusRow = (row: HTMLElement | undefined) => (row?.querySelector<HTMLButtonElement>('.dc-starter') ?? row?.querySelector<HTMLButtonElement>('button'))?.focus();
-  /** ←/→ walk a row; ↑/↓ go between the rows, and ↑ from the first is Quick Draft. */
+  const focusRow = (row: HTMLElement | undefined, last = false) => {
+    const tiles = [...(row?.querySelectorAll<HTMLButtonElement>('.dc-starter') ?? [])];
+    (last ? tiles.at(-1) : tiles[0] ?? row?.querySelector<HTMLButtonElement>('button'))?.focus();
+  };
+  /**
+   * ←/→ walk a row, and carry on into the next shelf where it sits beside this one; ↑/↓ go between
+   * shelves that are stacked, and ↑ from the first is Quick Draft.
+   */
   const onTileKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     const all = rows();
     const row = all.findIndex((candidate) => candidate.contains(event.currentTarget));
     const tiles = [...(all[row]?.querySelectorAll<HTMLButtonElement>('.dc-starter') ?? [])];
     const at = tiles.indexOf(event.currentTarget);
+    const beside = fit.layout === 'split';
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      const next = tiles[at + (event.key === 'ArrowRight' ? 1 : -1)];
-      if (!next) return;
+      const forward = event.key === 'ArrowRight';
+      const next = tiles[at + (forward ? 1 : -1)];
       event.preventDefault();
-      next.focus();
+      if (next) next.focus();
+      else if (beside) focusRow(all[row + (forward ? 1 : -1)], !forward);
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
-      const to = all[row + (event.key === 'ArrowDown' ? 1 : -1)];
-      if (to) focusRow(to);
-      else if (event.key === 'ArrowUp') actionRef.current?.focus();
+      const down = event.key === 'ArrowDown';
+      if (!beside && all[row + (down ? 1 : -1)]) focusRow(all[row + (down ? 1 : -1)]);
+      else if (!down) actionRef.current?.focus();
     }
   };
 
@@ -192,14 +176,30 @@ export function DesktopHome() {
     );
   }
 
+  const addProject = (
+    <Button variant="quiet" icon="plus" className="dc-desk-project-add" onPointerEnter={warmExplorer} onFocus={warmExplorer} onKeyDown={onTileKey} onClick={() => setAddingProject(true)}>
+      Add project…
+    </Button>
+  );
+
   return (
     <div
       className="dc-desk"
       ref={rootRef}
       data-mode={!state.listed ? 'pending' : returning ? 'returning' : 'first'}
+      data-scrolls={fit.scrolls ? '' : undefined}
+      style={
+        {
+          '--sheet': `${fit.sheet}px`,
+          '--tile': `${fit.tile}px`,
+          '--card': `${fit.card}px`,
+          '--air': `${fit.air}px`,
+          '--column': `${fit.column}px`,
+        } as CSSProperties
+      }
     >
       <div className="dc-desk-canvas" aria-hidden="true" />
-      <header className="dc-desk-top">
+      <header className="dc-desk-top" ref={topRef}>
         <LibraryBrand />
         <div className="dc-desk-top-actions">
           <UpdateChip placement="home" />
@@ -208,15 +208,19 @@ export function DesktopHome() {
       </header>
 
       {/* Once after a new major version (`MajorWelcome.tsx`). */}
-      <div className="dc-desk-notice">
+      <div className="dc-desk-notice" ref={noticeRef}>
         <DesktopMajorWelcome source={controller as Parameters<typeof DesktopMajorWelcome>[0]['source']} />
       </div>
 
-      <main className="dc-desk-stage">
+      <main className="dc-desk-stage" data-layout={fit.layout} data-shelves={[work.length > 0 ? 'work' : '', projects.length > 0 ? 'projects' : ''].filter(Boolean).join(' ') || undefined}>
         {/* Nothing is drawn until Home knows whether this is a first run: then the right hero arrives once. */}
         {state.listed && (
           <>
             <LivingCanvas
+              scale={fit.hero}
+              eyebrow={fit.eyebrow}
+              subtitle={fit.subtitle}
+              note={fit.note}
               start={
                 <button
                   ref={actionRef}
@@ -229,7 +233,9 @@ export function DesktopHome() {
                   onKeyDown={(event) => {
                     if (event.key !== 'ArrowDown') return;
                     event.preventDefault();
-                    focusRow(rows()[0]);
+                    const first = rows()[0];
+                    if (first) focusRow(first);
+                    else rootRef.current?.querySelector<HTMLButtonElement>('.dc-desk-bare button')?.focus();
                   }}
                 >
                   <Icon name="plus" size={16} />
@@ -251,62 +257,100 @@ export function DesktopHome() {
               }
             />
 
-            {/* Continue working and Projects together, no tabs: the work first, pinned on top. */}
-            <div className="dc-desk-shelf" ref={shelfRef}>
-              {sources.map((source) => {
-                const shown = source.tiles.slice(0, room);
-                const empty = source.tiles.length === 0 ? source.empty : undefined;
-                return (
-                  <div key={source.id} className="dc-desk-ledger" role="group" aria-labelledby={`dc-desk-${source.id}`}>
-                    <header className="dc-desk-shelf-head">
-                      <h2 id={`dc-desk-${source.id}`} className="dc-desk-shelf-title">{source.label}</h2>
-                      <div className="dc-desk-shelf-actions">
-                        {source.id === 'projects' && source.tiles.length > 0 && (
-                          <Button variant="quiet" icon="plus" className="dc-desk-project-add" onPointerEnter={warmExplorer} onFocus={warmExplorer} onClick={() => setAddingProject(true)}>Add project…</Button>
-                        )}
-                        {source.more && source.tiles.length > 0 && (
-                          <button type="button" className="dc-desk-view-all" aria-label={source.more.label} title={source.more.description} onClick={source.more.run}>
-                            View all <span>{source.tiles.length}</span><Icon name="forward" size={13} />
-                          </button>
-                        )}
-                      </div>
-                    </header>
-                    <div
-                      className="dc-desk-row"
-                      ref={source.id === sources[0]?.id ? rowRef : undefined}
-                      data-source={source.id}
-                      style={{ '--shelf-columns': capacity } as CSSProperties}
-                    >
-                      {shown.map((tile, i) => (
-                        <DocTile key={`${source.id}:${tile.entryKey}`} {...tile} shelf index={i} onKeyDown={onTileKey} />
+            {fit.layout === 'bare' ? (
+              <div className="dc-desk-bare" role="group" aria-label="Projects">
+                <p>Ideas belong together.</p>
+                {addProject}
+              </div>
+            ) : (
+              <div className="dc-desk-shelf">
+                {work.length > 0 && (
+                  <Ledger
+                    id="work"
+                    label="Continue working"
+                    viewAll={{ label: 'View all diagrams', run: () => setBrowse('all') }}
+                    menu={shelf.recents > 0 ? { label: 'More for recent work', items: [{ label: 'Clear recent', run: () => void controller.clearRecents() }] } : undefined}
+                  >
+                    <div className="dc-desk-row" data-source="work" style={{ '--shelf-columns': fit.workCount } as CSSProperties}>
+                      {work.map((tile, i) => (
+                        <DocTile key={`work:${tile.entryKey}`} {...tile} shelf index={i} onKeyDown={onTileKey} />
                       ))}
-                      {empty && (
-                        <div className={source.id === 'projects' ? 'dc-desk-project-welcome' : 'dc-desk-empty'} key={`${source.id}:empty`}>
-                          {source.id === 'projects' ? (
-                            <>
-                              <span className="dc-desk-project-art" aria-hidden="true"><Icon name="folder" size={56} /></span>
-                              <div><h3>A home for related ideas.</h3><p>{empty}</p></div>
-                              <Button variant="quiet" icon="plus" className="dc-desk-project-add" onPointerEnter={warmExplorer} onFocus={warmExplorer} onKeyDown={onTileKey} onClick={() => setAddingProject(true)}>Add project…</Button>
-                            </>
-                          ) : empty}
-                        </div>
-                      )}
                     </div>
-                    {source.aside && source.tiles.length > 0 && <div className="dc-desk-aside">{source.aside}</div>}
-                  </div>
-                );
-              })}
-            </div>
+                  </Ledger>
+                )}
+                {(projects.length > 0 || work.length > 0) && (
+                  <Ledger
+                    id="projects"
+                    label="Projects"
+                    action={projects.length > 0 ? addProject : undefined}
+                    viewAll={projects.length > 0 ? { label: 'View all projects', run: () => setBrowse('all') } : undefined}
+                  >
+                    {projects.length > 0 ? (
+                      <div className="dc-desk-row" data-source="projects" style={{ '--shelf-columns': fit.projectCount } as CSSProperties}>
+                        {projects.map((tile, i) => (
+                          <DocTile key={`projects:${tile.entryKey}`} {...tile} shelf index={i} onKeyDown={onTileKey} />
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="dc-desk-invite">
+                        <span className="dc-desk-invite-art" aria-hidden="true" />
+                        <p>Ideas belong together.</p>
+                        {addProject}
+                      </div>
+                    )}
+                  </Ledger>
+                )}
+              </div>
+            )}
           </>
-        )}
-        {deletedCount > 0 && (
-          <button type="button" className="dc-desk-view-all dc-desk-deleted" onClick={showDeleted}>
-            Recently deleted <span>{deletedCount}</span>
-            <Icon name="forward" size={13} />
-          </button>
         )}
       </main>
       {search}
+    </div>
+  );
+}
+
+/** One shelf of Home: a quiet heading with what can be done to the shelf, and its row beneath. */
+function Ledger({ id, label, viewAll, action, menu, children }: {
+  id: string;
+  label: string;
+  viewAll?: { label: string; run: () => void };
+  action?: ReactNode;
+  /** What can be done to the shelf itself, kept out of sight until asked for. */
+  menu?: { label: string; items: { label: string; run: () => void }[] };
+  children: ReactNode;
+}) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <div className="dc-desk-ledger" data-source={id} role="group" aria-labelledby={`dc-desk-${id}`}>
+      <header className="dc-desk-shelf-head">
+        <h2 id={`dc-desk-${id}`} className="dc-desk-shelf-title">{label}</h2>
+        <div className="dc-desk-shelf-actions">
+          {action}
+          {viewAll && (
+            <button type="button" className="dc-desk-view-all" aria-label={viewAll.label} onClick={viewAll.run}>
+              View all <Icon name="forward" size={13} />
+            </button>
+          )}
+          {menu && (
+            <button
+              type="button"
+              className="dc-desk-more"
+              aria-label={menu.label}
+              aria-haspopup="menu"
+              aria-expanded={at !== null}
+              onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                setAt({ x: box.right - 200, y: box.bottom + 6 });
+              }}
+            >
+              <Icon name="more" size={15} />
+            </button>
+          )}
+        </div>
+      </header>
+      {children}
+      {menu && at && <Menu at={at} items={menu.items} label={menu.label} onClose={() => setAt(null)} />}
     </div>
   );
 }
@@ -316,21 +360,38 @@ function hasWork(state: DesktopState): boolean {
   return state.recovery.length > 0 || state.projects.length > 0 || state.recents.some((item) => item.kind === 'file');
 }
 
-function useCapacity(shelfRef: RefObject<HTMLElement | null>, minimumWidth: number, away: boolean): number {
-  const [capacity, setCapacity] = useState(MAX_TILES);
+/**
+ * How much of Home this window holds, kept up to date as it is resized, zoomed or given a notice.
+ * It measures the room under Home's own header and hands it to the pure `fitHome`; the first
+ * answer is worked out before anything is painted, so the page is never seen being fitted.
+ */
+function useHomeFit(
+  rootRef: RefObject<HTMLElement | null>,
+  topRef: RefObject<HTMLElement | null>,
+  noticeRef: RefObject<HTMLElement | null>,
+  work: number,
+  projects: number,
+  away: boolean,
+): HomeFit {
+  const [room, setRoom] = useState({ width: 1280, height: 664 });
   useLayoutEffect(() => {
-    const shelf = shelfRef.current;
-    if (away || !shelf || typeof ResizeObserver === 'undefined') return;
+    const root = rootRef.current;
+    if (away || !root || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
-      const fit = Math.floor((shelf.clientWidth + SHELF_GAP) / (minimumWidth + SHELF_GAP));
-      setCapacity(Math.max(1, Math.min(MAX_TILES, fit)));
+      const header = (topRef.current?.offsetHeight ?? 0) + (noticeRef.current?.offsetHeight ?? 0);
+      setRoom((was) => {
+        const next = { width: root.clientWidth, height: root.clientHeight - header };
+        return was.width === next.width && was.height === next.height ? was : next;
+      });
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(shelf);
+    observer.observe(root);
+    // A notice arriving or leaving changes the room without changing the window.
+    if (noticeRef.current) observer.observe(noticeRef.current);
     return () => observer.disconnect();
-  }, [shelfRef, minimumWidth, away]);
-  return capacity;
+  }, [rootRef, topRef, noticeRef, away]);
+  return useMemo(() => fitHome({ ...room, work, projects }), [room, work, projects]);
 }
 
 /** A shortcut the way the platform writes one: ⇧⌘N on a Mac, Ctrl+Shift+N elsewhere. */
@@ -340,17 +401,17 @@ function chord(mac: boolean, key: string, shift = false): string {
 }
 
 /**
- * What Home shows, together and in this order: Continue working (pinned diagrams first, then the
- * drafts and files opened lately, newest first) and Projects. Continue working appears only while
- * it holds something; Projects stays, inviting a first one when there is none.
+ * What Home draws from: the diagrams to come back to (pinned first, then drafts and files by when
+ * they were last touched; a draft nothing is drawn on goes behind the rest, `curate.ts`) and the
+ * projects (pinned first, each covered by its chosen cover, else where it starts, else its newest).
+ * Nothing is removed from either: Home only chooses how much of them to show.
  */
-function sourcesFor(
+function shelfFor(
   state: DesktopState,
   controller: DesktopController,
   snapshot: LibrarySnapshot | null,
-  { showAll }: { showAll: (scope: BrowseScope) => void },
-): Source[] {
-  const sources: Source[] = [];
+  showAll: (scope: BrowseScope) => void,
+): Shelf {
   const entries = snapshot?.entries ?? [];
   const draftEntry = new Map(entries.filter((entry) => entry.draft).map((entry) => [entry.draft!, entry]));
   const live = (entry: LibraryEntry) => entry.available && entry.meta.archived === undefined && entry.meta.deleted === undefined;
@@ -360,60 +421,37 @@ function sourcesFor(
   // Drafts by what the library calls them; pinned ones keep their pin's order.
   const drafts = state.recovery.map((entry) => {
     const known = draftEntry.get(entry.id);
-    return { tile: draftTile(entry, controller, known ? titleOf(known) : undefined), pinned: known && live(known) ? known.meta.pinned : undefined };
+    const tile = draftTile(entry, controller, known ? titleOf(known) : undefined);
+    return { item: tile, pinned: known && live(known) ? known.meta.pinned : undefined, when: tile.when ?? 0, untouched: known?.shape !== undefined && known.shape.nodes.length === 0 };
   });
-  const recent = state.recents.filter((item) => item.kind === 'file').map((item) => ({ tile: recentTile(item, controller), pinned: undefined as number | undefined }));
+  const recent = state.recents.filter((item) => item.kind === 'file').map((item) => {
+    const tile = recentTile(item, controller);
+    return { item: tile, pinned: undefined as number | undefined, when: tile.when ?? 0, untouched: false };
+  });
   // A pinned diagram in a project is on Home though it was not opened lately; a recent file that is
   // the same file is shown once, as the pinned one.
   const pinnedFiles = entries.filter((entry) => entry.origin === 'file' && entry.meta.pinned !== undefined && live(entry));
   const pinnedPaths = new Set(
     pinnedFiles.map((entry) => `${state.projects.find((project) => project.info.handle === entry.root)?.info.displayPath ?? ''}/${entry.relPath ?? ''}`),
   );
-  const pinned = pinnedFiles.map((entry) => ({ tile: pinnedTile(entry, titleOf(entry), projectName(entry.root), controller), pinned: entry.meta.pinned }));
-  const work = [...pinned, ...drafts, ...recent.filter((item) => !pinnedPaths.has(item.tile.file && 'displayPath' in item.tile.file ? item.tile.file.displayPath : ''))].sort(
-    (a, b) => (b.pinned ?? -1) - (a.pinned ?? -1) || (b.tile.when ?? 0) - (a.tile.when ?? 0),
-  );
+  const pinned = pinnedFiles.map((entry) => {
+    const tile = pinnedTile(entry, titleOf(entry), projectName(entry.root), controller);
+    return { item: tile, pinned: entry.meta.pinned, when: tile.when ?? 0, untouched: false };
+  });
+  const kept = recent.filter((item) => !pinnedPaths.has(item.item.file && 'displayPath' in item.item.file ? item.item.file.displayPath : ''));
 
-  if (work.length > 0) {
-    sources.push({
-      id: 'work',
-      label: 'Continue working',
-      tiles: work.map((item) => item.tile),
-      more: { label: `All ${work.length}`, description: 'Everything in the Library', run: () => showAll('all') },
-      ...(recent.length > 0
-        ? {
-            aside: (
-              <Button variant="quiet" className="dc-desk-aside-action" onClick={() => void controller.clearRecents()}>
-                Clear recent
-              </Button>
-            ),
-          }
-        : {}),
-    });
-  }
-
-  sources.push({
-    id: 'projects',
-    label: 'Projects',
-    empty: 'Link a folder to keep diagrams together as a project.',
-    // Pinned projects first; each covered by its chosen cover, else where it starts, else its newest.
-    tiles: [...state.projects]
+  return {
+    work: [...pinned, ...drafts, ...kept],
+    recents: kept.length,
+    projects: [...state.projects]
       .sort((a, b) => Number(folioOf(b.info.handle)?.pinned === true) - Number(folioOf(a.info.handle)?.pinned === true))
       .map((project) => {
         const folio = folioOf(project.info.handle);
         const chosen = entries.find((entry) => entry.id === folio?.cover && entry.available) ?? entries.find((entry) => entry.id === folio?.entry && entry.available);
         return projectCard(project, () => showAll({ project: project.info.handle, relPath: '' }), controller, chosen?.relPath);
       }),
-    more: {
-      label: `All ${state.projects.length}`,
-      description: `Every project, and every diagram in them`,
-      run: () => showAll('all'),
-    },
-  });
-
-  return sources;
+  };
 }
-
 
 /** A project in Home's row: a stack of its diagrams, the newest drawn on top; it opens in the browse view. */
 function projectCard(project: ProjectState, open: () => void, controller: DesktopController, coverPath?: string): TileSpec {
