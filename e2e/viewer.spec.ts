@@ -404,6 +404,8 @@ test.describe('one canvas under the editor and the viewer', () => {
   test('does not interrupt a presentation: the viewer waits for it to be left', async ({ page }) => {
     await page.goto('/');
     await openStarter(page, 'Microservices');
+    // Present needs something drawn (`presentation/presentable.ts`): wait for the starter to land.
+    await expect(page.locator('.dc-node').first()).toBeVisible();
     await page.keyboard.press('ControlOrMeta+Enter');
     await expect(page.locator('.dc-editor[data-mode="present"]')).toBeVisible();
     await resize(page, PHONE);
@@ -467,6 +469,9 @@ test.describe('the smallest window the editor is shown in', () => {
       expect(box.x, tool).toBeGreaterThanOrEqual(railBox.x - 1);
       expect(box.x + box.width, tool).toBeLessThanOrEqual(railBox.x + railBox.width + 1);
     }
+    // Present arrives with the first thing drawn (`presentation/presentable.ts`), so draw first.
+    await create(page, 'Service', { x: 300, y: 250 });
+    await expect(page.locator('.dc-node')).toHaveCount(1);
     for (const name of [/^Present/, /^Share/]) {
       const box = (await page.getByRole('button', { name }).first().boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(window.width);
@@ -474,8 +479,6 @@ test.describe('the smallest window the editor is shown in', () => {
     const toolbar = (await page.locator('.dc-toolbar').boundingBox())!;
     // One row.
     expect(toolbar.height).toBeLessThan(60);
-    await create(page, 'Service', { x: 300, y: 250 });
-    await expect(page.locator('.dc-node')).toHaveCount(1);
   });
 
   test('is the viewer one pixel under, and comes back only past its margin', async ({ page }) => {

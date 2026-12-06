@@ -115,6 +115,7 @@ import { useLivePresence } from '../ui/collab/presence/useLivePresence';
 import { useContinuation } from './useContinuation';
 import { InkLayer } from './InkLayer';
 import { useInkInput } from './useInkInput';
+import { CANVAS_ZOOM } from '../camera/view';
 
 /**
  * These must be module-scope constants. An object literal defined during render
@@ -2494,8 +2495,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         onMove={onMove}
         onMoveEnd={onMoveEnd}
         defaultViewport={document.viewport}
-        minZoom={0.1}
-        maxZoom={4}
+        minZoom={CANVAS_ZOOM.min}
+        maxZoom={CANVAS_ZOOM.max}
         // Every handle both starts and accepts a connection. Strict mode would
         // force the user to aim at the one handle designated as a target, which
         // is exactly the fiddling this tool exists to avoid.

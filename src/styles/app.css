@@ -1898,6 +1898,37 @@ kbd {
    a hairline, so they read as one thing — play this story, or open the stories. */
 .dc-story {
   gap: 0;
+  max-width: 360px;
+  transition:
+    max-width var(--dc-dur-slow) var(--dc-ease-out),
+    margin var(--dc-dur-slow) var(--dc-ease-out),
+    opacity var(--dc-dur-slow) var(--dc-ease-out) 60ms,
+    visibility 0s;
+}
+
+/* Nothing to present yet (`presentation/presentable.ts`): Present folds away into the capsule and
+   Share stands alone, as the one action an empty sheet has. It unfolds with the first thing drawn.
+   Share is the capsule's end and the capsule sits against the bar's end, so Share never moves.
+   Hidden with visibility as well, so nothing folded is focusable or announced. */
+.dc-story[data-receded] {
+  max-width: 0;
+  margin-right: -4px;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    max-width var(--dc-dur-slow) var(--dc-ease-in-out),
+    margin var(--dc-dur-slow) var(--dc-ease-in-out),
+    opacity var(--dc-dur-fast) ease,
+    visibility 0s var(--dc-dur-slow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-story,
+  .dc-story[data-receded] {
+    transition: none;
+  }
 }
 
 .dc-story .dc-toolbar-mode {
@@ -2016,101 +2047,7 @@ kbd {
   }
 }
 
-/* ----------------------------------------------------------- status bar -- */
-
-.dc-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: var(--dc-status-height);
-  padding: 4px 12px;
-  border-top: 1px solid var(--dc-border);
-  background: var(--dc-surface);
-  font-size: 12px;
-  flex-shrink: 0;
-}
-
-.dc-status-left,
-.dc-status-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.dc-save {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--dc-text-muted);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-/* Healthy is the quiet state. "Saved" used to be the one line of accent ink in the bar — the
-   loudest thing down here on the one occasion there is nothing to do about it. It recedes to the
-   faintest text that still reads; the accent is left to mean "selected", and weight and colour are
-   kept for the states that ask for something: work that isn't stored, a save that failed. */
-/* `idle` is the same promise before the first edit: nothing has needed saving yet. */
-.dc-save:is([data-status='saved'], [data-status='idle']) {
-  color: var(--dc-text-faint);
-}
-
-.dc-save[data-durable='false'] {
-  color: var(--dc-caution);
-  font-weight: 600;
-}
-
-.dc-save[data-status='error'] {
-  color: var(--dc-danger);
-  font-weight: 600;
-}
-
-.dc-save-conflict {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-.dc-save-conflict .dc-button {
-  height: 24px;
-  padding: 0 8px;
-  font-size: 12px;
-}
-
-/* The question before giving work up: read, then answered, never a button's label squeezed to fit. */
-.dc-save-confirm {
-  margin-right: 4px;
-  color: var(--dc-text-muted);
-  white-space: nowrap;
-}
-
-.dc-status-hint {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-/* Keep the canvas controls together; exceptional save messages may use the space on the left. */
-.dc-status-right {
-  flex-shrink: 0;
-  gap: 4px;
-}
-
-.dc-zoom-value {
-  min-width: 46px;
-  border: 0;
-  background: none;
-  color: var(--dc-text-muted);
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-
-.dc-zoom-value:hover {
-  color: var(--dc-text);
-}
+/* The status corners (`StatusBar.tsx`) are styled in `ui/Editor/ambient/ambient.css`. */
 
 /* --------------------------------------------------------------- focus --- */
 
@@ -3466,7 +3403,8 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   display: flex;
   flex-direction: column;
   width: min(300px, calc(100% - 24px));
-  max-height: min(560px, calc(100% - 24px));
+  /* Clear of the status corners at the canvas's foot, which the canvas now runs beneath. */
+  max-height: min(560px, calc(100% - 32px - var(--dc-status-height)));
   overflow: hidden;
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius-lg);
@@ -3630,11 +3568,11 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   font-size: 13px;
 }
 
-/* Proposal review (`desktop/ui/ProposalPanel.tsx`, desktop only) — bottom-right, so it never
-   overlaps the Flows panel above it. */
+/* Proposal review (`desktop/ui/ProposalPanel.tsx`, desktop only) — bottom-right, above the status
+   corner, so it never overlaps the Flows panel above it or the canvas's own controls below. */
 .dc-proposal-badge {
   position: absolute;
-  bottom: 12px;
+  bottom: calc(var(--dc-status-height) + 8px);
   right: 12px;
   z-index: var(--dc-z-chrome);
   padding: 7px 14px;
@@ -3653,13 +3591,13 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 
 .dc-proposal-panel {
   position: absolute;
-  bottom: 12px;
+  bottom: calc(var(--dc-status-height) + 8px);
   right: 12px;
   z-index: var(--dc-z-chrome);
   display: flex;
   flex-direction: column;
   width: min(360px, calc(100% - 24px));
-  max-height: min(560px, calc(100% - 24px));
+  max-height: min(560px, calc(100% - 32px - var(--dc-status-height)));
   /* The panel's head stays put, the list and the open proposal scroll on their own, and the actions
      row is pinned inside the proposal: Accept and Reject are always on screen. */
   overflow: hidden;
@@ -6566,19 +6504,19 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
 /* This room, or the whole canvas — only ever shown while standing inside a shape. */
 /* ---------------------------------------------------------- open points panel -- */
 
+/* Rises from the canvas's right corner, over the chip that opened it (`ambient.css`'s band). */
 .dc-points {
   position: absolute;
   right: 12px;
-  bottom: 0;
+  bottom: calc(var(--dc-status-height) + 8px);
   z-index: var(--dc-z-bar);
   display: flex;
   flex-direction: column;
   width: min(320px, calc(100% - 24px));
-  max-height: min(420px, calc(100% - 24px));
+  max-height: min(420px, calc(100% - 32px - var(--dc-status-height)));
   overflow: hidden;
   border: 1px solid var(--dc-border);
-  border-bottom: 0;
-  border-radius: var(--dc-radius-lg) var(--dc-radius-lg) 0 0;
+  border-radius: var(--dc-radius-lg);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
   animation: dc-points-in 140ms var(--dc-ease-out);
@@ -6992,7 +6930,7 @@ button.dc-status-sources[aria-expanded='true'] {
    same corner. Taller: it holds lists. */
 .dc-sources {
   width: min(360px, calc(100% - 24px));
-  max-height: min(560px, calc(100% - 24px));
+  max-height: min(560px, calc(100% - 32px - var(--dc-status-height)));
 }
 
 /* Stepped aside while a preview of what would be added is on the canvas: still open, not shown. */
@@ -8110,28 +8048,8 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
     min-width: 40px;
   }
 
-  .dc-status {
-    min-height: 48px;
-  }
+  /* The status corners' share is in `ui/Editor/ambient/ambient.css`. */
 
-  .dc-status .dc-button,
-  .dc-status button.dc-zoom-value,
-  .dc-status button.dc-status-outage,
-  .dc-status button.dc-status-checks,
-  .dc-status button.dc-status-sources,
-  .dc-status button.dc-status-open-points,
-  .dc-status button.dc-status-level,
-  .dc-status button.dc-status-connector-options {
-    min-height: 40px;
-  }
-
-  .dc-status button.dc-zoom-value {
-    min-width: 48px;
-  }
-
-  .dc-save-conflict .dc-button {
-    height: 40px;
-  }
 
   /* Presentation's step marks: the strip scrolls sideways if a dozen no longer fit. */
   .dc-present-tick {
@@ -8140,48 +8058,3 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   }
 }
 
-/* The quiet save mark (`StatusBar.tsx`'s SaveMark): a lock while saved, its words for a moment after
-   a save and then only for a screen reader; a soft dot while work waits to be written. */
-.dc-save-word {
-  transition: opacity 400ms var(--dc-ease-out);
-}
-
-.dc-save-word[data-recede='fading'] {
-  opacity: 0;
-}
-
-.dc-save-word[data-recede='hidden'] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.dc-save-dot {
-  width: 6px;
-  height: 6px;
-  margin: 0 4px;
-  border-radius: var(--dc-radius-pill);
-  background: var(--dc-text-faint);
-}
-
-.dc-save-dot[data-busy='true'] {
-  animation: dc-save-breathe 1.1s var(--dc-ease-in-out) infinite;
-}
-
-@keyframes dc-save-breathe {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dc-save-dot[data-busy='true'] {
-    animation: none;
-  }
-  .dc-save-word {
-    transition: none;
-  }
-}

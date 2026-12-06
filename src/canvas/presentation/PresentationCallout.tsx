@@ -43,7 +43,8 @@ const EXIT_MS = 140;
 /** The presentation chrome a callout never covers: the strip, and the step's words or the chapter's
  *  title, wherever they sit. */
 const CHROME = ['.dc-explain', '.dc-present-caption, .dc-present-card'] as const;
-/** While editing (a peek) nothing docks; the callout keeps off the toolbar and the status bar. */
+/** While editing (a peek) nothing docks; the callout keeps off the toolbar and the band the status
+ *  corners float in at the canvas's foot (`.dc-status` spans it, corner to corner). */
 const EDIT_CHROME = ['.dc-toolbar', '.dc-status'] as const;
 const NO_BOXES = new Float64Array(0);
 

@@ -1,23 +1,9 @@
-/* The timeline (`Timeline.tsx`): history's one surface on the canvas. It docks where the status bar
-   is — the bar sinks away as the strip rises into its place, and comes back when the strip leaves —
+/* The timeline (`Timeline.tsx`): history's one surface on the canvas. It rises into the foot of the
+   canvas as the status corners step back (`ambient.css`), and they return when the strip leaves —
    so opening history adds nothing to the screen, it changes what the foot of the editor shows.
    One compact row; a second, slimmer line only when a revision is chosen or something is compared. */
 
 /* ── The choreography ─────────────────────────────────────────────────────────────────────── */
-
-.dc-status {
-  transition:
-    margin-bottom 300ms var(--dc-ease-in-out),
-    opacity 200ms var(--dc-ease-out),
-    transform 300ms var(--dc-ease-in-out);
-}
-
-.dc-editor[data-timeline] .dc-status {
-  margin-bottom: calc(-1 * var(--dc-status-height) - 1px);
-  opacity: 0;
-  transform: translateY(10px);
-  pointer-events: none;
-}
 
 /*
  * Centred by margins, with no transform or backdrop-filter of its own once it has risen: either
@@ -63,9 +49,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dc-status {
-    transition: none;
-  }
   .dc-timeline {
     animation: none;
   }

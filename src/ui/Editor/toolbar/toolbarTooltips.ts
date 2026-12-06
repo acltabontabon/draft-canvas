@@ -50,6 +50,8 @@ const SPECS = {
   zoomOut: { title: 'Zoom out', commandId: 'zoom-out' },
   zoomIn: { title: 'Zoom in', commandId: 'zoom-in' },
   zoomFit: { title: 'Fit to view', commandId: 'fit' },
+  zoomReset: { title: 'Zoom to 100%', commandId: 'zoom-reset' },
+  zoomFitSelection: { title: 'Fit selection', commandId: 'fit-selection' },
   export: { title: 'Export', commandId: 'export' },
   arrange: { title: 'Arrange diagram', commandId: 'arrange' },
   findReplace: { title: 'Find and replace…', commandId: 'find-replace' },

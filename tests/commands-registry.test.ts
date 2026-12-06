@@ -175,15 +175,29 @@ describe('commandsFor — edit mode', () => {
     // `onPresent` is where the framing, and the camera and selection to come back to, are decided.
     // A palette command that flipped the mode itself would start a presentation that looks and
     // exits differently from the toolbar's — which is exactly what it used to do.
+    useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     useEditorStore.getState().createFlow('Checkout');
     const ctx = stubContext({ playback: stubPlayback({ canStart: true }) });
     commandsFor(ctx).find((command) => command.id === 'present')!.run(ctx);
     expect(ctx.onPresent).toHaveBeenCalledWith();
   });
 
+  it('offers no Present on a canvas with nothing drawn, and still the Flows panel and the flow lens', () => {
+    // Nothing drawn is nothing to present (`presentation/presentable.ts`): the toolbar hides Present
+    // and the palette must not offer what the toolbar would refuse. Flows are not presentation.
+    useEditorStore.getState().createFlow('Checkout');
+    const empty = commandsFor(stubContext({ playback: stubPlayback({ canStart: false }) })).map((command) => command.id);
+    expect(empty).not.toContain('present');
+    expect(empty).not.toContain('present-diagram');
+    expect(empty).toEqual(expect.arrayContaining(['flow-manage', 'switch-flow']));
+    useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    expect(commandsFor(stubContext()).map((command) => command.id)).toContain('present');
+  });
+
   it('Present flow… names the flow it starts, so the one entry point frames it', () => {
     // Two, because with only one playable flow "Present" starts it directly and the stage that
     // lets you choose isn't offered at all.
+    useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     const flowId = useEditorStore.getState().createFlow('Checkout')!;
     useEditorStore.getState().createFlow('Refund');
     const flows = useEditorStore.getState().document.flows;

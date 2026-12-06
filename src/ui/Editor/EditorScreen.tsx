@@ -97,6 +97,7 @@ import { CommandPalette } from './CommandPalette';
 import { ContinuationAnnouncer } from './ContinuationAnnouncer';
 import { Inspector } from './Inspector';
 import { StatusBar } from './StatusBar';
+import { presentable } from '../../presentation/presentable';
 import { Toolbar } from './Toolbar';
 import { Button } from '../common/Button';
 import { ClipboardPermissionDialog } from '../common/ClipboardPermissionDialog';
@@ -546,6 +547,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       // store, which is why it is handed over rather than picked up there.
       // Read before `setMode`, which puts the selection away for the length of the presentation.
       const editing = useEditorStore.getState();
+      // Nothing drawn in this room is nothing to present (`presentation/presentable.ts`). The toolbar
+      // hides Present then and the palette leaves it out; ⌘Enter and the Flows panel end here too.
+      if (editing.mode === 'edit' && !presentable(editing.document)) return;
       // A walk can be asked for by name too (the toolbar's menu, the palette), whatever flows exist.
       const named = isWalkId(flowId);
       const walk =
@@ -765,6 +769,24 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   // The whole editor wears the open diagram's colours, not the canvas alone.
   const editorRoot = useRef<HTMLDivElement>(null);
   useEditorDress(editorRoot);
+
+  // The status corners (`StatusBar.tsx`). Over the canvas while drawing or presenting; in the viewer,
+  // whose canvas is its own stacking context under the reader's sheets, at the editor's level, so a
+  // failed save's way out is never under the details sheet.
+  const status = (
+    <StatusBar
+      durable={session.durable}
+      // In the viewer, as while presenting, only what must not be lost is shown: a save that
+      // failed or a conflict to settle. Recovery is never part of what the viewer takes away.
+      presenting={presenting || viewing}
+      onResolveConflict={(choice) => void session.resolveConflict(choice)}
+      onSaveFailure={{
+        retry: () => void session.retrySave(),
+        exportCopy: () => void session.exportUnsaved(),
+        leave: () => returnHome(session.leaveWithoutSaving),
+      }}
+    />
+  );
 
   return (
     <div
@@ -997,6 +1019,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
               </Button>
             </div>
           )}
+          {/* The two quiet corners, over the foot of the canvas: the canvas runs on beneath them. */}
+          {!viewing && status}
         </div>
         {/* Docked to the right of the canvas, outside it: `canvasFrame.ts` measures the canvas column, so
             every "is it on screen" and "stay clear of the edge" check already accounts for the panel. */}
@@ -1004,21 +1028,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
         {!viewing && !presenting && <OutlinePanel buildCommandContext={buildCommandContext} />}
         {!viewing && !presenting && <StylePanel />}
       </div>
+      {viewing && <div style={{ display: 'contents' }} inert={sessionOver}>{status}</div>}
 
-      <div style={{ display: 'contents' }} inert={sessionOver}>
-      <StatusBar
-        durable={session.durable}
-        // In the viewer, as while presenting, only what must not be lost is shown: a save that
-        // failed or a conflict to settle. Recovery is never part of what the viewer takes away.
-        presenting={presenting || viewing}
-        onResolveConflict={(choice) => void session.resolveConflict(choice)}
-        onSaveFailure={{
-          retry: () => void session.retrySave(),
-          exportCopy: () => void session.exportUnsaved(),
-          leave: () => returnHome(session.leaveWithoutSaving),
-        }}
-      />
-      </div>
       {sessionOver && (
         <SessionEnded
           // As the banner offers it: over the local network link's plain-http page, an export.

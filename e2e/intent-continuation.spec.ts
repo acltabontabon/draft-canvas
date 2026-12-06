@@ -302,8 +302,10 @@ test.describe('Intent Continuation', () => {
     const ghostBoxBefore = (await page.locator('.dc-ghost-node').boundingBox())!;
     const ratioBefore = ghostBoxBefore.width / topicBox.width;
 
+    await page.locator('.dc-zoom-value').click();
     const zoomOut = page.getByRole('button', { name: 'Zoom out' });
     for (let i = 0; i < 6; i++) await zoomOut.click();
+    await page.keyboard.press('Escape');
     await expect(page.locator('.dc-ghost')).toHaveCount(1);
 
     const topicBoxAfter = (await page.locator('.dc-node').nth(1).boundingBox())!;

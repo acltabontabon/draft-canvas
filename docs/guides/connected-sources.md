@@ -25,7 +25,7 @@ Run **Connect a source…** in `⌘K`. The **Sources** panel opens in the corner
 - **Import a snapshot…** brings in a snapshot file made [from the command line](#read-a-repository).
   See [Bring in a snapshot](#bring-in-a-snapshot).
 
-Once a diagram lists a source, the status bar shows **1 source**. Click it, or run **Sources** in
+Once a diagram lists a source, the canvas's bottom-left corner shows **1 source**. Click it, or run **Sources** in
 `⌘K`, to open the panel again. `Esc` closes it.
 
 Each source has a name you can change in place, and one line that says how it stands:

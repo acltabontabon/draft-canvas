@@ -1,21 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useReactFlow, useViewportStore } from '@xyflow/react';
-import { fileOf, flowFitViewNodes, hasSomethingToFit, useEditorStore, viewLevel } from '../../store/editorStore';
+import { fileOf, useEditorStore, viewLevel } from '../../store/editorStore';
 import { useShallow } from 'zustand/react/shallow';
 import { CanvasSettingsButton, HelpMenu } from './HelpMenu';
 import { useCollabStore } from '../../store/collabStore';
-import { fitPadding } from '../../lib/fitPadding';
 import { count } from '../../lib/plural';
 import { LEVEL_HINTS, LEVEL_LABELS } from '../../depth/level';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
-import { Tooltip, TooltipGroup } from '../common/Tooltip';
-import { toolbarLabel, toolbarTooltip } from './toolbar/toolbarTooltips';
-import { motionMs, prefersReducedMotion } from '../../lib/motion';
+import { Tooltip } from '../common/Tooltip';
 import { DesktopStatus } from '../../desktop/ui/DesktopStatus';
 import { hostKind } from '../../host/hostInfo';
 import { useUiStore } from '../../store/uiStore';
 import { useLivingStore } from '../../store/livingStore';
+import { useEvolutionStore } from '../../store/evolution/evolutionStore';
 import { startReview } from '../../store/living/review';
 import { pointsOf } from '../../document/openPoints';
 import { checksOf } from '../../store/checks';
@@ -23,8 +20,10 @@ import { roomMayHaveOutage } from '../../store/outage';
 import { toggleOutage } from '../../commands/outage';
 import type { SaveFailure } from '../../storage/saveFailure';
 import type { ConflictChoice } from '../../store/useDocumentSession';
-import { CAMERA_MS } from '../../camera/moves';
 import { HistoryStatus } from './history/HistoryStatus';
+import { ZoomControl } from './ambient/ZoomControl';
+import { useRecede } from './ambient/useRecede';
+import './ambient/ambient.css';
 
 /**
  * The save indicator is the only place the local-first promise is visible while
@@ -63,36 +62,21 @@ function saveLabel(save: { status: string; message?: string; failure?: SaveFailu
   }
 }
 
-/** How long "Saved" is read before it recedes to the lock alone. */
-const SAVED_SHOWN_MS = 1600;
-const SAVED_FADE_MS = 400;
-
 /**
- * Saved is the quiet state, and quieter still now: a small lock, and the word only for a moment
- * after a save lands. Unsaved work is a soft dot; only what asks something of the person — nothing
- * stored, a save that failed — keeps its words. The words never leave the label itself: a screen
- * reader (and anything reading the bar's text) still finds "Saved locally".
+ * Saved is the resting state, and at rest it shows nothing: the history glyph beside it is the
+ * corner's one quiet mark, and its journal says where the diagram is kept. Work on its way to
+ * storage is a soft dot; "Saved" is read for a moment once it lands. Only what asks something of
+ * the person — nothing stored, a save that failed — keeps its words on screen.
  */
-function SaveMark({ save, durable }: { save: { status: string; message?: string; failure?: SaveFailure }; durable: boolean }) {
-  const [recede, setRecede] = useState<'shown' | 'fading' | 'hidden'>('hidden');
+function SaveMark({ save, durable, lock }: { save: { status: string; message?: string; failure?: SaveFailure }; durable: boolean; lock: boolean }) {
+  const recede = useRecede(save.status === 'saved');
   const quiet = durable && (save.status === 'saved' || save.status === 'idle' || save.status === 'dirty' || save.status === 'saving');
-  useEffect(() => {
-    if (save.status !== 'saved' || prefersReducedMotion()) return;
-    const show = window.setTimeout(() => setRecede('shown'), 0);
-    const fade = window.setTimeout(() => setRecede('fading'), SAVED_SHOWN_MS);
-    const hide = window.setTimeout(() => setRecede('hidden'), SAVED_SHOWN_MS + SAVED_FADE_MS);
-    return () => {
-      window.clearTimeout(show);
-      window.clearTimeout(fade);
-      window.clearTimeout(hide);
-      setRecede('hidden');
-    };
-  }, [save.status]);
   if (!quiet) return <>{saveLabel(save, durable)}</>;
   const busy = save.status === 'dirty' || save.status === 'saving';
   return (
     <>
-      {busy ? <span className="dc-save-dot" data-busy={save.status === 'saving' ? 'true' : undefined} aria-hidden="true" /> : <Icon name="lock" />}
+      {/* With history off there is no glyph to open the journal from, so the lock still says where it is kept. */}
+      {busy ? <span className="dc-save-dot" data-busy={save.status === 'saving' ? 'true' : undefined} aria-hidden="true" /> : lock ? <Icon name="lock" /> : null}
       <span className="dc-save-word" data-recede={save.status === 'saved' ? recede : 'hidden'}>
         {saveLabel(save, durable)}
       </span>
@@ -179,9 +163,13 @@ function SaveFailureChoice({ failure, actions }: { failure: SaveFailure | undefi
 }
 
 /**
- * A live session changes what is true about saving, and the bar is where that promise is kept: a
+ * A live session changes what is true about saving, and the corner is where that promise is kept: a
  * collaborator's copy is saved nowhere (the owner's is), and an owner's canvas reaches the people in
  * the session, and how it is connected: peer to peer, or through the custom relay that carries it.
+ *
+ * At rest it is a mark and a word or a number; the full sentence is its tooltip, and is read out
+ * with it (`aria-describedby` through the tooltip, and in the text beside it for anything that reads
+ * the corner), so what is said about encryption is never only on hover.
  */
 function LiveStatus({ role }: { role: 'host' | 'guest' }) {
   const { unconfirmed, status, owner, people, connected, relay, rendezvous } = useCollabStore(
@@ -199,48 +187,77 @@ function LiveStatus({ role }: { role: 'host' | 'guest' }) {
   // confirmed, which a live link (welcomed through it) means.
   const through = relay ? `through ${relay.name ?? relay.host}` : 'peer to peer';
   if (role === 'guest') {
+    const sentence =
+      status === 'ended'
+        ? 'This copy isn’t saved anywhere.'
+        : status === 'reconnecting'
+          ? relay
+            ? `Reconnecting to ${relay.name ?? relay.host}… Your changes wait here and are sent once you’re back.`
+            : 'Reconnecting… Your changes wait here and are sent once you’re back.'
+          : status !== 'live'
+            ? relay
+              ? `Connecting ${through}…`
+              : 'Connecting…'
+            : `${owner ? `${owner}’s` : 'The owner’s'} copy is the one that’s saved, with its history. ${relay ? `Connected ${through}, end-to-end encrypted.` : 'Direct peer-to-peer connection.'}`;
+    const word = status === 'ended' ? 'Not saved' : unconfirmed > 0 ? 'Sending…' : status === 'reconnecting' ? 'Reconnecting…' : status !== 'live' ? 'Connecting…' : 'Live copy';
     return (
-      <div className="dc-status-left">
-        <span className="dc-save" data-status={unconfirmed > 0 ? 'saving' : 'saved'}>
-          <Icon name="people" /> {status === 'ended' ? 'Not saved' : unconfirmed > 0 ? 'Sending…' : 'Live copy'}
-        </span>
-        <span className="dc-muted dc-status-hint">
-          {status === 'ended'
-            ? 'This copy isn’t saved anywhere.'
-            : status === 'reconnecting'
-              ? relay
-                ? `Reconnecting to ${relay.name ?? relay.host}… Your changes wait here and are sent once you’re back.`
-                : 'Reconnecting… Your changes wait here and are sent once you’re back.'
-              : status !== 'live'
-                ? relay
-                  ? `Connecting ${through}…`
-                  : 'Connecting…'
-                : `${owner ? `${owner}’s` : 'The owner’s'} copy is the one that’s saved, with its history. ${relay ? `Connected ${through}, end-to-end encrypted.` : 'Direct peer-to-peer connection.'}`}
-        </span>
-      </div>
+      <Tooltip content={{ title: word, description: sentence }}>
+        {(tip) => (
+          <button type="button" className="dc-save dc-status-live" data-status={unconfirmed > 0 || status !== 'live' ? 'saving' : 'saved'} {...tip}>
+            <Icon name="people" /> {word}
+            <span className="dc-sr-only dc-status-hint">{sentence}</span>
+          </button>
+        )}
+      </Tooltip>
     );
   }
+  const sentence =
+    relay && rendezvous === 'connecting' && people === 0
+      ? `Saved in this browser · reconnecting to ${relay.name ?? relay.host}.`
+      : people === 0
+        ? `Saved in this browser · live session${relay ? ` ${through}` : ''}, nobody else here yet.`
+        : `Saved in this browser · shared live with ${people} ${people === 1 ? 'person' : 'people'} ${through}${relay && connected ? ', end-to-end encrypted' : ''}.`;
   return (
-    <span className="dc-muted dc-status-hint">
-      {relay && rendezvous === 'connecting' && people === 0
-        ? `Saved in this browser · reconnecting to ${relay.name ?? relay.host}.`
-        : people === 0
-          ? `Saved in this browser · live session${relay ? ` ${through}` : ''}, nobody else here yet.`
-          : `Saved in this browser · shared live with ${people} ${people === 1 ? 'person' : 'people'} ${through}${relay && connected ? ', end-to-end encrypted' : ''}.`}
-    </span>
+    <Tooltip content={{ title: 'Live session', description: sentence }}>
+      {(tip) => (
+        <button type="button" className="dc-status-live" {...tip}>
+          <Icon name="people" />
+          <span>{people === 0 ? 'Live' : `Live · ${people}`}</span>
+          <span className="dc-sr-only dc-status-hint">{sentence}</span>
+        </button>
+      )}
+    </Tooltip>
   );
 }
 
+/**
+ * The editor's two quiet corners, floating over the foot of the canvas where a full-width status bar
+ * used to sit. The canvas runs on underneath to the window's edge, as it already did under the
+ * toolbar; only the two small groups take pointer events, so the paper between them stays the
+ * canvas's to pan, select and double-click.
+ *
+ * - **Left, the diagram's state.** At rest one mark, history. The rest arrives only while it is
+ *   true and leaves when it stops being: work on its way to storage, a save that failed or a copy
+ *   to choose, a live session, a connected source with something to review, an agent with access.
+ *   They share one group, in that order of importance, so several at once still read as one line.
+ * - **Right, the canvas's own controls.** What applies to this drawing (connector options with no
+ *   room, Outage, Checks, Sources, Open points, the level), then the zoom, Appearance and Help.
+ *
+ * While presenting or reading, only what must not be lost is shown: a conflict or a failed save.
+ * The class names are the status bar's, kept, so everything that looks for "the status" still finds it.
+ */
 export function StatusBar({ durable, presenting = false, onResolveConflict, onSaveFailure }: StatusBarProps) {
   const collab = useCollabStore((state) => state.role);
   // A collaborator's copy left on screen after the session: still nobody's file, whatever this tab
   // last saved before it.
   const leftCopy = useUiStore((state) => state.readOnly?.collaborative === true);
   const save = useEditorStore((state) => state.save);
+  // History off altogether leaves no glyph to open the journal from; the save mark keeps its lock then.
+  const historyShown = useEvolutionStore((state) => !(state.capture.kind === 'off' && state.capture.reason !== 'diagram'));
 
   // A cross-tab conflict (another tab changed or deleted this canvas) can arrive while presenting;
-  // the rest of the status bar stays out of the way, but the conflict itself must still be
-  // resolvable — otherwise it sits invisible until the presenter happens to exit.
+  // the rest of the corners stay out of the way, but the conflict itself must still be resolvable —
+  // otherwise it sits invisible until the presenter happens to exit.
   // The same goes for a save that failed: work that cannot be stored is not something to find out
   // about after the talk, and the way to export it must not be behind a mode the person is in.
   const failed = durable && save.status === 'error' && !save.conflict && onSaveFailure !== undefined;
@@ -248,8 +265,8 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
     const conflict = save.conflict && onResolveConflict ? save.conflict : null;
     if (!conflict && !failed) return null;
     return (
-      <footer className="dc-status">
-        <div className="dc-status-left">
+      <div className="dc-status" data-presenting="">
+        <div className="dc-status-left" role="group" aria-label="Diagram status">
           {conflict ? (
             <ConflictChoices conflict={conflict} onResolveConflict={onResolveConflict!} />
           ) : (
@@ -261,62 +278,66 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
             </>
           )}
         </div>
-      </footer>
+      </div>
     );
   }
 
   return (
-    <footer className="dc-status">
-      {collab === 'guest' ? (
-        <LiveStatus role="guest" />
-      ) : leftCopy ? (
-        <div className="dc-status-left">
-          <span className="dc-save" data-status="saved">
-            <Icon name="people" /> Not saved
-          </span>
-          <span className="dc-muted dc-status-hint">This copy isn’t saved anywhere — keep a copy from the banner above the canvas.</span>
-        </div>
-      ) : __DESKTOP__ && hostKind() === 'desktop' ? (
-        <DesktopStatus />
-      ) : (
-        <div className="dc-status-left">
-          <span
-            className="dc-save"
-            data-status={save.status}
-            data-durable={durable ? undefined : 'false'}
-            title={durable && (save.status === 'saved' || save.status === 'idle') ? 'Saved in this browser. Nothing is uploaded.' : undefined}
-          >
-            <SaveMark save={save} durable={durable} />
-          </span>
-          {durable && <HistoryStatus />}
-          {save.conflict && onResolveConflict && <ConflictChoices conflict={save.conflict} onResolveConflict={onResolveConflict} />}
-          {failed && <SaveFailureChoice failure={save.failure} actions={onSaveFailure!} />}
-          {failed && save.message && <span className="dc-muted dc-status-hint">{save.message}</span>}
-          {/* Announced separately from the label, which cycles Unsaved → Saving… → Saved on every
-              commit and would speak three times per drag. Only a failure is news. */}
-          <span className="dc-sr-only" role="status">
-            {!durable ? 'Storage unavailable. Changes are kept in memory only.' : save.status === 'error' ? (save.message ?? saveLabel(save, durable)) : ''}
-          </span>
-          {collab === 'host' && durable && !save.conflict ? (
-            <LiveStatus role="host" />
-          ) : !durable && !save.conflict ? (
-            <span className="dc-muted dc-status-hint">This browser is blocking storage — export to keep your work.</span>
-          ) : null}
-        </div>
-      )}
+    <div className="dc-status">
+      <div className="dc-status-left" role="group" aria-label="Diagram status">
+        {collab === 'guest' ? (
+          <LiveStatus role="guest" />
+        ) : leftCopy ? (
+          <Tooltip content={{ title: 'Not saved', description: 'This copy isn’t saved anywhere — keep a copy from the banner above the canvas.' }}>
+            {(tip) => (
+              <button type="button" className="dc-save dc-status-live" data-status="saved" {...tip}>
+                <Icon name="people" /> Not saved
+                <span className="dc-sr-only dc-status-hint">This copy isn’t saved anywhere — keep a copy from the banner above the canvas.</span>
+              </button>
+            )}
+          </Tooltip>
+        ) : __DESKTOP__ && hostKind() === 'desktop' ? (
+          <DesktopStatus />
+        ) : (
+          <>
+            {durable && <HistoryStatus kept="Saved in this browser. Nothing is uploaded." />}
+            <span
+              className="dc-save"
+              data-status={save.status}
+              data-durable={durable ? undefined : 'false'}
+              title={durable && !historyShown && (save.status === 'saved' || save.status === 'idle') ? 'Saved in this browser. Nothing is uploaded.' : undefined}
+            >
+              <SaveMark save={save} durable={durable} lock={!historyShown} />
+            </span>
+            {save.conflict && onResolveConflict && <ConflictChoices conflict={save.conflict} onResolveConflict={onResolveConflict} />}
+            {failed && <SaveFailureChoice failure={save.failure} actions={onSaveFailure!} />}
+            {failed && save.message && <span className="dc-muted dc-status-hint">{save.message}</span>}
+            {/* Announced separately from the label, which cycles Unsaved → Saving… → Saved on every
+                commit and would speak three times per drag. Only a failure is news. */}
+            <span className="dc-sr-only" role="status">
+              {!durable ? 'Storage unavailable. Changes are kept in memory only.' : save.status === 'error' ? (save.message ?? saveLabel(save, durable)) : ''}
+            </span>
+            {collab === 'host' && durable && !save.conflict ? (
+              <LiveStatus role="host" />
+            ) : !durable && !save.conflict ? (
+              <span className="dc-muted dc-status-hint">This browser is blocking storage — export to keep your work.</span>
+            ) : null}
+          </>
+        )}
+        <SourcesChip />
+      </div>
 
-      <div className="dc-status-right">
+      <div className="dc-status-right" role="group" aria-label="Canvas">
         <ConnectorOptionsChip />
         <OutageChip />
         <ChecksChip />
-        <SourcesChip />
         <OpenPointsChip />
         <LevelChip />
-        <ZoomControls />
+        <ZoomControl />
         <CanvasSettingsButton />
         <HelpMenu />
       </div>
-    </footer>
+    </div>
   );
 }
 
@@ -523,53 +544,5 @@ function LevelChip() {
       </Tooltip>
       <span className="dc-inspector-divider" />
     </>
-  );
-}
-
-/**
- * Its own component, subscribed to the rounded percentage only: the zoom changes on every frame of a
- * wheel zoom or camera move, and the rest of the status bar — hidden entirely while presenting —
- * shouldn't re-render with it.
- */
-function ZoomControls() {
-  const percent = useViewportStore((state) => Math.round(state.transform[2] * 100));
-  const { zoomIn, zoomOut, fitView } = useReactFlow();
-  // A surface without a camera (the toolbar's Arrange item) asks for a fit through the UI store;
-  // this is the one always-mounted control that holds the React Flow instance, so it answers.
-  const fitRequestId = useUiStore((state) => state.fitRequestId);
-  useEffect(() => {
-    if (fitRequestId === 0) return;
-    const state = useEditorStore.getState();
-    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
-    useUiStore.getState().clearFitRequest(fitRequestId);
-  }, [fitRequestId, fitView]);
-  const fitNow = () => {
-    const state = useEditorStore.getState();
-    if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
-  };
-  return (
-    <TooltipGroup>
-      <Tooltip content={toolbarTooltip('zoomOut')}>
-        {(tip) => (
-          <Button variant="quiet" onClick={() => void zoomOut()} aria-label={toolbarLabel('zoomOut')} {...tip}>
-            −
-          </Button>
-        )}
-      </Tooltip>
-      <Tooltip content={toolbarTooltip('zoomFit')}>
-        {(tip) => (
-          <button type="button" className="dc-zoom-value" aria-label={`${percent}%, fit to view`} onClick={fitNow} {...tip}>
-            {percent}%
-          </button>
-        )}
-      </Tooltip>
-      <Tooltip content={toolbarTooltip('zoomIn')}>
-        {(tip) => (
-          <Button variant="quiet" onClick={() => void zoomIn()} aria-label={toolbarLabel('zoomIn')} {...tip}>
-            +
-          </Button>
-        )}
-      </Tooltip>
-    </TooltipGroup>
   );
 }
