@@ -34,6 +34,12 @@ export interface DoubleOptions {
   rendezvous?: (from: string, to: string, data: string, room: string) => string | null;
   /** Which channel a guest side is paired into (a relay pairing the wrong people). */
   pairInto?: (room: string, channel: string) => string;
+  /**
+   * How long the owner's channel socket takes to hear it is paired (and anything after) once the
+   * guest's has. A real relay tells both at once, but they are different sockets, and what the guest
+   * does next (closing its knock, which the owner hears as "left") can reach the owner first.
+   */
+  pairedToHostAfterMs?: number;
 }
 
 interface Room {
@@ -82,9 +88,34 @@ export class DoubleSocket extends EventTarget {
     this.finish(code, reason);
   }
 
+  /** Frames held back by `holdFor`, in the order the relay sent them. */
+  private held: (string | Uint8Array)[] | null = null;
+
+  /**
+   * Delays everything this socket receives for `ms`, keeping its order: a slow link, not a reordering.
+   * Let go one task per frame, as a browser dispatches them.
+   */
+  holdFor(ms: number): void {
+    this.held ??= [];
+    const release = () => {
+      const next = this.held?.shift();
+      if (next === undefined) {
+        this.held = null;
+        return;
+      }
+      if (this.readyState === 1) this.dispatchEvent(new MessageEvent('message', { data: typeof next === 'string' ? next : next.slice().buffer }));
+      setTimeout(release, 0);
+    };
+    setTimeout(release, ms);
+  }
+
   /** From the relay's side. */
   deliver(data: string | Uint8Array): void {
     if (this.readyState !== 1) return;
+    if (this.held) {
+      this.held.push(data);
+      return;
+    }
     const event = new MessageEvent('message', { data: typeof data === 'string' ? data : data.slice().buffer });
     queueMicrotask(() => {
       if (this.readyState === 1) this.dispatchEvent(event);
@@ -265,6 +296,8 @@ export class RelayDouble {
     socket.peer = channel.host;
     channel.host.peer = socket;
     socket.deliver(JSON.stringify({ t: 'paired' }));
+    // Late, but in order: nothing the guest sends overtakes "paired" on the owner's socket.
+    if (this.options.pairedToHostAfterMs !== undefined) channel.host.holdFor(this.options.pairedToHostAfterMs);
     channel.host.deliver(JSON.stringify({ t: 'paired' }));
   }
 

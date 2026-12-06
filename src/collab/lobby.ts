@@ -243,8 +243,20 @@ export class HostLobby {
       if (this.ended || this.relay !== relay) return;
       // Whatever a malformed message makes fail stays here, never an unhandled rejection.
       if (event.kind === 'message') void this.receive(event.from, event.data).catch(() => this.forget(event.from));
-      else if (event.kind === 'left') this.forget(event.from);
+      else if (event.kind === 'left') this.left(event.from);
     });
+  }
+
+  /**
+   * A knocker's door socket closed. Gone, unless they were let in to a carried session: then closing
+   * the door is how they go to the channel, and it can reach this side before the channel says they
+   * are paired — the two arrive on different sockets. Cancelling then dropped the guest from the
+   * channel they had just joined, before the welcome, and they knocked again as someone new. The
+   * channel's own timer (`carry`) still turns away a knocker who never arrives.
+   */
+  private left(id: string): void {
+    if (this.knocks.get(id)?.carrying) return;
+    this.forget(id);
   }
 
   /**
