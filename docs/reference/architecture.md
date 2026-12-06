@@ -239,9 +239,6 @@ same commands, sometimes with shorter labels. It leaves out any command that ope
 - **Open points** attach to element ids and never affect geometry, routing or semantics.
 - **Sketches** are per-room annotation, never obstacles, members or semantics. The stroke being drawn
   bypasses React and reaches the document as one stroke at pen-up.
-- **Smart Ink** keeps geometry (`ink/recognize.ts`) apart from meaning (`ink/interpret.ts`), which
-  offers only existing shape kinds. Strokes are kept as ink first, so a conversion is one undo step
-  that undo reverses to the strokes.
 - **Linked junctions** share `DraftNode.link`, an opaque group id on the Junctions themselves. With no
   table of groups, membership cannot dangle or disagree with a copy, an undo or a collaborator's edit.
   A link is not a connector, and travelling along one is camera arithmetic that is never saved,

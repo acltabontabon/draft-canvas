@@ -363,7 +363,7 @@ export function contextMenuCommandsFor(
       const strokes = ctx.ui.inkSelection.length;
       if (strokes === 0) return [];
       const commands = inkCommands(ctx);
-      return grouped({ type: 'header', title: strokes === 1 ? 'Sketch' : count(strokes, 'stroke') }, [pick(commands, ['ink-convert']), pick(commands, ['ink-delete'])]);
+      return grouped({ type: 'header', title: strokes === 1 ? 'Sketch' : count(strokes, 'stroke') }, [pick(commands, ['ink-delete'])]);
     }
     case 'selection': {
       const { nodes, edges } = ctx.editor.selection;

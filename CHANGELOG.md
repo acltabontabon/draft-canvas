@@ -277,6 +277,13 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Removed
 
+- **Smart Ink** — The Pencil no longer turns a rough box, cylinder or arrow into a shape or a
+  connector, and **Convert to shape** is gone from the right-click menu and `⌘K`. The Pencil keeps
+  **Sketch**, **Highlight** and **Erase**; `P` picks up the pencil and no longer switches modes.
+  Your diagrams are unchanged: shapes and connectors Smart Ink made stay ordinary shapes and
+  connectors, and every sketch and highlight stays as drawn, including a drawing it never
+  converted. The inks and widths you chose are kept. To add a shape or a connector, use the shape
+  tools and a shape's handles. See [Sketching](docs/guides/sketching.md).
 - **Editing on phones and in small windows** — The editor is shown in a window of at least
   713 × 500 (733 × 546 on a touch screen); a smaller one shows the viewer instead of a squeezed
   editor. Tablets and touch-screen laptops with that much room edit as before, with a finger, a pen

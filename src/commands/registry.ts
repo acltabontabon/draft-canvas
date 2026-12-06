@@ -57,7 +57,6 @@ import type { CopyResult } from '../export/clipboard';
 import type { ContextMenuEntry } from './contextMenu';
 import { inkOf } from '../document/ink';
 import { CAMERA_MS } from '../camera/moves';
-import { cancelSmartInk, convertStrokes } from '../canvas/inkSession';
 import { ARRANGE_PRESETS, startArrange, startCheckLayout, startTidy } from './arrange';
 import type { PencilTool } from '../store/uiStore';
 
@@ -2747,17 +2746,6 @@ export function inkCommands(ctx: CommandContext): Command[] {
   const chosen = ctx.ui.inkSelection ?? [];
   if (chosen.length > 0) {
     commands.push({
-      id: 'ink-convert',
-      title: 'Convert to shape',
-      group: 'selection',
-      keywords: ['smart ink', 'recognise', 'recognize', 'sketch', 'drawing', 'shape', 'connector', 'clean up'],
-      hint: 'Turn the chosen sketch into a shape or connector',
-      run: (inner) => {
-        const zoom = inner.editor.liveViewport?.zoom ?? inner.editor.document.viewport.zoom;
-        void convertStrokes(inner.ui.inkSelection, zoom);
-      },
-    });
-    commands.push({
       id: 'ink-delete',
       title: chosen.length === 1 ? 'Erase stroke' : 'Erase strokes',
       group: 'selection',
@@ -2788,16 +2776,9 @@ export function inkCommands(ctx: CommandContext): Command[] {
 export function pencilCommands(ctx: CommandContext): Command[] {
   if (ctx.ui.readOnly) return [];
   const commands: Command[] = [];
-  const pick = (tool: PencilTool, smart?: boolean) => (inner: CommandContext) => {
-    if (smart !== undefined && smart !== inner.ui.inkPrefs?.smart) {
-      if (!smart) cancelSmartInk();
-      inner.ui.setInkPrefs({ smart });
-    }
-    inner.ui.setPencil(tool);
-  };
+  const pick = (tool: PencilTool) => (inner: CommandContext) => inner.ui.setPencil(tool);
   commands.push(
-    { id: 'pencil-sketch', title: 'Sketch', group: 'create', keywords: ['pencil', 'pen', 'draw', 'freehand', 'annotate', 'ink', 'handwriting'], hint: 'Draw freehand over the diagram', shortcut: 'P', run: pick('pen', false) },
-    { id: 'pencil-smart', title: 'Smart Ink', group: 'create', keywords: ['pencil', 'pen', 'draw', 'recognise', 'recognize', 'shapes', 'sketch to diagram'], hint: 'Draw rough shapes and arrows; they become real ones', run: pick('pen', true) },
+    { id: 'pencil-sketch', title: 'Sketch', group: 'create', keywords: ['pencil', 'pen', 'draw', 'freehand', 'annotate', 'ink', 'handwriting'], hint: 'Draw freehand over the diagram', shortcut: 'P', run: pick('pen') },
     { id: 'pencil-highlighter', title: 'Highlighter', group: 'create', keywords: ['pencil', 'marker', 'highlight', 'emphasis', 'annotate'], shortcut: 'H', run: pick('highlighter') },
     { id: 'pencil-eraser', title: 'Eraser', group: 'create', keywords: ['pencil', 'erase', 'rubber', 'remove sketch'], shortcut: 'E', run: pick('eraser') },
   );
