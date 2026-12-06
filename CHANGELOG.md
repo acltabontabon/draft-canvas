@@ -309,14 +309,16 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
-- **Home fits one screen** — Continue working and Projects sit side by side beneath the headline,
-  as many of each as the window has room for, so Home no longer scrolls in an ordinary window; a
-  smaller window shrinks the picture before the previews, and a very small or zoomed one scrolls.
-  **View all** opens the Library for the rest. Diagrams you have drawn on come before blank
-  Quick Drafts (nothing is deleted), a long title keeps to one line, **Clear recent** is in the
-  **⋯** beside Continue working, and Recently deleted is in the Library. The connectors draw
-  themselves in as Home opens, **Quick Draft** straightens when you reach for it and a project's
-  sheets fan out; none of it moves when motion is reduced. <!-- highlight -->
+- **Home, a studio** — Home is the headline with **Quick Draft**, and under it one small shelf:
+  the diagrams you were working on and your projects, each group as wide as what is in it and
+  centred together. It fits one screen in an ordinary window, shrinking the picture before the
+  previews, and scrolls only in a very small or zoomed one. With nothing to come back to, the
+  headline stands alone. **Library**, beside the search, is the way to everything else: all
+  diagrams and projects, **Add project…**, **Clear recent** (in **Recent**) and Recently deleted;
+  the same are in `⌘K`. Diagrams you have drawn on come before blank Quick Drafts (nothing is
+  deleted) and a long title keeps to one line. The connectors draw themselves in as Home opens,
+  **Quick Draft** straightens when you reach for it and a project's sheets fan out; none of it
+  moves when motion is reduced. <!-- highlight -->
 - **Connect your agent** — Settings → AI agents opens on whether an agent is connected, with
   one-click setup for an agent found on your computer.
 

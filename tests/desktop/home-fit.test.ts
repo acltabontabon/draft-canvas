@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { curate, type Candidate } from '../../src/desktop/ui/curate';
-import { fitHome, HERO_MIN, STAGE_MAX, SHELF_CHROME, MAP, headlineSize } from '../../src/desktop/ui/homeFit';
+import { fitHome, HERO_MIN, STAGE_MAX, SHELF_CHROME, MAP, TILE, headlineSize, shelfWidth } from '../../src/desktop/ui/homeFit';
 
 /** The stage's height as the stylesheet lays it out, for what `fitHome` chose. */
 const WINDOWS = [
@@ -18,7 +18,7 @@ describe('fitHome', () => {
     for (const [width, height] of WINDOWS) {
       const fit = fitHome({ width, height: stageOf(height), work: 6, projects: 4 });
       expect(fit.scrolls, `${width}x${height}`).toBe(false);
-      expect(fit.layout).toBe('split');
+      expect(fit.layout).toBe('shelf');
     }
   });
 
@@ -31,46 +31,54 @@ describe('fitHome', () => {
   });
 
   it('gives up the words around the headline last, and scrolls only when nothing leaner is left', () => {
-    // The app's smallest window keeps every word, at the smallest hero.
+    // The app's smallest window keeps every word, at a smaller hero.
     const smallest = fitHome({ width: 800, height: stageOf(560), work: 6, projects: 4 });
     expect(smallest.scrolls).toBe(false);
     expect(smallest.hero).toBeGreaterThanOrEqual(HERO_MIN);
     expect(smallest.eyebrow && smallest.subtitle).toBe(true);
     // Shorter than that the words go, and the hero stays as large as is left.
-    const cramped = fitHome({ width: 1280, height: stageOf(500), work: 6, projects: 4 });
-    expect(cramped.hero).toBe(HERO_MIN);
+    const cramped = fitHome({ width: 1280, height: stageOf(520), work: 6, projects: 4 });
     expect(cramped.eyebrow).toBe(false);
+    expect(cramped.scrolls).toBe(false);
     const absurd = fitHome({ width: 1280, height: 200, work: 6, projects: 4 });
     expect(absurd.scrolls).toBe(true);
     expect(absurd.hero).toBe(HERO_MIN);
   });
 
-  it('never stretches the stage past its width on an ultrawide window', () => {
-    const wide = fitHome({ width: 3440, height: stageOf(1440), work: 6, projects: 4 });
-    const normal = fitHome({ width: 1920, height: stageOf(1080), work: 6, projects: 4 });
-    expect(wide.tile).toBe(normal.tile);
-    expect(wide.workCount).toBe(normal.workCount);
-    expect(wide.tile * wide.workCount).toBeLessThanOrEqual(STAGE_MAX);
+  it('holds a tile at one size: a wider window is more air, never a larger tile', () => {
+    const sizes = WINDOWS.map(([width, height]) => fitHome({ width, height: stageOf(height), work: 6, projects: 4 }).tile);
+    expect(new Set(sizes)).toEqual(new Set([TILE]));
+    const one = fitHome({ width: 1440, height: stageOf(900), work: 1, projects: 1 });
+    expect(one.tile).toBe(TILE);
   });
 
-  it('stacks the shelves only in a window narrower than the app allows (a zoomed one), and keeps them side by side down to its smallest', () => {
-    const narrow = fitHome({ width: 560, height: stageOf(900), work: 6, projects: 4 });
-    expect(narrow.layout).toBe('stack');
-    expect(narrow.workCount).toBeGreaterThan(1);
-    expect(fitHome({ width: 800, height: stageOf(560), work: 6, projects: 4 }).layout).toBe('split');
+  it('shows what there is and no more: no slot is kept for what does not exist', () => {
+    expect(fitHome({ width: 1440, height: stageOf(900), work: 1, projects: 1 })).toMatchObject({ workCount: 1, projectCount: 1 });
+    expect(fitHome({ width: 1440, height: stageOf(900), work: 1, projects: 0 })).toMatchObject({ workCount: 1, projectCount: 0 });
+    expect(fitHome({ width: 1440, height: stageOf(900), work: 0, projects: 1 })).toMatchObject({ workCount: 0, projectCount: 1 });
   });
 
-  it('shows no more than a glance of either, however much there is', () => {
-    const fit = fitHome({ width: 1920, height: stageOf(1080), work: 400, projects: 90 });
-    expect(fit.workCount).toBeLessThanOrEqual(4);
-    expect(fit.projectCount).toBeLessThanOrEqual(3);
+  it('is a glance however much there is, and always narrower than the stage', () => {
+    for (const [width, height] of [...WINDOWS, [3440, 1440], [800, 560]] as const) {
+      const fit = fitHome({ width, height: stageOf(height), work: 400, projects: 90 });
+      expect(fit.workCount).toBeLessThanOrEqual(4);
+      expect(fit.projectCount).toBeLessThanOrEqual(3);
+      expect(shelfWidth(fit.workCount, fit.projectCount, fit.tile)).toBeLessThanOrEqual(Math.min(STAGE_MAX, width - 48));
+    }
   });
 
-  it('counts only what there is, so one diagram is one tile and a row of one stays its size', () => {
-    const one = fitHome({ width: 1440, height: stageOf(900), work: 1, projects: 0 });
-    const many = fitHome({ width: 1440, height: stageOf(900), work: 6, projects: 0 });
-    expect(one.workCount).toBe(1);
-    expect(one.tile).toBe(many.tile);
+  it('lets diagrams lead without crowding projects out', () => {
+    // Room for five: three diagrams and two projects, not four and one.
+    expect(fitHome({ width: 1280, height: stageOf(720), work: 9, projects: 9 })).toMatchObject({ workCount: 3, projectCount: 2 });
+    // Several projects and one diagram: the projects take what the diagram leaves.
+    expect(fitHome({ width: 1280, height: stageOf(720), work: 1, projects: 9 })).toMatchObject({ workCount: 1, projectCount: 3 });
+    // Several diagrams and one project.
+    expect(fitHome({ width: 1280, height: stageOf(720), work: 9, projects: 1 })).toMatchObject({ workCount: 4, projectCount: 1 });
+    // The smallest window still shows both.
+    const small = fitHome({ width: 800, height: stageOf(560), work: 9, projects: 9 });
+    expect(small.workCount).toBeGreaterThanOrEqual(1);
+    expect(small.projectCount).toBeGreaterThanOrEqual(1);
+    expect(small.workCount).toBeGreaterThanOrEqual(small.projectCount);
   });
 
   it('lets the hero have the window when there is nothing else yet', () => {
@@ -78,13 +86,15 @@ describe('fitHome', () => {
     const full = fitHome({ width: 1440, height: stageOf(900), work: 6, projects: 4 });
     expect(bare.layout).toBe('bare');
     expect(bare.hero).toBeGreaterThan(full.hero);
+    expect(bare).toMatchObject({ workCount: 0, projectCount: 0 });
   });
 
-  it('costs what it says: the chosen composition is never taller than the room', () => {
-    // The model's own arithmetic, used here as a sanity bound on its constants.
+  it('shares its numbers with the stylesheet', () => {
     expect(headlineSize(1)).toBe(58);
     expect(MAP).toBe(270);
     expect(SHELF_CHROME).toBeGreaterThan(60);
+    expect(shelfWidth(0, 0)).toBe(0);
+    expect(shelfWidth(1, 1)).toBe(TILE * 2 + 57);
   });
 });
 

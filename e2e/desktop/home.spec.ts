@@ -4,8 +4,9 @@ import { installMockShell } from './mockShell';
 import { documentText, reloadSeeded } from './seed';
 
 /**
- * Desktop Home as one view: the hero, the diagrams to come back to and the projects, composed for
- * the window they are in (`desktop/ui/homeFit.ts`) rather than stacked and scrolled.
+ * Desktop Home as one composition: the hero, and under it one shelf of the diagrams to come back to
+ * and the projects, as wide as what is in it and fitted to the window (`desktop/ui/homeFit.ts`).
+ * Everything else is the Library's, one press away in the header.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -119,7 +120,7 @@ test('puts work before a blank page, and shows only one blank page at all', asyn
   await expect.poll(async () => (await names()).at(-1)?.trim()).toMatch(/Blank new|Untitled|Quick Draft/);
   expect((await names())[0]!.trim()).toContain('Order pipeline');
   // Nothing was thrown away to get there: every draft is still in the Library.
-  await page.getByRole('button', { name: 'View all diagrams' }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
   await expect(page.locator('.dc-ws-card')).toHaveCount(4);
 });
 
@@ -137,51 +138,99 @@ test('keeps a long title to one line and the tile to its size', async ({ page })
   await expect(first!.locator('.dc-starter')).toHaveAttribute('aria-label', `Open ${long}`);
 });
 
-test('is composed for having no work, only work, only projects, or one of each', async ({ page }) => {
-  // Nothing yet: the hero has the page, and one line and one way in beneath it.
+/** The shelf's own box and the boxes of the things on it. */
+async function shelfOf(page: Page) {
+  const shelf = (await page.locator('.dc-desk-shelf').boundingBox())!;
+  const tiles = await page.locator('.dc-desk-shelf .dc-desk-tile').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number }));
+  return { shelf, tiles };
+}
+
+test('with nothing to come back to, the hero stands alone: no shelf, no empty slot, no heading', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.dc-desk')).toHaveAttribute('data-mode', 'first');
   await expect(page.locator('.dc-desk-stage')).toHaveAttribute('data-layout', 'bare');
   await expect(page.locator('.dc-desk-shelf')).toHaveCount(0);
-  await expect(page.getByRole('group', { name: 'Projects', exact: true })).toContainText('Ideas belong together.');
-  await expect(page.getByRole('button', { name: 'Add project…' })).toBeVisible();
-  expect((await overflow(page)).y).toBeLessThanOrEqual(1);
+  await expect(page.getByRole('heading', { name: 'Projects' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Continue working' })).toHaveCount(0);
+  // The Library is still one press away, and that is where a first project is added.
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add project…', exact: true })).toBeVisible();
 });
 
-test('shows only work with an invitation to a first project, and only projects without a hole where work would be', async ({ page }) => {
-  await seeded(page, { recents: [{ name: 'only-diagram', nodes: 3, ago: 60_000 }] });
-  const projects = page.getByRole('group', { name: 'Projects', exact: true });
-  await expect(projects).toContainText('Ideas belong together.');
-  await expect(projects.getByRole('button', { name: 'Add project…' })).toBeVisible();
-  // One diagram is one tile at its own size, not a stretched one.
-  const tile = (await page.locator('.dc-desk-row .dc-desk-tile').first().boundingBox())!;
-  expect(tile.width).toBeLessThan(260);
-  expect((await overflow(page)).y).toBeLessThanOrEqual(1);
+const SHELVES: { name: string; seed: Seed; work: number; projects: number }[] = [
+  { name: 'one diagram', seed: { recents: [{ name: 'checkout', nodes: 3, ago: 60_000 }] }, work: 1, projects: 0 },
+  { name: 'one project', seed: { projects: [{ name: 'Storefront', diagrams: 2 }] }, work: 0, projects: 1 },
+  { name: 'one diagram and one project', seed: { recents: [{ name: 'checkout', nodes: 3, ago: 60_000 }], projects: [{ name: 'Storefront', diagrams: 2 }] }, work: 1, projects: 1 },
+  {
+    name: 'several diagrams and one project',
+    seed: { recents: Array.from({ length: 6 }, (_, i) => ({ name: `diagram-${i + 1}`, nodes: 3, ago: (i + 1) * 60_000 })), projects: [{ name: 'Storefront', diagrams: 2 }] },
+    work: 4,
+    projects: 1,
+  },
+  {
+    name: 'several projects and one diagram',
+    seed: { recents: [{ name: 'checkout', nodes: 3, ago: 60_000 }], projects: Array.from({ length: 6 }, (_, i) => ({ name: `project-${i + 1}`, diagrams: 3 })) },
+    work: 1,
+    projects: 3,
+  },
+  { name: 'a lot of both', seed: MUCH, work: 3, projects: 2 },
+];
 
-  await page.addInitScript(() => window.__shell.seed({ projects: [{ name: 'Alone', diagrams: [] }] }));
-  await reloadSeeded(page);
-  await expect(page.getByRole('group', { name: 'Continue working', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Show the Alone project' })).toBeVisible();
-});
+for (const scenario of SHELVES) {
+  test(`the shelf is as wide as what is on it, centred under the hero: ${scenario.name}`, async ({ page }) => {
+    await seeded(page, scenario.seed);
+    await expect(page.locator('.dc-desk-row[data-source="work"] .dc-desk-tile')).toHaveCount(scenario.work);
+    await expect(page.locator('.dc-desk-row[data-source="projects"] .dc-desk-tile')).toHaveCount(scenario.projects);
+    // A group with nothing in it is not there at all, heading included.
+    await expect(page.getByRole('group', { name: 'Continue working', exact: true })).toHaveCount(scenario.work > 0 ? 1 : 0);
+    await expect(page.getByRole('group', { name: 'Projects', exact: true })).toHaveCount(scenario.projects > 0 ? 1 : 0);
+    await expect(page.locator('.dc-desk-shelf-rule')).toHaveCount(scenario.work > 0 && scenario.projects > 0 ? 1 : 0);
 
-test('keeps Clear recent and the View all counts out of sight: a quiet menu, no numbers', async ({ page }) => {
+    const { shelf, tiles } = await shelfOf(page);
+    // Every tile is one size, whatever is beside it: nothing stretches to fill a column.
+    expect(new Set(tiles.map((tile) => Math.round(tile.width)))).toEqual(new Set([172]));
+    // The shelf hugs its tiles, and sits in the middle of the window, under Quick Draft.
+    const left = Math.min(...tiles.map((tile) => tile.x));
+    const right = Math.max(...tiles.map((tile) => tile.x + tile.width));
+    expect(Math.abs(left - shelf.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(right - (shelf.x + shelf.width))).toBeLessThanOrEqual(1);
+    expect(Math.abs((left + right) / 2 - 1280 / 2)).toBeLessThanOrEqual(1);
+    // One row, and a label over each group it names.
+    expect(new Set(tiles.map((tile) => Math.round(tile.y))).size).toBe(1);
+    expect((await overflow(page)).y).toBeLessThanOrEqual(1);
+  });
+}
+
+test('carries no management on Home: one Library entry holds View all, Add project, Clear recent and Recently deleted', async ({ page }) => {
   await seeded(page, MUCH);
-  const work = page.getByRole('group', { name: 'Continue working', exact: true });
-  await expect(work.getByRole('button', { name: 'View all diagrams' })).toHaveText(/^View all\s*$/);
-  await expect(page.getByRole('button', { name: 'Clear recent', exact: true })).toHaveCount(0);
-  const menu = page.getByRole('button', { name: 'More for recent work' });
-  await menu.click();
-  const item = page.getByRole('menuitem', { name: 'Clear recent' });
-  await expect(item).toBeFocused();
+  for (const name of [/^View all/, /^Add project/, 'Clear recent', /Recently deleted/, /^More for/]) await expect(page.getByRole('button', { name })).toHaveCount(0);
+  const library = page.getByRole('button', { name: 'Library', exact: true });
+  await expect(library).toBeVisible();
+  await library.click();
+  await expect(page.getByRole('heading', { name: 'Everything', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add project…', exact: true })).toBeVisible();
+  // Recent is where the files opened lately are listed, so that is where they are cleared.
+  // The rail opens when asked for.
+  if (!(await page.getByRole('navigation', { name: 'Library' }).isVisible())) await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Recent(?!ly)/ }).click();
+  await expect(page.getByRole('button', { name: 'Clear recent', exact: true })).toBeVisible();
+  // Back to Home, the way in is still there and the shelf is as it was.
   await page.keyboard.press('Escape');
-  await expect(item).toHaveCount(0);
-  // Focus goes back to where the menu was opened from.
-  await expect(menu).toBeFocused();
-  // Recently deleted has no place on Home: it is in the Library.
-  await expect(page.getByText('Recently deleted')).toHaveCount(0);
+  await expect(page.locator('.dc-desk-shelf .dc-desk-tile')).toHaveCount(5);
 });
 
-test('walks the tiles by arrow keys, across the shelves where they sit side by side', async ({ page }) => {
+test('the same things are one search away: the Library, adding a project and clearing Recent from ⌘K', async ({ page }) => {
+  await seeded(page, { recents: [{ name: 'checkout', nodes: 3, ago: 60_000 }] });
+  for (const [typed, title] of [['library', 'Open the Library'], ['add project', 'Add project…'], ['clear recent', 'Clear recent']] as const) {
+    await page.keyboard.press('ControlOrMeta+k');
+    const search = page.getByRole('dialog').getByRole('combobox').or(page.getByRole('dialog').getByRole('searchbox')).or(page.getByRole('dialog').getByRole('textbox')).first();
+    await search.fill(typed);
+    await expect(page.getByRole('dialog').getByText(title, { exact: true }).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('walks the shelf by arrow keys, diagrams and then projects, and back up to Quick Draft', async ({ page }) => {
   await seeded(page, { recents: [{ name: 'one', nodes: 3, ago: 60_000 }, { name: 'two', nodes: 3, ago: 120_000 }], projects: [{ name: 'Shop', diagrams: 2 }] });
   await page.getByRole('button', { name: 'New Quick Draft' }).focus();
   await page.keyboard.press('ArrowDown');
@@ -214,12 +263,12 @@ test('is still when motion is reduced, and arrives by itself when it is not', as
   expect(await running()).toBe(0);
 });
 
-test('shows every action and every shelf control without a hover, in both themes, with nothing for axe to find', async ({ page }) => {
+test('shows every way to begin and the Library without a hover, in both themes, with nothing for axe to find', async ({ page }) => {
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
     await seeded(page, MUCH);
     await expect(page.locator(`:root[data-theme="${scheme}"]`)).toHaveCount(1);
-    for (const name of ['New Quick Draft', 'Try an example', 'Open file…', 'Connect an agent…', 'View all diagrams', 'View all projects', 'Add project…', 'More for recent work']) {
+    for (const name of ['New Quick Draft', 'Try an example', 'Open file…', 'Connect an agent…', 'Library', 'Search the library']) {
       await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
     }
     // Every tile and Quick Draft are named by what they open ("Open X"), longer and shorter than the

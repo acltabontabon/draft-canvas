@@ -2,6 +2,11 @@
  * How much of Home fits the window it is in: one pure answer from the space the stage has and what
  * there is to show, so the page composes itself to a single view instead of scrolling.
  *
+ * Home is a hero and, beneath it, one shelf: the diagrams to come back to and the projects, each
+ * group only as wide as what is in it, the two centred together. A tile is one size whatever the
+ * window; a larger window gets more of them (up to a glance, never a library) and more air, not
+ * larger tiles.
+ *
  * Nothing here reads the DOM or a device. The caller measures the room (the window less its own
  * header and notice) and sets what comes back as custom properties; zoom, an unusual window and a
  * cramped one all arrive as the same two numbers. When even the leanest composition does not fit,
@@ -23,23 +28,20 @@ export interface HomeInput {
 }
 
 export interface HomeFit {
-  /** Where the shelves sit: side by side, one over the other (a narrow window), or none yet. */
-  layout: 'split' | 'stack' | 'bare';
+  /** A shelf under the hero, or the hero on its own while there is nothing to come back to. */
+  layout: 'shelf' | 'bare';
   /** The hero's scale: 1 is the drawing as designed, less where room is short, more where it is spare. */
   hero: number;
   /** The words around the headline, kept while there is room for them. */
   eyebrow: boolean;
   subtitle: boolean;
   note: boolean;
-  /** Width of one diagram tile and one project card, and the height of the sheet each is drawn on. */
+  /** Width of one tile on the shelf, and the height of the sheet it is drawn on. */
   tile: number;
-  card: number;
   sheet: number;
   /** How many of each the shelf shows. */
   workCount: number;
   projectCount: number;
-  /** The width of the column the first shelf has: all there is for projects when they are all there is. */
-  column: number;
   /** Spare height handed to the spaces between things, so a roomy window breathes. */
   air: number;
   /** The leanest composition still did not fit: the page scrolls. */
@@ -50,80 +52,73 @@ export interface HomeFit {
 export const STAGE_MAX = 1040;
 /** Margins the stage keeps to the window's sides. */
 const SIDE = 24;
-/** Space between tiles in a row, and between the two shelves. */
-const ROW_GAP = 18;
-const SHELF_GAP = 44;
-/** The least a tile or a card is drawn at. */
-const TILE_MIN = 148;
-const CARD_MIN = 140;
-const TILE_MAX = 224;
-/** The widest a row may be: more than this is a library, not a glance. */
+/** A tile's width, and the least it is drawn at in a window too narrow for two of them. */
+export const TILE = 172;
+const TILE_MIN = 136;
+/** Space between tiles of one group, and between the two groups (where the hairline sits). */
+export const TILE_GAP = 18;
+export const GROUP_GAP = 57;
+/** The most of each the shelf shows: more than this is a library, not a glance. */
 const WORK_MAX = 4;
 const PROJECT_MAX = 3;
 /** The hero's scale, at its leanest and at its most generous. */
 export const HERO_MIN = 0.62;
-const HERO_MAX = 1;
-const HERO_SPARE = 1.16;
+const HERO_MAX = 1.08;
 const HERO_ALONE = 1.3;
-/** The sheet a diagram is drawn on, at its leanest and fullest, as a share of the tile's width. */
-const SHEET_MIN = 76;
-const SHEET_MAX = 132;
-const SHEET_RATIO = 0.6;
-/** Below this stage width the shelves stack. */
-const SPLIT_FROM = 640;
-
-/** What the pieces cost in height, by the hero's scale `k` and the sheet's height. */
-function heights(k: number, sheet: number, words: { eyebrow: boolean; subtitle: boolean }, shelves: 0 | 1 | 2) {
-  const lead = Math.round(4 + 12 * k);
-  const eyebrow = words.eyebrow ? 12 + Math.round(14 * k) : 0;
-  const headline = Math.round(headlineSize(k) * 1.15);
-  const subtitle = words.subtitle ? 20 + Math.round(12 * k) : 0;
-  const map = Math.round(MAP * k) + Math.round(14 * k);
-  const toShelf = Math.round(16 + 12 * k);
-  const shelf = shelves === 0 ? 0 : toShelf + shelves * (SHELF_CHROME + sheet) + (shelves - 1) * 22;
-  const foot = Math.round(16 + 10 * k);
-  return lead + eyebrow + headline + subtitle + map + shelf + foot;
-}
-
-/** The hero scene's own height at scale 1, in px (`living-canvas.css`'s `--map`). */
+/** The sheet a diagram is drawn on, at its leanest and fullest. */
+const SHEET_MIN = 74;
+const SHEET_MAX = 96;
+/** The hero scene's own height at scale 1, in px (`living-canvas.css`). */
 export const MAP = 270;
-/** What a shelf costs besides its sheet: header, the gap under it, the name and the line under that. */
-export const SHELF_CHROME = 92;
+/** What the shelf costs besides its sheets: a group's label, a tile's name and the line under it. */
+export const SHELF_CHROME = 78;
 
 /** The headline's size at hero scale `k` (the stylesheet reads the same number through `--hero`). */
 export function headlineSize(k: number): number {
   return Math.round(30 + 28 * Math.min(k, 1.3));
 }
 
+/** What the pieces cost in height, by the hero's scale `k` and the sheet's height. */
+function heights(k: number, sheet: number, words: { eyebrow: boolean; subtitle: boolean }, shelf: boolean) {
+  const lead = Math.round(4 + 12 * k);
+  const eyebrow = words.eyebrow ? 12 + Math.round(14 * k) : 0;
+  const headline = Math.round(headlineSize(k) * 1.15);
+  const subtitle = words.subtitle ? 20 + Math.round(12 * k) : 0;
+  const map = Math.round(MAP * k) + Math.round(14 * k);
+  const below = shelf ? Math.round(10 + 14 * k) + SHELF_CHROME + sheet : 0;
+  const foot = Math.round(16 + 10 * k);
+  return lead + eyebrow + headline + subtitle + map + below + foot;
+}
+
+/** How wide a shelf of `work` and `projects` tiles is. */
+export function shelfWidth(work: number, projects: number, tile = TILE): number {
+  const groups = (work > 0 ? 1 : 0) + (projects > 0 ? 1 : 0);
+  const tiles = work + projects;
+  if (tiles === 0) return 0;
+  return tiles * tile + (tiles - groups) * TILE_GAP + (groups === 2 ? GROUP_GAP : 0);
+}
+
+/**
+ * How many of each the stage's width holds. Diagrams come before projects, but neither crowds the
+ * other out: projects give way first down to two, then diagrams down to three, then each to one.
+ */
+function counts(stage: number, work: number, projects: number, tile: number): { workCount: number; projectCount: number } {
+  let workCount = Math.min(work, WORK_MAX);
+  let projectCount = Math.min(projects, PROJECT_MAX);
+  const over = () => shelfWidth(workCount, projectCount, tile) > stage;
+  while (over() && projectCount > 2) projectCount -= 1;
+  while (over() && workCount > 3) workCount -= 1;
+  while (over() && projectCount > 1) projectCount -= 1;
+  while (over() && workCount > 1) workCount -= 1;
+  return { workCount, projectCount };
+}
+
 export function fitHome({ width, height, work, projects }: HomeInput): HomeFit {
-  const stage = Math.max(320, Math.min(STAGE_MAX, width - SIDE * 2));
-  const something = work + projects > 0;
-  const split = stage >= SPLIT_FROM;
-  const layout: HomeFit['layout'] = !something ? 'bare' : split ? 'split' : 'stack';
-
-  // Rows: how many tiles and cards the width holds, and how wide each is drawn.
-  const workWidth = layout === 'split' ? Math.floor((stage - SHELF_GAP) * 0.62) : stage;
-  const projectWidth = layout === 'split' ? stage - SHELF_GAP - workWidth : stage;
-  const across = (room: number, least: number, most: number) => Math.max(1, Math.min(most, Math.floor((room + ROW_GAP) / (least + ROW_GAP))));
-  const workAcross = across(workWidth, TILE_MIN, WORK_MAX);
-  const projectAcross = across(projectWidth, CARD_MIN, PROJECT_MAX);
-  const spread = (room: number, n: number, most: number) => Math.min(most, Math.floor((room - ROW_GAP * (n - 1)) / n));
-  const tile = spread(workWidth, workAcross, TILE_MAX);
-  const card = spread(projectWidth, projectAcross, TILE_MAX);
-  const wanted = Math.max(SHEET_MIN, Math.min(SHEET_MAX, Math.round(tile * SHEET_RATIO)));
-
-  const shelves: 0 | 1 | 2 = layout === 'bare' ? 0 : layout === 'split' ? 1 : (work > 0 ? 1 : 0) + (projects > 0 ? 1 : 0) === 2 ? 2 : 1;
-  const top = layout === 'bare' ? HERO_ALONE : something && work + projects <= 2 ? HERO_SPARE : HERO_MAX;
-  // Projects with no diagrams beside them take the wide column, and are drawn as large as diagrams are.
-  const alone = layout !== 'bare' && work === 0 && projects > 0;
-  const base = {
-    layout,
-    tile,
-    card: alone ? tile : card,
-    workCount: Math.min(work, workAcross),
-    projectCount: Math.min(projects, alone ? workAcross : projectAcross),
-    column: workWidth,
-  };
+  const stage = Math.max(280, Math.min(STAGE_MAX, width - SIDE * 2));
+  const layout: HomeFit['layout'] = work + projects > 0 ? 'shelf' : 'bare';
+  // One size of tile, but for a window so narrow that not even one of each would fit side by side.
+  const tile = shelfWidth(Math.min(work, 1), Math.min(projects, 1)) > stage ? TILE_MIN : TILE;
+  const base = { layout, tile, ...counts(stage, work, projects, tile) };
 
   const room = Math.max(0, height);
   const steps = (from: number) => {
@@ -135,16 +130,23 @@ export function fitHome({ width, height, work, projects }: HomeInput): HomeFit {
     { eyebrow: true, subtitle: true },
     { eyebrow: false, subtitle: false },
   ];
+  const shelf = layout === 'shelf';
   // Richest first: the hero as large as it may be with every word, then smaller, then without the
   // words. The previews keep their leanest height while the hero is looked for, and are given what
   // is left over afterward.
+  // A window with room to spare gives it to the hero, but only once the previews are at their fullest.
+  for (const k of shelf ? steps(HERO_MAX).filter((step) => step > 1) : []) {
+    if (heights(k, SHEET_MAX, wordings[0]!, true) > room) continue;
+    const spare = room - heights(k, SHEET_MAX, wordings[0]!, true);
+    return { ...base, hero: k, ...wordings[0]!, note: true, sheet: SHEET_MAX, air: Math.max(0, Math.min(34, Math.floor(spare / 5))), scrolls: false };
+  }
   for (const words of wordings) {
-    for (const k of steps(top)) {
-      if (heights(k, SHEET_MIN, words, shelves) > room) continue;
+    for (const k of steps(shelf ? 1 : HERO_ALONE)) {
+      if (heights(k, SHEET_MIN, words, shelf) > room) continue;
       let sheet = SHEET_MIN;
-      while (sheet < wanted && heights(k, sheet + 1, words, shelves) <= room) sheet += 1;
-      const spare = room - heights(k, sheet, words, shelves);
-      return { ...base, hero: k, ...words, note: k >= 0.8, sheet, air: Math.max(0, Math.min(28, Math.floor(spare / 6))), scrolls: false };
+      while (sheet < SHEET_MAX && heights(k, sheet + 1, words, shelf) <= room) sheet += 1;
+      const spare = room - heights(k, sheet, words, shelf);
+      return { ...base, hero: k, ...words, note: k >= 0.8, sheet, air: Math.max(0, Math.min(34, Math.floor(spare / 5))), scrolls: false };
     }
   }
   return { ...base, hero: HERO_MIN, eyebrow: false, subtitle: false, note: false, sheet: SHEET_MIN, air: 0, scrolls: true };

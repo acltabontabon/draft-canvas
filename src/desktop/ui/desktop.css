@@ -83,10 +83,10 @@
 
 /* ---- the stage ---------------------------------------------------------- */
 
-/* Home is one view: `homeFit.ts` works out from the window how large the hero is and how much of the
-   work and the projects sits beneath it, and says so in `--sheet`, `--tile`, `--card`, `--air` and the
-   hero's own `--hero`. The stage keeps a width it never exceeds, so a wide window is margin, not
-   stretch, and centres what is on it. */
+/* Home is one composition: the hero, and under it one shelf. `homeFit.ts` works out from the window
+   how large the hero is and how many tiles the shelf holds, and says so in `--sheet`, `--tile`,
+   `--air` and the hero's own `--hero`. The stage keeps a width it never exceeds, so a wide window
+   is margin, not stretch. */
 .dc-desk-stage {
   position: relative;
   display: flex;
@@ -94,7 +94,7 @@
   align-items: center;
   width: min(1040px, calc(100% - 48px));
   margin: auto;
-  padding: calc(4px + var(--air, 0px) * 0.5) 0 calc(14px + var(--air, 0px) * 0.5);
+  padding: calc(4px + var(--air, 0px) * 0.4) 0 calc(14px + var(--air, 0px) * 0.6);
 }
 
 /* Only mounted while Home's own stage is showing (Browse renders in its place, see DesktopHome.tsx),
@@ -106,148 +106,65 @@
   }
 }
 
-/* ---- the shelves -------------------------------------------------------- */
+/* The way to everything kept, beside the search: words, so it is found without a hover. */
+.dc-desk-library {
+  height: 30px;
+  padding: 0 8px;
+  color: var(--dc-text-muted);
+  font-size: 12.5px;
+}
 
-/* The work to come back to and the projects, side by side: no rules between, only space. */
+.dc-desk-library:hover {
+  color: var(--dc-text);
+}
+
+/* ---- the shelf ---------------------------------------------------------- */
+
+/* What was left on the desk: the diagrams to come back to and the projects, each group as wide as
+   what is in it and no wider, the two centred as one under the hero. No slot is kept for what is
+   not there, and nothing stretches to fill a column. It wraps only in a window too narrow for it. */
 .dc-desk-shelf {
-  display: grid;
-  grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
-  align-items: start;
-  gap: 18px 44px;
-  width: 100%;
-  margin-top: calc(var(--air, 0px) * 0.6);
-}
-
-/* Projects with no work beside them are the one shelf, in the column the work would have had. */
-.dc-desk-stage[data-shelves='projects'] .dc-desk-shelf {
-  grid-template-columns: minmax(0, 1fr);
-  width: var(--column, 100%);
-  max-width: 100%;
-}
-
-/* A narrow window stacks them, the work first. */
-.dc-desk-stage[data-layout='stack'] .dc-desk-shelf {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-}
-
-.dc-desk-shelf-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 20px;
-  min-height: 28px;
-}
-
-.dc-desk-shelf-title {
-  margin: 0;
-  padding: 0;
-  color: var(--dc-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.dc-desk-view-all,
-.dc-desk-more {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--dc-text-muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  transition: color var(--dc-dur-fast) ease, background var(--dc-dur-fast) ease;
-}
-
-.dc-desk-view-all:hover,
-.dc-desk-more:hover,
-.dc-desk-more[aria-expanded='true'] {
-  color: var(--dc-text);
-}
-
-.dc-desk-more:hover,
-.dc-desk-more[aria-expanded='true'] {
-  background: var(--dc-surface-hover);
-}
-
-.dc-desk-view-all:focus-visible,
-.dc-desk-more:focus-visible,
-.dc-desk-project-add:focus-visible {
-  outline: 2px solid var(--dc-selection);
-  outline-offset: 2px;
-}
-
-/* A row holds the tiles it was given and no more: a lone diagram keeps its own size, left where the
-   heading above it begins, instead of stretching across a column that has nothing else in it. */
-.dc-desk-row {
-  display: grid;
-  grid-template-columns: repeat(var(--shelf-columns, 3), minmax(0, var(--tile, 190px)));
-  align-items: start;
-  gap: 18px;
-  margin-top: calc(10px + var(--air, 0px) * 0.25);
-}
-
-.dc-desk-row[data-source='projects'] {
-  grid-template-columns: repeat(var(--shelf-columns, 2), minmax(0, var(--card, 170px)));
-}
-
-/* Where there are no projects yet: a line and a way in, in the room a project would take. */
-.dc-desk-invite {
-  position: relative;
-  display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: flex-start;
-  gap: 4px;
-  margin-top: calc(10px + var(--air, 0px) * 0.25);
-  padding-left: 54px;
+  gap: 20px 28px;
+  max-width: 100%;
+  margin-top: calc(var(--air, 0px) * 0.7);
 }
 
-.dc-desk-invite-art {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  width: 36px;
-  height: 28px;
-  border: 1px dashed var(--dc-border-strong);
-  border-radius: 3px;
-  transform: rotate(-6deg);
-}
-
-.dc-desk-invite-art::before {
-  content: '';
-  position: absolute;
-  inset: 4px -6px -4px 6px;
-  z-index: -1;
-  border: 1px dashed var(--dc-border);
-  border-radius: 3px;
-  transform: rotate(9deg);
-}
-
-.dc-desk-invite p,
-.dc-desk-bare p {
-  margin: 0;
-  color: var(--dc-text-muted);
-  font-family: 'Iowan Old Style', Georgia, serif;
-  font-size: 16px;
-  font-style: italic;
-  line-height: 24px;
-}
-
-/* Nothing yet: the hero has the page, and under it one line and one small way in. */
-.dc-desk-bare {
+.dc-desk-ledger {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  margin-top: calc(18px + var(--air, 0px));
+  min-width: 0;
+}
+
+/* A label small enough to be read after the work it names, centred over its own group. */
+.dc-desk-shelf-title {
+  margin: 0 0 8px;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0.01em;
+  text-align: center;
+}
+
+.dc-desk-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+/* One hairline between the two groups, the height of the sheets and no more. */
+.dc-desk-shelf-rule {
+  flex: none;
+  align-self: flex-start;
+  width: 1px;
+  height: var(--sheet, 96px);
+  margin-top: 26px;
+  background: var(--dc-border);
 }
 
 .dc-desk-tile {
@@ -268,9 +185,11 @@
   mask-image: none;
 }
 
-/* A page and its fine second edge suggest a folio without tilting the drawings or their text. */
+/* A page and its fine second edge suggest a folio without tilting the drawings or their text.
+   Every tile on the shelf is one size: the shelf grows by holding more of them, never by stretching one. */
 .dc-desk-row .dc-desk-tile {
-  width: 100%;
+  flex: none;
+  width: var(--tile, 172px);
 }
 
 .dc-desk-row .dc-starter {
@@ -285,15 +204,13 @@
   outline-color: var(--dc-selection);
 }
 
-/* A sheet from a sketchbook: the page's own dotted ground in miniature, a second edge beneath it. */
+/* A sheet left on the desk: plain paper, a fine second edge beneath it. */
 .dc-desk-row .dc-starter-swatch {
   width: 100%;
-  height: var(--sheet, 118px);
+  height: var(--sheet, 96px);
   border: 1px solid var(--dc-border);
   border-radius: 5px 5px 3px 3px;
-  background-color: var(--dc-canvas);
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--dc-text-faint) 22%, transparent) 0.7px, transparent 1.1px);
-  background-size: 10px 10px;
+  background: var(--dc-canvas);
   box-shadow: 0 3px 0 var(--dc-canvas), 0 4px 0 var(--dc-border);
   transition: border-color var(--dc-dur) ease, background-color var(--dc-dur) ease;
 }
@@ -320,9 +237,8 @@
 }
 
 .dc-desk-row .dc-starter-glyph {
-  width: 82%;
-  max-width: 190px;
-  height: calc(var(--sheet, 118px) - 22px);
+  width: 80%;
+  height: calc(var(--sheet, 96px) - 20px);
 }
 
 .dc-desk-row .dc-starter-swatch::before,
@@ -371,20 +287,6 @@
   margin-bottom: 12px;
   border-bottom: 1px solid currentColor;
   transform: rotate(-7deg);
-}
-
-.dc-desk-shelf-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px 12px;
-  margin-left: auto;
-}
-
-.dc-desk-project-add {
-  height: 28px;
-  padding: 0 4px;
-  color: var(--dc-text-muted);
-  font-size: 12px;
 }
 
 .dc-desk-tile-meta {

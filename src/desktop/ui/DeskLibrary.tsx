@@ -87,6 +87,16 @@ export function DeskLibrary({ state, controller, onClose, onAddProject }: { stat
           Add project…
         </Button>
       ),
+      // The files opened lately are the shell's list: forgetting them is offered where they are listed.
+      ...(state.recents.some((item) => item.kind === 'file')
+        ? {
+            recentTools: (
+              <Button variant="quiet" onClick={() => void controller.clearRecents()}>
+                Clear recent
+              </Button>
+            ),
+          }
+        : {}),
       projectTools: (project, folder) => (
         <>
           <Button variant="quiet" icon="plus" onClick={() => void controller.newCanvasIn(project, folder ?? '')}>

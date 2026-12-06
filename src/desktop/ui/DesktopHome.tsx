@@ -9,7 +9,6 @@ import { useLibraryHost } from '../../host/library';
 import type { LibraryEntry, LibrarySnapshot } from '../../library/types';
 import { titleOf } from '../../ui/Library/workspace/model';
 import { Icon } from '../../ui/common/Icon';
-import { Menu } from '../../ui/Library/workspace/Menu';
 import { LibraryBrand } from '../../ui/Library/LibraryBrand';
 import { DesktopMajorWelcome } from '../../ui/Library/MajorWelcome';
 import { LivingCanvas } from '../../ui/Library/LivingCanvas';
@@ -39,10 +38,11 @@ interface Shelf {
 }
 
 /**
- * The shared Living Canvas scene, with native file actions and a glance at the person's own work.
- * The work to come back to and the projects sit side by side beneath it, as much of each as the
- * window has room for (`homeFit.ts`), so Home is one view and "View all" is the way to the rest.
- * Before there is any, the scene has the page to itself.
+ * The shared Living Canvas scene, with native file actions, and beneath it one shelf of the
+ * person's own work: the diagrams to come back to and the projects, each group only as wide as
+ * what is in it, centred together (`homeFit.ts` says how many the window holds). Before there is
+ * any, the scene has the page to itself. Everything else (all of it, adding a project, what was
+ * deleted) is the Library's, one press away in the header.
  *
  * It knows names and dates first. A file's drawing is read only once its tile is on screen, a
  * handful at a time, and never through anything that would count as opening it.
@@ -122,32 +122,19 @@ export function DesktopHome() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [controller, browse, mac, hasDiagrams]);
 
-  const rows = () => [...(rootRef.current?.querySelectorAll<HTMLElement>('.dc-desk-row') ?? [])];
-  const focusRow = (row: HTMLElement | undefined, last = false) => {
-    const tiles = [...(row?.querySelectorAll<HTMLButtonElement>('.dc-starter') ?? [])];
-    (last ? tiles.at(-1) : tiles[0] ?? row?.querySelector<HTMLButtonElement>('button'))?.focus();
-  };
-  /**
-   * ←/→ walk a row, and carry on into the next shelf where it sits beside this one; ↑/↓ go between
-   * shelves that are stacked, and ↑ from the first is Quick Draft.
-   */
+  const tiles = () => [...(rootRef.current?.querySelectorAll<HTMLButtonElement>('.dc-desk-shelf .dc-starter') ?? [])];
+  /** ←/→ walk the shelf, diagrams and then projects; ↑ is Quick Draft. */
   const onTileKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const all = rows();
-    const row = all.findIndex((candidate) => candidate.contains(event.currentTarget));
-    const tiles = [...(all[row]?.querySelectorAll<HTMLButtonElement>('.dc-starter') ?? [])];
-    const at = tiles.indexOf(event.currentTarget);
-    const beside = fit.layout === 'split';
+    const all = tiles();
+    const at = all.indexOf(event.currentTarget);
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      const forward = event.key === 'ArrowRight';
-      const next = tiles[at + (forward ? 1 : -1)];
       event.preventDefault();
-      if (next) next.focus();
-      else if (beside) focusRow(all[row + (forward ? 1 : -1)], !forward);
-    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      all[at + (event.key === 'ArrowRight' ? 1 : -1)]?.focus();
+    } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      const down = event.key === 'ArrowDown';
-      if (!beside && all[row + (down ? 1 : -1)]) focusRow(all[row + (down ? 1 : -1)]);
-      else if (!down) actionRef.current?.focus();
+      actionRef.current?.focus();
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
     }
   };
 
@@ -160,6 +147,9 @@ export function DesktopHome() {
         { id: 'example', title: 'Try an example', keywords: 'starter sample', run: () => void controller.newQuickDraft('example') },
         { id: 'open', title: 'Open file…', keywords: 'import', run: () => void controller.openFile() },
         { id: 'agent', title: 'Connect an agent…', keywords: 'mcp claude codex', run: () => desktopStore.update({ settingsOpen: true, settingsCategory: 'agents' }) },
+        { id: 'library', title: 'Open the Library', keywords: 'all diagrams projects browse view', run: () => setBrowse('all') },
+        { id: 'add-project', title: 'Add project…', keywords: 'folder link', run: () => setAddingProject(true) },
+        ...(shelf.recents > 0 ? [{ id: 'clear-recent', title: 'Clear recent', keywords: 'forget files opened lately', run: () => void controller.clearRecents() }] : []),
       ]}
       onOpenProject={(project) => setBrowse({ project, relPath: '' })}
     />
@@ -176,33 +166,23 @@ export function DesktopHome() {
     );
   }
 
-  const addProject = (
-    <Button variant="quiet" icon="plus" className="dc-desk-project-add" onPointerEnter={warmExplorer} onFocus={warmExplorer} onKeyDown={onTileKey} onClick={() => setAddingProject(true)}>
-      Add project…
-    </Button>
-  );
-
   return (
     <div
       className="dc-desk"
       ref={rootRef}
       data-mode={!state.listed ? 'pending' : returning ? 'returning' : 'first'}
       data-scrolls={fit.scrolls ? '' : undefined}
-      style={
-        {
-          '--sheet': `${fit.sheet}px`,
-          '--tile': `${fit.tile}px`,
-          '--card': `${fit.card}px`,
-          '--air': `${fit.air}px`,
-          '--column': `${fit.column}px`,
-        } as CSSProperties
-      }
+      style={{ '--sheet': `${fit.sheet}px`, '--tile': `${fit.tile}px`, '--air': `${fit.air}px` } as CSSProperties}
     >
       <div className="dc-desk-canvas" aria-hidden="true" />
       <header className="dc-desk-top" ref={topRef}>
         <LibraryBrand />
         <div className="dc-desk-top-actions">
           <UpdateChip placement="home" />
+          {/* The one way to everything kept: all diagrams, projects (and adding one), what was deleted. */}
+          <Button variant="quiet" icon="layers" className="dc-desk-library" title={`Everything you keep (${chord(mac, 'F')} to find)`} onClick={() => setBrowse('all')}>
+            Library
+          </Button>
           {hasDiagrams && <Button variant="quiet" icon="search" title={`Search the library (${chord(mac, 'K')})`} aria-label="Search the library" onClick={() => useUiStore.getState().setUniversalSearchOpen(true)} />}
         </div>
       </header>
@@ -212,7 +192,7 @@ export function DesktopHome() {
         <DesktopMajorWelcome source={controller as Parameters<typeof DesktopMajorWelcome>[0]['source']} />
       </div>
 
-      <main className="dc-desk-stage" data-layout={fit.layout} data-shelves={[work.length > 0 ? 'work' : '', projects.length > 0 ? 'projects' : ''].filter(Boolean).join(' ') || undefined}>
+      <main className="dc-desk-stage" data-layout={fit.layout}>
         {/* Nothing is drawn until Home knows whether this is a first run: then the right hero arrives once. */}
         {state.listed && (
           <>
@@ -233,9 +213,7 @@ export function DesktopHome() {
                   onKeyDown={(event) => {
                     if (event.key !== 'ArrowDown') return;
                     event.preventDefault();
-                    const first = rows()[0];
-                    if (first) focusRow(first);
-                    else rootRef.current?.querySelector<HTMLButtonElement>('.dc-desk-bare button')?.focus();
+                    tiles()[0]?.focus();
                   }}
                 >
                   <Icon name="plus" size={16} />
@@ -257,48 +235,24 @@ export function DesktopHome() {
               }
             />
 
-            {fit.layout === 'bare' ? (
-              <div className="dc-desk-bare" role="group" aria-label="Projects">
-                <p>Ideas belong together.</p>
-                {addProject}
-              </div>
-            ) : (
+            {/* The shelf: what was left on the desk. Each group is as wide as what is in it, and the
+                two are centred as one; with nothing to come back to there is no shelf at all. */}
+            {fit.layout === 'shelf' && (
               <div className="dc-desk-shelf">
                 {work.length > 0 && (
-                  <Ledger
-                    id="work"
-                    label="Continue working"
-                    viewAll={{ label: 'View all diagrams', run: () => setBrowse('all') }}
-                    menu={shelf.recents > 0 ? { label: 'More for recent work', items: [{ label: 'Clear recent', run: () => void controller.clearRecents() }] } : undefined}
-                  >
-                    <div className="dc-desk-row" data-source="work" style={{ '--shelf-columns': fit.workCount } as CSSProperties}>
-                      {work.map((tile, i) => (
-                        <DocTile key={`work:${tile.entryKey}`} {...tile} shelf index={i} onKeyDown={onTileKey} />
-                      ))}
-                    </div>
-                  </Ledger>
+                  <Group id="work" label="Continue working">
+                    {work.map((tile, i) => (
+                      <DocTile key={`work:${tile.entryKey}`} {...tile} shelf index={i} onKeyDown={onTileKey} />
+                    ))}
+                  </Group>
                 )}
-                {(projects.length > 0 || work.length > 0) && (
-                  <Ledger
-                    id="projects"
-                    label="Projects"
-                    action={projects.length > 0 ? addProject : undefined}
-                    viewAll={projects.length > 0 ? { label: 'View all projects', run: () => setBrowse('all') } : undefined}
-                  >
-                    {projects.length > 0 ? (
-                      <div className="dc-desk-row" data-source="projects" style={{ '--shelf-columns': fit.projectCount } as CSSProperties}>
-                        {projects.map((tile, i) => (
-                          <DocTile key={`projects:${tile.entryKey}`} {...tile} shelf index={i} onKeyDown={onTileKey} />
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="dc-desk-invite">
-                        <span className="dc-desk-invite-art" aria-hidden="true" />
-                        <p>Ideas belong together.</p>
-                        {addProject}
-                      </div>
-                    )}
-                  </Ledger>
+                {work.length > 0 && projects.length > 0 && <span className="dc-desk-shelf-rule" aria-hidden="true" />}
+                {projects.length > 0 && (
+                  <Group id="projects" label="Projects">
+                    {projects.map((tile, i) => (
+                      <DocTile key={`projects:${tile.entryKey}`} {...tile} shelf index={work.length + i} onKeyDown={onTileKey} />
+                    ))}
+                  </Group>
                 )}
               </div>
             )}
@@ -310,47 +264,12 @@ export function DesktopHome() {
   );
 }
 
-/** One shelf of Home: a quiet heading with what can be done to the shelf, and its row beneath. */
-function Ledger({ id, label, viewAll, action, menu, children }: {
-  id: string;
-  label: string;
-  viewAll?: { label: string; run: () => void };
-  action?: ReactNode;
-  /** What can be done to the shelf itself, kept out of sight until asked for. */
-  menu?: { label: string; items: { label: string; run: () => void }[] };
-  children: ReactNode;
-}) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+/** One group on the shelf: a small label over the tiles it names, as wide as they are. */
+function Group({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="dc-desk-ledger" data-source={id} role="group" aria-labelledby={`dc-desk-${id}`}>
-      <header className="dc-desk-shelf-head">
-        <h2 id={`dc-desk-${id}`} className="dc-desk-shelf-title">{label}</h2>
-        <div className="dc-desk-shelf-actions">
-          {action}
-          {viewAll && (
-            <button type="button" className="dc-desk-view-all" aria-label={viewAll.label} onClick={viewAll.run}>
-              View all <Icon name="forward" size={13} />
-            </button>
-          )}
-          {menu && (
-            <button
-              type="button"
-              className="dc-desk-more"
-              aria-label={menu.label}
-              aria-haspopup="menu"
-              aria-expanded={at !== null}
-              onClick={(event) => {
-                const box = event.currentTarget.getBoundingClientRect();
-                setAt({ x: box.right - 200, y: box.bottom + 6 });
-              }}
-            >
-              <Icon name="more" size={15} />
-            </button>
-          )}
-        </div>
-      </header>
-      {children}
-      {menu && at && <Menu at={at} items={menu.items} label={menu.label} onClose={() => setAt(null)} />}
+      <h2 id={`dc-desk-${id}`} className="dc-desk-shelf-title">{label}</h2>
+      <div className="dc-desk-row" data-source={id}>{children}</div>
     </div>
   );
 }

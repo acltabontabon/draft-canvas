@@ -42,6 +42,8 @@ export interface WorkspaceActions {
   footer?: ReactNode;
   /** Controls a project's view carries (scan again, forget, new canvas in this folder). */
   projectTools?(project: string, folder: string | undefined): ReactNode;
+  /** Controls the Recent view carries on a host that keeps a list of files opened lately (clear it). */
+  recentTools?: ReactNode;
   /** A card picked up to be dropped on a project in the rail (desktop moves files this way). */
   drag?: {
     onPointerDown(event: PointerEvent<HTMLElement>, entry: LibraryEntry, element: HTMLElement): void;

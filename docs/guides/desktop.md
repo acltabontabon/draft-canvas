@@ -48,7 +48,7 @@ open the file. Encrypted `.dcenc` files open only in the web app.
 
 ## Folders as projects
 
-1. On Home, choose **Add project…** (`⌘⇧O`).
+1. Press `⌘⇧O`, or open **Library** on Home and choose **Add project…**.
 2. Pick a folder, or make one with **New folder**.
 3. Choose **Add project**.
 

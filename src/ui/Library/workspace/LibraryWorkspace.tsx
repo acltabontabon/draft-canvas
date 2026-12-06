@@ -576,6 +576,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
             ) : null;
           })()}
           {scope.kind === 'project' && actions.projectTools && <div className="dc-ws-project-tools">{actions.projectTools(scope.id, scope.folder)}</div>}
+          {scope.kind === 'recent' && actions.recentTools && <div className="dc-ws-project-tools">{actions.recentTools}</div>}
           {(summary || coverage) && (
             <p className="dc-ws-summary" role="status">
               {[summary, coverage].filter(Boolean).join(' · ')}

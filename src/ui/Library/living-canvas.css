@@ -51,6 +51,21 @@
   margin-top: calc(14px * var(--k));
 }
 
+/* The faintest light on the desk where the work begins: felt more than seen, and no gradient
+   anywhere else. It sits under the connectors and everything they join. */
+.dc-living-map::before {
+  content: '';
+  position: absolute;
+  inset: -18% 0 -22%;
+  background: radial-gradient(ellipse 50% 50% at 50% 47%, color-mix(in srgb, var(--dc-library-action) 4%, transparent), transparent 100%);
+  pointer-events: none;
+}
+
+/* On a dark desk the same light needs a little more to be there at all. */
+:root[data-theme='dark'] .dc-living-map::before {
+  background: radial-gradient(ellipse 50% 50% at 50% 47%, color-mix(in srgb, var(--dc-library-action) 8%, transparent), transparent 100%);
+}
+
 .dc-living-wires {
   position: absolute;
   inset: 0;
