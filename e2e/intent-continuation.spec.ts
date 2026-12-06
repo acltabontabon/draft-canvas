@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { connectAndOpen, create, newCanvas, nextFrames } from './canvas';
+import { cameraAtRest, connectAndOpen, create, newCanvas, nextFrames } from './canvas';
 
 /**
  * Intent Continuation, driven through the real UI: the ghost that appears beside a node with an
@@ -306,6 +306,9 @@ test.describe('Intent Continuation', () => {
     const zoomOut = page.getByRole('button', { name: 'Zoom out' });
     for (let i = 0; i < 6; i++) await zoomOut.click();
     await page.keyboard.press('Escape');
+    // Each step is an eased camera move. The two boxes below are read one after the other, so read
+    // them mid-move and the node and its ghost are caught at different zooms (Firefox, in CI).
+    await cameraAtRest(page);
     await expect(page.locator('.dc-ghost')).toHaveCount(1);
 
     const topicBoxAfter = (await page.locator('.dc-node').nth(1).boundingBox())!;
