@@ -797,8 +797,7 @@ export type InkColor = (typeof INK_COLORS)[number];
 /**
  * One handwritten stroke, laid over a room's shapes: a circled service, an underline, a margin
  * scribble during a review. Annotation only — a stroke has no meaning to routing, layout,
- * semantics, Arrange, Tidy up or agents, and nothing ever turns one into a shape by itself. Smart
- * Ink (`src/ink/`) only *offers* that, and a conversion is an ordinary edit that undo reverses.
+ * semantics, Arrange, Tidy up or agents, and nothing turns one into a shape.
  *
  * Stored compactly and in room coordinates: `x`/`y` place the stroke, and `points` are the
  * flattened `[dx0, dy0, dx1, dy1, …]` offsets from there, rounded to a tenth of a unit — so moving
@@ -922,7 +921,7 @@ export interface DraftEdge {
    * connector's own `routing` style (a stepped connector stays orthogonal, inserting the elbows
    * it needs), and only the two ends still follow their shapes. Moving both ends together moves
    * the points with them; "Reset route" clears it. Never set by inference or layout: only by a
-   * bend the person dragged, or a path they drew by hand between two shapes (Smart Ink).
+   * bend the person dragged (or, in a file from 1.x, a path Smart Ink read from a hand-drawn line).
    */
   waypoints?: DraftPoint[];
   /**
