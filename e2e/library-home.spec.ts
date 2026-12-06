@@ -62,7 +62,7 @@ test.describe('Home screen', () => {
     await expect(page.getByRole('button', { name: 'Search the library' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show the Architecture project' }).click();
     await expect(page.getByRole('heading', { name: 'Architecture', exact: true })).toBeVisible();
-    await expect(page.getByText('Nothing here yet.')).toBeVisible();
+    await expect(page.getByText('No diagrams here yet.')).toBeVisible();
     await page.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(page.locator('.dc-web-scene')).toBeVisible();
   });
@@ -137,7 +137,8 @@ test.describe('Home screen', () => {
     for (const theme of ['dark', 'light'] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await expect(page.locator(':root')).toHaveAttribute('data-theme', theme);
-      for (const [width, columns] of [[1200, 4], [760, 2], [375, 1]]) {
+      // Beside the sidebar at 1200; under 760 the sidebar is a drawer and the page has the window.
+      for (const [width, columns] of [[1200, 3], [760, 2], [375, 1]]) {
         await page.setViewportSize({ width, height: 900 });
         await expect.poll(() => page.locator('.dc-ws-cards-window').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(columns);
         await expect.poll(() => page.locator('.dc-ws-main').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -179,7 +180,6 @@ test.describe('Home screen', () => {
     await openGallery(page);
     await page.locator('.dc-ws-card').first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
-    await page.getByRole('button', { name: 'Browse', exact: true }).click();
     await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Recently deleted/ }).click();
     await page.getByRole('button', { name: /^Delete .* now$/ }).click();
     await page.getByRole('dialog', { name: 'Delete for good?' }).getByRole('button', { name: 'Delete for good' }).click();
@@ -196,7 +196,6 @@ test.describe('Home screen', () => {
     await openGallery(page);
     // Nobody named it and it draws nothing nameable: "Untitled draft" and the day, said quietly.
     await expect(page.locator('.dc-ws-card-title[data-derived]')).toContainText(/^Untitled draft · \d{1,2} \w{3}$/);
-    await page.getByRole('button', { name: 'Browse', exact: true }).click();
     const rail = page.getByRole('navigation', { name: 'Library' });
     await rail.getByRole('button', { name: /^Unfinished thoughts/ }).click();
     await expect(page.getByText('Diagrams nobody has named yet, in no project.')).toBeVisible();
@@ -209,7 +208,7 @@ test.describe('Home screen', () => {
     await dialog.getByRole('textbox').fill('Sketches');
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('heading', { name: 'Sketches' })).toBeVisible();
-    await expect(page.getByText(/A saved search: it lists whatever matches “untitled”/)).toBeVisible();
+    await expect(page.getByText(/Lists whatever matches “untitled”, as diagrams change/)).toBeVisible();
     await expect(page.locator('.dc-ws-card')).toHaveCount(1);
   });
 

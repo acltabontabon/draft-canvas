@@ -809,6 +809,27 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   commit and the folder it was made from give one snapshot (`tests/cli/changes.test.ts`). It keeps
   no device knowledge: no "later", no quiet moves from before.
 
+### The Library
+
+- The Library (`ui/Library/workspace/`) is one UI over two hosts. What differs comes in as
+  `WorkspaceActions` (`actions.ts`): menu entries and callbacks, never buttons a host draws on the page.
+- The page is named for the place on screen (`headingOf` in `model.ts`) with that place's own numbers.
+  Do not show the whole library's beside a project's, or repeat on a card what the heading says (`whereOf`).
+- There is one way to make a diagram, **New diagram**, and `newDiagramPlace` decides where: a project
+  (and folder) is a place; a smart view, a collection, Pinned and Recent are not, and get the host's
+  default. Never add a second creation button, and never file a diagram somewhere nobody chose.
+- What is done to a place (a project, a collection, Recent) goes in its `⋯` menu, not on the page.
+  Anything that removes says what stays; disconnecting a project asks first (`disconnectProject`).
+- Keeping a project in step with its folder belongs to `DesktopController`: the shell's watcher
+  (`disk-changed`, which names the projects), coming back to the window, and `visitProject` when one
+  comes into view. Only the projects named are listed again (all of them when the shell can't say
+  which), and a listing that found nothing new keeps its `files` by identity. The library host (`desktop/libraryHost.ts`) turns a listing into a
+  delta. Do not add a scan button, a timer that polls folders, or a write made while browsing.
+- Sync is said only when it matters (`syncNote`): a folder that can't be reached, a listing cut
+  short, reading that goes on. An unreachable folder keeps what was last known about it.
+- Gallery and list are one component (`Cards.tsx`) over the same entries, order, selection and
+  menus. A frame with no drawing says why (`plateOf`); never leave an empty rectangle.
+
 ### Linked junctions
 
 - A Junction's group is `DraftNode.link`, an opaque id on the Junction, and nothing else. Do not add

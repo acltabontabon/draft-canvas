@@ -72,15 +72,21 @@ test.describe('accessibility (axe)', () => {
     await scan(page, 'Library');
   });
 
-  test('the Library workspace: rail, filters, list and Quick Look', async ({ page }) => {
+  test('the Library workspace: sidebar, filters, menus, list and Quick Look', async ({ page }) => {
     await newCanvas(page, 'axe library');
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await openGallery(page);
     await expect(page.locator('.dc-ws-card')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Browse', exact: true }).click();
-    await page.getByRole('button', { name: 'Filter', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Library' })).toBeVisible();
-    await scan(page, 'Library with rail and filters');
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
+    await scan(page, 'Library with the Filter menu open');
+    await page.getByRole('menuitemcheckbox', { name: 'This week' }).click();
+    await expect(page.getByRole('group', { name: 'Filters' })).toBeVisible();
+    await scan(page, 'Library with sidebar and a filter');
+    // The sidebar put away: its control alone, still named.
+    await page.getByRole('button', { name: 'Browse', exact: true }).click();
+    await expect(page.getByRole('navigation', { name: 'Library' })).toHaveCount(0);
+    await scan(page, 'Library with the sidebar put away');
     await page.getByRole('button', { name: 'List', exact: true }).click();
     await scan(page, 'Library as a list');
     await page.locator('.dc-ws-card-open').first().focus();

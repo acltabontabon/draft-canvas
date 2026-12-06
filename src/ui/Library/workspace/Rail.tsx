@@ -1,24 +1,24 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { LibrarySnapshot } from '../../../library/types';
 import { Icon, type IconName } from '../../common/Icon';
 import { compareText, fold } from '../../../library/tokens';
-import { foldersIn, scopeKey, SMART, type Scope, type SmartId } from './model';
+import { foldersIn, PLACES, projectReachable, scopeKey, SMART, type Scope, type SmartId } from './model';
 
-const BUILT_IN: { kind: 'everything' | 'recent' | 'pinned' | 'drafts' | 'archive'; label: string; icon: IconName }[] = [
-  { kind: 'everything', label: 'Everything', icon: 'listBullet' },
-  { kind: 'recent', label: 'Recent', icon: 'timeline' },
-  { kind: 'pinned', label: 'Pinned', icon: 'check' },
-  { kind: 'drafts', label: 'Drafts', icon: 'file' },
-  { kind: 'archive', label: 'Archive', icon: 'layers' },
+const BUILT_IN: { kind: 'everything' | 'recent' | 'pinned' | 'drafts' | 'archive'; icon: IconName }[] = [
+  { kind: 'everything', icon: 'grid' },
+  { kind: 'recent', icon: 'timeline' },
+  { kind: 'pinned', icon: 'pin' },
+  { kind: 'drafts', icon: 'pencil' },
+  { kind: 'archive', icon: 'archive' },
 ];
 
 const SMART_ICONS: Record<SmartId, IconName> = {
-  unfinished: 'pencil',
+  unfinished: 'quote',
   architecture: 'overview',
   interactions: 'flow',
   code: 'code',
   attention: 'alert',
-  older: 'timeline',
+  older: 'file',
   duplicates: 'copy',
 };
 
@@ -28,9 +28,11 @@ interface RailProps {
   scope: Scope;
   onScope: (scope: Scope) => void;
   onNewCollection: (name: string) => void;
-  onNewProject?: () => void;
+  /** Adding a project, beside the Projects heading: the one place the Library offers it. */
+  addProject?: { label: string; run(): void; warm?(): void };
   onCollectionMenu: (id: string, anchor: HTMLElement) => void;
-  /** What is in Recently deleted: the rail lists it only while there is something there. */
+  onProjectMenu: (id: string, anchor: HTMLElement) => void;
+  /** What is in Recently deleted: the sidebar lists it only while there is something there. */
   deletedCount: number;
   /** Projects take dropped cards (`[data-drop-project]`), when the host moves files that way. */
   dropTargets?: boolean;
@@ -38,85 +40,125 @@ interface RailProps {
 }
 
 /**
- * The Library's rail, shown on request (Browse): the built-in places, then projects and the
- * collections a person made. A project shows its folders once it is the one being looked at.
+ * The Library's sidebar: an index of where diagrams are looked at from. Places every library has,
+ * then the smart views (rules, listed only while they hold something), the projects (where files
+ * are) and the collections a person made. Counts are given where they tell something a name does
+ * not: how much a project or a collection holds.
  */
-export function Rail({ snapshot, counts, scope, onScope, onNewCollection, onNewProject, onCollectionMenu, deletedCount, dropTargets, dropState }: RailProps) {
+export function Rail({ snapshot, counts, scope, onScope, onNewCollection, addProject, onCollectionMenu, onProjectMenu, deletedCount, dropTargets, dropState }: RailProps) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const current = scopeKey(scope);
-  const item = (key: string, label: string, icon: IconName, go: () => void, extra?: Record<string, string>) => {
-    const count = counts.get(key.split('/')[0]!) ?? 0;
+  const item = (key: string, label: string, icon: IconName, go: () => void, options: { count?: boolean; extra?: Record<string, string>; after?: ReactNode } = {}) => {
+    const count = options.count ? (counts.get(key.split('/')[0]!) ?? 0) : 0;
     return (
-      <button key={key} type="button" className="dc-ws-rail-item" aria-current={current === key ? 'page' : undefined} onClick={go} {...extra}>
+      <button key={key} type="button" className="dc-ws-rail-item" aria-current={current === key ? 'page' : undefined} onClick={go} {...options.extra}>
         <Icon name={icon} size={14} />
-        <span className="dc-ws-rail-label" title={label.length > 24 ? label : undefined}>{label}</span>
+        <span className="dc-ws-rail-label" title={label.length > 22 ? label : undefined}>{label}</span>
+        {options.after}
         {count > 0 && <span className="dc-ws-rail-count">{count}</span>}
       </button>
     );
   };
-  const folders = scope.kind === 'project' ? foldersIn(snapshot, scope.id, scope.folder) : [];
+  // The project on screen shows its top folders, and under the one being looked at, the folders in it:
+  // the way down. The page's own heading is the way back up.
+  const topFolders = scope.kind === 'project' ? foldersIn(snapshot, scope.id) : [];
+  const inFolders = scope.kind === 'project' && scope.folder ? foldersIn(snapshot, scope.id, scope.folder) : [];
+  const folderItem = (project: string, path: string, name: string, deep = false) => (
+    <button
+      key={path}
+      type="button"
+      className="dc-ws-rail-item dc-ws-rail-folder"
+      data-deep={deep ? '' : undefined}
+      aria-current={current === `project:${project}/${path}` ? 'page' : undefined}
+      onClick={() => onScope({ kind: 'project', id: project, folder: path })}
+    >
+      <span className="dc-ws-rail-label" title={name.length > 22 ? name : undefined}>{name}</span>
+    </button>
+  );
+  const smart = SMART.filter((candidate) => (counts.get(`smart:${candidate.id}`) ?? 0) > 0 || current === `smart:${candidate.id}`);
   return (
-    <nav className="dc-ws-rail" aria-label="Library">
-      <div className="dc-ws-rail-group">
-        {BUILT_IN.map((place) => item(place.kind, place.label, place.icon, () => onScope({ kind: place.kind })))}
-        {(deletedCount > 0 || scope.kind === 'deleted') && (
-          <button type="button" className="dc-ws-rail-item" aria-current={current === 'deleted' ? 'page' : undefined} onClick={() => onScope({ kind: 'deleted' })}>
-            <Icon name="trash" size={14} />
-            <span className="dc-ws-rail-label">Recently deleted</span>
-            {deletedCount > 0 && <span className="dc-ws-rail-count">{deletedCount}</span>}
-          </button>
-        )}
-      </div>
-      {SMART.some((smart) => (counts.get(`smart:${smart.id}`) ?? 0) > 0 || current === `smart:${smart.id}`) && (
+    <nav className="dc-ws-rail" id="dc-ws-rail" aria-label="Library">
+      <div className="dc-ws-rail-group">{BUILT_IN.map((place) => item(place.kind, PLACES[place.kind], place.icon, () => onScope({ kind: place.kind })))}</div>
+      {smart.length > 0 && (
         <div className="dc-ws-rail-group">
-          <h2 className="dc-ws-rail-heading">Smart</h2>
-          {SMART.filter((smart) => (counts.get(`smart:${smart.id}`) ?? 0) > 0 || current === `smart:${smart.id}`).map((smart) =>
-            item(`smart:${smart.id}`, smart.label, SMART_ICONS[smart.id], () => onScope({ kind: 'smart', id: smart.id })),
-          )}
+          <div className="dc-ws-rail-head">
+            <h2 className="dc-ws-rail-heading">Smart views</h2>
+          </div>
+          {smart.map((candidate) => item(`smart:${candidate.id}`, candidate.label, SMART_ICONS[candidate.id], () => onScope({ kind: 'smart', id: candidate.id })))}
         </div>
       )}
-      {(snapshot.projects.length > 0 || onNewProject) && (
+      {(snapshot.projects.length > 0 || addProject) && (
         <div className="dc-ws-rail-group">
-          <h2 className="dc-ws-rail-heading">Projects</h2>
+          <div className="dc-ws-rail-head">
+            <h2 className="dc-ws-rail-heading">Projects</h2>
+            {addProject && (
+              <button type="button" className="dc-ws-rail-plus" aria-label={addProject.label} title={addProject.label} onPointerEnter={addProject.warm} onFocus={addProject.warm} onClick={addProject.run}>
+                <Icon name="plus" size={14} />
+              </button>
+            )}
+          </div>
           {/* Pinned projects first, then by name. */}
-          {[...snapshot.projects].sort((a, b) => Number(b.folio?.pinned === true) - Number(a.folio?.pinned === true) || compareText(fold(a.name), fold(b.name))).map((project) => (
-            <div key={project.id}>
-              {item(`project:${project.id}`, project.name, 'folder', () => onScope({ kind: 'project', id: project.id }), dropTargets ? { 'data-drop-project': project.id, ...(dropState?.(project.id) ? { 'data-drop': dropState(project.id)! } : {}) } : undefined)}
-              {scope.kind === 'project' && scope.id === project.id && folders.length > 0 && (
-                <div className="dc-ws-rail-folders">
-                  {folders.map((folder) => {
-                    const path = scope.folder ? `${scope.folder}/${folder}` : folder;
-                    return (
-                      <button key={path} type="button" className="dc-ws-rail-item dc-ws-rail-folder" onClick={() => onScope({ kind: 'project', id: project.id, folder: path })}>
-                        <Icon name="folder" size={12} />
-                        <span className="dc-ws-rail-label">{folder}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ))}
-          {onNewProject && (
-            <button type="button" className="dc-ws-rail-item dc-ws-rail-add" onClick={onNewProject}>
-              <Icon name="plus" size={14} />
-              <span className="dc-ws-rail-label">New project</span>
-            </button>
-          )}
+          {[...snapshot.projects].sort((a, b) => Number(b.folio?.pinned === true) - Number(a.folio?.pinned === true) || compareText(fold(a.name), fold(b.name))).map((project) => {
+            const away = !projectReachable(snapshot, project.id);
+            return (
+              <div
+                key={project.id}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  onProjectMenu(project.id, event.currentTarget);
+                }}
+              >
+                {item(`project:${project.id}`, project.name, 'folder', () => onScope({ kind: 'project', id: project.id }), {
+                  count: !away,
+                  extra: { ...(dropTargets ? { 'data-drop-project': project.id, ...(dropState?.(project.id) ? { 'data-drop': dropState(project.id)! } : {}) } : {}), ...(away ? { 'data-away': '' } : {}) },
+                  // Said, not only dimmed: a project whose folder can't be reached right now.
+                  after: away ? (
+                    <span className="dc-ws-rail-away" title="Can’t be reached right now">
+                      <span className="dc-sr-only">, can’t be reached right now</span>
+                    </span>
+                  ) : undefined,
+                })}
+                {scope.kind === 'project' && scope.id === project.id && topFolders.length > 0 && (
+                  <div className="dc-ws-rail-folders">
+                    {topFolders.map((folder) => {
+                      const within = scope.folder === folder || scope.folder?.startsWith(`${folder}/`);
+                      return (
+                        <div key={folder}>
+                          {folderItem(project.id, folder, folder)}
+                          {within && scope.folder !== folder && folderItem(project.id, scope.folder!, scope.folder!.slice(folder.length + 1), true)}
+                          {within && inFolders.map((inner) => folderItem(project.id, `${scope.folder}/${inner}`, inner, true))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
       <div className="dc-ws-rail-group">
-        <h2 className="dc-ws-rail-heading">Collections</h2>
+        <div className="dc-ws-rail-head">
+          <h2 className="dc-ws-rail-heading">Collections</h2>
+          <button type="button" className="dc-ws-rail-plus" aria-label="New collection" title="New collection" onClick={() => setNaming(true)}>
+            <Icon name="plus" size={14} />
+          </button>
+        </div>
         {snapshot.collections.map((collection) => (
-          <div key={collection.id} className="dc-ws-rail-row" onContextMenu={(event) => {
-            event.preventDefault();
-            onCollectionMenu(collection.id, event.currentTarget);
-          }}>
-            {item(`collection:${collection.id}`, collection.name, 'copy', () => onScope({ kind: 'collection', id: collection.id }))}
+          <div
+            key={collection.id}
+            className="dc-ws-rail-row"
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onCollectionMenu(collection.id, event.currentTarget);
+            }}
+          >
+            {/* A saved search finds what it lists, so it has no count of its own to give. */}
+            {item(`collection:${collection.id}`, collection.name, collection.rule ? 'search' : 'layers', () => onScope({ kind: 'collection', id: collection.id }), { count: !collection.rule })}
           </div>
         ))}
-        {naming ? (
+        {naming && (
           <form
             className="dc-ws-rail-new"
             onSubmit={(event) => {
@@ -143,13 +185,17 @@ export function Rail({ snapshot, counts, scope, onScope, onNewCollection, onNewP
               }}
             />
           </form>
-        ) : (
-          <button type="button" className="dc-ws-rail-item dc-ws-rail-add" onClick={() => setNaming(true)}>
-            <Icon name="plus" size={14} />
-            <span className="dc-ws-rail-label">New collection</span>
-          </button>
         )}
       </div>
+      {(deletedCount > 0 || scope.kind === 'deleted') && (
+        <div className="dc-ws-rail-group dc-ws-rail-last">
+          <button type="button" className="dc-ws-rail-item dc-ws-rail-quiet" aria-current={current === 'deleted' ? 'page' : undefined} onClick={() => onScope({ kind: 'deleted' })}>
+            <Icon name="trash" size={14} />
+            <span className="dc-ws-rail-label">{PLACES.deleted}</span>
+            {deletedCount > 0 && <span className="dc-ws-rail-count">{deletedCount}</span>}
+          </button>
+        </div>
+      )}
     </nav>
   );
 }

@@ -22,9 +22,10 @@ deleted** ([The Library](library.md#delete-and-restore)).
 ## Back up the browser library
 
 1. On Home, choose **View all** to open the Library.
-2. Choose **Back up** to download a ZIP of every diagram and project.
-3. To bring it back, choose **Restore…**. In a browser with no diagrams yet, choose **Import a file**
-   on Home instead, or drop the ZIP onto Home.
+2. Choose **⋯** beside **New diagram**, then **Back up all diagrams**, to download a ZIP of every
+   diagram and project.
+3. To bring it back, choose **Restore from backup…** in the same menu. In a browser with no
+   diagrams yet, choose **Import a file** on Home instead, or drop the ZIP onto Home.
 
 Restoring never overwrites a diagram: matches come back as copies. The Library reminds you when the
 last backup is missing or over a week old.
@@ -91,7 +92,7 @@ Image options:
 
 ## Import a file
 
-In the web app, choose **Import a file** on Home or **Import** in the Library, or drop the file onto
+In the web app, choose **Import a file** on Home or **Import…** in the Library's **⋯** menu, or drop the file onto
 Home, the Library or the canvas. In the desktop app, use **Open file…** on Home.
 
 - `.draftcanvas` or `.json` opens as a diagram.

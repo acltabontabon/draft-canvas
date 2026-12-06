@@ -244,6 +244,20 @@ export function titleOf(text: string): string | null {
  * look inside a project's folders threw on `undefined.includes`. Entries that aren't a diagram's
  * listing are dropped rather than trusted.
  */
+/** How long a project's listing stands before coming into view lists it again (`visitProject`). */
+const VISIT_FRESH_MS = 20_000;
+
+/** Whether two listings name the same files, unchanged: same places, dates and sizes, in order. */
+function sameFiles(a: readonly ProjectFile[], b: readonly ProjectFile[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x.relPath !== y.relPath || x.name !== y.name || x.mtimeMs !== y.mtimeMs || x.size !== y.size || x.living !== y.living) return false;
+  }
+  return true;
+}
+
 function scanOf(raw: unknown): ProjectScan {
   const value = (raw ?? {}) as { files?: unknown; truncatedDirs?: unknown };
   const files = Array.isArray(value.files)
@@ -319,6 +333,8 @@ export class DesktopController {
   private snapshotHeld: string | null = null;
   /** The tail of the recovery writes, which `snapshotNow` keeps in order. Never rejects. */
   private snapshotWrites: Promise<void> = Promise.resolve();
+  /** When each project was last listed, for `visitProject`. */
+  private readonly listedAt = new Map<Handle, number>();
   /** Projects a change arrived for while they were being listed (`scanProjects`). */
   private readonly rescanWanted = new Set<Handle>();
   private saving: Promise<void> | null = null;
@@ -450,7 +466,10 @@ export class DesktopController {
         return this.newQuickDraft();
       case 'disk-changed':
         for (const listener of this.diskListeners) listener(event.projects, event.overflow);
-        return this.onFocus();
+        // The shell names the projects something changed under: only those are listed again. When it
+        // lost count (`overflow`) or put the change down to none of them, any of them may have changed:
+        // every folder watched while Home is up is a project's, so "none" is a path it could not place.
+        return this.onFocus(event.overflow || !event.projects || event.projects.length === 0 ? undefined : event.projects);
       case 'window-focused':
         // Connected sources are looked at again too: a cheap observation when nothing changed.
         if (this.session.kind !== 'none') void import('../store/living/runs').then((living) => living.windowFocused());
@@ -1982,8 +2001,11 @@ export class DesktopController {
     }
   }
 
-  /** Focus or a native notification: reconcile the file, or refresh the project list on Home. */
-  private async onFocus(): Promise<void> {
+  /**
+   * Focus or a native notification: reconcile the file, or refresh the project list on Home. `only`
+   * is the projects a notification named; coming back to the window names none and looks at all.
+   */
+  private async onFocus(only?: readonly Handle[]): Promise<void> {
     if (this.session.kind === 'none') {
       // Every listed project is scanned again, so not for a window in the tray or minimized, which
       // can't show the result: its watched folders kept it rescanning for every file touched there.
@@ -2001,7 +2023,7 @@ export class DesktopController {
         }
         return;
       }
-      await this.refreshProjects();
+      await this.refreshProjects(only);
       return;
     }
     try {
@@ -2136,6 +2158,24 @@ export class DesktopController {
     await this.guard('Couldn’t open the project', async () => this.bringForward(await this.api.openProject(handle)));
   }
 
+  /**
+   * Takes a project off the list after asking, saying what stays: disconnecting is not deleting, and
+   * the question is where a person reads that. What the library kept about its diagrams (pins,
+   * collections) goes with the link, which is why it asks at all.
+   */
+  async disconnectProject(handle: Handle): Promise<void> {
+    const project = this.projects.find((candidate) => candidate.info.handle === handle);
+    if (!project) return;
+    const choice = await this.api
+      .ask(
+        `Disconnect “${project.info.name}”?`,
+        `Draft Canvas stops listing ${project.info.displayPath}. The folder and every diagram in it stay exactly where they are, and Add project brings it back.`,
+        ['Disconnect', 'Cancel'],
+      )
+      .catch(() => 1);
+    if (choice === 0) await this.forgetProject(handle);
+  }
+
   /** Takes a project off the list. The folder and its files are left exactly as they are. */
   async forgetProject(handle: Handle): Promise<void> {
     await this.guard('Couldn’t remove the project', async () => {
@@ -2193,16 +2233,38 @@ export class DesktopController {
           queue.push(done);
           continue;
         }
-        this.setProjects(this.projects.map((project) => (project.info.handle === done ? { ...project, ...next } : project)));
+        this.listedAt.set(done, Date.now());
+        // A listing that found what was already known keeps the list it had, by identity: whatever
+        // follows a project's files (Home's tiles, the library's own scan) has nothing to do again.
+        this.setProjects(
+          this.projects.map((project) => (project.info.handle === done ? { ...project, ...next, files: sameFiles(project.files, next.files) ? project.files : next.files } : project)),
+        );
       }
     };
     await Promise.all([lane(), lane()]);
   }
 
-  /** Every project that has been listed, listed again: after a save, or coming back to the window. */
-  async refreshProjects(): Promise<void> {
-    const shown = this.projects.filter((project) => project.status !== 'unscanned').map((project) => project.info.handle);
+  /**
+   * Every project that has been listed, listed again: after a save, or coming back to the window.
+   * With `only` (the projects a disk change named), just those of them.
+   */
+  async refreshProjects(only?: readonly Handle[]): Promise<void> {
+    const shown = this.projects.filter((project) => project.status !== 'unscanned' && (!only || only.includes(project.info.handle))).map((project) => project.info.handle);
     await this.scanProjects(shown, { again: true });
+  }
+
+  /**
+   * A project came into view in the Library: listed again if it has not been lately. Watching covers
+   * most changes, but not every folder (a project's share of watches is bounded) nor every drive
+   * (network and cloud folders may tell nothing), so looking is what finds the rest, quietly and at
+   * most once in `VISIT_FRESH_MS`. A listing reads names and dates, never a diagram.
+   */
+  visitProject(handle: Handle): void {
+    const project = this.projects.find((candidate) => candidate.info.handle === handle);
+    if (!project || project.status === 'scanning') return;
+    if (Date.now() - (this.listedAt.get(handle) ?? 0) < VISIT_FRESH_MS) return;
+    this.listedAt.set(handle, Date.now());
+    void this.scanProjects([handle], { again: true });
   }
 
   /**

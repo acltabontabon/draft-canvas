@@ -69,7 +69,6 @@ test('keyboard reaches the last of many projects in the move menu, scrolled into
   await newCanvas(page, 'Many projects');
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await openGallery(page);
-  await page.getByRole('button', { name: 'Browse', exact: true }).click();
   for (let i = 0; i < 12; i += 1) {
     await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: 'New project', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New project', exact: true });
@@ -210,6 +209,7 @@ test('long diagram and project names stay readable down to the smallest window t
   await expect(name).toHaveAttribute('title', title);
   await expect(page.getByRole('button', { name: new RegExp(`^${title}`) })).toBeVisible();
   await expect.poll(() => page.locator('.dc-ws-main').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  // In a window this narrow the sidebar is a drawer, opened from the toolbar.
   await page.getByRole('button', { name: 'Browse', exact: true }).click();
   await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: 'New project', exact: true }).click();
   const project = 'LongProjectName'.repeat(6);
