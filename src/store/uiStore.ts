@@ -9,9 +9,7 @@ import type { DismissalKey, MaterializedContinuation } from '../continuation';
 import { experienceFor, type ViewerReason, type Workspace } from '../capability/policy';
 import { EMPTY_PLACES, type Places } from '../depth/history';
 import type { DepthPath } from '../depth/tree';
-import type { Accent, DraftDocument, DraftEdge, DraftInk, DraftNode, DraftViewport, InkColor, OpenPointTarget } from '../document/types';
-import type { InkShapeChoice } from '../ink/choices';
-import type { Box } from '../ink/geometry';
+import type { Accent, DraftDocument, DraftEdge, DraftNode, DraftViewport, InkColor, OpenPointTarget } from '../document/types';
 import type { Told } from '../presentation/composition';
 import type { NarrativeRegion } from '../presentation/narrativePlacement';
 import type { ExportMode } from '../export/exportTypes';
@@ -543,39 +541,13 @@ export type InkSizeName = 's' | 'm' | 'l';
 
 /** The Pencil's settings — a device preference, like the theme, never document data. */
 export interface InkPrefs {
-  /** Smart Ink: the pen offers to turn what it draws into shapes and connectors. */
-  smart: boolean;
   penColor: InkColor;
   highlighterColor: InkColor;
   penSize: InkSizeName;
   highlighterSize: InkSizeName;
 }
 
-export const DEFAULT_INK_PREFS: InkPrefs = { smart: false, penColor: 'graphite', highlighterColor: 'yellow', penSize: 'm', highlighterSize: 'm' };
-
-/**
- * Smart Ink's offer for one drawing, shown in a small popover beside it (`InkSuggestionPopover`).
- * `converted`: the drawing already became `nodeId`, and the choices re-type it. `offer`: the reading
- * was too uncertain to act on, so the strokes are still ink and a choice converts them.
- */
-export interface InkSuggestion {
-  token: number;
-  mode: 'converted' | 'offer';
-  nodeId?: string;
-  strokeIds: string[];
-  /** The strokes as drawn, so "Keep as sketch" can put them back even after other edits. */
-  strokes: DraftInk[];
-  /** Where the drawing was, in room coordinates. */
-  drawn: Box;
-  /** Recommended first. */
-  choices: InkShapeChoice[];
-  /** The choice applied (`converted`), or -1. */
-  chosen: number;
-  /** Shapes inside the drawing — what a Boundary made from it holds. */
-  encloses: string[];
-  /** The room it belongs to (`pathKey`). */
-  room: string;
-}
+export const DEFAULT_INK_PREFS: InkPrefs = { penColor: 'graphite', highlighterColor: 'yellow', penSize: 'm', highlighterSize: 'm' };
 
 export interface UiStore {
   sharedFlowIntroduction: { documentId: string; flowId: string } | null;
@@ -604,11 +576,6 @@ export interface UiStore {
   /** Selected sketch strokes, by id — apart from `editorStore.selection`, which holds shapes and connectors. */
   inkSelection: readonly string[];
   setInkSelection: (ids: readonly string[]) => void;
-  inkSuggestion: InkSuggestion | null;
-  setInkSuggestion: (suggestion: InkSuggestion | null) => void;
-  /** Strokes fading out as a drawing resolves into a shape. Transient; drawn, never saved. */
-  inkResolving: { token: number; strokes: DraftInk[] } | null;
-  setInkResolving: (resolving: { token: number; strokes: DraftInk[] } | null) => void;
   shortcutsOpen: boolean;
   /** The Find and replace dialog (⌘H, or the palette's "Find and replace…"). */
   findReplaceOpen: boolean;
@@ -1266,33 +1233,49 @@ let activateFn: (() => void) | null = null;
 
 /* -------------------------------------------------------- Pencil prefs -- */
 
-const INK_PREFS_KEY = 'ink';
+const INK_PREFS_KEY = 'pencil';
+/**
+ * Where 1.x kept the same settings, behind a first field that said whether Smart Ink was on
+ * (`1|graphite|yellow|m|m`). Read once, when nothing is under the current key yet, so an upgrade
+ * keeps the inks and widths someone chose and drops that field with the feature. A new key rather
+ * than a shorter value under the old one: 1.x reads its key by position, and would take the pen's
+ * ink for the Smart Ink field. `lib/preferences.ts` retires the old key.
+ */
+const LEGACY_INK_PREFS_KEY = 'ink';
 const INK_COLOR_SET = new Set<string>(['graphite', 'red', 'blue', 'green', 'yellow']);
 const INK_SIZE_SET = new Set<string>(['s', 'm', 'l']);
 
-/** `smart|penColor|highlighterColor|penSize|highlighterSize` — a few short words, well inside a preference's cap. */
+/** `penColor|highlighterColor|penSize|highlighterSize` — a few short words, well inside a preference's cap. */
 function encodeInkPrefs(prefs: InkPrefs): string {
-  return [prefs.smart ? '1' : '0', prefs.penColor, prefs.highlighterColor, prefs.penSize, prefs.highlighterSize].join('|');
+  return [prefs.penColor, prefs.highlighterColor, prefs.penSize, prefs.highlighterSize].join('|');
 }
 
-/** Read once at startup. As with `initialContinuationsEnabled`, a preference store not usable at
- *  that moment (blocked storage, a test harness still wiring up) means the defaults. */
-function readInkPrefs(): InkPrefs {
-  let raw: string | null;
-  try {
-    raw = readPreference(INK_PREFS_KEY);
-  } catch {
-    return DEFAULT_INK_PREFS;
-  }
-  if (!raw) return DEFAULT_INK_PREFS;
-  const [smart, penColor, highlighterColor, penSize, highlighterSize] = raw.split('|');
+/** Anything not a known ink or width is the default for that field: a preference is never trusted. */
+function decodeInkPrefs(fields: readonly (string | undefined)[]): InkPrefs {
+  const [penColor, highlighterColor, penSize, highlighterSize] = fields;
   return {
-    smart: smart === '1',
     penColor: INK_COLOR_SET.has(penColor ?? '') ? (penColor as InkColor) : DEFAULT_INK_PREFS.penColor,
     highlighterColor: INK_COLOR_SET.has(highlighterColor ?? '') ? (highlighterColor as InkColor) : DEFAULT_INK_PREFS.highlighterColor,
     penSize: INK_SIZE_SET.has(penSize ?? '') ? (penSize as InkSizeName) : DEFAULT_INK_PREFS.penSize,
     highlighterSize: INK_SIZE_SET.has(highlighterSize ?? '') ? (highlighterSize as InkSizeName) : DEFAULT_INK_PREFS.highlighterSize,
   };
+}
+
+/** Read once at startup. As with `initialContinuationsEnabled`, a preference store not usable at
+ *  that moment (blocked storage, a test harness still wiring up) means the defaults. */
+function readInkPrefs(): InkPrefs {
+  try {
+    const raw = readPreference(INK_PREFS_KEY);
+    if (raw) return decodeInkPrefs(raw.split('|'));
+    const legacy = readPreference(LEGACY_INK_PREFS_KEY);
+    if (!legacy) return DEFAULT_INK_PREFS;
+    // Past the Smart Ink field. Written under the current key now: the old one is about to be retired.
+    const prefs = decodeInkPrefs(legacy.split('|').slice(1));
+    writePreference(INK_PREFS_KEY, encodeInkPrefs(prefs));
+    return prefs;
+  } catch {
+    return DEFAULT_INK_PREFS;
+  }
 }
 
 export const useUiStore = create<UiStore>((set, get) => ({
@@ -1328,10 +1311,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
     }),
   inkSelection: [],
   setInkSelection: (ids) => set((state) => (ids.length === 0 && state.inkSelection.length === 0 ? state : { inkSelection: ids })),
-  inkSuggestion: null,
-  setInkSuggestion: (inkSuggestion) => set({ inkSuggestion }),
-  inkResolving: null,
-  setInkResolving: (inkResolving) => set({ inkResolving }),
   shortcutsOpen: false,
   findReplaceOpen: false,
   fitRequestId: 0,

@@ -122,7 +122,7 @@ open. Until every diagram has been read, the search says how many it could look 
 
 | Keys for | Guide |
 | --- | --- |
-| The Pencil (`P`) and its tools | [Sketch and Smart Ink](sketching.md) |
+| The Pencil (`P`) and its tools | [Sketching](sketching.md) |
 | Presenting (`⌘Enter`), and your notes while presenting (`N`) | [Flows and presenting](flows-and-presentation.md#present) |
 | Sequences | [Sequence diagrams](sequence-diagrams.md#keyboard) |
 | The timeline | [Diagram history](history.md#the-timeline) |

@@ -11,7 +11,7 @@ can present and share.
 | --- | --- |
 | [Shapes and connectors](guides/shapes-and-connectors.md) | Shapes, connectors, boundaries, junctions, open points, layout and appearance |
 | [System levels](guides/depth.md) | From system context to containers and components |
-| [Sketch and Smart Ink](guides/sketching.md) | Draw over a diagram and turn sketches into shapes |
+| [Sketching](guides/sketching.md) | Draw over a diagram with a pencil, a highlighter and an eraser |
 | [Sequence diagrams](guides/sequence-diagrams.md) | Who calls whom, in order, beside the architecture |
 | [Keyboard shortcuts](guides/keyboard-and-commands.md) | Shortcuts and the command palette |
 | [Accessibility](guides/accessibility.md) | Keyboard, screen reader, touch and pen use |

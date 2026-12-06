@@ -368,13 +368,13 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   severity, and no sentence a person would not get by taking that one thing down.
 - Agents get the same reading through `read_diagram`'s `outage`, as facts and open questions.
 
-### Sketches and Smart Ink
+### Sketches
 
 - Sketches (`DraftInk`) are per-room annotation in `ink`, absent when empty. They never take part in
   routing, layout, Arrange, Tidy up, semantics, outage walks or agent reads, and nothing turns one into a
-  shape except an explicit Smart Ink conversion through `editorStore.inkToShape`/`inkToConnector`.
-- `src/ink/` imports `document/` only and stays free of React, the store and the DOM. Geometry
-  (`recognize.ts`) and meaning (`interpret.ts`) stay apart; Smart Ink offers only existing shape kinds.
+  shape or a connector: there is no recognition, and none is to be added (Smart Ink was removed in 2.0).
+- `src/ink/` imports `document/` only and stays free of React, the store and the DOM. It holds what
+  keeping a stroke needs (`capture.ts`) and nothing that reads what a stroke means.
 - Draw ink with `render/ink.ts` in both canvas and export. A stroke in progress is written to the DOM
   directly (`canvas/liveInk.ts`), never through React state, and kept as one stroke at pen-up.
 
