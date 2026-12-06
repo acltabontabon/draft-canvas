@@ -55,7 +55,9 @@ const cameraStyle = async (page: Page): Promise<string> => (await page.locator('
 /** Drags the canvas by the middle button, as a person pans, and waits for it to settle. */
 async function pan(page: Page, dx: number, dy: number) {
   const pane = (await page.locator(CANVAS).boundingBox())!;
-  const from = { x: pane.x + pane.width / 2, y: pane.y + pane.height - 60 };
+  // Low on the canvas, but far enough above its foot that a drag down stays inside the window: the
+  // pane runs to the window's edge, and Firefox reads a pointer that leaves it as a jump.
+  const from = { x: pane.x + pane.width / 2, y: pane.y + pane.height - 160 };
   await page.mouse.move(from.x, from.y);
   await page.mouse.down({ button: 'middle' });
   await page.mouse.move(from.x + dx, from.y + dy, { steps: 8 });

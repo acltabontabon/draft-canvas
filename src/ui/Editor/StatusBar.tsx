@@ -265,7 +265,7 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
     const conflict = save.conflict && onResolveConflict ? save.conflict : null;
     if (!conflict && !failed) return null;
     return (
-      <div className="dc-status" data-presenting="">
+      <footer className="dc-status" data-presenting="">
         <div className="dc-status-left" role="group" aria-label="Diagram status">
           {conflict ? (
             <ConflictChoices conflict={conflict} onResolveConflict={onResolveConflict!} />
@@ -278,12 +278,12 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
             </>
           )}
         </div>
-      </div>
+      </footer>
     );
   }
 
   return (
-    <div className="dc-status">
+    <footer className="dc-status">
       <div className="dc-status-left" role="group" aria-label="Diagram status">
         {collab === 'guest' ? (
           <LiveStatus role="guest" />
@@ -337,7 +337,7 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
         <CanvasSettingsButton />
         <HelpMenu />
       </div>
-    </div>
+    </footer>
   );
 }
 
