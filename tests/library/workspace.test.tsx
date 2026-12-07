@@ -421,6 +421,26 @@ describe('LibraryWorkspace', () => {
     expect(within(screen.getByRole('menu', { name: 'Filter' })).queryByRole('menuitemcheckbox', { name: 'Payments' })).toBeNull();
   });
 
+  it('lets a filter for a project that is gone narrow nothing', () => {
+    useUiStore.setState({ libraryWorkspace: { scope: { kind: 'everything' }, filters: { projects: ['gone'], range: 'any' }, query: '', focused: 0, scrollTop: 0 } });
+    show();
+    // Nothing offers to take it off any more, so it must not empty the page either.
+    expect(within(screen.getByRole('list', { name: 'Diagrams' })).getAllByRole('listitem')).toHaveLength(4);
+    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
+  });
+
+  it('visits a project once as it comes into view, not each time the host’s actions are rebuilt', () => {
+    useUiStore.setState({ libraryWorkspace: { scope: { kind: 'project', id: 'p1' }, filters: { projects: [], range: 'any' }, query: '', focused: 0, scrollTop: 0 } });
+    const host = fakeHost(library());
+    act(() => setLibraryHost(host));
+    const first = vi.fn();
+    const view = render(<LibraryWorkspace actions={{ newDiagram: vi.fn(), visitProject: first }} brand={<span>Draft Canvas</span>} onClose={vi.fn()} />);
+    expect(first).toHaveBeenCalledTimes(1);
+    const again = vi.fn();
+    view.rerender(<LibraryWorkspace actions={{ newDiagram: vi.fn(), visitProject: again }} brand={<span>Draft Canvas</span>} onClose={vi.fn()} />);
+    expect(again).not.toHaveBeenCalled();
+  });
+
   it('shows the same diagrams as a list, and orders both from one control', async () => {
     show();
     await userEvent.click(screen.getByRole('button', { name: 'List' }));

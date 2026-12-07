@@ -13,6 +13,8 @@ import { count } from '../../lib/plural';
 import { drawnProposedIn } from '../../presentation/proposedShown';
 import { proposedSetOf } from '../../store/proposed';
 import { useEditorStore } from '../../store/editorStore';
+import { presentable } from '../../presentation/presentable';
+import { focusCanvas } from '../../canvas/canvasFocus';
 import { edgeIndex, nodeIndex } from '../../store/selectors';
 import { useUiStore } from '../../store/uiStore';
 import { Button } from '../common/Button';
@@ -151,10 +153,14 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
 
   // Closing from inside the panel hands focus back to the toggle that opens it, rather than
   // dropping it to <body> when the panel unmounts.
+  // With nothing to present the toggle recedes (inert) as the panel closes, and focus would fall to
+  // <body> after all: the canvas takes it then.
   const closePanel = () => {
     const hadFocus = rootRef.current?.contains(window.document.activeElement) ?? false;
     setOpen(false);
-    if (hadFocus) window.document.querySelector<HTMLElement>('.dc-flow-toggle')?.focus();
+    if (!hadFocus) return;
+    if (presentable(useEditorStore.getState().document)) window.document.querySelector<HTMLElement>('.dc-flow-toggle')?.focus();
+    else focusCanvas();
   };
 
   const rowElements = () =>

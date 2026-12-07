@@ -115,7 +115,10 @@ pub async fn window_fullscreen(app: AppHandle, on: Option<bool>) -> bool {
     match on {
         // Entering and leaving are animated where the system animates them, and the window says
         // it has changed only once that is over: what was asked for and accepted is the answer.
-        Some(on) if on != now => match window.set_fullscreen(on) {
+        // Leaving is passed on even while the window still says it is not fullscreen: that is
+        // the enter animation, and the page asks to leave during it (`src/lib/fullscreen.ts`);
+        // dropped here, the window went on into fullscreen after the presentation had ended.
+        Some(on) if on != now || !on => match window.set_fullscreen(on) {
             Ok(()) => on,
             Err(_) => now,
         },

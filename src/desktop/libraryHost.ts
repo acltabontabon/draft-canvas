@@ -18,6 +18,7 @@ import { Previews, type PreviewImage } from '../storage/previews';
 import { applyPatch, cleanCollectionName, newCollectionId, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
 import { EXTRACTOR_VERSION, type CatalogRow, type DeletedItem, type Folio, type FolioChange, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import { isRecord } from '../lib/isRecord';
+import { projectFilePath } from './paths';
 import type { DeskEntry, DesktopApi, LibraryCacheRecord, LibraryListing, LibraryPatch, LibraryRootState, LibraryUserMeta } from './api';
 
 type LibraryShell = Pick<
@@ -316,9 +317,7 @@ export class DesktopLibrary implements LibraryHost {
   filePath(entry: LibraryEntry): string | null {
     const folder = entry.origin === 'file' && entry.relPath !== undefined ? this.projectPaths.get(entry.root) : undefined;
     if (folder === undefined || entry.relPath === undefined) return null;
-    // Windows paths are written with `\`, as `display_path` writes them; everything else with `/`.
-    const separator = /^[A-Za-z]:\\|^\\\\/.test(folder) ? '\\' : '/';
-    return `${folder.replace(/[\\/]+$/, '')}${separator}${entry.relPath.split('/').join(separator)}`;
+    return projectFilePath(folder, entry.relPath);
   }
 
   setRecents(items: readonly { handle: string; name: string; lastOpenedMs: number }[]): void {

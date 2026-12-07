@@ -130,7 +130,14 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   // Connections lists nothing of its own: typing there searches everything.
   const scope: Scope = saved || viewScope.kind === 'connections' ? { kind: 'everything' } : viewScope;
   const query = [saved?.query.trim(), view.query.trim()].filter(Boolean).join(' ');
-  const filters = saved ? { projects: saved.projects, range: saved.range } : (view.filters as { projects: string[]; range: TimeRange });
+  // A project filter for a project that is gone (disconnected, deleted) matches nothing, and no menu
+  // or chip offers it any more: listed by, it would leave the page empty with no way back.
+  const liveFilters = useMemo(() => {
+    const raw = view.filters as { projects: string[]; range: TimeRange };
+    const live = raw.projects.filter((id) => snapshot.projects.some((project) => project.id === id));
+    return live.length === raw.projects.length ? raw : { ...raw, projects: live };
+  }, [view.filters, snapshot.projects]);
+  const filters = saved ? { projects: saved.projects, range: saved.range } : liveFilters;
   useEffect(() => {
     if (!host || !query) return;
     let live = true;
@@ -414,7 +421,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
     ? `${shown.entries.length} ${shown.entries.length === 1 ? 'diagram matches' : 'diagrams match'} “${query}”${narrowed ? ` in ${heading.title}` : ''}${shown.inArchive > 0 ? ` · ${shown.inArchive} more in Archive` : ''}`
     : null;
   // What is being searched or filtered can be kept as a collection that keeps finding it.
-  const projectsFiltered = viewScope.kind === 'project' ? [] : (view.filters.projects as string[]).filter((id) => projectName(id) !== undefined);
+  const projectsFiltered = viewScope.kind === 'project' ? [] : liveFilters.projects;
   const range = RANGES.find((candidate) => candidate.value === view.filters.range)!;
   const filtering = !saved && (projectsFiltered.length > 0 || view.filters.range !== 'any');
   const savable = !saved && (viewScope.kind === 'everything' || viewScope.kind === 'recent') && (view.query.trim() !== '' || filtering);
@@ -431,10 +438,15 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   // Keeping a project in step with its folder is the host's (`visitProject`), told as one comes into
   // view; what there is to say about it (`syncNote`) is said in passing, and reading only if it goes on.
   const visited = viewScope.kind === 'project' ? viewScope.id : null;
-  const visitProject = actions.visitProject;
+  // Read through a ref: the host's actions are rebuilt on each of its store's changes, and a visit
+  // is due when a project comes into view, not whenever anything else on the desktop moves.
+  const visitProject = useRef(actions.visitProject);
   useEffect(() => {
-    if (visited) visitProject?.(visited);
-  }, [visited, visitProject]);
+    visitProject.current = actions.visitProject;
+  });
+  useEffect(() => {
+    if (visited) visitProject.current?.(visited);
+  }, [visited]);
   // A project or collection that was here and is gone (disconnected, deleted, removed in another
   // window) leaves nothing to stand on: back to everything. Only one seen since the Library opened,
   // so a place asked for before its listing arrives is waited for, not left.
@@ -540,7 +552,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
     <button
       type="button"
       className="dc-ws-link"
-      onClick={() => setNaming({ kind: 'saved', rule: { query: view.query.trim(), projects: [...(view.filters.projects as string[])], range: view.filters.range as TimeRange } })}
+      onClick={() => setNaming({ kind: 'saved', rule: { query: view.query.trim(), projects: [...liveFilters.projects], range: liveFilters.range } })}
     >
       Save as collection…
     </button>

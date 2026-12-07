@@ -52,4 +52,14 @@ describe('looking again', () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(analyseSource).toHaveBeenCalledTimes(8);
   });
+
+  it('does not keep the other sources waiting while one waits for the gate', async () => {
+    answers.push('waiting', 'compared', 'compared');
+    scheduleLiving(['held', 'other']);
+    await vi.advanceTimersByTimeAsync(10);
+    // `other` is looked at at once, not after `held`'s backoff.
+    expect(analyseSource.mock.calls.map((call) => (call as unknown[])[0])).toEqual(['held', 'other']);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(analyseSource.mock.calls.map((call) => (call as unknown[])[0])).toEqual(['held', 'other', 'held']);
+  });
 });

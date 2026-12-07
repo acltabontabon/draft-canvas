@@ -12,6 +12,7 @@ import { libraryHost } from '../../host/library';
 import { DesktopError, type Handle } from '../api';
 import type { DesktopLibrary } from '../libraryHost';
 import type { DesktopController } from '../controller';
+import { projectFilePath } from '../paths';
 import { sourceKeyOf } from '../sources';
 import { desktopStore, type DesktopState, type FileTarget } from '../store';
 import { folderOfPath, resolveFileTarget } from './fileTargets';
@@ -64,8 +65,10 @@ export function DeskLibrary({ state, controller, onClose, onAddProject }: { stat
   // Files with edits that were never saved to them: the shell kept those when the app closed, and
   // names each by where it is, as Home's shelf does.
   const unsaved = new Set(state.recovery.flatMap((entry) => (entry.origin.kind === 'file' ? [entry.origin.displayPath] : [])));
-  const hasUnsaved = (entry: LibraryEntry) =>
-    entry.origin === 'file' && entry.relPath !== undefined && unsaved.has(`${state.projects.find((project) => project.info.handle === entry.root)?.info.displayPath ?? ''}/${entry.relPath}`);
+  const hasUnsaved = (entry: LibraryEntry) => {
+    const folder = entry.origin === 'file' && entry.relPath !== undefined ? state.projects.find((project) => project.info.handle === entry.root)?.info.displayPath : undefined;
+    return folder !== undefined && unsaved.has(projectFilePath(folder, entry.relPath!));
+  };
   const actions = useMemo<WorkspaceActions>(
     () => ({
       // In the project on screen, in the folder on screen; anywhere else a Quick Draft, saved where a person says.

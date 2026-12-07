@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Icon } from '../../ui/common/Icon';
 import { Tooltip } from '../../ui/common/Tooltip';
 import { HistoryStatus } from '../../ui/Editor/history/HistoryStatus';
@@ -21,8 +21,15 @@ export function DesktopStatus() {
   const controller = useDesktopController();
   const state = doc.kind === 'file' ? (saving ? 'saving' : doc.dirty ? 'dirty' : 'saved') : doc.kind === 'quick' ? (doc.dirty ? 'dirty' : 'saved') : 'saved';
   // "Saved" is said for a moment once a file write lands, never for a Quick Draft: that has not
-  // been saved to a file, only kept for recovery.
-  const recede = useRecede(doc.kind === 'file' && state === 'saved');
+  // been saved to a file, only kept for recovery. Only a write landing: a file that has just opened
+  // is saved too, and said "Saved" on every open until this asked what came before.
+  const [before, setBefore] = useState(state);
+  const [landed, setLanded] = useState(false);
+  if (before !== state) {
+    setBefore(state);
+    setLanded(before === 'saving' && state === 'saved');
+  }
+  const recede = useRecede(doc.kind === 'file' && state === 'saved' && landed);
 
   if (doc.kind === 'quick') {
     const kept = 'Kept on this computer until you save it.';

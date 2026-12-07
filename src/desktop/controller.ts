@@ -44,6 +44,7 @@ import {
   type ProjectFile,
   type ProjectInfo,
   type ProjectScan,
+  type SourceLiving,
   type MovedFile,
   type InstallEvidence,
   type OriginalsSummary,
@@ -258,6 +259,13 @@ function sameFiles(a: readonly ProjectFile[], b: readonly ProjectFile[]): boolea
   return true;
 }
 
+function livingOf(raw: unknown): { living?: SourceLiving } {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const value = raw as Partial<Record<keyof SourceLiving, unknown>>;
+  const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+  return { living: { pending: count(value.pending), uncertain: count(value.uncertain), stale: value.stale === true, unreachable: value.unreachable === true } };
+}
+
 function scanOf(raw: unknown): ProjectScan {
   const value = (raw ?? {}) as { files?: unknown; truncatedDirs?: unknown };
   const files = Array.isArray(value.files)
@@ -273,6 +281,9 @@ function scanOf(raw: unknown): ProjectScan {
         name: file.name,
         mtimeMs: Number.isFinite(file.mtimeMs) ? file.mtimeMs : 0,
         size: Number.isFinite(file.size) ? file.size : 0,
+        // What the diagram's connected sources last said (`ProjectFile.living`): added to the scan
+        // after this check was written, and dropped by it until then, so no project tile said it.
+        ...livingOf((file as { living?: unknown }).living),
       }))
     : [];
   const truncatedDirs = Array.isArray(value.truncatedDirs)

@@ -30,6 +30,8 @@ const queue = new Set<string>();
 const gateTries = new Map<string, number>();
 let running = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
+/** Sources asked again once the reading gate may be free (`drain`). */
+const retries = new Set<ReturnType<typeof setTimeout>>();
 let lastFocusLook = 0;
 const counters = { analyses: 0, reads: 0 };
 
@@ -44,6 +46,8 @@ export function __resetLivingRuns(): void {
   running = false;
   if (timer) clearTimeout(timer);
   timer = null;
+  for (const retry of retries) clearTimeout(retry);
+  retries.clear();
   lastFocusLook = 0;
   counters.analyses = 0;
   counters.reads = 0;
@@ -85,8 +89,14 @@ async function drain(): Promise<void> {
         const tries = (gateTries.get(next!) ?? 0) + 1;
         if (tries <= GATE_TRIES) {
           gateTries.set(next!, tries);
-          queue.add(next!);
-          await new Promise((resolve) => setTimeout(resolve, GATE_RETRY_MS * 2 ** (tries - 1)));
+          // Asked again on a timer of its own, not slept on here: the sources behind it in the queue
+          // may not need the gate at all, and waited out every backoff (up to half a minute) first.
+          const id = next!;
+          const retry = setTimeout(() => {
+            retries.delete(retry);
+            scheduleLiving([id]);
+          }, GATE_RETRY_MS * 2 ** (tries - 1));
+          retries.add(retry);
         } else gateTries.delete(next!);
       } else gateTries.delete(next!);
     }

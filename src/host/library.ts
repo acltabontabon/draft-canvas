@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import type { LibraryHost } from '../library/host';
 import type { LibraryEntry } from '../library/types';
+import { fileOf, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 
 let current: LibraryHost | null = null;
@@ -48,7 +49,9 @@ export async function openEntry(id: string, focus?: { elementId: string; room: r
   const pending = focus ? { entryId: entry.id, ...(entry.documentId ? { documentId: entry.documentId } : {}), opened: false, ...focus, until: Date.now() + FOCUS_WAIT_MS } : null;
   useUiStore.getState().setPendingFocus(pending);
   await opener(entry);
-  shown = { entryId: entry.id, ...(entry.documentId ? { documentId: entry.documentId } : {}) };
+  // The document id the diagram opened with, when the library has not read the entry yet: kept
+  // without one, `shown` matched whatever diagram was opened next some other way (File > Open).
+  shown = { entryId: entry.id, documentId: entry.documentId ?? fileOf(useEditorStore.getState()).metadata.id };
   // Only now is the place this entry's: a copy that was on screen before shares its document id.
   if (pending && useUiStore.getState().pendingFocus === pending) useUiStore.getState().setPendingFocus({ ...pending, opened: true });
   return true;
