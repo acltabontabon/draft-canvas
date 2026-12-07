@@ -63,6 +63,22 @@ async function scan(page: Page, where: string, { targetSize = false, skip = [] a
   expect(report, where).toBe('');
 }
 
+/** The Arrange preview's card: what it does, its view toggle and the decision, and the tray below. */
+async function scanArrange(page: Page, where: string) {
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog', { name: 'Commands' });
+  await expect(palette).toBeVisible();
+  await page.keyboard.type('Arrange diagram');
+  await expect(palette.getByRole('option', { selected: true })).toContainText('Arrange diagram');
+  await page.keyboard.press('Enter');
+  const arrange = page.getByRole('region', { name: 'Arrange preview' });
+  await expect(arrange.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await expect(arrange.getByRole('combobox', { name: 'Spacing between shapes' })).toBeVisible();
+  await scan(page, where);
+  await arrange.getByRole('button', { name: 'Cancel' }).click();
+  await expect(arrange).toBeHidden();
+}
+
 test.describe('accessibility (axe)', () => {
   test('the Library', async ({ page }) => {
     await page.goto('/');
@@ -190,6 +206,8 @@ test.describe('accessibility (axe)', () => {
     await scan(page, 'command palette');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Commands' })).toBeHidden();
+
+    await scanArrange(page, 'Arrange preview');
 
     await page.getByRole('button', { name: 'Share', exact: true }).click();
     await page.getByRole('menuitem', { name: /^Export/ }).click();
@@ -403,5 +421,9 @@ test.describe('accessibility (axe), dark theme', () => {
     await page.keyboard.press('Shift+F10');
     await expect(page.getByRole('menu')).toBeVisible();
     await scan(page, 'context menu, dark');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
+
+    await scanArrange(page, 'Arrange preview, dark');
   });
 });

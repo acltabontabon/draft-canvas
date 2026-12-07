@@ -177,9 +177,10 @@
 /* ---------------------------------------------------------------- follow -- */
 
 /* Bottom centre: the top of the canvas carries its own notices (the example banner, room levels). */
+/* Clear of the status corners' band, as everything docked at the canvas's foot is. */
 .dc-follow {
   position: absolute;
-  bottom: 18px;
+  bottom: calc(var(--dc-status-height) + 8px);
   left: 50%;
   z-index: 6;
   display: flex;

@@ -225,6 +225,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   and a failed save, a live session, a connected source or agent access only while each is true.
   The zoom is one percentage that opens a slider, presets and **Fit to view**; `⌘+`, `⌘−` and the
   wheel work as before. <!-- highlight -->
+- **Arrange's preview, as one card** — What the arrangement does sits beside **Result**, **Before**,
+  **Moves**, **Cancel** and **Apply**. Under them are the reading direction, the flow to follow and
+  the spacing. What it could not finish is said inside the card, and the result is framed above it.
 - **History, as a journal** — The history clock opens a short journal: the current version, what is
   kept from before, **Explore timeline** and **History settings…**, and where the diagram is kept.
 - **Present appears when there is something to present** — On an empty canvas **Share** stands
@@ -276,6 +279,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Fixed
 
+- **The canvas's foot** — The Tidy up, Arrange and source review bars, the selection strip, a
+  playing flow's bar, the bar for following someone in a session and the Evidence lens's card sit
+  above the status corners, not over them. The selection strip steps aside while a layout preview
+  is up.
 - **Dragging** — A shape let go of quickly, or while the app was busy, is saved where you let go
   of it. It could be drawn there while the diagram kept it short of that place, or where it
   started, and it jumped back at the next change.

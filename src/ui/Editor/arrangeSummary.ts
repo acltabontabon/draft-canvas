@@ -2,9 +2,9 @@ import type { DraftDocument } from '../../document/types';
 import { count } from '../../lib/plural';
 import type { ArrangeDirection, ArrangePreview } from '../../store/uiStore';
 
-/** The one direction an Arrange preview offers, in the words the bar says. */
+/** The one direction an Arrange preview offers, in the words the bar says where the choice would be. */
 export function readsAs(direction: ArrangeDirection): string {
-  return direction === 'right' ? 'reads left to right' : 'reads top to bottom';
+  return direction === 'right' ? 'Reads left to right' : 'Reads top to bottom';
 }
 
 /** Beside the direction choice, always a word, so the bar keeps its width as the choice changes:

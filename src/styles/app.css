@@ -1648,12 +1648,14 @@ kbd {
  * Top-centre, deliberately: Focus Mode must work in edit mode too, where the
  * Inspector already docks bottom-centre whenever something is selected.
  */
-/* Tidy up's Apply/Cancel, while its preview is on the canvas (`TidyBar`). Above the status bar and
-   centred, where a decision about the whole canvas belongs, clear of the toolbar and of the shapes
-   being judged. What it changes sits right beside its name; the two actions sit together after it. */
+/* Tidy up's Apply/Cancel, while its preview is on the canvas (`TidyBar`). Above the status corners
+   and centred, where a decision about the whole canvas belongs, clear of the toolbar and of the
+   shapes being judged. What it changes sits right beside its name; the two actions sit together
+   after it. It clears the corners' band (`--dc-status-height`) as everything over the canvas's foot
+   does: at 18px from the edge, as it was before the status bar became two corners, it covered them. */
 .dc-tidy-bar {
   position: absolute;
-  bottom: 18px;
+  bottom: calc(var(--dc-status-height) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--dc-z-bar);
@@ -1700,14 +1702,104 @@ kbd {
   border-radius: var(--dc-radius-pill);
 }
 
-/* Arrange's bar holds more than Tidy up's (a direction, a flow to follow, the spacing, what to show),
-   so its groups sit a little closer and it keeps its words on a 1200px canvas. */
+/* Arrange's preview holds more than Tidy up's (what to show, a direction, a flow to follow, the
+   spacing), so it is a card rather than a strip (`ArrangeBar`), in the order a person uses it. On top,
+   judging: what the arrangement does, a look at it, and the decision. Below, on a quieter tray, the
+   same layout asked for another way. Two short rows keep every group's words on a 1200px canvas
+   without running from one status corner to the other. */
 .dc-arrange-bar {
-  gap: 13px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  /* Its own width, not the half of the pane that `left: 50%` leaves it, at which the tray would wrap. */
+  width: max-content;
+  padding: 0;
+  border-color: var(--dc-border);
+  border-radius: var(--dc-radius-lg);
 }
 
-/* Arrange's bar is Tidy up's, with the reading direction to choose between the name and the
-   actions: the choice and what it means sit together, as one group. */
+/* What it does ←→ the decision: two different things, so here the row is spread. */
+.dc-arrange-judge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 8px 8px 8px 16px;
+}
+
+.dc-arrange-judge .dc-tidy-bar-text {
+  gap: 10px;
+}
+
+.dc-arrange-judge .dc-tidy-bar-text strong {
+  font-size: 13.5px;
+}
+
+/* Each fact after the first set off by a point, so they read as one line about the result. */
+.dc-arrange-judge .dc-tidy-bar-summary + .dc-tidy-bar-summary::before {
+  margin-right: 10px;
+  color: var(--dc-text-faint);
+  content: '·';
+}
+
+.dc-arrange-decide {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+}
+
+.dc-arrange-bar .dc-segmented {
+  align-self: center;
+}
+
+.dc-arrange-bar .dc-button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--dc-radius);
+}
+
+/* What a preview did not do or leaves alone (stopped early, one direction, sketches that stay):
+   under what it does, inside the card, never a second strip over the diagram. As wide as the card
+   is, never wider. */
+.dc-arrange-notes {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: -1px 0 0;
+  padding: 0 16px 10px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  contain: inline-size;
+}
+
+.dc-arrange-notes svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dc-text-faint);
+}
+
+/* Asking for it another way: the direction, the flow to follow and the spacing, left-aligned in the
+   order they matter, on a tray a shade under the card. */
+.dc-arrange-tune {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 26px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--dc-border);
+  border-radius: 0 0 calc(var(--dc-radius-lg) - 1px) calc(var(--dc-radius-lg) - 1px);
+  background: color-mix(in srgb, var(--dc-text) 3.5%, var(--dc-surface-raised));
+}
+
+/* On the tray the controls are the lighter surface, so each reads as something to pick up. */
+.dc-arrange-tune .dc-segmented,
+.dc-arrange-menu select {
+  background: var(--dc-surface-raised);
+}
+
+/* The reading direction and what it means sit together, as one group. */
 .dc-arrange-bar-direction {
   display: flex;
   flex: none;
@@ -1715,39 +1807,61 @@ kbd {
   gap: 10px;
 }
 
-/* Which flow the arrangement follows: a quiet native menu, so a long flow name never widens the bar
-   past what its own text needs. */
+/* A label and its menu, close together. */
 .dc-arrange-bar-follow {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: var(--dc-text-muted);
   font-size: 12px;
 }
 
-.dc-arrange-bar-follow select {
-  max-width: 14em;
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
-  background: var(--dc-surface);
-  color: var(--dc-text);
-  font: inherit;
-  text-overflow: ellipsis;
+/* A native menu dressed as the segmented controls beside it: the same height, edge and radius, with
+   a chevron of the app's own. A long flow name never widens the card past what its text needs. */
+.dc-arrange-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
-.dc-arrange-bar-follow select:focus-visible {
+.dc-arrange-menu select {
+  max-width: 14em;
+  height: 30px;
+  padding: 0 28px 0 11px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-sm);
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  appearance: none;
+}
+
+.dc-arrange-menu select:hover {
+  border-color: var(--dc-border-strong);
+}
+
+.dc-arrange-menu select:focus-visible {
   outline: 2px solid var(--dc-selection);
   outline-offset: 1px;
 }
 
-/* What a preview did not do or leaves alone (stopped early, one direction, sketches that stay): one
-   line above its bar, quieter than the bar and out of the way of the shapes being judged. */
+.dc-arrange-menu svg {
+  position: absolute;
+  right: 10px;
+  color: var(--dc-text-muted);
+  pointer-events: none;
+}
+
+/* What a preview did not do or leaves alone (stopped early, sketches that stay): one line above its
+   bar, quieter than the bar and out of the way of the shapes being judged. Arrange says it inside its
+   card (`.dc-arrange-notes`). */
 .dc-tidy-bar-notes {
   position: absolute;
-  bottom: 62px;
+  bottom: calc(var(--dc-status-height) + 52px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--dc-z-bar);
@@ -2494,9 +2608,10 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 
 /* ------------------------------------------------------------ inspector -- */
 
+/* Clear of the status corners' band, as everything docked at the canvas's foot is. */
 .dc-inspector {
   position: absolute;
-  bottom: 18px;
+  bottom: calc(var(--dc-status-height) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--dc-z-chrome);
@@ -2594,9 +2709,11 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   display: contents;
 }
 
+/* Clear of the status corners' band while they are there; presenting, they hold nothing (only a
+   failed save, `StatusBar.tsx`) and the bar keeps the edge. */
 .dc-explain {
   position: absolute;
-  bottom: 18px;
+  bottom: calc(var(--dc-status-height) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--dc-z-bar);
@@ -2612,6 +2729,10 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 /* Receded: no pointer, no key for a while. Almost gone, but the shape of the story stays legible
    as a faint rail — and it returns on the first movement, or the moment anything in it is reached
    for with the keyboard or hovered. */
+.dc-editor[data-mode='present'] .dc-explain {
+  bottom: 18px;
+}
+
 .dc-explain[data-receded='true']:not(:hover):not(:focus-within) {
   opacity: 0.22;
   translate: 0 4px;

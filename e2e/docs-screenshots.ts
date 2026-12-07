@@ -908,17 +908,24 @@ async function layoutScreenshots(page: Page) {
   await page.keyboard.press('Escape');
   await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
 
-  await paletteChoice(page, 'Arrange around', 'Order dinner');
+  // Browse a menu, with room: a flow the work budget finishes at every spacing but Standard. Order
+  // dinner, the starter's longest, stops early at every one, and the guide pictures a finished preview.
+  await paletteChoice(page, 'Arrange around', 'Browse a menu');
   await expect(page.getByRole('region', { name: 'Arrange preview' })).toBeVisible();
   const arrange = page.getByRole('region', { name: 'Arrange preview' });
   await expect(arrange.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  // The menu's value is the preview's: it reads Roomy once the preview worked out again has arrived.
+  const spacing = arrange.getByRole('combobox', { name: 'Spacing between shapes' });
+  await spacing.selectOption('spacious');
+  await expect(spacing).toHaveValue('spacious');
   // Across: the flow's steps in one line along a wide page, where top down is a thin column of it.
   await arrange.getByText('Across →', { exact: true }).click();
   await expect(arrange.getByRole('radio', { name: 'Across, left to right' })).toBeChecked();
   await expect(arrange.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await expect(page.getByRole('region', { name: 'Arranging progress' })).toHaveCount(0);
   // The guide pictures a finished preview: one that ran out of budget says so, and is not it.
   await expect(page.getByText(/Stopped early/)).toHaveCount(0);
-  await expect(arrange.getByLabel('Spacing between shapes')).toBeVisible();
+  await cameraAtRest(page);
   await shot(page, 'arrange-follow-flow');
   await arrange.getByRole('button', { name: 'Cancel' }).click();
 
@@ -1408,7 +1415,12 @@ async function main() {
   mkdirSync(OUT, { recursive: true });
   log(`${THEME} theme -> ${OUT}`);
   const stopRelay = await startRelay();
-  const stop = await startServer();
+  // A server that never came up (its port taken, another dev server's lock) must not leave the
+  // relay behind holding its port for the next run.
+  const stop = await startServer().catch((error: unknown) => {
+    stopRelay();
+    throw error;
+  });
   // Chromium hides this machine's addresses from WebRTC behind mDNS names; the two browsers of the
   // collaboration pictures connect over plain host addresses instead.
   const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
