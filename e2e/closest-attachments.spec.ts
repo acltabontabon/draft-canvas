@@ -114,7 +114,10 @@ test('a shape let go of in the same frame as its last move is saved where it was
     expect(drawn.x - source.x).toBeCloseTo(at.x, 0);
     expect(drawn.y - source.y).toBeCloseTo(at.y, 0);
     const routed = await ends(page);
-    expect(routed.to.y).toBeCloseTo(drawn.y + drawn.height, 1);
+    // Routes are kept on the half pixel (`pathfinder.ts`'s `round`), and a synthetic drag can let go
+    // at a fraction of one, so the end may sit up to a quarter of a pixel off the drawn edge. Asking
+    // for a twentieth failed this test whenever the drop landed between two half pixels.
+    expect(Math.abs(routed.to.y - (drawn.y + drawn.height))).toBeLessThanOrEqual(0.3);
     expect(routed.from.y).toBeCloseTo(source.y, 1);
   }).toPass({ timeout: 5_000 });
   // One step back puts it where it was.
