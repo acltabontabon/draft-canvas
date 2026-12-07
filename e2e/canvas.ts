@@ -18,11 +18,25 @@ export async function newCanvas(page: Page, title: string) {
 /**
  * Takes a tool in hand. The toolbar keeps a button for the shapes most diagrams use; the rest
  * (Code, Junction, Component) are picked by name from **Shapes** at its end.
+ *
+ * Only once the header has stopped moving. Its buttons slide sideways for a moment after an edit:
+ * Present folds away when the last shape goes and unfolds with the first, and a tool's name folds
+ * in and out as it is taken and put down, each over `--dc-dur-slow`. On a window too narrow for
+ * every tool the rail also scrolls, and its scroll clamps as it widens. Playwright judged Actor
+ * stable before the fold got going and clicked where it had been; Firefox's click landed beside it,
+ * no tool was taken, and the failure surfaced later as a missing name editor.
  */
 export async function armTool(page: Page, tool: string) {
+  await page.locator('.dc-toolbar').evaluate(async (bar) => {
+    const folding = bar
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation instanceof CSSTransition && /width|margin/.test(animation.transitionProperty));
+    await Promise.all(folding.map((animation) => animation.finished.catch(() => undefined)));
+  });
   const button = page.getByRole('toolbar', { name: 'Create' }).getByRole('button', { name: tool, exact: true });
   if (await button.count()) {
     await button.click();
+    await expect(button, `${tool} is in hand`).toHaveAttribute('aria-pressed', 'true');
     return;
   }
   await page.getByRole('button', { name: /^All shapes$| — all shapes$/ }).click();
