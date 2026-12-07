@@ -20,6 +20,11 @@ test.describe('element inspector popover', () => {
     const swatch = page.getByRole('button', { name: 'Element colour' });
     const before = await swatch.getAttribute('style');
     await swatch.click();
+    // Flaky in WebKit CI: a hover tooltip from the toolbar ("Connect Data Store") can still be
+    // open when the palette appears and, being reachable, sits over the swatch and intercepts the
+    // click until the test times out. Park the pointer away and let it close first.
+    await page.mouse.move(5, 5);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.getByRole('button', { name: 'Colour rose' }).click();
     await expect(swatch).not.toHaveAttribute('style', before ?? '');
 
