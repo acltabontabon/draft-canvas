@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { entryShowing, openDocumentEntry, openEntry, setEntryOpener, setLibraryHost } from '../../src/host/library';
 import type { LibraryHost } from '../../src/library/host';
 import type { LibraryEntry, LibrarySnapshot } from '../../src/library/types';
+import { createDocument } from '../../src/document/factory';
+import { useEditorStore } from '../../src/store/editorStore';
 import { useUiStore } from '../../src/store/uiStore';
 import { versionsOf } from '../../src/ui/Library/workspace/versions';
 
@@ -70,6 +72,19 @@ describe('a search result’s place', () => {
     expect(opened).toEqual(['e_copy']);
     expect(useUiStore.getState().pendingFocus).toMatchObject({ entryId: 'e_copy', opened: true });
     expect(entryShowing('d1')?.id).toBe('e_copy');
+  });
+});
+
+describe('the entry on screen', () => {
+  it('is the one opened only while its diagram is, though the library had not read it yet', async () => {
+    const unread: LibraryEntry = { ...copy('e_unread', 'unread.draftcanvas'), documentId: undefined };
+    const snapshot: LibrarySnapshot = { entries: [unread], projects: [], collections: [], coverage: [], readOnly: false };
+    setLibraryHost({ snapshot: () => snapshot, entry: (id: string) => (id === unread.id ? unread : undefined), close: () => {} } as unknown as LibraryHost);
+    setEntryOpener(async () => void useEditorStore.setState({ document: { ...createDocument('Unread'), metadata: { ...createDocument('Unread').metadata, id: 'd_unread' } }, path: [], outer: null }));
+    await openEntry('e_unread');
+    expect(entryShowing('d_unread')?.id).toBe('e_unread');
+    // Another diagram opened some other way (File > Open) is not this entry's.
+    expect(entryShowing('d_other')).toBeNull();
   });
 });
 

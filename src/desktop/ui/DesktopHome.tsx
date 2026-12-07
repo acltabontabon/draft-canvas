@@ -14,6 +14,7 @@ import { DesktopMajorWelcome } from '../../ui/Library/MajorWelcome';
 import { LivingCanvas } from '../../ui/Library/LivingCanvas';
 import { todaysThought } from '../../ui/Library/headline/rotation';
 import type { ProjectFile } from '../api';
+import { projectFilePath } from '../paths';
 import { desktopStore } from '../store';
 import type { DesktopController } from '../controller';
 import type { DesktopState, ProjectState } from '../store';
@@ -95,7 +96,10 @@ export function DesktopHome() {
   const shelf = useMemo(() => shelfFor(state, controller, snapshot, (scope) => setBrowse(scope)), [state, controller, snapshot]);
 
   // How much of Home the window holds. Browsing unmounts the stage; coming back measures it again.
-  const fit = useHomeFit(rootRef, topRef, noticeRef, shelf.work.length, shelf.projects.length, thought.lines.length, browse !== null || !state.listed);
+  // Sized for what `curate` can show (the work and at most one blank page), never for every blank
+  // draft: those would take room from projects and then not be drawn.
+  const showable = useMemo(() => curate(shelf.work, Infinity).length, [shelf.work]);
+  const fit = useHomeFit(rootRef, topRef, noticeRef, showable, shelf.projects.length, thought.lines.length, browse !== null || !state.listed);
   const work = curate(shelf.work, fit.workCount);
   const projects = shelf.projects.slice(0, fit.projectCount);
 
@@ -373,7 +377,7 @@ function shelfFor(
   // the same file is shown once, as the pinned one.
   const pinnedFiles = entries.filter((entry) => entry.origin === 'file' && entry.meta.pinned !== undefined && live(entry));
   const pinnedPaths = new Set(
-    pinnedFiles.map((entry) => `${state.projects.find((project) => project.info.handle === entry.root)?.info.displayPath ?? ''}/${entry.relPath ?? ''}`),
+    pinnedFiles.map((entry) => projectFilePath(state.projects.find((project) => project.info.handle === entry.root)?.info.displayPath ?? '', entry.relPath ?? '')),
   );
   const pinned = pinnedFiles.map((entry) => {
     const tile = pinnedTile(entry, titleOf(entry), projectName(entry.root), controller);

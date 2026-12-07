@@ -22,6 +22,10 @@ const PRESETS = [50, 100, 200] as const;
  */
 const LOG_MIN = Math.log(CANVAS_ZOOM.min);
 const LOG_MAX = Math.log(CANVAS_ZOOM.max);
+const LOG_STEP = 0.01;
+// A range input stops on min + n × step, and the log range is no whole number of steps: its last
+// stop is short of the top (about 396%), so the thumb at its end means the top itself.
+const zoomOfSlider = (value: number) => (value > LOG_MAX - LOG_STEP ? CANVAS_ZOOM.max : Math.exp(value));
 
 /**
  * The zoom, as one number in the canvas's corner, and everything about it behind that number: in,
@@ -112,10 +116,10 @@ function ZoomPopover({ percent, trigger, onClose }: { percent: number; trigger: 
           aria-valuetext={`${percent}%`}
           min={LOG_MIN}
           max={LOG_MAX}
-          step={0.01}
+          step={LOG_STEP}
           value={Math.log(zoom)}
           // Straight there, no easing: the camera follows the thumb, so a drag is never behind it.
-          onChange={(event) => void zoomTo(Math.exp(Number(event.currentTarget.value)))}
+          onChange={(event) => void zoomTo(zoomOfSlider(Number(event.currentTarget.value)))}
         />
         <Tooltip content={toolbarTooltip('zoomIn')}>
           {(tip) => (

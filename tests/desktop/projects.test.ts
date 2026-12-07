@@ -41,6 +41,24 @@ describe('many projects', () => {
     expect(h.api.projectScan).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps what a file’s connected sources said, so its tile can say it', async () => {
+    const payments = h.addProject('payments', ['checkout.draftcanvas', 'refund.draftcanvas']);
+    h.listProjects(payments);
+    await h.controller.start();
+    const scan = h.api.projectScan.getMockImplementation()!;
+    h.api.projectScan.mockImplementationOnce(async (handle: string) => {
+      const listed = await scan(handle);
+      // The harness's listing has no `living`: the shell's does.
+      const files = [{ ...listed.files[0]!, living: { pending: 2, uncertain: 1, stale: true, unreachable: false } }, listed.files[1]!];
+      return { ...listed, files } as unknown as typeof listed;
+    });
+
+    await h.controller.scanProjects([payments]);
+    const [checkout, refund] = projects()[0]!.files;
+    expect(checkout!.living).toEqual({ pending: 2, uncertain: 1, stale: true, unreachable: false });
+    expect(refund!.living).toBeUndefined();
+  });
+
   it('lists a project once more when a change arrives while it is being listed', async () => {
     const payments = h.addProject('payments', ['checkout.draftcanvas']);
     h.listProjects(payments);
