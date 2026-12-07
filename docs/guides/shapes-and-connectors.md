@@ -159,7 +159,7 @@ connector's panel, then describe the request (for HTTP, a method and path). **Ad
 editable return path with a suggested response; an async call has no reply. The colour wheel means
 automatic colour; click it to choose one.
 
-![A connector's panel: its header, Generic Call and Sync, the operation and its reply, Recovery, Route and Style, and Details.](../media/inspectors/connector-panel.png)
+![A call from Checkout to Customers with its reply drawn under it, and the connector's panel open clear of the line: its header, Generic Call and Sync, the operation and its reply, Recovery, Route and Style, and Details.](../media/guides/connector-panel.png)
 
 ### Recovery (compensation)
 
@@ -335,7 +335,7 @@ It previews first: **Apply** (`Enter`) is one undo step, **Cancel** (`Esc`) chan
 `⌘K` also opens the preview already set one way: **Arrange left to right**, **Arrange top down**,
 **Arrange with more room** and **Arrange snug**.
 
-![The Arrange preview following a flow: its steps in one line, the rest around it.](../media/guides/arrange-follow-flow.png)
+![The Arrange preview following the Order dinner flow across the page: its steps in one line and the rest around it. The bar counts 14 shapes moved and offers Across or Down, Follow, Spacing, and Result, Before or Moves, with Cancel and Apply.](../media/guides/arrange-follow-flow.png)
 
 **Apply** is one undo step; **Cancel** returns the view to where it was. **Rearrange selection**
 lays out only the selected shapes.

@@ -304,10 +304,12 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Export to other tools' formats** — Draft Canvas no longer writes Mermaid sequence diagrams,
   Mermaid flowcharts, PlantUML, C4-PlantUML, Structurizr DSL or draw.io, and **Other formats** and
   **Copy source as…** are gone. The `.draftcanvas` file is the open format for an architecture;
-  pictures export as PNG and SVG. Importing Mermaid still works.
+  pictures export as PNG and SVG. Importing Mermaid still works. See
+  [What 2.0 no longer has](docs/guides/saving-and-sharing.md#what-20-no-longer-has).
 - **Agents** — `read_diagram` no longer returns the diagram as Mermaid, PlantUML or C4-PlantUML
   text: its `mermaid`, `plantuml` and `c4` formats are refused, with a hint naming the formats that
-  remain. The tool contract is now 4. Sequences are still sent and read as Mermaid text.
+  remain. Ask for `draft` (the default), `edit` or `outline` instead, and `render_diagram` for a
+  picture. The tool contract is now 4. Sequences are still sent and read as Mermaid text.
 
 ### Desktop
 

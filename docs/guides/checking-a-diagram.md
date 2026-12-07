@@ -15,6 +15,8 @@ it, or choose **Check this diagram** from the command palette (`⌘K`), to open 
 - A finding is something to look at, not a verdict. Change the diagram and the list follows; a
   diagram with nothing to report shows no count at all.
 
+![An online store with the Checks list open over the corner that counts 3 notes: Orders and Billing call each other, nothing consumes the order-events queue, and both services write to Orders DB.](../media/guides/checks-list.png)
+
 The list reads the drawing alone. It is never saved with the diagram, shared, exported or undone.
 Evidence and your own rules are checked from the command line, where there is a repository to
 hold them against.

@@ -42,8 +42,12 @@ Orders in the overview and Orders inside the Shop can be the same thing, drawn t
 3. Click the canvas or a boundary where it goes, or press `Enter` to place it in the middle of the
    view. A click on a shape selects it, so you can look inside it on the way to a deeper view.
 
+![Inside the Storefront, with a bar at the top saying Click to place Orders here and an outline under the pointer where it will go.](../media/guides/same-thing-placing.png)
+
 Each drawing of a thing wears a small **=** in its bottom-left corner. A thing drawn once shows
 nothing. The mark is the editor's, never part of an exported image.
+
+![Orders placed inside the Storefront and selected: a small = in its bottom-left corner, and its toolbar saying Also drawn at the top level.](../media/guides/same-thing-mark.png)
 
 - **Shared**: the name, the kind of shape, its kind, its technology, its instances, who looks after
   it and its links. Change one drawing and the others follow, in every view, as one undo step.
