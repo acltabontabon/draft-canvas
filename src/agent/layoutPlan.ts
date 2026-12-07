@@ -210,10 +210,10 @@ function arrangeWithin(doc: DraftDocument, ask: { selection?: readonly string[];
     const arranged = arrangeView(
       doc,
       scoped
-        ? { scope: { nodes: [...moving!] }, keepOutsideFixed: true, connectors: 'tidy', move: true, layout: { ...layout, direction: reads, directionChosen: true } }
+        ? { scope: { nodes: [...moving!] }, keepOutsideFixed: true, connectors: 'tidy', move: true, advise: false, layout: { ...layout, direction: reads, directionChosen: true } }
         : around
-          ? { scope: { nodes: [...moving!] }, keepOutsideFixed: true, connectors: 'tidy', move: true, layout: { ...layout, directionChosen: true } }
-          : { connectors: 'tidy', move: true, ...(preset.direction ? {} : { bothDirections: true }), layout },
+          ? { scope: { nodes: [...moving!] }, keepOutsideFixed: true, connectors: 'tidy', move: true, advise: false, layout: { ...layout, directionChosen: true } }
+          : { connectors: 'tidy', move: true, advise: false, ...(preset.direction ? {} : { bothDirections: true }), layout },
       ctx,
       new Problems(),
       '/arrange',
@@ -230,11 +230,13 @@ function arrangeWithin(doc: DraftDocument, ask: { selection?: readonly string[];
       let after = proportionFindings(view, ctx);
       // Comfortable spacing that leaves the whole room too small to read on a screen: the same
       // arrangement set tighter, kept when that draws it clearly larger. Within the one budget, and
-      // never over a spacing the skill asked for.
+      // never over a spacing the skill asked for. The same arrangement exactly (its tie rule, trunks
+      // and peers), not the whole search again at a tighter start: that judged every roomier spacing
+      // a second time, and following a flow down the Microservices starter spent the budget on it.
       if (!scoped && !around && !preset.spacing && after.some((finding) => finding.kind === 'sparse') && !pastDeadline()) {
         const tighter = arrangeView(
           doc,
-          { connectors: 'tidy', move: true, layout: { ...layout, direction, directionChosen: true, spacing: 'compact' } },
+          { connectors: 'tidy', move: true, advise: false, exactly: true, layout: { ...(each.layout ?? layout), direction, directionChosen: true, spacing: 'compact' } },
           ctx,
           new Problems(),
           '/arrange',

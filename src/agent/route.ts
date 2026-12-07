@@ -631,6 +631,13 @@ function nearMiss(edge: Pick<DraftEdge, 'sourceAnchor' | 'targetAnchor'>, points
 /** What routing one candidate on its own (`roughCost`: an obstacle search, no plans) costs, in connectors drawn. */
 const ROUGH_ROUTE_UNITS = 2;
 
+/** One way to anchor a connector a repair may try, and what drawing it on its own costs (`roughCost`). */
+interface Ranked {
+  source: DraftEdge['sourceAnchor'];
+  target: DraftEdge['targetAnchor'];
+  cost: number;
+}
+
 /** How many pairs of drawn lines compare as cheaply as one connector is drawn (see `charge`). */
 const PAIRS_PER_UNIT = 64;
 
@@ -741,6 +748,13 @@ export function repairAnchors(
     if (request) autoSides.set(e.id, { source: request.source.side, target: request.target.side });
   }
   const sideOf = (e: DraftEdge, end: 'source' | 'target') => (end === 'source' ? e.sourceAnchor?.side : e.targetAnchor?.side) ?? autoSides.get(e.id)?.[end];
+  // How a connector's anchorings rank, cheapest first (`roughCost`): a matter of the shapes and of
+  // that connector alone, and a repair moves no shape, so each is worked out — and paid for — once
+  // in a repair, however often its connector is moved. One is moved again for its own problem after
+  // a neighbour's, or for tidiness after a fix; ranked afresh each time, the same 144 routes were
+  // drawn and charged again, a third of what a repair following a flow cost on the Microservices
+  // starter.
+  const rankings = new Map<string, Ranked[]>();
   /**
    * Re-anchors `mover` until every connector in `clean` is drawn without a problem — the first such
    * anchoring, cheapest first — or puts it back and says it couldn't.
@@ -764,41 +778,54 @@ export function repairAnchors(
     const neighbours = new Set(touching.map((e) => e.id));
     const hood = new Set(touching.flatMap((e) => [e.source, e.target]));
     const edge = mover;
-    const candidates: { source: DraftEdge['sourceAnchor']; target: DraftEdge['targetAnchor']; cost: number }[] = [];
-    // A Junction end tries only the middle of a side, the one point it has (`middlePointsOnly`).
-    const sourceMiddle = middlePointsOnly(byId.get(edge.source)?.type);
-    const targetMiddle = middlePointsOnly(byId.get(edge.target)?.type);
-    offsets: for (const [sourceOffset, targetOffset] of OFFSET_PAIRS) {
-      if ((sourceMiddle && sourceOffset !== 0.5) || (targetMiddle && targetOffset !== 0.5)) continue;
-      for (const source of SIDES) {
-        for (const target of SIDES) {
-          if (pastDeadline()) break offsets;
-          charge(ROUGH_ROUTE_UNITS);
-          if (original.sourceAnchor?.participantId && (source !== original.sourceAnchor.side || sourceOffset !== 0.5)) continue;
-          if (original.targetAnchor?.participantId && (target !== original.targetAnchor.side || targetOffset !== 0.5)) continue;
-          const sourceAnchor = original.sourceAnchor?.participantId ? original.sourceAnchor : { side: source, offset: sourceOffset };
-          const targetAnchor = original.targetAnchor?.participantId ? original.targetAnchor : { side: target, offset: targetOffset };
-          const cost = roughCost({ ...edge, sourceAnchor, targetAnchor }, nodes, byId);
-          if (cost === undefined) continue;
-          const offCentre = (sourceOffset === 0.5 ? 0 : OFF_CENTRE_COST) + (targetOffset === 0.5 ? 0 : OFF_CENTRE_COST);
-          candidates.push({ source: sourceAnchor, target: targetAnchor, cost: cost + offCentre });
+    // An end on a sequence's participant stays where it is: part of what the ranking is of.
+    const pinnedAt = (anchor: DraftEdge['sourceAnchor']) => (anchor?.participantId ? `${anchor.participantId}:${anchor.side}` : '');
+    const rankingKey = `${edge.id}\u0000${pinnedAt(original.sourceAnchor)}\u0000${pinnedAt(original.targetAnchor)}`;
+    let ranked = rankings.get(rankingKey);
+    if (!ranked) {
+      const candidates: Ranked[] = [];
+      let complete = true;
+      // A Junction end tries only the middle of a side, the one point it has (`middlePointsOnly`).
+      const sourceMiddle = middlePointsOnly(byId.get(edge.source)?.type);
+      const targetMiddle = middlePointsOnly(byId.get(edge.target)?.type);
+      offsets: for (const [sourceOffset, targetOffset] of OFFSET_PAIRS) {
+        if ((sourceMiddle && sourceOffset !== 0.5) || (targetMiddle && targetOffset !== 0.5)) continue;
+        for (const source of SIDES) {
+          for (const target of SIDES) {
+            if (pastDeadline()) {
+              complete = false;
+              break offsets;
+            }
+            charge(ROUGH_ROUTE_UNITS);
+            if (original.sourceAnchor?.participantId && (source !== original.sourceAnchor.side || sourceOffset !== 0.5)) continue;
+            if (original.targetAnchor?.participantId && (target !== original.targetAnchor.side || targetOffset !== 0.5)) continue;
+            const sourceAnchor = original.sourceAnchor?.participantId ? original.sourceAnchor : { side: source, offset: sourceOffset };
+            const targetAnchor = original.targetAnchor?.participantId ? original.targetAnchor : { side: target, offset: targetOffset };
+            const cost = roughCost({ ...edge, sourceAnchor, targetAnchor }, nodes, byId);
+            if (cost === undefined) continue;
+            const offCentre = (sourceOffset === 0.5 ? 0 : OFF_CENTRE_COST) + (targetOffset === 0.5 ? 0 : OFF_CENTRE_COST);
+            candidates.push({ source: sourceAnchor, target: targetAnchor, cost: cost + offCentre });
+          }
         }
       }
-    }
-    candidates.sort((a, b) => a.cost - b.cost);
-    // The cheapest way out of each pair of sides first, then the rest: otherwise every check can go
-    // on offset variants of one shape (an L) while the one that works (a U under both ends, for a
-    // connector coming back) is never drawn at all.
-    const seenSides = new Set<string>();
-    const firsts: typeof candidates = [];
-    const rest: typeof candidates = [];
-    for (const candidate of candidates) {
-      const key = `${candidate.source?.side}|${candidate.target?.side}`;
-      (seenSides.has(key) ? rest : firsts).push(candidate);
-      seenSides.add(key);
+      candidates.sort((a, b) => a.cost - b.cost);
+      // The cheapest way out of each pair of sides first, then the rest: otherwise every check can go
+      // on offset variants of one shape (an L) while the one that works (a U under both ends, for a
+      // connector coming back) is never drawn at all.
+      const seenSides = new Set<string>();
+      const firsts: Ranked[] = [];
+      const rest: Ranked[] = [];
+      for (const candidate of candidates) {
+        const key = `${candidate.source?.side}|${candidate.target?.side}`;
+        (seenSides.has(key) ? rest : firsts).push(candidate);
+        seenSides.add(key);
+      }
+      ranked = [...firsts, ...rest];
+      // One the budget cut short is used as far as it got, and never kept as the whole ranking.
+      if (complete) rankings.set(rankingKey, ranked);
     }
     let fixed = false;
-    for (const candidate of [...firsts, ...rest].slice(0, Number.isFinite(workLimit) ? BUDGETED_CHECKS : MAX_CHECKS)) {
+    for (const candidate of ranked.slice(0, Number.isFinite(workLimit) ? BUDGETED_CHECKS : MAX_CHECKS)) {
       if (pastDeadline()) break;
       if (why === 'tidiness' && (occupied(mover.source, candidate.source?.side) || occupied(mover.target, candidate.target?.side))) continue;
       // A readable but skewed connector can often lose an elbow simply by meeting the adjacent

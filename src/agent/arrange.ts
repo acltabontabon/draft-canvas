@@ -52,6 +52,14 @@ export interface ArrangeRequest {
   /** A whole-view arrange also hands back its best arrangement reading the other way
    *  (`Arranged.alternative`), so a person can choose the reading direction before anything moves. */
   bothDirections?: boolean;
+  /** `false`: nothing is laid out only to advise. A direction the request chose is otherwise measured
+   *  against the other, laid out in full for an advisory (`Arranged.advisories`) — which an agent
+   *  reads and the editor's Arrange (`layoutPlan.ts`) never did, paying for it out of its budget. */
+  advise?: boolean;
+  /** Only `layout` itself, polished: no ladder of spacings or tie rules, no question of trunks or peers,
+   *  no other direction. The editor's "the same arrangement set tighter" (`layoutPlan.ts`), which asks of
+   *  an arrangement it already has; the whole search again re-judged every spacing it had judged. */
+  exactly?: boolean;
 }
 
 const SPACINGS: LayoutSpec['spacing'][] = ['comfortable', 'spacious'];
@@ -156,6 +164,8 @@ export interface Arranged {
   advisories?: string[];
   /** The way it reads: what a moving arrangement was laid out in. */
   direction?: LayoutSpec['direction'];
+  /** What a moving arrangement was laid out with: the candidate kept (see `ArrangeRequest.exactly`). */
+  layout?: LayoutSpec;
   /** With `ArrangeRequest.bothDirections`: the best arrangement reading the other way. */
   alternative?: Arranged;
   /** With `ArrangeRequest.bothDirections`, and no `alternative`: the work budget was spent before the
@@ -194,7 +204,9 @@ export function arrangeView(view: DraftDocument, request: ArrangeRequest, ctx: D
   if (!movable.some((n) => n.type !== 'group' && !isNoteLike(n))) return { view, touched: new Set() };
 
   const spacings = [request.layout.spacing, ...SPACINGS.filter((s) => s !== request.layout.spacing)];
-  const attempts: LayoutSpec[] = [...spacings.map((spacing) => ({ ...request.layout, spacing })), ...spacings.map((spacing) => ({ ...request.layout, spacing, ties: 'balance' as const }))];
+  const attempts: LayoutSpec[] = request.exactly ? [request.layout] : [...spacings.map((spacing) => ({ ...request.layout, spacing })), ...spacings.map((spacing) => ({ ...request.layout, spacing, ties: 'balance' as const }))];
+  // Everything after the ladder is a question asked of what it found; `exactly` asks none of them.
+  const searching = request.move !== false && !request.exactly;
   let best: Judged | undefined;
   let lastRefusal = false;
   const judge = (layout: LayoutSpec): Judged | undefined => {
@@ -212,7 +224,17 @@ export function arrangeView(view: DraftDocument, request: ArrangeRequest, ctx: D
   // agent's request is bounded by time instead) the shares are infinite and change nothing.
   const bothWays = Boolean(request.bothDirections) && !request.scope && request.move !== false;
   const total = workLeft();
-  const share = <T,>(fraction: number, work: () => T): T => (bothWays && Number.isFinite(total) ? withinWork(Math.floor(total * fraction), work) : work());
+  // A part may also spend what the parts before it left: on a small diagram the first direction
+  // costs a fraction of its share, and the other way's polish, the last part, was cut off with most
+  // of the budget unspent (following a flow on the Microservices starter, half of it). Never less
+  // than its own share, so a part that spends all of its share leaves the next one what it always had.
+  let allotted = 0;
+  const share = <T,>(fraction: number, work: () => T): T => {
+    if (!bothWays || !Number.isFinite(total)) return work();
+    const own = Math.floor(total * fraction);
+    allotted += own;
+    return withinWork(Math.max(own, allotted - (total - workLeft())), work);
+  };
   let alternativeSkipped = false;
   share(FIRST_DIRECTION_SHARE, () => {
     for (const layout of attempts) {
@@ -228,8 +250,10 @@ export function arrangeView(view: DraftDocument, request: ArrangeRequest, ctx: D
       if (request.move === false) break;
     }
     // A trunk shared by labelled connectors is kept only when it reads better than separate lines
-    // (`compile.ts` does the same for a new diagram): errors decide first, then legibility.
-    if (best && request.move !== false && !pastDeadline() && hasLabelledTrunk(best.arranged.view)) {
+    // (`compile.ts` does the same for a new diagram): errors decide first, then legibility. The budget
+    // is asked last, here and below: asked first, a slice spent on the ladder marked the result
+    // `partial` when there was no trunk to ask about and nothing was left undone.
+    if (best && searching && hasLabelledTrunk(best.arranged.view) && !pastDeadline()) {
       const alone = judge({ ...best.layout, fans: 'unlabelled' });
       const shared = hasSharedSideTrunk(best.arranged.view);
       if (alone && (betterByErrors(alone, best) || (tied(alone, best) && cost(alone) < cost(best)))) best = alone;
@@ -239,7 +263,7 @@ export function arrangeView(view: DraftDocument, request: ArrangeRequest, ctx: D
   });
   // Peers that call each other: one row or a staircase, whichever reads better (see `chooseArrangement`).
   const peers = hasPeerCalls(view.edges.filter((e) => inScope.has(e.source) && inScope.has(e.target)));
-  if (best && request.move !== false && !pastDeadline() && peers) {
+  if (best && searching && peers && !pastDeadline()) {
     // Only where it adds no crossing (see `chooseArrangement`).
     const row = judge({ ...best.layout, peers: 'layer' });
     if (row && crossingsOf(row) <= crossingsOf(best) && (betterByErrors(row, best) || (tied(row, best) && cost(row) < cost(best)))) best = row;
@@ -251,7 +275,7 @@ export function arrangeView(view: DraftDocument, request: ArrangeRequest, ctx: D
   // Or when it reads as well and fits a screen clearly better: a tall diagram on a wide screen is
   // drawn small with most of the view empty, and turning it is what makes it readable at a glance.
   let alternative: Judged | undefined;
-  if (best && !request.scope && request.move !== false && !request.layout.directionChosen) {
+  if (best && !request.scope && searching && !request.layout.directionChosen) {
     if (pastDeadline()) alternativeSkipped = bothWays;
     else share(OTHER_DIRECTION_SHARE, () => {
       const other = otherDirection(best!, judge, peers);
@@ -264,7 +288,7 @@ export function arrangeView(view: DraftDocument, request: ArrangeRequest, ctx: D
   // A direction the request chose is kept, but measured against the other: an agent that asked for
   // "down" and got five crossings otherwise tries spacings, captions and hand placement in turn
   // without ever learning that "right" has two.
-  if (best && !request.scope && request.move !== false && request.layout.directionChosen && !pastDeadline()) {
+  if (best && !request.scope && searching && request.layout.directionChosen && request.advise !== false && !pastDeadline()) {
     const direction = best.layout.direction === 'right' ? 'down' : 'right';
     const other = otherDirection(best, judge, peers);
     if (other && (betterByErrors(other, best) || (tied(other, best) && clearlyBetterDirection(cost(other), cost(best), crossingsOf(other) < crossingsOf(best))))) {
@@ -292,7 +316,7 @@ export function arrangeView(view: DraftDocument, request: ArrangeRequest, ctx: D
       };
       if (betterByErrors(polished, chosen) || (tied(polished, chosen) && cost(polished) < cost(chosen))) kept = polished;
     }
-    return { ...relaxArranged(view, kept.arranged), ...(request.move !== false ? { direction: kept.layout.direction } : {}) };
+    return { ...relaxArranged(view, kept.arranged), ...(request.move !== false ? { direction: kept.layout.direction, layout: kept.layout } : {}) };
   };
   const chosen = share(POLISH_SHARE, () => polish(best!));
   if (!request.bothDirections || request.scope || request.move === false) return chosen;
@@ -360,15 +384,14 @@ function otherDirection(best: Judged, judge: (layout: LayoutSpec) => Judged | un
   const reads = (other: Judged | undefined, kept: Judged) => other && (betterByErrors(other, kept) || (tied(other, kept) && cost(other) < cost(kept)));
   let other = at(best.layout.fans);
   if (!other && best.layout.fans && !pastDeadline()) other = at();
-  if (!other || pastDeadline()) return other;
-  // The first direction's own two questions (see `arrange`), asked of this one.
-  if (best.layout.fans !== 'unlabelled' && hasLabelledTrunk(other.arranged.view)) {
-    const shared = hasSharedSideTrunk(other.arranged.view);
-    const alone = at('unlabelled');
-    if (reads(alone, other)) other = alone!;
-    const unshared = shared && best.layout.fans !== 'unshared' && !pastDeadline() ? at('unshared') : undefined;
-    if (reads(unshared, other)) other = unshared!;
-  }
+  // The first direction's own two questions (see `arrange`), asked of this one — and the budget only
+  // when there is one to ask (see the trunk question there).
+  if (!other || best.layout.fans === 'unlabelled' || !hasLabelledTrunk(other.arranged.view) || pastDeadline()) return other;
+  const shared = hasSharedSideTrunk(other.arranged.view);
+  const alone = at('unlabelled');
+  if (reads(alone, other)) other = alone!;
+  const unshared = shared && best.layout.fans !== 'unshared' && !pastDeadline() ? at('unshared') : undefined;
+  if (reads(unshared, other)) other = unshared!;
   return other;
 }
 

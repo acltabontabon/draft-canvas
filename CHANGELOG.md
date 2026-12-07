@@ -282,6 +282,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Hints** — A hint waits for you to move the pointer when a click moves a button under it, so
   opening a shape's colours no longer brings up the hint of the button that slid into place, over
   the colours you were about to pick.
+- **Arrange around a flow** — Following a flow lays its steps out in one straight line again, and
+  finishes on a small diagram. Following Order dinner on the Microservices starter said "Stopped
+  early on a large diagram" at every spacing, with one of its steps out of line.
 
 #### Removed
 
