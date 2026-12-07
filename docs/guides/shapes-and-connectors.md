@@ -339,7 +339,7 @@ The row under it asks for the layout another way, and the preview is worked out 
 `⌘K` also opens the preview already set one way: **Arrange left to right**, **Arrange top down**,
 **Arrange with more room** and **Arrange snug**.
 
-![The Arrange preview following the Browse a menu flow across the page with Roomy spacing: its steps in one line and the rest around it. The card's top row counts 14 shapes moved and offers Result, Before or Moves beside Cancel and Apply; the row under it has Across or Down, Follow and Spacing.](../media/guides/arrange-follow-flow.png)
+![The Arrange preview following the Order dinner flow across the page with Standard spacing: its steps in one line and the rest around it. The card's top row counts 14 shapes moved and offers Result, Before or Moves beside Cancel and Apply; the row under it has Across or Down, Follow and Spacing.](../media/guides/arrange-follow-flow.png)
 
 **Apply** is one undo step; **Cancel** returns the view to where it was. **Rearrange selection**
 lays out only the selected shapes.
