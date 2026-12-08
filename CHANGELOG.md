@@ -282,6 +282,15 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Accepting a suggestion** — What you accept is what the suggestion showed. If the diagram changed
   under it, such as someone else giving that Queue its Worker, it shows again as it is now, ready
   for `Tab`.
+- **About, What's New and Release History, as one place** — **About Draft Canvas** now has three
+  sections a press apart, in a panel that keeps its size. What's New leads with the release you
+  have installed; every release has a page of its own with its full notes, read inside the app
+  and offline; and Release History lists them all by month and can be searched, notes included.
+  Going back from a release returns to the line, and the search, you left. About itself says what
+  Draft Canvas is and which version and channel you have installed, and holds the one link for
+  supporting its development, which nothing else in the app brings up. `⌘K` reaches **What's new
+  in Draft Canvas** and **Release history** directly. See
+  [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
 
 #### Fixed
 
@@ -459,6 +468,8 @@ Each diagram now keeps its history in standard Git on your own device: scrub bac
 restore and try alternatives. A style gives a diagram its own hand, colours and shapes, saved with
 it, and linked junctions carry a line on wherever it continues.
 
+<!-- illustration: history -->
+
 ### Shared
 
 #### Added
@@ -633,6 +644,8 @@ Outage replaces Traffic: take a shape down and read what fails, what absorbs it 
 on. Present walks a diagram that has no flows, more shapes are drawn as what they do, and Arrange
 works around the shapes you hold in place.
 
+<!-- illustration: outage -->
+
 ### Shared
 
 #### Added
@@ -730,6 +743,8 @@ Draw sequences. Sketch over any diagram.
 
 Sequence diagrams and a Pencil join the canvas, Arrange and Tidy up show a preview before anything
 moves, and starters now come from a public gallery you load when you want them.
+
+<!-- illustration: sequence -->
 
 ### Shared
 
@@ -1015,6 +1030,8 @@ Connectors find their own way. Traffic shows what a diagram carries.
 Arrows route around shapes and attach to the nearest clear side, and Traffic explains how requests
 cross boundaries and what recovery work each replay adds. Agents can set connector ends too.
 
+<!-- illustration: routing -->
+
 ### Shared
 
 #### Added
@@ -1160,6 +1177,8 @@ Draw together. Think with your own agent.
 
 Nodi brings Claude Code and Codex onto the canvas, live collaboration connects your team directly,
 and a calmer editor makes room for the architecture.
+
+<!-- illustration: together -->
 
 ### Shared
 

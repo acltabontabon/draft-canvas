@@ -21,8 +21,14 @@ declare const __COLLAB_RELAY__: string;
  */
 declare const __COLLAB_POLICY__: string;
 
-/** This build's What's New, read out of CHANGELOG.md by vite.config.ts — see `releaseHighlights` there. */
+/** This build's releases, read out of CHANGELOG.md by vite.config.ts — see `releaseHighlights` there. */
 declare module 'virtual:release-highlights' {
   const releases: import('./releases/types').ProductRelease[];
   export default releases;
+}
+
+/** Each of those releases' notes in full, by version: a module of its own, asked for when one is read. */
+declare module 'virtual:release-notes' {
+  const notes: import('./releases/types').ReleaseNotes;
+  export default notes;
 }

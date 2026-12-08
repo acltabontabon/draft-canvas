@@ -586,8 +586,8 @@ export interface UiStore {
   fitRequestId: number;
   exportOpen: boolean;
   aboutOpen: boolean;
-  /** Which view About opens on: itself, or What's New (the major-version welcome's way in). */
-  aboutView: 'about' | 'whats-new';
+  /** Which section About opens on: itself, What's New (the major-version welcome's way in, and ⌘K's) or the release history. */
+  aboutView: 'about' | 'whats-new' | 'history';
   diagnosticsOpen: boolean;
   /** Whether the Collaborate dialog (`ui/collab/CollaborateDialog.tsx`) is open. */
   collabOpen: boolean;
@@ -823,7 +823,7 @@ export interface UiStore {
   connectorMoreOpen: boolean;
   /** True once a newer app build has finished downloading in the background
    *  and is waiting to be activated — see `serviceWorker.ts`
-   *  and `AboutDialog.tsx`'s update-ready state. */
+   *  and About's update-ready line (`ui/About/parts.tsx`). */
   updateReady: boolean;
   /** The version whose About → What's New notes this device has acknowledged — see
    *  `releases/seen.ts`'s `readLastSeenRelease`/`markLastSeenRelease`. */
@@ -1078,7 +1078,7 @@ export interface UiStore {
   commitViewer: (reason: UiStore['viewerFor']) => void;
   setExperiencePending: (pending: UiStore['experiencePending']) => void;
   setHistoryLens: (open: boolean) => void;
-  setAboutOpen: (open: boolean, view?: 'about' | 'whats-new') => void;
+  setAboutOpen: (open: boolean, view?: 'about' | 'whats-new' | 'history') => void;
   setDiagnosticsOpen: (open: boolean) => void;
   setCollabOpen: (open: boolean) => void;
   setJoinInvite: (payload: string | null) => void;

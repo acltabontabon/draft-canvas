@@ -151,6 +151,25 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   leaving the diagram, and `OPENING_HANG_MS` is only a hang guard. `OpeningWatch` is mounted only while a diagram is
   arriving: `useNodesInitialized` looks over every node on each canvas update.
 
+### About and release notes
+
+- About, What's New, a release's page and Release History are one dialog (`ui/About/`), in one
+  panel that keeps its size: never a dialog on a dialog. Where someone is, and how they get back,
+  is `releases/navigation.ts`, pure; the dialog draws it and puts scroll and focus where each move
+  leaves them. A release's page goes back to the section that opened it, at the line and with the
+  search it was left with.
+- Every word of a release comes from `CHANGELOG.md` through `journal` (`scripts/changelog.mjs`):
+  headline, introduction, highlights, the drawing it names and its notes. Nothing is fetched and
+  nothing is written a second time; a release that said nothing about itself shows only what it
+  has. `virtual:release-notes` stays a chunk of its own, loaded on first ask.
+- The installed version is "Installed", never the latest. A newer one is mentioned only from what
+  the app already knows (`releases/standing.ts`): the web app's fetched build, the desktop
+  updater's last answer.
+- Support is one link in About, shown only when `supportDestination` (`lib/support.ts`) accepts
+  `PRODUCT.support`. No reminder, prompt, payment code or record of a press, anywhere.
+- A release's drawing is one named in `ui/About/sketchNames.ts` and drawn in `illustrations.tsx`, with
+  theme tokens. No screenshots or remote images in the dialog.
+
 ### Open points, connectors and presentation
 
 - Open points are root-only metadata attached by element id. They must not affect routing, node

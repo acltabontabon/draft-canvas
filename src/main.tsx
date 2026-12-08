@@ -53,7 +53,7 @@ document.title = APP_TITLE;
 
 // Offline app-shell caching. Registered after the initial render so
 // it never delays first paint; the returned activate function only ever runs
-// on the user's own explicit "Reload to update" action (see AboutDialog.tsx).
+// on the user's own explicit "Reload to update" action (see `ui/About/parts.tsx`).
 const activateUpdate = initServiceWorker(
   {
     onUpdateReady: () => useUiStore.getState().setUpdateReady(),

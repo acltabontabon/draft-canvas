@@ -18,7 +18,7 @@ export interface ServiceWorkerCallbacks {
 /**
  * Registers the offline app-shell Service Worker and reports back once a new version has finished
  * downloading, without ever activating it itself. The returned function is the only thing that
- * does — see `AboutDialog.tsx`'s update action — and it reloads only the tab it was called from,
+ * does — see About's update action, `ui/About/parts.tsx` — and it reloads only the tab it was called from,
  * after that tab's saves have landed. Every other open tab is told, and keeps its work on screen.
  *
  * Best-effort like the rest of `src/lib/`: unsupported browsers and registration failures are

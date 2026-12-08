@@ -3,13 +3,14 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseChangelog, releaseNotes, versionFromTag, whatsNew } from '../scripts/changelog.mjs';
+import { journal, parseChangelog, releaseNotes, versionFromTag, whatsNew } from '../scripts/changelog.mjs';
 import { commandLine, releaseBody } from '../scripts/release-notes.mjs';
 // @ts-expect-error -- a plain Node script, run by the action as it is
 import { assetName } from '../scripts/architecture-review-action.mjs';
 import { desktopNotes } from '../scripts/update-manifest.mjs';
 import { compareVersions } from '../src/lib/semver';
 import { ARCHIVED_RELEASES, PRODUCT_RELEASES } from '../src/releases/productReleases';
+import { RELEASE_SKETCH_NAMES } from '../src/ui/About/sketchNames';
 
 const root = join(__dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -236,7 +237,128 @@ describe('What’s New is the changelog’s marked highlights, for this platform
   });
 });
 
+describe('the journal is every release, with what each one said about itself', () => {
+  /** A release with a headline, an introduction and a drawing; a patch with none of them; an old one. */
+  const WRITTEN = [
+    '# Changelog',
+    '',
+    '## [Unreleased]',
+    '',
+    '### Shared',
+    '',
+    '- Not shipped yet.',
+    '',
+    '## [1.11.1] - 2026-10-09',
+    '',
+    '### Shared',
+    '',
+    '#### Fixed',
+    '',
+    '- A connector keeps its label.',
+    '- Another fix.',
+    '',
+    '### Desktop',
+    '',
+    '#### Fixed',
+    '',
+    '- The window remembers its size.',
+    '',
+    '## [1.11.0] - 2026-10-08',
+    '',
+    'Draw sequences.',
+    '',
+    'Sequence diagrams join the canvas,',
+    'and a Pencil with them.',
+    '',
+    '<!-- illustration: sequence -->',
+    '',
+    '### Shared',
+    '',
+    '#### Added',
+    '',
+    '- **Sequences** — lifelines and messages. <!-- highlight -->',
+    '- Something smaller.',
+    '',
+    '#### Changed',
+    '',
+    '- A menu moved.',
+    '',
+    '## [0.2.0] - 2026-09-04',
+    '',
+    '### Added',
+    '',
+    '- An old thing.',
+    '',
+  ].join('\n');
+
+  it('lists every release that has something for the platform, newest first, and nothing unreleased', () => {
+    expect(journal(WRITTEN, 'web').releases.map((release) => release.version)).toEqual(['1.11.1', '1.11.0', '0.2.0']);
+  });
+
+  it('reads the headline, the introduction and the drawing out of the section itself', () => {
+    const release = journal(WRITTEN, 'web').releases.find((one) => one.version === '1.11.0')!;
+    expect(release).toMatchObject({
+      date: '2026-10-08',
+      summary: 'Draw sequences.',
+      introduction: 'Sequence diagrams join the canvas, and a Pencil with them.',
+      illustration: 'sequence',
+      highlights: [{ title: 'Sequences', description: 'Lifelines and messages.' }],
+      counts: { added: 2, changed: 1 },
+    });
+  });
+
+  it('a release that wrote none of them simply has none: nothing is made up for it', () => {
+    const patch = journal(WRITTEN, 'web').releases.find((one) => one.version === '1.11.1')!;
+    expect(patch.summary).toBeUndefined();
+    expect(patch.introduction).toBeUndefined();
+    expect(patch.illustration).toBeUndefined();
+    expect(patch.highlights).toEqual([]);
+    expect(patch.counts).toEqual({ fixed: 2 });
+    // The desktop app counts its own fix too.
+    expect(journal(WRITTEN, 'desktop').releases.find((one) => one.version === '1.11.1')!.counts).toEqual({ fixed: 3 });
+  });
+
+  it('the drawing’s marker is read and never printed: not in the notes, the highlights or a release page', () => {
+    const { releases, notes } = journal(WRITTEN, 'web');
+    expect(JSON.stringify({ releases, notes })).not.toContain('illustration:');
+    expect(releaseNotes(WRITTEN, { version: '1.11.0', platform: 'all', tag: 'v1.11.0' })).not.toContain('illustration');
+    expect(releaseBody('v1.11.0', WRITTEN)).not.toContain('illustration');
+  });
+
+  it('keeps each release’s notes in full, by who they are for', () => {
+    const { notes } = journal(WRITTEN, 'desktop');
+    expect(notes['1.11.1']!.map((part) => part.platform)).toEqual(['shared', 'desktop']);
+    expect(notes['1.11.1']![1]!.body).toContain('The window remembers its size.');
+    expect(journal(WRITTEN, 'web').notes['1.11.1']!.map((part) => part.platform)).toEqual(['shared']);
+    // Written before the platforms: its own words, for everyone.
+    expect(notes['0.2.0']).toEqual([{ body: expect.stringContaining('- An old thing.') }]);
+    // Lines wrapped in the file are one line on the page.
+    expect(notes['1.11.0']![0]!.body).toContain('- **Sequences** — lifelines and messages.');
+    expect(notes['1.11.0']![0]!.body).not.toContain('<!--');
+  });
+
+  it('What’s New is the releases of the journal that marked something', () => {
+    expect(whatsNew(WRITTEN, 'web')).toEqual(journal(WRITTEN, 'web').releases.filter((release) => release.highlights.length > 0));
+  });
+});
+
 describe('the real changelog and release configuration', () => {
+  it('names only drawings the app has', () => {
+    for (const platform of ['web', 'desktop'] as const) {
+      const drawn = journal(read('CHANGELOG.md'), platform).releases.filter((release) => release.illustration);
+      expect(drawn.length).toBeGreaterThan(0);
+      for (const release of drawn) expect(RELEASE_SKETCH_NAMES, `## [${release.version}]`).toContain(release.illustration);
+    }
+  });
+
+  it('carries every released section into the journal for the platform it has something for', () => {
+    const changelog = read('CHANGELOG.md');
+    const released = parseChangelog(changelog).filter((entry) => entry.version !== 'Unreleased' && !entry.version.includes('-'));
+    const web = new Set(journal(changelog, 'web').releases.map((release) => release.version));
+    const desktop = new Set(journal(changelog, 'desktop').releases.map((release) => release.version));
+    for (const entry of released) expect(web.has(entry.version) || desktop.has(entry.version), entry.version).toBe(true);
+  });
+
   const changelog = read('CHANGELOG.md');
 
   it('builds the 1.13 launch page from its highlights and the actual installer naming contract', () => {

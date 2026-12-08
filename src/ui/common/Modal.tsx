@@ -14,12 +14,15 @@ interface ModalProps {
   width?: number;
   /** Extra class on the panel root — for a caller that needs to restyle its own chrome (e.g. a quieter header) without changing what other `Modal` consumers get. */
   className?: string;
-  /** Renders a small back control beside the title instead of navigating away — for a dialog with
-   *  its own internal views (see `AboutDialog.tsx`). Lives in the header, not the scrolling body,
-   *  so it stays reachable no matter how far the content has scrolled. Omitted everywhere else. */
+  /** Renders a small back control beside the title instead of navigating away, for a dialog with
+   *  its own internal views. Lives in the header, not the scrolling body, so it stays reachable no
+   *  matter how far the content has scrolled. Omitted everywhere else. */
   onBack?: () => void;
   /** Accessible label for the back control, e.g. "Back to About". Ignored without `onBack`. */
   backLabel?: string;
+  /** What the header holds in place of the title, for a dialog whose header is its own navigation
+   *  (`ui/About`). The dialog is still named by `title`, and Close stays where it always is. */
+  header?: ReactNode;
 }
 
 /**
@@ -32,7 +35,7 @@ interface ModalProps {
 let modalSequence = 0;
 const openModals = new Set<number>();
 
-export function Modal({ title, onClose, children, footer, width = 460, className, onBack, backLabel }: ModalProps) {
+export function Modal({ title, onClose, children, footer, width = 460, className, onBack, backLabel, header }: ModalProps) {
   const panel = useRef<HTMLDivElement>(null);
   const [order] = useState(() => (modalSequence += 1));
 
@@ -122,7 +125,7 @@ export function Modal({ title, onClose, children, footer, width = 460, className
                   <Icon name="back" size={13} />
                 </button>
               )}
-              <h2>{title}</h2>
+              {header ?? <h2>{title}</h2>}
             </div>
             <Button icon="close" variant="quiet" onClick={onClose} aria-label="Close" />
           </header>
