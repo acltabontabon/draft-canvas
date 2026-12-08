@@ -3,12 +3,16 @@ import type { SearchReply } from '../../src/library/client';
 import type { LibraryEntry, LibrarySnapshot } from '../../src/library/types';
 import { coverageLine, matchedRanges, searchGroups, type SearchCommand } from '../../src/ui/Library/search/results';
 
+// One clock for every entry. Read once per entry, a millisecond that ticked between two of them
+// made the later one the more recent, and Recent's expected order came out the other way round.
+const NOW = Date.now();
+
 const entry = (id: string, name: string, extra: Partial<LibraryEntry> = {}): LibraryEntry => ({
   id,
   root: 'browser',
   origin: 'browser',
   name,
-  updatedAt: Date.now() - 60_000,
+  updatedAt: NOW - 60_000,
   available: true,
   revision: 'r',
   derivedState: 'fresh',
@@ -17,7 +21,7 @@ const entry = (id: string, name: string, extra: Partial<LibraryEntry> = {}): Lib
 });
 
 const snapshot: LibrarySnapshot = {
-  entries: [entry('a', 'Payments', { project: 'p1' }), entry('b', 'Checkout saga'), entry('gone', 'Old', { available: false })],
+  entries: [entry('a', 'Payments', { project: 'p1' }), entry('b', 'Checkout saga', { updatedAt: NOW - 120_000 }), entry('gone', 'Old', { available: false })],
   projects: [{ id: 'p1', name: 'Payments platform' }],
   collections: [],
   coverage: [{ root: 'browser', state: 'complete', listed: 3, read: 3 }],
@@ -63,7 +67,7 @@ describe('searchGroups', () => {
   });
 
   it('never offers a diagram in Recently deleted as recent', () => {
-    const withDeleted = { ...snapshot, entries: [...snapshot.entries, entry('binned', 'Binned', { meta: { deleted: 4, deletedAt: Date.now() } })] };
+    const withDeleted = { ...snapshot, entries: [...snapshot.entries, entry('binned', 'Binned', { meta: { deleted: 4, deletedAt: NOW } })] };
     const rows = searchGroups('', null, withDeleted, commands)[0]!.rows;
     expect(rows.map((row) => row.title)).toEqual(['Payments', 'Checkout saga']);
   });
