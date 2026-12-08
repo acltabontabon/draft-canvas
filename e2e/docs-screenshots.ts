@@ -3,6 +3,7 @@ import { createReaderExample } from './reader-example';
 import { cameraAtRest, clickEdge, presentButton } from './canvas';
 import { storeWithFlows } from './fixtures/outage';
 import { paymentsDocument } from './fixtures/junctions';
+import { twoViewStore } from './fixtures/twoViews';
 
 // The guides picture the starters people get today, not the set pinned for the test journeys (`gallery.ts`).
 process.env.STARTERS_SNAPSHOT ??= 'current';
@@ -47,6 +48,11 @@ process.env.STARTERS_SNAPSHOT ??= 'current';
  *   npx tsx e2e/docs-screenshots.ts --sources-only   (a Spring Boot source in the Sources panel)
  *   npx tsx e2e/docs-screenshots.ts --lens-only      (the Evidence lens over a diagram whose source changed)
  *   npx tsx e2e/docs-screenshots.ts --proposed-only
+ *   npx tsx e2e/docs-screenshots.ts --checks-only     (the Checks list, nothing proposed)
+ *   npx tsx e2e/docs-screenshots.ts --replies-only    (an open point with replies)
+ *   npx tsx e2e/docs-screenshots.ts --same-thing-only (one part drawn in a second view, and its mark)
+ *   npx tsx e2e/docs-screenshots.ts --review-only     (a change from a connected source, reviewed on the canvas)
+ *   npx tsx e2e/docs-screenshots.ts --connector-only  (a connector's panel beside its connector)
  *
  * The guides' own set is what you get with no arguments, unchanged.
  */
@@ -895,14 +901,28 @@ async function layoutScreenshots(page: Page) {
   await page.setViewportSize({ width: 1200, height: 700 });
   await openStarter(page, 'Microservices');
   const shape = (name: string) => page.locator('.dc-node', { hasText: name }).last();
-  // A starter arrives selected; the commands below are offered by what is selected.
+  // A starter arrives selected, a moment after its title is typed; the commands below are offered by
+  // what is selected. Wait for it: an Escape pressed first cleared nothing, and the preview then drew
+  // a trail and an outline for every one of the shapes still selected.
+  await expect(page.locator('.react-flow__node.selected')).not.toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
 
+  // Order dinner, the starter's longest flow, at the spacing Arrange starts with.
   await paletteChoice(page, 'Arrange around', 'Order dinner');
   await expect(page.getByRole('region', { name: 'Arrange preview' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Arrange preview' }).getByRole('button', { name: 'Apply' })).toBeEnabled();
+  const arrange = page.getByRole('region', { name: 'Arrange preview' });
+  await expect(arrange.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  // Across: the flow's steps in one line along a wide page, where top down is a thin column of it.
+  await arrange.getByText('Across →', { exact: true }).click();
+  await expect(arrange.getByRole('radio', { name: 'Across, left to right' })).toBeChecked();
+  await expect(arrange.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await expect(page.getByRole('region', { name: 'Arranging progress' })).toHaveCount(0);
+  // The guide pictures a finished preview: one that ran out of budget says so, and is not it.
+  await expect(page.getByText(/Stopped early/)).toHaveCount(0);
+  await cameraAtRest(page);
   await shot(page, 'arrange-follow-flow');
-  await page.getByRole('region', { name: 'Arrange preview' }).getByRole('button', { name: 'Cancel' }).click();
+  await arrange.getByRole('button', { name: 'Cancel' }).click();
 
   await expect(page.getByRole('region', { name: 'Arrange preview' })).toBeHidden();
   // Arrange leaves the shapes it would have moved selected; a click on one of many keeps them all.
@@ -1155,6 +1175,184 @@ async function proposedScreenshots(page: Page) {
   await shot(page, 'proposed-change');
 }
 
+/** A diagram brought in as a file from Home, the way a person opens one they were sent. */
+async function openDocument(page: Page, document: unknown, name: string) {
+  await page.goto(URL);
+  const input = page.locator('input[type="file"]').first();
+  await input.waitFor({ state: 'attached' });
+  await input.setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await cameraAtRest(page);
+}
+
+const storePart = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, type, text, x, y, width: 180, height: 84, z: 0, ...extra });
+const storeLine = (id: string, source: string, target: string, semantic: string) => ({ id, source, target, semantic, semanticsOrigin: 'explicit', directed: true, routing: 'orthogonal' });
+
+/**
+ * The Checks list on its own (`checking-a-diagram.md`): an online store whose drawing has three
+ * things to say, and nothing proposed in it.
+ */
+async function checksScreenshots(page: Page) {
+  await openDocument(page, {
+    format: 'draft-canvas',
+    version: 39,
+    metadata: { id: 'docs-checks', title: 'Online store', createdAt: 1, updatedAt: 1 },
+    nodes: [
+      storePart('web', 'service', 'Storefront', 0, 0),
+      storePart('orders', 'service', 'Orders', 320, 0),
+      storePart('billing', 'service', 'Billing', 640, 0),
+      storePart('db', 'database', 'Orders DB', 322, 240, { width: 176 }),
+      storePart('events', 'queue', 'order-events', 0, 258, { queueKind: 'queue', height: 48 }),
+    ],
+    edges: [
+      storeLine('e1', 'web', 'orders', 'http'),
+      // Each calls the other: a loop. Both write one database, and nothing consumes the queue.
+      storeLine('e2', 'orders', 'billing', 'calls'),
+      storeLine('e3', 'billing', 'orders', 'calls'),
+      storeLine('e4', 'orders', 'db', 'writes'),
+      storeLine('e5', 'billing', 'db', 'writes'),
+      storeLine('e6', 'orders', 'events', 'publishes'),
+    ],
+    viewport: { x: 0, y: 0, zoom: 1 },
+    settings: {},
+  }, 'online-store.draftcanvas');
+  await page.mouse.click(40, 300);
+  await page.locator('button.dc-status-checks').click();
+  const checks = page.getByRole('complementary', { name: 'Checks' });
+  await expect(checks).toBeVisible();
+  // The list as it reads with nothing proposed: no line about it, and no box to tick.
+  await expect(checks.getByRole('checkbox', { name: 'Include proposed' })).toHaveCount(0);
+  await page.mouse.move(40, 300);
+  await shot(page, 'checks-list');
+}
+
+/**
+ * An open point being talked over where it is (`collaborating.md`): one reply that came with the
+ * file, and one written here, which is the one that offers Edit and Delete.
+ */
+async function repliesScreenshots(page: Page) {
+  await openDocument(page, {
+    format: 'draft-canvas',
+    version: 39,
+    metadata: { id: 'docs-replies', title: 'Online store', createdAt: 1, updatedAt: 1 },
+    nodes: [
+      storePart('web', 'service', 'Storefront', 0, 0),
+      storePart('orders', 'service', 'Orders', 320, 0),
+      // Far enough from Orders for the point's card to open between them, over neither.
+      storePart('payments', 'service', 'Payment provider', 820, 0, { serviceKind: 'external' }),
+    ],
+    edges: [storeLine('e1', 'web', 'orders', 'http'), storeLine('e2', 'orders', 'payments', 'calls')],
+    openPoints: [{
+      id: 'op_retries', kind: 'awaiting', context: 'Who retries when the provider times out?',
+      targets: [{ kind: 'node', id: 'payments' }],
+      replies: [{ id: 'rp_sam_1', by: 'Sam', text: 'Orders does, three times, then it parks the order.', at: Date.now() - 26 * 60 * 60 * 1000 }],
+    }],
+    viewport: { x: 0, y: 0, zoom: 1 },
+    settings: {},
+  }, 'online-store.draftcanvas');
+  await page.mouse.click(40, 300);
+  await page.locator('.dc-open-point-marker').first().click();
+  const reply = page.getByRole('textbox', { name: 'Reply to this point' });
+  await reply.fill('Then the timeout belongs in this diagram. Adding it to the connector.');
+  await reply.press('Enter');
+  await expect(page.locator('.dc-open-point-reply')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Edit reply' })).toBeVisible();
+  await page.mouse.move(40, 300);
+  await shot(page, 'open-point-replies');
+}
+
+/**
+ * One thing in two views (`depth.md`): Orders, drawn in the overview, picked up with "Draw this in
+ * another view…" and put down inside the Storefront, where it wears the mark of a shared drawing.
+ */
+async function sameThingScreenshots(page: Page) {
+  await openDocument(page, twoViewStore(), 'online-store.draftcanvas');
+  const shape = (id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+  const inHand = page.locator('.dc-junction-placing');
+  await shape('orders').locator('.dc-node').click();
+  await palette(page, 'Draw this in another view');
+  await expect(inHand).toContainText('Go to the view where Orders should also appear');
+  // In its own view a click selects, which is how the way in is chosen.
+  await shape('storefront').locator('.dc-node').click();
+  await page.keyboard.press('Control+ArrowDown');
+  await expect(shape('catalog')).toBeVisible();
+  await expect(inHand).toContainText('Click to place Orders here');
+  await cameraAtRest(page);
+  const basket = await box(shape('basket'));
+  const at = { x: basket.x + basket.width + 220, y: basket.y + basket.height / 2 };
+  // Where it is about to go, with the bar saying what is in hand.
+  await page.mouse.move(at.x, at.y);
+  await shot(page, 'same-thing-placing');
+  await page.mouse.click(at.x, at.y);
+  await expect(inHand).toHaveCount(0);
+  await expect(page.locator('.dc-node[data-same]')).toHaveCount(1);
+  // The new drawing is selected: its mark, and the toolbar line saying where else the thing is.
+  await expect(page.locator('.dc-element-inspector:not([data-closing="true"]) .dc-element-same')).toHaveText('Also drawn at the top level');
+  await page.mouse.move(40, 300);
+  await shot(page, 'same-thing-mark');
+}
+
+/**
+ * A change from a connected source, reviewed on the canvas (`connected-sources.md`): the same shop
+ * and readings as the Evidence lens, with what the source reads drawn over the diagram.
+ */
+async function reviewScreenshots(page: Page) {
+  // Taller than the other pictures: the change, and enough of the diagram under it to place it.
+  await page.setViewportSize({ width: VIEWPORT.width, height: 800 });
+  const fixture = (name: string) => join(REPO_ROOT, 'e2e/fixtures/living', name);
+  await page.goto(URL);
+  const input = page.locator('input[type="file"]');
+  await input.waitFor({ state: 'attached' });
+  await input.setInputFiles(fixture('shop.draftcanvas'));
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await page.getByRole('button', { name: /1 source/ }).click();
+  const panel = page.locator('.dc-sources');
+  const snapshot = panel.locator('input[type="file"]').first();
+  await snapshot.setInputFiles(fixture('reviewed.json'));
+  await expect(panel.getByText(/^Read /)).toBeVisible();
+  await baselineKept(page);
+  await snapshot.setInputFiles(fixture('current.json'));
+  await page.getByRole('button', { name: /3 to review/ }).click();
+  const review = page.getByRole('region', { name: 'Review changes from source' });
+  await expect(review).toBeVisible();
+  await review.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Proposed', exact: true }).click();
+  await cameraAtRest(page);
+  await page.mouse.move(40, 300);
+  await shot(page, 'sources-review');
+  await page.setViewportSize(VIEWPORT);
+}
+
+/**
+ * A connector's panel beside the connector it edits (`shapes-and-connectors.md`): a call between two
+ * services with its operation and its reply, the panel clear of both ends.
+ */
+async function connectorScreenshots(page: Page) {
+  await page.getByRole('button', { name: START_BUTTON }).first().click();
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  // Clear of the canvas's corners, so the picture holds only the connector and its panel.
+  await drop(page, 's', { x: 440, y: 180 }, 'Checkout');
+  await drop(page, 's', { x: 900, y: 180 }, 'Customers');
+  await connectNodes(page, 0, 1);
+  await page.mouse.click(1000, 560);
+  await clickConnector(page, 0, 1);
+  const inspector = page.locator('.dc-edge-inspector');
+  await expect(inspector).toBeVisible();
+  await inspector.getByPlaceholder('Validate customer').fill('Validate customer');
+  await inspector.getByRole('button', { name: 'Add reply' }).click();
+  await inspector.getByPlaceholder('OK').fill('OK');
+  await inspector.getByPlaceholder('OK').blur();
+  await page.mouse.move(1000, 560);
+  await page.waitForTimeout(600);
+  // The connector and its panel together: the picture is of the panel keeping clear of the line.
+  const boxes = [await box(page.locator('.dc-node').nth(0)), await box(page.locator('.dc-node').nth(1)), await box(inspector)];
+  const left = Math.max(0, Math.min(...boxes.map((b) => b.x)) - 48);
+  const top = Math.max(0, Math.min(...boxes.map((b) => b.y)) - 48);
+  const right = Math.min(VIEWPORT.width, Math.max(...boxes.map((b) => b.x + b.width)) + 48);
+  // Less under the panel than around it: the canvas's corner controls start just below.
+  const bottom = Math.min(VIEWPORT.height, Math.max(...boxes.map((b) => b.y + b.height)) + 24);
+  await shot(page, 'connector-panel', { x: left, y: top, width: right - left, height: bottom - top });
+}
+
 async function readerScreenshots(page: Page) {
   await page.setViewportSize({ width: VIEWPORT.width, height: 760 });
   for (const guided of [true, false]) {
@@ -1212,7 +1410,12 @@ async function main() {
   mkdirSync(OUT, { recursive: true });
   log(`${THEME} theme -> ${OUT}`);
   const stopRelay = await startRelay();
-  const stop = await startServer();
+  // A server that never came up (its port taken, another dev server's lock) must not leave the
+  // relay behind holding its port for the next run.
+  const stop = await startServer().catch((error: unknown) => {
+    stopRelay();
+    throw error;
+  });
   // Chromium hides this machine's addresses from WebRTC behind mDNS names; the two browsers of the
   // collaboration pictures connect over plain host addresses instead.
   const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
@@ -1250,6 +1453,31 @@ async function main() {
 
     if (process.argv.includes('--proposed-only')) {
       await proposedScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--checks-only')) {
+      await checksScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--replies-only')) {
+      await repliesScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--same-thing-only')) {
+      await sameThingScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--review-only')) {
+      await reviewScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--connector-only')) {
+      await connectorScreenshots(page);
       return;
     }
 

@@ -225,6 +225,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   and a failed save, a live session, a connected source or agent access only while each is true.
   The zoom is one percentage that opens a slider, presets and **Fit to view**; `⌘+`, `⌘−` and the
   wheel work as before. <!-- highlight -->
+- **Arrange's preview, as one card** — What the arrangement does sits beside **Result**, **Before**,
+  **Moves**, **Cancel** and **Apply**. Under them are the reading direction, the flow to follow and
+  the spacing. What it could not finish is said inside the card, and the result is framed above it.
 - **History, as a journal** — The history clock opens a short journal: the current version, what is
   kept from before, **Explore timeline** and **History settings…**, and where the diagram is kept.
 - **Present appears when there is something to present** — On an empty canvas **Share** stands
@@ -276,6 +279,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Fixed
 
+- **The canvas's foot** — The Tidy up, Arrange and source review bars, the selection strip, a
+  playing flow's bar, the bar for following someone in a session and the Evidence lens's card sit
+  above the status corners, not over them. The selection strip steps aside while a layout preview
+  is up.
 - **Dragging** — A shape let go of quickly, or while the app was busy, is saved where you let go
   of it. It could be drawn there while the diagram kept it short of that place, or where it
   started, and it jumped back at the next change.
@@ -304,10 +311,12 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Export to other tools' formats** — Draft Canvas no longer writes Mermaid sequence diagrams,
   Mermaid flowcharts, PlantUML, C4-PlantUML, Structurizr DSL or draw.io, and **Other formats** and
   **Copy source as…** are gone. The `.draftcanvas` file is the open format for an architecture;
-  pictures export as PNG and SVG. Importing Mermaid still works.
+  pictures export as PNG and SVG. Importing Mermaid still works. See
+  [What 2.0 no longer has](docs/guides/saving-and-sharing.md#what-20-no-longer-has).
 - **Agents** — `read_diagram` no longer returns the diagram as Mermaid, PlantUML or C4-PlantUML
   text: its `mermaid`, `plantuml` and `c4` formats are refused, with a hint naming the formats that
-  remain. The tool contract is now 4. Sequences are still sent and read as Mermaid text.
+  remain. Ask for `draft` (the default), `edit` or `outline` instead, and `render_diagram` for a
+  picture. The tool contract is now 4. Sequences are still sent and read as Mermaid text.
 
 ### Desktop
 

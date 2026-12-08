@@ -124,6 +124,8 @@ under it in the **Open points** list: `Enter` sends, `Shift+Enter` starts a new 
 they were written, with the name the writer goes by in the session (or the name this device was
 given for sessions) and when.
 
+![An open point on a Payment provider asking who retries when the provider times out, with Sam's reply under it, a second reply written on this device that offers Edit and Delete, and the Reply field.](../media/guides/open-point-replies.png)
+
 - Two people replying to the same point at once both keep their reply. Changing a point's words or
   its kind never takes away a reply.
 - **Edit** and **Delete** show only on replies written on this device. That is a convenience, not a

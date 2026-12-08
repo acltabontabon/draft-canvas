@@ -1,5 +1,5 @@
 import { useReactFlow, useViewportStore as useReactFlowStore, type Viewport } from '@xyflow/react';
-import { Fragment, useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { withArrangeMotion } from '../../canvas/arrangeMotion';
 import { focusBoundsInView } from '../../commands/search';
 import { boundsOf } from '../../document/geometry';
@@ -10,7 +10,7 @@ import { isInteracting, useEditorStore, type ArrangePreset } from '../../store/e
 import { useUiStore, type ArrangeDirection, type ArrangePreview, type ArrangeShow } from '../../store/uiStore';
 import { useAuthoring } from '../../store/authoring';
 import { Button } from '../common/Button';
-import { LayoutNotes } from './LayoutBusyBar';
+import { Icon } from '../common/Icon';
 import { SegmentedControl } from '../common/SegmentedControl';
 import { startArrange } from '../../commands/arrange';
 import { CAMERA_MS as CAMERA_MOVES } from '../../camera/moves';
@@ -39,7 +39,7 @@ const SHOWS: { value: ArrangeShow; label: string; name: string }[] = [
 const CAMERA_MS = CAMERA_MOVES.nudge;
 
 /**
- * Apply or Cancel for an Arrange preview, and the reading direction to arrange in: the room laid out
+ * The Arrange preview's card: Apply or Cancel, and the reading direction to arrange in: the room laid out
  * again from scratch is a bigger change than Tidy up's, so it is shown first and chosen, never just
  * done. The canvas shows the result on a tracing sheet (`ArrangePreviewLayer`); the camera frames it,
  * and frames it again when the direction changes, since the two can be very different shapes.
@@ -78,6 +78,14 @@ export function ArrangeBar() {
 
   const show = preview?.show;
   const camera = { viewWidth, viewHeight, setViewport };
+  const card = useRef<HTMLDivElement>(null);
+  /** The pane above the card, where the picture being judged is framed: framed in the whole pane, its
+   *  foot would sit under the card. `offsetTop` is the card's place in the pane, unmoved by its
+   *  entrance; nothing measured (a test's DOM) frames in the whole pane. */
+  const above = () => {
+    const top = card.current?.offsetTop ?? 0;
+    return top > viewHeight / 2 && top < viewHeight ? { ...camera, viewHeight: top } : camera;
+  };
   const goBack = () => {
     if (origin.current) void setViewport(origin.current, { duration: motionMs(CAMERA_MS) });
   };
@@ -123,7 +131,7 @@ export function ArrangeBar() {
     if (!shown || !preview) return;
     origin.current ??= getViewport();
     if (show === 'before') goBack();
-    else focusBoundsInView(camera, show === 'moves' ? unionBounds(preview.base, shown) : boundsOf(shown.nodes));
+    else focusBoundsInView(above(), show === 'moves' ? unionBounds(preview.base, shown) : boundsOf(shown.nodes));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- framed once per arrangement shown, not on every pane resize
   }, [shown, show]);
 
@@ -162,85 +170,109 @@ export function ArrangeBar() {
   const crossings = crossingsNote(preview);
   // The whole room only: a selection reads the way the view around it does, with no line of its own.
   const flows = preview.scoped ? [] : document.flows.filter((flow) => flow.steps.some((step) => step.edgeId));
+  // The whole view can always be asked for another way; a selection only when both directions were worked out.
+  const tunable = choices.length > 1 || flows.length > 0 || !preview.scoped;
 
+  // One card in two parts, in the order a person uses them. Above: what this arrangement does, a look
+  // at it (the result, the diagram before, the moves) and the decision, Apply beside Cancel. Below, on
+  // a quieter tray: the same layout asked for another way, which the canvas works out again.
   return (
-    <Fragment>
-      <div className="dc-tidy-bar dc-arrange-bar" role="region" aria-label="Arrange preview">
+    <div ref={card} className="dc-tidy-bar dc-arrange-bar" role="region" aria-label="Arrange preview">
+      <div className="dc-arrange-judge">
         <span className="dc-tidy-bar-text" role="status">
           <strong>{preview.scoped ? 'Arrange selection' : 'Arrange'}</strong>
-          {choices.length < 2 && <span className="dc-tidy-bar-summary">{readsAs(preview.direction)}</span>}
+          {/* One direction worked out, and so nothing to ask differently: said here, with no tray. */}
+          {!tunable && <span className="dc-tidy-bar-summary">{readsAs(preview.direction)}</span>}
           {moves && <span className="dc-tidy-bar-summary">{moves}</span>}
           {crossings && <span className="dc-tidy-bar-summary" title="Places where two connectors cross, now and after">{crossings}</span>}
           {/* Only what this arrangement resolves, marked in teal on the sheet. */}
           {fixed && <span className="dc-tidy-bar-summary dc-arrange-bar-fixes" title={fixed}>{fixed}</span>}
         </span>
-        {choices.length > 1 && (
-          <span className="dc-arrange-bar-direction">
-            <SegmentedControl
-              name="arrange-direction"
-              legend="Reading direction"
-              value={preview.direction}
-              options={choices}
-              onChange={(direction) => {
-                const latest = useUiStore.getState().arrangePreview;
-                if (!latest) return;
-                if (latest.options[direction]) useUiStore.getState().setArrangePreview({ ...latest, direction });
-                // Not worked out the first time (it added nothing, or the budget went on the other): asked for outright.
-                else void rearrange({ direction });
-              }}
-            />
-            <span className="dc-tidy-bar-summary">{directionNote(preview)}</span>
+        <span className="dc-arrange-decide">
+          <SegmentedControl
+            name="arrange-show"
+            legend="Show"
+            value={preview.show}
+            options={SHOWS}
+            onChange={(next) => {
+              const latest = useUiStore.getState().arrangePreview;
+              if (latest) useUiStore.getState().setArrangePreview({ ...latest, show: next });
+            }}
+          />
+          <span className="dc-tidy-bar-actions">
+            <Button variant="quiet" title="Keep the diagram and the view as they were (Esc)" onClick={cancel}>
+              Cancel
+            </Button>
+            <Button variant="solid" title="Apply this arrangement as one undo step (Enter)" onClick={() => apply(preview)}>
+              Apply
+            </Button>
           </span>
-        )}
-        {flows.length > 0 && (
-          <label className="dc-arrange-bar-follow" title="Lay one flow out in a straight line, with the rest around it">
-            <span>Follow</span>
-            <select
-              aria-label="Flow to lay out in a straight line"
-              value={preview.followed ?? ''}
-              onChange={(event) => {
-                // Worked out again from the same room: the preview stays up until the new one replaces it.
-                void rearrange({ follow: event.target.value });
-              }}
-            >
-              <option value="">No flow</option>
-              {flows.map((flow) => (
-                <option key={flow.id} value={flow.id}>{flow.title}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        {!preview.scoped && (
-          <label className="dc-arrange-bar-follow" title="How much room the arrangement leaves between shapes">
-            <span>Spacing</span>
-            <select aria-label="Spacing between shapes" value={preview.spacing ?? 'comfortable'} onChange={(event) => void rearrange({ spacing: event.target.value as Spacing })}>
-              {SPACINGS.map((spacing) => (
-                <option key={spacing.value} value={spacing.value}>{spacing.label}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        <SegmentedControl
-          name="arrange-show"
-          legend="Show"
-          value={preview.show}
-          options={SHOWS}
-          onChange={(next) => {
-            const latest = useUiStore.getState().arrangePreview;
-            if (latest) useUiStore.getState().setArrangePreview({ ...latest, show: next });
-          }}
-        />
-        <span className="dc-tidy-bar-actions">
-          <Button variant="quiet" title="Keep the diagram and the view as they were (Esc)" onClick={cancel}>
-            Cancel
-          </Button>
-          <Button variant="solid" title="Apply this arrangement as one undo step (Enter)" onClick={() => apply(preview)}>
-            Apply
-          </Button>
         </span>
       </div>
-      {notes.length > 0 && <LayoutNotes notes={notes} />}
-    </Fragment>
+      {/* What it did not do or leaves alone: said under what it does, never over the diagram. */}
+      {notes.length > 0 && (
+        <p className="dc-arrange-notes" role="status">
+          <Icon name="info" size={13} />
+          <span>{notes.join(' ')}</span>
+        </p>
+      )}
+      {tunable && (
+        <div className="dc-arrange-tune">
+          {choices.length > 1 && (
+            <span className="dc-arrange-bar-direction">
+              <SegmentedControl
+                name="arrange-direction"
+                legend="Reading direction"
+                value={preview.direction}
+                options={choices}
+                onChange={(direction) => {
+                  const latest = useUiStore.getState().arrangePreview;
+                  if (!latest) return;
+                  if (latest.options[direction]) useUiStore.getState().setArrangePreview({ ...latest, direction });
+                  // Not worked out the first time (it added nothing, or the budget went on the other): asked for outright.
+                  else void rearrange({ direction });
+                }}
+              />
+              <span className="dc-tidy-bar-summary">{directionNote(preview)}</span>
+            </span>
+          )}
+          {flows.length > 0 && (
+            <label className="dc-arrange-bar-follow" title="Lay one flow out in a straight line, with the rest around it">
+              <span>Follow</span>
+              <span className="dc-arrange-menu">
+                <select
+                  aria-label="Flow to lay out in a straight line"
+                  value={preview.followed ?? ''}
+                  onChange={(event) => {
+                    // Worked out again from the same room: the preview stays up until the new one replaces it.
+                    void rearrange({ follow: event.target.value });
+                  }}
+                >
+                  <option value="">No flow</option>
+                  {flows.map((flow) => (
+                    <option key={flow.id} value={flow.id}>{flow.title}</option>
+                  ))}
+                </select>
+                <Icon name="down" size={12} />
+              </span>
+            </label>
+          )}
+          {!preview.scoped && (
+            <label className="dc-arrange-bar-follow" title="How much room the arrangement leaves between shapes">
+              <span>Spacing</span>
+              <span className="dc-arrange-menu">
+                <select aria-label="Spacing between shapes" value={preview.spacing ?? 'comfortable'} onChange={(event) => void rearrange({ spacing: event.target.value as Spacing })}>
+                  {SPACINGS.map((spacing) => (
+                    <option key={spacing.value} value={spacing.value}>{spacing.label}</option>
+                  ))}
+                </select>
+                <Icon name="down" size={12} />
+              </span>
+            </label>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

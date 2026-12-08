@@ -159,7 +159,7 @@ connector's panel, then describe the request (for HTTP, a method and path). **Ad
 editable return path with a suggested response; an async call has no reply. The colour wheel means
 automatic colour; click it to choose one.
 
-![A connector's panel: its header, Generic Call and Sync, the operation and its reply, Recovery, Route and Style, and Details.](../media/inspectors/connector-panel.png)
+![A call from Checkout to Customers with its reply drawn under it, and the connector's panel open clear of the line: its header, Generic Call and Sync, the operation and its reply, Recovery, Route and Style, and Details.](../media/guides/connector-panel.png)
 
 ### Recovery (compensation)
 
@@ -321,21 +321,25 @@ It previews first: **Apply** (`Enter`) is one undo step, **Cancel** (`Esc`) chan
 ### Arrange
 
 **Arrange diagram** in `⌘K` lays the whole view out again, so expect shapes to move. It is
-**Rearrange layout** on right-click and **Arrange Diagram** in the desktop menu bar. In its preview:
+**Rearrange layout** on right-click and **Arrange Diagram** in the desktop menu bar. Its preview is
+one card. The top row counts the shapes that move and the connector crossings before and after,
+beside **Cancel** and **Apply**:
 
-- Choose **Across →** or **Down ↓**. The bar counts the shapes that move and the connector
-  crossings before and after.
-- **Spacing** is **Snug**, **Standard** or **Roomy**: closer together for a small screen, or more
-  room between everything.
 - **Result**, **Before** and **Moves** compare the layouts; **Moves** draws a trail from each
   shape's old place to its new one.
+
+The row under it asks for the layout another way, and the preview is worked out again:
+
+- Choose **Across →** or **Down ↓**.
 - With flows, **Follow** (or **Arrange around a flow…** in `⌘K`) lays one flow out in a straight
   line and the rest around it.
+- **Spacing** is **Snug**, **Standard** or **Roomy**: closer together for a small screen, or more
+  room between everything.
 
 `⌘K` also opens the preview already set one way: **Arrange left to right**, **Arrange top down**,
 **Arrange with more room** and **Arrange snug**.
 
-![The Arrange preview following a flow: its steps in one line, the rest around it.](../media/guides/arrange-follow-flow.png)
+![The Arrange preview following the Order dinner flow across the page with Standard spacing: its steps in one line and the rest around it. The card's top row counts 14 shapes moved and offers Result, Before or Moves beside Cancel and Apply; the row under it has Across or Down, Follow and Spacing.](../media/guides/arrange-follow-flow.png)
 
 **Apply** is one undo step; **Cancel** returns the view to where it was. **Rearrange selection**
 lays out only the selected shapes.
@@ -347,8 +351,8 @@ You can still drag held shapes; **Let go** frees them.
 **Check layout** in `⌘K` finds names, captions (cut short or crowded), boundaries and spacing that
 read badly, and opens Arrange's preview with the fixes marked.
 
-On a large diagram, Tidy up and Arrange run in the background with a **Cancel**. If the bar says
-"Stopped early on a large diagram", apply what it found and run it again.
+On a large diagram, Tidy up and Arrange run in the background with a **Cancel**. If the preview
+says "Stopped early on a large diagram", apply what it found and run it again.
 
 ## Appearance
 

@@ -52,6 +52,18 @@ close it; 2.0 then continues on its own.
 
 ![Draft Canvas waiting on a tab running an older version, saying what to do there.](../media/guides/older-tab-waiting.png)
 
+### What 2.0 no longer has
+
+None of these changes a diagram: everything a 1.x diagram holds opens in 2.0 as it was drawn.
+
+| Gone in 2.0 | Use instead |
+| --- | --- |
+| **Nodi**, the desktop app's built-in companion, and `⌘J` | Your own coding agent, [connected in **Settings → AI agents**](connect-an-ai-agent.md). Nodi's layout skills are [Arrange](shapes-and-connectors.md#arrange)'s own choices. |
+| Export to Mermaid, PlantUML, C4-PlantUML, Structurizr DSL and draw.io, with **Other formats** and **Copy source as…** | The `.draftcanvas` file for the architecture, and PNG or SVG for a picture ([Export a file](#export-a-file)). Mermaid is still [imported](#importing-a-mermaid-flowchart). |
+| `read_diagram`'s `mermaid`, `plantuml` and `c4` formats, for agents | `draft` (the default), `edit` or `outline`, and `render_diagram` for a picture. An agent that asks for a removed format is refused with a hint naming these ([Agent integration](../reference/agent-integration.md)). |
+| **Smart Ink** and **Convert to shape** | The shape tools and a shape's handles. [Sketches](sketching.md) stay as drawn. |
+| Editing on a phone or in a very small window | The [viewer](viewing.md) there, and the editor in a larger window. |
+
 ## Export a file
 
 Open **Share → Export…** (`⌘⇧E`).

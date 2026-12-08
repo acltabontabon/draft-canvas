@@ -246,6 +246,8 @@ time, the canvas goes to it:
   under **Left out of this diagram**, with **Bring back**.
 - **Later** puts it off on this device until it reads differently.
 
+![Reviewing the first of three changes on a diagram of a shop: a queue that is new in the source drawn as a ghost marked From source, with the connector that would consume from it, and a bar at the foot with Existing, Proposed and Result, Later, Not relevant here and Apply.](../media/guides/sources-review.png)
+
 Something uncertain (a pairing, a reader that changed version, a removal) is marked with **?** and
 applied on its own, never with others. Before Apply, Draft Canvas looks at the source again; if it
 changed in the meantime, nothing is changed and the change is shown as it is now.

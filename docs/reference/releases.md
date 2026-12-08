@@ -19,6 +19,10 @@ are generated from it (`scripts/changelog.mjs`).
   array of `{ "file": "review-panel.png", "alt": "What it shows", "platform": "desktop" }`, where platform is
   `shared`, `desktop` or `web` and `file` is a lowercase kebab-case PNG in the same directory. The
   generator validates the images. Without a manifest there is no gallery.
+- From 2.0 on, a release's page links the command-line file `Draft-Canvas_<version>_cli.mjs` and
+  the GitHub Action under **Command line and CI** (`commandLine` in `scripts/release-notes.mjs`).
+  Nothing is written for it in the changelog. A desktop preview links the file only, and an earlier
+  release has neither.
 
 ```markdown
 ### Shared
