@@ -45,8 +45,7 @@ describe('About', () => {
   it('says what the product is and what it stands on', () => {
     render(<AboutExperience installed="1.22.0" channel="stable" releases={RELEASES} support={null} />);
     expect(screen.getByRole('heading', { name: 'Draft Canvas' })).toBeInTheDocument();
-    expect(screen.getByText('The architecture diagram you can trust.')).toBeInTheDocument();
-    for (const line of ['Freeform by nature.', 'Grounded by choice.', 'Aware by default.']) expect(screen.getByText(line)).toBeInTheDocument();
+    for (const line of ['Nobody reads the docs.', 'They’ll look at this.', 'Freeform by nature.', 'Grounded by choice.', 'Aware by default.']) expect(screen.getByText(line)).toBeInTheDocument();
     for (const principle of ['Open source', 'Local-first', 'Private by design', 'No account, no telemetry']) {
       expect(screen.getByText(principle)).toBeInTheDocument();
     }

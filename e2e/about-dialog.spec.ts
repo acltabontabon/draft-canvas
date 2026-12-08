@@ -25,7 +25,7 @@ const scrollTop = (dialog: Locator) => view(dialog).evaluate((node) => node.scro
 test('About says what the product is, links only to the product and its one way to support it', async ({ page }) => {
   const { trigger, dialog } = await openAbout(page);
   await expect(dialog).toHaveAccessibleName('About Draft Canvas');
-  await expect(dialog.getByText('The architecture diagram you can trust.')).toBeVisible();
+  await expect(dialog.getByText('Nobody reads the docs. They’ll look at this.')).toBeVisible();
   await expect(dialog.getByText('Drawn by')).toBeVisible();
 
   const notices = dialog.getByRole('link', { name: /Third-party notices/ });

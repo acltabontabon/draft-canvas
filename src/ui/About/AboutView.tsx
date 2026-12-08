@@ -77,7 +77,14 @@ export function AboutView({
               {PRODUCT.name}
             </h3>
           </div>
-          <p className="dc-about-positioning">{PRODUCT.positioning}</p>
+          <p className="dc-about-positioning">
+            {PRODUCT.positioning.map((line) => (
+              // Each sentence is a unit: the line breaks between them before it breaks inside one.
+              <Fragment key={line}>
+                <span>{line}</span>{' '}
+              </Fragment>
+            ))}
+          </p>
           <p className="dc-about-philosophy">
             {PRODUCT.philosophy.map((line) => (
               // The space sits between the sentences, not inside one, so a narrow window breaks there.

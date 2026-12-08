@@ -14,8 +14,8 @@ export const PRODUCT = {
   /** The first-run home screen's one big line. */
   motto: 'Draw it so everyone gets it.',
   tagline: 'Explain software better.',
-  /** What Draft Canvas is, in the one line About leads with. */
-  positioning: 'The architecture diagram you can trust.',
+  /** What About leads with: said together, each sentence on a line of its own where there is room. */
+  positioning: ['Nobody reads the docs.', 'They’ll look at this.'],
   /** How it goes about that: said together, in this order, wherever they are said. */
   philosophy: ['Freeform by nature.', 'Grounded by choice.', 'Aware by default.'],
   /**

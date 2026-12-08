@@ -320,6 +320,12 @@
   color: var(--dc-text);
 }
 
+/* A sentence that does not fit beside the one before it starts a line of its own, and breaks
+   inside itself only where a window is too narrow for it whole. */
+.dc-about-positioning span {
+  display: inline-block;
+}
+
 .dc-about-view .dc-about-philosophy {
   margin: 20px 0 0;
   font-family: var(--dc-about-serif);
