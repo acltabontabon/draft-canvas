@@ -186,7 +186,7 @@ export function placeCounterpart(center: { x: number; y: number }): boolean {
  * way following a Junction does. Built here rather than in `search.ts`, which lists every other
  * shape: these rows need the journey, and that module must not come to depend on this one.
  */
-export function junctionJumpCommands(file: DraftDocument): Command[] {
+export function junctionJumpCommands(file: DraftDocument, here?: DepthPath): Command[] {
   const commands: Command[] = [];
   for (const group of junctionGroups(file)) {
     for (const member of membersOf(file, group.link)) {
@@ -198,6 +198,9 @@ export function junctionJumpCommands(file: DraftDocument): Command[] {
         id: `jump-junction:${member.node.id}`,
         title: junctionName(member.node),
         group: 'jump',
+        // Without the view on screen to compare with, a place is somewhere else in the file.
+        destination: here !== undefined && samePath(member.path, here) ? 'view' : 'elsewhere',
+        glyph: 'ellipse',
         keywords: ['junction', 'linked', ...(context?.section ? [displayNameFor(context.section)] : []), ...member.owners.map(displayNameFor), ...(context?.neighbours.map(displayNameFor) ?? [])],
         // The title already says it is a Junction; the hint is where, and what it leads to.
         hint: [where, sentence].filter(Boolean).join(' · ') || 'Junction',

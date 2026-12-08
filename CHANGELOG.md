@@ -211,6 +211,14 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **A quieter `⌘K`** — The command palette opens on a few things to do next from where you are:
+  the shapes to start with on an empty view, what a selected shape or connector can do, and the
+  commands you ran last, with **Show all commands** for everything else. Search answers to the
+  words you would say (`kafka`, `postgres`, `cleanup`, `layout`), forgives a slip in a longer word,
+  and lists what it finds under **Commands**, **In this view**, **In other views**, **Flows** and
+  **Other diagrams**, best match first. Each row leads with the shape it is about, and the canvas
+  stays readable behind the palette. See
+  [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
 - **A Library that knows where it is** — The Library's page is named for what you are looking at
   (a project, a collection, **Recent**) and says that place's own numbers. One row finds, filters,
   orders and switches between gallery and list; one **New diagram** makes a diagram where you are;

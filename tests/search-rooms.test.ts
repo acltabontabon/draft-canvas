@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { rank } from '../src/commands/fuzzy';
-import { JUMP_LIMIT, jumpCommands } from '../src/commands/search';
+import { jumpCommands } from '../src/commands/search';
 import { createDocument, createNode } from '../src/document/factory';
 import type { DraftDocument } from '../src/document/types';
 import { addNodes } from '../src/document/operations';
@@ -52,10 +52,12 @@ describe('jumpCommands across rooms', () => {
     expect(jumpCommands(useEditorStore.getState().document).map((row) => row.title)).toEqual(['Orders API', 'Ledger']);
   });
 
-  it('keeps the cap and the ranking: a query is still answered by the best few, local rows first on a tie', () => {
-    const rows = rank('orders', jumpCommands(useEditorStore.getState().document, scope())).slice(0, JUMP_LIMIT);
-    expect(rows.length).toBeLessThanOrEqual(JUMP_LIMIT);
+  it('keeps the ranking: a query is still answered by the best few, local rows first on a tie', () => {
+    const rows = rank('orders', jumpCommands(useEditorStore.getState().document, scope()));
     expect(rows.map((row) => row.entry.title)).toContain('Orders worker');
+    // Each row says which heading it belongs under: the view on screen, or another one.
+    expect(rows.find((row) => row.entry.title === 'Orders API')!.entry.destination).toBe('view');
+    expect(rows.find((row) => row.entry.title === 'Orders worker')!.entry.destination).toBe('elsewhere');
   });
 
   it('picking a row from another room goes there framed on it, then selects and flashes it', async () => {

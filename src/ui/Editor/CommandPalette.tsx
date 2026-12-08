@@ -1,26 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Preset } from '../../lib/presets';
-import { rank, type RankedEntry } from '../../commands/fuzzy';
-import { commandsFor, warmCopyExports } from '../../commands/registry';
+import { rank, rankLoose, type RankedEntry } from '../../commands/fuzzy';
+import { commandsFor, technologyCommand, warmCopyExports } from '../../commands/registry';
 import { frequencyBonus, recentIds, recordUse } from '../../commands/history';
-import { JUMP_LIMIT, JUMP_RANK_PENALTY, jumpCommands } from '../../commands/search';
+import { JUMP_LIMITS, JUMP_RANK_PENALTY, jumpCommands } from '../../commands/search';
 import { junctionJumpCommands } from '../../commands/junctions';
+import { suggestionsFor } from '../../commands/suggest';
 import {
   GROUP_LABELS,
   isStage,
   type Command,
+  type CommandGroup,
   type CommandOption,
   type CommandStage,
+  type JumpDestination,
 } from '../../commands/types';
 import { useCommandContext } from '../../commands/useCommandContext';
 import type { DraftNode } from '../../document/types';
-import { MOD_SYMBOL, ariaShortcut } from '../../lib/platform';
+import { ariaShortcut } from '../../lib/platform';
 import type { FlowPlaybackController } from '../../presentation/useFlowPlayback';
 import { fileOf, useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
 import { Icon } from '../common/Icon';
 import { handOffFocus, useFocusReturn } from '../common/useFocusReturn';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
+import { PaletteGlyph } from './paletteGlyph';
+import { technologyShapes } from './toolbar/technologyShapes';
 import { useOtherDiagrams } from './useOtherDiagrams';
 
 interface CommandPaletteProps {
@@ -30,11 +35,99 @@ interface CommandPaletteProps {
   onPresent: (flowId?: string, sequenceNodeId?: string) => void;
 }
 
-/** How many recently used commands lead an empty palette. */
-const RECENT_SHOWN = 5;
-
 /** A row in the list: a top-level command, or one option of a two-step command's stage. */
 type Entry = Command | (CommandOption & { group?: undefined });
+
+/**
+ * One line of the list as it is drawn. `key` is the row's identity, kept across re-ranking and live
+ * updates: the highlight follows it, never a position in the list, so a row arriving above the
+ * highlighted one (another diagram's results, a collaborator's edit) cannot put Enter on a
+ * different command.
+ */
+interface Row {
+  key: string;
+  entry: Entry;
+  /** Highlight positions in the title. */
+  indices: number[];
+  /** The heading the row sits under; rows without one (a stage's options) have none. */
+  section?: string;
+  /** The word that matched when the title did not: "kafka" for Add Queue. */
+  via?: string;
+}
+
+/**
+ * The row that opens the whole catalogue from the short opening list. The palette's own: it runs
+ * nothing and is in no registry, so it is never ranked, recorded or offered anywhere else.
+ */
+const SHOW_ALL: CommandOption = { id: 'show-all-commands', title: 'Show all commands', run: () => {} };
+
+/** The headings of the full catalogue, in the order `CommandGroup` lists them. */
+const GROUP_ORDER = Object.keys(GROUP_LABELS) as CommandGroup[];
+
+const COMMANDS = 'Commands';
+const DESTINATION_LABELS: Record<JumpDestination, string> = {
+  view: 'In this view',
+  elsewhere: 'In other views',
+  flow: 'Flows',
+};
+/** The order headings fall back to when their best rows score the same: doing first, finding second. */
+const SECTION_ORDER = [COMMANDS, DESTINATION_LABELS.view, DESTINATION_LABELS.elsewhere, DESTINATION_LABELS.flow];
+/** How many rows each heading of places keeps (`JUMP_LIMITS`), by the heading's own words. */
+const PLACE_LIMITS: Record<string, number> = {
+  [DESTINATION_LABELS.view]: JUMP_LIMITS.view,
+  [DESTINATION_LABELS.elsewhere]: JUMP_LIMITS.elsewhere,
+  [DESTINATION_LABELS.flow]: JUMP_LIMITS.flow,
+};
+
+/** Commands listed for a query: a screenful when nothing else answers it, a few when places do. */
+const COMMANDS_ALONE = 30;
+const COMMANDS_BESIDE_PLACES = 7;
+/** How many technologies a query may add as shapes to make ("postgres" → Add PostgreSQL). */
+const TECHNOLOGIES_SHOWN = 3;
+const TECHNOLOGY_MIN_QUERY = 3;
+const TECHNOLOGY_PREFIX = 'add-technology:';
+
+/**
+ * A hint this short is context (a count, a kind, the shape's name) and reads beside the title. A
+ * longer one is a sentence about the command: it is shown for the highlighted row only, on the
+ * line under the list, so the right-hand column stays a column.
+ */
+const INLINE_HINT_MAX = 34;
+
+const groupOf = (entry: Entry) => ('group' in entry ? entry.group : undefined);
+const isPlace = (entry: Entry) => groupOf(entry) === 'jump' || groupOf(entry) === 'elsewhere';
+
+function sectionOf(entry: Entry): string {
+  const group = groupOf(entry);
+  if (group === 'elsewhere') return GROUP_LABELS.elsewhere;
+  if (group !== 'jump') return COMMANDS;
+  return DESTINATION_LABELS[('destination' in entry && entry.destination) || 'view'];
+}
+
+/** A starter's gallery category: what tells "Microservices" the architecture from a command of that name. */
+const STARTER_GROUPS: ReadonlySet<CommandGroup> = new Set(['starter', 'data', 'pattern']);
+
+/**
+ * What reads beside a row's title: its hint when that is short context, or nothing when the hint is
+ * a sentence that belongs on the detail line instead. `searching` rows have no heading to say what
+ * kind of thing they are, so a starter says its category here and its summary below.
+ */
+function contextOf(entry: Entry, searching: boolean): string | undefined {
+  const group = groupOf(entry);
+  if (searching && group && STARTER_GROUPS.has(group)) return GROUP_LABELS[group];
+  if (!entry.hint) return undefined;
+  // A place is told from its namesakes by its hint: what it is and where.
+  if (isPlace(entry)) return entry.hint;
+  if (entry.shortcut) return undefined;
+  return entry.hint.length <= INLINE_HINT_MAX ? entry.hint : undefined;
+}
+
+/** `via`, when saying it helps: the word is nowhere in what the row already shows. */
+function matchedBy(row: Row): string | undefined {
+  if (!row.via || isPlace(row.entry)) return undefined;
+  const shown = `${row.entry.title} ${row.entry.hint ?? ''}`.toLowerCase();
+  return shown.includes(row.via.toLowerCase()) ? undefined : row.via;
+}
 
 /**
  * The ⌘K command surface. One searchable list that adapts to what's selected, so a
@@ -42,6 +135,10 @@ type Entry = Command | (CommandOption & { group?: undefined });
  * connects it, `spot` spotlights it. Deterministic and offline — every row is a thin call onto a
  * store action that already exists (see `commands/registry.ts`); the palette owns nothing but
  * the list, the query, and the highlight.
+ *
+ * It opens on a short list of what is worth doing next from here (`commands/suggest.ts`), with the
+ * whole catalogue behind "Show all commands"; typing searches everything that applies, whichever
+ * list was showing.
  *
  * Deliberately not built on `Modal`: a title bar and close button are exactly the chrome a
  * palette shouldn't have. It borrows `Modal`'s conventions instead — a capture-phase Escape
@@ -87,12 +184,14 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
   // The top-level command that opened the current stage — what history records once one of its
   // options actually runs, so "Connect to… → Ledger" counts as one use of "Connect to…".
   const [stageRoot, setStageRoot] = useState<string | null>(null);
-  const [highlight, setHighlight] = useState(0);
-  const highlightRef = useRef(0);
+  // "Show all commands" was picked: the whole catalogue under its own headings, until Escape.
+  const [browsing, setBrowsing] = useState(false);
+  // The highlighted row, by its key. `null` is "the first row", which is where every new list starts.
+  const [active, setActive] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Three memos, so a keystroke only re-ranks: the commands follow the reactive slices above, the
+  // Separate memos, so a keystroke only re-ranks: the commands follow the reactive slices above, the
   // jump rows follow the file (they reach every room, which is the expensive part on a big file),
   // and only the ranking follows the query. One memo over all of it rebuilt both lists per key.
   const commands = useMemo<Command[] | null>(
@@ -101,48 +200,102 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
     // oxlint-disable-next-line react-hooks/exhaustive-deps
     [stage, buildContext, mode, selection, document, path, outer, focus, flowPlayback, selectedFlowId],
   );
+  // The opening list, worked out when the commands are: the same selection and view give the same
+  // rows in the same order for as long as the palette is open, whatever is typed and cleared again.
+  const suggestions = useMemo(
+    () => (commands ? suggestionsFor(buildContext(), commands, recentIds()) : null),
+    [commands, buildContext],
+  );
   // Jump rows answer a typed query only, so browsing never builds them.
   const searching = query.trim().length > 0;
   // Not while presenting: a jump selected the shape and left a guided flow (or its room) behind,
   // where the palette otherwise offers only presentation commands. Linked Junctions are the
   // exception: following one is how a presenter moves to where the story continues, and it
   // selects nothing.
-  const jumps = useMemo<Entry[] | null>(() => {
+  const jumps = useMemo<Command[] | null>(() => {
     if (stage || !searching) return null;
     const file = fileOf({ document, path, outer });
-    const junctions = junctionJumpCommands(file);
+    const junctions = junctionJumpCommands(file, path);
     return mode === 'present' ? junctions : [...jumpCommands(document, { file, path }), ...junctions];
   }, [stage, searching, mode, document, path, outer]);
 
   // Other diagrams found by the library's search, under this diagram's own rows; not while presenting.
   const others = useOtherDiagrams(query, !stage && searching && mode !== 'present');
 
-  const rows = useMemo<RankedEntry<Entry>[]>(() => {
-    if (stage) return rank(query, stage.options);
+  // A technology named in the query, as the shape it is: offered only where shapes can be made at
+  // all, which the catalogue itself says (a view-only diagram or a presentation lists no Add Service).
+  const canCreate = commands?.some((command) => command.id === 'add-service') ?? false;
+  const technologies = useMemo<Command[]>(
+    () =>
+      canCreate && query.trim().length >= TECHNOLOGY_MIN_QUERY
+        ? technologyShapes(query, { guess: false }).slice(0, TECHNOLOGIES_SHOWN).map(technologyCommand)
+        : [],
+    [canCreate, query],
+  );
+
+  const rows = useMemo<Row[]>(() => {
+    if (stage) return found(query, stage.options).map((row) => ({ ...row, key: `stage:${row.entry.id}` }));
     if (!commands) return [];
-    if (!query.trim()) {
-      // Browsing: the last few commands that still apply lead, then everything in its group.
-      // The same command listed twice is deliberate — "Recent" is a shortcut, not a move.
-      const byId = new Map(commands.map((command) => [command.id, command]));
-      const recent: Entry[] = recentIds()
-        .map((id) => byId.get(id))
-        .filter((command): command is Command => command !== undefined)
-        .slice(0, RECENT_SHOWN)
-        .map((command) => ({ ...command, group: 'recent' as const }));
-      return rank('', [...recent, ...commands]);
+    if (!searching) {
+      if (suggestions && !browsing) {
+        const listed: Row[] = suggestions.sections.flatMap((section) =>
+          // Keyed by the command alone: one that moves to another heading as the canvas changes
+          // (Add Queue, from "Start drawing" to "Add") is still the same row to the highlight.
+          section.commands.map((entry) => ({ key: `suggested:${entry.id}`, entry, indices: [], section: section.label })),
+        );
+        if (suggestions.omitted > 0) listed.push({ key: SHOW_ALL.id, entry: { ...SHOW_ALL, hint: `${suggestions.omitted} more` }, indices: [] });
+        return listed;
+      }
+      // Everything that applies, in the registry's order, gathered under one heading per group: the
+      // registry builds its list a part at a time, and a group it returns to would be headed twice.
+      return [...commands]
+        .sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group))
+        .map((entry) => ({ key: `${entry.group}:${entry.id}`, entry, indices: [], section: GROUP_LABELS[entry.group] }));
     }
+
     // Searching: named elements answer a typed query too, ranked alongside commands (slightly
-    // handicapped, see `JUMP_RANK_PENALTY`) and capped so a big canvas never floods the list.
-    // Frequently used commands get a small nudge — never enough to beat a better text match.
-    const groupOf = (entry: Entry) => ('group' in entry ? entry.group : undefined);
-    const ranked = rank(query, [...commands, ...(jumps ?? [])], (entry) =>
+    // handicapped, see `JUMP_RANK_PENALTY`). Frequently used commands get a small nudge — never
+    // enough to beat a better text match.
+    const ranked = found(query, [...commands, ...(jumps ?? [])], (entry) =>
       groupOf(entry) === 'jump' ? -JUMP_RANK_PENALTY : frequencyBonus(entry.id),
     );
-    let shown = 0;
-    const here = ranked.filter((row) => (groupOf(row.entry) === 'jump' ? shown++ < JUMP_LIMIT : true));
-    // Already ranked by the library's own tiers, so listed as found rather than ranked again.
-    return [...here, ...others.rows.map((entry) => ({ entry, score: 0, indices: [] }))];
-  }, [stage, query, commands, jumps, others.rows]);
+    const sections = new Map<string, RankedEntry<Entry>[]>();
+    for (const row of ranked) {
+      const label = sectionOf(row.entry);
+      const list = sections.get(label);
+      if (list) list.push(row);
+      else sections.set(label, [row]);
+    }
+    // Each heading keeps its best few, so a canvas with a hundred matching names never floods the
+    // list. The cap on commands depends on this diagram alone: other diagrams' results arrive
+    // later, and a row that was there must not vanish from under the highlight when they do.
+    const places = [...sections.keys()].some((label) => label !== COMMANDS);
+    const room = places ? COMMANDS_BESIDE_PLACES : COMMANDS_ALONE;
+    const made = (sections.get(COMMANDS) ?? []).slice(0, room);
+    // Technologies fill what room the commands leave, in the order their own table gives them.
+    const titles = new Set(commands.map((command) => command.title));
+    for (const entry of technologies) {
+      if (made.length >= room) break;
+      if (!titles.has(entry.title)) made.push({ entry, score: 0, indices: [] });
+    }
+    if (made.length > 0) sections.set(COMMANDS, made);
+    // The heading whose best row is the best match leads, so grouping never buries it: the first
+    // row of the list is always the top-ranked one. Equal bests keep the usual order.
+    const order = [...sections.entries()]
+      .map(([label, list]) => ({ label, list: label === COMMANDS ? list : list.slice(0, PLACE_LIMITS[label]) }))
+      .sort((a, b) => b.list[0]!.score - a.list[0]!.score || SECTION_ORDER.indexOf(a.label) - SECTION_ORDER.indexOf(b.label));
+    const listed: Row[] = order.flatMap(({ label, list }) =>
+      list.map((row) => ({ key: `${label}:${groupOf(row.entry) ?? ''}:${row.entry.id}`, entry: row.entry, indices: row.indices, via: row.via, section: label })),
+    );
+    // Already ranked by the library's own tiers, so listed as found rather than ranked again, last.
+    for (const entry of others.rows) listed.push({ key: `elsewhere:${entry.id}`, entry, indices: [], section: GROUP_LABELS.elsewhere });
+    return listed;
+  }, [stage, query, searching, browsing, commands, suggestions, jumps, technologies, others.rows]);
+
+  const at = active === null ? -1 : rows.findIndex((row) => row.key === active);
+  // A highlighted row that is no longer listed hands the highlight to the first row, where it shows.
+  const highlight = at >= 0 ? at : 0;
+  const activeRow = rows[highlight];
 
   // Nothing else may keep competing for the keyboard. (State starts fresh on its own: the body
   // only exists while the palette is open.)
@@ -158,30 +311,54 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
   }, [setQuickConnect]);
 
   useEffect(() => {
-    highlightRef.current = highlight;
-  }, [highlight]);
-
-  // Keep the highlight on a real row when the list shrinks underneath it.
-  useEffect(() => {
-    // Floored at 0 as well: an index that once went negative must not stay there.
-    setHighlight((index) => Math.max(0, Math.min(index, rows.length - 1)));
-  }, [rows.length]);
-
-  useEffect(() => {
-    const row = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    const list = listRef.current;
+    // The first row is under a heading that scrolls with the list: back at the top shows both.
+    if (highlight === 0) {
+      if (list) list.scrollTop = 0;
+      return;
+    }
+    const row = list?.querySelector<HTMLElement>('[aria-selected="true"]');
     // Optional call: jsdom has no scrollIntoView.
     row?.scrollIntoView?.({ block: 'nearest' });
   }, [highlight, rows]);
 
+  const leaveStage = useCallback(() => {
+    setStage(null);
+    setStageRoot(null);
+    setQuery('');
+    setActive(null);
+  }, []);
+
   const run = useCallback(
-    (entry: Entry) => {
+    (picked: Entry) => {
+      if (picked.id === SHOW_ALL.id) {
+        setBrowsing(true);
+        setActive(null);
+        return;
+      }
       const ctx = buildContext();
-      const root = stageRootRef.current ?? entry.id;
+      const root = stageRootRef.current ?? picked.id;
       // Close first: a command that opens another dialog must not end up underneath this one,
       // and a command that throws must never leave the overlay stuck open.
       // A dialog this command opens is mounted in the same render that closes the palette.
       handOffFocus(inputRef.current, returnFocusTo.current);
       setOpen(false);
+      // The list was built a moment ago; what applies is asked again now. The diagram may have gone
+      // view-only, a presentation started, or the selection changed since, in ways the list above
+      // does not re-read. A command the registry no longer offers does not run, and its current
+      // form is the one that does. Places check their own target (`search.ts`); a stage's options
+      // were made by the command that just ran.
+      let entry = picked;
+      if (!stageRef.current && !isPlace(picked)) {
+        const applicable = commandsFor(ctx);
+        const sameId = picked.id.startsWith(TECHNOLOGY_PREFIX) ? 'add-service' : picked.id;
+        const live = applicable.find((command) => command.id === sameId);
+        if (!live) {
+          ctx.ui.notify('That no longer applies here.');
+          return;
+        }
+        if (live.id === picked.id) entry = live;
+      }
       let result: void | CommandStage;
       try {
         result = entry.run(ctx);
@@ -198,26 +375,37 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
         setStage(next);
         setStageRoot(root);
         setQuery('');
-        setHighlight(0);
+        setActive(null);
         setOpen(true);
         return;
       }
-      // Only a real command earns a place in history — a jump target is a place, not an action.
-      if (!root.startsWith('jump-') && !root.startsWith('elsewhere-')) recordUse(root);
+      // Only a real command earns a place in history — a jump target is a place, not an action, and
+      // a technology is a word from this one search, with no command to list under Recent next time.
+      if (!root.startsWith('jump-') && !root.startsWith('elsewhere-') && !root.startsWith(TECHNOLOGY_PREFIX)) recordUse(root);
     },
     [buildContext, returnFocusTo, setOpen],
   );
 
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const highlightRef = useRef(highlight);
+  highlightRef.current = highlight;
   const stageRef = useRef(stage);
   stageRef.current = stage;
   const stageRootRef = useRef(stageRoot);
   stageRootRef.current = stageRoot;
   const queryRef = useRef(query);
   queryRef.current = query;
+  const browsingRef = useRef(browsing);
+  browsingRef.current = browsing;
 
   useEffect(() => {
+    const moveTo = (index: number) => {
+      const list = rowsRef.current;
+      // Clamped at both ends; on an empty list there is no row to name and the highlight stays "first".
+      const row = list[Math.max(0, Math.min(list.length - 1, index))];
+      setActive(row ? row.key : null);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       // Enter confirming an IME conversion in the search box must not run the highlighted row.
       if (isImeKeyEvent(event)) return;
@@ -232,32 +420,29 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
         case 'Escape':
           event.preventDefault();
           event.stopPropagation();
-          if (stageRef.current) {
-            setStage(null);
-            setStageRoot(null);
-            setQuery('');
-            setHighlight(0);
-          } else {
-            setOpen(false);
-          }
+          // One step back at a time: out of a picker, then out of the full catalogue to the short
+          // list it was opened from, then closed.
+          if (stageRef.current) leaveStage();
+          else if (browsingRef.current && !queryRef.current) {
+            setBrowsing(false);
+            setActive(null);
+          } else setOpen(false);
           return;
         case 'ArrowDown':
           event.preventDefault();
           event.stopPropagation();
-          // Floored at 0: on an empty list `length - 1` is -1, and a negative highlight survives
-          // the list refilling, leaving no row selected for Enter.
-          setHighlight((index) => Math.max(0, Math.min(rowsRef.current.length - 1, index + 1)));
+          moveTo(highlightRef.current + 1);
           return;
         case 'ArrowUp':
           event.preventDefault();
           event.stopPropagation();
-          setHighlight((index) => Math.max(0, index - 1));
+          moveTo(highlightRef.current - 1);
           return;
         case 'Home':
         case 'End':
           if (queryRef.current) return; // let the input move its caret
           event.preventDefault();
-          setHighlight(event.key === 'Home' ? 0 : Math.max(0, rowsRef.current.length - 1));
+          moveTo(event.key === 'Home' ? 0 : rowsRef.current.length - 1);
           return;
         case 'Enter': {
           event.preventDefault();
@@ -271,9 +456,7 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
           if (stageRef.current && !queryRef.current) {
             event.preventDefault();
             event.stopPropagation();
-            setStage(null);
-            setStageRoot(null);
-            setHighlight(0);
+            leaveStage();
           }
           return;
         case 'Tab':
@@ -286,18 +469,32 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [run, setOpen]);
+  }, [run, setOpen, leaveStage]);
 
   const placeholder = stage
     ? 'Filter…'
     : mode === 'present'
       ? 'Next step, previous step, exit…'
-      : 'Type a command, or a name to jump to…';
+      : 'Search commands, or jump to a name…';
+
+  // Consecutive rows under one heading, each a labelled group of the listbox.
+  const groups: { label?: string; rows: { row: Row; index: number }[] }[] = [];
+  rows.forEach((row, index) => {
+    const last = groups[groups.length - 1];
+    if (last && last.label === row.section) last.rows.push({ row, index });
+    else groups.push({ label: row.section, rows: [{ row, index }] });
+  });
+  // A stage whose options are not shapes has nothing to lead its rows with; an empty column would
+  // only indent them.
+  const plain = Boolean(stage) && !rows.some((row) => row.entry.glyph);
+  // What the highlighted row has to say that its own line does not show.
+  const detail = activeRow && activeRow.entry.hint && contextOf(activeRow.entry, searching) !== activeRow.entry.hint ? activeRow.entry.hint : '';
+  const stepsBack = Boolean(stage) || (browsing && !searching);
 
   return (
-    <div className="dc-palette-backdrop" onPointerDown={() => setOpen(false)}>
+    <div className="dc-palette-backdrop dc-commands-backdrop" onPointerDown={() => setOpen(false)}>
       <div
-        className="dc-palette"
+        className="dc-palette dc-commands"
         role="dialog"
         aria-modal="true"
         aria-label="Commands"
@@ -310,7 +507,12 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
       >
         <div className="dc-palette-input">
           <Icon name="search" size={16} className="dc-palette-input-icon" />
-          {stage && <span className="dc-palette-stage">{stage.prompt}</span>}
+          {stage && (
+            // The breadcrumb is the way back for a pointer, as Backspace and Escape are for keys.
+            <button type="button" className="dc-palette-stage" tabIndex={-1} title="Back to all commands" onClick={leaveStage}>
+              {stage.prompt}
+            </button>
+          )}
           <input
             ref={inputRef}
             autoFocus
@@ -324,10 +526,10 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
             aria-autocomplete="list"
             aria-label={stage ? stage.prompt : 'Search commands'}
             aria-controls="dc-palette-list"
-            aria-activedescendant={rows[highlight] ? `dc-palette-row-${highlight}` : undefined}
+            aria-activedescendant={activeRow ? `dc-palette-row-${highlight}` : undefined}
             onChange={(event) => {
               setQuery(event.target.value);
-              setHighlight(0);
+              setActive(null);
             }}
           />
         </div>
@@ -342,69 +544,97 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
             <span> {stage ? 'Clear the search, or press Backspace to go back.' : 'Try another word — add, export, present — or press Esc to close.'}</span>
           </div>
         )}
-        <div id="dc-palette-list" ref={listRef} className="dc-palette-list" role="listbox" hidden={rows.length === 0}>
-          {rows.map(({ entry, indices }, index) => {
-            const group = 'group' in entry ? entry.group : undefined;
-            const previous = rows[index - 1]?.entry;
-            const previousGroup = previous && 'group' in previous ? previous.group : undefined;
-            const showHeader = !searching && group !== undefined && group !== previousGroup;
-            return (
-              <div key={`${group ?? 'stage'}:${entry.id}`}>
-                {showHeader && (
-                  <div className="dc-palette-group" aria-hidden="true">
-                    {GROUP_LABELS[group]}
-                  </div>
-                )}
-                <div
-                  id={`dc-palette-row-${index}`}
-                  role="option"
-                  aria-selected={index === highlight}
-                  aria-keyshortcuts={ariaShortcut(entry.shortcut)}
-                  className="dc-palette-row"
-                  onPointerMove={() => {
-                    if (highlightRef.current !== index) setHighlight(index);
-                  }}
-                  onClick={() => run(entry)}
-                >
-                  <span className="dc-palette-title">{highlightTitle(entry.title, indices)}</span>
-                  {entry.hint && <span className="dc-palette-hint">{entry.hint}</span>}
-                  {searching && group && (
-                    <span className="dc-palette-tag">{GROUP_LABELS[group]}</span>
-                  )}
-                  {entry.shortcut && (
-                    <span className="dc-palette-kbd" aria-hidden="true">
-                      {entry.shortcut.split(' ').map((key, i) => (
-                        <kbd key={`${key}-${i}`}>{key}</kbd>
-                      ))}
-                    </span>
-                  )}
+        <div
+          id="dc-palette-list"
+          ref={listRef}
+          className="dc-palette-list"
+          role="listbox"
+          aria-label={stage ? stage.prompt : 'Commands'}
+          data-plain={plain || undefined}
+          hidden={rows.length === 0}
+        >
+          {groups.map((group) => (
+            <div
+              key={group.label ?? group.rows[0]!.row.key}
+              role="group"
+              aria-label={group.label}
+              className="dc-palette-section"
+              data-unlabelled={group.label ? undefined : true}
+            >
+              {group.label && (
+                <div className="dc-palette-group" aria-hidden="true">
+                  {group.label}
                 </div>
-              </div>
-            );
-          })}
+              )}
+              {group.rows.map(({ row, index }) => {
+                const { entry } = row;
+                const context = contextOf(entry, searching);
+                const matched = matchedBy(row);
+                return (
+                  <div
+                    key={row.key}
+                    id={`dc-palette-row-${index}`}
+                    role="option"
+                    aria-selected={index === highlight}
+                    aria-keyshortcuts={ariaShortcut(entry.shortcut)}
+                    className="dc-palette-row"
+                    data-quiet={entry.id === SHOW_ALL.id || undefined}
+                    onPointerMove={() => {
+                      if (highlightRef.current !== index) setActive(row.key);
+                    }}
+                    onClick={() => run(entry)}
+                  >
+                    {!plain && <PaletteGlyph entry={entry} />}
+                    <span className="dc-palette-title">{highlightTitle(entry.title, row.indices)}</span>
+                    {matched && <span className="dc-palette-via">matches {matched}</span>}
+                    {context && <span className="dc-palette-hint">{context}</span>}
+                    {/* Said with the row for a screen reader, which never sees the detail line below. */}
+                    {entry.hint && context !== entry.hint && <span className="dc-sr-only">{entry.hint}</span>}
+                    {entry.shortcut && (
+                      <span className="dc-palette-kbd" aria-hidden="true">
+                        {entry.shortcut.split(' ').map((key, i) => (
+                          <kbd key={`${key}-${i}`}>{key}</kbd>
+                        ))}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
 
+        {/* One reserved line for what the highlighted command does, so the rows above stay one line
+            each and the panel does not change height as the highlight moves. */}
+        <div className="dc-palette-detail" aria-hidden="true" hidden={rows.length === 0}>
+          {detail}
+        </div>
         <div className="dc-palette-footer" aria-hidden="true">
           <span>
             <kbd>↑</kbd>
             <kbd>↓</kbd> navigate
           </span>
           <span>
-            <kbd>↵</kbd> run
+            <kbd>↵</kbd> {activeRow && isPlace(activeRow.entry) ? 'go' : 'run'}
           </span>
           <span>
-            <kbd>Esc</kbd> {stage ? 'back' : 'close'}
+            <kbd>Esc</kbd> {stepsBack ? 'back' : 'close'}
           </span>
           <span className="dc-palette-footer-spacer" />
           {others.coverage && <span className="dc-palette-coverage">{others.coverage}</span>}
-          <span>
-            <kbd>{MOD_SYMBOL}</kbd>
-            <kbd>K</kbd>
-          </span>
         </div>
       </div>
     </div>
   );
+}
+
+/**
+ * What a query finds in `entries`, best first. A query nothing matches gets one more try that
+ * forgives a single slip ("arrnage"); a typo's guess is only ever shown when there is nothing else.
+ */
+function found<T extends CommandOption>(query: string, entries: T[], bonus?: (entry: T) => number): RankedEntry<T>[] {
+  const ranked = rank(query, entries, bonus);
+  return ranked.length > 0 ? ranked : rankLoose(query, entries, bonus);
 }
 
 /** Wraps each fuzzy-matched character in `<mark>`, merging neighbours into one run. */

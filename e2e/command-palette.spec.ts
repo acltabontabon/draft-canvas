@@ -78,6 +78,75 @@ test.describe('command palette', () => {
   });
 });
 
+test.describe('command palette — what it opens on', () => {
+  test('an empty canvas offers the shapes to start with; a selected shape, what it can do', async ({ page }) => {
+    await newCanvas(page, 'Palette opening');
+    await openPalette(page);
+    const list = page.getByRole('listbox', { name: 'Commands' });
+    await expect(list.getByRole('group', { name: 'Start drawing' })).toBeVisible();
+    await expect(page.getByRole('option', { selected: true })).toContainText('Add Service');
+    // A short list, all of it on screen without scrolling.
+    expect(await list.getByRole('option').count()).toBeLessThanOrEqual(9);
+    expect(await list.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+
+    // Enter runs the first suggestion; the new shape opens ready to name and stays selected.
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.dc-node-editor')).toBeFocused();
+    await page.keyboard.type('Payments');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.dc-node-editor')).toHaveCount(0);
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(1);
+
+    // Now the palette is about that shape, under its own name.
+    await openPalette(page);
+    const shape = list.getByRole('group', { name: 'Payments' });
+    await expect(shape.getByRole('option').first()).toContainText('Connect to…');
+    await expect(page.getByRole('option', { selected: true })).toContainText('Connect to…');
+    // What was just run is under Recent, not repeated above it.
+    await expect(list.getByRole('group', { name: 'Recent' }).getByRole('option')).toContainText('Add Service');
+  });
+
+  test('"Show all commands" opens the whole catalogue, and Escape steps back before it closes', async ({ page }) => {
+    await newCanvas(page, 'Palette browse');
+    await openPalette(page);
+    const list = page.getByRole('listbox', { name: 'Commands' });
+    await expect(list.getByRole('option', { name: /Keyboard shortcuts/ })).toHaveCount(0);
+    await page.keyboard.press('End');
+    await expect(page.getByRole('option', { selected: true })).toContainText('Show all commands');
+    await page.keyboard.press('Enter');
+    await expect(list.getByRole('option', { name: /Keyboard shortcuts/ })).toHaveCount(1);
+    await expect(list.getByRole('group', { name: 'Canvas' })).toHaveCount(1);
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Commands' })).toBeVisible();
+    await expect(list.getByRole('group', { name: 'Start drawing' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Commands' })).toBeHidden();
+  });
+
+  test('typing finds what the short list leaves out, in a developer\'s own words and through a slip', async ({ page }) => {
+    await newCanvas(page, 'Palette vocabulary');
+    await openPalette(page);
+    await page.keyboard.type('kafka');
+    const top = page.getByRole('option', { selected: true });
+    await expect(top).toContainText('Add Queue');
+    await expect(top).toContainText('matches kafka');
+    await expect(page.getByRole('option', { name: /Add Apache Kafka/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await openPalette(page);
+    await page.keyboard.type('keybaord');
+    await expect(page.getByRole('option', { selected: true })).toContainText('Keyboard shortcuts');
+    await page.keyboard.press('Escape');
+
+    // Nothing to guess from: plain words, and the way out.
+    await openPalette(page);
+    await page.keyboard.type('zzzzqq');
+    await expect(page.getByText('No matching commands.')).toBeVisible();
+    await expect(page.getByRole('option')).toHaveCount(0);
+  });
+});
+
 test.describe('command palette — contextual', () => {
   test('connects the selected node to another one, keyboard only', async ({ page }) => {
     await newCanvas(page, 'Palette connect');
@@ -140,7 +209,10 @@ test.describe('command palette — jump', () => {
     // The node's exact name outranks "Add Data Store" — the jump row is what Enter runs.
     const jump = page.getByRole('option', { selected: true });
     await expect(jump).toContainText('Data Store');
-    await expect(jump.locator('.dc-palette-tag')).toHaveText('Jump to');
+    // It is a place, filed under the view it is in, and that heading leads because its row does.
+    const here = page.getByRole('group', { name: 'In this view' });
+    await expect(here.getByRole('option', { selected: true })).toContainText('Data Store');
+    await expect(page.getByRole('listbox', { name: 'Commands' }).getByRole('group').first()).toHaveAccessibleName('In this view');
     await page.keyboard.press('Enter');
     await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(1);
     await expect(page.locator('.dc-node[data-jump-flash="true"]')).toHaveCount(1);

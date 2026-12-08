@@ -6215,6 +6215,142 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   }
 }
 
+/* The editor's own palette (`CommandPalette.tsx`), over the shell it shares with the library's
+   search. An editing tool, not a dialog: a little wider than the shell, anchored a fixed way down so
+   the search box never moves as the list under it grows and shrinks, and over a scrim light enough
+   that the diagram stays readable behind it. No blur: the canvas is what the commands are about. */
+.dc-commands-backdrop {
+  padding-top: clamp(40px, 13vh, 132px);
+  background: color-mix(in srgb, var(--dc-scrim-light) 50%, transparent);
+  backdrop-filter: none;
+}
+
+.dc-commands {
+  width: min(620px, 100%);
+  max-height: min(74vh, 620px);
+}
+
+.dc-commands .dc-palette-list {
+  padding: 4px 6px 6px;
+}
+
+/* A heading and its rows. The heading sticks while its own rows scroll under it, then leaves with them. */
+.dc-commands .dc-palette-group {
+  padding: 9px 10px 4px;
+}
+
+/* The one row that is not under a heading: "Show all commands", set off from the suggestions above. */
+.dc-palette-section + .dc-palette-section[data-unlabelled] {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--dc-border);
+}
+
+/* One line each, on one grid: what it is, its name, what tells it apart, its key. */
+.dc-commands .dc-palette-row {
+  min-height: 34px;
+  padding: 6px 10px;
+}
+
+.dc-commands .dc-palette-row[aria-selected='true']::before {
+  top: 8px;
+  bottom: 8px;
+}
+
+.dc-palette-row[data-quiet] {
+  color: var(--dc-text-muted);
+}
+
+/* The shape in miniature, or the action's icon: muted until the row is the one in hand. */
+.dc-palette-glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--dc-text-muted);
+}
+
+.dc-palette-row[aria-selected='true'] .dc-palette-glyph {
+  color: var(--dc-selection);
+}
+
+.dc-commands .dc-palette-title {
+  overflow: hidden;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+
+.dc-commands .dc-palette-hint {
+  max-width: 46%;
+  overflow: hidden;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+
+/* Why a row is here when its name has none of the typed letters: the other word it answers to. */
+.dc-palette-via {
+  flex: none;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.dc-commands .dc-palette-kbd {
+  min-width: 22px;
+  justify-content: flex-end;
+}
+
+/* The breadcrumb is a button: the pointer's way back out of a picker. */
+button.dc-palette-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.dc-palette-stage::before {
+  content: '‹';
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* What the highlighted command does, on a line of its own that is always there: the rows stay one
+   line each, and the panel keeps its height as the highlight moves. */
+.dc-palette-detail {
+  flex: none;
+  min-height: 25px;
+  padding: 8px 16px 0;
+  overflow: hidden;
+  border-top: 1px solid var(--dc-border);
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 17px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dc-commands .dc-palette-footer {
+  padding: 5px 16px 9px;
+}
+
+.dc-commands .dc-palette-detail:not([hidden]) + .dc-palette-footer {
+  border-top: 0;
+}
+
+.dc-palette-coverage {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* This room, or the whole canvas — only ever shown while standing inside a shape. */
 /* ---------------------------------------------------------- open points panel -- */
 
