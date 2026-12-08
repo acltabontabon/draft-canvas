@@ -576,7 +576,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - A source's folder is reached only through a reader someone handed over, and there are three:
   the CLI's (`cli/repo.ts`), the desktop shell's (`src-tauri/src/sources/`, asked through
   `desktop/sources.ts`) and the browser's over a picked folder (`sources/directoryReader.ts`).
-  The person picks every folder, in the system's or the browser's own dialog. Nothing matches a
+  The person picks every folder, in the system's or the browser's own dialog, or by dropping it on
+  the canvas where the browser hands the drop over as a folder handle (`ui/Editor/sourceDrop.ts`,
+  `SourceAccess.connectDropped`); the page never takes a path from a drop. Nothing matches a
   folder to a source, and where a browser has no folder picker there is no polyfill: a source comes
   in as a snapshot file (`sources/storage.ts`'s `importSnapshot`).
 - All three read a source by one set of rules, so one folder is one snapshot whichever read it:

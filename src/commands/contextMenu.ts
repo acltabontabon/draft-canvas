@@ -4,9 +4,11 @@ import { displayNameFor } from '../document/factory';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { count, selectionCount } from '../lib/plural';
 import { QUEUE_KIND_OPTION_LABELS } from '../lib/nodeKindLabels';
+import { MOD_SYMBOL } from '../lib/platform';
 import {
   canvasCommands,
   arrangeSelectionCommands,
+  commandsFor,
   createCommandAt,
   edgeCommands,
   inkCommands,
@@ -37,6 +39,9 @@ import { AROUND } from './explore';
  *
  * Each menu stays short on purpose: the one-step z-order pair and Cut are left to ⌘K and their
  * shortcuts, since right-click is for the handful of things this element is most likely to need.
+ * What a menu leaves out is one row away: every menu ends with **More…** (`moreRow`), which opens
+ * the palette on everything that applies to what was right-clicked, pickers included. It is how
+ * someone who only ever right-clicks learns the palette is there, and what it holds for this.
  */
 
 export interface ContextMenuItem {
@@ -154,7 +159,9 @@ function paneMenu(ctx: CommandContext, flowPosition: { x: number; y: number }): 
     { type: 'grid', label: 'Add here', items: shapes },
     [...pick(canvas, ['select-all']), ...pick(viewCommands(ctx), ['fit', 'outage-start', 'outage-end']), ...pick(canvas, ['tidy', 'arrange'])],
     // What acts on the whole diagram lives with the diagram, now that the header has no ⋯ for it.
-    pick(canvas, ['find-replace', 'appearance']),
+    // Connecting a source acts on the whole diagram too. On a diagram that lists none nothing else
+    // on screen leads to it: the Sources chip shows only once a source is listed.
+    [...pick(canvas, ['find-replace', 'appearance']), ...pick(openPointCommands(ctx), ['sources-connect'])],
   ]);
 }
 
@@ -341,11 +348,46 @@ function selectionMenu(ctx: CommandContext, commands: Command[]): ContextMenuEnt
   ]);
 }
 
+/** The one command behind every menu's **More…** row. */
+export const MORE_COMMANDS = 'more-commands';
+
+/**
+ * A menu's last row: the palette, opened on what applies to the target. Right-click has already
+ * selected what it was opened on (`Canvas.tsx`), so that is the palette's own Selection and
+ * Connector rows, listed as one picker under the menu's own header; Escape steps out of it to the
+ * whole palette, as from any picker. The canvas's menu (no header, nothing selected) opens the
+ * palette as ⌘K does. Not read-safe, so a read-only menu (`readSafeMenu`) never shows it.
+ */
+function moreRow(scope: string | null): Extract<ContextMenuEntry, { type: 'command' }> {
+  const command: Command = {
+    id: MORE_COMMANDS,
+    title: 'More…',
+    group: 'canvas',
+    shortcut: `${MOD_SYMBOL} K`,
+    run: (inner) => {
+      const options = scope === null ? [] : commandsFor(inner).filter((entry) => entry.group === 'selection' || entry.group === 'connector');
+      if (scope === null || options.length === 0) inner.ui.setCommandPaletteOpen(true);
+      else inner.ui.openCommandPaletteOn({ prompt: scope, options, commands: true });
+    },
+  };
+  return { type: 'command', command, label: command.title };
+}
+
+function withMore(entries: ContextMenuEntry[]): ContextMenuEntry[] {
+  const first = entries[0];
+  if (!first) return entries;
+  return [...entries, SEPARATOR, moreRow(first.type === 'header' ? first.title : null)];
+}
+
 export function contextMenuCommandsFor(
   ctx: CommandContext,
   target: ContextMenuTarget,
   flowPosition: { x: number; y: number },
 ): ContextMenuEntry[] {
+  return withMore(menuFor(ctx, target, flowPosition));
+}
+
+function menuFor(ctx: CommandContext, target: ContextMenuTarget, flowPosition: { x: number; y: number }): ContextMenuEntry[] {
   switch (target.kind) {
     case 'pane':
       return paneMenu(ctx, flowPosition);

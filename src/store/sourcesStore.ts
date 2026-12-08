@@ -163,13 +163,15 @@ export async function loadSource(sourceId: string): Promise<void> {
 /**
  * The person picks a folder, and the diagram lists it as a new source called after the folder. Both
  * or neither: a pick the diagram cannot list is forgotten again. `null` when nothing was connected.
+ * With `dropped`, the folder is one the person dropped on the canvas, as that drop handed it over
+ * (`ui/Editor/sourceDrop.ts`), and no dialog is raised.
  */
-export async function connectFolder(): Promise<{ id: string; name: string } | null> {
+export async function connectFolder(dropped?: { folder: unknown }): Promise<{ id: string; name: string } | null> {
   const reach = sourceAccess();
-  if (!reach) return null;
+  if (!reach || (dropped && !reach.connectDropped)) return null;
   const diagramId = settle();
   const id = createId(SOURCE_ID_PREFIX);
-  const picked = await reach.connect(diagramId, id);
+  const picked = dropped ? await reach.connectDropped!(diagramId, id, dropped.folder) : await reach.connect(diagramId, id);
   if (!picked) return null;
   // The dialog was up for as long as the person took: the diagram may be another one by now.
   if (openId() !== diagramId || connectSource(picked.name, id) === null) {

@@ -46,6 +46,7 @@ import { JunctionPeek } from '../../canvas/JunctionPeek';
 import { JunctionPlacing, JunctionTrail } from './JunctionTrail';
 import { CameFrom } from './CameFrom';
 import { usePendingFocus } from './usePendingFocus';
+import { sourceDropOf, takeSourceDrop } from './sourceDrop';
 import { handleSequenceKey } from '../../canvas/sequence/sequenceKeys';
 import { sequenceActions, sequenceSeatAt } from '../../store/sequenceActions';
 import { isLinkable } from '../../document/sequenceLinks';
@@ -620,6 +621,13 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       event.preventDefault();
       // Nothing is brought in while the diagram is presented or read (`store/authoring.ts`).
       if (modalIsOpen() || !authoringNow()) return;
+      // A folder of source or a discovery snapshot connects a source (`sourceDrop.ts`); a `.json`
+      // that turns out to be neither comes back here as the file import it always was.
+      const source = sourceDropOf(event.dataTransfer);
+      if (source) {
+        void takeSourceDrop(source, (file) => void importDroppedFile(file, session));
+        return;
+      }
       const file = event.dataTransfer?.files[0];
       if (file) {
         void importDroppedFile(file, session);

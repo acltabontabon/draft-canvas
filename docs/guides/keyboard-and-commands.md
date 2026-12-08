@@ -82,6 +82,10 @@ named shapes, connectors and flows in any room, and inserts
 [starters](getting-started.md#start-from-a-starter) once the gallery is loaded. With shapes selected,
 it also aligns, distributes and matches sizes.
 
+Every right-click menu ends with **More…**, which opens the palette on everything that applies to
+what you right-clicked, including the steps a menu leaves out, such as **Connect to…**. `Esc` steps
+out to the whole palette. On the empty canvas, **More…** is the same as `⌘K`.
+
 ![The command palette finding Add Queue.](../media/guides/command-palette.png)
 
 With one Service, Data Store, Queue, Actor, Component or Artifact selected, **Draw this in another

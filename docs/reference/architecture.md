@@ -233,7 +233,10 @@ hands and nothing else. `tests/experience.test.ts` holds every row, and
 `commands/registry.ts` derives commands from selection, mode and document on demand; each calls one
 existing store action. The context menu (`commands/contextMenu.ts`) is a flat, curated subset of the
 same commands, sometimes with shorter labels. It leaves out any command that opens a follow-up picker
-(a `CommandStage`, such as **Connect to…**).
+(a `CommandStage`, such as **Connect to…**). Every menu ends with **More…**, which opens the palette
+on everything that applies to what was right-clicked (a stage marked `commands`, whose choices are
+recorded as themselves), or on the whole palette from the canvas. That row is how what a menu leaves
+out stays one step away from the menu.
 
 ## Derived capabilities
 

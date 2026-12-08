@@ -216,6 +216,13 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   one, and never moves by itself. Text, menus, panels and buttons keep your system's pointer, and
   **Draft Canvas pointers on the canvas** in **Appearance → Canvas** turns it off everywhere. See
   [Pointers](docs/guides/accessibility.md#pointers).
+- **More… in every right-click menu** — The last row of a shape's, a connector's or a selection's
+  menu opens `⌘K` on everything that applies to it, including what the menu leaves out, such as
+  **Connect to…**. On the empty canvas it opens `⌘K` itself. See
+  [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
+- **Connect a source from the canvas** — **Connect a source…** is on the canvas's right-click
+  menu, and in a browser that can read folders, a folder of source or a snapshot file dropped on
+  the canvas connects it. See [Connect a source](docs/guides/connected-sources.md#connect-a-source).
 
 #### Changed
 

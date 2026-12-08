@@ -82,17 +82,22 @@ export function browserSourceAccess(): SourceAccess | null {
   const held = new Map<string, PickedFolder>();
   const keyOf = (diagramId: string, sourceId: string) => JSON.stringify([diagramId, sourceId]);
 
-  const connect: SourceAccess['connect'] = async (diagramId, sourceId) => {
-    const folder = await pick();
-    if (!folder) return null;
+  const keep = async (diagramId: string, sourceId: string, folder: PickedFolder) => {
     held.set(keyOf(diagramId, sourceId), folder);
     await writeFolder(diagramId, sourceId, folder, folder.name);
     await writeScope(diagramId, sourceId, '');
     return { name: folder.name };
   };
+  const connect: SourceAccess['connect'] = async (diagramId, sourceId) => {
+    const folder = await pick();
+    return folder ? keep(diagramId, sourceId, folder) : null;
+  };
 
   return {
     connect,
+    // A dropped folder is handed over by the drop itself, as the picker hands one over: the person
+    // chose it. The browser grants reading it with the drop, and is asked again in a later session.
+    connectDropped: async (diagramId, sourceId, dropped) => (isFolder(dropped) ? keep(diagramId, sourceId, dropped) : null),
     reconnect: async (diagramId, sourceId) => {
       const picked = await connect(diagramId, sourceId);
       return picked ? { name: picked.name, commit: 'unknown' } : null;

@@ -55,6 +55,13 @@ export interface ObservedSource {
 export interface SourceAccess {
   /** The person picks a folder for a source. `null` when they do not. The name is the folder's own, as a suggestion. */
   connect(documentKey: string, sourceId: string): Promise<{ name: string } | null>;
+  /**
+   * A folder the person dropped on the canvas, as the browser handed it over in that drop (a
+   * directory handle), kept as `connect` keeps a picked one. `null` when it is not a folder this
+   * access can keep. Absent where a drop hands over no folder (the desktop shell takes file drops
+   * itself, and the page holds no path).
+   */
+  connectDropped?(documentKey: string, sourceId: string, dropped: unknown): Promise<{ name: string } | null>;
   /** The person picks a folder again for a source the diagram already lists. `commit` is the one its last snapshot was read at. */
   reconnect(documentKey: string, sourceId: string, commit?: string): Promise<{ name: string; commit: CommitHint } | null>;
   /**

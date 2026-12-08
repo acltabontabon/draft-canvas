@@ -10,7 +10,7 @@ vi.mock('../../src/lib/preferences', () => ({
   removePreference: (key: string) => void preferences.delete(key),
 }));
 
-import { contextMenuCommandsFor, menuItemsOf } from '../../src/commands/contextMenu';
+import { contextMenuCommandsFor, menuItemsOf, MORE_COMMANDS } from '../../src/commands/contextMenu';
 import { commandsFor } from '../../src/commands/registry';
 import { shortcutCatalog, shortcutFor } from '../../src/commands/shortcutLookup';
 import { roomsOf } from '../../src/depth/tree';
@@ -197,7 +197,11 @@ describe('no way left to turn a sketch into a shape', () => {
   it('a stroke’s right-click menu erases it and offers no conversion', () => {
     useUiStore.getState().setInkSelection(strokeIds().slice(0, 1));
     const menu = menuItemsOf(contextMenuCommandsFor(stubContext(), { kind: 'ink' }, { x: 0, y: 0 }));
-    expect(menu.map((item) => item.command.id)).toEqual(['ink-delete']);
+    // More… ends every menu; it opens the palette on the same strokes, where there is no conversion either.
+    expect(menu.map((item) => item.command.id)).toEqual(['ink-delete', MORE_COMMANDS]);
+    menu.find((item) => item.command.id === MORE_COMMANDS)!.command.run(stubContext());
+    const offered = useUiStore.getState().commandPaletteStage?.options.map((option) => option.id) ?? [];
+    expect(offered.filter((id) => /smart|convert|recogni/.test(id))).toEqual([]);
   });
 
   it('P is the Pencil and only the Pencil: pressed again, the same pen is still in hand', () => {
