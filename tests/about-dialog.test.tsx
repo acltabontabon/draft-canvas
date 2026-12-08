@@ -125,7 +125,7 @@ describe('the installed version', () => {
 
   it('this build’s own About names its own version', () => {
     render(<AboutDialog />);
-    expect(screen.getByText(new RegExp(`^Version ${PRODUCT.version.replace(/[.+]/g, '\\$&')},`))).toBeInTheDocument();
+    expect(screen.getByText((text) => text.startsWith(`Version ${PRODUCT.version},`))).toBeInTheDocument();
   });
 });
 

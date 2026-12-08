@@ -146,7 +146,8 @@ describe('What’s New', () => {
     useUiStore.setState({ aboutOpen: true, aboutView: 'whats-new' });
     const { baseElement } = render(<AboutDialog />);
     const shown = applicableReleases(PRODUCT.version);
-    expect(screen.getAllByRole('heading', { level: 3 })[0]!.getAttribute('aria-label')).toMatch(new RegExp(`version ${shown[0]!.version.replace(/[.+]/g, '\\$&')}$`, 'i'));
+    const leading = screen.getAllByRole('heading', { level: 3 })[0]!.getAttribute('aria-label') ?? '';
+    expect(leading.toLowerCase().endsWith(`version ${shown[0]!.version}`.toLowerCase())).toBe(true);
     for (const release of PRODUCT_RELEASES) {
       if (!shown.includes(release)) expect(baseElement.querySelector(`[data-release="${release.version}"]`)).toBeNull();
     }
