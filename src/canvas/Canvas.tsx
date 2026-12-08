@@ -32,6 +32,7 @@ import { pathKey } from '../depth/tree';
 
 import { beatOf, dimming, stagingOf, storyOn } from '../presentation/scene';
 import { BuildUpStyles } from './BuildUpStyles';
+import { OpeningWatch } from './OpeningWatch';
 import { StoryStyles } from './StoryStyles';
 import { FramePreview } from './FramePreview';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
@@ -594,6 +595,9 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     if (viewport) void setViewport(viewport, { duration: 0 });
     useUiStore.getState().clearOpenFit(documentId);
   }, [inRoom, openFitDocumentId, documentId, documentNodes, openFitWidth, openFitHeight, setViewport]);
+  // This canvas's diagram is the one arriving behind the opening veil: `OpeningWatch` is mounted
+  // for that moment only, to say when it is drawn.
+  const arriving = useUiStore((state) => state.opening?.id === documentId);
 
   const tracing = useUiStore((state) => state.flowTrace !== null);
   // One answer for everything that draws: the editor is on screen, nothing is being presented
@@ -2557,6 +2561,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         forceColorMode={theme.name}
         connectionLineStyle={connectionLineStyle}
       >
+        {arriving && <OpeningWatch documentId={documentId} empty={documentNodes.length === 0} />}
         {grid !== 'none' && (
           <CanvasGrid grid={grid} color={theme.grid} bleed={authoring} />
         )}

@@ -7455,98 +7455,233 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   }
 }
 
-/* The editor's chunk still on its way (`ui/common/DrawingLoader.tsx`): a tiny diagram that draws
-   itself — a card, another card, the wire between them — rests a moment, fades and draws again.
-   Nothing shows for the first 300ms; a sign that flashes for a fast load is worse than none. */
+/* ── Waiting ─────────────────────────────────────────────────────────────────────────────────────
+   One sign wherever something is on its way (`ui/common/DrawingLoader.tsx`): a tiny diagram that
+   draws itself, the product's own mark. A card, the wire down from it, the turn, the card it reaches;
+   a rest, a fade, and again.
+
+   Boxes and lines moved by `transform` and `opacity` only. Those two keep animating while the
+   page's own thread is busy putting the editor together, which is exactly when the mark is watched;
+   a stroke-dash drawing stood still then. Sized in `em`: one mark for a screen and for a line. */
+.dc-loading-mark {
+  --dc-loading-stroke: 1.5px;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 4em;
+  height: 3em;
+  font-size: 16px;
+}
+
+.dc-loading-mark > * {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.dc-loading-mark-card {
+  width: 1.875em;
+  height: 1.25em;
+  border: var(--dc-loading-stroke) solid var(--dc-selection);
+  border-radius: 0.3em;
+}
+
+.dc-loading-mark-card:first-child {
+  top: 0;
+  left: 0;
+}
+
+.dc-loading-mark-card:last-child {
+  right: 0;
+  bottom: 0;
+  border-color: var(--dc-text-faint);
+}
+
+/* The wire leaves the first card's foot and meets the second at its middle, as the mark's does. */
+.dc-loading-mark-down,
+.dc-loading-mark-across {
+  left: calc(0.9375em - var(--dc-loading-stroke) / 2);
+  background: var(--dc-selection);
+  border-radius: var(--dc-loading-stroke);
+}
+
+.dc-loading-mark-down {
+  top: 1.25em;
+  width: var(--dc-loading-stroke);
+  height: calc(1.125em + var(--dc-loading-stroke) / 2);
+  transform-origin: top;
+}
+
+.dc-loading-mark-across {
+  top: calc(2.375em - var(--dc-loading-stroke) / 2);
+  width: calc(1.1875em + var(--dc-loading-stroke) / 2);
+  height: var(--dc-loading-stroke);
+  transform-origin: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dc-loading-mark > * {
+    animation: 1800ms var(--dc-ease-in-out) infinite both;
+  }
+
+  .dc-loading-mark-card:first-child {
+    animation-name: dc-loading-card-a;
+  }
+
+  .dc-loading-mark-down {
+    animation-name: dc-loading-down;
+  }
+
+  .dc-loading-mark-across {
+    animation-name: dc-loading-across;
+  }
+
+  .dc-loading-mark-card:last-child {
+    animation-name: dc-loading-card-b;
+  }
+}
+
+/* One timeline per part on the same 1.8s loop: each arrives in its turn, the wire before the card
+   it reaches (the order a connector draws in everywhere else), all hold, all fade together, and the
+   empty beat before the loop restarts reads as turning the page. */
+@keyframes dc-loading-card-a {
+  0% { opacity: 0; transform: translateY(0.18em); }
+  20%, 78% { opacity: 1; transform: none; }
+  92%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes dc-loading-down {
+  0%, 18% { opacity: 0; transform: scaleY(0); }
+  19% { opacity: 1; transform: scaleY(0); }
+  34%, 78% { opacity: 1; transform: none; }
+  92%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes dc-loading-across {
+  0%, 33% { opacity: 0; transform: scaleX(0); }
+  34% { opacity: 1; transform: scaleX(0); }
+  48%, 78% { opacity: 1; transform: none; }
+  92%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes dc-loading-card-b {
+  0%, 46% { opacity: 0; transform: translateX(-0.18em); }
+  62%, 78% { opacity: 1; transform: none; }
+  92%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes dc-loading-shown {
+  to {
+    opacity: 1;
+  }
+}
+
+/* A whole screen still arriving (`DrawingLoader`): the canvas ground, then the mark. Nothing but the
+   ground shows for the first beat; a sign that flashes for a fast load is worse than none. */
 .dc-editor-loading {
   display: grid;
   place-items: center;
 }
 
-.dc-drawing-loader {
-  overflow: visible;
+.dc-editor-loading .dc-loading-mark {
   opacity: 0;
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
-.dc-drawing-loader-card {
-  stroke: var(--dc-text-faint);
-  stroke-width: 1.25;
+/* A part of a screen still arriving (`Loading`): the mark at the height of the words it sits
+   before, in whatever line they are already set, so no place that says it is waiting is laid out
+   again to say so. */
+.dc-loading-mark[data-size='line'] {
+  --dc-loading-stroke: 1.25px;
+  margin-inline-end: 9px;
+  font-size: 5px;
+  vertical-align: -2px;
 }
 
-.dc-drawing-loader-wire,
-.dc-drawing-loader-head {
-  stroke: var(--dc-selection);
-  stroke-width: 1.5;
+/* What a diagram arrives behind (`ui/common/OpeningVeil.tsx`): the canvas ground fades in over
+   the screen being left, which is replaced only once it is covered (`store/openingCover.ts` waits
+   out this same `--dc-dur-fast`), stays while the editor is put together underneath, and dissolves
+   once the canvas is drawn. Leaving and arriving both fade; neither is a cut.
+   Under any dialog, so one opened over an arriving diagram (an invitation being accepted) stays in
+   front. It is paint only and never takes the pointer: what is under it answers exactly as it did
+   before there was a veil, so neither the wait nor the dissolve holds anyone back. */
+.dc-opening-veil {
+  position: fixed;
+  inset: 0;
+  z-index: var(--dc-z-veil);
+  display: grid;
+  place-items: center;
+  background: var(--dc-canvas);
+  pointer-events: none;
+}
+
+/* The mark and the name wait a beat before they show, as the screen loader does: an open that is
+   ready at once is the ground and a dissolve, with nothing flashed in between. */
+.dc-opening-card {
+  display: grid;
+  justify-items: center;
+  max-width: min(560px, 80vw);
+  opacity: 0;
+}
+
+.dc-opening-word {
+  margin: 22px 0 6px;
+  color: var(--dc-text-faint);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* The name as the toolbar will write it a moment later: the same italic serif. */
+.dc-opening-title {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dc-text);
+  font-family: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-size: 22px;
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .dc-drawing-loader {
-  animation: dc-loading-shown 240ms ease-out 300ms forwards;
+  .dc-editor-loading .dc-loading-mark,
+  .dc-opening-card {
+    animation: dc-loading-shown 240ms ease-out var(--dc-dur) forwards;
   }
 
-  .dc-drawing-loader > * {
-  stroke-dasharray: 1 1;
-  stroke-dashoffset: 1;
-  animation: 1800ms var(--dc-ease-in-out) 300ms infinite;
+  .dc-opening-veil {
+    animation: dc-opening-in var(--dc-dur-fast) ease-out both;
   }
 
-  .dc-drawing-loader-card:nth-of-type(1) {
-  animation-name: dc-loading-card-a;
-  }
-
-  .dc-drawing-loader-card:nth-of-type(2) {
-  animation-name: dc-loading-card-b;
-  }
-
-  .dc-drawing-loader-wire {
-  animation-name: dc-loading-wire;
-  }
-
-  .dc-drawing-loader-head {
-  animation-name: dc-loading-head;
+  .dc-opening-veil[data-leaving] {
+    animation: dc-opening-out var(--dc-dur-slow) var(--dc-ease-out) forwards;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dc-drawing-loader {
-  animation: dc-loading-shown 1ms linear 300ms forwards;
+  .dc-editor-loading .dc-loading-mark,
+  .dc-opening-card {
+    animation: dc-loading-shown 1ms linear var(--dc-dur) forwards;
+  }
+
+  .dc-opening-veil[data-leaving] {
+    visibility: hidden;
   }
 }
 
-@keyframes dc-loading-shown {
+@keyframes dc-opening-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dc-opening-out {
   to {
-  opacity: 1;
+    opacity: 0;
   }
-}
-
-/* One timeline per stroke on the same 1.8s loop: each draws in its turn, all hold, all fade
-   together, and the empty beat before the loop restarts reads as turning the page. A stroke waiting
-   its turn is transparent too — a round cap on an undrawn dash would still leave a dot. */
-@keyframes dc-loading-card-a {
-  0% { stroke-dashoffset: 1; opacity: 0; }
-  24%, 78% { stroke-dashoffset: 0; opacity: 1; }
-  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
-}
-
-@keyframes dc-loading-card-b {
-  0%, 16% { stroke-dashoffset: 1; opacity: 0; }
-  40%, 78% { stroke-dashoffset: 0; opacity: 1; }
-  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
-}
-
-@keyframes dc-loading-wire {
-  0%, 40% { stroke-dashoffset: 1; opacity: 0; }
-  58%, 78% { stroke-dashoffset: 0; opacity: 1; }
-  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
-}
-
-@keyframes dc-loading-head {
-  0%, 56% { stroke-dashoffset: 1; opacity: 0; }
-  64%, 78% { stroke-dashoffset: 0; opacity: 1; }
-  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
 }
 
 /* ── The Pencil in the create rail ───────────────────────────────────────────────────────────────

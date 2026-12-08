@@ -7,6 +7,7 @@ import { useGalleryStore } from '../../store/galleryStore';
 import { useStyleStore } from '../../store/styleStore';
 import { useUiStore } from '../../store/uiStore';
 import { Button } from '../common/Button';
+import { LoadingMark } from '../common/DrawingLoader';
 import { Icon } from '../common/Icon';
 import { CompactPrefs, Hint, SettingsSection } from './layout';
 import { SectionHeadingLevel } from './sectionHeading';
@@ -91,7 +92,7 @@ export function StylePacks({ theme, onAdded }: { theme: ThemeName; onAdded: (han
         </ul>
       ) : (
         <p className="dc-look-status" data-quiet="">
-          <span>{busy ? 'Loading style packs…' : 'None in the gallery yet.'}</span>
+          <span>{busy && <LoadingMark size="line" />}{busy ? 'Loading style packs…' : 'None in the gallery yet.'}</span>
         </p>
       )}
     </section>

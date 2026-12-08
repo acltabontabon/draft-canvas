@@ -18,6 +18,7 @@ import { installDesktopHistory } from './history';
 import { installRemoteHistory } from './remoteHistory';
 import { installDesktopSources } from './sources';
 import { setDesktopController } from './useDesktop';
+import { installWebviewMenu } from './webviewMenu';
 import { setSourceEditorReach } from '../store/sourceEditor';
 import { setFullscreenHost } from '../lib/fullscreen';
 
@@ -85,6 +86,8 @@ const ui: DesktopUi = {
  * reached the app falls back to being the web app in a window, which still works — and says why.
  */
 export async function bootDesktop(): Promise<void> {
+  // Before the shell is reached, and whether or not it is: this is a window of the app either way.
+  installWebviewMenu();
   try {
     const nativeApi = createTauriApi();
     const api: DesktopApi = { ...nativeApi, saveAs: createExplorerSaver(nativeApi, desktopStore) };

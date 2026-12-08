@@ -924,6 +924,13 @@ export interface UiStore {
    */
   openFitDocumentId: string | null;
   /**
+   * A diagram on its way to the screen: set as it arrives (`arriveWith`), cleared the moment its
+   * canvas is drawn and fitted (`canvas/OpeningWatch.tsx`). While it is set the opening veil
+   * (`ui/common/OpeningVeil.tsx`) covers the editor being put together underneath, so what is seen
+   * is one picture arriving and never its parts. Transient: never saved, undone, shared or exported.
+   */
+  opening: { id: string; title: string } | null;
+  /**
    * A one-shot request for the Export dialog to open with "Selection only" already checked —
    * how the palette's "Export selection…" reaches a dialog that otherwise owns that toggle
    * locally. Consumed (cleared) by `ExportDialog` the moment it opens.
@@ -1167,6 +1174,10 @@ export interface UiStore {
   /** Consumes the pending fit for `documentId` — a no-op if a newer request has already replaced
    *  it, so a stale caller can never clear a request that isn't its own. */
   clearOpenFit: (documentId: string) => void;
+  /** A diagram is arriving: the opening veil goes up until `endOpening` says it is drawn. */
+  beginOpening: (documentId: string, title: string) => void;
+  /** Lifts the opening veil. With an id, only that diagram's: a stale caller never lifts another's. */
+  endOpening: (documentId?: string) => void;
   /** Identity-preserving: an offer equal in trigger, rule, anchor and neighborhood keeps the node
    *  and edge ids already held (re-keying the fresh geometry onto them), so unrelated document
    *  changes never re-mint a ghost's React keys. */
@@ -1392,6 +1403,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   makeRoom: null,
   legendShown: initialLegendShown(),
   openFitDocumentId: null,
+  opening: null,
   continuation: null,
   agentPreview: null,
   proposalPreview: null,
@@ -1667,6 +1679,10 @@ export const useUiStore = create<UiStore>((set, get) => ({
   requestOpenFit: (documentId) => set({ openFitDocumentId: documentId }),
   clearOpenFit: (documentId) =>
     set((state) => (state.openFitDocumentId === documentId ? { openFitDocumentId: null } : state)),
+  // The same diagram raised twice (a door, then `arriveWith`) is one veil, not a second one.
+  beginOpening: (id, title) => set((state) => (state.opening?.id === id && state.opening.title === title ? state : { opening: { id, title } })),
+  endOpening: (documentId) =>
+    set((state) => (state.opening && (documentId === undefined || state.opening.id === documentId) ? { opening: null } : state)),
   setAgentPreview: (agentPreview) => set({ agentPreview }),
   setProposalPreview: (proposalPreview) => set({ proposalPreview }),
   setSourcePreview: (sourcePreview) => set({ sourcePreview }),

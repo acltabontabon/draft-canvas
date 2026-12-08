@@ -211,6 +211,12 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **Diagrams open in one piece** — Opening a diagram no longer cuts to a canvas still putting
+  itself together, shapes first and connectors a moment after. The screen you are leaving fades
+  out, the canvas stays covered while it is drawn, with a small diagram drawing itself and the
+  name of what is opening if the wait is long enough to read, and then the whole picture fades
+  in. The same sign now shows wherever something is on its way: the Library, a folder being
+  opened, history, proposals and style packs.
 - **A Library that knows where it is** — The Library's page is named for what you are looking at
   (a project, a collection, **Recent**) and says that place's own numbers. One row finds, filters,
   orders and switches between gallery and list; one **New diagram** makes a diagram where you are;
@@ -360,6 +366,12 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   moves when motion is reduced. <!-- highlight -->
 - **Connect your agent** — Settings → AI agents opens on whether an agent is connected, with
   one-click setup for an agent found on your computer.
+
+#### Fixed
+
+- **No browser menu on right-click** — Right-clicking where Draft Canvas has no menu of its own
+  (Home, the toolbar, the empty part of a panel) showed the webview's: Back, Refresh, Save as and
+  Print. It no longer appears. Text fields keep the system's menu for cut, copy, paste and spelling.
 
 #### Removed
 

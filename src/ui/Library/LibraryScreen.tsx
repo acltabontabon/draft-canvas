@@ -14,6 +14,7 @@ import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { useUiStore } from '../../store/uiStore';
 import type { DocumentSession } from '../../store/useDocumentSession';
 import { Button } from '../common/Button';
+import { LoadingMark } from '../common/DrawingLoader';
 import { Modal } from '../common/LazyModal';
 import { notifyLoadFailure } from '../common/notifyLoadFailure';
 import { FirstRunHome } from './FirstRunHome';
@@ -456,6 +457,8 @@ function StorageOpening() {
   }, []);
   return (
     <p className="dc-muted dc-library-empty" role="status">
+      {/* Waiting, not stuck: once an older tab is known to hold storage, nothing here is on its way. */}
+      {!blocked && <LoadingMark size="line" />}
       {blocked
         ? BLOCKED_BY_OLDER_TAB
         : slow

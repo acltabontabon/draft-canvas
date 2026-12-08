@@ -130,6 +130,27 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Memoized routing and crossing plans must not retain planner scratch data through closures.
   Build returned lookup objects in module-level functions, as `planOf` in `crossings.ts` does.
 
+### Waiting
+
+- There is one sign for waiting: `LoadingMark` (`ui/common/DrawingLoader.tsx`), the product's mark
+  drawing itself. A screen still arriving is `DrawingLoader`; a line that says something is on its
+  way is `Loading`, or the mark with `size="line"` before the words already there. No spinner,
+  and no second animation for a wait. It moves by `transform` and `opacity` only, so it keeps
+  moving while the page's own thread is busy; do not draw it with stroke dashes or as an SVG.
+- A diagram arrives behind the opening veil (`ui/common/OpeningVeil.tsx`), and the screen it
+  replaces leaves under it: neither is a cut. A door in `useDocumentSession.ts` awaits `coverFor`
+  last before the block that puts the document into the editor (it raises `uiStore.opening` and
+  waits out the veil's fade in, `store/openingCover.ts`), `arriveWith` holds the veil, and
+  `canvas/OpeningWatch.tsx` lowers it once every shape is measured and the opening fit is applied.
+  `opening` is transient: never saved, undone, shared or exported. A new way to put a diagram on
+  screen does both; nothing else raises the veil, and the canvas already on screen taking a newer
+  copy of itself never does.
+- That fade in (`--dc-dur-fast`) is the only wait the veil may add to an open, and none where
+  there is no veil or motion is reduced. It is never left up: it is paint only and never takes the
+  pointer, a superseded open lowers its own, an `ErrorBoundary` that catches lowers it, so does
+  leaving the diagram, and `OPENING_HANG_MS` is only a hang guard. `OpeningWatch` is mounted only while a diagram is
+  arriving: `useNodesInitialized` looks over every node on each canvas update.
+
 ### Open points, connectors and presentation
 
 - Open points are root-only metadata attached by element id. They must not affect routing, node
