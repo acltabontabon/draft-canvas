@@ -2585,7 +2585,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         forceColorMode={theme.name}
         connectionLineStyle={connectionLineStyle}
       >
-        {arriving && <OpeningWatch documentId={documentId} empty={documentNodes.length === 0} />}
+        {arriving && <OpeningWatch documentId={documentId} empty={documentNodes.length === 0} inRoom={inRoom} />}
         {grid !== 'none' && (
           <CanvasGrid grid={grid} color={theme.grid} bleed={authoring} />
         )}

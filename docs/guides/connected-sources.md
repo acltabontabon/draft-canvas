@@ -18,7 +18,8 @@ panel opens in the corner of the canvas.
 
 In a browser that can read folders, you can also drop a folder of source on the canvas: it is
 connected as if you had chosen it in the folder dialog, and the panel opens on it. Dropping a
-snapshot file brings it in the same way. In the desktop app, use **Connect a folder…**.
+snapshot file brings it in the same way. In the desktop app, a file dropped on the window opens
+only if it is a diagram: use **Connect a folder…** or **Import a snapshot…** instead.
 
 - **Connect a folder…** opens the system's own folder dialog. The diagram lists the folder as a
   source, named after it. Nothing is read yet. A folder that is more than one project, or no

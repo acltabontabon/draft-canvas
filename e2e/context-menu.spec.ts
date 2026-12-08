@@ -519,6 +519,23 @@ test.describe('context menu — keyboard-only operation', () => {
     await expect(menu(page)).toBeVisible();
   });
 
+  test('More… opens the palette on the shape, and closing it gives focus back to where the menu was opened', async ({ page }) => {
+    await newCanvas(page, 'Context menu more focus');
+    await create(page, 'Service', { x: 400, y: 300 });
+    await page.locator('.dc-node').first().click();
+    const opener = await page.evaluateHandle(() => document.activeElement);
+    await page.keyboard.press('Shift+F10');
+    await menu(page).getByRole('menuitem', { name: /^More…/ }).click();
+    await expect(page.locator('.dc-palette-stage')).toBeVisible();
+    // Out of the shape's commands to the whole palette, then closed.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-palette-stage')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-palette')).toHaveCount(0);
+    // The menu and the palette closed in one render once, and focus fell to the page body.
+    expect(await opener.evaluate((element) => element === document.activeElement && element !== document.body)).toBe(true);
+  });
+
   test('Escape closes the keyboard-opened menu with no change', async ({ page }) => {
     await newCanvas(page, 'Context menu keyboard escape');
     await create(page, 'Service', { x: 400, y: 300 });

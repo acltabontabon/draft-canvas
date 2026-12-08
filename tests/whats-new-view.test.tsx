@@ -436,6 +436,21 @@ describe('moving about', () => {
     expect(useUiStore.getState().aboutOpen).toBe(false);
   });
 
+  it('Escape empties a search with focus outside the history too, on Close', async () => {
+    const user = userEvent.setup();
+    open('2.0.0', 'history');
+    await user.type(screen.getByRole('searchbox'), 'viewer');
+    // `Modal` stands aside while the search is marked, so whatever has focus, Escape must still do
+    // something: it used to do nothing at all from here.
+    screen.getByRole('button', { name: 'Close' }).focus();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    expect(useUiStore.getState().aboutOpen).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(useUiStore.getState().aboutOpen).toBe(false);
+  });
+
   it('opens where it is asked to, and starts over each time it is opened', async () => {
     const user = userEvent.setup();
     useUiStore.getState().setAboutOpen(true, 'history');

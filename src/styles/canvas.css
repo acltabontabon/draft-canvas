@@ -5992,7 +5992,7 @@
 
 /* While a shape is still to be picked, what can be taken down says so under the pointer. */
 .dc-canvas[data-outage='on'] .react-flow__node {
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 /*
@@ -6614,9 +6614,12 @@
 }
 
 /* Reading and presenting, a drag on the canvas moves the view: four corners frame it, and close
-   on it while it is held. The middle button pans the same way while drawing. */
+   on it while it is held. The middle button pans the same way while drawing. Tracing a flow is
+   still authoring, but a drag there pans too, and React Flow's own `grab` would show through. */
 .dc-editor:not([data-authoring]) .react-flow__pane,
-.dc-editor:not([data-authoring]) .react-flow__pane::before {
+.dc-editor:not([data-authoring]) .react-flow__pane::before,
+.dc-editor[data-tracing] .react-flow__pane,
+.dc-editor[data-tracing] .react-flow__pane::before {
   cursor: var(--dc-cursor-pan, grab);
 }
 
@@ -6941,7 +6944,7 @@
    pane still pans from it), and the one whose trail is kept up wears the selection ring. */
 .dc-agent-preview[data-pick='true'] .dc-preview-ink[data-moved='true'] .dc-ghost-node {
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 .dc-agent-preview[data-pick='true'] .dc-preview-ink[data-moved='true'] .dc-ghost-node:hover .dc-ghost-node-body::after,
@@ -7006,7 +7009,7 @@
 /* A selection-driven ghost is itself the click target; a drop-menu preview is the menu's. */
 .dc-ghost[data-trigger='select'] .dc-ghost-node-body {
   pointer-events: all;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 .dc-ghost[data-trigger='select'] .dc-ghost-node-body:hover {

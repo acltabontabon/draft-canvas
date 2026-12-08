@@ -1,6 +1,7 @@
-import { useMemo, useRef, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, type KeyboardEvent, type RefObject } from 'react';
 import type { Channel } from '../../lib/channel';
 import { formatReleaseDateCompact, formatReleaseMonth } from '../../lib/date';
+import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { releaseTitle } from '../../releases/describe';
 import { groupReleasesByMonth } from '../../releases/productReleases';
 import { searchReleases } from '../../releases/search';
@@ -86,9 +87,24 @@ export function HistoryView({
   const searching = query.trim() !== '';
   const began = since(releases);
 
+  // Escape empties a search before it closes About, wherever in the dialog focus is. `Modal` leaves
+  // Escape alone while the search field is marked (`data-dc-escape-local`); in the history it is
+  // taken below, and from the section tabs, Close or the panel itself it arrives here instead, as it
+  // does for `SessionScene`'s note. It used to do nothing at all from there.
+  useEffect(() => {
+    if (!searching) return;
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || isImeKeyEvent(event)) return;
+      onQuery('');
+      list.current?.querySelector<HTMLElement>('input')?.focus();
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [searching, onQuery]);
+
   /** Up and down walk the line, from the search field into it and back; Home and End reach its ends. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    // Escape empties a search before it closes About, wherever in the history focus is.
+    // In the history, Escape stops here, so nothing behind the dialog takes it as well.
     if (event.key === 'Escape' && searching) {
       event.stopPropagation();
       onQuery('');

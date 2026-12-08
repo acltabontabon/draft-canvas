@@ -108,6 +108,15 @@ describe('where a link in the notes leads', () => {
       { kind: 'text', text: '.' },
     ]);
   });
+
+  it('reads an address in angle brackets as a link to it, as 1.11.0’s notes write one', () => {
+    expect(inlineOf('<https://example.com/a/> is now a page.', 'v1.11.0')).toEqual([
+      { kind: 'link', text: 'https://example.com/a/', href: 'https://example.com/a/' },
+      { kind: 'text', text: ' is now a page.' },
+    ]);
+    // Only http and https: anything else in angle brackets is the words it was.
+    expect(inlineOf('<javascript:alert(1)>', 'v1.0.0')).toEqual([{ kind: 'text', text: '<javascript:alert(1)>' }]);
+  });
 });
 
 describe('the notes this build ships', () => {

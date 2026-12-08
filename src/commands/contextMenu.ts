@@ -353,19 +353,25 @@ export const MORE_COMMANDS = 'more-commands';
 
 /**
  * A menu's last row: the palette, opened on what applies to the target. Right-click has already
- * selected what it was opened on (`Canvas.tsx`), so that is the palette's own Selection and
- * Connector rows, listed as one picker under the menu's own header; Escape steps out of it to the
- * whole palette, as from any picker. The canvas's menu (no header, nothing selected) opens the
- * palette as ⌘K does. Not read-safe, so a read-only menu (`readSafeMenu`) never shows it.
+ * selected what it was opened on (`Canvas.tsx`), so that is everything the menu itself offers
+ * (some of it, like **Add open point…** or **Tidy up**, from other groups) and the palette's own
+ * Selection and Connector rows, listed as one picker under the menu's own header; Escape steps out
+ * of it to the whole palette, as from any picker. **Select all sketches** is a Selection row that
+ * acts on every sketch, not on what was right-clicked, so only a sketch's menu offers it. The
+ * canvas's menu (no header, nothing selected) opens the palette as ⌘K does. Not read-safe, so a
+ * read-only menu (`readSafeMenu`) never shows it.
  */
-function moreRow(scope: string | null): Extract<ContextMenuEntry, { type: 'command' }> {
+function moreRow(scope: string | null, shown: ReadonlySet<string>, target: ContextMenuTarget['kind']): Extract<ContextMenuEntry, { type: 'command' }> {
+  const applies = (entry: Command) =>
+    shown.has(entry.id) ||
+    ((entry.group === 'selection' || entry.group === 'connector') && (entry.id !== 'ink-select-all' || target === 'ink'));
   const command: Command = {
     id: MORE_COMMANDS,
     title: 'More…',
     group: 'canvas',
     shortcut: `${MOD_SYMBOL} K`,
     run: (inner) => {
-      const options = scope === null ? [] : commandsFor(inner).filter((entry) => entry.group === 'selection' || entry.group === 'connector');
+      const options = scope === null ? [] : commandsFor(inner).filter(applies);
       if (scope === null || options.length === 0) inner.ui.setCommandPaletteOpen(true);
       else inner.ui.openCommandPaletteOn({ prompt: scope, options, commands: true });
     },
@@ -373,10 +379,11 @@ function moreRow(scope: string | null): Extract<ContextMenuEntry, { type: 'comma
   return { type: 'command', command, label: command.title };
 }
 
-function withMore(entries: ContextMenuEntry[]): ContextMenuEntry[] {
+function withMore(entries: ContextMenuEntry[], target: ContextMenuTarget['kind']): ContextMenuEntry[] {
   const first = entries[0];
   if (!first) return entries;
-  return [...entries, SEPARATOR, moreRow(first.type === 'header' ? first.title : null)];
+  const shown = new Set(menuItemsOf(entries).map((item) => item.command.id));
+  return [...entries, SEPARATOR, moreRow(first.type === 'header' ? first.title : null, shown, target)];
 }
 
 export function contextMenuCommandsFor(
@@ -384,7 +391,7 @@ export function contextMenuCommandsFor(
   target: ContextMenuTarget,
   flowPosition: { x: number; y: number },
 ): ContextMenuEntry[] {
-  return withMore(menuFor(ctx, target, flowPosition));
+  return withMore(menuFor(ctx, target, flowPosition), target.kind);
 }
 
 function menuFor(ctx: CommandContext, target: ContextMenuTarget, flowPosition: { x: number; y: number }): ContextMenuEntry[] {

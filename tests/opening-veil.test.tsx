@@ -1,6 +1,8 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ReactFlowProvider } from '@xyflow/react';
 import { CONTEXTUAL_MAX_MS } from '../src/camera/moves';
+import { OpeningWatch } from '../src/canvas/OpeningWatch';
 import { createDocument } from '../src/document/factory';
 import { useUiStore } from '../src/store/uiStore';
 import { arriveWith } from '../src/store/useDocumentSession';
@@ -43,6 +45,34 @@ describe('a diagram arriving', () => {
     expect(useUiStore.getState().opening?.id).toBe('d_new');
     useUiStore.getState().endOpening('d_new');
     expect(useUiStore.getState().opening).toBeNull();
+  });
+});
+
+describe('the canvas saying it is drawn', () => {
+  const watch = (inRoom: boolean) =>
+    render(
+      <ReactFlowProvider>
+        <OpeningWatch documentId="d_1" empty inRoom={inRoom} />
+      </ReactFlowProvider>,
+    );
+
+  it('waits for the opening fit of a diagram opened at its top level', async () => {
+    useUiStore.getState().beginOpening('d_1', 'Payments');
+    useUiStore.setState({ openFitDocumentId: 'd_1' });
+    watch(false);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(useUiStore.getState().opening?.id).toBe('d_1');
+    act(() => useUiStore.getState().clearOpenFit('d_1'));
+    await waitFor(() => expect(useUiStore.getState().opening).toBeNull());
+  });
+
+  it('does not wait for a fit that a room never applies', async () => {
+    // Reopened inside the room it was left in: the fit request stays pending there, and the veil
+    // used to stay up for the whole hang guard waiting on it.
+    useUiStore.getState().beginOpening('d_1', 'Payments');
+    useUiStore.setState({ openFitDocumentId: 'd_1' });
+    watch(true);
+    await waitFor(() => expect(useUiStore.getState().opening).toBeNull());
   });
 });
 

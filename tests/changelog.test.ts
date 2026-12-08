@@ -8,6 +8,7 @@ import { commandLine, releaseBody } from '../scripts/release-notes.mjs';
 // @ts-expect-error -- a plain Node script, run by the action as it is
 import { assetName } from '../scripts/architecture-review-action.mjs';
 import { desktopNotes } from '../scripts/update-manifest.mjs';
+import { readArticle } from '../src/releases/article';
 import { compareVersions } from '../src/lib/semver';
 import { ARCHIVED_RELEASES, PRODUCT_RELEASES } from '../src/releases/productReleases';
 import { RELEASE_SKETCH_NAMES } from '../src/ui/About/sketchNames';
@@ -339,6 +340,25 @@ describe('the journal is every release, with what each one said about itself', (
 
   it('What’s New is the releases of the journal that marked something', () => {
     expect(whatsNew(WRITTEN, 'web')).toEqual(journal(WRITTEN, 'web').releases.filter((release) => release.highlights.length > 0));
+  });
+
+  it('keeps a fenced block line by line, so the app reads it as code', () => {
+    const fenced = WRITTEN.replace(
+      '- Something smaller.',
+      ['- **Rules** — check a diagram:', '', '  ```js', '  const a = 1;', '  const b = 2;', '  ```', '', '- Something smaller.'].join('\n'),
+    );
+    const body = journal(fenced, 'web').notes['1.11.0']![0]!.body;
+    expect(body).toContain(['  ```js', '  const a = 1;', '  const b = 2;', '  ```'].join('\n'));
+    const code = readArticle(journal(fenced, 'web').notes['1.11.0']!, 'v1.11.0')
+      .flatMap((section) => section.groups.flatMap((group) => group.blocks))
+      .find((block) => block.kind === 'code');
+    expect(code).toEqual({ kind: 'code', text: '  const a = 1;\n  const b = 2;' });
+  });
+
+  it('refuses a drawing’s marker it cannot read, rather than print it on the release’s page', () => {
+    for (const marker of ['<!-- illustration: Sequence -->', '<!--illustration: sequence-->', '<!-- illustration -->']) {
+      expect(() => journal(WRITTEN.replace('<!-- illustration: sequence -->', marker), 'web'), marker).toThrow(/illustration marker/);
+    }
   });
 });
 

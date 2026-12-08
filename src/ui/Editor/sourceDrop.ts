@@ -1,4 +1,6 @@
 import { useCollabStore } from '../../store/collabStore';
+import { useUiStore } from '../../store/uiStore';
+import { notifyLoadFailure } from '../common/notifyLoadFailure';
 import type { SourceDrop } from './sources/drop';
 
 /** The browser's handle for a dropped item, where it gives one (Chromium). */
@@ -36,6 +38,18 @@ export function sourceDropOf(transfer: DataTransfer | null): SourceDrop | null {
  */
 export async function takeSourceDrop(drop: SourceDrop, otherwise: (file: File) => void): Promise<void> {
   if (!drop.folder && drop.file && !SNAPSHOT_START.test(await drop.file.slice(0, 256).text().catch(() => ''))) return otherwise(drop.file);
-  const sources = await import('./sources');
-  await sources.takeDrop(drop);
+  // Either failure is said, never left as an unhandled rejection behind a drop that did nothing:
+  // the chunk not loading (offline after an update), or the source not being kept on this device.
+  let sources: typeof import('./sources');
+  try {
+    sources = await import('./sources');
+  } catch (error) {
+    notifyLoadFailure(error, 'The source couldn’t be connected. Check your connection and try again.');
+    return;
+  }
+  try {
+    await sources.takeDrop(drop);
+  } catch {
+    useUiStore.getState().notify('The source couldn’t be kept on this device.', 'error');
+  }
 }

@@ -3,6 +3,8 @@ import { ariaShortcut, plainShortcut } from '../src/lib/platform';
 import { contextMenuCommandsFor, menuItemsOf, MORE_COMMANDS, type ContextMenuEntry } from '../src/commands/contextMenu';
 import type { CommandContext } from '../src/commands/types';
 import { createDocument } from '../src/document/factory';
+import { inkOf } from '../src/document/ink';
+import { buildStroke } from '../src/ink/capture';
 import { stubContext } from './commandStubs';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
 import { useUiStore } from '../src/store/uiStore';
@@ -21,7 +23,7 @@ function reset() {
     focus: { active: false, nodeIds: [], edgeIds: [] },
     selectedFlowId: null,
   });
-  useUiStore.setState({ commandPaletteOpen: false, contextMenu: null });
+  useUiStore.setState({ commandPaletteOpen: false, commandPaletteStage: null, contextMenu: null, inkSelection: [] });
 }
 
 /** A menu without the **More…** row every menu ends with (`withMore`), which has tests of its own below. */
@@ -555,6 +557,33 @@ describe('contextMenuCommandsFor — More…', () => {
     const ids = ui.commandPaletteStage!.options.map((option) => option.id);
     expect(ids).toContain('connect-to');
     expect(ids).not.toContain('add-service');
+  });
+
+  it('offers everything its menu offers, and nothing that acts on something else', () => {
+    const state = useEditorStore.getState();
+    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    const db = state.addNode({ type: 'database', x: 200, y: 0, text: 'DB' });
+    const line = [0, 10, 20, 30].map((x) => ({ x, y: 400, pressure: 0.5 }));
+    expect(state.drawInk(buildStroke(line, { tool: 'pen', color: 'graphite', size: 3 }, { zoom: 1, pressure: false })!)).toBe(true);
+    const offered = (target: Parameters<typeof contextMenuCommandsFor>[1]) => {
+      itemFor(contextMenuCommandsFor(stubContext(), target, { x: 0, y: 0 }), MORE_COMMANDS).command.run(stubContext());
+      return useUiStore.getState().commandPaletteStage!.options.map((option) => option.id);
+    };
+
+    useEditorStore.getState().setSelection({ nodes: [api.id], edges: [] });
+    const shape = offered({ kind: 'node', id: api.id });
+    // On the menu, but in the Open points group: More… used to leave it out.
+    expect(shape).toContain('open-point-add');
+    // A Selection row, but it takes every sketch, not the shape that was right-clicked.
+    expect(shape).not.toContain('ink-select-all');
+
+    useEditorStore.getState().setSelection({ nodes: [api.id, db.id], edges: [] });
+    // On the multi-selection's menu from the Canvas group.
+    expect(offered({ kind: 'selection' })).toContain('tidy');
+
+    useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+    useUiStore.getState().setInkSelection(inkOf(useEditorStore.getState().document).map((stroke) => stroke.id));
+    expect(offered({ kind: 'ink' })).toContain('ink-select-all');
   });
 
   it('opens the whole palette from the canvas, as ⌘K does', () => {

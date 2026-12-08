@@ -136,6 +136,11 @@ function finishEntry(raw) {
     ...raw,
     body: raw.body.filter((line) => {
       const named = ILLUSTRATION.exec(line);
+      // A marker mistyped ("Outage", "illustration:outage") would otherwise stay in the notes and be
+      // read out on the release's page as words.
+      if (!named && /<!--\s*illustration\b/i.test(line)) {
+        throw new ChangelogError(`## [${raw.version}] has an illustration marker that names no drawing: "${line.trim()}". Write <!-- illustration: name --> with a lowercase name.`);
+      }
       if (named) illustration = named[1];
       return !named;
     }),
@@ -215,15 +220,24 @@ export function platformsFor(platform) {
 export function unwrap(markdown) {
   const out = [];
   let open = null;
+  // Inside a fence every line is its own: joined, a code block became one line, and the app's
+  // reader (`releases/article.ts`) took that line for the fence and the code with it.
+  let fenced = false;
   const flush = () => {
     if (open !== null) out.push(open);
     open = null;
   };
   for (const line of markdown.split(/\r?\n/)) {
-    if (line.trim() === '') {
+    if (/^\s*```/.test(line)) {
+      flush();
+      out.push(line);
+      fenced = !fenced;
+    } else if (fenced) {
+      out.push(line);
+    } else if (line.trim() === '') {
       flush();
       out.push('');
-    } else if (line.startsWith('#') || /^\s*[-*]\s/.test(line) || /^\s*\d+\.\s/.test(line) || line.startsWith('|') || line.startsWith('```')) {
+    } else if (line.startsWith('#') || /^\s*[-*]\s/.test(line) || /^\s*\d+\.\s/.test(line) || line.startsWith('|')) {
       flush();
       open = line;
     } else if (open === null) {

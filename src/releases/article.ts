@@ -91,9 +91,12 @@ export function releaseTag(version: string): string {
   return /^\d+\.\d+\.\d+-/.test(version) ? `desktop-v${version}` : `v${version}`;
 }
 
-const INLINE = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*([^*\s][^*]*)\*(?![\w*])|(?<![\w_])_([^_\s][^_]*)_(?![\w_])/g;
+const INLINE = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*([^*\s][^*]*)\*(?![\w*])|(?<![\w_])_([^_\s][^_]*)_(?![\w_])|<(https?:\/\/[^>\s]+)>/g;
 
-/** Bold, emphasis, code and links; everything else is the text it is. Code inside bold is bold text. */
+/**
+ * Bold, emphasis, code and links, `<https://…>` autolinks included (1.11.0's notes have them);
+ * everything else is the text it is. Code inside bold is bold text.
+ */
 export function inlineOf(text: string, tag: string): Inline[] {
   const parts: Inline[] = [];
   const say = (kind: 'text' | 'strong' | 'em' | 'code', value: string) => {
@@ -111,7 +114,8 @@ export function inlineOf(text: string, tag: string): Inline[] {
       const href = resolveNoteLink(match[4]!, tag);
       if (href) parts.push({ kind: 'link', text: label, href });
       else say('text', label);
-    } else say('em', (match[5] ?? match[6])!);
+    } else if (match[7] !== undefined) parts.push({ kind: 'link', text: match[7], href: match[7] });
+    else say('em', (match[5] ?? match[6])!);
     at = match.index + match[0].length;
   }
   say('text', text.slice(at));
