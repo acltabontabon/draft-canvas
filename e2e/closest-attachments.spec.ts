@@ -115,10 +115,11 @@ test('a shape let go of in the same frame as its last move is saved where it was
     expect(drawn.y - source.y).toBeCloseTo(at.y, 0);
     const routed = await ends(page);
     // Routes are kept on the half pixel (`pathfinder.ts`'s `round`), and a synthetic drag can let go
-    // at a fraction of one, so the end may sit up to a quarter of a pixel off the drawn edge. Asking
-    // for a twentieth failed this test whenever the drop landed between two half pixels.
+    // at a fraction of one, so either end may sit up to a quarter of a pixel off the drawn edge. Asking
+    // for a twentieth failed this test whenever the drop landed between two half pixels. At the start
+    // it failed about half of all Chromium runs, with the route's end 0.1 px above the source's top.
     expect(Math.abs(routed.to.y - (drawn.y + drawn.height))).toBeLessThanOrEqual(0.3);
-    expect(routed.from.y).toBeCloseTo(source.y, 1);
+    expect(Math.abs(routed.from.y - source.y)).toBeLessThanOrEqual(0.3);
   }).toPass({ timeout: 5_000 });
   // One step back puts it where it was.
   await page.keyboard.press('ControlOrMeta+z');
