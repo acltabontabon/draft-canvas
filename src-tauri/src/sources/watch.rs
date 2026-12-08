@@ -31,7 +31,7 @@ use super::revision::{self, Context, ContextKind};
 use crate::settings::DocKey;
 use crate::state::{AppState, HostEvent};
 use crate::util::lock;
-use notify::{PathOp, RecommendedWatcher, RecursiveMode, WatchPathConfig};
+use notify::{PathOp, RecommendedWatcher, RecursiveMode, WatchPathConfig, Watcher};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -403,7 +403,70 @@ struct Engine {
     routes: Arc<RwLock<Vec<Route>>>,
     tx: SyncSender<Signal>,
     thread: Option<JoinHandle<()>>,
-    held: HashMap<PathBuf, RecursiveMode>,
+    held: Held,
+}
+
+/// The native watches the watcher may hold, as far as it was told.
+#[derive(Default)]
+struct Held {
+    paths: HashMap<PathBuf, RecursiveMode>,
+    /// The last batch left the watcher not running: what it holds is not heard, and every watch
+    /// wanted is asked for again so the next batch starts it.
+    stopped: bool,
+}
+
+impl Held {
+    /// Brings `watcher` in line with `want` in one batch, and says which wanted paths are not
+    /// heard. A watcher that stops part way still holds what it was given before it stopped (notify
+    /// keeps its watches on the watcher), so nothing is forgotten here: a path left out of `paths`
+    /// would never be unwatched, and a folder no connection names any more would stay watched
+    /// until the app quit. Unwatching a path it turns out not to hold fails and is dropped
+    /// (`crate::watch::update_paths`), so keeping too much costs nothing.
+    fn apply(
+        &mut self,
+        watcher: &mut impl Watcher,
+        want: &HashMap<PathBuf, RecursiveMode>,
+    ) -> HashSet<PathBuf> {
+        let stale: Vec<(PathBuf, RecursiveMode)> = self
+            .paths
+            .iter()
+            .filter(|(path, mode)| want.get(*path) != Some(*mode))
+            .map(|(path, mode)| (path.clone(), *mode))
+            .collect();
+        let mut ops = Vec::new();
+        for (path, _) in &stale {
+            self.paths.remove(path);
+            ops.push(PathOp::unwatch(path.clone()));
+        }
+        let mut adding = Vec::new();
+        for (path, mode) in want {
+            if !self.stopped && self.paths.contains_key(path) {
+                continue;
+            }
+            ops.push(PathOp::Watch(path.clone(), WatchPathConfig::new(*mode)));
+            adding.push((path, *mode));
+        }
+        let applied = crate::watch::update_paths(watcher, ops);
+        let mut failed = HashSet::new();
+        for (path, mode) in adding {
+            if applied.refused.contains(path) {
+                failed.insert(path.clone());
+            } else {
+                self.paths.insert(path.clone(), mode);
+            }
+        }
+        self.stopped = applied.stopped;
+        if applied.stopped {
+            // Nothing it holds is heard, so no folder is said to be watched (`pending` then looks
+            // by stat). An unwatch after the point it stopped was never applied: keep it to ask
+            // again.
+            for (path, mode) in stale {
+                self.paths.entry(path).or_insert(mode);
+            }
+            failed.extend(want.keys().cloned());
+        }
+        failed
+    }
 }
 
 /// Whether watches here are one a folder: anywhere but macOS and Windows, whose watchers take a
@@ -725,44 +788,7 @@ impl Living {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             held.retain(|route| routes.iter().any(|r| r.id == route.id));
         }
-        let mut failed: HashSet<PathBuf> = HashSet::new();
-        {
-            let stale: Vec<PathBuf> = engine
-                .held
-                .iter()
-                .filter(|(path, mode)| want.get(*path) != Some(mode))
-                .map(|(path, _)| path.clone())
-                .collect();
-            let mut ops = Vec::new();
-            for path in stale {
-                engine.held.remove(&path);
-                ops.push(PathOp::unwatch(path));
-            }
-            let mut adding = Vec::new();
-            for (path, mode) in &want {
-                if engine.held.contains_key(path) {
-                    continue;
-                }
-                ops.push(PathOp::Watch(path.clone(), WatchPathConfig::new(*mode)));
-                adding.push((path, *mode));
-            }
-            let applied = crate::watch::update_paths(&mut engine.watcher, ops);
-            if applied.stopped {
-                // The watcher is not running: nothing it holds is heard, so no folder is said to
-                // be watched (`pending` then looks by stat), and the next change asks for all of
-                // them again.
-                engine.held.clear();
-                failed.extend(want.keys().cloned());
-            } else {
-                for (path, mode) in adding {
-                    if applied.refused.contains(path) {
-                        failed.insert(path.clone());
-                    } else {
-                        engine.held.insert(path.clone(), mode);
-                    }
-                }
-            }
-        }
+        let failed = engine.held.apply(&mut engine.watcher, &want);
         *engine
             .routes
             .write()
@@ -824,7 +850,7 @@ impl Living {
             routes,
             tx,
             thread: Some(thread),
-            held: HashMap::new(),
+            held: Held::default(),
         });
         self.rewatch();
         true
@@ -962,6 +988,7 @@ impl Living {
             .map(|engine| {
                 engine
                     .held
+                    .paths
                     .iter()
                     .map(|(path, mode)| (path.clone(), *mode == RecursiveMode::Recursive))
                     .collect()
@@ -1334,6 +1361,108 @@ mod tests {
             .all(|(_, m, _)| *m == RecursiveMode::NonRecursive));
         assert_eq!(whole, vec![true, false]);
         assert_eq!(paths.iter().filter(|(_, _, of)| *of == 0).count(), 3);
+    }
+
+    /// A watcher that keeps what it is given, as notify's do, and can be told its next batch stops
+    /// it after `stop_after` operations (`origin: None`, as the macOS stream that does not restart).
+    #[derive(Default)]
+    struct Fake {
+        paths: HashSet<PathBuf>,
+        stop_after: Option<usize>,
+    }
+
+    impl Watcher for Fake {
+        fn new<F: notify::EventHandler>(_: F, _: notify::Config) -> notify::Result<Self> {
+            Ok(Fake::default())
+        }
+        fn watch(&mut self, path: &Path, _: RecursiveMode) -> notify::Result<()> {
+            self.paths.insert(path.to_path_buf());
+            Ok(())
+        }
+        fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
+            if self.paths.remove(path) {
+                Ok(())
+            } else {
+                Err(notify::Error::watch_not_found())
+            }
+        }
+        fn update_paths(&mut self, ops: Vec<PathOp>) -> Result<(), notify::UpdatePathsError> {
+            let stop = self.stop_after.take().unwrap_or(usize::MAX);
+            let mut ops = ops.into_iter();
+            for op in ops.by_ref().take(stop) {
+                let result = match &op {
+                    PathOp::Watch(path, _) => self.watch(path, RecursiveMode::Recursive),
+                    PathOp::Unwatch(path) => self.unwatch(path),
+                    _ => Ok(()),
+                };
+                if let Err(error) = result {
+                    return Err(notify::UpdatePathsError::new(
+                        error,
+                        Some(op),
+                        ops.collect(),
+                    ));
+                }
+            }
+            if stop == usize::MAX {
+                return Ok(());
+            }
+            Err(notify::UpdatePathsError::new(
+                notify::Error::generic("stream did not start"),
+                None,
+                ops.collect(),
+            ))
+        }
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
+    fn wanted(paths: &[&str]) -> HashMap<PathBuf, RecursiveMode> {
+        paths
+            .iter()
+            .map(|path| (PathBuf::from(path), RecursiveMode::Recursive))
+            .collect()
+    }
+
+    fn holds(watcher: &Fake) -> Vec<PathBuf> {
+        let mut paths: Vec<PathBuf> = watcher.paths.iter().cloned().collect();
+        paths.sort();
+        paths
+    }
+
+    #[test]
+    fn a_watch_given_to_a_watcher_that_stopped_is_still_let_go_of_once_it_runs() {
+        let (mut watcher, mut held) = (Fake::default(), Held::default());
+        assert!(held.apply(&mut watcher, &wanted(&["/a", "/b"])).is_empty());
+        // `/c` is watched in the batch that then stops the watcher (every operation applied, the
+        // stream not restarted): nothing is heard.
+        watcher.stop_after = Some(usize::MAX - 1);
+        let failed = held.apply(&mut watcher, &wanted(&["/a", "/c"]));
+        assert_eq!(failed.len(), 2);
+        assert_eq!(
+            holds(&watcher),
+            vec![PathBuf::from("/a"), PathBuf::from("/c")]
+        );
+        // Its connection goes before the watcher runs again. It used to be forgotten on the stop,
+        // so it was never unwatched.
+        assert!(held.apply(&mut watcher, &wanted(&["/a"])).is_empty());
+        assert_eq!(holds(&watcher), vec![PathBuf::from("/a")]);
+        assert!(!held.stopped);
+    }
+
+    #[test]
+    fn an_unwatch_a_stopped_watcher_never_applied_is_asked_for_again() {
+        let (mut watcher, mut held) = (Fake::default(), Held::default());
+        held.apply(&mut watcher, &wanted(&["/a", "/b"]));
+        watcher.stop_after = Some(0);
+        held.apply(&mut watcher, &wanted(&["/a"]));
+        assert_eq!(
+            holds(&watcher),
+            vec![PathBuf::from("/a"), PathBuf::from("/b")]
+        );
+        // Running again, `/a` is asked for again (it is what starts the watcher) and `/b` goes.
+        assert!(held.apply(&mut watcher, &wanted(&["/a"])).is_empty());
+        assert_eq!(holds(&watcher), vec![PathBuf::from("/a")]);
     }
 
     type Sent = Arc<Mutex<Vec<serde_json::Value>>>;
