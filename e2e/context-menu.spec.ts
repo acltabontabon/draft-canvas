@@ -431,7 +431,9 @@ test.describe('context menu — multi-selection contents and commands', () => {
     await expect(menuItem(page, 'Delete')).toBeVisible();
     // …plus one shared open point about both connectors, which any selection may raise.
     await expect(menuItem(page, 'Add open point…')).toBeVisible();
-    await expect(menu(page).getByRole('menuitem')).toHaveCount(3);
+    // Those three, and the row every menu ends with for what it leaves out.
+    await expect(menu(page).getByRole('menuitem', { name: /^More…/ })).toBeVisible();
+    await expect(menu(page).getByRole('menuitem')).toHaveCount(4);
   });
 
   test('Group into boundary, then Ungroup, both from the menu', async ({ page }) => {
