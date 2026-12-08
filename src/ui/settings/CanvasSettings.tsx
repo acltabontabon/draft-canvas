@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { coarsePointer } from '../../lib/pointer';
+import { pointerFamily, setPointerFamily } from '../../lib/pointerFamily';
 import { readPreference, writePreference } from '../../lib/preferences';
 import { useUiStore } from '../../store/uiStore';
 import { ChoiceRow, SettingsPage, SettingsSection } from './layout';
@@ -20,6 +22,14 @@ export function CanvasSettings() {
       >
         <NextShapeSuggestions />
       </SettingsSection>
+      {!coarsePointer() && (
+        <SettingsSection
+          title="Pointer"
+          description="Over the canvas the pointer is drawn by Draft Canvas: an arrowhead that says what a press will do before it does. Text, buttons and menus keep your system's."
+        >
+          <CanvasPointer />
+        </SettingsSection>
+      )}
       <SettingsSection
         title="Connected sources"
         description="A diagram that cites a source is compared with it again by itself, and the Sources chip says when something you drew reads differently there. Nothing in a diagram changes until you apply it."
@@ -46,6 +56,28 @@ export function NextShapeSuggestions() {
       }
       checked={continuationsEnabled}
       onChange={(event) => setContinuationsEnabled(event.target.checked)}
+    />
+  );
+}
+
+/**
+ * Whose pointer shows over the canvas (`lib/pointerFamily.ts`). On unless turned off; off is the
+ * system's own pointer everywhere, for whoever sized or coloured theirs. Also in the Appearance
+ * panel's Canvas tab. A finger has no pointer, so neither place shows it for one.
+ */
+export function CanvasPointer() {
+  const [on, setOn] = useState(() => pointerFamily() === 'canvas');
+  return (
+    <ChoiceRow
+      type="checkbox"
+      toggle
+      label="Draft Canvas pointers on the canvas"
+      description="Off keeps your system's pointer everywhere, at the size and colour you set for it."
+      checked={on}
+      onChange={(event) => {
+        setOn(event.target.checked);
+        setPointerFamily(event.target.checked ? 'canvas' : 'system');
+      }}
     />
   );
 }

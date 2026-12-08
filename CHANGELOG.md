@@ -208,6 +208,14 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **File format 41** — Every 1.x diagram opens with its meaning unchanged. Diagrams saved by this
   version do not open in 1.x. Before its first save here, each 1.x diagram is kept exactly as it
   was.
+- **Pointers of its own on the canvas** — With a mouse or a trackpad, the pointer over a diagram
+  is now Draft Canvas's: an arrowhead with a curved back that says what a press would do there. It
+  gains a dot over what can be moved, becomes a ring with a wire where a connector can start and a
+  filled ring where one would land, shows which way an edge resizes, and is a pencil, an eraser or
+  a frame for panning when those are in hand. It is light on a dark canvas and dark on a light
+  one, and never moves by itself. Text, menus, panels and buttons keep your system's pointer, and
+  **Draft Canvas pointers on the canvas** in **Appearance → Canvas** turns it off everywhere. See
+  [Pointers](docs/guides/accessibility.md#pointers).
 
 #### Changed
 

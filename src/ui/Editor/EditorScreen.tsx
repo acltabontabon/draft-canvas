@@ -2,6 +2,8 @@
 // Library, Home or desktop shell draws uses its rules. It still lands after `app.css` (and React
 // Flow's base styles), so its overrides keep winning.
 import '../../styles/canvas.css';
+// The canvas's own pointers: custom properties only, which `canvas.css` asks for by name.
+import '../../styles/cursors.css';
 // The words of a presentation: only the editor presents, so they ship with it.
 import '../../styles/presentation.css';
 import { ExampleBanner } from './ExampleBanner';
