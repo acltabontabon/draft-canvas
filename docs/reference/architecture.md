@@ -51,6 +51,13 @@ editor are two states of `src/App.tsx` with no router, so the build works from a
 - A room change and its landing are one move. Whoever changes rooms works out where the camera
   stops first and asks for it (`uiStore.arrival`); what lands the room uses that camera only while
   it still shows what it is for, and Fit to view otherwise. Nothing flies a second move afterwards.
+- The pointer over the canvas is the product's own family, and it is a real cursor: the browser
+  draws it, nothing follows the mouse and no script runs for it. Its drawings are data in
+  `scripts/cursors.mjs`; `npm run cursors` writes them as SVG and 2× PNG into `styles/cursors/`
+  with the sheet of variables that names them (`styles/cursors.css`, loaded with the editor). A
+  rule asks for `var(--dc-cursor-<name>, <system keyword>)`, so wherever the family is off (a
+  coarse pointer, forced colours, the person's own choice) every rule falls back to the keyword.
+  Chrome outside the canvas never asks for it.
 
 ## One renderer
 

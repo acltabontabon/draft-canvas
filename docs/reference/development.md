@@ -31,6 +31,7 @@ to run are in [Contributing](../../CONTRIBUTING.md); implementation rules in
 | `npm run audit:npm` / `audit:rust` | Dependency advisory audits; see [Dependency triage](releases.md#dependency-triage) |
 | `npm run release:notes` / `release:whats-new` | Preview release notes and What's New; see [Releases](releases.md) |
 | `npm run icons:generate` / `icons:check` | Regenerate or verify the Simple Icons catalog |
+| `npm run cursors` | Redraw the canvas's pointers (`src/styles/cursors/`, `src/styles/cursors.css`) from `scripts/cursors.mjs`; needs Playwright's Chromium |
 | `npm run licenses` / `licenses:check` | Regenerate or verify `THIRD_PARTY_LICENSES.txt` |
 | `npm run starters:fixtures` | Refresh the vendored starter snapshot in `tests/fixtures/starters/` |
 | `npm run perf`, `perf:*` | Benchmarks and the release gate; see [Performance](performance.md) |

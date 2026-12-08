@@ -306,6 +306,11 @@ export default defineConfig(({ mode, command }) => {
       target: 'es2022',
       outDir: desktop ? 'dist-desktop' : 'dist',
       sourcemap: !desktop,
+      // The canvas's pointers at 2x (`src/styles/cursors/*-2x.png`) stay files. Inlined, all 32 rode
+      // in the editor's stylesheet for everyone, about 64 kB, for the displays at exactly 2x that
+      // ask for one; as files each is fetched when its cursor is first shown there. The SVGs beside
+      // them are small enough to inline and do, so a pointer never waits on the network.
+      assetsInlineLimit: (file) => (/[\\/]styles[\\/]cursors[\\/].+\.png$/.test(file) ? false : undefined),
       rollupOptions: {
         output: {
           // The canvas engine and the syntax highlighter are both large and
