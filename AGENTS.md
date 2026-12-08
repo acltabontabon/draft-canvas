@@ -345,6 +345,29 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   the far-off clock backstop (`layoutPlan.ts`), which is only a hang guard; a run it stopped also
   says `timedOut`.
 
+### Position locks
+
+- A position lock is `DraftNode.held` and nothing else: per drawing, per room, absent when free. It
+  keeps where a shape is and how big, never what it says, means or connects to, and it is layout
+  to every reader (`fieldClasses.ts`): no check, model, diff or export treats it as architecture.
+- The rule is kept in `document/held.ts`. The operations that move or resize (`moveNodes`,
+  `updateNode`, `matchNodeSizes`, `makeRoom`) leave a locked shape alone, and `keepHeld` states the
+  same rule once over a whole edit: `editorStore.apply` and `agent/patch.ts`'s `applyUpdate` both
+  run it. Route a new way of moving shapes through those operations; never write `x`, `y`, `width`
+  or `height` of an existing shape around them. A sequence keeps its place and is still sized by
+  what it holds.
+- A locked shape is never React Flow's to drag (`projection.ts`) and has no resize handles, so no
+  frame previews a move that will not happen. What says why is `sayPositionLocked` (`editorStore.ts`).
+- A command over a selection works around locked shapes: Align takes them as the line, Distribute
+  as anchors, and both do nothing, saying why, when that cannot be done (`alignConflict`,
+  `distributeBlocked`). A moving boundary leaves locked members, and what a locked boundary holds,
+  where they are; `settleMove` re-homes them. Arrange and Tidy up read `fixedIds`.
+- A collaborator's patch cannot move a shape the owner's file holds locked (`collab/sanitize.ts`),
+  and a step undone while sharing does not take a move back through a lock (`depth/held.ts`).
+  Anyone who can edit can unlock.
+- A copy starts unlocked (`instantiateFragment`). The padlock and the refused outline are editor
+  chrome in `canvas.css`, never in `nodes/describe.ts`, and never shown where a diagram is read.
+
 ### Outage walk
 
 - An outage is read from the drawing alone (`traffic/outage.ts`, over `analyzeTraffic`'s reading of

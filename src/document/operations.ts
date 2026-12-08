@@ -22,6 +22,7 @@ import { finite, oneOf } from './validationValues';
 import { dropParticipantLinks, mapSequenceText, repointParticipantLinks } from './sequenceOps';
 import { centerOf, clamp, pointInBox } from '../lib/math';
 import { boundsOf, clampCoord, type Bounds } from './geometry';
+import { isHeld } from './held';
 import { GRID_MODES } from './types';
 import { canonicalStyle, type DocumentStyle } from './style';
 import type {
@@ -147,15 +148,31 @@ function heldToWhatALoadKeeps(patch: Partial<Omit<DraftNode, 'id'>>): Partial<Om
   return next;
 }
 
+/**
+ * A patch to a position-locked shape, less where it is and how big (`DraftNode.held`): the words,
+ * the kind and the look still change, and whatever would have grown the box to fit them (a longer
+ * name, a bolder face) leaves it as the person sized it. A patch that itself unlocks the shape is
+ * taken whole. A sequence keeps its place and is still sized by what it holds.
+ */
+function withoutLockedBox(node: DraftNode, patch: Partial<Omit<DraftNode, 'id'>>): Partial<Omit<DraftNode, 'id'>> {
+  if (!isHeld(node) || ('held' in patch && patch.held !== true)) return patch;
+  if (patch.x === undefined && patch.y === undefined && patch.width === undefined && patch.height === undefined) return patch;
+  const { x: _x, y: _y, ...rest } = patch;
+  if (node.type === 'sequence') return rest;
+  const { width: _width, height: _height, ...words } = rest;
+  return words;
+}
+
 export function updateNode(
   doc: DraftDocument,
   id: string,
   patch: Partial<Omit<DraftNode, 'id'>>,
 ): DraftDocument {
   let changed = false;
-  patch = heldToWhatALoadKeeps(cleanTextFields(patch).patch);
+  const asked = heldToWhatALoadKeeps(cleanTextFields(patch).patch);
   const nodes = doc.nodes.map((node) => {
     if (node.id !== id) return node;
+    const patch = withoutLockedBox(node, asked);
     const next: DraftNode = applyPatch<DraftNode>(node, patch);
     if (patch.x !== undefined) next.x = clampCoord(patch.x);
     if (patch.y !== undefined) next.y = clampCoord(patch.y);
@@ -359,7 +376,11 @@ export function reverseEdge(doc: DraftDocument, id: string): DraftDocument {
   return changed ? withEdges(doc, edges) : doc;
 }
 
-/** Applies a batch of positions in one pass — used to commit a drag gesture. */
+/**
+ * Applies a batch of positions in one pass — used to commit a drag gesture. A position-locked shape
+ * (`DraftNode.held`) is never moved, whoever asked: everything that repositions shapes comes through
+ * here, so this is where a lock holds for a drag, a nudge, Align and Distribute alike.
+ */
 export function moveNodes(
   doc: DraftDocument,
   positions: Map<string, { x: number; y: number }>,
@@ -369,7 +390,7 @@ export function moveNodes(
   const moved = new Map<string, { dx: number; dy: number }>();
   const nodes = doc.nodes.map((node) => {
     const pos = positions.get(node.id);
-    if (!pos) return node;
+    if (!pos || isHeld(node)) return node;
     const x = clampCoord(pos.x);
     const y = clampCoord(pos.y);
     if (x === node.x && y === node.y) return node;
@@ -764,8 +785,10 @@ function instantiateFragment(
   const innerFlows = new Map<string, string>();
 
   const copied = fragment.nodes.map((node) => {
+    // A copy is a new shape to place: it starts free, whatever the original's position lock says.
+    const { held: _held, ...free } = node;
     const next: DraftNode = {
-      ...node,
+      ...free,
       id: idMap.get(node.id)!,
       x: clampCoord(node.x + offset.x),
       y: clampCoord(node.y + offset.y),
@@ -1083,6 +1106,40 @@ export function sendToBack(doc: DraftDocument, ids: Iterable<string>): DraftDocu
 
 export type AlignEdge = 'left' | 'right' | 'top' | 'bottom' | 'centerX' | 'centerY';
 
+/** Where a shape sits on the line an alignment is made along. */
+function alignLine(node: DraftNode, edge: AlignEdge): number {
+  switch (edge) {
+    case 'left':
+      return node.x;
+    case 'right':
+      return node.x + node.width;
+    case 'top':
+      return node.y;
+    case 'bottom':
+      return node.y + node.height;
+    case 'centerX':
+      return node.x + node.width / 2;
+    case 'centerY':
+      return node.y + node.height / 2;
+  }
+}
+
+/**
+ * Whether the position-locked shapes among `nodes` sit on different lines for this alignment: two
+ * locked shapes with different left edges cannot both be the left edge to align to, and neither may
+ * move. Half a unit apart still counts as one line.
+ */
+export function alignConflict(nodes: readonly DraftNode[], edge: AlignEdge): boolean {
+  let line: number | undefined;
+  for (const node of nodes) {
+    if (!isHeld(node)) continue;
+    const at = alignLine(node, edge);
+    if (line === undefined) line = at;
+    else if (Math.abs(at - line) > 0.5) return true;
+  }
+  return false;
+}
+
 export function alignNodes(
   doc: DraftDocument,
   ids: Iterable<string>,
@@ -1092,10 +1149,17 @@ export function alignNodes(
   const targets = doc.nodes.filter((n) => set.has(n.id));
   if (targets.length < 2) return doc;
 
-  const lefts = targets.map((n) => n.x);
-  const rights = targets.map((n) => n.x + n.width);
-  const tops = targets.map((n) => n.y);
-  const bottoms = targets.map((n) => n.y + n.height);
+  // Position-locked shapes are what the rest line up against: they cannot move to meet a line
+  // worked out from everything, so the line is theirs. Locked shapes on different lines leave no
+  // line to move to, and nothing moves (`alignConflict`).
+  const locked = targets.filter(isHeld);
+  if (locked.length === targets.length || alignConflict(targets, edge)) return doc;
+  const references = locked.length > 0 ? locked : targets;
+
+  const lefts = references.map((n) => n.x);
+  const rights = references.map((n) => n.x + n.width);
+  const tops = references.map((n) => n.y);
+  const bottoms = references.map((n) => n.y + n.height);
 
   const positions = new Map<string, { x: number; y: number }>();
   for (const node of targets) {
@@ -1138,19 +1202,70 @@ export function distributeNodes(
   const start = (n: DraftNode) => (axis === 'x' ? n.x : n.y);
   const sorted = [...targets].sort((a, b) => start(a) - start(b));
 
+  const positions = new Map<string, { x: number; y: number }>();
+  const place = (node: DraftNode, at: number) => positions.set(node.id, axis === 'x' ? { x: at, y: node.y } : { x: node.x, y: at });
+
+  if (sorted.some(isHeld)) {
+    // Position-locked shapes stay, so they are anchors the way the two ends always were: the free
+    // shapes between each pair of anchors are spaced evenly in the room that pair leaves. Order is
+    // kept. A stretch too small for what lies in it would have to overlap a locked shape or pass
+    // it, and then nothing moves at all (`distributeBlocked`).
+    if (distributeBlocked(sorted, axis)) return doc;
+    let from = 0;
+    for (let to = 1; to < sorted.length; to += 1) {
+      if (to !== sorted.length - 1 && !isHeld(sorted[to]!)) continue;
+      const between = sorted.slice(from + 1, to);
+      if (between.length > 0) {
+        const open = start(sorted[to]!) - (start(sorted[from]!) + size(sorted[from]!));
+        const gap = (open - between.reduce((sum, n) => sum + size(n), 0)) / (between.length + 1);
+        let cursor = start(sorted[from]!) + size(sorted[from]!) + gap;
+        for (const node of between) {
+          place(node, cursor);
+          cursor += size(node) + gap;
+        }
+      }
+      from = to;
+    }
+    return moveNodes(doc, positions);
+  }
+
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
   const span = start(last) + size(last) - start(first);
   const occupied = sorted.reduce((sum, n) => sum + size(n), 0);
   const gap = (span - occupied) / (sorted.length - 1);
 
-  const positions = new Map<string, { x: number; y: number }>();
   let cursor = start(first);
   for (const node of sorted) {
-    positions.set(node.id, axis === 'x' ? { x: cursor, y: node.y } : { x: node.x, y: cursor });
+    place(node, cursor);
     cursor += size(node) + gap;
   }
   return moveNodes(doc, positions);
+}
+
+/**
+ * Whether spacing `nodes` evenly along `axis` cannot be done around the position-locked ones: some
+ * stretch between two anchors (a locked shape, or either end) is too small for the free shapes in
+ * it. `false` with no locked shape among them, where the ends are the only anchors and Distribute
+ * spaces as it always has.
+ */
+export function distributeBlocked(nodes: readonly DraftNode[], axis: 'x' | 'y'): boolean {
+  if (nodes.length < 3 || !nodes.some(isHeld)) return false;
+  const size = (n: DraftNode) => (axis === 'x' ? n.width : n.height);
+  const start = (n: DraftNode) => (axis === 'x' ? n.x : n.y);
+  const sorted = [...nodes].sort((a, b) => start(a) - start(b));
+  let from = 0;
+  let free = 0;
+  for (let to = 1; to < sorted.length; to += 1) {
+    if (to !== sorted.length - 1 && !isHeld(sorted[to]!)) {
+      free += size(sorted[to]!);
+      continue;
+    }
+    if (free > 0 && start(sorted[to]!) - (start(sorted[from]!) + size(sorted[from]!)) < free) return true;
+    from = to;
+    free = 0;
+  }
+  return false;
 }
 
 /**
@@ -1183,7 +1298,8 @@ export function matchNodeSizes(
   const size = Math.max(...targets.map((n) => n[dimension]));
   let changed = false;
   const nodes = doc.nodes.map((node) => {
-    if (!resized.has(node.id) || node[dimension] === size) return node;
+    // A position-locked shape still counts toward the size the rest take; it keeps its own.
+    if (!resized.has(node.id) || node[dimension] === size || isHeld(node)) return node;
     const max = maxSizeFor(node.type)?.[dimension] ?? Infinity;
     const next = Math.min(size, max);
     if (next === node[dimension]) return node;
@@ -1774,6 +1890,27 @@ export function descendantsOf(doc: DraftDocument, id: string): string[] {
 }
 
 /**
+ * `descendantsOf`, less what a moving boundary leaves behind: a position-locked shape
+ * (`DraftNode.held`), and everything inside a locked boundary, which stays with its own frame.
+ */
+export function freeDescendants(doc: DraftDocument, id: string): string[] {
+  if (!doc.nodes.some(isHeld)) return descendantsOf(doc, id);
+  const result = new Set<string>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const node of doc.nodes) {
+      if (isHeld(node) || !node.parentId || result.has(node.id)) continue;
+      if (node.parentId === id || result.has(node.parentId)) {
+        result.add(node.id);
+        grew = true;
+      }
+    }
+  }
+  return [...result];
+}
+
+/**
  * Coordinates are absolute, so an op that repositions only the ids it was given (nudge, align,
  * distribute) leaves a boundary's contents behind. This moves every other node by whatever its
  * nearest repositioned ancestor moved between `before` and `after` — the same thing a canvas
@@ -1791,9 +1928,12 @@ export function carryDescendants(
   const positions = new Map<string, { x: number; y: number }>();
   for (const node of after.nodes) {
     if (positioned.has(node.id) || !node.parentId) continue;
+    // A position-locked shape stays, and so does what is inside a locked boundary that stayed: it
+    // travels with the frame it sits in, never with one further out.
+    if (isHeld(node)) continue;
     const seen = new Set<string>();
     let ancestor = afterById.get(node.parentId);
-    while (ancestor && !positioned.has(ancestor.id) && !seen.has(ancestor.id)) {
+    while (ancestor && !positioned.has(ancestor.id) && !seen.has(ancestor.id) && !isHeld(ancestor)) {
       seen.add(ancestor.id);
       ancestor = ancestor.parentId ? afterById.get(ancestor.parentId) : undefined;
     }
@@ -1901,6 +2041,27 @@ export function reconcileMembership(doc: DraftDocument, movedIds: Iterable<strin
     return { ...node, parentId };
   });
   return changed ? withNodes(doc, nodes) : doc;
+}
+
+/**
+ * `reconcileMembership` for a move that position-locked shapes sat out. A boundary dragged away
+ * leaves a locked member where it was, still parented to a frame that is now somewhere else: one
+ * Delete of that boundary would take a shape lying nowhere near it. So each locked shape whose
+ * boundary moved between `before` and `after` is re-homed by where it sits, as a moved shape is.
+ */
+export function settleMove(before: DraftDocument, after: DraftDocument, movedIds: Iterable<string>): DraftDocument {
+  const settled = reconcileMembership(after, movedIds);
+  if (before === after || !after.nodes.some((node) => isHeld(node) && node.parentId)) return settled;
+  const was = new Map(before.nodes.map((node) => [node.id, node]));
+  const now = new Map(after.nodes.map((node) => [node.id, node]));
+  const left: string[] = [];
+  for (const node of after.nodes) {
+    if (!isHeld(node) || !node.parentId) continue;
+    const parent = now.get(node.parentId);
+    const old = was.get(node.parentId);
+    if (parent && old && (parent.x !== old.x || parent.y !== old.y)) left.push(node.id);
+  }
+  return left.length > 0 ? reconcileMembership(settled, left) : settled;
 }
 
 /**

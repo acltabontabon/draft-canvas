@@ -785,6 +785,33 @@ function OwnerField({ node }: { node: DraftNode }) {
  * Where to read more about the part: at most a few web addresses, each opened only when clicked,
  * never fetched or previewed. Only `http:` and `https:` are taken (`partContext.ts`).
  */
+/**
+ * The shape's position lock (`DraftNode.held`), with the other things done to the whole shape: one
+ * press locks it where it is, the same press unlocks it, and the closed padlock stays pressed while
+ * it is locked. Nothing moves either way.
+ */
+function PositionLockButton({ node }: { node: DraftNode }) {
+  const reading = useUiStore((state) => editingLockedIn(state));
+  if (reading) return null;
+  const held = node.held === true;
+  const label = held ? 'Unlock position' : 'Lock position';
+  return (
+    <Tooltip content={{ title: label, description: held ? 'It can be moved, resized and arranged again.' : 'It stays where it is and as big as it is. You can still edit and connect it.' }}>
+      {(tip) => (
+        <Button
+          icon={held ? 'lock' : 'unlock'}
+          variant="quiet"
+          active={held}
+          className="dc-popover-direct-action dc-position-lock"
+          aria-label={label}
+          {...tip}
+          onClick={() => void useEditorStore.getState().holdNodes([node.id], !held)}
+        />
+      )}
+    </Tooltip>
+  );
+}
+
 function LinksField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) {
   const links = node.links ?? [];
   const [problem, setProblem] = useState<string | null>(null);
@@ -1143,7 +1170,10 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
               ? { icon: 'pencil' as const, label: node.type === 'group' ? 'Edit caption' : 'Edit text', description: 'Change the name shown on the canvas.' }
               : { icon: 'trash' as const, label: 'Delete', description: 'Remove this shape and its connectors.' };
             return (
-              <Tooltip key={command.id} content={{ title: action.label, description: action.description }}>
+              <Fragment key={command.id}>
+              {/* Before Delete, which stays last: the lock is something done to the shape, not its end. */}
+              {command.id === 'delete' && <PositionLockButton node={node} />}
+              <Tooltip content={{ title: action.label, description: action.description }}>
                 {(tip) => (
                   <Button
                     icon={action.icon}
@@ -1155,6 +1185,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
                   />
                 )}
               </Tooltip>
+              </Fragment>
             );
           })}
         </TooltipGroup>

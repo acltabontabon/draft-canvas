@@ -21,7 +21,7 @@ import {
 import { defaultTextFor } from '../document/factory';
 import { linkedCompensations, visibleEdges } from '../document/compensation';
 import { openFitViewport } from '../document/geometry';
-import { boundsOf, descendantsOf, hasAttachmentRoom } from '../document/operations';
+import { boundsOf, freeDescendants, hasAttachmentRoom } from '../document/operations';
 import { canSpliceInto, canSpliceType } from '../document/splice';
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { rectOf, type Rect } from '../edges/routing';
@@ -36,7 +36,7 @@ import { StoryStyles } from './StoryStyles';
 import { FramePreview } from './FramePreview';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
 import { buildUpOf, pickable } from '../presentation/buildUp';
-import { lensFlow, useEditorStore } from '../store/editorStore';
+import { lensFlow, sayPositionLocked, useEditorStore } from '../store/editorStore';
 import { PresentationPointer } from './presentation/PresentationPointer';
 import { edgeIndex, nodeIndex, selectSequenceMessage, sequenceNodes } from '../store/selectors';
 import { placeInHand, placingRefused } from '../commands/appearances';
@@ -48,6 +48,7 @@ import { useExplainAccent } from './useExplainAccent';
 import { DiagramTheme } from './DiagramTheme';
 import { StyleBackdrop } from './StyleBackdrop';
 import { ATTACH_DWELL_MS, evaluateAttachCandidates, isAttachableType } from './dragTargets';
+import { useLockedDrag } from './useLockedDrag';
 import { isLinkable, isPartOfDiagram } from '../document/sequenceLinks';
 import { LIMITS } from '../document/limits';
 import { sequenceLayoutFor, sizingContext } from '../nodes/describe';
@@ -668,6 +669,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   useZoomVariable();
   useHoverTrace(mode === 'edit');
   useMakeRoom(paneRef);
+  useLockedDrag(paneRef, interactive && !drawing);
   const makeRoomLine = useUiStore((state) => state.makeRoom?.line ?? null);
   const makingRoom = useUiStore((state) => state.makeRoom !== null);
   useChangeFeedback();
@@ -1490,13 +1492,24 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       const moving = new Set(dragged.map((node) => node.id));
       draggingIds.current = moving;
       streamed.current = new Map();
+      // A selection dragged by one of its free shapes goes without its position-locked ones (React
+      // Flow was never handed them, `projection.ts`). Outlined for a moment, so it is plain they
+      // stayed on purpose; nothing is said, since the move itself went ahead.
+      if (state.selection.nodes.includes(grabbed.id)) {
+        const index = nodeIndex(state.document.nodes);
+        const stayed = state.selection.nodes.filter((id) => index.get(id)?.held === true);
+        if (stayed.length > 0) sayPositionLocked(stayed, false);
+      }
 
       const swept = new Map<string, string[]>();
       const byId = nodeIndex(state.document.nodes);
       for (const node of dragged) {
         const doc = byId.get(node.id);
         if (doc?.type !== 'group') continue;
-        const descendants = descendantsOf(state.document, doc.id).filter((id) => !moving.has(id));
+        // Less what is position-locked, and whatever sits inside a locked boundary: those stay
+        // where they are while the frame around them moves (`carryDescendants` keeps the same rule
+        // for a nudge), and `settleMove` re-homes them once it has.
+        const descendants = freeDescendants(state.document, doc.id).filter((id) => !moving.has(id));
         if (descendants.length > 0) {
           swept.set(doc.id, descendants);
           for (const id of descendants) moving.add(id);

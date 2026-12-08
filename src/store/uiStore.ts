@@ -850,6 +850,12 @@ export interface UiStore {
    */
   jumpFlashId: string | null;
   /**
+   * Position-locked shapes (`DraftNode.held`) a move was just asked of and refused by: outlined for
+   * a moment so it is plain why nothing happened (`canvas.css`, "position lock"). Cleared a moment
+   * later by whoever set it (`editorStore.ts`'s `sayPositionLocked`); never saved.
+   */
+  lockRefused: ReadonlySet<string> | null;
+  /**
    * The part of the room a flow's step shows (`DraftFlowStep.frame`), outlined on the canvas while
    * its row in Flows is looked at, or for a moment after `Add this view` took it (`flash`). Canvas
    * chrome: transient, never saved, undone, shared or exported.
@@ -1153,6 +1159,7 @@ export interface UiStore {
   openCommandPaletteOn: (stage: CommandStage) => void;
   requestExportSelection: (requested: boolean) => void;
   setJumpFlashId: (id: string | null) => void;
+  setLockRefused: (ids: ReadonlySet<string> | null) => void;
   setFramePreview: (preview: UiStore['framePreview']) => void;
   setJunctionPeek: (peek: JunctionPeekState | null) => void;
   setJunctionPlacing: (placing: PlacingState | null) => void;
@@ -1382,6 +1389,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   commandPaletteStage: null,
   exportSelectionRequested: false,
   jumpFlashId: null,
+  lockRefused: null,
   framePreview: null,
   junctionPeek: null,
   junctionPlacing: null,
@@ -1648,6 +1656,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   requestExportSelection: (exportSelectionRequested) => set({ exportSelectionRequested }),
   setJumpFlashId: (jumpFlashId) =>
     set((state) => (state.jumpFlashId === jumpFlashId ? state : { jumpFlashId })),
+  setLockRefused: (lockRefused) => set((state) => (state.lockRefused === lockRefused ? state : { lockRefused })),
   setFramePreview: (framePreview) => set((state) => (state.framePreview === framePreview ? state : { framePreview })),
   setJunctionPeek: (junctionPeek) =>
     set((state) => (state.junctionPeek?.id === junctionPeek?.id && state.junctionPeek?.by === junctionPeek?.by ? state : { junctionPeek })),

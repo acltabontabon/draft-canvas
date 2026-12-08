@@ -246,6 +246,65 @@ test('two browsers edit one canvas live, and the owner stays in charge', async (
   await guest.page.context().close();
 });
 
+test('a shape the owner locks stays put for a collaborator, who can still edit it and unlock it', async ({ page: owner, browser, browserName }) => {
+  await newCanvas(owner, 'Locked together');
+  test.skip(!(await peersConnect(browser, browserName)), 'This engine can’t connect two browser contexts on this machine');
+  await create(owner, 'Service', { x: 320, y: 260 });
+
+  const link = await startSession(owner);
+  await owner.keyboard.press('Escape');
+  const guest = await knock(browser, link, 'Gus');
+  await letIn(owner, 'Gus');
+  await expect(guest.locator('.dc-editor')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => labels(guest)).toEqual(await labels(owner));
+
+  /** The one shape as each copy of the diagram has it. */
+  const shape = (page: Page) =>
+    page.evaluate(async () => {
+      const { useEditorStore } = await import('/src/store/editorStore.ts');
+      const [node] = useEditorStore.getState().document.nodes as { x: number; y: number; width: number; height: number; held?: boolean; text?: string }[];
+      return { x: node!.x, y: node!.y, width: node!.width, height: node!.height, held: node!.held === true, text: node!.text ?? '' };
+    });
+  const pull = async (page: Page, dx: number, dy: number) => {
+    const box = (await page.locator('.dc-node').first().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 10 });
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await page.mouse.up();
+  };
+
+  // The owner locks it; the lock reaches the collaborator like any other field.
+  await owner.locator('.dc-node').first().click();
+  await owner.getByRole('toolbar', { name: 'Element options' }).getByRole('button', { name: 'Lock position' }).click();
+  const locked = await shape(owner);
+  expect(locked.held).toBe(true);
+  await expect.poll(async () => (await shape(guest)).held, { timeout: 10_000 }).toBe(true);
+
+  // The collaborator's drag moves nothing, on either canvas, and says why.
+  await pull(guest, 180, 120);
+  await expect(guest.getByText('Position locked.')).toBeVisible();
+  expect(await shape(guest)).toEqual(locked);
+  expect(await shape(owner)).toEqual(locked);
+
+  // What it says is still theirs to change, and the box does not grow for it.
+  await guest.locator('.dc-node').first().dblclick();
+  const name = guest.locator('.dc-node-editor');
+  await name.fill('Payments, renamed by a collaborator at some length');
+  await name.blur();
+  await expect.poll(async () => (await shape(owner)).text, { timeout: 10_000 }).toContain('renamed by a collaborator');
+  expect(await shape(owner)).toMatchObject({ x: locked.x, y: locked.y, width: locked.width, height: locked.height, held: true });
+
+  // Anyone who can edit can unlock it, in one action; then it moves, and the owner sees it move.
+  await guest.locator('.dc-node').first().click({ button: 'right' });
+  await guest.getByRole('menuitem', { name: 'Unlock position' }).click();
+  await expect.poll(async () => (await shape(owner)).held, { timeout: 10_000 }).toBe(false);
+  await pull(guest, 180, 120);
+  await expect.poll(async () => (await shape(owner)).x, { timeout: 10_000 }).toBeGreaterThan(locked.x + 100);
+  expect(await shape(guest)).toEqual(await shape(owner));
+  await guest.context().close();
+});
+
 test('a collaborator who follows a walkthrough sees the presenter’s own step, lit on their canvas', async ({ page: owner, browser, browserName }) => {
   await newCanvas(owner, 'Orders');
   test.skip(!(await peersConnect(browser, browserName)), 'This engine can’t connect two browser contexts on this machine');

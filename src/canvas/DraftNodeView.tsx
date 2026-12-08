@@ -153,6 +153,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   const reconnectHandle = useUiStore((state) => state.reconnectHoverTarget === id ? state.reconnectHoverHandle : null);
   const isReconnectTarget = useUiStore((state) => state.reconnectHoverTarget === id);
   const jumpFlash = useUiStore((state) => state.jumpFlashId === id);
+  // A move its position lock just refused. A boolean per shape, from one set lookup.
+  const lockRefused = useUiStore((state) => state.lockRefused?.has(id) ?? false);
   const traced = useUiStore((state) => state.traceIds?.has(id) ?? false);
   const settling = useSettle(id);
   // Just placed, pasted, undone back or added by someone else: settles in once. Changed in place by
@@ -463,6 +465,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // A diagram that is being read (the viewer) or presented refuses every change, so it offers no
   // handles to make one.
   const readOnly = !authoring;
+  // Position-locked (`DraftNode.held`), where the diagram can be edited: the only place it shows.
+  const held = node?.held === true && !readOnly;
 
   // The same geometry the display list above was drawn from (it is kept by the sequence's identity),
   // so every target sits exactly on what it is for.
@@ -480,12 +484,13 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // history entry created for any of them, until an unrelated resize happened to close it. This
   // finishes the gesture the same way `onResizeEnd` would.
   useEffect(() => {
-    if (readOnly && resizing) {
+    // A position lock takes the handles away the same way (`node.held`, below).
+    if ((readOnly || held) && resizing) {
       useEditorStore.getState().endInteraction();
       useUiStore.getState().setInteractionActive(false);
       setResizing(false);
     }
-  }, [readOnly, resizing]);
+  }, [readOnly, held, resizing]);
   // Same bracket, closed from the other direction: the node itself unmounting mid-resize (deleted
   // by a key press, or by undo in another path) also skips `onResizeEnd`.
   useEffect(() => {
@@ -592,7 +597,9 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       data-reconnect-target={isReconnectTarget ? 'true' : undefined}
       data-jump-flash={jumpFlash ? 'true' : undefined}
       data-traced={traced ? 'true' : undefined}
-      data-held={node.held ? 'true' : undefined}
+      // Editor chrome: a diagram being read or presented shows nothing of a position lock.
+      data-held={held ? 'true' : undefined}
+      data-lock-refused={lockRefused && held ? 'true' : undefined}
       data-link={node.link ? (linkPeers > 0 ? 'linked' : 'waiting') : undefined}
       data-link-pointed={node.link && linkPointed ? 'true' : undefined}
       data-same={samePeers > 0 ? 'true' : undefined}
@@ -631,6 +638,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           shape's own name rather than a separate thing to find: "has an inside" is a fact about
           this shape, like its kind. */}
       {insideCount > 0 && <span className="dc-sr-only">, has an inside, {count(insideCount, 'shape')}</span>}
+      {held && <span className="dc-sr-only">, position locked</span>}
       {node.link && (
         <>
           <span className="dc-sr-only">{linkPeers > 0 ? `, continues in ${count(linkPeers, 'other place')}` : ', not linked to another junction yet'}</span>
@@ -652,7 +660,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           <span className="dc-same-mark" aria-hidden="true" />
         </>
       )}
-      {!readOnly && (
+      {/* A position-locked shape has no handles to pull: its size is part of what the lock keeps. */}
+      {!readOnly && !held && (
         <NodeResizer
           isVisible={Boolean(selected) && !sequenceEditing}
           minWidth={min.width}

@@ -7,6 +7,7 @@ import { QUEUE_KIND_OPTION_LABELS } from '../lib/nodeKindLabels';
 import {
   canvasCommands,
   arrangeSelectionCommands,
+  lockCommands,
   createCommandAt,
   edgeCommands,
   inkCommands,
@@ -189,6 +190,12 @@ function edgeHeader(ctx: CommandContext, edge: DraftEdge): Extract<ContextMenuEn
 
 const COPY_AND_ORDER = ['duplicate', 'copy', 'bring-to-front', 'send-to-back'];
 const ATTACH = ['attach-note', 'attach-code', 'open-point-add'];
+/**
+ * With copying and stacking, the position lock: all of them are about the drawing rather than what
+ * it says. Whichever lock command fits what is selected is there (`lockCommands` offers both only
+ * for a mixed selection).
+ */
+const PLACE = [...COPY_AND_ORDER, 'lock-position', 'unlock-position'];
 
 /**
  * A sequence's menu is about what was right-clicked: a message, a participant, a branch — and only
@@ -201,7 +208,7 @@ function sequenceMenu(ctx: CommandContext, node: DraftNode, commands: Command[])
     return grouped(nodeHeader(node), [
       pick(commands, ['seq-add-participant', 'seq-present', 'edit-text']),
       pick(commands, ATTACH),
-      pick(commands, COPY_AND_ORDER),
+      pick(commands, PLACE),
       pick(commands, ['spotlight']),
       pick(commands, ['delete']),
     ]);
@@ -227,7 +234,7 @@ function junctionMenu(node: DraftNode, commands: Command[]): ContextMenuEntry[] 
     pick(commands, ['junction-follow']),
     pick(commands, ['junction-add-counterpart', 'junction-link-matching', 'junction-unlink']),
     pick(commands, ['edit-text']),
-    pick(commands, COPY_AND_ORDER),
+    pick(commands, PLACE),
     pick(commands, ['spotlight']),
     pick(commands, ['delete', 'delete-keep-lines']),
   ]);
@@ -249,7 +256,7 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
     pick(commands, drawnAgain),
     pick(commands, ['add-consumer', 'add-dead-letter-queue', 'remove-dead-letter-queue', 'add-subscriber']),
     pick(commands, ATTACH),
-    pick(commands, COPY_AND_ORDER),
+    pick(commands, PLACE),
     pick(commands, lastGroup),
     pick(commands, ['save-shape-default', 'reset-shape-default']),
     pick(commands, ['delete', 'delete-keep-lines']),
@@ -265,7 +272,7 @@ function boundaryMenu(node: DraftNode, commands: Command[]): ContextMenuEntry[] 
   return grouped(nodeHeader(node), [
     pick(commands, ['edit-text', 'select-contents', 'arrange-selection']),
     pick(commands, ATTACH),
-    pick(commands, COPY_AND_ORDER),
+    pick(commands, PLACE),
     pick(commands, ['spotlight', 'take-down']),
     pick(commands, ['ungroup', 'delete']),
   ]);
@@ -275,7 +282,7 @@ function nodeMenu(ctx: CommandContext, node: DraftNode): ContextMenuEntry[] {
   // Raising a point lives in its own builder (it is a canvas-level command, not a node one), so it
   // is borrowed in here the same way `paneMenu` borrows Select all — one command object, picked
   // into a second menu, never a second copy of it.
-  const commands = [...arrangeSelectionCommands(ctx), ...nodeCommands(ctx, node), ...pick(openPointCommands(ctx), ['open-point-add'])];
+  const commands = [...arrangeSelectionCommands(ctx), ...nodeCommands(ctx, node), ...lockCommands(ctx), ...pick(openPointCommands(ctx), ['open-point-add'])];
   if (node.type === 'group') return boundaryMenu(node, commands);
   if (node.type === 'sequence') return sequenceMenu(ctx, node, commands);
   if (categoryOf(node) === 'junction') return junctionMenu(node, commands);
@@ -335,7 +342,7 @@ function selectionMenu(ctx: CommandContext, commands: Command[]): ContextMenuEnt
     pick(commands, ['junctions-link', 'junctions-unlink']),
     pick(commands, ['sequence-from-selection']),
     { type: 'icons', label: 'Align and distribute', items: align },
-    pick(commands, COPY_AND_ORDER),
+    pick(commands, PLACE),
     pick(commands, ['spotlight']),
     pick(commands, ['delete', 'delete-keep-lines']),
   ]);
@@ -371,7 +378,7 @@ export function contextMenuCommandsFor(
       return selectionMenu(ctx, [
         // Only with shapes among what is selected: for connectors alone it would tidy the whole view.
         ...(ctx.editor.selection.nodes.length > 0 ? pick(canvasCommands(ctx), ['tidy']) : []),
-        ...arrangeSelectionCommands(ctx), ...junctionSelectionCommands(ctx), ...multiCommands(ctx), ...pick(openPointCommands(ctx), ['open-point-add'])]);
+        ...arrangeSelectionCommands(ctx), ...junctionSelectionCommands(ctx), ...multiCommands(ctx), ...lockCommands(ctx), ...pick(openPointCommands(ctx), ['open-point-add'])]);
     }
     default:
       return [];

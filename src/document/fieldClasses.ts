@@ -68,7 +68,8 @@ const NODE_FIELDS = {
   textBackground: 'style',
   inside: 'property',
   sequence: 'property',
-  held: 'property',
+  // A position lock says where a shape stays, never what it is.
+  held: 'layout',
   link: 'navigation',
   // Which thing a shape is a drawing of, and whether its name is its own: both change what the
   // architecture model reads from it.

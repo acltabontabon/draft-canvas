@@ -53,7 +53,7 @@ import {
 import { reinferIfEligible } from '../document/reinfer';
 import { technologyKindPatch } from '../document/technologyKind';
 import { freeOriginFor } from '../document/geometry';
-import { fixedIds } from '../document/held';
+import { fixedIds, keepHeld } from '../document/held';
 import { syncLinks } from '../document/sequenceLinks';
 import { messagesOf, sequenceOf } from '../document/sequenceModel';
 import { editMessageAttachments } from '../document/sequenceOps';
@@ -266,6 +266,9 @@ function laterAdd(ops: readonly unknown[]): (problem: { path: string; message: s
   };
 }
 
+/** What an agent is told to do about a position lock: it is the person's, and so is undoing it. */
+const UNLOCK_ADVICE = 'Only they can unlock it (Unlock position, in ⌘K).';
+
 export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknown, rawLayout: unknown, rawScope: unknown = undefined): PatchResult {
   const problems = new Problems();
   const r = new Reader(problems);
@@ -321,6 +324,15 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
     if (!kind) { problems.add('INVALID_INPUT', `${at}/op`, 'is required'); return; }
     r.fields(op, at, OP_FIELDS[kind]!);
     if (!problems.empty) return;
+    if (kind === 'moveInside' || kind === 'moveOutside') {
+      // A shape the person locked where it is does not leave its view either: its place there is
+      // what the lock keeps.
+      const locked = (Array.isArray(op.ids) ? op.ids : []).filter((id) => view!.nodes.some((n) => n.id === id && n.held));
+      if (locked.length > 0) {
+        problems.add('LAYOUT_CONSTRAINED', `${at}/ids`, `${locked.map((id) => `"${id}"`).join(', ')} ${locked.length === 1 ? 'is' : 'are'} position-locked by the person and ${locked.length === 1 ? 'stays' : 'stay'} in this view. ${UNLOCK_ADVICE}`);
+        return;
+      }
+    }
     if (kind === 'moveInside') {
       if (scope) { problems.add('OUT_OF_SCOPE', at, 'Restructuring changes two views; make an explicit unscoped request.'); return; }
       const current = path.length ? embed(base, path, view) : view;
@@ -347,7 +359,7 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
     if (kind === 'arrange') {
       let request = readArrange(r, op, at, view, layout);
       if (!request || !problems.empty) return;
-      // Shapes the person holds in place stay where they are for an agent too, as they do for
+      // Shapes the person locked where they are stay there for an agent too, as they do for
       // Arrange in the editor (`layoutPlan.ts`): the rest is arranged around them.
       const fixed = fixedIds(view.nodes);
       if (fixed.size > 0) {
@@ -356,7 +368,7 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
         const holding = view.nodes.filter((n) => n.held).map((n) => `"${n.id}"`);
         const names = `${holding.slice(0, 6).join(', ')}${holding.length > 6 ? ` and ${holding.length - 6} more` : ''}`;
         const one = holding.length === 1;
-        const still = `Nothing was arranged: ${names} ${one ? 'is' : 'are'} held in place by the person, which keeps the boundary a held shape is in, and what a held boundary holds, where it is. Ask them to let go of ${one ? 'it' : 'them'} (Let go, in ⌘K) to arrange ${one ? 'it' : 'them'}.`;
+        const still = `Nothing was arranged: ${names} ${one ? 'is' : 'are'} position-locked by the person, which keeps the boundary a locked shape is in, and what a locked boundary holds, where it is. Ask them to unlock ${one ? 'it' : 'them'} (Unlock position, in ⌘K) to arrange ${one ? 'it' : 'them'}.`;
         if (request.scope?.group !== undefined) {
           if (fixed.has(request.scope.group)) {
             advisories.push(still);
@@ -369,7 +381,7 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
             return;
           }
           if (moving.length < (request.scope?.nodes ?? view.nodes).length) {
-            advisories.push(`Arranged around ${names}, which the person holds in place with what ${one ? 'it keeps' : 'they keep'} where it is; Let go, in ⌘K, frees ${one ? 'it' : 'them'}.`);
+            advisories.push(`Arranged around ${names}, which the person position-locked, with what ${one ? 'it keeps' : 'they keep'} where it is; Unlock position, in ⌘K, frees ${one ? 'it' : 'them'}.`);
           }
           request = { ...request, scope: { nodes: moving }, keepOutsideFixed: true, bothDirections: false };
         }
@@ -640,6 +652,10 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
       if (!result) return;
       view = result.view;
     }
+    if (place && node?.held) {
+      problems.add('LAYOUT_CONSTRAINED', `${at}/set/place`, `"${id}" is position-locked by the person, so it stays where it is and as big as it is. Leave out its place. ${UNLOCK_ADVICE}`);
+      return;
+    }
     if (place) {
       view = touchedBy(view, applyPlaces(view, new Map<string, PlaceSpec>([[id, place]]), ctx, `${at}/set/place`, layout), touched);
       explicit.add(id);
@@ -728,6 +744,28 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
       );
     }
   }
+  // A position-locked shape is where, and as big as, the person left it (`document/held.ts`): asked
+  // of every room once every op and cascade has run, so whatever carried one along (a longer name
+  // that grew it, a boundary fitted round a new member, a card moved with its shape) is put back
+  // before the result is judged, previewed or applied. Said, since its words may no longer fit.
+  const relocked: { path: DepthPath; view: DraftDocument; ids: string[] }[] = [];
+  walkGraphs(nextFile, (graph, graphPath) => {
+    const original = viewOf(file, graphPath);
+    if (!original || original.nodes === graph.nodes) return;
+    const kept = keepHeld(original, graph);
+    if (kept === graph) return;
+    const room = viewOf(nextFile, graphPath);
+    if (room) relocked.push({ path: graphPath, view: { ...room, nodes: kept.nodes }, ids: kept.nodes.filter((n, i) => n !== graph.nodes[i]).map((n) => n.id) });
+  });
+  if (relocked.length > 0) {
+    // Outermost first: a room embedded after one inside it would put the inner one back as it was.
+    relocked.sort((a, b) => a.path.length - b.path.length);
+    for (const room of relocked) nextFile = embed(nextFile, room.path, room.view);
+    view = viewOf(nextFile, path) ?? view;
+    const ids = relocked.flatMap((room) => room.ids);
+    for (const id of ids) touched.add(id);
+    advisories.push(`${ids.slice(0, 6).map((id) => `"${id}"`).join(', ')}${ids.length > 6 ? ` and ${ids.length - 6} more` : ''} kept ${ids.length === 1 ? 'its' : 'their'} position and size: position-locked by the person, so nothing here moved or resized ${ids.length === 1 ? 'it' : 'them'}, and words given to ${ids.length === 1 ? 'it' : 'them'} may not fit as drawn. ${UNLOCK_ADVICE}`);
+  }
   // Checked once every cascade has run, in every room: each op was checked on the ids it names, but
   // what it carries along (a connector re-inferred for a retyped shape, a linked junction renamed with
   // its group, a drawing of a part with the one that was edited, a sequence participant with its
@@ -748,6 +786,7 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
   // Only what this request could plausibly have broken — `touched` plus, through `checkQuality`'s
   // pairwise checks, anything untouched it collides with — never a claim the whole file is clean.
   const quality: QualityReport = { errors: [], warnings: [] };
+  const tight = new Set<string>();
   walkGraphs(nextFile, (graph, graphPath) => {
     const original = viewOf(file, graphPath);
     if (original?.nodes === graph.nodes && original?.edges === graph.edges) return;
@@ -763,7 +802,18 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
     const where = (issue: QualityIssue): QualityIssue => (elsewhere ? { ...issue, view: graphPath, message: `${graphPath.length ? `inside ${graphPath.join(' ▸ ')}` : 'in the top view'}: ${issue.message}` } : issue);
     quality.errors.push(...report.errors.map(where));
     quality.warnings.push(...report.warnings.map(where));
+    // A boundary the person locked does not grow round what was added to it, so its new members
+    // spill: said as that, since the arrange that would otherwise fix it leaves a locked boundary be.
+    for (const issue of report.errors) {
+      if (issue.kind !== 'outside-group') continue;
+      const frame = graph.nodes.find((n) => n.type === 'group' && n.held && issue.ids?.includes(n.id));
+      if (frame) tight.add(frame.id);
+    }
   });
+  if (tight.size > 0) {
+    const names = [...tight].map((id) => `"${id}"`).join(', ');
+    advisories.push(`${names} ${tight.size === 1 ? 'is' : 'are'} position-locked by the person and did not grow to hold what this change put inside ${tight.size === 1 ? 'it' : 'them'}. Put less inside, add it outside, or leave the boundary as it is. ${UNLOCK_ADVICE}`);
+  }
   // What this change left a pattern missing (`review.ts`): only the findings it brought in, never the
   // view's standing ones — read_diagram's `review` lists those.
   const original = viewOf(file, path);

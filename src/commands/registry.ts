@@ -778,6 +778,43 @@ function copyExportCommands(): Command[] {
   ];
 }
 
+/**
+ * Lock position and Unlock position (`DraftNode.held`): a locked shape stays exactly where and as
+ * big as it is, and everything else in the editor works around it. Offered by what the selection
+ * is: lock what is free, unlock what is locked, and both when it is mixed, so one command never
+ * flips each shape to the opposite of what it was. In the palette, the shape's menu and a
+ * selection's menu alike (`contextMenu.ts`).
+ */
+export function lockCommands(ctx: CommandContext): Command[] {
+  if (ctx.ui.readOnly || ctx.editor.selection.nodes.length === 0) return [];
+  const chosen = new Set(ctx.editor.selection.nodes);
+  const picked = ctx.editor.document.nodes.filter((node) => chosen.has(node.id));
+  const free = picked.filter((node) => !node.held).length;
+  const locked = picked.length - free;
+  const commands: Command[] = [];
+  if (free > 0) {
+    commands.push({
+      id: 'lock-position',
+      title: free > 1 ? 'Lock positions' : 'Lock position',
+      group: 'selection',
+      keywords: ['pin', 'hold', 'fix', 'keep', 'anchor', 'stay', 'freeze', 'protect', 'arrange', 'layout'],
+      hint: 'Stays where it is and as big as it is; you can still edit and connect it',
+      run: (inner) => void inner.editor.holdSelection(true),
+    });
+  }
+  if (locked > 0) {
+    commands.push({
+      id: 'unlock-position',
+      title: locked > 1 ? 'Unlock positions' : 'Unlock position',
+      group: 'selection',
+      keywords: ['unpin', 'release', 'free', 'let go', 'unhold', 'move', 'arrange', 'layout'],
+      hint: 'Can be moved, resized and arranged again',
+      run: (inner) => void inner.editor.holdSelection(false),
+    });
+  }
+  return commands;
+}
+
 export function canvasCommands(ctx: CommandContext): Command[] {
   const commands: Command[] = [];
   if (ctx.editor.canUndo()) {
@@ -853,34 +890,9 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       },
     });
   }
-  // Held shapes are the ones Arrange and Tidy up leave alone. Offered by what the selection is:
-  // hold what is free, let go what is held, both when it is mixed.
-  if (!ctx.ui.readOnly && ctx.editor.selection.nodes.length > 0) {
-    const chosen = new Set(ctx.editor.selection.nodes);
-    const picked = ctx.editor.document.nodes.filter((node) => chosen.has(node.id));
-    if (picked.some((node) => !node.held)) {
-      commands.push({
-        id: 'hold-in-place',
-        title: 'Hold in place',
-        group: 'selection',
-        keywords: ['pin', 'lock', 'fix', 'keep', 'anchor', 'stay', 'freeze', 'arrange', 'layout'],
-        hint: 'Arrange and Tidy up leave it where you put it',
-        run: (inner) => void inner.editor.holdSelection(true),
-      });
-    }
-    if (picked.some((node) => node.held)) {
-      commands.push({
-        id: 'let-go',
-        title: 'Let go',
-        group: 'selection',
-        keywords: ['unpin', 'unlock', 'release', 'free', 'unhold', 'arrange', 'layout'],
-        hint: 'Arrange and Tidy up may move it again',
-        run: (inner) => void inner.editor.holdSelection(false),
-      });
-    }
-  }
+  commands.push(...lockCommands(ctx));
   // A connector that crosses the whole diagram can be drawn as a portal instead: a short labelled
-  // stub at each end. Offered by what the selection is, as holding is.
+  // stub at each end. Offered by what the selection is, as a position lock is.
   if (!ctx.ui.readOnly && ctx.editor.selection.edges.length > 0) {
     const chosen = new Set(ctx.editor.selection.edges);
     const picked = ctx.editor.document.edges.filter((edge) => chosen.has(edge.id));

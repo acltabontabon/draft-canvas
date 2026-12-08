@@ -25,6 +25,8 @@ const PATHS = {
   close: 'M6 6l12 12 M18 6L6 18',
   keyboard: 'M3 7h18v10H3z M7 11h.01 M11 11h.01 M15 11h.01 M8 14h8',
   lock: 'M6 11h12v9H6z M9 11V8a3 3 0 0 1 6 0v3',
+  // The same padlock with its shackle swung open: a position lock that is off.
+  unlock: 'M6 11h12v9H6z M9 11V8a3 3 0 0 1 5.7-1.3',
   // A custom relay: two stacked server units, each with its light.
   relay: 'M5 4h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M5 14h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z M8 7h.01 M8 17h.01',
   play: 'M7 4l12 8-12 8z',

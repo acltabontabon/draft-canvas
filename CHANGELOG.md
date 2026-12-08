@@ -202,15 +202,24 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   Stores already are, and its tooltip says so. Setting a technology later can still change it.
 - **Tidy up clears crowded captions** — A caption a shape, another caption, a line or an arrowhead
   crowds is moved along its own line, or, if that can't help, its connector is re-routed or a shape
-  nudged a little. Pinned ends, bends you drew and held shapes stay as they are. A caption it can't
+  nudged a little. Pinned ends, bends you drew and locked shapes stay as they are. A caption it can't
   clear is named, and **Check layout** counts crowded captions too. See
   [Tidy up](docs/guides/shapes-and-connectors.md#tidy-up). <!-- highlight -->
+- **Lock position** — Once a shape is where it belongs, lock it with the padlock in its options, on
+  right-click or in `⌘K`. It stays exactly where it is and as big as it is: dragging, resizing, the
+  arrow keys, Align, Make room, Arrange, Tidy up, a collaborator and your agent all work around it.
+  You can still rename it, restyle it and connect to it. Align lines the other shapes up on a
+  locked one, and dragging a selection moves only its free shapes. See
+  [Lock position](docs/guides/shapes-and-connectors.md#lock-position). <!-- highlight -->
 - **File format 41** — Every 1.x diagram opens with its meaning unchanged. Diagrams saved by this
   version do not open in 1.x. Before its first save here, each 1.x diagram is kept exactly as it
   was.
 
 #### Changed
 
+- **Hold in place is now Lock position** — A shape you held in place for Arrange and Tidy up is
+  now locked: it also stays put when dragged, nudged or resized. **Unlock position** frees it, and
+  **Let go** is gone from `⌘K`.
 - **A Library that knows where it is** — The Library's page is named for what you are looking at
   (a project, a collection, **Recent**) and says that place's own numbers. One row finds, filters,
   orders and switches between gallery and list; one **New diagram** makes a diagram where you are;
