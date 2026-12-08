@@ -51,10 +51,9 @@ test('About says what the product is, links only to the product and its one way 
 
 test('the sections are a press apart in a dialog that keeps its size', async ({ page }) => {
   const { dialog } = await openAbout(page);
-  const size = async () => {
-    const box = (await dialog.boundingBox())!;
-    return { width: Math.round(box.width), height: Math.round(box.height) };
-  };
+  // The box as it is laid out, not as it is painted: the dialog scales in as it opens, and a
+  // measure taken while it does would read small.
+  const size = () => dialog.evaluate((el) => ({ width: (el as HTMLElement).offsetWidth, height: (el as HTMLElement).offsetHeight }));
   const about = await size();
 
   await section(dialog, /What’s New/).click();
