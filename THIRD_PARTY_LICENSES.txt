@@ -209,7 +209,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-### @internationalized/number 3.6.9 — Apache-2.0
+### @internationalized/number 3.6.10 — Apache-2.0
 
 (The same text as @internationalized/date 3.12.4's LICENSE, above.)
 
@@ -217,11 +217,11 @@ Apache License
 
 (The same text as @internationalized/date 3.12.4's LICENSE, above.)
 
-### @react-types/shared 3.37.0 — Apache-2.0
+### @react-types/shared 3.37.1 — Apache-2.0
 
 (The same text as @internationalized/date 3.12.4's LICENSE, above.)
 
-### @swc/helpers 0.5.23 — Apache-2.0
+### @swc/helpers 0.5.24 — Apache-2.0
 
 Apache License
                         Version 2.0, January 2004
@@ -1759,7 +1759,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-### isomorphic-git 1.44.19 — MIT
+### isomorphic-git 1.45.0 — MIT
 
 Copyright 2017-2023 the 'isomorphic-git' authors
 
@@ -2012,11 +2012,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-### react-aria 3.53.1 — Apache-2.0
+### react-aria 3.54.0 — Apache-2.0
 
 (The same text as @internationalized/date 3.12.4's LICENSE, above.)
 
-### react-aria-components 1.22.1 — Apache-2.0
+### react-aria-components 1.23.0 — Apache-2.0
 
 (The same text as @internationalized/date 3.12.4's LICENSE, above.)
 
@@ -2028,7 +2028,7 @@ SOFTWARE.
 
 (The same text as react 19.3.1's LICENSE, above.)
 
-### react-stately 3.51.0 — Apache-2.0
+### react-stately 3.52.0 — Apache-2.0
 
 (The same text as @internationalized/date 3.12.4's LICENSE, above.)
 
@@ -2168,7 +2168,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 (The same text as simple-concat 1.0.1's LICENSE, above.)
 
-### simple-icons 16.38.1 — CC0-1.0
+### simple-icons 16.39.0 — CC0-1.0
 
 # CC0 1.0 Universal
 
@@ -2229,7 +2229,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-### tslib 2.8.1 — 0BSD
+### tslib 2.9.1 — 0BSD
 
 Copyright (c) Microsoft Corporation.
 

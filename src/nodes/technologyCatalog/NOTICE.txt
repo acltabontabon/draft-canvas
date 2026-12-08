@@ -1,4 +1,4 @@
-Simple Icons 16.38.1 — complete technology catalog
+Simple Icons 16.39.0 — complete technology catalog
 https://github.com/simple-icons/simple-icons
 Package: CC0-1.0; individual logo terms and trademarks may differ.
 The following source, guidelines and license information is retained from the pinned package.
@@ -348,6 +348,11 @@ License: no individual license data supplied by Simple Icons; see source and pac
 
 Air Transat
 Source: https://www.airtransat.com
+License: no individual license data supplied by Simple Icons; see source and package disclaimer.
+
+AI SDK
+Source: https://vercel.com/geist/brands#ai-sdk
+Guidelines: https://vercel.com/legal/terms
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Ajv
@@ -1754,6 +1759,10 @@ License: no individual license data supplied by Simple Icons; see source and pac
 Broadcom
 Source: https://www.broadcom.com/support
 License: custom (https://logorequest.broadcom.com/Home.aspx)
+
+Browserslist
+Source: https://github.com/browserslist/browsersl.ist/blob/067a07ccb0ed6e93b9a09746f0cc14ce04ee3fd1/client/public/logo.svg
+License: MIT (https://spdx.org/licenses/MIT)
 
 Bruno
 Source: https://www.usebruno.com
@@ -3350,7 +3359,8 @@ Guidelines: https://dmm-corp.com/presskit
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Docker
-Source: https://www.docker.com/company/newsroom/media-resources
+Source: https://www.docker.com/company/newsroom/media-resources/
+Guidelines: https://www.docker.com/company/newsroom/media-resources/
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Docs.rs
@@ -3888,6 +3898,11 @@ License: no individual license data supplied by Simple Icons; see source and pac
 
 European Union
 Source: https://europa.eu
+License: no individual license data supplied by Simple Icons; see source and package disclaimer.
+
+eve
+Source: https://vercel.com/geist/brands#eve
+Guidelines: https://vercel.com/legal/terms
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Event Store
@@ -8748,7 +8763,8 @@ Source: https://github.com/nvm-sh/logos/blob/bf1f9618e83e5098024b18c73ada1b0f542
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Nx
-Source: https://nx.dev
+Source: https://nx.dev/brands
+Guidelines: https://nx.dev/brands
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 NXP
@@ -9097,6 +9113,10 @@ License: no individual license data supplied by Simple Icons; see source and pac
 OpenVPN
 Source: https://openvpn.net
 Guidelines: https://openvpn.net/legal
+License: no individual license data supplied by Simple Icons; see source and package disclaimer.
+
+OpenVSX
+Source: https://open-vsx.org
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 OpenWrt
