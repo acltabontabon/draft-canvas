@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createAttachment, createDocument } from '../src/document/factory';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
-import { LAYOUT_BACKSTOP_MS } from '../src/agent/layoutPlan';
+import { LAYOUT_BACKSTOP_MS, type ArrangePreset } from '../src/agent/layoutPlan';
+import { lineOf } from '../src/agent/place';
+import { deserializeDocument } from '../src/export/project';
 import { ARRANGE_PRESETS, startArrange, startTidy } from '../src/commands/arrange';
 import { useUiStore, type ArrangePreview } from '../src/store/uiStore';
 
@@ -316,4 +320,49 @@ describe('arrange under a work budget', () => {
     expect(performance.now() - started).toBeLessThan(LAYOUT_BACKSTOP_MS);
     expect(overlapping()).toBe(0);
   }, 60_000);
+});
+
+describe('following a flow', () => {
+  beforeEach(reset);
+
+  /** The gallery's Microservices starter as vendored (`npm run starters:fixtures`): 14 shapes, and
+   *  Order dinner, eight steps from the customer through every boundary to the courier's location. */
+  function microservices() {
+    const file = join(__dirname, 'fixtures', 'starters', 'starters', 'architectures', 'microservices', 'microservices.draftcanvas');
+    const parsed = deserializeDocument(readFileSync(file, 'utf8'));
+    if (!parsed.ok) throw new Error(parsed.error);
+    useEditorStore.setState({ document: parsed.document, history: { past: [], future: [] }, selection: { nodes: [], edges: [] }, revision: 0 });
+    return parsed.document;
+  }
+
+  // What the Arrange bar asks when Follow picks a flow: Standard sends no spacing, and a preview that
+  // offers both directions sends none. Every one of these used to stop early ("on a large diagram").
+  const asked: [string, ArrangePreset][] = [];
+  for (const [spacingName, spacing] of [['Standard', undefined], ['Snug', 'compact'], ['Roomy', 'spacious']] as const) {
+    for (const [directionName, direction] of [['either way', undefined], ['across', 'right'], ['down', 'down']] as const) {
+      asked.push([`${spacingName}, ${directionName}`, { primaryFlow: 'order', ...(spacing ? { spacing } : {}), ...(direction ? { direction } : {}) }]);
+    }
+  }
+
+  it.each(asked)('finishes following Order dinner on the Microservices starter: %s', async (_name, preset) => {
+    microservices();
+    useUiStore.getState().setArrangePreview(null);
+    expect(await startArrange({ preset })).toBe('preview');
+    const preview = useUiStore.getState().arrangePreview!;
+    expect(preview.followed).toBe('order');
+    expect(preview.partial).toBe(false);
+    expect(preview.alternativeSkipped).toBe(false);
+    expect(Object.keys(preview.options).sort()).toEqual(preset.direction ? [preset.direction] : ['down', 'right']);
+  }, 30_000);
+
+  it('lays the flow out on one line: the API Gateway stays level with the app that calls it', async () => {
+    microservices();
+    useUiStore.getState().setArrangePreview(null);
+    await startArrange({ preset: { primaryFlow: 'order', direction: 'right' } });
+    const nodes = useUiStore.getState().arrangePreview!.options.right!.nodes;
+    const line = (id: string) => Math.round(lineOf(nodes.find((node) => node.id === id)!).y);
+    // The last straightening once moved the gateway 67 px down to straighten its side branch to the
+    // Restaurants Service, and both of its connectors on the flow stepped sideways.
+    expect(['app', 'gateway', 'orders'].map(line)).toEqual(['customer', 'customer', 'customer'].map(line));
+  }, 30_000);
 });

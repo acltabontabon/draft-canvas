@@ -407,6 +407,9 @@ function anchorCoordinate(node: DraftNode, side: 'left' | 'right' | 'top' | 'bot
  *  balanced arrangement (the repair fallback) snaps only the last few pixels, as it always did. */
 const JOG = { align: 72, balance: 10 } as const;
 
+/** Ends this close are level: what is left of a difference worked out in floating point. */
+const LEVEL = 1e-6;
+
 /**
  * The last straightening, after anchors are known: a connector whose two ends are nearly level (or
  * plumb) steps sideways on its way, and the router hangs its caption on the step — across the line.
@@ -450,25 +453,34 @@ export function snapLevelJogs(edges: DraftEdge[], elements: Map<string, DraftNod
     if (!horizontal && !vertical) return undefined;
     return { delta: anchorCoordinate(source, s.side, s.offset) - anchorCoordinate(target, t.side, t.offset), horizontal };
   };
-  const straightAt = (id: string) => edges.filter((e) => (e.source === id || e.target === id) && skew(e)?.delta === 0).length;
+  const level = (delta: number) => Math.abs(delta) <= LEVEL;
+  const straightAt = (id: string) => edges.filter((e) => {
+    if (e.source !== id && e.target !== id) return false;
+    const off = skew(e);
+    return off !== undefined && level(off.delta);
+  }).length;
   const tryMove = (node: DraftNode, dx: number, dy: number) => {
     if (!free(node, dx, dy)) return false;
     const before = straightAt(node.id);
-    const shift = (sign: number) => {
-      for (const part of unit(node)) {
-        part.x += dx * sign;
-        part.y += dy * sign;
-      }
-    };
-    shift(1);
+    const parts = unit(node);
+    // Put back exactly where it was. Moved back by the difference, a shape kept the round-off (3e-14
+    // px), and its straight connectors stopped counting as straight: following the Microservices
+    // starter's Order dinner, the second pass then moved the API Gateway 67 px off the flow's line to
+    // straighten a side branch, every candidate stepped sideways on the flow, none came out clean,
+    // and Arrange ran out of its budget trying every spacing.
+    const was = parts.map((part) => ({ x: part.x, y: part.y }));
+    for (const part of parts) {
+      part.x += dx;
+      part.y += dy;
+    }
     if (straightAt(node.id) > before) return true;
-    shift(-1);
+    parts.forEach((part, k) => Object.assign(part, was[k]));
     return false;
   };
   for (let pass = 0; pass < 2; pass += 1) {
     for (const edge of edges) {
       const off = skew(edge);
-      if (!off || off.delta === 0 || Math.abs(off.delta) > limit) continue;
+      if (!off || level(off.delta) || Math.abs(off.delta) > limit) continue;
       const [dx, dy] = off.horizontal ? [0, off.delta] : [off.delta, 0];
       const source = elements.get(edge.source) as DraftNode;
       const target = elements.get(edge.target) as DraftNode;
