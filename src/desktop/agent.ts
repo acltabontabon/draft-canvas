@@ -53,6 +53,7 @@ import { readSelectionContext } from '../agent/selection';
 import { viewOf } from '../depth/tree';
 import type { DraftDocument } from '../document/types';
 import { deserializeDocument } from '../export/project';
+import { realRepairs } from '../document/validate';
 import type { AgentEditorReply, AgentEditorRequest } from '../host/agentBridge';
 import { fittedScale, rasterizeSvg } from '../render/png/rasterize';
 import { renderDocumentSvg } from '../render/svg/document';
@@ -265,7 +266,7 @@ async function run(api: DesktopApi, host: AgentHost, event: Request): Promise<un
         return { opened: true };
       });
     case 'update_diagram':
-      return host.inTurn(async () => {
+      return onceCalm(() => host.inTurn(async () => {
         if (args.rename === undefined && args.intent === undefined) return update(api, host, event);
         // Resolve locally, inside the same controller turn. The ordinary update below still checks
         // this snapshot's revision again and passes the review/commit/save gates. The broker has
@@ -277,7 +278,7 @@ async function run(api: DesktopApi, host: AgentHost, event: Request): Promise<un
         const normalized = { ...rest, ...resolved, expectedRevision: args.intent !== undefined ? args.expectedRevision : snapshot.revision };
         validateToolInput('update_diagram', { diagramId: context.diagramId, ...normalized });
         return update(api, host, { ...event, args: normalized });
-      });
+      }));
     case 'submit_proposal':
       return host.inTurn(() => submitProposal(host, event));
     default:
@@ -574,16 +575,34 @@ function ownerOf(file: DraftDocument, path: readonly string[]) {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A snapshot taken once the person has stopped dragging or typing — or the last one, still busy. */
-async function calmSnapshot(host: AgentHost) {
-  const until = Date.now() + agentTiming.busyWaitMs;
-  let snapshot = await host.askEditor({ kind: 'snapshot' });
-  while (snapshot.kind === 'snapshot' && snapshot.busy && Date.now() < until) {
-    await sleep(agentTiming.busyPollMs);
-    await host.flush();
-    snapshot = await host.askEditor({ kind: 'snapshot' });
+/** The person is mid-drag or mid-word: nothing was changed, and the attempt is worth making again. */
+class NotCalmYet {
+  readonly reason: string;
+  constructor(reason: string) {
+    this.reason = reason;
   }
-  return snapshot;
+}
+
+const busy = (reason: string) => new AgentError('BUSY', `${reason} Nothing changed; try again in a moment with the same requestId.`, { retryable: true });
+
+/**
+ * Makes `attempt` (one turn of the controller) again while it finds the person dragging or typing,
+ * for as long as `agentTiming.busyWaitMs`, then answers `BUSY`. The waiting is done here, between
+ * turns: done inside one, it held the controller's turn for up to eight seconds, and the person's
+ * own Home, Open and New, which take the same turn, did nothing until the agent gave up. Each
+ * attempt starts from the top, so a diagram the person left meanwhile is found gone, not changed.
+ */
+async function onceCalm<T>(attempt: () => Promise<T>): Promise<T> {
+  const until = Date.now() + agentTiming.busyWaitMs;
+  for (;;) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof NotCalmYet)) throw error;
+      if (Date.now() >= until) throw busy(error.reason);
+      await sleep(agentTiming.busyPollMs);
+    }
+  }
 }
 
 function receiptCounts(result: Extract<JobResult, { kind: 'update' }>) {
@@ -693,11 +712,12 @@ async function update(api: DesktopApi, host: AgentHost, event: Request) {
   if (!open) throw new AgentError('NOT_FOUND', 'That diagram is not open.');
   if (open.readOnly) throw new AgentError('READ_ONLY', 'That diagram is read-only on disk.');
 
-  // 2. Where it stands now — once the person has let go of whatever they were dragging or typing.
+  // 2. Where it stands now — once the person has let go of whatever they were dragging or typing
+  // (`onceCalm`, which makes this attempt again). What a moment will not end is answered at once.
   await host.flush();
-  const snapshot = await calmSnapshot(host);
+  const snapshot = await host.askEditor({ kind: 'snapshot' });
   if (snapshot.kind !== 'snapshot') throw new AgentError('INTERNAL', 'The editor did not answer.');
-  if (snapshot.busy) throw new AgentError('BUSY', `${snapshot.busy} Nothing changed; try again in a moment with the same requestId.`, { retryable: true });
+  if (snapshot.busy) throw snapshot.busyLasts ? busy(snapshot.busy) : new NotCalmYet(snapshot.busy);
   let wasClean = host.isClean();
   const accepted = expected === snapshot.revision || (wasClean && expected === fileRevision(open.stamp));
   const path = args.previewId !== undefined && args.view === undefined
@@ -836,6 +856,16 @@ async function updateFile(api: DesktopApi, host: AgentHost, event: Request, expe
   }
   const parsed = deserializeDocument(context.text);
   if (!parsed.ok) throw new AgentError('UNSUPPORTED', `That file can't be read as a diagram: ${parsed.error}`);
+  // Reading repaired it (a merge, a hand edit, another tool's output), and the change would be made
+  // to the repaired diagram and written over the file: what the repair dropped gone from disk, and
+  // nobody told. A person who opens it is told what was repaired, and it is saved by their edit.
+  const repairs = realRepairs(parsed.repairs);
+  if (repairs.length > 0) {
+    throw new AgentError('UNSUPPORTED', 'That file has to be repaired before it can be changed, and Draft Canvas only does that with the person watching. Nothing changed.', {
+      hint: 'Tell the person what would be repaired (details.repairs) and ask them to open the diagram in Draft Canvas: it says what it repaired and saves it with their next edit. Then read it again and retry. Don\'t create a replacement diagram.',
+      details: { repairs: repairs.slice(0, 5) },
+    });
+  }
   const current = fileRevision(context.stamp);
   if (expected !== current) throw conflict(current);
 

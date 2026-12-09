@@ -470,7 +470,11 @@ Receipts also carry the `revision`, counts, `where` (`editor` or `file`), `undo`
 
 - **Closed diagrams** are changed in their file only if it is unchanged since read
   (`REVISION_CONFLICT` otherwise); a pending recovery copy is `DOCUMENT_BUSY`. The person gets a
-  notice with **Show**.
+  notice with **Show**. A file that reading has to repair (a merge, a hand edit) is read as it
+  would open, and not changed: `UNSUPPORTED`, with the repairs in `details.repairs`, until the
+  person has opened it and seen them. A file in an older format is brought up to date and changed.
+  A save checks the file against the revision again right before it replaces it, so a checkout or
+  a sync that lands while the save is being written is `REVISION_CONFLICT`, not replaced.
 - **`activate: true`** opens the diagram once the change is written, unless the person is typing or
   has edited what is open by then; the notice offers it instead. It is refused (`DOCUMENT_BUSY`,
   nothing changed) when what is open has unsaved changes or is in a live session. A rejected or
@@ -478,8 +482,10 @@ Receipts also carry the `revision`, counts, `where` (`editor` or `file`), `undo`
 - **Undo.** For a closed file, the previous content is kept in memory (8 changes, 16 M characters)
   and becomes undoable if the file is opened unchanged this session. `create_diagram` has no undo
   step.
-- **Busy editor.** A change waits up to 8 s for a drag, typing or presentation to end, then answers
-  `BUSY` (retryable). Agents never steal focus.
+- **Busy editor.** A change waits up to 8 s for a drag or typing to end, then answers `BUSY`
+  (retryable). A presentation, a flow being traced and a collaborator's copy are answered `BUSY`
+  at once: a moment does not end them. The wait never holds up the person's own Home, Open or
+  New, and agents never steal focus.
 
 ## Retries and the request ledger
 
