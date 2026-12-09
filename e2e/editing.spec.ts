@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { cameraAtRest, clickEdge, connect, create, newCanvas, nextFrames, reopenAfterReload } from './canvas';
+import { cameraAtRest, clickEdge, connect, create, newCanvas, nextFrames, reopenAfterReload, revealedHandle } from './canvas';
 
 /** Editing mechanics that the critical journey does not exercise. */
 
@@ -231,8 +231,7 @@ test.describe('editing', () => {
     await expect(page.locator('.dc-node')).toHaveCount(1);
 
     const source = page.locator('.dc-node').first();
-    await source.hover();
-    const handle = (await source.locator('.dc-handle').nth(1).boundingBox())!; // right side
+    const handle = await revealedHandle(page, source); // right side
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
     await page.mouse.down();
     await page.mouse.move(handle.x + 260, handle.y + 40, { steps: 12 });
@@ -259,8 +258,7 @@ test.describe('editing', () => {
     await create(page, 'Service', { x: 300, y: 300 });
 
     const source = page.locator('.dc-node').first();
-    await source.hover();
-    const handle = (await source.locator('.dc-handle').nth(1).boundingBox())!;
+    const handle = await revealedHandle(page, source);
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
     await page.mouse.down();
     await page.mouse.move(handle.x + 260, handle.y + 40, { steps: 12 });
@@ -731,8 +729,7 @@ test.describe('editing', () => {
     await page.locator('.dc-node').nth(0).click();
 
     const source = page.locator('.dc-node').nth(0);
-    await source.hover();
-    const handle = (await source.locator('.dc-handle').nth(1).boundingBox())!;
+    const handle = await revealedHandle(page, source);
     const target = (await page.locator('.dc-node').nth(1).boundingBox())!;
     const aim = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
 
@@ -754,8 +751,7 @@ test.describe('editing', () => {
     await expect(page.locator('.dc-node')).toHaveCount(2);
 
     // The gesture that follows a cancelled one is an ordinary one.
-    await source.hover();
-    const again = (await source.locator('.dc-handle').nth(1).boundingBox())!;
+    const again = await revealedHandle(page, source);
     await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
     await page.mouse.down();
     await page.mouse.move(aim.x, aim.y, { steps: 10 });
@@ -1281,8 +1277,7 @@ test.describe('editing', () => {
     // Quick Connect menu open — select first, then open the menu without any
     // further click (which would dismiss it as a click outside the menu).
     await service.click();
-    await service.hover();
-    const handle = (await service.locator('.dc-handle').nth(1).boundingBox())!;
+    const handle = await revealedHandle(page, service);
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
     await page.mouse.down();
     await page.mouse.move(handle.x + 260, handle.y + 40, { steps: 12 });
