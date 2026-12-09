@@ -114,6 +114,14 @@ export function serveLibrary(port: Port<ToWorker, FromWorker>, index = new Searc
     }
   };
 
+  /** The answer for a job that could not be run: what its asker takes for nothing found. */
+  const gaveUp = (job: Job) => {
+    if (job.kind === 'render') port.postMessage({ kind: 'render', job: job.job, id: job.id, failed: 'unreadable' });
+    else if (job.kind === 'related') port.postMessage({ kind: 'related', job: job.job, related: [] });
+    else if (job.kind === 'search') port.postMessage({ kind: 'search', job: job.job, result: { hits: [], total: 0 }, listed: index.size, read: index.readCount });
+    else port.postMessage({ kind: 'read', job: job.job, root: job.root, generation: job.generation, epoch: job.epoch, results: [], dropped: true });
+  };
+
   /** Runs one unit of `job`. Returns whether the job is done. */
   const step = async (job: Job): Promise<boolean> => {
     if (job.kind === 'render') {
@@ -162,7 +170,18 @@ export function serveLibrary(port: Port<ToWorker, FromWorker>, index = new Searc
     try {
       for (let job = take(); job; job = take()) {
         active = job;
-        if (await step(job)) finish(job);
+        let done: boolean;
+        try {
+          done = await step(job);
+        } catch {
+          // A job that throws (the preview renderer's chunk not arriving, a diagram that breaks a
+          // reader) is answered as one that found nothing, and leaves the queue. Left at its head it
+          // was taken again by every message, threw again, and nothing behind it was ever reached:
+          // search sat on "Searching…" and no preview was drawn for the rest of the session.
+          gaveUp(job);
+          done = true;
+        }
+        if (done) finish(job);
         active = undefined;
         await nextTurn();
       }
