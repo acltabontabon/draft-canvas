@@ -7,6 +7,7 @@ import { registerDesktopHost } from '../host/hostInfo';
 import { startArrange } from '../commands/arrange';
 import { logDiagnostic } from '../lib/diagnostics';
 import { useUiStore } from '../store/uiStore';
+import { authoringNow } from '../store/authoring';
 import { DesktopError, type DesktopApi } from './api';
 import { createHostLink } from './channel';
 import { dispatchEditCommand } from './commands';
@@ -48,7 +49,8 @@ const ui: DesktopUi = {
   canvasCommand: (command) => {
     const ui = useUiStore.getState();
     // With a diagram open the canvas's settings are beside it, in Appearance, not in a dialog over it.
-    if (command === 'canvas-settings') return ui.setStylePanelOpen(true, 'canvas');
+    // Only where a diagram is being drawn: the viewer and a presentation have no panel to open.
+    if (command === 'canvas-settings') return authoringNow() ? ui.setStylePanelOpen(true, 'canvas') : undefined;
     if (command === 'find-replace') return ui.setFindReplaceOpen(true);
     if (command === 'commands') return ui.setCommandPaletteOpen(true);
     // Arrange shows its result first, whichever way it is asked for: the same preview the palette opens.

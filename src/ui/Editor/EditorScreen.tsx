@@ -771,7 +771,10 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     [setQuickConnect],
   );
 
-  const studio = useUiStore((state) => state.stylePanelOpen) && mode !== 'present';
+  // The studio state is the Appearance panel's, so it holds only where that panel is drawn: asked
+  // for from the desktop menu while reading in the viewer, it hid the Depth chip and the status
+  // bar's save state behind a panel that was never there, with no Done to bring them back.
+  const studio = useUiStore((state) => state.stylePanelOpen) && mode !== 'present' && !viewing;
   const timelineOpen = useEvolutionStore((state) => state.timelineOpen);
   const restyleBeat = useUiStore((state) => state.restyleBeat);
   // The whole editor wears the open diagram's colours, not the canvas alone.
