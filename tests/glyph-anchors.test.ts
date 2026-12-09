@@ -84,6 +84,46 @@ describe('where a glyph takes its connectors', () => {
       expect(Math.abs(nearest.cx - nearest.rx + api.x - at.x)).toBeLessThan(2);
     });
   });
+
+  it('puts a Gateway\'s three left anchors on its gate, with nothing drawn in front of it', () => {
+    // It drew an arrow of its own leading up to the gate. A caller's connector stopped at that
+    // arrow's tail, and the two read as one line with a second, smaller arrowhead on the end.
+    const gateway = shape({ serviceKind: 'gateway', text: 'Gateway' });
+    const rect = rectOf(gateway);
+    const drawn = describeNode(gateway, { ...sizingContext(), measurer: getMeasurer() });
+    const boxes: { left: number; right: number; top: number; bottom: number }[] = [];
+    const visit = (list: readonly Shape[], dx: number, dy: number, k: number) => {
+      for (const s of list) {
+        if (s.t === 'group') visit(s.children, dx + (s.translate?.x ?? 0) * k, dy + (s.translate?.y ?? 0) * k, k * (s.scale ?? 1));
+        else if (s.t === 'rect') boxes.push({ left: dx + s.x * k, right: dx + (s.x + s.w) * k, top: dy + s.y * k, bottom: dy + (s.y + s.h) * k });
+        else if (s.t === 'ellipse') boxes.push({ left: dx + (s.cx - s.rx) * k, right: dx + (s.cx + s.rx) * k, top: dy + (s.cy - s.ry) * k, bottom: dy + (s.cy + s.ry) * k });
+        else if (s.t === 'path') {
+          // Every glyph path here is straight lines and corners: its numbers are its points.
+          const numbers = [...s.d.matchAll(/-?\d+(?:\.\d+)?/g)].map(Number);
+          const xs = /[HV]/.test(s.d) ? [Number(/M(-?[\d.]+)/.exec(s.d)![1])] : numbers.filter((_, i) => i % 2 === 0);
+          boxes.push({ left: dx + Math.min(...xs) * k, right: dx + Math.max(...xs) * k, top: dy, bottom: dy });
+        }
+      }
+    };
+    visit(drawn.shapes, 0, 0, 1);
+    // The gate is the tall bar: the one body as high as the glyph.
+    const glyph = dataStoreGlyphBounds(gateway);
+    const gate = boxes.find((box) => box.bottom - box.top > (glyph.bottom - glyph.top) * 0.9)!;
+    expect(gate).toBeDefined();
+    expect(gate.right - gate.left).toBeLessThan((glyph.right - glyph.left) / 3);
+    ANCHOR_OFFSETS.forEach((offset) => {
+      const at = anchorPoint(rect, 'left', offset);
+      expect(Math.abs(gate.left + gateway.x - at.x)).toBeLessThan(2);
+      expect(at.y).toBeGreaterThan(gate.top + gateway.y);
+      expect(at.y).toBeLessThan(gate.bottom + gateway.y);
+    });
+    // Nothing of the glyph's own stands between a caller and the gate.
+    for (const box of boxes) expect(box.left).toBeGreaterThanOrEqual(gate.left - 0.01);
+    // And it is as wide as it was: the points on its other three sides have not moved.
+    const wide = dataStoreGlyphBounds(shape({ serviceKind: 'worker' }));
+    expect(glyph.left).toBeCloseTo(wide.left, 6);
+    expect(glyph.right).toBeCloseTo(wide.right, 6);
+  });
 });
 
 describe('a glyph in a box made bigger', () => {

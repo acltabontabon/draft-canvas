@@ -1177,25 +1177,31 @@ function proxyGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] 
 }
 
 /**
- * Gateway: one way in, a gate, and three different things behind it. Everything arrives on the one
- * arrow; the bar is the gateway; the square, the circle and the triangle are deliberately not alike,
- * because a gateway chooses a destination by what was asked for. A Load Balancer's three are
+ * Gateway: a gate, and three different things behind it. The bar is the gateway, and the one way in:
+ * it stands on the glyph's left edge, where the three left connection points are, so whatever calls
+ * a gateway arrives at the gate itself. The square, the circle and the triangle are deliberately not
+ * alike, because a gateway chooses a destination by what was asked for. A Load Balancer's three are
  * identical, and that difference is the whole distinction between the two.
+ *
+ * The way in used to be drawn: a short arrow of the glyph's own leading up to a bar set a third of
+ * the way across. With nothing connected it read as intended. With a caller connected, that
+ * connector's arrowhead stopped at the tail of the drawn one, and the two read as one line with a
+ * second, smaller arrow on the end of it. A diagram's connectors are the way in, so the glyph no
+ * longer draws one. It keeps the box's full width, and with it every connection point it had: the
+ * room the arrow took went to a sturdier gate and larger destinations.
  */
 function gatewayGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
   const { x, y, w, h } = box;
   const mid = y + h / 2;
   const line: Stroke = { color: palette.chip, width: 1.4, linecap: 'round' };
-  const bar = { x: x + 17, w: 8 };
-  const rows = [y + 6.25, mid, y + h - 6.25];
-  const stemEnd = x + w - 15.5;
-  const size = 11;
+  const bar = { x: x + 0.75, w: 10 };
+  const size = 12;
+  const rows = [y + size / 2 + 0.75, mid, y + h - size / 2 - 0.75];
   const dx = x + w - size - 0.75;
-  const inTip = bar.x - 2.5;
+  const stemEnd = dx - 3.75;
   return [
-    { t: 'path', d: `M${x + 1},${mid} L${inTip},${mid} ${arrowhead(inTip, mid)}`, fill: 'none', stroke: line },
     { t: 'path', d: rows.map((cy) => `M${bar.x + bar.w},${cy} H${stemEnd}`).join(' '), fill: 'none', stroke: line },
-    hand.rect('gate', { x: bar.x, y: y + 0.75, w: bar.w, h: h - 1.5, r: 2.5 }),
+    hand.rect('gate', { x: bar.x, y: y + 0.75, w: bar.w, h: h - 1.5, r: 3 }),
     hand.rect('to-a', { x: dx, y: rows[0]! - size / 2, w: size, h: size, r: 3 }),
     { t: 'ellipse', cx: dx + size / 2, cy: rows[1]!, rx: size / 2, ry: size / 2, fill: palette.fill, stroke: { color: palette.line, width: 1.5 } },
     hand.path('to-c', roundedPolygon([[dx + size / 2, rows[2]! - size / 2], [dx + size + 0.5, rows[2]! + size / 2], [dx - 0.5, rows[2]! + size / 2]], 1.6)),

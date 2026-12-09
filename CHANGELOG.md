@@ -322,6 +322,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Arrange around a flow** — Following a flow lays its steps out in one straight line again, and
   finishes on a small diagram. Following Order dinner on the Microservices starter said "Stopped
   early on a large diagram" at every spacing, with one of its steps out of line.
+- **Gateway** — A Gateway no longer draws a small arrow of its own leading in, which read as a
+  second arrowhead on the end of any connector into it. The gate now stands on the shape's edge,
+  so a connector arrives at it. Its connection points have not moved.
 
 #### Removed
 
