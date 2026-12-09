@@ -144,8 +144,15 @@ export function showLive(): void {
   setLens(fileOf(useEditorStore.getState()), 'live', lens.path);
 }
 
-/** Closes the lens at once (the transition to live finished, or there is nothing to ease). */
+/**
+ * Closes the lens at once (the transition to live finished, or there is nothing to ease).
+ *
+ * A revision still being read is dropped with it. Left to arrive, it opened the lens again after
+ * History had closed: a past revision over the canvas, every edit refused (`editingLockedIn`), and
+ * no timeline on screen to say why or to close it.
+ */
 export function closeLens(): void {
+  showing += 1;
   if (!useEvolutionStore.getState().lens && !useUiStore.getState().historyLens) return;
   useEvolutionStore.setState((state) => ({ lens: null, playback: { ...state.playback, playing: false } }));
   useUiStore.getState().setHistoryLens(false);
