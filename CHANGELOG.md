@@ -357,6 +357,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   up at the next move, with nothing changed; a stroke is kept as far as it got.
 - **A save that failed, in a browser** — Closing the tab asks first while a save has failed. The
   edits since the last good save were dropped without a word.
+- **Select all on a large diagram** — Selecting everything on a diagram of hundreds of shapes, and
+  clearing that selection, no longer freezes the canvas for seconds. The connection points of many
+  shapes selected together appear and go at once; one shape's still fade.
 
 #### Removed
 

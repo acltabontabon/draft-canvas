@@ -405,6 +405,24 @@
   visibility: visible;
 }
 
+/* Many shapes selected or cleared in one go (`canvas/bulkSelection.ts` marks the frame it lands in):
+   their handles appear and go at once, as the selection ring does. An `opacity` transition runs on a
+   compositor layer of the element's own, and twelve handles on each of 500 shapes were 6,000 layers
+   for 90 ms: over a second for Select all and 1.6 s for Escape, spent managing tiles. */
+.dc-canvas[data-bulk-change] .dc-handle {
+  transition: none;
+}
+
+/* While that many are selected, a resize handle is caught by its square alone. The rings of 4,000
+   handles overlap one another and the shapes beside them, and whatever overlaps a composited layer
+   gets a layer of its own: 11,631 of them at 1,000 shapes, and two seconds of Select all waiting.
+   A finger still gets its ring. */
+@media (pointer: fine) {
+  .dc-canvas[data-bulk-selection] .dc-resize-handle::before {
+    content: none;
+  }
+}
+
 .dc-handle:hover {
   background: color-mix(in srgb, var(--dc-selection) 35%, var(--dc-canvas));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--dc-selection) 15%, transparent);

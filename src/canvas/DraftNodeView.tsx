@@ -9,6 +9,7 @@ import { nodeBuildUp, nodeRevealWait, type RevealWait } from '../presentation/bu
 import { stepContextOf } from '../presentation/stepContext';
 import { arrivalFor, waitForArrival } from '../presentation/stepSignal';
 import { useHeldForLanding } from './buildUpArrival';
+import { selectionFlipped } from './bulkSelection';
 import { normalizeNoteText } from '../document/noteText';
 import { anchorBandOf, bandSpan, bandWords } from '../document/queueGeometry';
 import type { DraftNode } from '../document/types';
@@ -228,6 +229,17 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     },
     [],
   );
+
+  // Many shapes selected or cleared at once skip their handles' fade (`bulkSelection.ts`). Said from
+  // a layout effect, so the canvas is marked in the commit that changes the shapes; never on mount,
+  // where nothing fades.
+  const shapeRef = useRef<HTMLDivElement>(null);
+  const wasSelected = useRef(Boolean(selected));
+  useLayoutEffect(() => {
+    if (wasSelected.current === Boolean(selected)) return;
+    wasSelected.current = Boolean(selected);
+    selectionFlipped(shapeRef.current);
+  }, [selected]);
 
   // `Enter` asks a node to start editing — there is no ref-based imperative
   // API into this memoized component, so a transient id in `uiStore` is the
@@ -579,6 +591,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
 
   return (
     <div
+      ref={shapeRef}
       className="dc-node"
       // Named for assistive tech from what this component already has — React Flow's wrapper carries
       // no role of its own here (nodes are not DOM tab stops; see `Canvas.tsx`'s `nodesFocusable`),

@@ -68,6 +68,7 @@ import { edgeLabelPoint, rectOfInternal, type InternalNode } from './edgeGeometr
 import { findEdgeDropCandidate } from './edgeDropTarget';
 import { edgeToSelect, pickEdgeAt } from './edgePick';
 import { endsBendDrag } from './bendDrag';
+import { BULK } from './bulkSelection';
 import { DraftEdgeView } from './DraftEdgeView';
 import { EdgeLabelRoot } from './EdgeLabels';
 import { ViewportLayer } from './ViewportLayer';
@@ -2503,6 +2504,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     <div
       ref={paneRef}
       className="dc-canvas"
+      // A bulk selection leaves out the resize handles' hit rings (`bulkSelection.ts`).
+      data-bulk-selection={selection.nodes.length >= BULK ? 'true' : undefined}
       data-attach-drag={carryingCapsule ? 'true' : undefined}
       data-explain={explainDimming ? 'on' : undefined}
       data-explain-stage={explainOverview ? 'overview' : undefined}
