@@ -44,6 +44,9 @@ const ROOM_MS = 300;
 /** How often, and how many times, the fit looks again for React Flow to have measured the canvas. */
 const CATCH_UP_MS = 50;
 const CATCH_UP_TRIES = 20;
+/** How long after the panel opens the canvas may still be changing size on its account: both
+ *  animations, React Flow catching up, and a slow machine's share on top. */
+const SETTLING_MS = 2000;
 
 export function StylePanel() {
   const open = useUiStore((state) => state.stylePanelOpen);
@@ -134,6 +137,7 @@ function Panel({ leaving, camera }: { leaving: boolean; camera: RefObject<Camera
     // under the panel. A ResizeObserver reports this size first, and in WebKit the real resize can come
     // after the fallback timer has run.
     const opened = sizeOf();
+    const mountedAt = performance.now();
     let fittedAt: string | null = null;
     let quiet = 0;
     // `fitView` frames for React Flow's own measure of its pane, which a ResizeObserver of its own
@@ -151,7 +155,17 @@ function Panel({ leaving, camera }: { leaving: boolean; camera: RefObject<Camera
       // Framed for the canvas that is left: done. Framed only for the canvas as it was, because a timer
       // ran ahead of the resize: once more for the size it settled at, unless the person has moved the
       // view since.
-      if (fittedAt !== null && (fittedAt !== opened || now === opened || camera.current.moved)) return;
+      //
+      // And framed for a size the canvas has since left, while it is still settling: the panel opened
+      // again before the canvas had finished taking back the room of the last time, so the size it
+      // "opened" at was one on the way, and a pause in the resizes (a busy WebKit) let a fit through
+      // at another on the way. That one was taken for the last, and the diagram stayed framed for a
+      // canvas wider than the one it ended in, under the panel. Only while settling: once it has, a
+      // window being resized is not a reason to move the view.
+      if (fittedAt !== null) {
+        if (camera.current.moved || fittedAt === now) return;
+        if (fittedAt !== opened && performance.now() - mountedAt > SETTLING_MS) return;
+      }
       // Closed before the canvas settled: the view is on its way back, and is not framed over.
       if (!useUiStore.getState().stylePanelOpen) return;
       const state = useEditorStore.getState();
