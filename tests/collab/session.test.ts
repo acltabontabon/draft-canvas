@@ -4,6 +4,7 @@ import { HostSession } from '../../src/collab/hostSession';
 import type { RejectReason } from '../../src/collab/protocol';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
 import { addEdges, addNodes, removeElements, updateNode } from '../../src/document/operations';
+import type { CollabTransport, TransportState } from '../../src/collab/transport/types';
 import type { DraftDocument } from '../../src/document/types';
 import { PRODUCT } from '../../src/product';
 import { __resetCollabBridge, attachCollaborator, joinSession, leaveSession, mayResumeVia, reconnectSession, removeCollaborator, replaceKeeper, setCollaboratorRole, startHosting, stopHosting, undoChangesOf } from '../../src/store/collabBridge';
@@ -719,6 +720,100 @@ describe('what keeps a collaborator’s session reconnecting', () => {
     reconnectSession(back.b);
     expect(lost).toHaveBeenCalledTimes(1);
     expect(keeper.lost).toHaveBeenCalledTimes(1);
+    owner.end();
+  });
+});
+
+describe('a collaborator’s link that is slow, not gone', () => {
+  /** `inner`, with a state of its own a test can set: a transport says why it is degraded. */
+  function degradable(inner: CollabTransport) {
+    let state: TransportState | null = null;
+    const listeners = new Set<(state: TransportState, reason?: string) => void>();
+    inner.onState((next, reason) => {
+      state = null;
+      for (const listener of [...listeners]) listener(next, reason);
+    });
+    const transport: CollabTransport = {
+      kind: inner.kind,
+      get state() {
+        return state ?? inner.state;
+      },
+      send: (message, priority) => inner.send(message, priority),
+      onMessage: (listener) => inner.onMessage(listener),
+      onState(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      close: (reason) => inner.close(reason),
+    };
+    return {
+      transport,
+      say(next: 'degraded' | 'open', reason?: string) {
+        state = next === 'open' ? null : next;
+        for (const listener of [...listeners]) listener(next, reason);
+      },
+    };
+  }
+
+  function setup() {
+    vi.useFakeTimers();
+    __resetCollabBridge();
+    resetEditor(createDocument('Mine'));
+    let ownerFile = addNodes(createDocument('Owner’s'), [createNode({ id: 'n_o', type: 'service', x: 0, y: 0, text: 'Owner' })]);
+    const owner = new HostSession(
+      { readFile: () => ownerFile, applyRemote: (file) => ((ownerFile = file), true), isBusy: () => false, appVersion: PRODUCT.version },
+      { peers: () => {}, presence: () => {} },
+      { name: 'Owner' },
+    );
+    const pair = loopbackPair();
+    owner.attach(pair.a, { role: 'editor' });
+    const link = degradable(pair.b);
+    const lost = vi.fn();
+    joinSession(link.transport, { name: 'Guest', open: async (file) => (store.getState().setDocument(file), true), lost });
+    settle(pair.pump);
+    return { owner, pair, link, lost };
+  }
+
+  afterEach(() => {
+    __resetCollabBridge();
+    vi.useRealTimers();
+  });
+
+  it('stays in the session while its link is only congested, so nothing knocks for a replacement mid-upload', async () => {
+    const { owner, pair, link, lost } = setup();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useCollabStore.getState().status).toBe('live');
+    link.say('degraded', 'congested');
+    expect(useCollabStore.getState().status).toBe('live');
+    expect(lost).not.toHaveBeenCalled();
+    // What was queued behind the backlog still goes over that same link.
+    store.getState().addNode(createNode({ id: 'n_g', type: 'service', x: 200, y: 0, text: 'Guest’s' }));
+    settle(pair.pump);
+    link.say('open');
+    expect(useCollabStore.getState().status).toBe('live');
+    expect(useCollabStore.getState().unconfirmed).toBe(0);
+    expect(lost).not.toHaveBeenCalled();
+    owner.end();
+  });
+
+  it('still reconnects at once when the path itself is lost', async () => {
+    const { owner, link, lost } = setup();
+    await vi.advanceTimersByTimeAsync(0);
+    link.say('degraded', 'disconnected');
+    expect(useCollabStore.getState().status).toBe('reconnecting');
+    expect(lost).toHaveBeenCalledTimes(1);
+    owner.end();
+  });
+
+  it('comes back from a silence over a congested link as soon as the owner is heard again', async () => {
+    const { owner, pair, link } = setup();
+    await vi.advanceTimersByTimeAsync(0);
+    link.say('degraded', 'congested');
+    // Nothing heard for long enough to doubt the link (the owner's pings are not pumped).
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(useCollabStore.getState().status).toBe('reconnecting');
+    settle(pair.pump);
+    expect(useCollabStore.getState().status).toBe('live');
     owner.end();
   });
 });

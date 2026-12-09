@@ -220,6 +220,8 @@ export class GuestSession {
     this.transport = transport;
     this.welcomed = false;
     this.lastHeard = this.clock.now();
+    // Degraded because what this side sends is backing up, and for no other reason: the link works.
+    let congested = false;
     const offMessage = transport.onMessage((text) => {
       if (exceedsMessageLimit(text)) return this.finish('too-large');
       const message = readHostMessage(parseWire(text));
@@ -227,10 +229,16 @@ export class GuestSession {
       this.lastHeard = this.clock.now();
       this.receive(message, utf8Bytes(text));
       // A stalled connection can start delivering again without a transport state change.
-      if (!this.ended && this.transport === transport && this.welcomed && transport.state === 'open') this.setStatus('live');
+      if (!this.ended && this.transport === transport && this.welcomed && (transport.state === 'open' || (transport.state === 'degraded' && congested))) this.setStatus('live');
     });
-    const offState = transport.onState((state) => {
+    const offState = transport.onState((state, reason) => {
       if (this.transport !== transport || this.ended) return;
+      congested = state === 'degraded' && reason === 'congested';
+      // A backlog is not a drop. Said as one, a session link's guest knocked for a new connection
+      // (`ui/collab/relayGuest.ts`) and this one was closed for it with the upload still on its way:
+      // the work was sent again from the start over the new link, which backed up the same way. A
+      // link that really has stopped is closed by its transport, or goes silent (`scheduleHeartbeat`).
+      if (congested) return;
       if (state === 'closed' || state === 'degraded') this.setStatus('reconnecting');
       else if (state === 'open' && this.welcomed) this.setStatus('live');
     });
