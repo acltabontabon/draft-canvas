@@ -38,7 +38,10 @@ pub fn id_of(token: &str) -> Option<&str> {
     if rest.len() < SECRET_LEN + 2 {
         return None;
     }
-    let (id, secret) = rest.split_at(rest.len() - SECRET_LEN - 1);
+    // Checked: this is text from the network, read before the token is verified, and a split inside
+    // a character panics. The relay is built to abort on a panic, so one frame from anyone who could
+    // reach it ended every room it carried.
+    let (id, secret) = rest.split_at_checked(rest.len() - SECRET_LEN - 1)?;
     let secret = secret.strip_prefix('_')?;
     (valid_id(id) && is_base64url(secret, SECRET_LEN)).then_some(id)
 }
@@ -158,6 +161,10 @@ mod tests {
         assert_eq!(id_of(&format!("dcr_ok_{}", "a".repeat(42))), None);
         assert_eq!(id_of(&format!("xyz_ok_{}", "a".repeat(43))), None);
         assert_eq!(id_of(""), None);
+        // Anyone can present any text. Where the secret would start can fall inside a character
+        // of more than one byte, which is not a place a string can be split.
+        assert_eq!(id_of(&format!("dcr_é{}", "a".repeat(43))), None);
+        assert_eq!(id_of(&format!("dcr_ok_{}é", "a".repeat(41))), None);
         assert!(!valid_id(""));
         assert!(!valid_id(&"a".repeat(33)));
         assert!(!valid_id("a_b"));
