@@ -479,7 +479,12 @@ export class HostLobby {
     // "ended" sealed for the pair its greeting sets up, and would wait for an owner who has gone.
     for (const item of this.outgoing) if (!item.busy) relay?.send(item.id, item.data);
     this.outgoing = [];
-    for (const knock of waiting) this.drop(knock.id);
+    for (const knock of waiting) {
+      // Someone let in who hasn't answered yet: nobody will take their answer now, and the peer
+      // connection made for them stayed open after the session, one for each of them.
+      knock.offer?.cancel();
+      this.drop(knock.id);
+    }
     if (this.key && relay) {
       await Promise.all(waiting.map(async (knock) => (knock.pair ? relay.send(knock.id, await this.closed(knock.pair, 'ended')) : false)));
     }
