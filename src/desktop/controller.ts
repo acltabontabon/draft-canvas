@@ -820,6 +820,10 @@ export class DesktopController {
     this.latestText = info.text;
     if (this.expectBaseline) this.savedText = info.text;
     this.publish();
+    // A draft that is somebody's before it is touched (a copy kept of a live session's diagram) has
+    // no edit to wait for: it is the only copy of what they chose to keep, and a crash before the
+    // next edit or an orderly leave took it with it.
+    if (this.edited && (this.session.kind === 'quick' || this.session.kind === 'pending')) this.scheduleSnapshot();
   }
 
   // ─── Document state ─────────────────────────────────────────────────────────────────
@@ -1021,7 +1025,13 @@ export class DesktopController {
             (moved ? ' The file has also changed on disk since then — saving will ask which copy to keep.' : ''),
           ['Recover', 'Discard', 'Cancel'],
         );
-        if (choice === 2) return false;
+        if (choice === 2) {
+          // Leaving was settled before this was asked, and "Don't Save" there discarded the open
+          // diagram's recovery copy. Staying after all, its unsaved changes are kept again, as
+          // `newCanvas` keeps them when its own switch stops here.
+          if (this.dirty) this.scheduleSnapshot();
+          return false;
+        }
         const copy = choice === 0 ? await this.api.recoveryRead(newest.id) : null;
         const readable = copy === null ? null : deserializeDocument(copy);
         if (readable && !readable.ok) {
