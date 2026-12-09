@@ -145,13 +145,17 @@ export interface OpenSourceDocument {
  * Sources as the shell reaches them. `open` says which document is open now; `prepare` is run
  * before a folder is picked, for a draft the shell has to have a copy of first. Every call is for
  * the document its key names, and one for a document that is no longer the open one reaches
- * nothing: the shell is only ever told about a document the page holds something for.
+ * nothing: the shell is only ever told about a document the page holds something for. The one
+ * exception lets go of something: a watch asked for while its document was open is stopped with
+ * what it was asked with, whatever is open by then.
  */
 export function desktopSourceAccess(api: SourceApi, open: () => OpenSourceDocument | null, prepare?: () => Promise<void>): SourceAccess {
   const docOf = (key: string): SourceDocument | null => {
     const now = open();
     return now && now.key === key ? now.doc : null;
   };
+  /** What each watch was asked with, by document and source: what letting it go has to say again. */
+  const watching = new Map<string, { doc: SourceDocument; handle: string }>();
   /** Before a folder is picked: the shell takes no draft it has no copy of (`prepare` sees to there being one). */
   const ready = async (): Promise<void> => {
     try {
@@ -223,9 +227,24 @@ export function desktopSourceAccess(api: SourceApi, open: () => OpenSourceDocume
     ...(api.sourceWatch
       ? {
           watch: async (key: string, sourceId: string, on: boolean) => {
+            const held = `${key}\n${sourceId}`;
+            if (!on) {
+              // Let go with what the watch was asked with. The page lets a diagram's folders go
+              // once the next diagram is open, and by then nothing it asks is for the open
+              // document: asked that way, the shell was never told, and went on watching (and
+              // re-reading on every change) the folders of every diagram opened since launch.
+              const asked = watching.get(held);
+              watching.delete(held);
+              const doc = asked?.doc ?? docOf(key);
+              const handle = asked?.handle ?? (doc ? (await api.sourceResolve(doc, sourceId).catch(() => null))?.handle : undefined);
+              if (doc && handle) await api.sourceWatch!(doc, handle, false).catch(() => undefined);
+              return;
+            }
             const doc = docOf(key);
             const resolved = doc ? await api.sourceResolve(doc, sourceId).catch(() => null) : null;
-            if (doc && resolved) await api.sourceWatch!(doc, resolved.handle, on).catch(() => undefined);
+            if (!doc || !resolved) return;
+            watching.set(held, { doc, handle: resolved.handle });
+            await api.sourceWatch!(doc, resolved.handle, true).catch(() => undefined);
           },
         }
       : {}),

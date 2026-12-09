@@ -122,6 +122,30 @@ describe('reaching a source through the shell', () => {
     expect((await access.reconnect(KEY, 'src_a'))!.commit).toBe('unknown');
   });
 
+  it('lets go of a folder it asked to have watched, after another diagram has opened', async () => {
+    const shellApi = { ...api(), sourceWatch: vi.fn(async () => 'watching' as const) };
+    let open: OpenSourceDocument | null = OPEN;
+    const access = desktopSourceAccess(shellApi as never, () => open);
+    await access.watch!(KEY, 'src_a', true);
+    expect(shellApi.sourceWatch).toHaveBeenLastCalledWith(DOC, 's_1', true);
+    // The page lets the last diagram's folders go once the next one is open: by then nothing it
+    // asks is for the open document, and the shell watches until it is told to stop.
+    open = { key: sourceKeyOf({ kind: 'file', path: '~/Work/other.draftcanvas' }), doc: { handle: 'h_other' } };
+    await access.watch!(KEY, 'src_a', false);
+    expect(shellApi.sourceWatch).toHaveBeenLastCalledWith(DOC, 's_1', false);
+    // Once: it holds nothing for that diagram any more, and asks nothing more about it.
+    shellApi.sourceWatch.mockClear();
+    await access.watch!(KEY, 'src_a', false);
+    await access.watch!(KEY, 'src_a', true);
+    expect(shellApi.sourceWatch).not.toHaveBeenCalled();
+    // Back Home, with no document open at all.
+    open = OPEN;
+    await access.watch!(KEY, 'src_a', true);
+    open = null;
+    await access.watch!(KEY, 'src_a', false);
+    expect(shellApi.sourceWatch).toHaveBeenLastCalledWith(DOC, 's_1', false);
+  });
+
   it('opens a reader with the commit the shell read, and never says the tree is clean', async () => {
     const shellApi = api();
     const opened = await desktopSourceAccess(shellApi, () => OPEN).open(KEY, 'src_a', '');
