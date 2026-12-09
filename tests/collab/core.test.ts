@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
+import { keepHeldEverywhere } from '../../src/depth/held';
 import { embed, viewOf } from '../../src/depth/tree';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
 import { addFlow, addStepToFlow, createFlow } from '../../src/document/flow';
@@ -261,7 +262,10 @@ describe('the owner’s own edits', () => {
         const host = new HostCore(start);
         const guests = [new Replica(start, 0), new Replica(start, 0)];
         for (let step = 0; step < steps; step += 1) {
-          const next = randomEdit(host.file, rng, UNTIDY);
+          // As the owner's editor hands an edit over: with every position-locked shape where it was
+          // (`editorStore.apply`'s `keepHeld`). The random editor moves and resizes what it likes; the
+          // real one never moves a locked shape, and a collaborator reads the owner's word expecting that.
+          const next = keepHeldEverywhere(host.file, randomEdit(host.file, rng, UNTIDY));
           const commit = host.commitLocal(next);
           if (host.file !== next) seen.untidy += 1;
           if (!commit) continue;

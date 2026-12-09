@@ -52,7 +52,7 @@ export function layoutNotes(
   if (preview.captionsUnchecked) notes.push(crowdedNote(preview.captionsUnchecked, 'unchecked'));
   if (preview.captionsLeft) notes.push(crowdedNote(preview.captionsLeft, 'left'));
   if (kind === 'arrange' && preview.alternativeSkipped) notes.push('Only one direction was worked out for a diagram this size.');
-  if (preview.held) notes.push(preview.held === 1 ? '1 held shape stays where it is.' : `${preview.held} held shapes stay where they are.`);
+  if (preview.held) notes.push(preview.held === 1 ? '1 locked shape stays where it is.' : `${preview.held} locked shapes stay where they are.`);
   if (preview.sketches) notes.push(preview.sketches === 1 ? '1 sketch stays where it is.' : `${preview.sketches} sketches stay where they are.`);
   return notes;
 }

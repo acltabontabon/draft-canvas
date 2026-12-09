@@ -48,10 +48,10 @@ interface Shelf {
 const VIEW_ACTIONS = ['sources-review', 'tidy', 'arrange', 'present', 'fit', 'flow-manage', 'outline', 'checks', 'export', 'copy-image'] as const;
 
 /** One shape: connect it, then what its kind does best (`primary`), then the everyday edits. Never Delete. */
-const SHAPE_ACTIONS = ['connect-to', 'junction-follow', 'edit-text', 'look-inside', 'duplicate', 'hold-in-place', 'let-go', 'spotlight', 'copy'] as const;
+const SHAPE_ACTIONS = ['connect-to', 'junction-follow', 'edit-text', 'look-inside', 'duplicate', 'lock-position', 'unlock-position', 'spotlight', 'copy'] as const;
 
 /** Several things: make them one, line them up. */
-const MULTI_ACTIONS = ['junctions-link', 'group', 'arrange-selection', 'align-left', 'align-top', 'match-width', 'duplicate', 'hold-in-place', 'spotlight', 'copy', 'export-selection'] as const;
+const MULTI_ACTIONS = ['junctions-link', 'group', 'arrange-selection', 'align-left', 'align-top', 'match-width', 'duplicate', 'lock-position', 'spotlight', 'copy', 'export-selection'] as const;
 
 /** One connector: say what it means, then which way it runs. */
 const CONNECTOR_ACTIONS = ['edit-text', 'edge-semantic', 'edge-reverse', 'edge-add-to-flow', 'edge-async', 'edge-response', 'spotlight'] as const;

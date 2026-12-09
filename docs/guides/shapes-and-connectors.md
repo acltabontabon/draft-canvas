@@ -196,7 +196,7 @@ go there.
 Flows, outages and agents still read it as a connector. **Draw as line** restores it. A connector
 with a reply line can't be a portal.
 
-![A portal between a Data Store and the gateway, a held shape with its pin, and the legend.](../media/guides/portal-legend-held.png)
+![A portal between a Data Store and the gateway, and the legend.](../media/guides/portal-legend-held.png)
 
 ### Legend
 
@@ -311,7 +311,7 @@ connector drawn through a shape so it goes round.
 
 It also clears a caption that a shape, another caption, another line or an arrowhead crowds. It
 moves the words along their own line first, and only if that can't help does it re-route an
-automatic connector or nudge a shape. Pinned ends, bends you drew and held shapes stay as they are.
+automatic connector or nudge a shape. Pinned ends, bends you drew and locked shapes stay as they are.
 A caption it can't clear is named in the bar, and Tidy up never calls the diagram tidy while one is
 left.
 
@@ -344,9 +344,36 @@ The row under it asks for the layout another way, and the preview is worked out 
 **Apply** is one undo step; **Cancel** returns the view to where it was. **Rearrange selection**
 lays out only the selected shapes.
 
-**Hold in place** in `⌘K` pins the selected shapes so Arrange and Tidy up leave them where they are.
-Holding a boundary holds what is inside it, and holding a shape in a boundary holds the boundary.
-You can still drag held shapes; **Let go** frees them.
+Arrange and Tidy up work around shapes whose [position is locked](#lock-position). For them, a
+locked boundary keeps what is inside it where it is, and a locked shape in a boundary keeps the
+boundary.
+
+### Lock position
+
+Once a shape is where it belongs, lock it: select it and click the padlock in its options, or
+choose **Lock position** on right-click or in `⌘K`. It then stays exactly where it is and as big as
+it is. Dragging, resizing, the arrow keys, Align, Distribute, Same width, Make room, Arrange, Tidy
+up, a collaborator and your agent all leave it alone and work around it.
+
+![A locked Orders Service, selected: a small padlock on its corner, no handles to resize it by, and the lock pressed among its options.](../media/guides/lock-position.png)
+
+Everything else about it stays open: rename it, change what it is built with, restyle it, connect
+to it, look inside it, delete it. A longer name no longer grows the box; unlock it, or use the
+room it has.
+
+- A locked shape looks like any other until you point at it or select it, when a small padlock
+  shows on its corner. Try to move one and it says **Position locked**, with **Unlock** beside it.
+- With several shapes selected, **Lock positions** locks the free ones and **Unlock positions**
+  frees the locked ones. Dragging the selection moves only the free shapes.
+- **Align** lines the others up on a locked shape instead of on the whole selection, and
+  **Distribute** spaces them between the locked ones. If two locked shapes are on different lines,
+  or there is no room between them, nothing moves and it says why.
+- A locked boundary keeps its frame; what is inside still moves freely unless you lock that too.
+  Dragging a boundary leaves a locked shape inside it where it is.
+- A copy starts unlocked. The lock is saved with the diagram, belongs to that one drawing of a
+  part, and never appears in a presentation, the viewer or an export.
+
+**Unlock position** frees it; nothing moves when you lock or unlock.
 
 **Check layout** in `⌘K` finds names, captions (cut short or crowded), boundaries and spacing that
 read badly, and opens Arrange's preview with the fixes marked.

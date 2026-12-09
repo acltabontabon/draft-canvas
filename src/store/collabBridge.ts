@@ -11,9 +11,11 @@ import { idsUnique, withinLimits } from '../collab/limits';
 import { GuestSession, type GuestStatus } from '../collab/guestSession';
 import { HostSession } from '../collab/hostSession';
 import { withLocalView } from '../collab/localView';
+import { changeKeys } from '../collab/selective';
 import type { EndReason, FollowState, PeerView, Presence, RejectReason, Role } from '../collab/protocol';
 import type { CollabTransport } from '../collab/connect';
 import { assertPeerToPeerAllowed, onPolicyChange, peerToPeerAllowed, PolicyRefusal, vetRelay } from '../collab/relayPolicy';
+import { keepHeldEverywhere } from '../depth/held';
 import type { DraftDocument } from '../document/types';
 import { announce } from '../lib/announce';
 import { logDiagnostic } from '../lib/diagnostics';
@@ -332,12 +334,16 @@ export function undoChangesOf(peerId: string, name: string): UndoChangesOutcome 
   const current = readFile();
   const result = host.authorship.revert(peerId, current);
   if (result.file === current) return result.blocked ? 'blocked' : 'nothing';
-  const reverted = result.file;
+  // A shape locked since they moved it stays where it is (`keepHeld`): taking their move back is
+  // still a move. With nothing else of theirs to take back, there is nothing to do.
+  const reverted = keepHeldEverywhere(current, result.file);
+  const lockKept = reverted !== result.file;
+  if (lockKept && changeKeys(current, reverted).length === 0) return 'nothing';
   // Bringing back what they deleted, after others have added their own, could pass the limits —
   // the same check every collaborator's patch gets.
   if (!withinLimits(reverted) || !idsUnique(reverted)) return 'too-large';
   if (!useEditorStore.getState().applyToFile(`Undo ${name}’s changes`, (file) => withLocalView(reverted, file), undefined, { asGiven: true })) return 'nothing';
-  return result.partial || result.kept ? 'partial' : 'done';
+  return result.partial || result.kept || lockKept ? 'partial' : 'done';
 }
 
 /**

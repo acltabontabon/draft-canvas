@@ -91,6 +91,9 @@ import {
   removeElements,
   reorderAttachment as reorderAttachmentOp,
   reconcileMembership as reconcileMembershipOp,
+  settleMove,
+  alignConflict,
+  distributeBlocked,
   reconcileAfterResize,
   reorderEdgeAttachment as reorderEdgeAttachmentOp,
   replaceLabels,
@@ -179,7 +182,8 @@ import { technologyKindPatch } from '../document/technologyKind';
 import { lineageOf } from '../document/dataFlow';
 import { reachScope, type ReachWay } from '../checks/impact';
 import { makeRoom as makeRoomOp, type RoomPush } from '../document/makeRoom';
-import { fixedIds } from '../document/held';
+import { fixedIds, keepHeld } from '../document/held';
+import { keepHeldEverywhere } from '../depth/held';
 import { withProposed } from '../document/proposed';
 import { replicasField, splitReplicaCount } from '../document/replicas';
 import { CONVERTIBLE_TYPE_NAMES, convertNodeType, isConvertibleType, type ConvertibleType } from '../document/convert';
@@ -871,9 +875,11 @@ export interface EditorStore {
    *  what is visibly inside. One write, because every write re-derives the whole diagram's routing
    *  and crossings, and doing that twice per drop was the largest part of its cost. */
   commitMove: (positions: Map<string, { x: number; y: number }>, movedIds: Iterable<string>) => void;
-  /** Holds the selected shapes in place (`DraftNode.held`), or lets them go: Arrange and Tidy up
-   *  leave a held shape where it is. One undo step; `false` when nothing changed. */
+  /** Locks the position of the selected shapes (`DraftNode.held`), or unlocks them: nothing moves or
+   *  resizes a locked shape. Moves nothing itself. One undo step; `false` when nothing changed. */
   holdSelection: (held: boolean) => boolean;
+  /** `holdSelection` for the shapes named, selected or not. */
+  holdNodes: (ids: readonly string[], held: boolean) => boolean;
   /** One frame of the Make room drag: `base` (the room as the drag found it) with everything past
    *  the line moved by `push.delta`. Inside the drag's interaction, so the whole drag is one step. */
   pushRoom: (base: DraftDocument, push: RoomPush) => void;
@@ -1626,6 +1632,7 @@ function resetViewSession(): Pick<EditorStore, 'selection' | 'flowPlayback' | 'e
     presentation: PRESENTATION_AT_REST,
     flowRenameRequestId: null,
     jumpFlashId: null,
+    lockRefused: null,
     // An outline of a part of the room being left.
     framePreview: null,
     editRequestId: null,
@@ -1959,8 +1966,20 @@ function selectiveStep(set: SetEditorState, get: GetEditorState, direction: 'und
   if (!entry) return;
   const current = fileOf(state);
   const keys = entry.keys ?? changeKeys(entry.before, entry.after);
-  const result = direction === 'undo' ? revertKeys(current, entry.after, entry.before, keys) : revertKeys(current, entry.before, entry.after, keys);
+  const reverted = direction === 'undo' ? revertKeys(current, entry.after, entry.before, keys) : revertKeys(current, entry.before, entry.after, keys);
   const notify = useUiStore.getState().notify;
+  // A move made before somebody locked the shape is not taken back through the lock: a shape locked
+  // now, and still locked after the step, stays where it is (`keepHeld`), in whichever room. The
+  // rest of the step is taken as usual. Only here: a plain undo walks back through the lock itself.
+  const unlocked = reverted.blocked || reverted.file === current ? reverted.file : keepHeldEverywhere(current, reverted.file);
+  const lockKept = unlocked !== reverted.file;
+  const result = lockKept ? { ...reverted, file: changeKeys(current, unlocked).length === 0 ? current : unlocked } : reverted;
+  if (lockKept && result.file === current) {
+    const { past, future } = state.history;
+    set({ history: direction === 'undo' ? { past: past.slice(0, -1), future } : { past, future: future.slice(1) } });
+    notify(`Couldn’t ${direction} "${entry.label}" — the shape’s position has been locked since.`);
+    return;
+  }
   // What the step puts back meets an id somebody else has used since: it can't come back as it was.
   if (result.blocked || (result.file !== current && !idsUnique(result.file))) {
     // Dropped rather than kept: left on the stack it would block every step behind it.
@@ -2001,7 +2020,8 @@ function selectiveStep(set: SetEditorState, get: GetEditorState, direction: 'und
     selection: direction === 'undo' ? entry.selectionBefore : entry.selectionAfter,
     flowSession: direction === 'undo' ? entry.flowSessionBefore : entry.flowSessionAfter,
   });
-  if (result.partial) notify(`Part of "${entry.label}" was changed by someone else since, and was left as they made it.`);
+  if (lockKept) notify(`Part of "${entry.label}" was left as it is: a shape’s position has been locked since.`);
+  else if (result.partial) notify(`Part of "${entry.label}" was changed by someone else since, and was left as they made it.`);
   quietIfOneConnector(get().selection);
 }
 
@@ -2178,7 +2198,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // a renamed title — so it is done here, once, rather than remembered by every action.
     // And a participant that stands for a shape is that shape: renaming either renames both, here,
     // in the same step (`sequenceLinks.ts`).
-    const next = touch(fitSequences(before, linksInStep(before, recipe(before)), () => sizingContext()));
+    // And a position-locked shape stays where and as big as it was, whichever action this is
+    // (`keepHeld`): the operations work around a lock themselves, and this is the same rule kept
+    // once more for whatever did not go through them.
+    const next = touch(keepHeld(before, fitSequences(before, linksInStep(before, recipe(before)), () => sizingContext())));
     // Structural sharing means an operation that changed nothing returns the
     // same object, so no-op commands never create a dead undo step.
     if (next === before || shallowEqualDocument(next, before)) return;
@@ -3542,11 +3565,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   holdSelection(held) {
-    const { selection, apply } = get();
-    const ids = new Set(selection.nodes);
+    return get().holdNodes(get().selection.nodes, held);
+  },
+
+  holdNodes(named, held) {
+    const { apply } = get();
+    const ids = new Set(named);
     if (ids.size === 0) return false;
     let changed = false;
-    apply(held ? 'Hold in place' : 'Let go', (doc) => {
+    const many = get().document.nodes.filter((node) => ids.has(node.id) && Boolean(node.held) !== held).length > 1;
+    apply(held ? (many ? 'Lock positions' : 'Lock position') : many ? 'Unlock positions' : 'Unlock position', (doc) => {
       const nodes = doc.nodes.map((node) => {
         if (!ids.has(node.id) || Boolean(node.held) === held) return node;
         changed = true;
@@ -3564,10 +3592,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   commitMove(positions, movedIds) {
-    get().apply('Move', (doc) => reconcileMembershipOp(moveNodes(doc, positions), movedIds));
+    get().apply('Move', (doc) => settleMove(doc, moveNodes(doc, positions), movedIds));
   },
 
   resizeNode(id, box) {
+    if (refusedForLock([id])) return;
     get().apply('Resize', (doc) => {
       // A sequence can be given room, never less than it needs: its text does not shrink to fit.
       const node = doc.nodes.find((candidate) => candidate.id === id);
@@ -3579,14 +3608,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   fitSelectedLabels() {
     const ids = get().selection.nodes;
-    if (ids.length === 0) return;
+    if (ids.length === 0 || refusedForLock(ids)) return;
     get().apply('Fit shapes to text', (doc) => ids.reduce((next, id) => growArchitectureToFit(next, id), doc));
   },
 
   nudgeSelection(dx, dy, ids) {
     const state = get();
     const nudged = ids ?? state.selection.nodes;
-    if (nudged.length === 0) return;
+    if (nudged.length === 0 || refusedForLock(nudged)) return;
     const byId = nodeIndex(state.document.nodes);
     const positions = new Map(
       nudged
@@ -3599,7 +3628,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // Membership follows, the way it does for a drag (`commitMove`): nudged out of a boundary, a
     // shape leaves it — otherwise it stayed a member from across the canvas, carried by the
     // boundary's next drag and deleted with it.
-    state.apply('Nudge', (doc) => reconcileMembershipOp(carryDescendants(doc, moveNodes(doc, positions), positions.keys()), positions.keys()), {
+    state.apply('Nudge', (doc) => settleMove(doc, carryDescendants(doc, moveNodes(doc, positions), positions.keys()), positions.keys()), {
       coalesceKey: `nudge:${[...positions.keys()].sort().join(',')}`,
     });
   },
@@ -3834,19 +3863,34 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // The outermost shapes only: ⌘A or a marquee also selects a boundary's contents, and lining
     // those up on their own pulled them out of the boundary and onto each other. They travel with
     // it instead (`carryDescendants`). See `nudgeSelection` on why membership follows.
-    const ids = outermostSelected(document.nodes, selection.nodes).map((node) => node.id);
-    apply('Align', (doc) => reconcileMembershipOp(carryDescendants(doc, alignNodes(doc, ids, edge), ids), ids));
+    const chosen = outermostSelected(document.nodes, selection.nodes);
+    const ids = chosen.map((node) => node.id);
+    if (refusedForLock(ids)) return;
+    // Locked shapes are what the others line up against. Two of them on different lines leave no
+    // line to move anything to, and saying so beats a command that quietly does nothing.
+    if (!editingLocked() && alignConflict(chosen, edge)) {
+      sayPositionLocked(chosen.filter((node) => node.held).map((node) => node.id), 'The locked shapes are on different lines, so nothing was aligned.');
+      return;
+    }
+    apply('Align', (doc) => settleMove(doc, carryDescendants(doc, alignNodes(doc, ids, edge), ids), ids));
   },
 
   distribute(axis) {
     const { selection, document, apply } = get();
-    const ids = outermostSelected(document.nodes, selection.nodes).map((node) => node.id);
-    apply('Distribute', (doc) => reconcileMembershipOp(carryDescendants(doc, distributeNodes(doc, ids, axis), ids), ids));
+    const chosen = outermostSelected(document.nodes, selection.nodes);
+    const ids = chosen.map((node) => node.id);
+    if (refusedForLock(ids)) return;
+    if (!editingLocked() && distributeBlocked(chosen, axis)) {
+      sayPositionLocked(chosen.filter((node) => node.held).map((node) => node.id), 'Not enough room between the locked shapes to space the others evenly.');
+      return;
+    }
+    apply('Distribute', (doc) => settleMove(doc, carryDescendants(doc, distributeNodes(doc, ids, axis), ids), ids));
   },
 
   matchSize(dimension) {
     const { selection, document, apply } = get();
     const ids = outermostSelected(document.nodes, selection.nodes).map((node) => node.id);
+    if (refusedForLock(ids)) return;
     // Each resized shape settles its membership as a hand resize does: a boundary that grew may now
     // hold shapes it covers, and a shape that grew out of one leaves it.
     apply(dimension === 'width' ? 'Same width' : 'Same height', (doc) => {
@@ -4920,6 +4964,46 @@ export function applyRecovery(label: string, recipe: (file: DraftDocument) => Dr
   return writeFile(label, recipe, undefined, options);
 }
 
+
+/** How long a refused shape stays outlined: long enough to see, gone before the next attempt. */
+const LOCK_REFUSED_MS = 900;
+let lockRefusedTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Says a position lock refused a move, where the person is looking: the locked shapes are outlined
+ * for a moment, and one quiet line names why with the way out beside it. `message: false` keeps it
+ * to the outline, for a move that went ahead without them. A line already showing is left as it
+ * is, so an arrow key held down, or a second tug, says it once and never flickers. Nothing is said
+ * where the diagram is only being read: nothing could have moved there anyway.
+ */
+export function sayPositionLocked(ids: readonly string[], message: string | false = ids.length === 1 ? 'Position locked.' : 'Positions locked.'): void {
+  if (ids.length === 0 || editingLocked()) return;
+  const ui = useUiStore.getState();
+  ui.setLockRefused(new Set(ids));
+  if (lockRefusedTimer) clearTimeout(lockRefusedTimer);
+  lockRefusedTimer = setTimeout(() => {
+    lockRefusedTimer = null;
+    useUiStore.getState().setLockRefused(null);
+  }, LOCK_REFUSED_MS);
+  if (message === false || ui.toasts.some((toast) => toast.message === message)) return;
+  const locked = [...ids];
+  ui.notify(message, 'info', { label: locked.length === 1 ? 'Unlock' : 'Unlock all', run: () => void useEditorStore.getState().holdNodes(locked, false) });
+}
+
+/**
+ * Whether a command that only moves or resizes `ids` has nothing to do because every one of them
+ * is position-locked, saying so when it is. With some free, the command goes ahead for those and
+ * the locked ones are outlined, so it is plain which stayed.
+ */
+function refusedForLock(ids: readonly string[]): boolean {
+  if (ids.length === 0) return false;
+  // By id, from the index the canvas already keeps: asked on every arrow key of a nudge.
+  const byId = nodeIndex(useEditorStore.getState().document.nodes);
+  const held = ids.filter((id) => byId.get(id)?.held === true);
+  if (held.length === 0) return false;
+  sayPositionLocked(held, held.length === ids.length ? undefined : false);
+  return held.length === ids.length;
+}
 
 /** Whether a drag or resize is in progress — an outside edit waits rather than joining it. */
 export function isInteracting(): boolean {

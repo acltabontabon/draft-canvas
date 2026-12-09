@@ -895,7 +895,7 @@ async function paletteChoice(page: Page, query: string, choice: string) {
 
 /**
  * The layout tools on a starter with flows in it: Arrange following one of them, then a portal, a
- * held shape and the legend together.
+ * position-locked shape and the legend together.
  */
 async function layoutScreenshots(page: Page) {
   await page.setViewportSize({ width: 1200, height: 700 });
@@ -936,16 +936,24 @@ async function layoutScreenshots(page: Page) {
   await palette(page, 'Draw as portal');
   await page.keyboard.press('Escape');
   await shape('Orders Service').click();
-  await palette(page, 'Hold in place');
+  await palette(page, 'Lock position');
   await page.keyboard.press('Escape');
   await palette(page, 'Show legend');
   await palette(page, 'Fit to view');
-  // Empty canvas: nothing selected, so the pin and the stubs are what the picture shows.
+  // Empty canvas: nothing selected, so the stubs are what the picture shows.
   await page.mouse.click(1080, 180);
   // The palette hands keyboard focus back to the canvas, which rings it; the picture is of the
   // diagram at rest.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // A locked shape looks like any other until it is pointed at or selected, so it does here.
   await shot(page, 'portal-legend-held');
+
+  // The locked shape selected: its padlock, no handles to resize it by, and the lock pressed among
+  // its options.
+  await shape('Orders Service').click();
+  await expect(page.getByRole('toolbar', { name: 'Element options' }).getByRole('button', { name: 'Unlock position' })).toBeVisible();
+  await page.mouse.move(1080, 180);
+  await shot(page, 'lock-position');
 }
 
 /** Appearance, as a person reaches it: the palette button in the status bar. It opens beside the canvas, not over it. */

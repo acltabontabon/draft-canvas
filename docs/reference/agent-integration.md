@@ -589,8 +589,8 @@ found; an update's advisories name those the edit touched, each with the op that
 
 - Ids, labels, attachments, note text and flows never change. To keep a shape fixed, leave it out of
   `scope`.
-- A shape the person holds in place (`held: true` in reads) stays where it is, with the boundary it
-  is in or what it holds. An advisory says so, also when that leaves nothing to arrange.
+- A shape whose position the person locked (`held: true` in reads) stays where it is, with the
+  boundary it is in or what it holds. An advisory says so, also when that leaves nothing to arrange.
 
 ### Exact placement and routing
 
@@ -611,6 +611,11 @@ Coordinates are view px, as `include: ["geometry"]` reports them.
   several nodes in a layer.
 - Overlaps, clipped text and shapes outside their boundary are still refused. Line and caption
   problems the request caused itself are warnings.
+- A shape whose position the person locked (`held: true` in reads) is never placed, resized or
+  moved to another view: `set.place`, `moveInside` and `moveOutside` on it are refused with
+  `LAYOUT_CONSTRAINED`. Its label, kind, technology and connectors change as usual, and its box
+  does not grow for them. A locked group does not grow to hold what is added to it; an advisory
+  says so. Only the person unlocks a shape (**Unlock position**).
 
 ## Notes and flows
 

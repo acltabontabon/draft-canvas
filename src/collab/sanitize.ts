@@ -146,7 +146,7 @@ function sanitizeChange(candidate: unknown, file: DraftDocument, own: boolean, h
       const value = sanitizeNode(candidate.value, id);
       if (!value) return `unreadable node ${id}`;
       const read = held === null ? value : provenanceOf(value, file, 'node', held);
-      return { kind: 'node', id, room, value: own || held === null ? read : keptOnlyAsHeld(read, file, 'node') };
+      return { kind: 'node', id, room, value: own || held === null ? read : boxAsLocked(keptOnlyAsHeld(read, file, 'node'), file) };
     }
     case 'edge': {
       const id = safeId(candidate.id);
@@ -257,6 +257,21 @@ function isCollection(value: unknown): value is Collection {
   return value === 'nodes' || value === 'edges' || value === 'flows' || value === 'ink' || value === 'points';
 }
 
+/**
+ * A collaborator's whole shape with its box as the owner's file has it, where the file holds that
+ * shape position-locked and the value keeps it so (`DraftNode.held`): the same rule a `fields`
+ * change is read by, for a shape sent whole. A sequence keeps its place and is sized by what it holds.
+ */
+function boxAsLocked(value: NodeValue, file: DraftDocument): NodeValue {
+  if (value.held !== true) return value;
+  const located = elementsOf(indexOf(file), 'node').get(value.id);
+  const current = located?.value as { held?: boolean; x: number; y: number; width: number; height: number } | undefined;
+  if (!current || current.held !== true) return value;
+  const size = value.type === 'sequence' ? { width: value.width, height: value.height } : { width: current.width, height: current.height };
+  if (value.x === current.x && value.y === current.y && value.width === size.width && value.height === size.height) return value;
+  return { ...value, x: current.x, y: current.y, ...size };
+}
+
 /* ------------------------------------------------------ fields changes -- */
 
 /** More names than an element has fields is not a change to one. */
@@ -308,10 +323,17 @@ function sanitizeFields(candidate: Record<string, unknown>, file: DraftDocument,
   if (!located) return null;
   const current = (target === 'node' ? nodeValue(located.value as Parameters<typeof nodeValue>[0]) : located.value) as Record<string, unknown>;
   const merged: Record<string, unknown> = { ...current };
+  // A shape position-locked in the owner's file (`DraftNode.held`) keeps its box against a
+  // collaborator's patch: a move made before the lock reached them arrives after it, and must not
+  // take the shape off where it was locked. Only where and how big; whatever else the same patch
+  // says about the shape still applies, and a patch that unlocks it moves it too, as an unlock then
+  // a move would. The owner's own word is not read this way: their editor already kept the lock.
+  const lockedBox = target === 'node' && !own && !trusted && current.held === true && !(unset as string[]).includes('held') && (set.held === undefined || set.held === true);
+  const boxKept = (key: string): boolean => lockedBox && (key === 'x' || key === 'y' || (current.type !== 'sequence' && (key === 'width' || key === 'height')));
   // A join is the owner's to make or take back, and so is what the owner keeps as drawn against a
   // source: a collaborator's word on either is not read.
   // `trusted` is the owner's word too (their commit, read by a collaborator), so it keeps `kept`.
-  const theirs = (key: string): boolean => own || (key !== 'kept' && (target !== 'edge' || key !== 'confirmed')) || (trusted && key === 'kept');
+  const theirs = (key: string): boolean => own || (key !== 'kept' && (target !== 'edge' || key !== 'confirmed') && !boxKept(key)) || (trusted && key === 'kept');
   for (const key of keys) if (theirs(key)) merged[key] = set[key];
   for (const key of unset as string[]) if (theirs(key)) delete merged[key];
   // Their change to what it joins (its ends, its references) leaves nothing joined.

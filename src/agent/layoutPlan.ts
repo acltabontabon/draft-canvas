@@ -100,7 +100,7 @@ export interface ArrangePlan {
   /** Places two connectors cross: as the room stands, and in each arrangement offered. Counted after
    *  the budget is settled, so the count never costs a repair and `used` stays what the layout spent. */
   crossings: { before: number; after: Partial<Record<PlanDirection, number>> };
-  /** Shapes held in place (`DraftNode.held`) that this arrangement was worked out around. */
+  /** Position-locked shapes (`DraftNode.held`) that this arrangement was worked out around. */
   held?: number;
   /** The flow laid out in one line (`ArrangePreset.primaryFlow`), when one was asked for and still exists. */
   followed?: string;

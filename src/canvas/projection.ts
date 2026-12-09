@@ -65,9 +65,15 @@ export function projectNodes(
   const projected = document.nodes.map((node) => {
     const selected = options.selectedNodes.has(node.id);
     const existing = before.get(node.id);
+    // A position-locked shape (`DraftNode.held`) is never React Flow's to drag: grabbed, it stays,
+    // and in a selection being dragged it is left out of what moves. So no frame of a drag shows it
+    // anywhere but where it is, and there is nothing to put back on release. It is still selected,
+    // connected and edited like any other.
+    const draggable = options.interactive && node.held !== true;
     if (
       existing &&
-      existing.draggable === options.interactive &&
+      existing.draggable === draggable &&
+      existing.selectable === options.interactive &&
       isSameGeometry(existing, node, selected)
     ) {
       return existing;
@@ -81,7 +87,7 @@ export function projectNodes(
       height: node.height,
       zIndex: zIndexOf(node, selected),
       selected,
-      draggable: options.interactive,
+      draggable,
       selectable: options.interactive,
       connectable: options.interactive,
       data: { id: node.id },

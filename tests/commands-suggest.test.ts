@@ -247,9 +247,9 @@ describe('searching the catalogue in a developer’s words', () => {
     expect(found('tidy pu')).toEqual([]);
   });
 
-  it('holding a shape in place answers to "freeze", "pin" and "lock", only with a shape selected', () => {
-    for (const query of ['freeze', 'pin', 'lock']) expect(found(query).map((command) => command.id)).not.toContain('hold-in-place');
+  it('locking a shape\'s position answers to "freeze", "pin" and "lock", only with a shape selected', () => {
+    for (const query of ['freeze', 'pin', 'lock']) expect(found(query).map((command) => command.id)).not.toContain('lock-position');
     select([useEditorStore.getState().document.nodes[0]!.id]);
-    for (const query of ['freeze', 'pin', 'lock']) expect(top(query), query).toContain('hold-in-place');
+    for (const query of ['freeze', 'pin', 'lock']) expect(top(query), query).toContain('lock-position');
   });
 });

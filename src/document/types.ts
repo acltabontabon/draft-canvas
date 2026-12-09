@@ -544,10 +544,16 @@ export interface DraftNode {
   /** `sequence` nodes only — what the sequence says. See `DraftSequence`. */
   sequence?: DraftSequence;
   /**
-   * Held in place: Arrange and Tidy up leave this shape exactly where the person put it and lay
-   * everything else out around it. A held boundary holds what is inside it too. Absent means free.
-   * It says nothing about dragging — a held shape still moves under the hand — and is never drawn
-   * in an export: it is a note to the layout, not part of the diagram.
+   * Position locked: this shape stays exactly where, and as big as, the person left it. A drag, a
+   * resize, a nudge, Align, Arrange, Tidy up, a rename that would have grown it, a collaborator's
+   * move and an agent's all leave it be and work around it (`document/held.ts`). Everything else
+   * about it stays open: its words, its kind, its connectors, its style. A lock is this drawing's
+   * alone: another drawing of the same part is not locked by it, and a copy starts free. A locked
+   * boundary keeps its frame; what is inside moves freely unless locked too. A sequence keeps its
+   * place and still grows to hold what it says. Absent means free.
+   *
+   * Never drawn in an export and never read as architecture: it is a note to the editor, not part
+   * of the diagram. Named `held` since it only held a shape through Arrange and Tidy up.
    */
   held?: boolean;
   /**
