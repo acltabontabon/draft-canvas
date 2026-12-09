@@ -567,6 +567,21 @@ describe('sending', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('says the path is lost when a link that was only congested loses it too', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { host, hostPc } = await connect();
+    const seen = states(host);
+    hostPc.channel!.paused = true;
+    const big = 'x'.repeat(200 * 1024);
+    for (let i = 0; i < 12; i++) host.send(`${i}:${big}`, 'commit');
+    await vi.advanceTimersByTimeAsync(CONGESTION_DEGRADE_MS);
+    expect(seen).toEqual(['degraded:congested']);
+    // A session keeps a congested link and replaces a disconnected one: it has to hear which this is.
+    hostPc.setConnectionState('disconnected');
+    expect(seen).toEqual(['degraded:congested', 'degraded:disconnected']);
+    host.close();
+  });
+
   it('chunks to the peer’s message size limit and reassembles on the other side', async () => {
     behaviour.maxMessageSize = 16 * 1024;
     const { host, guest, hostPc } = await connect();
