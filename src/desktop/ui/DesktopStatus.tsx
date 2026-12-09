@@ -14,7 +14,8 @@ import { UpdateChip } from './Updates';
  * save, "Saving…" while it is written and "Saved" for a moment after. Where the file is (or, for a
  * Quick Draft, that it is kept on this computer until it is saved) is in History's journal, and is
  * the corner's text for a screen reader; what asks something of the person — a file changed or gone
- * on disk — stays on screen. Agent access, while it is on, and an update wait at the end.
+ * on disk, unsaved work whose recovery copy can't be written — stays on screen. Agent access, while
+ * it is on, and an update wait at the end.
  */
 export function DesktopStatus() {
   const { doc, saving } = useDesktopState();
@@ -32,12 +33,18 @@ export function DesktopStatus() {
   const recede = useRecede(doc.kind === 'file' && state === 'saved' && landed);
 
   if (doc.kind === 'quick') {
-    const kept = 'Kept on this computer until you save it.';
+    // Not said to be kept while it isn't: the recovery copy is the only place a Quick Draft is.
+    const failing = doc.recovery === 'failing';
+    const kept = failing ? 'Draft Canvas can’t keep this draft on this computer right now. Save it to a file to keep your work.' : 'Kept on this computer until you save it.';
     return (
       <>
         <HistoryStatus kept={kept} />
         {/* Read as one line, as the bar used to show it: which document this is and where it is. */}
         <span className="dc-sr-only">Quick Draft. {kept}</span>
+        <span className="dc-sr-only" role="status">
+          {failing ? 'This draft couldn’t be kept on this computer.' : ''}
+        </span>
+        {failing && <span className="dc-muted dc-status-hint dc-status-caution">This draft couldn’t be kept on this computer. Save… keeps your work.</span>}
         {doc.dirty && (
           <Tooltip content={{ title: 'Save to a file', description: kept }}>
             {(tip) => (
@@ -70,6 +77,8 @@ export function DesktopStatus() {
       : doc.outside === 'missing'
         ? 'This file was moved or deleted. Save As… keeps your work.'
         : null;
+  // The copy a crash would be recovered from. The file itself is as it was last saved.
+  const unprotected = doc.recovery === 'failing' ? 'No recovery copy could be kept of your unsaved changes. Save keeps them.' : null;
   return (
     <>
       <HistoryStatus kept={`Saved to ${doc.displayPath}.`} />
@@ -100,6 +109,10 @@ export function DesktopStatus() {
       <span className="dc-sr-only" role="status">
         {doc.outside === 'changed' ? `${doc.name} was changed on disk.` : doc.outside === 'missing' ? `${doc.name} was moved or deleted.` : ''}
       </span>
+      <span className="dc-sr-only" role="status">
+        {unprotected ? `No recovery copy could be kept of the unsaved changes to ${doc.name}.` : ''}
+      </span>
+      {unprotected && <span className="dc-muted dc-status-hint dc-status-caution">{unprotected}</span>}
       {outside ? (
         <span className="dc-muted dc-status-hint dc-status-caution" title={doc.displayPath}>
           {outside}
