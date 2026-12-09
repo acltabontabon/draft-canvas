@@ -56,6 +56,34 @@ npx playwright show-trace 'test-results/<failed-test>/trace.zip'
 - Editor specs use the dev server (Playwright reuses one already on :5180). Offline and deployment
   specs use production builds.
 
+### Random editing
+
+Two suites edit at random from a seed and hold the result to what must always be true. A failure
+prints its seed and the steps it took; the same seed takes them again.
+
+`tests/integrity/` runs the editor's own actions, an agent's updates and undo through a
+collaborator's edits with no browser: after every step the file must be whole in every room, saving
+and reopening must change nothing, and undo and redo must give back the files they started from.
+
+```bash
+FUZZ_RUNS=2000 npx vitest run tests/integrity    # more sessions than the default
+FUZZ_SEED=7 npx vitest run tests/integrity/store-fuzz.test.ts
+```
+
+`e2e/interaction-fuzz.spec.ts` does the same with a real pointer and keyboard over boundaries
+nested in boundaries: after every step no gesture may be left half open, every shape's connection
+points must be measured, nothing may have thrown, and a handle picked at random must start a
+connector.
+
+```bash
+FUZZ_SEED=23 PLAYWRIGHT_BROWSER=firefox npx playwright test e2e/interaction-fuzz.spec.ts
+FUZZ_SEED=1,2,3,4 FUZZ_STEPS=300 npx playwright test e2e/interaction-fuzz.spec.ts   # a soak
+FUZZ_EXTRA=250 FUZZ_THROTTLE=3 PLAYWRIGHT_BROWSER=chromium npx playwright test e2e/interaction-fuzz.spec.ts
+```
+
+`FUZZ_EXTRA` adds that many shapes, `FUZZ_THROTTLE` slows the CPU that many times (Chromium only)
+and `FUZZ_LOG=1` prints the steps of a run that passed.
+
 ## CI
 
 `ci.yml` is the entry point for pull requests and `main`.
