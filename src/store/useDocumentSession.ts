@@ -69,6 +69,13 @@ let lastMeasured: {
  * browser stores more than that without complaint, so without this a big canvas could grow into an
  * export that Draft Canvas itself refuses to open again.
  */
+const IN_RECENTLY_DELETED = 'That diagram is in Recently deleted. Restore it from the Library to open it.';
+
+/** What is in Recently deleted now: a browser's own list, and nothing where it cannot be read. */
+function deletedNow(): Promise<ReadonlySet<string>> {
+  return hostKind() ? Promise.resolve(new Set<string>()) : readDeletedIds().catch(() => new Set<string>());
+}
+
 function warnIfNearFileLimit(module: EditorStoreModule, notify: (message: string, tone?: 'info' | 'error') => void): void {
   const now = Date.now();
   if (now - lastSizeCheck < SIZE_CHECK_INTERVAL_MS) return;
@@ -368,11 +375,26 @@ export function useDocumentSession(): DocumentSession {
   // One autosave controller per repository, torn down with it.
   useEffect(() => {
     if (!repository) return;
+    // While a save has failed (or met a change it cannot resolve), what is on screen is the only
+    // copy of the edits since the last good one. The stash below carries them across a reload of
+    // this tab and nothing else, so closing the tab dropped them without a word. The browser asks
+    // first, for exactly as long as that is true: `beforeunload` costs the back/forward cache, which
+    // is why a page whose saves are landing never registers it. The desktop shell has its own
+    // conversation on the way out.
+    const askBeforeLeaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    const guardLeaving = (on: boolean) => {
+      if (hostKind()) return;
+      if (on) window.addEventListener('beforeunload', askBeforeLeaving);
+      else window.removeEventListener('beforeunload', askBeforeLeaving);
+    };
     const controller = new Autosave({
       repository,
       // Saves only ever run for an open canvas, so the store is loaded by the time one reports.
       onStateChange: (state) => {
         editorStoreModule?.useEditorStore.getState().setSaveState(state);
+        guardLeaving(state.status === 'error');
         if (state.status === 'saved' && editorStoreModule) warnIfNearFileLimit(editorStoreModule, notify);
       },
       onMetadataAdopted: (id, metadata) => editorStoreModule?.useEditorStore.getState().adoptStoredMetadata(id, metadata),
@@ -392,6 +414,7 @@ export function useDocumentSession(): DocumentSession {
     return () => {
       controller.dispose();
       autosave.current = null;
+      guardLeaving(false);
     };
   }, [notify, repository]);
 
@@ -963,9 +986,15 @@ export function useDocumentSession(): DocumentSession {
         });
       return;
     }
-    void repository
-      .has(id)
-      .then(async (found) => {
+    void Promise.all([repository.has(id), deletedNow()])
+      .then(async ([found, deleted]) => {
+        // One in Recently deleted is not opened by its address: edits there went into a diagram
+        // nobody could see in the Library, still due to be deleted for good on its first clock.
+        if (found && deleted.has(id)) {
+          replaceDocUrl(null);
+          notify(IN_RECENTLY_DELETED);
+          return;
+        }
         if (found) return openDocument(id);
         replaceDocUrl(null);
         notify('That diagram isn’t in this browser. Diagrams are kept per browser — export one to open it elsewhere.');
@@ -1017,7 +1046,12 @@ export function useDocumentSession(): DocumentSession {
         return;
       }
       if (id) {
-        void openDocument(id);
+        // Back or Forward onto a diagram since moved to Recently deleted: stay where this is.
+        void deletedNow().then((deleted) => {
+          if (!deleted.has(id)) return openDocument(id);
+          replaceDocUrl(open);
+          notify(IN_RECENTLY_DELETED);
+        });
         return;
       }
       if (!open) return;

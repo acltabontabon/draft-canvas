@@ -162,4 +162,25 @@ describe('WebLibrary and Recently deleted', () => {
     const [restored] = await target.list();
     expect((await readDeletedIds()).has(restored!.id)).toBe(true);
   });
+
+  it('gives a restored copy its 30 days from the restore, not from the day it was deleted', async () => {
+    const source = new MemoryRepository();
+    const doc = shop('Orders');
+    await source.save(doc);
+    // Deleted 29 days before the backup was made; restored whenever.
+    await patchLibrary([{ op: 'delete', ids: [doc.metadata.id] }], Date.now() - DELETED_KEPT_MS + 86_400_000);
+    const backup = await buildBackup(source);
+    await __resetLibraryStore();
+    const target = new MemoryRepository();
+    const before = Date.now();
+    await restoreBackup(target, backup.bytes);
+    const [restored] = await target.list();
+    const meta = (await readLibraryState())!.meta.get(restored!.id)!;
+    expect(meta.deletedAt).toBeGreaterThanOrEqual(before);
+    // So the start that follows, even two days on, deletes nothing for good.
+    const library = new WebLibrary(target, workerClient());
+    await library.start(Date.now() + 2 * 86_400_000);
+    expect(await target.list()).toHaveLength(1);
+    library.close();
+  });
 });
