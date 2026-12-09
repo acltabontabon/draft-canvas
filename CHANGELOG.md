@@ -350,9 +350,11 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   Connection points also answer straight after a shape is selected, nudged or moved by Undo.
 - **Find and replace** — Replacing part of a connector's label leaves no stray space behind, and
   replacing all of it removes the label.
-- **Make room and the Pencil** — A drag or a stroke ends when its release never arrives, as when a
-  system dialog or another window takes the pointer. It could go on pushing shapes, or drawing,
-  with no button held.
+- **A release that goes missing** — A shape being dragged, a connector being drawn, a Make room
+  drag or a Pencil stroke ends when its release never arrives, as when you let go over another
+  window or a system dialog takes the pointer. The shape or line followed the pointer with no
+  button held until the next click, and the keyboard did nothing meanwhile. Now the drag is given
+  up at the next move, with nothing changed; a stroke is kept as far as it got.
 - **A save that failed, in a browser** — Closing the tab asks first while a save has failed. The
   edits since the last good save were dropped without a word.
 

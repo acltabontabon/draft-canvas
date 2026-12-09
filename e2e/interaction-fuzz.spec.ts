@@ -335,6 +335,12 @@ for (const seed of SEEDS) {
         await page.mouse.move(pane.x + between(300, 900), pane.y + between(200, 600), { steps: 5 });
         await page.mouse.up();
       }
+      // A hand is never quite still. A release the page did not see (it happens: over another
+      // window, or under a loaded Firefox) is noticed at the next move with no button down, which
+      // is the app's own way out of a gesture nobody is holding (`lost-release.spec.ts`).
+      const rest = { x: pane.x + pane.width - 40, y: pane.y + pane.height / 2 };
+      await page.mouse.move(rest.x, rest.y);
+      await page.mouse.move(rest.x + 1, rest.y + 1);
       await frames(page, 2);
       await closeAnythingOpen();
     }
