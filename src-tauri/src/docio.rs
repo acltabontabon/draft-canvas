@@ -191,12 +191,16 @@ pub fn write_atomic(
     // a ⌘S wait behind a 500 MB export to a slow drive.
     let file_lock = writing_lock(target);
     let _writing = lock(&file_lock);
+    // Asked first so that a file already known to have changed costs no temp file. This is not the
+    // check that decides: writing the temp file takes as long as the disk takes (up to 24 MB,
+    // flushed), and what another program writes meanwhile is asked about again right before the
+    // swap (`guard_original`).
     if let Some(expected) = expected_stamp {
         if !stamp_matches(target, expected).map_err(io_err)? {
             return Ok(WriteOutcome::Conflict);
         }
     }
-    let real = match write_held(target, bytes) {
+    let real = match write_held(target, bytes, expected_stamp) {
         Ok(real) => real,
         // A save that knows what it expects to replace hears about a change as it would from the
         // stamp check: the page then offers what it offers for any outside edit.
@@ -214,7 +218,7 @@ pub fn write_atomic(
 pub fn write_unstamped(target: &Path, bytes: &[u8]) -> Result<(), AppError> {
     let file_lock = writing_lock(target);
     let _writing = lock(&file_lock);
-    write_held(target, bytes).map(drop)
+    write_held(target, bytes, None).map(drop)
 }
 
 /// `write_unstamped` for a file that is never written *through*: the temp file is renamed onto
@@ -239,8 +243,9 @@ pub fn write_in_place(target: &Path, bytes: &[u8]) -> Result<(), AppError> {
     replace_contents(target, bytes, Kind::User, true).map_err(|e| save_error(target, &e))
 }
 
-/// The swap itself, under `target`'s writing lock. Returns the path actually written.
-fn write_held(target: &Path, bytes: &[u8]) -> Result<PathBuf, AppError> {
+/// The swap itself, under `target`'s writing lock. Returns the path actually written. `expected`:
+/// the stamp of the file this write means to replace, when it means one in particular.
+fn write_held(target: &Path, bytes: &[u8], expected: Option<&str>) -> Result<PathBuf, AppError> {
     let io_err = |e: io::Error| AppError::from_io(&e, Verb::Save, Subject::Path(target));
     // A symlinked document is written through: the link stays a link and the real file is replaced.
     let real = resolve_through_symlink(target).map_err(io_err)?;
@@ -250,7 +255,8 @@ fn write_held(target: &Path, bytes: &[u8]) -> Result<PathBuf, AppError> {
             WriteBlock::Denied(e) => io_err(e),
         });
     }
-    replace_contents(&real, bytes, Kind::User, true).map_err(|e| save_error(target, &e))?;
+    replace_contents_in(&real, bytes, Kind::User, true, true, expected)
+        .map_err(|e| save_error(target, &e))?;
     Ok(real)
 }
 
@@ -535,7 +541,7 @@ pub fn write_private_together(
     subject: Subject<'_>,
 ) -> Result<(), AppError> {
     for (target, bytes) in files {
-        replace_contents_in(target, bytes, Kind::Private, true, false)
+        replace_contents_in(target, bytes, Kind::Private, true, false, None)
             .map_err(|e| AppError::from_io(&e, Verb::Save, subject))?;
     }
     sync_dir(dir);
@@ -602,7 +608,7 @@ enum Kind {
 }
 
 fn replace_contents(target: &Path, bytes: &[u8], kind: Kind, clobber: bool) -> io::Result<()> {
-    replace_contents_in(target, bytes, kind, clobber, true)
+    replace_contents_in(target, bytes, kind, clobber, true, None)
 }
 
 fn replace_contents_in(
@@ -611,6 +617,7 @@ fn replace_contents_in(
     kind: Kind,
     clobber: bool,
     flush_folder: bool,
+    expected: Option<&str>,
 ) -> io::Result<()> {
     let dir = target
         .parent()
@@ -618,12 +625,16 @@ fn replace_contents_in(
         .unwrap_or_else(|| Path::new("."));
     let existing = fs::metadata(target).ok();
     let temp = temp_path(dir, target);
+    let mut swapping = false;
     let result = write_temp(&temp, bytes, kind, existing.as_ref()).and_then(|()| {
         // Every write of a person's file passes here, whoever asked for it: a save, Save As, an
         // export, an agent, a docs image. The app's own files (`Kind::Private`) are never 1.x's.
         if matches!(kind, Kind::User) {
-            guard_original(target)?;
+            #[cfg(test)]
+            swap_hook::run_while_writing(target);
+            guard_original(target, expected)?;
         }
+        swapping = true;
         install(&temp, target, existing.is_some(), clobber)
     });
     match &result {
@@ -634,7 +645,10 @@ fn replace_contents_in(
             // and then failed (Windows can do that part-way through a replace). Keep it, named as it
             // is: nothing sweeps it, so it stays beside the document for the person to find, and the
             // error reaches the page, which still holds the edits and keeps its recovery copy.
-            let target_gone = existing.is_some() && fs::symlink_metadata(target).is_err();
+            // Only the swap: a write refused before it (the file was deleted by someone else while
+            // it was being saved) took nothing away, and left a temp file behind for each try.
+            let target_gone =
+                swapping && existing.is_some() && fs::symlink_metadata(target).is_err();
             if !target_gone {
                 let _ = fs::remove_file(&temp);
             }
@@ -860,21 +874,32 @@ fn read_current(target: &Path) -> io::Result<Seen> {
 /// The step every write of a person's file takes inside its writing lock, after the new contents are
 /// in their temp file and right before the swap:
 /// 1. read what the file holds now;
-/// 2. if it is a 1.x document (v34 or older), keep its exact bytes (`originals::keep`, flushed);
-/// 3. check the file is still the one that was read: same file, size and modification time, and, when
+/// 2. when the write expects one file in particular (`expected`, a save's stamp), check this is it.
+///    Here and not only before the temp file was written: that write is the slow part of a save,
+///    and a Git checkout or a sync landing during it was read in step 1 as the file to replace,
+///    then replaced with no question asked;
+/// 3. if it is a 1.x document (v34 or older), keep its exact bytes (`originals::keep`, flushed);
+/// 4. check the file is still the one that was read: same file, size and modification time, and, when
 ///    it was kept, the same bytes;
-/// 4. only then does the caller swap.
+/// 5. only then does the caller swap.
 ///
 /// A change or a failure refuses the write and leaves the file as it is. Nothing is remembered between
 /// writes: a file is read again every time, so a 1.x document that appears at a path later (a Git
 /// checkout, a sync) is kept too.
 ///
 /// What this cannot close: a program that doesn't take this lock (an editor, Git, a sync client) can
-/// still write the file between step 3 and the rename, and that write is then replaced unkept. The
+/// still write the file between step 4 and the rename, and that write is then replaced unkept. The
 /// window is a few system calls wide; there is no portable way to make a rename conditional on what
 /// it replaces.
-fn guard_original(target: &Path) -> io::Result<()> {
+fn guard_original(target: &Path, expected: Option<&str>) -> io::Result<()> {
     let seen = read_current(target)?;
+    if let Some(expected) = expected {
+        // Read between step 1 and step 4, so a write that lands around this read is caught by one
+        // or the other.
+        if !stamp_matches(target, expected)? {
+            return Err(changed());
+        }
+    }
     if let Some((bytes, mtime_ms)) = &seen.v1 {
         crate::originals::keep(target, bytes, *mtime_ms)
             .map_err(|e| io::Error::other(Refusal::NotKept(e)))?;
@@ -1624,7 +1649,8 @@ mod properties {
     }
 }
 
-/// Lets a test act as another program in the moment between `guard_original`'s read and the swap.
+/// Lets a test act as another program in the moment between `guard_original`'s read and the swap,
+/// or earlier, while the new contents are still being written to their temp file.
 #[cfg(test)]
 pub(crate) mod swap_hook {
     use std::cell::RefCell;
@@ -1634,6 +1660,7 @@ pub(crate) mod swap_hook {
 
     thread_local! {
         static NEXT: RefCell<Option<Hook>> = const { RefCell::new(None) };
+        static WHILE_WRITING: RefCell<Option<Hook>> = const { RefCell::new(None) };
     }
 
     /// Runs `hook` once, on this thread's next write of a person's file.
@@ -1641,8 +1668,20 @@ pub(crate) mod swap_hook {
         NEXT.with(|next| *next.borrow_mut() = Some(Box::new(hook)));
     }
 
+    /// Runs `hook` once, on this thread's next write of a person's file, after the temp file is
+    /// written and before the file is read for the swap: the slow part of a save, on a network disk.
+    pub fn once_while_writing(hook: impl FnOnce(&Path) + 'static) {
+        WHILE_WRITING.with(|next| *next.borrow_mut() = Some(Box::new(hook)));
+    }
+
     pub(super) fn run(target: &Path) {
         if let Some(hook) = NEXT.with(|next| next.borrow_mut().take()) {
+            hook(target);
+        }
+    }
+
+    pub(super) fn run_while_writing(target: &Path) {
+        if let Some(hook) = WHILE_WRITING.with(|next| next.borrow_mut().take()) {
             hook(target);
         }
     }
@@ -1919,6 +1958,73 @@ mod originals_tests {
             kept[0].1[0].path,
             dunce::canonicalize(&real).unwrap().to_string_lossy()
         );
+    }
+
+    /// The window before `guard_original` reads the file: the stamp was compared, and the new
+    /// contents are on their way into the temp file (up to 24 MB, flushed; seconds on a network
+    /// disk). What another program writes then is what `guard_original` reads as the file, so only
+    /// the stamp can tell it from the file the save meant to replace.
+    #[test]
+    fn a_change_while_the_temp_file_is_written_is_a_conflict() {
+        let fx = Fixture::new();
+        let path = fx.work("shop.draftcanvas");
+        let theirs = V40.replace("Shop", "Checkout");
+        // Git, a sync client, the CLI: each of the ways another program replaces a file.
+        type Change = fn(&Path, &str);
+        let ways: [Change; 3] = [
+            |target, theirs| {
+                fs::remove_file(target).unwrap();
+                fs::write(target, theirs).unwrap();
+            },
+            |target, theirs| {
+                let side = target.with_extension("draftcanvas~");
+                fs::write(&side, theirs).unwrap();
+                fs::rename(&side, target).unwrap();
+            },
+            |target, theirs| fs::write(target, theirs).unwrap(),
+        ];
+        for change in ways {
+            fs::write(&path, V40).unwrap();
+            let stamp = read_document(&path).unwrap().stamp;
+            let written = theirs.clone();
+            swap_hook::once_while_writing(move |target| change(target, &written));
+            let outcome =
+                write_atomic(&path, V40.replace("Shop", "Mine").as_bytes(), Some(&stamp)).unwrap();
+            assert_eq!(outcome, WriteOutcome::Conflict);
+            assert_eq!(fs::read_to_string(&path).unwrap(), theirs);
+            assert!(fx.leftovers().is_empty(), "{:?}", fx.leftovers());
+        }
+        // A 1.x file changed in that window is not the one the save expected either, and what was
+        // not replaced did not need keeping.
+        fs::write(&path, V34).unwrap();
+        let stamp = read_document(&path).unwrap().stamp;
+        swap_hook::once_while_writing(|target| fs::write(target, V34_OTHER).unwrap());
+        let outcome = write_atomic(&path, V40.as_bytes(), Some(&stamp)).unwrap();
+        assert_eq!(outcome, WriteOutcome::Conflict);
+        assert_eq!(fs::read_to_string(&path).unwrap(), V34_OTHER);
+        assert!(fx.kept().is_empty());
+        // The file deleted in that window is a conflict too, not a file created anew.
+        fs::write(&path, V40).unwrap();
+        let stamp = read_document(&path).unwrap().stamp;
+        swap_hook::once_while_writing(|target| fs::remove_file(target).unwrap());
+        let outcome = write_atomic(&path, V40.as_bytes(), Some(&stamp)).unwrap();
+        assert_eq!(outcome, WriteOutcome::Conflict);
+        assert!(!path.exists());
+        assert!(fx.leftovers().is_empty());
+    }
+
+    /// A save with no stamp (Save As over a file the dialog asked about) expects nothing of the
+    /// file, so a change while its temp file is written is replaced, as the dialog said it would be.
+    #[test]
+    fn a_write_with_no_stamp_replaces_what_was_written_before_it_read_the_file() {
+        let fx = Fixture::new();
+        let path = fx.work("shop.draftcanvas");
+        fs::write(&path, V40).unwrap();
+        swap_hook::once_while_writing(|target| fs::write(target, V34_OTHER).unwrap());
+        write_unconditional(&path, V40.as_bytes()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), V40);
+        // What it replaced was a 1.x file by then, and is kept.
+        assert_eq!(fx.kept()[0].0, V34_OTHER.as_bytes());
     }
 
     #[test]
