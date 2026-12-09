@@ -233,6 +233,24 @@ describe('CommandPalette', () => {
     expect(prefs.get('command-use.connect-to')).toBe('1');
   });
 
+  it('opened on a menu\'s More…, records the command chosen, and a picker it opens is that command\'s', async () => {
+    const { contextMenuCommandsFor, menuItemsOf, MORE_COMMANDS } = await import('../src/commands/contextMenu');
+    const state = useEditorStore.getState();
+    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    state.addNode({ type: 'database', x: 300, y: 0, text: 'Ledger' });
+    state.setSelection({ nodes: [api.id], edges: [] });
+    const menu = menuItemsOf(contextMenuCommandsFor(stubContext(), { kind: 'node', id: api.id }, { x: 0, y: 0 }));
+    menu.find((item) => item.command.id === MORE_COMMANDS)!.command.run(stubContext());
+    mount();
+    expect(document.querySelector('.dc-palette-stage')).toHaveTextContent('API');
+    fireEvent.change(input(), { target: { value: 'conn' } });
+    key('Enter');
+    fireEvent.change(input(), { target: { value: 'ledg' } });
+    key('Enter');
+    expect(useEditorStore.getState().document.edges).toHaveLength(1);
+    expect(prefs.get('command-recent.0')).toBe('connect-to');
+  });
+
   it('never records a jump as a command', () => {
     const state = useEditorStore.getState();
     state.addNode({ type: 'service', x: 0, y: 0, text: 'Payment API' });

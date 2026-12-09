@@ -28,9 +28,12 @@
   pointer-events: auto;
 }
 
+/* The canvas's own pointers (`styles/cursors.css`), with the system's keyword where they are off:
+   the pointer with its dot over what can be picked up, the card while it is held, a connector's
+   start on a lifeline and the ring while a message is drawn from it. */
 .dc-seq-target {
   border-radius: 6px;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 /* Use a small ring for parts with a surface. Messages are highlighted along the arrow itself. */
@@ -56,7 +59,7 @@
   height: 16px;
   transform: translate(-50%, -50%);
   pointer-events: auto;
-  cursor: grab;
+  cursor: var(--dc-cursor-hover, grab);
   touch-action: none;
 }
 
@@ -75,7 +78,7 @@
 }
 
 .dc-seq-overlay[data-dragging='endpoint'] .dc-seq-endpoint {
-  cursor: grabbing;
+  cursor: var(--dc-cursor-move, grabbing);
 }
 
 .dc-node:not([data-seq-editing='true']) .dc-seq-target:not([data-focused='true']):hover {
@@ -84,11 +87,11 @@
 
 .dc-seq-message,
 .dc-seq-note {
-  cursor: grab;
+  cursor: var(--dc-cursor-hover, grab);
 }
 
 .dc-seq-head {
-  cursor: grab;
+  cursor: var(--dc-cursor-hover, grab);
   border-radius: 9px;
 }
 
@@ -103,12 +106,12 @@
 
 .dc-seq-overlay[data-dragging] .dc-seq-target,
 .dc-seq-overlay[data-dragging] .dc-seq-lifeline {
-  cursor: grabbing;
+  cursor: var(--dc-cursor-move, grabbing);
 }
 
 .dc-seq-overlay[data-dragging='draw'] .dc-seq-target,
 .dc-seq-overlay[data-dragging='draw'] .dc-seq-lifeline {
-  cursor: crosshair;
+  cursor: var(--dc-cursor-connecting, crosshair);
 }
 
 /* A frame is held by its tab and its line; the middle is left to what it holds. */
@@ -143,7 +146,7 @@
 
 .dc-seq-frame-edge,
 .dc-seq-frame-tab {
-  cursor: grab;
+  cursor: var(--dc-cursor-hover, grab);
 }
 
 .dc-seq-branch {
@@ -158,7 +161,7 @@
 .dc-seq-lifeline {
   /* Keep the next-message button from intercepting a drag started on a lifeline. */
   z-index: 1;
-  cursor: crosshair;
+  cursor: var(--dc-cursor-connect, crosshair);
 }
 
 .dc-seq-lifeline[data-endpoint-target='true']::before {

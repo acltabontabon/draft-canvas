@@ -40,6 +40,18 @@ describe('whether a picked folder may be read', () => {
     expect(await access.open('d_one', 'src_shop', '')).toHaveProperty('reader');
   });
 
+  it('keeps a folder handed over by a drop as it keeps a picked one, without the picker', async () => {
+    const picker = vi.fn(async () => picked());
+    (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker = picker;
+    const access = browserSourceAccess()!;
+    expect(await access.connectDropped!('d_one', 'src_shop', picked())).toEqual({ name: 'shop' });
+    expect(picker).not.toHaveBeenCalled();
+    expect(await access.open('d_one', 'src_shop', '')).toHaveProperty('reader');
+    // A file, or anything else a drop hands over, is not a folder to keep.
+    expect(await access.connectDropped!('d_one', 'src_note', { kind: 'file', name: 'notes.json' })).toBeNull();
+    expect(kept.has('d_one/src_note')).toBe(false);
+  });
+
   it('does not take a browser that cannot say for one that said yes', async () => {
     pickWith(picked());
     await browserSourceAccess()!.connect('d_one', 'src_shop');

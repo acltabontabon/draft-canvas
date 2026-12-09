@@ -208,9 +208,30 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **File format 41** — Every 1.x diagram opens with its meaning unchanged. Diagrams saved by this
   version do not open in 1.x. Before its first save here, each 1.x diagram is kept exactly as it
   was.
+- **Pointers of its own on the canvas** — With a mouse or a trackpad, the pointer over a diagram
+  is now Draft Canvas's: an arrowhead with a curved back that says what a press would do there. It
+  gains a dot over what can be moved, becomes a ring with a wire where a connector can start and a
+  filled ring where one would land, shows which way an edge resizes, and is a pencil, an eraser or
+  a frame for panning when those are in hand. It is light on a dark canvas and dark on a light
+  one, and never moves by itself. Text, menus, panels and buttons keep your system's pointer, and
+  **Draft Canvas pointers on the canvas** in **Appearance → Canvas** turns it off everywhere. See
+  [Pointers](docs/guides/accessibility.md#pointers).
+- **More… in every right-click menu** — The last row of a shape's, a connector's or a selection's
+  menu opens `⌘K` on everything that applies to it, including what the menu leaves out, such as
+  **Connect to…**. On the empty canvas it opens `⌘K` itself. See
+  [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
+- **Connect a source from the canvas** — **Connect a source…** is on the canvas's right-click
+  menu, and in a browser that can read folders, a folder of source or a snapshot file dropped on
+  the canvas connects it. See [Connect a source](docs/guides/connected-sources.md#connect-a-source).
 
 #### Changed
 
+- **Diagrams open in one piece** — Opening a diagram no longer cuts to a canvas still putting
+  itself together, shapes first and connectors a moment after. The screen you are leaving fades
+  out, the canvas stays covered while it is drawn, with a small diagram drawing itself and the
+  name of what is opening if the wait is long enough to read, and then the whole picture fades
+  in. The same sign now shows wherever something is on its way: the Library, a folder being
+  opened, history, proposals and style packs.
 - **A Library that knows where it is** — The Library's page is named for what you are looking at
   (a project, a collection, **Recent**) and says that place's own numbers. One row finds, filters,
   orders and switches between gallery and list; one **New diagram** makes a diagram where you are;
@@ -276,6 +297,15 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Accepting a suggestion** — What you accept is what the suggestion showed. If the diagram changed
   under it, such as someone else giving that Queue its Worker, it shows again as it is now, ready
   for `Tab`.
+- **About, What's New and Release History, as one place** — **About Draft Canvas** now has three
+  sections a press apart, in a panel that keeps its size. What's New leads with the release you
+  have installed; every release has a page of its own with its full notes, read inside the app
+  and offline; and Release History lists them all by month and can be searched, notes included.
+  Going back from a release returns to the line, and the search, you left. About itself says what
+  Draft Canvas is and which version and channel you have installed, and holds the one link for
+  supporting its development, which nothing else in the app brings up. `⌘K` reaches **What's new
+  in Draft Canvas** and **Release history** directly. See
+  [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
 
 #### Fixed
 
@@ -360,6 +390,12 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   moves when motion is reduced. <!-- highlight -->
 - **Connect your agent** — Settings → AI agents opens on whether an agent is connected, with
   one-click setup for an agent found on your computer.
+
+#### Fixed
+
+- **No browser menu on right-click** — Right-clicking where Draft Canvas has no menu of its own
+  (Home, the toolbar, the empty part of a panel) showed the webview's: Back, Refresh, Save as and
+  Print. It no longer appears. Text fields keep the system's menu for cut, copy, paste and spelling.
 
 #### Removed
 
@@ -446,6 +482,8 @@ Every version of your diagram, in a style of your own.
 Each diagram now keeps its history in standard Git on your own device: scrub back, compare,
 restore and try alternatives. A style gives a diagram its own hand, colours and shapes, saved with
 it, and linked junctions carry a line on wherever it continues.
+
+<!-- illustration: history -->
 
 ### Shared
 
@@ -621,6 +659,8 @@ Outage replaces Traffic: take a shape down and read what fails, what absorbs it 
 on. Present walks a diagram that has no flows, more shapes are drawn as what they do, and Arrange
 works around the shapes you hold in place.
 
+<!-- illustration: outage -->
+
 ### Shared
 
 #### Added
@@ -718,6 +758,8 @@ Draw sequences. Sketch over any diagram.
 
 Sequence diagrams and a Pencil join the canvas, Arrange and Tidy up show a preview before anything
 moves, and starters now come from a public gallery you load when you want them.
+
+<!-- illustration: sequence -->
 
 ### Shared
 
@@ -1003,6 +1045,8 @@ Connectors find their own way. Traffic shows what a diagram carries.
 Arrows route around shapes and attach to the nearest clear side, and Traffic explains how requests
 cross boundaries and what recovery work each replay adds. Agents can set connector ends too.
 
+<!-- illustration: routing -->
+
 ### Shared
 
 #### Added
@@ -1148,6 +1192,8 @@ Draw together. Think with your own agent.
 
 Nodi brings Claude Code and Codex onto the canvas, live collaboration connects your team directly,
 and a calmer editor makes room for the architecture.
+
+<!-- illustration: together -->
 
 ### Shared
 

@@ -10,13 +10,14 @@ import type { ProductRelease } from './types';
  */
 
 /**
- * Whether there's a curated release newer than the last one this device acknowledged. `releases`
+ * Whether there's a release with news newer than the last one this device acknowledged. `releases`
  * is expected to already be `applicableReleases`'s output (newest first) — an empty list (nothing
- * curated yet for this version) is never unread. An unparseable `lastSeen` degrades to "treat as
- * unseen" via `compareVersions`, rather than silently hiding a real release.
+ * curated yet for this version) is never unread, and neither is a release that marked no highlight:
+ * it is in the history, but it is nothing to raise a dot for. An unparseable `lastSeen` degrades to
+ * "treat as unseen" via `compareVersions`, rather than silently hiding a real release.
  */
 export function hasUnreadRelease(lastSeen: string, releases: ProductRelease[]): boolean {
-  const latest = releases[0];
+  const latest = releases.find((release) => release.highlights.length > 0);
   return latest !== undefined && isVersionNewer(latest.version, lastSeen);
 }
 

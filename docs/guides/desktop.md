@@ -102,7 +102,7 @@ proposes on the canvas. Set it up in **Settings → AI agents**: see
 | **Updates** | Update checks |
 | **Support** | A [diagnostic report](saving-and-sharing.md#if-something-looks-wrong) for bug reports |
 
-Licences are under **About Draft Canvas**.
+Third-party notices are under **About Draft Canvas**.
 
 Relay access tokens are kept in the system keychain (macOS Keychain, Windows Credential Manager), one
 per relay. On managed computers an [organization policy](relay.md#organization-policy) may limit which

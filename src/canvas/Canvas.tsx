@@ -32,6 +32,7 @@ import { pathKey } from '../depth/tree';
 
 import { beatOf, dimming, stagingOf, storyOn } from '../presentation/scene';
 import { BuildUpStyles } from './BuildUpStyles';
+import { OpeningWatch } from './OpeningWatch';
 import { StoryStyles } from './StoryStyles';
 import { FramePreview } from './FramePreview';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
@@ -594,6 +595,9 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     if (viewport) void setViewport(viewport, { duration: 0 });
     useUiStore.getState().clearOpenFit(documentId);
   }, [inRoom, openFitDocumentId, documentId, documentNodes, openFitWidth, openFitHeight, setViewport]);
+  // This canvas's diagram is the one arriving behind the opening veil: `OpeningWatch` is mounted
+  // for that moment only, to say when it is drawn.
+  const arriving = useUiStore((state) => state.opening?.id === documentId);
 
   const tracing = useUiStore((state) => state.flowTrace !== null);
   // One answer for everything that draws: the editor is on screen, nothing is being presented
@@ -1718,6 +1722,27 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     if (id && draggingIds.current.size > 0 && !nodeIndex(document.nodes).has(id)) finishDrag.current();
   }, [document.nodes]);
 
+  /**
+   * While a connector is drawn the canvas says so to the stylesheet alone: `data-connecting` on the
+   * canvas and `data-connect-from` on the shape the line left, which `canvas.css` reads for the
+   * pointer (a ring to aim with, filled over what will take the connector). Written straight to
+   * the DOM and never rendered: the start and the end of the drag draw nothing again for it.
+   */
+  const connectFromMark = useRef<Element | null>(null);
+  const markConnecting = useCallback((from: string | null) => {
+    const canvas = paneRef.current;
+    if (!canvas) return;
+    canvas.setAttribute('data-connecting', '');
+    const shape = from ? canvas.querySelector(`.react-flow__node[data-id=${JSON.stringify(from)}]`) : null;
+    shape?.setAttribute('data-connect-from', '');
+    connectFromMark.current = shape;
+  }, []);
+  const unmarkConnecting = useCallback(() => {
+    paneRef.current?.removeAttribute('data-connecting');
+    connectFromMark.current?.removeAttribute('data-connect-from');
+    connectFromMark.current = null;
+  }, []);
+
   const onConnectStart = useCallback((_event: MouseEvent | TouchEvent, params: { nodeId: string | null }) => {
     connectCancelled.current = false;
     // Started from one of several selected shapes: the drop connects all of them (fan-in).
@@ -1733,12 +1758,14 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         : [];
     useUiStore.getState().setFanInSources(others.length > 0 ? others : null);
     stopWatchingConnect.current?.();
+    markConnecting(params.nodeId);
     // Capture phase, and stopped: the editor's own Escape (deselect, or step back out of a room) is
     // gated on `interactionActive`, which a connection drag does not set, so without this one press
     // would cancel nothing and also clear the selection the drag started from.
     const cancel = () => {
       connectCancelled.current = true;
       setConnectionCancelled(true);
+      unmarkConnecting();
       rfStore.getState().cancelConnection();
     };
     cancelConnect.current = cancel;
@@ -1757,10 +1784,11 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     stopWatchingConnect.current = () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('blur', onBlur);
+      unmarkConnecting();
       stopWatchingConnect.current = null;
       cancelConnect.current = null;
     };
-  }, [rfStore]);
+  }, [rfStore, markConnecting, unmarkConnecting]);
   useEffect(() => () => stopWatchingConnect.current?.(), []);
 
   const onConnect = useCallback(
@@ -2557,6 +2585,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         forceColorMode={theme.name}
         connectionLineStyle={connectionLineStyle}
       >
+        {arriving && <OpeningWatch documentId={documentId} empty={documentNodes.length === 0} inRoom={inRoom} />}
         {grid !== 'none' && (
           <CanvasGrid grid={grid} color={theme.grid} bleed={authoring} />
         )}

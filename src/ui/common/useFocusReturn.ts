@@ -76,9 +76,10 @@ export function handOffFocus(from: HTMLElement | null, to: HTMLElement | null): 
 }
 
 /** What should get focus back when a dialog opening right now closes: the focused element, or, if
- *  that is a surface that just handed its own opener over (`handOffFocus`), the opener. */
+ *  that is in a surface that just handed its own opener over (`handOffFocus`), the opener. In, not
+ *  only the surface itself: a context menu's rows are buttons, and a click on one focuses it. */
 export function focusReturnTarget(): HTMLElement | null {
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement)) return null;
-  return handoff && focused === handoff.from ? handoff.to : focused;
+  return handoff && handoff.from.contains(focused) ? handoff.to : focused;
 }

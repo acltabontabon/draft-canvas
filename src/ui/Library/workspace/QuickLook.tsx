@@ -4,6 +4,7 @@ import { useLibraryHost } from '../../../host/library';
 import type { LibraryEntry, PreviewImage } from '../../../library/types';
 import { relativeTime } from '../../../lib/relativeTime';
 import { Button } from '../../common/Button';
+import { Loading, LoadingMark } from '../../common/DrawingLoader';
 import { useFocusReturn } from '../../common/useFocusReturn';
 import { usePreviewLook } from '../usePreviewLook';
 import type { DraftDocument } from '../../../document/types';
@@ -183,12 +184,12 @@ export function QuickLook({ entries, at, from, projectName, onMove, onOpen, onCo
           ) : shown ? (
             <img src={shown.url} alt={`The whole of ${titleOf(entry)}`} />
           ) : (
-            <span className="dc-ws-quicklook-wait">{image ? 'This diagram can’t be shown here.' : 'Drawing it…'}</span>
+            <span className="dc-ws-quicklook-wait">{!image && <LoadingMark size="line" />}{image ? 'This diagram can’t be shown here.' : 'Drawing it…'}</span>
           )}
           {versions?.id === entry.id && (
             <aside className="dc-ws-versions" aria-label="Saved versions">
               {versions.list === null ? (
-                <p className="dc-ws-versions-note">Reading its history…</p>
+                <Loading className="dc-ws-versions-note">Reading its history…</Loading>
               ) : versions.list.length === 0 ? (
                 <p className="dc-ws-versions-note">No saved versions of this diagram on this device.</p>
               ) : (

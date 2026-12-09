@@ -6,6 +6,7 @@ import { initServiceWorker } from './lib/serviceWorker';
 import { flushAllAutosaves } from './storage/autosave';
 import { useUiStore } from './store/uiStore';
 import { installCapabilityWatch } from './store/capabilityWatch';
+import { applyPointerFamily } from './lib/pointerFamily';
 
 import '@xyflow/react/dist/base.css';
 import './styles/tokens.css';
@@ -33,6 +34,9 @@ if (__DESKTOP__) {
 // diagram opens as the editor or the viewer, never as one and then the other.
 installCapabilityWatch();
 
+// Whose pointer shows over the canvas, on the root before the first paint: the stylesheet reads it.
+applyPointerFamily();
+
 createRoot(container).render(
   <StrictMode>
     <App />
@@ -53,7 +57,7 @@ document.title = APP_TITLE;
 
 // Offline app-shell caching. Registered after the initial render so
 // it never delays first paint; the returned activate function only ever runs
-// on the user's own explicit "Reload to update" action (see AboutDialog.tsx).
+// on the user's own explicit "Reload to update" action (see `ui/About/parts.tsx`).
 const activateUpdate = initServiceWorker(
   {
     onUpdateReady: () => useUiStore.getState().setUpdateReady(),

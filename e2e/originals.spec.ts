@@ -12,9 +12,15 @@ import { consistent, isV1Body, seedV1, snapshot, v1Document } from './v1Storage'
 
 const saved = (page: Page) => expect(page.locator('.dc-save')).toContainText('Saved locally', { timeout: 15_000 });
 
-async function openDiagram(page: Page, id: string) {
+async function openDiagram(page: Page, id: string, title?: string) {
   await page.goto(`/#doc=${encodeURIComponent(id)}`);
   await expect(page.locator('.dc-editor')).toBeVisible();
+  if (title === undefined) return;
+  // From one diagram to another the editor never leaves the screen: the diagram being left stays
+  // under the opening veil until the next has arrived, and a tool armed on it then is put down by
+  // the switch. So wait for the one asked for, drawn and uncovered.
+  await expect(page.getByLabel('Diagram title')).toHaveValue(title);
+  await expect(page.locator('.dc-opening-veil')).toHaveCount(0);
 }
 
 async function editAndSave(page: Page, at = { x: 520, y: 420 }) {
@@ -188,8 +194,8 @@ test('Settings lists the copies from before 2.0, downloads them protected or pla
     { document: v1Document('main-shopify-inventory.draftcanvas', 'v25-shop', 'Shop inventory') },
     { document: v1Document('v1.9.0-payments-empty.draftcanvas', 'enc-pay', 'Payments'), encrypt: true },
   ]);
-  for (const id of ['v25-shop', 'enc-pay']) {
-    await openDiagram(page, id);
+  for (const [id, title] of [['v25-shop', 'Shop inventory'], ['enc-pay', 'Payments']] as const) {
+    await openDiagram(page, id, title);
     await editAndSave(page);
   }
   expect((await snapshot(page)).originals).toHaveLength(2);

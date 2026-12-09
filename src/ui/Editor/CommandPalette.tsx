@@ -176,7 +176,8 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
   const run = useCallback(
     (entry: Entry) => {
       const ctx = buildContext();
-      const root = stageRootRef.current ?? entry.id;
+      // A stage of commands (a menu's **More…**) is not one command's argument: what was chosen is.
+      const root = stageRef.current?.commands ? entry.id : (stageRootRef.current ?? entry.id);
       // Close first: a command that opens another dialog must not end up underneath this one,
       // and a command that throws must never leave the overlay stuck open.
       // A dialog this command opens is mounted in the same render that closes the palette.

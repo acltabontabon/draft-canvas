@@ -82,6 +82,11 @@ named shapes, connectors and flows in any room, and inserts
 [starters](getting-started.md#start-from-a-starter) once the gallery is loaded. With shapes selected,
 it also aligns, distributes and matches sizes.
 
+Every right-click menu on a diagram you can edit ends with **More…**, which opens the palette on
+everything that applies to what you right-clicked, including the steps a menu leaves out, such as
+**Connect to…**. `Esc` steps out to the whole palette. On the empty canvas, **More…** is the same as
+`⌘K`.
+
 ![The command palette finding Add Queue.](../media/guides/command-palette.png)
 
 With one Service, Data Store, Queue, Actor, Component or Artifact selected, **Draw this in another
@@ -102,6 +107,13 @@ between rows, `→` and `←` open and close one, `Space` ticks and `Enter` show
 `Esc` closes the panel; while a preview of what would be added is on the canvas, `Enter` adds it
 and `Esc` cancels. See
 [Connected sources](connected-sources.md#connect-a-source).
+
+**About Draft Canvas** says which version is installed and links to the website, the
+documentation and the source. **What's new in Draft Canvas** and **Release history** open its
+other two sections: what the installed release added, and every release with its notes, which you
+can search. In the history, `↑` and `↓` move between releases and `Enter` opens one; `Alt` `←`
+goes back from a release to where you were. `Esc` clears a search, then closes About. It all ships
+with the app, so it reads the same offline.
 
 ## Search the library
 
