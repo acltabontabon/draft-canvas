@@ -89,6 +89,23 @@ everything that applies to what you right-clicked, including the steps a menu le
 
 ![The command palette finding Add Queue.](../media/guides/command-palette.png)
 
+Before you type, it lists a few things to do next from where you are: the shapes to start with on
+an empty view, what a selected shape or connector can do, and what a drawn view offers, with the
+commands you ran last under **Recent**. **Show all commands** lists everything that applies, and
+`Esc` steps back to the short list. Typing always searches everything.
+
+![The command palette before anything is typed, offering shapes to add and what the view can do.](../media/guides/command-palette-suggestions.png)
+
+Search by the words you would say. `kafka` finds **Add Queue** and a Queue that is Apache Kafka,
+`postgres` a Data Store that is PostgreSQL, `cleanup` **Tidy up** and `layout` **Arrange diagram**.
+A row found by another word says which one. Capitals, accents and punctuation make no difference,
+and a single slip in a longer word (`arrnage`) is forgiven when nothing else matches.
+
+What a search finds is listed under **Commands**, **In this view**, **In other views**, **Flows**
+and **Other diagrams**, with the best match first. A shape says what it is and what it is built
+with, and one in another view says where. The line under the list says what the highlighted
+command does.
+
 With one Service, Data Store, Queue, Actor, Component or Artifact selected, **Draw this in another
 view…** draws the same thing in a second view. Once it is drawn again, **Where else is this?** goes
 to its other drawings and **Make this its own thing** separates one. While it is in hand, `Enter`

@@ -136,7 +136,11 @@ test('a full disk while keeping the original saves nothing, and a reload brings 
   });
   await seedV1(page, [{ document: v1Document('main-saga-choreography.draftcanvas', 'v25-saga', 'Saga') }]);
   const before = (await snapshot(page)).bodies['v25-saga']!;
-  await openDiagram(page, 'v25-saga');
+  // By name, so the diagram is drawn and uncovered before its shapes are counted: `count()` does
+  // not wait, and read while the diagram was still opening (WebKit, CI) it answered 0, so the
+  // reload below was held to one shape where there were thirteen.
+  await openDiagram(page, 'v25-saga', 'Saga');
+  await expect(page.locator('.react-flow__node')).not.toHaveCount(0);
   const nodes = await page.locator('.react-flow__node').count();
   await page.evaluate(() => sessionStorage.setItem('e2e:full', 'on'));
   await create(page, 'Service', { x: 520, y: 420 });

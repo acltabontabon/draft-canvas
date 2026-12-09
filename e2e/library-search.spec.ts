@@ -69,8 +69,10 @@ test.describe('Searching the library', () => {
       await input.fill('order writ');
       await expect(palette.getByRole('option', { name: /Order writer/ })).toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 15_000 });
-    await expect(palette.getByRole('option', { name: /Order writer/ })).toContainText('Other diagrams');
-    await palette.getByRole('option', { name: /Order writer/ }).click();
+    // Under its own heading, apart from what this diagram holds, and saying which diagram it is in.
+    const found = palette.getByRole('group', { name: 'Other diagrams' }).getByRole('option', { name: /Order writer/ });
+    await expect(found).toContainText('Online store');
+    await found.click();
     await expect(page.locator('.react-flow__node.selected')).toContainText('Order writer');
     const back = page.getByRole('button', { name: /^Back to Untitled/ });
     await expect(back).toBeVisible();

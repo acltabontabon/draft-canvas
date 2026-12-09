@@ -1,5 +1,5 @@
 import { ReactFlowProvider } from '@xyflow/react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '../src/document/factory';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
@@ -21,6 +21,9 @@ vi.mock('../src/lib/preferences', () => ({
 }));
 
 const { CommandPalette } = await import('../src/ui/Editor/CommandPalette');
+// After the mock above, like the palette itself: the gallery reads a preference as it loads.
+const { seedGallery } = await import('./fixtures/gallery');
+const { useGalleryStore } = await import('../src/store/galleryStore');
 
 function reset() {
   __resetInteraction();
@@ -70,11 +73,41 @@ describe('CommandPalette', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('lists grouped commands with the first one highlighted', () => {
+  it('opens on a short list of what to do next, with the first one highlighted', () => {
     mount();
     expect(screen.getByRole('dialog', { name: 'Commands' })).toBeInTheDocument();
-    expect(options().length).toBeGreaterThan(8);
+    // An empty canvas: the shapes a diagram starts with, not the catalogue.
+    expect(screen.getByRole('group', { name: 'Start drawing' })).toBeInTheDocument();
+    expect(highlighted()).toHaveTextContent('Add Service');
+    expect(options().length).toBeLessThanOrEqual(9);
+    expect(screen.queryByRole('option', { name: /Add Text/ })).toBeNull();
+    expect(options()[options().length - 1]).toHaveTextContent('Show all commands');
+  });
+
+  it('"Show all commands" lists the whole catalogue under its headings, and Escape steps back to the short list', () => {
+    mount();
+    key('End');
+    expect(highlighted()).toHaveTextContent('Show all commands');
+    key('Enter');
+    // Still open, nothing run, nothing remembered: it is the palette's own row, not a command.
+    expect(useUiStore.getState().commandPaletteOpen).toBe(true);
+    expect(prefs.size).toBe(0);
+    expect(options().length).toBeGreaterThan(30);
     expect(highlighted()).toHaveTextContent('Add Text');
+    expect(screen.getByRole('group', { name: 'Canvas' })).toBeInTheDocument();
+    // Every Arrange is here, though the short list shows none of them on an empty canvas.
+    key('Escape');
+    expect(useUiStore.getState().commandPaletteOpen).toBe(true);
+    expect(options().length).toBeLessThanOrEqual(9);
+    key('Escape');
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+  });
+
+  it('typing searches everything that applies, not only what the short list shows', () => {
+    mount();
+    expect(screen.queryByRole('option', { name: /Keyboard shortcuts/ })).toBeNull();
+    fireEvent.change(input(), { target: { value: 'keyboard' } });
+    expect(highlighted()).toHaveTextContent('Keyboard shortcuts');
   });
 
   it('filters as you type and runs the highlighted command on Enter', () => {
@@ -165,9 +198,9 @@ describe('CommandPalette', () => {
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
     act(() => useUiStore.getState().setCommandPaletteOpen(true));
     expect(input().value).toBe('');
-    // …and, having just run it, that command now leads under Recent.
-    expect(highlighted()).toHaveTextContent('Keyboard shortcuts');
-    expect(screen.getByText('Recent')).toBeInTheDocument();
+    // …and, having just run it, that command is listed under Recent, below what the canvas offers.
+    expect(highlighted()).toHaveTextContent('Add Service');
+    expect(within(screen.getByRole('group', { name: 'Recent' })).getByRole('option')).toHaveTextContent('Keyboard shortcuts');
   });
 
   it('runs a contextual two-step command end to end: Connect to… → pick a node', () => {
@@ -208,15 +241,27 @@ describe('CommandPalette', () => {
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
   });
 
-  it('remembers what ran: reopening leads with Recent, so Enter repeats the last command', () => {
+  it('remembers what ran: reopening lists it under Recent, where it runs again', () => {
+    mount();
+    fireEvent.change(input(), { target: { value: 'add note' } });
+    key('Enter');
+    act(() => useEditorStore.getState().setSelection({ nodes: [], edges: [] }));
+    act(() => useUiStore.getState().setCommandPaletteOpen(true));
+    const recent = within(screen.getByRole('group', { name: 'Recent' })).getByRole('option');
+    expect(recent).toHaveTextContent('Add Note');
+    fireEvent.click(recent);
+    expect(useEditorStore.getState().document.nodes.filter((n) => n.type === 'note')).toHaveLength(2);
+  });
+
+  it('lists a command once: a recent one that is already suggested is not repeated under Recent', () => {
     mount();
     fireEvent.change(input(), { target: { value: 'add serv' } });
     key('Enter');
+    // Back to an empty canvas, where Add Service is itself the first suggestion.
+    act(() => useEditorStore.getState().undo());
     act(() => useUiStore.getState().setCommandPaletteOpen(true));
-    expect(screen.getByText('Recent')).toBeInTheDocument();
-    expect(highlighted()).toHaveTextContent('Add Service');
-    key('Enter');
-    expect(useEditorStore.getState().document.nodes.filter((n) => n.type === 'service')).toHaveLength(2);
+    expect(screen.getAllByRole('option', { name: /Add Service/ })).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: 'Recent' })).toBeNull();
   });
 
   it('records a two-step command under its own id, not the option picked inside it', () => {
@@ -293,11 +338,196 @@ describe('CommandPalette', () => {
 
   it('re-lists live as the world changes while it is open', () => {
     mount();
-    expect(screen.queryByText('Undo')).toBeNull();
+    expect(screen.queryByText('Tidy up')).toBeNull();
     act(() => {
-      useEditorStore.getState().addNode({ type: 'note', x: 0, y: 0, text: 'x' });
+      useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'x' });
+      useEditorStore.getState().setSelection({ nodes: [], edges: [] });
     });
-    expect(screen.getByText('Undo')).toBeInTheDocument();
+    // No longer an empty canvas: what a drawn view offers has taken the starting shapes' place.
+    expect(screen.getByText('Tidy up')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Start drawing' })).toBeNull();
+  });
+
+  it('files what a query finds under headings, the best match first whichever heading it is under', () => {
+    const state = useEditorStore.getState();
+    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'Payment API' });
+    const ledger = state.addNode({ type: 'database', x: 800, y: 0, text: 'Ledger' });
+    const edge = state.connect(api.id, ledger.id)!;
+    useEditorStore.getState().updateEdgeLabel(edge.id, 'records payment');
+    useEditorStore.getState().createFlow('Payment run');
+    useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+    mount();
+
+    fireEvent.change(input(), { target: { value: 'payment' } });
+    // A shape, a connector and a flow answer, each under the heading for what it is.
+    const view = within(screen.getByRole('group', { name: 'In this view' })).getAllByRole('option');
+    expect(view.map((row) => row.textContent)).toEqual([expect.stringContaining('Payment API'), expect.stringContaining('records payment')]);
+    expect(view[0]).toHaveTextContent('Service');
+    expect(view[1]).toHaveTextContent('Payment API → Ledger');
+    expect(within(screen.getByRole('group', { name: 'Flows' })).getByRole('option')).toHaveTextContent('Payment run');
+    // The shape is the best match of all, so its heading leads and it is the row Enter runs.
+    expect(screen.getAllByRole('group')[0]).toHaveAccessibleName('In this view');
+    expect(highlighted()).toHaveTextContent('Payment API');
+
+    // A command that matches better than any place leads, under its own heading.
+    fireEvent.change(input(), { target: { value: 'add data' } });
+    expect(options()[0]).toBe(highlighted());
+    expect(within(screen.getByRole('group', { name: 'Commands' })).getAllByRole('option')[0]).toBe(highlighted());
+    // …and a place that matches better than any command leads instead: grouping never buries it.
+    fireEvent.change(input(), { target: { value: 'ledger' } });
+    expect(options()[0]).toHaveTextContent('Ledger');
+    expect(screen.getAllByRole('group')[0]).toHaveAccessibleName('In this view');
+  });
+
+  it('keeps each heading to its best few, so a canvas full of one name never floods the list', () => {
+    const state = useEditorStore.getState();
+    for (let i = 0; i < 20; i += 1) state.addNode({ type: 'service', x: i * 200, y: 0, text: `Billing ${i}` });
+    useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+    mount();
+    fireEvent.change(input(), { target: { value: 'billing' } });
+    expect(within(screen.getByRole('group', { name: 'In this view' })).getAllByRole('option')).toHaveLength(5);
+  });
+
+  it('says which other word a command answered to, only when its name does not show it', () => {
+    mount();
+    fireEvent.change(input(), { target: { value: 'kafka' } });
+    expect(highlighted()).toHaveTextContent('Add Queue');
+    expect(highlighted()).toHaveTextContent('matches kafka');
+    fireEvent.change(input(), { target: { value: 'queue' } });
+    expect(highlighted()).toHaveTextContent('Add Queue');
+    expect(highlighted()).not.toHaveTextContent('matches');
+  });
+
+  it('offers a technology named in the query as the shape it is, after the commands the query means', () => {
+    mount();
+    fireEvent.change(input(), { target: { value: 'kafka' } });
+    const rows = options().map((row) => row.textContent);
+    expect(rows[0]).toContain('Add Queue');
+    const kafka = screen.getByRole('option', { name: /Add Apache Kafka/ });
+    expect(kafka).toHaveTextContent('Queue · Stream');
+    fireEvent.click(kafka);
+    const made = useEditorStore.getState().document.nodes;
+    expect(made).toHaveLength(1);
+    expect(made[0]!.type).toBe('queue');
+    // A word from one search, not a command to list under Recent next time.
+    expect(prefs.size).toBe(0);
+  });
+
+  it('offers no technology where shapes cannot be made', () => {
+    useUiStore.setState({ readOnly: { sharedTitle: 'Shared' } });
+    mount();
+    fireEvent.change(input(), { target: { value: 'kafka' } });
+    expect(screen.queryByRole('option', { name: /Kafka/ })).toBeNull();
+    useUiStore.setState({ readOnly: null });
+  });
+
+  it('forgives one slip when nothing else matches, and only then', () => {
+    useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'Payments' });
+    useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+    mount();
+    fireEvent.change(input(), { target: { value: 'arrnage' } });
+    expect(highlighted()).toHaveTextContent('Arrange diagram');
+    fireEvent.change(input(), { target: { value: 'paymnets' } });
+    expect(highlighted()).toHaveTextContent('Payments');
+    // A real match is never joined by a guess: "arrange" lists the Arrange commands and nothing near it.
+    fireEvent.change(input(), { target: { value: 'arrange' } });
+    expect(options().every((row) => /arrange/i.test(row.textContent ?? ''))).toBe(true);
+  });
+
+  it('shows what the highlighted command does on its own line, and keeps each row to one line of context', () => {
+    useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+    const { container } = mount();
+    const detail = () => container.querySelector('.dc-palette-detail')!;
+    fireEvent.change(input(), { target: { value: 'tidy up' } });
+    expect(highlighted()).toHaveTextContent('Tidy up');
+    expect(detail()).toHaveTextContent('Preview a gentle cleanup');
+    // The line is for the eye; a screen reader hears it with the row itself.
+    expect(detail()).toHaveAttribute('aria-hidden', 'true');
+    expect(highlighted().querySelector('.dc-sr-only')).toHaveTextContent('Preview a gentle cleanup');
+    expect(highlighted().querySelector('.dc-palette-hint')).toBeNull();
+    // A short hint is context and stays in the row; nothing is left for the line below.
+    fireEvent.change(input(), { target: { value: 'load balancer' } });
+    expect(highlighted().querySelector('.dc-palette-hint')).toHaveTextContent('Service · Load Balancer');
+    expect(detail()).toBeEmptyDOMElement();
+  });
+
+  it('a starter found by name says which kind it is in the row, and what it is on the line below', async () => {
+    await seedGallery();
+    const { container } = mount();
+    fireEvent.change(input(), { target: { value: 'microservices' } });
+    expect(highlighted()).toHaveTextContent('Microservices');
+    expect(highlighted().querySelector('.dc-palette-hint')).toHaveTextContent('Architectures');
+    // Its one-line summary, whatever the gallery says it is.
+    const summary = useGalleryStore.getState().snapshot!.starters.find((starter) => starter.name === 'Microservices')!.summary;
+    expect(container.querySelector('.dc-palette-detail')).toHaveTextContent(summary);
+    useGalleryStore.setState({ snapshot: null });
+  });
+
+  it('the highlight follows its row, not its place, when the list changes under it', () => {
+    mount();
+    key('ArrowDown');
+    key('ArrowDown');
+    expect(highlighted()).toHaveTextContent('Add Queue');
+    // A shape arrives (a collaborator, an agent): the list is now a drawn view's, and Add Queue has
+    // moved up it. The highlight is still on Add Queue, so Enter still adds a Queue.
+    act(() => {
+      useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'x' });
+      useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+    });
+    expect(highlighted()).toHaveTextContent('Add Queue');
+    key('Enter');
+    expect(useEditorStore.getState().document.nodes.map((node) => node.type)).toEqual(['service', 'queue']);
+  });
+
+  it('a highlighted row that stops applying hands the highlight to the first row, never to its neighbour', () => {
+    const node = useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    useEditorStore.getState().setSelection({ nodes: [node.id], edges: [] });
+    mount();
+    key('ArrowDown');
+    const second = highlighted().textContent;
+    act(() => useEditorStore.getState().setSelection({ nodes: [], edges: [] }));
+    expect(screen.queryByText(second!)).toBeNull();
+    expect(highlighted()).toBe(options()[0]);
+  });
+
+  it('asks again what applies when a row is picked: a command the diagram no longer offers does not run', () => {
+    mount();
+    fireEvent.change(input(), { target: { value: 'add serv' } });
+    expect(highlighted()).toHaveTextContent('Add Service');
+    // The diagram turns view-only after the list was drawn; nothing the palette watches changed.
+    useUiStore.setState({ readOnly: { sharedTitle: 'Shared' } });
+    key('Enter');
+    expect(useEditorStore.getState().document.nodes).toHaveLength(0);
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+    expect(useUiStore.getState().toasts.at(-1)?.message).toBe('That no longer applies here.');
+    expect(prefs.size).toBe(0);
+    useUiStore.setState({ readOnly: null });
+  });
+
+  it('the breadcrumb steps back out of a picker for a pointer, and the footer says so', () => {
+    useEditorStore.getState().createFlow('Checkout');
+    const { container } = mount();
+    const footer = () => container.querySelector('.dc-palette-footer')!;
+    expect(footer()).toHaveTextContent('close');
+    fireEvent.change(input(), { target: { value: 'switch' } });
+    key('Enter');
+    expect(footer()).toHaveTextContent('back');
+    fireEvent.click(screen.getByRole('button', { name: 'Switch flow' }));
+    expect(container.querySelector('.dc-palette-stage')).toBeNull();
+    expect(useUiStore.getState().commandPaletteOpen).toBe(true);
+    expect(highlighted()).toHaveTextContent('Add Service');
+  });
+
+  it('leads a row with the shape it is about', () => {
+    useEditorStore.getState().addNode({ type: 'database', x: 0, y: 0, text: 'Ledger' });
+    useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+    mount();
+    expect(highlighted().querySelector('.dc-palette-glyph svg')).toHaveClass('dc-tool-glyph');
+    fireEvent.change(input(), { target: { value: 'ledger' } });
+    expect(highlighted().querySelector('.dc-palette-glyph svg')).toHaveClass('dc-tool-glyph');
+    fireEvent.change(input(), { target: { value: 'keyboard' } });
+    expect(highlighted().querySelector('.dc-palette-glyph svg')).toHaveAttribute('data-icon', 'keyboard');
   });
 
   it('closes any quick-connect menu when it opens', () => {

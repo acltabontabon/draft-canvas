@@ -42,7 +42,13 @@ export function useOtherDiagrams(query: string, active: boolean): { rows: Comman
           hint: row.why,
           run: () => {
             leave(toDocumentId);
-            void openEntry(row.entryId, row.kind === 'inside' ? { elementId: row.elementId, room: row.room } : undefined);
+            // Moved or removed since it was found: `openEntry` opens nothing, and this says so.
+            void openEntry(row.entryId, row.kind === 'inside' ? { elementId: row.elementId, room: row.room } : undefined).then((opened) => {
+              if (opened) return;
+              // Nothing was left, so there is no way back to offer.
+              useUiStore.getState().setCameFrom(null);
+              useUiStore.getState().notify('That diagram is no longer in the library.');
+            });
           },
         });
       }
