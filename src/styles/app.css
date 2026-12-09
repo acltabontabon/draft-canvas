@@ -5868,6 +5868,30 @@ button.dc-palette-stage::before {
   animation: dc-points-in 140ms var(--dc-ease-out) reverse;
 }
 
+/* The rise the two rules above name. It was never written, so the panel (and Checks, which is the
+   same panel) cut in, and on the way out sat for its 140 ms with nothing playing before going. */
+@keyframes dc-points-in {
+  from {
+  opacity: 0;
+  }
+  to {
+  opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes dc-points-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+  }
+}
+
 .dc-points-header {
   display: flex;
   flex-shrink: 0;
