@@ -441,6 +441,44 @@ describe('agent requests on desktop', () => {
     }
   });
 
+  it('leaves Home, Open and New to the person while a change waits for a drag to end', async () => {
+    const handle = await openOrders();
+    agentTiming.busyWaitMs = 2_000;
+    agentTiming.busyPollMs = 20;
+    useEditorStore.getState().beginInteraction('Move');
+    try {
+      const started = Date.now();
+      const waiting = request('update_diagram', addMailer(currentRevision()), { handle, open: true });
+      await new Promise((r) => setTimeout(r, 60));
+      // The wait was spent holding the controller's turn: Home did nothing until the agent gave up.
+      await h.controller.returnHome();
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(h.store.getSnapshot().doc).toEqual({ kind: 'none' });
+      // The diagram it was waiting for is not the open one any more, and nothing was changed.
+      const out = await waiting;
+      expect(out.error).toMatchObject({ code: 'DOCUMENT_BUSY', retryable: true });
+      expect(Date.now() - started).toBeLessThan(1_000);
+    } finally {
+      useEditorStore.getState().endInteraction();
+    }
+  });
+
+  it('answers BUSY at once for what a moment will not end: a presentation', async () => {
+    const handle = await openOrders();
+    agentTiming.busyWaitMs = 2_000;
+    agentTiming.busyPollMs = 20;
+    useEditorStore.setState({ mode: 'present' });
+    try {
+      const started = Date.now();
+      const out = await request('update_diagram', addMailer(currentRevision()), { handle, open: true });
+      expect(out.error).toMatchObject({ code: 'BUSY', retryable: true });
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(fileOf(useEditorStore.getState()).nodes.map((n) => n.id)).not.toContain('mail');
+    } finally {
+      useEditorStore.setState({ mode: 'edit' });
+    }
+  });
+
   it('does not cancel a flow the person is tracing: says BUSY instead', async () => {
     const handle = await openOrders();
     agentTiming.busyWaitMs = 60;
@@ -561,6 +599,40 @@ describe('agent requests on desktop', () => {
     const file = h.files.get(handle)!;
     return { handle, open: false, text: file.text, stamp: `v1:${file.version}`, displayPath: file.displayPath, diagramId: 'd_orders000001' };
   };
+
+  it('refuses to write over a closed file it would have to repair first, and says what the repair is', async () => {
+    await openOrders();
+    // As a merge or a hand edit leaves a file: a connector to a shape that is not there.
+    const raw = JSON.parse(diagramText()) as { edges: { id: string; target: string }[] };
+    raw.edges.push({ ...raw.edges[0]!, id: 'dangling', target: 'nowhere' });
+    const text = JSON.stringify(raw);
+    const read = deserializeDocument(text);
+    expect(read.ok && read.repairs.length).toBeGreaterThan(0);
+    const handle = h.addFile('Merged', text);
+    const out = await request('update_diagram', addMailer('f:1'), closedContext(handle));
+    // Written, the file held the repaired diagram and nobody had been told what the repair dropped:
+    // a person who opens it is told, and it is theirs to save.
+    expect(out.ok).toBe(false);
+    expect(out.value).toBeUndefined();
+    expect(out.error).toMatchObject({ code: 'UNSUPPORTED' });
+    expect(out.error!.message).toContain('Nothing changed');
+    expect((out.error as { details?: { repairs?: string[] } }).details?.repairs).toEqual(read.ok ? read.repairs : []);
+    // Read, it is the diagram as it would open: nothing is written by a read.
+    const seen = await request('read_diagram', {}, closedContext(handle));
+    expect(seen.ok).toBe(true);
+  });
+
+  it('writes a closed file from an older format: bringing it up to date is no repair', async () => {
+    await openOrders();
+    const raw = JSON.parse(diagramText()) as { version: number };
+    raw.version -= 1;
+    const text = JSON.stringify(raw);
+    const read = deserializeDocument(text);
+    expect(read.ok && read.repairs.length).toBeGreaterThan(0);
+    const handle = h.addFile('Older', text);
+    const out = await request('update_diagram', addMailer('f:1'), closedContext(handle));
+    expect(out.value).toMatchObject({ applied: true, where: 'file' });
+  });
 
   it('changes a diagram that is not open in its file, without switching what is on screen', async () => {
     await openOrders();
