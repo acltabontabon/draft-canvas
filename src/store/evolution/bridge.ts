@@ -84,7 +84,7 @@ async function holdCopy(copyId: string): Promise<(() => void) | null> {
 }
 
 let backendFactory: () => HistoryBackend = browserHistoryBackend;
-let attribution: ((changedKeys: string[]) => Attribution) | undefined;
+let attribution: ((changedKeys: string[], documentId: string) => Attribution) | undefined;
 let service: HistoryService | null = null;
 let unsubscribe: (() => void) | null = null;
 let agentTimer: ReturnType<typeof setTimeout> | null = null;
@@ -253,7 +253,7 @@ export async function historyCopyExists(copyId: string): Promise<boolean> {
 }
 
 /** Collaboration reports who contributed to what will be captured (`collabBridge.ts`). */
-export function setHistoryAttribution(source: ((changedKeys: string[]) => Attribution) | undefined): void {
+export function setHistoryAttribution(source: ((changedKeys: string[], documentId: string) => Attribution) | undefined): void {
   attribution = source;
 }
 
@@ -274,7 +274,7 @@ export function historyService(): HistoryService {
     enabled: historyEnabled,
     signature: historySignature,
     holdCopy,
-    attribution: (keys) => attribution?.(keys) ?? { contributors: [], agents: [] },
+    attribution: (keys, documentId) => attribution?.(keys, documentId) ?? { contributors: [], agents: [] },
     firstUseSeen: () => readPreference(HISTORY_PREFS.note) === 'seen',
     copyExists: historyCopyExists,
     // Every tab and window of this origin, as the worker's ref updates are: two may have copies of one history open.

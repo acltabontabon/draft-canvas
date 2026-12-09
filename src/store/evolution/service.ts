@@ -75,8 +75,9 @@ export interface ServiceDeps {
   /**
    * Who contributed to what is being captured: given the elements this revision changes, the people
    * whose changes to them the snapshot actually contains (never everyone who was connected).
+   * `documentId` is the diagram the revision records, which may no longer be the one on screen.
    */
-  attribution?: (changedKeys: string[]) => Attribution;
+  attribution?: (changedKeys: string[], documentId: string) => Attribution;
   /** Whether this device has shown the first-use note. */
   firstUseSeen: () => boolean;
   /**
@@ -417,7 +418,7 @@ export class HistoryService {
       const ref = branchOf(session.binding?.altId ?? null);
       const content = historyContent(snapshot);
       const description = await this.deps.compute.describe(session.tipDocument, content);
-      const attribution = this.deps.attribution?.(description.keys) ?? { contributors: [], agents: [] };
+      const attribution = this.deps.attribution?.(description.keys, snapshot.metadata.id) ?? { contributors: [], agents: [] };
       const agents = [...new Set([...attribution.agents, ...session.agents])];
       const at = this.deps.clock.now();
       const signature = this.deps.signature(at);

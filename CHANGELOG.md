@@ -342,6 +342,12 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Gateway** — A Gateway no longer draws a small arrow of its own leading in, which read as a
   second arrowhead on the end of any connector into it. The gate now stands on the shape's edge,
   so a connector arrives at it. Its connection points have not moved.
+- **Live sessions** — A collaborator who joined by session link is brought back, or told within
+  two minutes that the session was lost, when the connection that was bringing them back drops
+  too. They could stay on "Reconnecting…" for good. A slow connection that is still sending is
+  kept, not replaced part-way; a relay keeps a session's owner on a slow connection instead of
+  closing their door; and collaborators keep their credit in History when a session ends because
+  its owner opened another canvas.
 
 #### Removed
 
