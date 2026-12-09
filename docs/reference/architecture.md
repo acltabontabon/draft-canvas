@@ -238,6 +238,14 @@ on everything that applies to what was right-clicked (a stage marked `commands`,
 recorded as themselves), or on the whole palette from the canvas. That row is how what a menu leaves
 out stays one step away from the menu.
 
+What `⌘K` lists before anything is typed is `commands/suggest.ts`: an ordering over that same
+catalogue, by id, for the selection and view in hand. It holds no commands of its own, so a command
+that does not apply cannot be suggested, and it decides nothing from what the diagram contains.
+Typing ranks the whole catalogue and the jump targets together (`commands/fuzzy.ts`); the palette
+then files rows under headings ordered by their best row, so the top match always leads. The
+highlight is kept by a row's identity, never its position, and a picked command is looked up in a
+freshly built catalogue before it runs.
+
 ## Derived capabilities
 
 - **Starters** are content, not code: `.draftcanvas` files in the public

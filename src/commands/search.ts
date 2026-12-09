@@ -9,7 +9,7 @@ import type { DraftDocument, DraftEdge, DraftNode, DraftViewport } from '../docu
 import { pathKey, roomsOf, viewOf, type DepthPath } from '../depth/tree';
 import { fileOf, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
-import type { Command, CommandContext } from './types';
+import type { Command, CommandContext, JumpDestination } from './types';
 import { fitPadding } from '../lib/fitPadding';
 import { motionMs } from '../lib/motion';
 import { count } from '../lib/plural';
@@ -29,8 +29,11 @@ import { navigateToRoom } from './depthNavigation';
  * thing — see `jumpFlashId` in `uiStore.ts`.
  */
 
-/** How many jump rows may follow the command matches. Enough to disambiguate, never a directory. */
-export const JUMP_LIMIT = 8;
+/**
+ * How many rows each kind of destination may list under its own heading. Enough to disambiguate,
+ * never a directory: a name that is on the canvas twenty times is narrowed by typing more of it.
+ */
+export const JUMP_LIMITS: Record<JumpDestination, number> = { view: 5, elsewhere: 4, flow: 3 };
 const JUMP_MAX_ZOOM = 1.2;
 const JUMP_PADDING = fitPadding(0.4);
 export const JUMP_FLASH_MS = 900;
@@ -55,6 +58,19 @@ const TYPE_CAPTIONS: Record<DraftNode['type'], string> = {
   sequence: 'Sequence',
   artifact: 'Artifact',
 };
+
+/** The toolbar's own miniature of each shape (`ToolGlyph`), which is keyed by preset, not by type. */
+const TYPE_GLYPHS: Partial<Record<DraftNode['type'], string>> = { group: 'boundary' };
+
+/**
+ * What a shape is, as a jump row says it: its type and, when it names one, what it is built with
+ * ("Service · Spring Boot"). Two shapes with one name are told apart by this and by where they are.
+ */
+function captionOf(node: DraftNode): string {
+  const type = TYPE_CAPTIONS[node.type] ?? node.type;
+  const technology = node.technology?.trim();
+  return technology ? `${type} · ${technology}` : type;
+}
 
 /**
  * `nodesById` is the room's, built once by the caller: `edgeRelationLabel` looks both endpoints up
@@ -193,6 +209,9 @@ function arrived(ctx: CommandContext): CommandContext {
 function thereThen(ctx: CommandContext, elsewhere: Elsewhere, row: Row, then: (fresh: CommandContext) => void): void {
   const start = arrived(ctx);
   const room = viewOf(fileOf(start.editor), elsewhere.path);
+  // Gone since the row was listed (an undo, a collaborator, an agent): say so and stay put, rather
+  // than climb into a view to select nothing, or land in whatever now has that place.
+  if (!room || !row.present(room)) return gone(start);
   const view = { width: start.camera.viewWidth, height: start.camera.viewHeight };
   const wanted = new Set(room ? row.frame(room) : []);
   const landing = room ? jumpCamera(boundsOf(room.nodes.filter((node) => wanted.has(node.id))), view) : null;
@@ -206,9 +225,16 @@ function thereThen(ctx: CommandContext, elsewhere: Elsewhere, row: Row, then: (f
   });
 }
 
-/** What a jump row is about, for a row in another room: what to frame there and how to name the place. */
+/** A jump whose target is no longer in the file goes nowhere, and says why. */
+function gone(ctx: CommandContext): void {
+  ctx.ui.notify('That is no longer in this diagram.');
+}
+
+/** What a jump row is about: what to frame and how to name the place, and whether it is still there. */
 interface Row {
   name: string;
+  /** Whether the row's target is still in `room`, asked when the row is picked. */
+  present: (room: DraftDocument) => boolean;
   /** The shapes the camera frames, by id, read from the room as it is when the row is picked. */
   frame: (room: DraftDocument) => string[];
   /** The shape to point out again on the way back, when the row is one. */
@@ -220,11 +246,16 @@ function roomJumpCommands(document: DraftDocument, elsewhere: Elsewhere | null):
   const names = new Map(document.nodes.map((node) => [node.id, displayNameFor(node)]));
   const nodesById = new Map(document.nodes.map((node) => [node.id, node]));
   const where = elsewhere ? ` · ${elsewhere.where}` : '';
+  const destination = elsewhere ? 'elsewhere' : 'view';
   const roomWords = elsewhere ? elsewhere.words : [];
   // A local row acts on the context it is given, and moves the camera itself (`focus`). A row
   // elsewhere climbs there, arriving already framed, and acts on a fresh context.
-  const act = (ctx: CommandContext, row: Row, action: (fresh: CommandContext, focus: (ids: string[]) => void) => void) =>
-    elsewhere ? thereThen(ctx, elsewhere, row, (fresh) => action(fresh, () => {})) : action(ctx, (ids) => focusNodes(ctx, ids));
+  const act = (ctx: CommandContext, row: Row, action: (fresh: CommandContext, focus: (ids: string[]) => void) => void) => {
+    if (elsewhere) return thereThen(ctx, elsewhere, row, (fresh) => action(fresh, () => {}));
+    // `ctx` is built when the row is picked, so its document is the view as it is now.
+    if (!row.present(ctx.editor.document)) return gone(ctx);
+    action(ctx, (ids) => focusNodes(ctx, ids));
+  };
 
   for (const node of document.nodes) {
     const name = names.get(node.id)!;
@@ -236,10 +267,12 @@ function roomJumpCommands(document: DraftDocument, elsewhere: Elsewhere | null):
       id: `jump-node:${node.id}`,
       title: name,
       group: 'jump',
+      destination,
+      glyph: TYPE_GLYPHS[node.type] ?? node.type,
       keywords: roomWords,
-      hint: `${TYPE_CAPTIONS[node.type] ?? node.type}${where}`,
+      hint: `${captionOf(node)}${where}`,
       run: (ctx) =>
-        act(ctx, { name, frame: () => [node.id], focusId: node.id }, (fresh, focus) => {
+        act(ctx, { name, present: (room) => room.nodes.some((entry) => entry.id === node.id), frame: () => [node.id], focusId: node.id }, (fresh, focus) => {
           fresh.editor.setSelection({ nodes: [node.id], edges: [] });
           focus([node.id]);
           flash(fresh, node.id);
@@ -253,10 +286,11 @@ function roomJumpCommands(document: DraftDocument, elsewhere: Elsewhere | null):
       id: `jump-flow:${flow.id}`,
       title: flow.title,
       group: 'jump',
+      destination: 'flow',
       keywords: ['flow', ...roomWords],
       hint: `Flow · ${count(flow.steps.length, 'step')}${where}`,
       run: (ctx) =>
-        act(ctx, { name: flow.title, frame: (room) => flowMemberNodeIds(room, flow) }, (fresh, focus) => {
+        act(ctx, { name: flow.title, present: (room) => room.flows.some((entry) => entry.id === flow.id), frame: (room) => flowMemberNodeIds(room, flow) }, (fresh, focus) => {
           fresh.editor.setSelectedFlowId(flow.id);
           focus(flowMemberNodeIds(fresh.editor.document, flow));
         }),
@@ -272,10 +306,11 @@ function roomJumpCommands(document: DraftDocument, elsewhere: Elsewhere | null):
       id: `jump-edge:${edge.id}`,
       title: label,
       group: 'jump',
+      destination,
       keywords: [from, to, ...roomWords],
       hint: `${from} → ${to}${where}`,
       run: (ctx) =>
-        act(ctx, { name: label, frame: () => [edge.source, edge.target] }, (fresh, focus) => {
+        act(ctx, { name: label, present: (room) => room.edges.some((entry) => entry.id === edge.id), frame: () => [edge.source, edge.target] }, (fresh, focus) => {
           fresh.editor.setSelection({ nodes: [], edges: [edge.id] });
           focus([edge.source, edge.target]);
           flash(fresh, edge.id);

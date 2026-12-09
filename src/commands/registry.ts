@@ -8,7 +8,7 @@ import { startOutage } from './outage';
 import { PREVIEW, PRODUCT } from '../product';
 import { openLink } from '../host/openLink';
 import { fitPadding } from '../lib/fitPadding';
-import { ALL_PRESETS, DEV_PRESETS, PRESET_KEYWORDS, type Preset } from '../lib/presets';
+import { ALL_PRESETS, basePresetFor, DEV_PRESETS, PRESET_KEYWORDS, type Preset } from '../lib/presets';
 import { CONCEPT_PRESETS, conceptKeywords } from '../lib/conceptPresets';
 import { sequenceCommands, sequenceFromSelectionCommands, sequenceQuickCommands } from './sequence';
 import { checksOf } from '../store/checks';
@@ -108,11 +108,20 @@ import type { OpenPointTarget } from '../document/types';
  */
 const CONCEPT_HANDICAP = 4;
 
+/** Less than any real difference between two matches: enough only to settle a tie for the family's first command. */
+const ARRANGE_VARIANT_HANDICAP = 0.5;
+
+/**
+ * "Add <shape>", for any preset `createAtPointer` can make: the built-in shapes, the same shapes by
+ * the names people call them, and a shape offered as a technology (`technologyCommand`).
+ */
 function createCommand(preset: Preset): Command {
   return {
     id: `add-${preset.id}`,
     title: `Add ${preset.label}`,
     group: 'create',
+    // The shape it makes, drawn as the toolbar draws it: a Load Balancer leads with a Service.
+    glyph: preset.glyph ?? basePresetFor(preset).id,
     keywords: PRESET_KEYWORDS[preset.id] ?? conceptKeywords(preset),
     hint: preset.hint,
     shortcut: preset.shortcut || undefined,
@@ -124,6 +133,16 @@ function createCommand(preset: Preset): Command {
   };
 }
 
+/**
+ * A shape offered as a technology ("postgres" is a Data Store that is PostgreSQL), as the command
+ * that adds it. Which technologies a query names is the shape picker's own table to say
+ * (`ui/Editor/toolbar/technologyShapes.ts`); the palette lists what it answers after every command
+ * the query matched, so these are never ranked and carry no keywords of their own.
+ */
+export function technologyCommand(preset: Preset): Command {
+  return { ...createCommand(preset), keywords: [] };
+}
+
 /** Same as `createCommand`, but places the new node at an explicit document coordinate instead of
  *  the tracked pointer — for a caller that already knows exactly where (the right-click menu's own
  *  click point), where `createAtPointer`'s tracked position would be stale by the time a menu item
@@ -133,6 +152,7 @@ export function createCommandAt(preset: Preset, position: { x: number; y: number
     id: `add-${preset.id}`,
     title: `Add ${preset.label}`,
     group: 'create',
+    glyph: preset.glyph ?? basePresetFor(preset).id,
     keywords: PRESET_KEYWORDS[preset.id],
     hint: preset.hint,
     shortcut: preset.shortcut,
@@ -810,7 +830,7 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       id: 'tidy',
       title: scoped ? 'Tidy up selection' : 'Tidy up',
       group: 'canvas',
-      keywords: ['tidy', 'clean up', 'cleanup', 'neaten', 'fix layout', 'straighten', 'untangle', 'preview', 'polish'],
+      keywords: ['tidy', 'clean', 'clean up', 'cleanup', 'neaten', 'messy', 'untidy', 'overlap', 'overlapping', 'fix layout', 'straighten', 'untangle', 'preview', 'polish'],
       hint: scoped
         ? 'Preview a gentle cleanup of the selected shapes — nothing else moves'
         : 'Preview a gentle cleanup — shapes stay where you put them',
@@ -928,12 +948,15 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       hint: 'Preview this view laid out again from scratch, and choose which way it reads',
       run: (inner) => void startArrange({}, inner),
     });
-    // Arrange with one thing said: a reading direction kept as asked, or how much room.
+    // Arrange with one thing said: a reading direction kept as asked, or how much room. Each stands
+    // a step behind Arrange diagram, which offers all of them in its preview: "arrange" and "layout"
+    // lead with the one command, and a variant's own words ("top down", "snug") still find it.
     for (const named of ARRANGE_PRESETS) {
       commands.push({
         id: named.id,
         title: named.title,
         group: 'canvas',
+        handicap: ARRANGE_VARIANT_HANDICAP,
         keywords: ['layout', 'auto layout', 'rearrange', ...named.keywords],
         hint: named.hint,
         run: (inner) => void startArrange({ preset: named.preset }, inner),
@@ -968,7 +991,7 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       id: 'check-layout',
       title: 'Check layout',
       group: 'canvas',
-      keywords: ['check', 'review', 'quality', 'readable', 'legible', 'problems', 'issues', 'lint', 'names', 'captions', 'spacing'],
+      keywords: ['check', 'review', 'quality', 'readable', 'legible', 'problems', 'issues', 'lint', 'names', 'captions', 'spacing', 'messy', 'cramped'],
       hint: 'Find names, captions, boundaries and spacing that read badly, and preview the fix',
       run: (inner) => void startCheckLayout(inner),
     });
@@ -1227,6 +1250,8 @@ function nodeOptions(nodes: DraftNode[], prefix: string, run: (node: DraftNode, 
     id: `${prefix}:${node.id}`,
     title: displayNameFor(node),
     hint: captionFor(node),
+    // The shape it is, as the toolbar draws it; a Boundary is the one whose glyph is not its type.
+    glyph: node.type === 'group' ? 'boundary' : node.type,
     run: (ctx) => run(node, ctx),
   }));
 }
@@ -1243,6 +1268,7 @@ function connectToStage(ctx: CommandContext, source: DraftNode): CommandStage {
   const fresh: CommandOption[] = DEV_PRESETS.filter((preset) => preset.id !== 'ellipse' && preset.id !== 'sequence' && preset.id !== 'artifact').map((preset) => ({
     id: `connect-new:${preset.id}`,
     title: `New ${preset.label}`,
+    glyph: preset.id,
     keywords: PRESET_KEYWORDS[preset.id],
     hint: 'Create and connect',
     run: (inner) => {
@@ -2795,9 +2821,9 @@ export function pencilCommands(ctx: CommandContext): Command[] {
   const commands: Command[] = [];
   const pick = (tool: PencilTool) => (inner: CommandContext) => inner.ui.setPencil(tool);
   commands.push(
-    { id: 'pencil-sketch', title: 'Sketch', group: 'create', keywords: ['pencil', 'pen', 'draw', 'freehand', 'annotate', 'ink', 'handwriting'], hint: 'Draw freehand over the diagram', shortcut: 'P', run: pick('pen') },
-    { id: 'pencil-highlighter', title: 'Highlighter', group: 'create', keywords: ['pencil', 'marker', 'highlight', 'emphasis', 'annotate'], shortcut: 'H', run: pick('highlighter') },
-    { id: 'pencil-eraser', title: 'Eraser', group: 'create', keywords: ['pencil', 'erase', 'rubber', 'remove sketch'], shortcut: 'E', run: pick('eraser') },
+    { id: 'pencil-sketch', title: 'Sketch', group: 'create', glyph: 'pencil', keywords: ['pencil', 'pen', 'draw', 'freehand', 'annotate', 'ink', 'handwriting'], hint: 'Draw freehand over the diagram', shortcut: 'P', run: pick('pen') },
+    { id: 'pencil-highlighter', title: 'Highlighter', group: 'create', glyph: 'highlighter', keywords: ['pencil', 'marker', 'highlight', 'emphasis', 'annotate'], shortcut: 'H', run: pick('highlighter') },
+    { id: 'pencil-eraser', title: 'Eraser', group: 'create', glyph: 'eraser', keywords: ['pencil', 'erase', 'rubber', 'remove sketch'], shortcut: 'E', run: pick('eraser') },
   );
   return commands;
 }

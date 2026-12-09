@@ -226,6 +226,14 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **A quieter `⌘K`** — The command palette opens on a few things to do next from where you are:
+  the shapes to start with on an empty view, what a selected shape or connector can do, and the
+  commands you ran last, with **Show all commands** for everything else. Search answers to the
+  words you would say (`kafka`, `postgres`, `cleanup`, `layout`), forgives a slip in a longer word,
+  and lists what it finds under **Commands**, **In this view**, **In other views**, **Flows** and
+  **Other diagrams**, best match first. Each row leads with the shape it is about, and the canvas
+  stays readable behind the palette. See
+  [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
 - **Diagrams open in one piece** — Opening a diagram no longer cuts to a canvas still putting
   itself together, shapes first and connectors a moment after. The screen you are leaving fades
   out, the canvas stays covered while it is drawn, with a small diagram drawing itself and the
@@ -322,6 +330,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Arrange around a flow** — Following a flow lays its steps out in one straight line again, and
   finishes on a small diagram. Following Order dinner on the Microservices starter said "Stopped
   early on a large diagram" at every spacing, with one of its steps out of line.
+- **Gateway** — A Gateway no longer draws a small arrow of its own leading in, which read as a
+  second arrowhead on the end of any connector into it. The gate now stands on the shape's edge,
+  so a connector arrives at it. Its connection points have not moved.
 
 #### Removed
 
