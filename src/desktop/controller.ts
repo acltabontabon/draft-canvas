@@ -1992,8 +1992,9 @@ export class DesktopController {
 
   /**
    * The user asked to quit, or to restart into an update. Anything unsaved is snapshotted first, so
-   * this only ever waits on a question about a named file — a Quick Draft never asks. Logging out or
-   * shutting down never reaches here: the shell doesn't get to wait then, and the snapshot is what
+   * this only ever waits on a question about a named file — a Quick Draft never asks. On macOS the
+   * Dock's Quit, logging out and shutting down arrive here as well (the shell's `terminate.rs`). A
+   * Windows shutdown never does: the shell doesn't get to wait then, and the snapshot is what
    * covers it.
    */
   private async onQuitRequested(reason: 'quit' | 'update'): Promise<void> {
