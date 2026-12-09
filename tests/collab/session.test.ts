@@ -7,7 +7,7 @@ import { addEdges, addNodes, removeElements, updateNode } from '../../src/docume
 import type { CollabTransport, TransportState } from '../../src/collab/transport/types';
 import type { DraftDocument } from '../../src/document/types';
 import { PRODUCT } from '../../src/product';
-import { __resetCollabBridge, attachCollaborator, joinSession, leaveSession, mayResumeVia, reconnectSession, removeCollaborator, replaceKeeper, setCollaboratorRole, startHosting, stopHosting, undoChangesOf } from '../../src/store/collabBridge';
+import { __resetCollabBridge, attachCollaborator, historyAttribution, joinSession, leaveSession, mayResumeVia, reconnectSession, removeCollaborator, replaceKeeper, setCollaboratorRole, startHosting, stopHosting, undoChangesOf } from '../../src/store/collabBridge';
 import { useCollabStore } from '../../src/store/collabStore';
 import { __resetClipboardSync, __resetInteraction, fileOf, useEditorStore } from '../../src/store/editorStore';
 import { useUiStore } from '../../src/store/uiStore';
@@ -377,6 +377,33 @@ describe('hosting from the editor', () => {
     settle(pump);
     expect(useCollabStore.getState().role).toBe('off');
     expect(guest.state.status).toBe('ended');
+  });
+
+  it('keeps a contributor’s credit for the canvas left behind when the owner opens another', () => {
+    guest.edit((file) => updateNode(file, 'n_b', { text: 'Renamed by Ada' }));
+    settle(pump);
+    const shared = fileOf(store.getState());
+    expect(historyAttribution(['node:n_b']).contributors).toEqual(['Ada']);
+    store.getState().setDocument(createDocument('Something else'));
+    settle(pump);
+    expect(useCollabStore.getState().role).toBe('off');
+    // What the canvas now on screen records is nobody's from that session, and uses none of it up.
+    expect(historyAttribution(['node:n_b']).contributors).toEqual([]);
+    // The shared canvas's last edits are recorded when it next opens: still Ada's, and said once.
+    store.getState().setDocument(shared);
+    expect(historyAttribution(['node:n_b'])).toMatchObject({ contributors: ['Ada'], collabSeq: expect.any(Number) });
+    expect(historyAttribution(['node:n_b'])).toEqual({ contributors: [], agents: [] });
+  });
+
+  it('credits nobody when another file with the shared canvas’s own id takes its place', () => {
+    guest.edit((file) => updateNode(file, 'n_b', { text: 'Renamed by Ada' }));
+    settle(pump);
+    const shared = fileOf(store.getState());
+    // An import or a share link can bring a diagram with the very same id: not the session's file.
+    store.getState().setDocument({ ...shared, metadata: { ...shared.metadata, title: 'Imported twin' } });
+    settle(pump);
+    expect(useCollabStore.getState().role).toBe('off');
+    expect(historyAttribution(['node:n_b']).contributors).toEqual([]);
   });
 });
 

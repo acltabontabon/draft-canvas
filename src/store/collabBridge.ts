@@ -234,8 +234,9 @@ export function startHosting(options: HostOptions): HostSession {
     relay: options.relay ?? null,
   });
   const session = host;
-  // History is the owner's alone, captured from this canvas; it learns who contributed what.
-  frozenTouches = null;
+  // History is the owner's alone, captured from this canvas; it learns who contributed what. A new
+  // session on a canvas starts its credit afresh; what another canvas is still owed is kept.
+  if (frozen?.documentId === sharedDocumentId) frozen = null;
   setHistoryAttribution(historyAttribution);
   stopWatching = watchEdits(
     () => session.commitLocal(),
@@ -249,9 +250,13 @@ export function stopHosting(reason: EndReason = 'ended'): void {
   if (!host) return;
   const session = host;
   // A session ending is a safe boundary: record what it changed, with who contributed, before the
-  // record of who touched what goes with it.
-  frozenTouches = collaboratorTouches();
-  frozenSeq = session.seq;
+  // record of who touched what goes with it. Read from the session, not from what is on screen:
+  // ended by another canvas opening, that one is already there, nothing can be recorded now, and
+  // the shared canvas's last edits were recorded with nobody's name when it next opened. Unless
+  // what took its place carries its very id (an import, a share link): then no later revision
+  // can be told to be this file's, and the credit is dropped rather than given to the other.
+  const twin = !onSharedCanvas() && useEditorStore.getState().document.metadata.id === sharedDocumentId;
+  frozen = sharedDocumentId !== null && !twin ? { documentId: sharedDocumentId, touches: touchesOf(session), seq: session.seq } : null;
   requestSessionCapture();
   host = null;
   session.end(reason);
@@ -273,24 +278,29 @@ export function hostSession(): HostSession | null {
   return host && !host.isEnded ? host : null;
 }
 
-let frozenTouches: { key: string; by: string }[] | null = null;
-let frozenSeq: number | undefined;
+/**
+ * What the last session knew of who touched what, kept for the one revision of the canvas it shared
+ * that is still to be recorded, and for no other canvas's.
+ */
+let frozen: { documentId: string; touches: { key: string; by: string }[]; seq: number } | null = null;
 
 /**
  * Who a revision credits: the people whose changes to the elements it records are still in the
  * snapshot — not everyone who was connected, and not someone whose changes were all undone. Names
  * are as the session gave them, unverified, and labelled so in the revision.
+ *
+ * History records the diagram on screen (`HistoryService.capture` records nothing of one that has
+ * been left), so that is the diagram asked about: a session's credit is never given to another's.
  */
 export function historyAttribution(changedKeys: string[]): Attribution {
   const live = hostSession();
-  const touches = live ? collaboratorTouches() : (frozenTouches ?? []);
+  const left = !live && frozen?.documentId === useEditorStore.getState().document.metadata.id ? frozen : null;
+  const touches = live ? collaboratorTouches() : (left?.touches ?? []);
   const changed = new Set(changedKeys);
   const contributors = [...new Set(touches.filter((touch) => changed.has(touch.key)).map((touch) => touch.by))].sort();
-  const seq = live ? live.seq : frozenSeq;
-  if (!live) {
-    frozenTouches = null;
-    frozenSeq = undefined;
-  }
+  const seq = live ? live.seq : left?.seq;
+  // Said once: the revisions after it are the owner's own work.
+  if (left) frozen = null;
   return { contributors, agents: [], ...(seq !== undefined ? { collabSeq: seq } : {}) };
 }
 
@@ -298,6 +308,10 @@ export function historyAttribution(changedKeys: string[]): Attribution {
 export function collaboratorTouches(): { key: string; by: string }[] {
   const session = hostSession();
   if (!session || !onSharedCanvas()) return [];
+  return touchesOf(session);
+}
+
+function touchesOf(session: HostSession): { key: string; by: string }[] {
   const { authors } = useCollabStore.getState();
   return session.authorship.touches().map(({ key, person }) => ({ key, by: authors[person] ?? person }));
 }
@@ -628,6 +642,7 @@ export function __resetCollabBridge(): void {
   host?.end('ended');
   guest?.leave();
   host = guest = null;
+  frozen = null;
   cleanUp();
   useCollabStore.setState(COLLAB_AT_REST);
 }

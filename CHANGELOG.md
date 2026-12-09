@@ -360,6 +360,11 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Select all on a large diagram** — Selecting everything on a diagram of hundreds of shapes, and
   clearing that selection, no longer freezes the canvas for seconds. The connection points of many
   shapes selected together appear and go at once; one shape's still fade.
+- **Live sessions** — A collaborator who joined by session link is brought back, or told within
+  two minutes that the session was lost, when the connection that was bringing them back drops
+  too. They could stay on "Reconnecting…" for good. A slow connection that is still sending is
+  kept, not replaced part-way, and collaborators keep their credit in History when a session ends
+  because its owner opened another canvas.
 
 #### Removed
 
