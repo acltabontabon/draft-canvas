@@ -1,5 +1,5 @@
 import type { PrimitiveTooltipContent } from '../../../lib/presets';
-import { shortcutFor } from '../../../commands/shortcutLookup';
+import { keysFor } from '../../../commands/keymap';
 import { MOD_SYMBOL } from '../../../lib/platform';
 
 /**
@@ -85,7 +85,7 @@ export function toolbarTooltip(id: ToolbarTooltipId): PrimitiveTooltipContent {
     title: spec.title,
     description: spec.description,
     usageHint: spec.usageHint,
-    shortcut: spec.commandId ? shortcutFor(spec.commandId) : spec.literalShortcut,
+    shortcut: spec.commandId ? keysFor(spec.commandId) : spec.literalShortcut,
   };
 }
 

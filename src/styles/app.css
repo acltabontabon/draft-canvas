@@ -5332,6 +5332,109 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   flex-wrap: wrap;
 }
 
+/* A command's keys are a button: press it, then the keys the command should answer to. Plain keys
+   until the pointer or focus is on them. */
+.dc-shortcut-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin: -3px -5px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-shortcut-keys:hover {
+  background: color-mix(in srgb, var(--dc-selection) 14%, transparent);
+}
+
+.dc-shortcut-keys.dc-key-recorder {
+  flex-wrap: nowrap;
+}
+
+/* How to give a key, and, while one is being recorded, what the recorder is asking. One line that
+   keeps its place, so starting to record moves nothing. */
+.dc-shortcuts-yours-how {
+  margin: -8px 0 0;
+  /* Two lines' worth, always: the recorder's question is longer or shorter than the standing line. */
+  min-height: 40px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.dc-shortcuts-yours-how strong {
+  color: var(--dc-text);
+  font-weight: 500;
+}
+
+/* The keys the person chose, first and across both columns: the part of the sheet that is theirs. */
+.dc-shortcuts-yours {
+  grid-column: 1 / -1;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--dc-selection) 35%, var(--dc-border));
+  border-radius: var(--dc-radius);
+  background: var(--dc-selection-soft);
+}
+
+.dc-shortcuts .dc-shortcuts-yours h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--dc-text);
+}
+
+.dc-shortcuts-yours dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 32px;
+}
+
+.dc-shortcuts-yours dd {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dc-shortcuts-yours-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dc-shortcuts-was {
+  flex: none;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.dc-shortcuts-reset {
+  margin-left: auto;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--dc-selection);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.dc-shortcuts-reset:hover {
+  text-decoration: underline;
+}
+
 /* A mouse-only gesture (no real key chip) — same slot as a `<kbd>` row but plain, muted text so it
  * never reads as a keyboard chord. */
 .dc-shortcut-gesture {
@@ -5490,7 +5593,8 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
    editor itself does not: below the workspace it needs, the viewer is shown instead,
    `capability/policy.ts`, and the rules that used to fold its toolbar and status bar are gone.) */
 @media (max-width: 720px) {
-  .dc-shortcuts-grid {
+  .dc-shortcuts-grid,
+  .dc-shortcuts-yours dl {
   grid-template-columns: 1fr;
   }
 }
@@ -5793,6 +5897,127 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
 .dc-commands .dc-palette-kbd {
   min-width: 22px;
   justify-content: flex-end;
+}
+
+/* A command's keys are also where they are changed (`useKeyRecorder.ts`): a click on them, or Tab
+   on the row. They read as plain keys until the row is in hand, then as something to press. */
+.dc-palette-kbd[data-keyable] {
+  margin: -3px -5px;
+  padding: 3px 5px;
+  border-radius: var(--dc-radius-sm);
+  cursor: pointer;
+  transition: background var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-palette-kbd[data-keyable]:hover {
+  background: color-mix(in srgb, var(--dc-selection) 16%, transparent);
+}
+
+/* A command with no key yet says so only on the row in hand, so the list stays a list of names. */
+.dc-palette-key-add {
+  padding: 0 6px;
+  border: 1px dashed var(--dc-border-strong);
+  border-radius: var(--dc-radius-xs);
+  color: var(--dc-text-muted);
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.dc-palette-kbd[data-keyable]:hover .dc-palette-key-add {
+  border-color: var(--dc-selection);
+  color: var(--dc-text);
+}
+
+/* The recorder: a capsule where the keys were, listening. It shows what is held as it is held. */
+.dc-key-recorder {
+  align-items: center;
+  gap: 4px;
+  margin: -3px -5px;
+  padding: 3px 9px 3px 7px;
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-surface);
+  box-shadow: inset 0 0 0 1px var(--dc-selection), 0 0 0 3px var(--dc-selection-soft);
+}
+
+.dc-key-recorder-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dc-text);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.dc-key-recorder-wait::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dc-selection);
+  animation: dc-key-listening 1.2s var(--dc-ease-in-out) infinite;
+}
+
+/* A key another command has: the capsule holds it up until Enter says to take it. */
+.dc-key-recorder[data-asking] {
+  box-shadow: inset 0 0 0 1px var(--dc-danger), 0 0 0 3px color-mix(in srgb, var(--dc-danger) 14%, transparent);
+}
+
+.dc-key-recorder kbd {
+  border-color: color-mix(in srgb, var(--dc-selection) 55%, var(--dc-border));
+  color: var(--dc-text);
+}
+
+.dc-key-recorder[data-asking] kbd {
+  border-color: color-mix(in srgb, var(--dc-danger) 55%, var(--dc-border));
+}
+
+@keyframes dc-key-listening {
+  0%,
+  100% {
+  opacity: 1;
+  transform: scale(1);
+  }
+  50% {
+  opacity: 0.35;
+  transform: scale(0.7);
+  }
+}
+
+/* A key that has just changed settles into place, once. */
+.dc-palette-kbd[data-fresh] kbd,
+.dc-shortcut-keys[data-fresh] kbd {
+  animation: dc-key-fresh 1.4s var(--dc-ease-out);
+}
+
+@keyframes dc-key-fresh {
+  0% {
+  border-color: var(--dc-selection);
+  background: var(--dc-selection-soft);
+  color: var(--dc-text);
+  transform: translateY(-2px);
+  }
+  30% {
+  transform: none;
+  }
+  70% {
+  border-color: var(--dc-selection);
+  background: var(--dc-selection-soft);
+  color: var(--dc-text);
+  }
+}
+
+/* What the recorder is asking, on the line that otherwise describes the command. */
+.dc-palette-detail[data-recording] {
+  color: var(--dc-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-key-recorder-wait::before,
+  .dc-palette-kbd[data-fresh] kbd,
+  .dc-shortcut-keys[data-fresh] kbd {
+  animation: none;
+  }
 }
 
 /* The breadcrumb is a button: the pointer's way back out of a picker. */

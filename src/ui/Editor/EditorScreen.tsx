@@ -33,6 +33,9 @@ import { contextMenuCommandsFor } from '../../commands/contextMenu';
 import { openPointTargetsOf, readSafeMenu, starterCommands } from '../../commands/registry';
 import type { Command } from '../../commands/types';
 import { useCommandContext } from '../../commands/useCommandContext';
+import { chordOf } from '../../commands/chords';
+import { commandForChord, hasChosenKeys, isReleased } from '../../commands/keymap';
+import { runCommandById } from '../../commands/run';
 import { defaultSizeFor } from '../../document/factory';
 import { technologyStart } from '../../document/technologyKind';
 import { DEFAULTS } from '../../document/limits';
@@ -604,7 +607,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   // Filled in below, once the command context exists: the keyboard is wired before it.
   const junctionKeys = useRef<(action: JunctionKeyAction) => boolean>(() => false);
   const drawingKeys = useRef<DrawingKeys>({ inside: (id) => void lookInside(id), place: () => false });
-  useKeyboard({ createAtPointer, onPresent, playback, junctionKeys, drawingKeys });
+  const runChosenKey = useRef<(commandId: string) => void>(() => {});
+  useKeyboard({ createAtPointer, onPresent, playback, junctionKeys, drawingKeys, runChosenKey });
   useSelectionAnnouncements();
 
   // A file or flowchart text dropped onto the canvas. The browser's default for a dropped file is
@@ -661,6 +665,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       inside: (id) => void lookInsideFrom(buildCommandContext(), id),
       place: () => placeInHandAtCentre(buildCommandContext()),
     };
+    // A key the person gave a command runs it as ⌘K would, out of what applies right now.
+    runChosenKey.current = (commandId) => void runCommandById(buildCommandContext(), commandId);
   }, [buildCommandContext]);
 
   // The empty canvas's starter row runs the palette's own command rather than calling the store
@@ -1112,6 +1118,7 @@ export function useKeyboard({
   playback,
   junctionKeys,
   drawingKeys,
+  runChosenKey,
 }: {
   createAtPointer: (preset: Preset) => void;
   onPresent: (flowId?: string) => void;
@@ -1120,6 +1127,8 @@ export function useKeyboard({
   junctionKeys?: RefObject<(action: JunctionKeyAction) => boolean>;
   /** What the keys do for a part drawn in more than one view (`DrawingKeys`). */
   drawingKeys?: RefObject<DrawingKeys>;
+  /** Runs the command a chosen key belongs to (`commands/keymap.ts`), by its id. */
+  runChosenKey?: RefObject<(commandId: string) => void>;
 }) {
   const setExportOpen = useUiStore((state) => state.setExportOpen);
   const setShortcutsOpen = useUiStore((state) => state.setShortcutsOpen);
@@ -1414,6 +1423,25 @@ export function useKeyboard({
         event.preventDefault();
         if (stepped !== true) openQuickConnectFromKeyboard(stepped);
         return;
+      }
+
+      // A key the person gave a command themselves (`commands/keymap.ts`), ahead of every built-in
+      // key below: it runs that command, or, for a built-in key whose command has been given
+      // another, does nothing at all. Not while presenting, where the walkthrough owns the
+      // keyboard. Reserved keys (Enter, arrows, ⌘C…) are never anyone's, so they never stop here.
+      if (!presenting && hasChosenKeys()) {
+        const chord = chordOf(event);
+        const chosen = chord ? commandForChord(chord) : undefined;
+        if (chord && (chosen || isReleased(chord))) {
+          // A key with no ⌘ or ⌥ is typed, like the shape letters: pressed on a control someone
+          // Tabbed to, or inside a panel with keys of its own, it is that control's.
+          const typed = !meta && !event.altKey;
+          if (typed && (isInOwnKeyboardRegion(event.target) || (!focusIsOnCanvas() && keyboardFocusIsOnControl()))) return;
+          event.preventDefault();
+          // Held down, the key would run its command once per repeat.
+          if (chosen && !event.repeat) runChosenKey?.current(chosen);
+          return;
+        }
       }
 
       if (meta) {
@@ -1931,6 +1959,7 @@ export function useKeyboard({
     openContextMenuFromKeyboard,
     openQuickConnectFromKeyboard,
     playback,
+    runChosenKey,
     fitView,
     screenToFlowPosition,
     selectAndReveal,

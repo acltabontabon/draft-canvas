@@ -16,6 +16,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   follow a walkthrough. Share links, your own diagrams and a view-only place in a live session all
   read the same way. Choose **View only** from `⌘K` to look without editing in any window; **Edit**
   brings you back. See [Where you can edit](docs/guides/viewing.md). <!-- highlight -->
+- **Keys of your own** — Give any command a key you choose. In `⌘K`, press `Tab` on a command (or
+  click its keys) and press the keys you want; `?` lists yours first, each with **Reset**. If
+  another command has the key, you are asked before it is taken. Kept on this device. See
+  [Keys of your own](docs/guides/keyboard-and-commands.md#keys-of-your-own).
 - **An Evidence lens** — **Evidence lens**, in the Sources panel and `⌘K`, marks every shape and
   connector with how what it cites stands in what was last read: matched, reads differently, not
   found, or not compared. Click a mark for its references. What you kept as drawn or left out is

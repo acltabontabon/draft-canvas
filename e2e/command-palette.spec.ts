@@ -225,3 +225,53 @@ test.describe('command palette — jump', () => {
       .toBeCloseTo(1.2, 1);
   });
 });
+
+test.describe('keys of your own', () => {
+  test('a command is given a key from its row in the palette, and the key runs it', async ({ page }) => {
+    await newCanvas(page, 'Chosen keys');
+    await page.keyboard.press('s');
+    await page.keyboard.type('Orders');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(0);
+
+    // Tab on the row, then the keys: Select all has them, and the palette stays open on it.
+    await openPalette(page);
+    await page.keyboard.type('select all');
+    await expect(page.getByRole('option', { selected: true })).toContainText('Select all');
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.dc-key-recorder')).toContainText('Press keys');
+    await page.keyboard.press('Alt+j');
+    await expect(page.locator('.dc-key-recorder')).toHaveCount(0);
+    await expect(page.getByRole('option', { selected: true })).toHaveAttribute('aria-keyshortcuts', 'Alt+J');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Commands' })).toBeHidden();
+
+    await page.keyboard.press('Alt+j');
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(1);
+
+    // Moving a command off its built-in key: the old key does nothing, the new one duplicates.
+    await openPalette(page);
+    await page.keyboard.type('duplicate');
+    await expect(page.getByRole('option', { selected: true })).toContainText('Duplicate');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Alt+d');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+d');
+    await expect(page.locator('.dc-node')).toHaveCount(1);
+    await page.keyboard.press('Alt+d');
+    await expect(page.locator('.dc-node')).toHaveCount(2);
+
+    // The shortcuts sheet lists them first, and Reset puts the built-in key back.
+    await page.keyboard.press('Shift+Slash');
+    const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(sheet.getByRole('heading', { name: /Your keys/ })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Reset the key for Duplicate' }).click();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    // The copy just made is still the selection.
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(1);
+    await page.keyboard.press('ControlOrMeta+d');
+    await expect(page.locator('.dc-node')).toHaveCount(3);
+  });
+});

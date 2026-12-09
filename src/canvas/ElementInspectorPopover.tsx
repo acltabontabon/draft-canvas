@@ -102,6 +102,7 @@ import {
   type Placement,
   type PlacementClearances,
 } from './popoverPlacement';
+import { shownShortcut } from '../commands/keymap';
 
 const NOTE_OPTIONS: InspectorSelectOption[] = NOTE_KINDS.map((kind) => ({
   value: kind,
@@ -1202,7 +1203,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
                   content={{
                     title: menuLabelOf(command),
                     ...(description ? { description } : {}),
-                    ...(command.shortcut ? { shortcut: command.shortcut } : {}),
+                    ...(shownShortcut(command.id, command.shortcut) ? { shortcut: shownShortcut(command.id, command.shortcut) } : {}),
                   }}
                 >
                   {(tip) => (

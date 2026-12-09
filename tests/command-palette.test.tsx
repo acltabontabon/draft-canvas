@@ -567,3 +567,20 @@ describe('CommandPalette', () => {
     expect(useUiStore.getState().continuation).toEqual({ trigger: 'select' });
   });
 });
+
+describe('CommandPalette — paging', () => {
+  beforeEach(reset);
+
+  it('Page Down and Page Up move the highlight a screenful through the full catalogue', () => {
+    mount();
+    fireEvent.click(screen.getByRole('option', { name: /Show all commands/ }));
+    const first = highlighted();
+    key('PageDown');
+    expect(options().indexOf(highlighted())).toBe(8);
+    key('PageUp');
+    expect(highlighted()).toBe(first);
+    // Clamped at the top rather than wrapping to the end.
+    key('PageUp');
+    expect(highlighted()).toBe(first);
+  });
+});
