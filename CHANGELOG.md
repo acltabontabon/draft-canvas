@@ -235,6 +235,14 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Hold in place is now Lock position** — A shape you held in place for Arrange and Tidy up is
   now locked: it also stays put when dragged, nudged or resized. **Unlock position** frees it, and
   **Let go** is gone from `⌘K`.
+- **A quieter `⌘K`** — The command palette opens on a few things to do next from where you are:
+  the shapes to start with on an empty view, what a selected shape or connector can do, and the
+  commands you ran last, with **Show all commands** for everything else. Search answers to the
+  words you would say (`kafka`, `postgres`, `cleanup`, `layout`), forgives a slip in a longer word,
+  and lists what it finds under **Commands**, **In this view**, **In other views**, **Flows** and
+  **Other diagrams**, best match first. Each row leads with the shape it is about, and the canvas
+  stays readable behind the palette. See
+  [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
 - **Diagrams open in one piece** — Opening a diagram no longer cuts to a canvas still putting
   itself together, shapes first and connectors a moment after. The screen you are leaving fades
   out, the canvas stays covered while it is drawn, with a small diagram drawing itself and the

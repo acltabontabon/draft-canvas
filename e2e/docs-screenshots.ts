@@ -1664,8 +1664,10 @@ async function main() {
     log('keyboard');
     await page.locator(CANVAS).click({ position: { x: 700, y: 520 } });
     await page.keyboard.press('Control+k');
-    await page.keyboard.type('queue');
     await expect(page.getByRole('dialog')).toBeVisible();
+    // What it opens on, before anything is typed: a drawn view with nothing selected.
+    await shotDialog(page, 'command-palette-suggestions');
+    await page.keyboard.type('queue');
     await shotDialog(page, 'command-palette');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+/');

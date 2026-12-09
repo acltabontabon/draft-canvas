@@ -18034,7 +18034,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 (The same text as adler2 2.0.1's LICENSE-MIT, above.)
 
-### serde 1.0.229 — MIT OR Apache-2.0
+### serde 1.0.230 — MIT OR Apache-2.0
 
 #### LICENSE-APACHE
 
@@ -18044,7 +18044,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 (The same text as adler2 2.0.1's LICENSE-MIT, above.)
 
-### serde_core 1.0.229 — MIT OR Apache-2.0
+### serde_core 1.0.230 — MIT OR Apache-2.0
 
 #### LICENSE-APACHE
 
@@ -18054,7 +18054,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 (The same text as adler2 2.0.1's LICENSE-MIT, above.)
 
-### serde_derive 1.0.229 — MIT OR Apache-2.0
+### serde_derive 1.0.230 — MIT OR Apache-2.0
 
 #### LICENSE-APACHE
 

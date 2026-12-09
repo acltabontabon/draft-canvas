@@ -85,6 +85,10 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Commands live in `src/commands/registry.ts`, with jump targets in `search.ts`. Call existing store
   actions or camera methods, never document operations directly. Add an operation and store wrapper
   before naming a new command.
+- What `⌘K` opens on is `src/commands/suggest.ts`: lists of command ids looked up in `commandsFor`'s
+  result, never commands of its own, and never Delete or anything else destructive. To have a new
+  command suggested, add its id to the list for its situation; everything else is found by typing
+  or under **Show all commands**.
 
 ### Documents, depth and history
 
