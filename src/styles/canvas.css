@@ -528,6 +528,33 @@
   transition: opacity 180ms ease;
 }
 
+/* Words that lie within a handle's reach of a shape their connector joins give way there
+   (`canvas/wordsYield.ts`): the chip itself lets the pointer through, and only the part of its box
+   past that reach still answers, as the chip would (a pseudo-element's events are its element's).
+   `--dc-yield-*` is the gap from that side of the box to the shape facing it; a handle reaches its
+   hit ring past the shape's edge, less the half of the dot that is inside it. A label being typed
+   in is never one of these. */
+.dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label)[data-yields] {
+  --dc-yield-reach: calc(var(--dc-hit-handle, 18px) - var(--dc-handle-dot, 9px) / 2);
+  pointer-events: none;
+}
+
+.dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label)[data-yields]::after {
+  content: '';
+  position: absolute;
+  top: max(0px, calc(var(--dc-yield-reach) - var(--dc-yield-top, 999) * 1px));
+  right: max(0px, calc(var(--dc-yield-reach) - var(--dc-yield-right, 999) * 1px));
+  bottom: max(0px, calc(var(--dc-yield-reach) - var(--dc-yield-bottom, 999) * 1px));
+  left: max(0px, calc(var(--dc-yield-reach) - var(--dc-yield-left, 999) * 1px));
+  pointer-events: all;
+}
+
+@media (pointer: coarse) {
+  .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label)[data-yields] {
+    --dc-yield-reach: calc(var(--dc-hit-coarse, 32px) - var(--dc-handle-dot, 9px) / 2);
+  }
+}
+
 /* A connection point: the start of a connector, drawn as one. */
 .dc-canvas .react-flow__handle.connectionindicator {
   cursor: var(--dc-cursor-connect, crosshair);
@@ -573,6 +600,12 @@
 .dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band] .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-meta, .dc-edge-response-label, .dc-attachment-chip-row, .dc-edge-endpoint-hint):not(:focus-within),
 .dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band='overview'] .dc-edge-overlay :is(.dc-edge-label, .dc-edge-step):not(:focus-within) {
   opacity: 0;
+  pointer-events: none;
+}
+
+/* And what is left of a chip that gives way to a handle (`[data-yields]`, above) steps back with it. */
+.dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band] .dc-edge-overlay .dc-edge-caption[data-yields]::after,
+.dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band='overview'] .dc-edge-overlay .dc-edge-label[data-yields]::after {
   pointer-events: none;
 }
 
