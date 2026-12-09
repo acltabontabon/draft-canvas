@@ -28,7 +28,7 @@ const connectors = (page: Page) =>
 
 /** Drags a connector from one of `from`'s handles to the middle of `to`. */
 async function draw(page: Page, from: string, to: string) {
-  expect(await pullFromHandle(page, from), `a handle on ${from} starts a connector`).toBe('started');
+  expect(await pullFromHandle(page, from), `a handle on ${from} starts a connector`).toEqual({ outcome: 'started' });
   const target = (await page.locator(`.react-flow__node[data-id="${to}"]`).boundingBox())!;
   await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
   await frames(page, 1);

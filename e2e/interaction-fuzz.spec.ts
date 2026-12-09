@@ -224,8 +224,8 @@ for (const seed of SEEDS) {
         const to = pick(shapes.filter((node) => node.id !== from.id));
         steps.push(`connect ${from.id} -> ${to.id}`);
         const pulled = await pullFromHandle(page, from.id);
-        if (pulled === 'dead') fail(`The handle on ${from.id} did not start a connector`);
-        if (pulled === 'started') {
+        if (pulled.outcome === 'dead') fail(`The handle on ${from.id} did not start a connector: the press landed on ${pulled.took}`);
+        if (pulled.outcome === 'started') {
           const end = grip(to);
           await page.mouse.move(end.x, end.y, { steps: 6 });
           await frames(page, 1);
@@ -236,7 +236,7 @@ for (const seed of SEEDS) {
         const how = pick(['escape', 'blur', 'empty'] as const);
         steps.push(`connect from ${from.id}, then ${how}`);
         const pulled = await pullFromHandle(page, from.id);
-        if (pulled === 'dead') fail(`The handle on ${from.id} did not start a connector`);
+        if (pulled.outcome === 'dead') fail(`The handle on ${from.id} did not start a connector: the press landed on ${pulled.took}`);
         if (how === 'escape') await page.keyboard.press('Escape');
         if (how === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
         await page.mouse.up();
@@ -350,7 +350,7 @@ for (const seed of SEEDS) {
       await page.keyboard.press('Escape');
       await page.mouse.up();
       await frames(page, 2);
-      if (pulled === 'dead') fail(`The handle on ${node.id} did not start a connector`);
+      if (pulled.outcome === 'dead') fail(`The handle on ${node.id} did not start a connector: the press landed on ${pulled.took}`);
     }
   });
 }

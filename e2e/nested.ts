@@ -53,15 +53,42 @@ export async function frames(page: Page, count = 2) {
 }
 
 
+/** What a pull on a handle came to, and what the press landed on when it started nothing. */
+export interface Pull {
+  outcome: 'started' | 'dead' | 'unreachable';
+  /** The element that took the press, for a failure to name. */
+  took?: string;
+}
+
 /**
  * Presses one of `id`'s handles and pulls a line out of it. Answers whether a connection started:
  * the one thing a dead handle cannot do. Leaves the button down, the line in flight.
+ *
+ * `unreachable` is a handle that cannot be pressed for a reason the canvas intends: off screen, or
+ * under the app's own chrome (a selected shape's toolbar opens over a handle or two, a moment after
+ * the selection). `dead` is every other press that started nothing, with what it landed on.
  */
-export async function pullFromHandle(page: Page, id: string): Promise<'started' | 'dead' | 'unreachable'> {
+export async function pullFromHandle(page: Page, id: string): Promise<Pull> {
+  const first = await pullOnce(page, id);
+  // A press that reached the handle, or a connector's words lying across it, and started nothing
+  // is the defect itself. One that landed anywhere else missed a handle that had been on top a
+  // moment before: the shape was still easing into place (an undo, a duplicate arriving) or was
+  // drawn again under the pointer. Let go, let the canvas come to rest, and reach for it once more;
+  // a second miss is a finding whatever it landed on.
+  if (first.outcome !== 'dead' || first.took?.startsWith('handle:') || first.took?.includes('dc-edge-')) return first;
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running' || animation.effect?.getComputedTiming().iterations === Infinity));
+  await frames(page, 2);
+  const again = await pullOnce(page, id);
+  return again.outcome === 'dead' ? { ...again, took: `${again.took} (and, a moment before, on ${first.took})` } : again;
+}
+
+async function pullOnce(page: Page, id: string): Promise<Pull> {
   const wrapper = page.locator(`.react-flow__node[data-id="${id}"]`);
   await page.mouse.move(2, 2);
   const box = await wrapper.boundingBox();
-  if (!box) return 'unreachable';
+  if (!box) return { outcome: 'unreachable' };
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   // Revealed by the hover, as a transition: wait for one that can be hit.
   const target = await wrapper.evaluate(async (el) => {
@@ -79,13 +106,47 @@ export async function pullFromHandle(page: Page, id: string): Promise<'started' 
     }
     return null;
   });
-  if (!target) return 'unreachable';
+  if (!target) return { outcome: 'unreachable' };
   const out = { 'right@1': [1, 0], 'bottom@1': [0, 1], 'left@1': [-1, 0], 'top@1': [0, -1] }[target.side]!;
   await page.mouse.move(target.x, target.y);
+  await page.evaluate(() => {
+    const seen = window as unknown as { pressTook?: string };
+    seen.pressTook = undefined;
+    document.addEventListener(
+      'pointerdown',
+      (event) => {
+        const on = event.target as Element;
+        const chrome = on.closest('[class*="dc-popover"], .dc-element-inspector, .dc-edge-inspector, .dc-context-menu, .dc-tooltip, .dc-toast, .react-flow__panel');
+        const owner = on.closest('.react-flow__node')?.getAttribute('data-id') ?? on.closest('[data-edge-overlay]')?.getAttribute('data-edge-overlay');
+        seen.pressTook = `${chrome ? 'chrome:' : ''}${on.classList.contains('dc-handle') ? 'handle:' : ''}${String(on.getAttribute('class') ?? on.tagName).slice(0, 60)}${owner ? ` of ${owner}` : ''}`;
+      },
+      { capture: true, once: true },
+    );
+  });
   await page.mouse.down();
   await page.mouse.move(target.x + out[0]! * 14, target.y + out[1]! * 14, { steps: 3 });
   await page.mouse.move(target.x + out[0]! * 30, target.y + out[1]! * 30, { steps: 3 });
   await frames(page, 1);
-  const started = await page.evaluate(() => document.querySelector('[data-connecting]') !== null);
-  return started ? 'started' : 'dead';
+  const { started, took } = await page.evaluate(
+    ([nodeId, side, x, y]) => {
+      const started = document.querySelector('[data-connecting]') !== null;
+      let took = (window as unknown as { pressTook?: string }).pressTook;
+      if (!started) {
+        // How the shape and its handle stood, for a failure to say why the press missed.
+        const node = document.querySelector(`.react-flow__node[data-id="${nodeId}"]`);
+        const handle = node?.querySelector(`.dc-handle[data-handleid="${side}"]`);
+        const at = handle?.getBoundingClientRect();
+        const style = handle ? getComputedStyle(handle) : null;
+        const body = node?.querySelector('.dc-node');
+        took += ` | handle now at ${at ? `${Math.round(at.left + at.width / 2)},${Math.round(at.top + at.height / 2)}` : 'gone'}, pressed ${Math.round(x as number)},${Math.round(y as number)}`;
+        took += `, ${style?.visibility}/${style?.opacity}, shape hovered=${node?.matches(':hover')}, moving=${node?.getAnimations({ subtree: false }).length ?? 0}`;
+        took += `, shape ${body?.getAttributeNames().filter((name) => name.startsWith('data-')).map((name) => `${name}=${body.getAttribute(name)}`).join(' ')}`;
+        took += `, editor ${document.querySelector('.dc-editor')?.getAttributeNames().filter((name) => name.startsWith('data-')).join(' ')}`;
+      }
+      return { started, took };
+    },
+    [id, target.side, target.x, target.y] as const,
+  );
+  if (started) return { outcome: 'started' };
+  return { outcome: took?.startsWith('chrome:') ? 'unreachable' : 'dead', took };
 }
