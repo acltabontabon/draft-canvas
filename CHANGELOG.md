@@ -342,6 +342,19 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Gateway** — A Gateway no longer draws a small arrow of its own leading in, which read as a
   second arrowhead on the end of any connector into it. The gate now stands on the shape's edge,
   so a connector arrives at it. Its connection points have not moved.
+- **Connection points** — A shape's connection points answer where a connector's words lie across
+  them. On a short connector the caption fills the gap between its two shapes, and reaching for a
+  point there did nothing or selected the connector: most often between shapes packed close
+  together inside boundaries, and not in a diagram just opened and still zoomed out, which made it
+  look as if restarting had fixed it. The words still select their connector everywhere else.
+  Connection points also answer straight after a shape is selected, nudged or moved by Undo.
+- **Find and replace** — Replacing part of a connector's label leaves no stray space behind, and
+  replacing all of it removes the label.
+- **Make room and the Pencil** — A drag or a stroke ends when its release never arrives, as when a
+  system dialog or another window takes the pointer. It could go on pushing shapes, or drawing,
+  with no button held.
+- **A save that failed, in a browser** — Closing the tab asks first while a save has failed. The
+  edits since the last good save were dropped without a word.
 
 #### Removed
 
@@ -416,6 +429,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **No browser menu on right-click** — Right-clicking where Draft Canvas has no menu of its own
   (Home, the toolbar, the empty part of a panel) showed the webview's: Back, Refresh, Save as and
   Print. It no longer appears. Text fields keep the system's menu for cut, copy, paste and spelling.
+- **Recovery** — A copy you keep of a live session's diagram can be recovered from the moment you
+  keep it, and unsaved changes stay recoverable when **Don't Save** is followed by **Cancel** at
+  the next file's recovery question.
 
 #### Removed
 
