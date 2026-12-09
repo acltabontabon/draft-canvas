@@ -557,7 +557,11 @@ export async function importLibrary(backup: LibraryBackup, ids: ReadonlyMap<stri
             return kept.length > 0 ? { ...rest, collections: Object.fromEntries(kept.map(([id, seq]) => [renamed.get(id) ?? id, seq])) } : rest;
           })()
         : meta;
-      await entries.put(mergeMeta(readMeta(await entries.get(to)), incoming), to);
+      // One that was in Recently deleted when the backup was made comes back there, with its 30
+      // days starting now. With the day it was deleted, a backup restored a month on reported the
+      // diagram restored and the next start deleted it for good.
+      const arriving = incoming.deletedAt === undefined ? incoming : { ...incoming, deletedAt: Date.now() };
+      await entries.put(mergeMeta(readMeta(await entries.get(to)), arriving), to);
     }
     await tx.done;
     announce();

@@ -91,6 +91,9 @@ windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3"
 objc2-foundation = "0.3"
+# The runtime itself, already in the tree under the two above: gives the application's delegate the
+# method that lets a Dock Quit or a logout start the quit conversation (`terminate.rs`).
+objc2 = "0.6"
 # Relay access tokens in the login keychain (`relay.rs`); already in the tree, under rustls.
 security-framework = "3"
 # Whether the folder holding the app can be written to before an update tries (`updater/backend.rs`).

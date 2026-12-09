@@ -68,6 +68,7 @@ import { edgeLabelPoint, rectOfInternal, type InternalNode } from './edgeGeometr
 import { findEdgeDropCandidate } from './edgeDropTarget';
 import { edgeToSelect, pickEdgeAt } from './edgePick';
 import { endsBendDrag } from './bendDrag';
+import { BULK } from './bulkSelection';
 import { DraftEdgeView } from './DraftEdgeView';
 import { EdgeLabelRoot } from './EdgeLabels';
 import { ViewportLayer } from './ViewportLayer';
@@ -1475,11 +1476,32 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         if (draggingIds.current.size === 0 || dragCancelled.current) return;
         cancelDrag.current();
       };
+      // A release this page never saw (let go over another window or the browser's own chrome, or
+      // swallowed on the way): the mouse moves with no button down while React Flow still waits for
+      // one to come up. Its drag then follows the pointer until the next click anywhere, with
+      // `interactionActive` set the whole time: the keyboard held off, a collaborator's changes and
+      // an agent's writes kept waiting. Given up for the reason losing the window is, and ended by
+      // the release that went missing, so every layer finishes the way it always does.
+      //
+      // Heard as a pointer move: React Flow's drag takes every mouse move for itself while it runs
+      // (`stopImmediatePropagation`), and a pointer move comes first.
+      const onButtonless = (moveEvent: PointerEvent) => {
+        if (moveEvent.pointerType !== 'mouse' || moveEvent.buttons !== 0 || draggingIds.current.size === 0) return;
+        if (!dragCancelled.current) cancelDrag.current();
+        // On the page, not the window: React Flow asks whether the release fell inside the shape,
+        // and a window is not something a shape can contain.
+        globalThis.document.documentElement.dispatchEvent(
+          new MouseEvent('mouseup', { view: window, bubbles: true, cancelable: true, clientX: moveEvent.clientX, clientY: moveEvent.clientY }),
+        );
+      };
       window.addEventListener('keydown', onKeyDown, true);
       window.addEventListener('blur', onBlur);
+      // A finger's drag is touch events; the mouse moves a browser makes up after it carry no button.
+      if (!('touches' in event)) window.addEventListener('pointermove', onButtonless, true);
       stopWatchingEscape.current = () => {
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('blur', onBlur);
+        window.removeEventListener('pointermove', onButtonless, true);
         stopWatchingEscape.current = null;
       };
 
@@ -1756,7 +1778,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     connectFromMark.current = null;
   }, []);
 
-  const onConnectStart = useCallback((_event: MouseEvent | TouchEvent, params: { nodeId: string | null }) => {
+  const onConnectStart = useCallback((startEvent: MouseEvent | TouchEvent, params: { nodeId: string | null }) => {
     connectCancelled.current = false;
     // Started from one of several selected shapes: the drop connects all of them (fan-in).
     const editor = useEditorStore.getState();
@@ -1792,11 +1814,21 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     const onBlur = () => {
       if (!connectCancelled.current) cancel();
     };
+    // And a release that never arrived, as for a shape (`onNodeDragStart`): the line would follow a
+    // mouse with no button down and connect to wherever the next click fell. Cancelled, then ended
+    // by the release that went missing.
+    const onButtonless = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerType !== 'mouse' || moveEvent.buttons !== 0) return;
+      if (!connectCancelled.current) cancel();
+      globalThis.document.dispatchEvent(new MouseEvent('mouseup', { view: window, bubbles: true, cancelable: true, clientX: moveEvent.clientX, clientY: moveEvent.clientY }));
+    };
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('blur', onBlur);
+    if (!('touches' in startEvent)) window.addEventListener('pointermove', onButtonless, true);
     stopWatchingConnect.current = () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pointermove', onButtonless, true);
       unmarkConnecting();
       stopWatchingConnect.current = null;
       cancelConnect.current = null;
@@ -2472,6 +2504,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     <div
       ref={paneRef}
       className="dc-canvas"
+      // A bulk selection leaves out the resize handles' hit rings (`bulkSelection.ts`).
+      data-bulk-selection={selection.nodes.length >= BULK ? 'true' : undefined}
       data-attach-drag={carryingCapsule ? 'true' : undefined}
       data-explain={explainDimming ? 'on' : undefined}
       data-explain-stage={explainOverview ? 'overview' : undefined}

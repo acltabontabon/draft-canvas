@@ -512,6 +512,71 @@ test.describe('editing', () => {
     await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(2);
   });
 
+  test('a bulk selection shows and clears its handles at once, and one shape still fades', async ({ page }) => {
+    // Every handle that fades is a compositor layer for 90 ms. Select all on 500 shapes was 6,000 of
+    // them and seconds of a frozen canvas, so many shapes changing together skip the fade
+    // (`canvas/bulkSelection.ts`); one shape keeps it. The same selection leaves out the invisible
+    // ring around each resize handle, and one shape keeps that too.
+    await newCanvas(page, 'Bulk selection');
+    await page.evaluate(async () => {
+      const { useEditorStore } = await import('/src/store/editorStore.ts');
+      const { createNode } = await import('/src/document/factory.ts');
+      const nodes = Array.from({ length: 24 }, (_, i) =>
+        createNode({ id: `s${i}`, type: 'service', x: 80 + (i % 6) * 220, y: 80 + Math.floor(i / 6) * 150, text: `Service ${i}` }),
+      );
+      useEditorStore.getState().addNodesWithEdges(nodes, [], 'Seed');
+      useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+      const seen = { fades: 0 };
+      (window as unknown as { __handles: typeof seen }).__handles = seen;
+      window.document.addEventListener('transitionrun', (event) => {
+        if (event.propertyName === 'opacity' && (event.target as Element).classList.contains('dc-handle')) seen.fades += 1;
+      });
+    });
+    await expect(page.locator('.dc-node')).toHaveCount(24);
+    /** Handle fades started since the last look, once the frames that would start them have run. */
+    const fades = async () => {
+      await nextFrames(page);
+      return page.evaluate(() => {
+        const seen = (window as unknown as { __handles: { fades: number } }).__handles;
+        const count = seen.fades;
+        seen.fades = 0;
+        return count;
+      });
+    };
+    const select = (ids: string[]) =>
+      page.evaluate(async (nodes) => {
+        const { useEditorStore } = await import('/src/store/editorStore.ts');
+        useEditorStore.getState().setSelection({ nodes, edges: [] });
+      }, ids);
+    /** Whether the first resize handle on the canvas has its hit ring. */
+    const resizeRing = () => page.locator('.dc-resize-handle').first().evaluate((handle) => getComputedStyle(handle, '::before').content !== 'none');
+    // Off every shape: a hover reveals handles too, and that fade is not the one in question.
+    await page.mouse.move(1, 1);
+    await page.locator('.dc-canvas').focus();
+    await fades();
+
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(24);
+    expect(await fades(), 'Select all reveals its handles at once').toBe(0);
+    await expect(page.locator('.dc-node').first().locator('.dc-handle').first()).toBeVisible();
+    await expect(page.locator('.dc-resize-handle')).toHaveCount(24 * 4);
+    expect(await resizeRing(), 'a resize handle in a bulk selection is caught by its square').toBe(false);
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(0);
+    expect(await fades(), 'clearing it hides them at once').toBe(0);
+    await expect(page.locator('.dc-node').first().locator('.dc-handle').first()).toBeHidden();
+    await expect(page.locator('.dc-canvas[data-bulk-change]')).toHaveCount(0);
+
+    await select(['s0']);
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(1);
+    expect(await fades(), 'one shape fades its twelve handles in').toBe(12);
+    expect(await resizeRing(), 'and its resize handles keep their ring').toBe(true);
+    await select([]);
+    await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(0);
+    expect(await fades(), 'and out').toBe(12);
+  });
+
   test('aligns and distributes a multi-selection via the Inspector', async ({ page }) => {
     await newCanvas(page, 'Align and distribute');
     await create(page, 'Service', { x: 300, y: 220 });

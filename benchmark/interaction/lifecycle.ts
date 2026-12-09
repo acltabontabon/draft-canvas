@@ -130,6 +130,24 @@ export interface LibraryResult {
 }
 
 /**
+ * The Library, with every diagram listed. Since 2.0 the app opens on Home, and leaving a diagram
+ * returns there: a shelf of recent work, with **View all** leading to the Library. These journeys
+ * waited for the Library's cards on a screen that no longer shows them, and timed out.
+ */
+async function showLibrary(page: Page): Promise<void> {
+  await page.locator('.dc-home, .dc-ws').first().waitFor();
+  const all = page.getByRole('button', { name: /^View all/ });
+  if ((await page.locator('.dc-home').isVisible()) && (await all.isVisible())) await all.click();
+  await page.locator('.dc-ws').waitFor();
+}
+
+/** Out of the open diagram and to the Library. */
+async function backToLibrary(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+  await showLibrary(page);
+}
+
+/**
  * Seeds `count` diagrams (the Small fixture under different ids), then reloads and times how long
  * the Library takes to show them all — the row summaries, their fingerprints and the startup
  * backfill are what is on trial.
@@ -148,13 +166,14 @@ export async function measureLibrary(browser: Browser, baseUrl: string, count: n
       buffer: Buffer.from(JSON.stringify(copy)),
     });
     await page.locator('.dc-editor').first().waitFor();
-    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await backToLibrary(page);
     await page.locator('.dc-library-item').first().waitFor();
   }
 
   // A fresh navigation: everything the Library does on the way in is inside the window.
   const t0 = Date.now();
   await page.goto(`${baseUrl}/?bench=1&again=${Date.now()}`);
+  await showLibrary(page);
   await page.waitForFunction((n) => document.querySelectorAll('.dc-library-item').length >= n, count, {
     timeout: 60_000,
   });
@@ -251,7 +270,7 @@ export async function soakSwitching(
     await page.keyboard.press('ControlOrMeta+z');
     await settle(page, 4);
 
-    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await backToLibrary(page);
     await page.locator('.dc-library-item', { hasText: titles[cycle % 2]! }).first().click();
     await page.locator('.dc-editor').first().waitFor();
     await page.waitForFunction((n) => document.querySelectorAll('.dc-node').length >= n, 1);

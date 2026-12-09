@@ -49,6 +49,36 @@ function untilBackOrGivenUp(pending: Awaited<ReturnType<typeof knock>>, deadline
 }
 
 /**
+ * Watches a connection handed to the session until the owner's welcome makes it the session's own.
+ * The session says "reconnecting" once, when it drops; a connection brought back that is lost again
+ * before the welcome changes nothing it says, so nobody else would hear of it, and it sat at
+ * "Reconnecting…" for good. `done` is called once, in the same turn as what it reports: `true` when
+ * that connection is gone or the time to give up has come, `false` when the session no longer waits
+ * for one (it is live, or over). A connection the session closed for another (`replaced`, the owner's
+ * Re-invite opened meanwhile) is that one's to bring back: left alone, until the time runs out.
+ */
+function untilWelcomedOrLost(transport: CollabTransport, deadline: number, wanted: () => boolean, done: (lost: boolean) => void): void {
+  let settled = false;
+  const settle = (lost: boolean) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    offState();
+    unsubscribe();
+    done(lost);
+  };
+  const timer = setTimeout(() => settle(wanted()), Math.max(0, deadline - Date.now()));
+  const offState = transport.onState((state, reason) => {
+    if (state === 'closed' && reason !== 'replaced') settle(wanted());
+  });
+  const unsubscribe = useCollabStore.subscribe(() => {
+    if (!wanted()) settle(false);
+  });
+  if (!wanted()) settle(false);
+  else if (transport.state === 'closed') settle(true);
+}
+
+/**
  * Brings a collaborator who joined by session link back after their connection drops: they knock
  * again as "returning", the owner's waiting room recognises the place they had and lets them straight
  * back in, and the session takes their unsent edits as if nothing happened. Nobody copies anything,
@@ -87,9 +117,16 @@ export function rejoinByRelay(link: SessionLink, relayUrl: string | RelayAccess,
         }
         const transport = await untilBackOrGivenUp(pending, started + GIVE_UP_MS, wanted);
         if (transport) {
-          running = false;
-          if (!wanted()) return transport.close('cancelled');
-          return reconnectSession(transport);
+          if (!wanted()) {
+            running = false;
+            return transport.close('cancelled');
+          }
+          reconnectSession(transport);
+          // Still this drop's to bring back until the owner has welcomed it.
+          return untilWelcomedOrLost(transport, started + GIVE_UP_MS, wanted, (lost) => {
+            if (lost) return again();
+            running = false;
+          });
         }
         if (refused !== null && carried) {
           running = false;
@@ -100,6 +137,10 @@ export function rejoinByRelay(link: SessionLink, relayUrl: string | RelayAccess,
       } catch {
         // Treated like an unreachable relay: wait and knock again.
       }
+      again();
+    };
+    /** Knocks again after a wait, or says the session was lost once the time to give up has come. */
+    const again = (): void => {
       if (!wanted()) {
         running = false;
         return;

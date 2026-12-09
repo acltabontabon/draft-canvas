@@ -805,8 +805,15 @@ fn forget_document(state: &AppState, key: &DocKey) {
 
 /// Connections whose document is gone, let go as the app starts: a draft with no recovery entry
 /// behind it (entries are removed in places that never say so here), and a file that is not in
-/// its folder any more. A file whose whole folder is missing is left alone: a disk that is not
-/// plugged in is not a file that was deleted.
+/// its folder any more and was connected without an id to know it by. A file whose whole folder
+/// is missing is left alone: a disk that is not plugged in is not a file that was deleted.
+///
+/// A file that carried an id keeps its connections while it is away. Not being in its folder at
+/// one launch is not being deleted: a diagram on a Git branch that is not checked out, or one a
+/// sync client has yet to bring back, lost every folder picked for it, to be picked again one by
+/// one. Nothing waits there for another document: a file that carries a different id has no
+/// connection wherever it is saved (`resolve`), and the list is capped (`SOURCE_GRANTS_CAP`),
+/// oldest out first.
 pub fn drop_orphans(state: &AppState) {
     let orphans: Vec<DocKey> = state.settings.read(|settings| {
         settings
@@ -817,7 +824,13 @@ pub fn drop_orphans(state: &AppState) {
                 DocKey::Draft(id) => !state.recovery.has(id),
                 DocKey::File(path) => {
                     let path = Path::new(path);
-                    !path.is_file() && path.parent().is_some_and(Path::is_dir)
+                    !path.is_file()
+                        && path.parent().is_some_and(Path::is_dir)
+                        // One document, kept or let go whole.
+                        && !settings
+                            .sources
+                            .iter()
+                            .any(|grant| grant.doc == **doc && grant.diagram.is_some())
                 }
             })
             .cloned()
@@ -1775,7 +1788,8 @@ mod tests {
     }
 
     /// A draft is a document only while Rust holds a copy of it. An id nobody has a copy behind
-    /// is refused, and a connection whose draft or file is gone is dropped as the app starts.
+    /// is refused, and a connection whose draft is gone, or whose file is gone and was connected
+    /// with no id to know it by, is dropped as the app starts.
     #[test]
     fn a_draft_nobody_has_a_copy_of_is_no_document_and_orphans_go_at_startup() {
         let (dir, state) = test_state();
@@ -1790,6 +1804,23 @@ mod tests {
         let gone = draft(&state, 2);
         let file = saved(&state, dir.path(), "shop.draftcanvas", "d_shop");
         let deleted = saved(&state, dir.path(), "old.draftcanvas", "d_old");
+        // Connected when its file carried no id: nothing would tell it from a file put there later.
+        let unnamed = SourceGrant {
+            doc: DocKey::File(
+                dunce::canonicalize(dir.path())
+                    .unwrap()
+                    .join("unnamed.draftcanvas")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            diagram: None,
+            source: "src_a".into(),
+            path: dunce::canonicalize(shop.path())
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            scope: String::new(),
+        };
         let away = SourceGrant {
             doc: DocKey::File("/Volumes/not-plugged-in/x/plan.draftcanvas".into()),
             diagram: None,
@@ -1803,26 +1834,54 @@ mod tests {
         for doc in [&kept, &gone, &file, &deleted] {
             connect(&state, doc, "src_a", shop.path()).unwrap();
         }
-        state
-            .settings
-            .update(|s| s.grant_source(away.clone()))
-            .unwrap();
+        for grant in [&unnamed, &away] {
+            state
+                .settings
+                .update(|s| s.grant_source(grant.clone()))
+                .unwrap();
+        }
         // The recovery entry is removed in a place that never says so here; the file in Finder.
         state.recovery.discard(&draft_id(2)).unwrap();
         fs::remove_file(dir.path().join("old.draftcanvas")).unwrap();
-        assert_eq!(state.settings.get().sources.len(), 5);
+        assert_eq!(state.settings.get().sources.len(), 6);
         // Refused at use even before startup tidies up.
         assert!(resolve(&state, &gone, "src_a").is_err());
 
         drop_orphans(&state);
         let left = state.settings.get().sources;
-        assert_eq!(left.len(), 3);
+        assert_eq!(left.len(), 4);
         assert!(left.iter().any(|grant| grant.doc == key_of(&state, &kept)));
         assert!(left.iter().any(|grant| grant.doc == key_of(&state, &file)));
         // A file whose whole folder is missing may be on a disk that is not plugged in.
         assert!(left.iter().any(|grant| grant.doc == away.doc));
+        // A file known by its id may only be away (`a_file_away_when_the_app_starts…`).
+        assert!(left
+            .iter()
+            .any(|grant| grant.doc == key_of(&state, &deleted)));
+        assert!(!left.iter().any(|grant| grant.doc == unnamed.doc));
         drop_orphans(&state);
-        assert_eq!(state.settings.get().sources.len(), 3);
+        assert_eq!(state.settings.get().sources.len(), 4);
+    }
+
+    /// A file can be away when the app starts and back later: on a Git branch that is not checked
+    /// out, in a sync folder still catching up. Its folder is there, the file is not.
+    #[test]
+    fn a_file_away_when_the_app_starts_keeps_its_connections() {
+        let (dir, state) = test_state();
+        let shop = shop();
+        let file = saved(&state, dir.path(), "shop.draftcanvas", "d_shop");
+        connect(&state, &file, "src_a", shop.path()).unwrap();
+        fs::remove_file(dir.path().join("shop.draftcanvas")).unwrap();
+        drop_orphans(&state);
+        assert_eq!(state.settings.get().sources.len(), 1);
+        // Nothing to connect while it is away.
+        assert_eq!(resolve(&state, &file, "src_a").unwrap(), None);
+        // Back, the same diagram: connected as it was.
+        write(dir.path(), "shop.draftcanvas", diagram("d_shop"));
+        assert!(resolve(&state, &file, "src_a").unwrap().is_some());
+        // Another diagram where it was is still not it (`another_diagram_saved_where_one_was…`).
+        write(dir.path(), "shop.draftcanvas", diagram("d_other"));
+        assert_eq!(resolve(&state, &file, "src_a").unwrap(), None);
     }
 
     #[test]

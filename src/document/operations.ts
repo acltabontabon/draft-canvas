@@ -2312,11 +2312,17 @@ export function replaceLabels<T extends Labelled>(doc: T, find: string, replace:
     };
   });
   const edges = doc.edges.map((edge) => {
-    const label = swap(edge.label, LIMITS.maxLabelLength);
+    // Kept as a load keeps a label (`cleanEdgeLabel`), which is what `updateEdge` stores: trimmed,
+    // and no label at all once nothing is left of it. Stored as replaced, "Orders written" with
+    // "Orders" taken out was " written" until the file was next opened, and an emptied label was
+    // a field one copy of a shared diagram had and another did not.
+    const swapped = swap(edge.label, LIMITS.maxLabelLength);
+    const label = swapped === edge.label || swapped === undefined ? swapped : cleanEdgeLabel(swapped);
     const list = attachments(edge.attachments);
     if (label === edge.label && list === edge.attachments) return edge;
     changed = true;
-    return { ...edge, ...(label === edge.label ? {} : { label }), ...(list === edge.attachments ? {} : { attachments: list }) };
+    const { label: _was, ...unlabelled } = edge;
+    return { ...(label === undefined ? unlabelled : { ...edge, label }), ...(list === edge.attachments ? {} : { attachments: list }) };
   });
   const flows = doc.flows.map((flow) => {
     const title = swap(flow.title, LIMITS.maxFlowTitleLength)?.trim() || 'Untitled flow';

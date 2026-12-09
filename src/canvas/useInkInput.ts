@@ -231,6 +231,16 @@ export function useInkInput(paneRef: RefObject<HTMLDivElement | null>, enabled: 
       finish(active.tool !== 'eraser' && active.samples.length > 1);
     };
 
+    // A release that never arrives (the pointer taken by a system dialog, the window left with the
+    // button down): the stroke ends there, kept as a cancelled one is. Left open, every later press
+    // was ignored and a mouse moved with no button down went on drawing the same stroke.
+    const onLostCapture = (event: PointerEvent) => {
+      if (active && event.pointerId === active.pointerId) finish(active.tool !== 'eraser' && active.samples.length > 1);
+    };
+    const onBlur = () => {
+      if (active) finish(active.tool !== 'eraser' && active.samples.length > 1);
+    };
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !active) return;
       // Escape mid-stroke takes back just that stroke.
@@ -250,14 +260,18 @@ export function useInkInput(paneRef: RefObject<HTMLDivElement | null>, enabled: 
     pane.addEventListener('pointermove', onPointerMove, true);
     pane.addEventListener('pointerup', onPointerUp, true);
     pane.addEventListener('pointercancel', onPointerCancel, true);
+    pane.addEventListener('lostpointercapture', onLostCapture, true);
     pane.addEventListener('click', onClick, true);
     pane.addEventListener('dblclick', onClick, true);
     window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('blur', onBlur);
     return () => {
       pane.removeEventListener('pointerdown', onPointerDown, true);
       pane.removeEventListener('pointermove', onPointerMove, true);
       pane.removeEventListener('pointerup', onPointerUp, true);
       pane.removeEventListener('pointercancel', onPointerCancel, true);
+      pane.removeEventListener('lostpointercapture', onLostCapture, true);
+      window.removeEventListener('blur', onBlur);
       pane.removeEventListener('click', onClick, true);
       pane.removeEventListener('dblclick', onClick, true);
       window.removeEventListener('keydown', onKeyDown, true);

@@ -129,4 +129,38 @@ describe('library worker scheduling', () => {
     expect(reply.results.map((result) => [result.id, result.failed ?? 'ok'])).toEqual([['a', 'unreadable'], ['b', 'ok']]);
     library.close();
   });
+
+  it('answers everything waiting, and everything after, when its worker fails', async () => {
+    // A worker that never answers: its script did not load.
+    const page: ClientPort = { onmessage: null, postMessage: () => undefined };
+    const library = new LibraryClient(() => page);
+    expect(library.reads).toBe(true);
+    const waiting = Promise.all([
+      library.search('orders'),
+      library.related('d1'),
+      library.render('d1', {}, { theme: 'light' } as never),
+      library.read('root', 1, 1, 3, [{ id: 'd1', revision: 'r', input: {} }] as never),
+    ]);
+    page.onerror!(new Event('error'));
+    expect(await waiting).toEqual([null, [], { failed: 'unsupported' }, { results: [], dropped: true }]);
+    // Nothing more is asked of it, and nothing waits on it.
+    expect(library.reads).toBe(false);
+    expect(library.renders).toBe(false);
+    expect(await library.search('orders')).toBeNull();
+    expect(await library.related('d1')).toEqual([]);
+  });
+
+  it('answers a job that throws as nothing found, and goes on to the next', async () => {
+    const { page, worker } = inPagePorts();
+    const answers: FromWorker[] = [];
+    page.onmessage = ({ data }) => answers.push(data);
+    serveLibrary(worker);
+    // A related request for an id that is no id at all, ahead of a search.
+    worker.onmessage!({ data: { kind: 'related', job: 1, id: { toString: () => { throw new Error('broken'); } } as never, limit: 4 } });
+    worker.onmessage!({ data: { kind: 'search', job: 2, query: 'anything' } });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const kinds = answers.map((answer) => `${answer.kind}:${answer.job}`);
+    expect(kinds).toContain('search:2');
+    expect(kinds.filter((kind) => kind.endsWith(':1')).length).toBeLessThanOrEqual(1);
+  });
 });

@@ -26,6 +26,9 @@ const SMOKE_TIMEOUT: Duration = Duration::from_secs(8);
 pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     app.set_menu(realize(app, &app_menu(Platform::current()))?)?;
     create_window(app)?;
+    // The Dock's Quit and a logout ask first, as the menu's Quit does.
+    #[cfg(target_os = "macos")]
+    crate::terminate::install(app.handle());
     crate::watch::start(app.handle());
     crate::sources::watch::start(app.handle());
 

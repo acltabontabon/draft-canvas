@@ -15,6 +15,7 @@ import { revealViewport } from './revealViewport';
 import { ProposalHistory } from './ProposalHistory';
 import { reviewRows } from './reviewRows';
 import { CAMERA_MS } from '../../camera/moves';
+import { motionMs } from '../../lib/motion';
 import { useProposalReview, type ProposalChanged } from './useProposalReview';
 
 /** The floating panel's own width (`app.css`'s `.dc-proposal-panel`) plus its margin from the edge
@@ -274,7 +275,8 @@ function ProposalDetail({ proposal, onChanged }: { proposal: Proposal; onChanged
     framed.current = true;
     const { transform } = flowStore.getState();
     const viewport = revealViewport(diffBounds, transform, { width: Math.max(200, viewWidth - PANEL_RESERVED_WIDTH), height: viewHeight });
-    if (viewport) void setViewportRef.current(viewport, { duration: CAMERA_MS.nudge });
+    // Through `motionMs`, as every other camera move goes: this one alone eased for someone who asked for no motion.
+    if (viewport) void setViewportRef.current(viewport, { duration: motionMs(CAMERA_MS.nudge) });
   }, [diffBounds, previewVisible, viewWidth, viewHeight, flowStore]);
 
   return (

@@ -158,6 +158,8 @@ export function Timeline() {
       const oldest = timeline.revisions.at(-1);
       if (!oldest) return;
       await showRevision(oldest.oid);
+      // History closed while the first revision was read: there is nothing left to play.
+      if (!useEvolutionStore.getState().timelineOpen) return;
     }
     setPlayback({ playing: true });
   };

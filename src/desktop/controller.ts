@@ -138,6 +138,8 @@ type Session =
 /** The app was last heard from this long ago is when a snapshot is taken: quiet for `SNAPSHOT_QUIET_MS`, or `SNAPSHOT_MAX_MS` into a steady stream of edits. */
 const SNAPSHOT_QUIET_MS = 1500;
 const SNAPSHOT_MAX_MS = 5000;
+/** A recovery copy that couldn't be written is tried again this often, edit or no edit, while it is owed. */
+const SNAPSHOT_RETRY_MS = 10_000;
 /** The app answers a flush as soon as its pending edits are posted; a webview that never answers mustn't hold a save or a quit. */
 const FLUSH_TIMEOUT_MS = 1000;
 /** How long an agent's question to the editor, or an open it asked for, may take. */
@@ -342,6 +344,8 @@ export class DesktopController {
   /** The recovery id this run wrote a copy of the open file's unsaved changes under, until it is
    * discarded. Undoing back to what is saved makes that copy wrong to offer after a crash. */
   private snapshotHeld: string | null = null;
+  /** The last recovery copy of what is open couldn't be written. Until one is, or nothing is unsaved. */
+  private snapshotFailing = false;
   /** The tail of the recovery writes, which `snapshotNow` keeps in order. Never rejects. */
   private snapshotWrites: Promise<void> = Promise.resolve();
   /** When each project was last listed, for `visitProject`. */
@@ -820,6 +824,10 @@ export class DesktopController {
     this.latestText = info.text;
     if (this.expectBaseline) this.savedText = info.text;
     this.publish();
+    // A draft that is somebody's before it is touched (a copy kept of a live session's diagram) has
+    // no edit to wait for: it is the only copy of what they chose to keep, and a crash before the
+    // next edit or an orderly leave took it with it.
+    if (this.edited && (this.session.kind === 'quick' || this.session.kind === 'pending')) this.scheduleSnapshot();
   }
 
   // ─── Document state ─────────────────────────────────────────────────────────────────
@@ -848,6 +856,8 @@ export class DesktopController {
   /** Pushes what changed to Home, the status bar and the window title. */
   private publish(): void {
     const session = this.session;
+    // Nothing unsaved is nothing unprotected: the next edit starts from a copy not yet tried.
+    if (!this.dirty) this.snapshotFailing = false;
     let doc: DesktopDoc;
     let state: DocState;
     if (session.kind === 'file') {
@@ -859,12 +869,13 @@ export class DesktopController {
         dirty,
         readOnly: session.readOnly,
         ...(this.outside ? { outside: this.outside } : {}),
+        ...(dirty && this.snapshotFailing ? { recovery: 'failing' as const } : {}),
       };
       state = { kind: 'file', dirty, name: session.name, handle: session.handle };
     } else if (session.kind === 'quick' || session.kind === 'pending') {
       // A pending canvas has no file yet either, so it shows and is reported exactly like a Quick
       // Draft: the folder it remembers is an implementation detail of the next Save, not shell state.
-      doc = { kind: 'quick', dirty: this.dirty };
+      doc = { kind: 'quick', dirty: this.dirty, ...(this.dirty && this.snapshotFailing ? { recovery: 'failing' as const } : {}) };
       state = { kind: 'quick', dirty: this.dirty };
     } else {
       doc = { kind: 'none' };
@@ -886,6 +897,7 @@ export class DesktopController {
     this.savedText = null;
     this.latestText = null;
     this.outside = null;
+    this.snapshotFailing = false;
     this.snapshotFirstAt = null;
     this.clearSnapshotTimer();
     this.claimSources(text);
@@ -1021,7 +1033,13 @@ export class DesktopController {
             (moved ? ' The file has also changed on disk since then — saving will ask which copy to keep.' : ''),
           ['Recover', 'Discard', 'Cancel'],
         );
-        if (choice === 2) return false;
+        if (choice === 2) {
+          // Leaving was settled before this was asked, and "Don't Save" there discarded the open
+          // diagram's recovery copy. Staying after all, its unsaved changes are kept again, as
+          // `newCanvas` keeps them when its own switch stops here.
+          if (this.dirty) this.scheduleSnapshot();
+          return false;
+        }
         const copy = choice === 0 ? await this.api.recoveryRead(newest.id) : null;
         const readable = copy === null ? null : deserializeDocument(copy);
         if (readable && !readable.ok) {
@@ -1909,16 +1927,30 @@ export class DesktopController {
         fileless ? (titleOf(text) ?? QUICK_DRAFT_TITLE) : this.displayName,
         encoder.encode(text),
       );
+      if (this.session === session) this.setSnapshotFailing(false);
       if (!fileless) {
         this.snapshotHeld = id;
         // Undone back to what is saved while the copy was being written.
         if (this.session === session && !this.dirty) await this.discardCleanSnapshot();
       }
     } catch (error) {
+      // Said in the canvas's corner, never in a dialog, and tried again whether or not anyone edits:
+      // only logged, a full disk left a Quick Draft (which has no other copy) and a file's unsaved
+      // changes with nothing behind them, and nobody knew until a crash showed it.
+      if (this.session === session) {
+        this.setSnapshotFailing(true);
+        if (this.snapshotTimer === null) this.snapshotTimer = this.clock.setTimeout(() => void this.snapshotNow(), SNAPSHOT_RETRY_MS);
+      }
       // Background snapshots must not interrupt drawing. Before leaving a draft, the copy is required.
       if (required) throw error;
       logDiagnostic(error, { operation: 'desktop-snapshot' });
     }
+  }
+
+  private setSnapshotFailing(failing: boolean): void {
+    if (this.snapshotFailing === failing) return;
+    this.snapshotFailing = failing;
+    this.publish();
   }
 
   /** Drops the open file's recovery copy once it holds nothing the file doesn't. Quick Drafts keep
@@ -1930,11 +1962,17 @@ export class DesktopController {
   }
 
   private async discard(id: string): Promise<void> {
-    if (this.snapshotHeld === id) this.snapshotHeld = null;
+    const held = this.snapshotHeld === id;
+    if (held) this.snapshotHeld = null;
     try {
       await this.api.recoveryDiscard(id);
     } catch (error) {
       logDiagnostic(error, { operation: 'desktop-recovery-discard' });
+      // Still there, so still to be dropped the next time the file holds everything it does
+      // (`discardCleanSnapshot`). Forgotten here, a copy that outlived a save was offered as
+      // "unsaved changes" on the file's next open, older than the file. Keeping more than was
+      // asked is the safe way for this to fail, so it is not said on screen.
+      if (held && this.snapshotHeld === null && this.recoveryId === id) this.snapshotHeld = id;
     }
     // Asked only for a draft: a file's recovery copy keeps nothing of its own, and waits for nothing.
     if (id.startsWith('q_')) await this.forgetDraftSources(id);
@@ -1954,8 +1992,9 @@ export class DesktopController {
 
   /**
    * The user asked to quit, or to restart into an update. Anything unsaved is snapshotted first, so
-   * this only ever waits on a question about a named file — a Quick Draft never asks. Logging out or
-   * shutting down never reaches here: the shell doesn't get to wait then, and the snapshot is what
+   * this only ever waits on a question about a named file — a Quick Draft never asks. On macOS the
+   * Dock's Quit, logging out and shutting down arrive here as well (the shell's `terminate.rs`). A
+   * Windows shutdown never does: the shell doesn't get to wait then, and the snapshot is what
    * covers it.
    */
   private async onQuitRequested(reason: 'quit' | 'update'): Promise<void> {

@@ -39,6 +39,7 @@ import {
 import { routingPlan } from '../edges/bundles';
 import { labelGroupPlan, labelLeader, pointAlong, pointFromEnd } from '../edges/labelGroups';
 import { replyLabelPlan } from '../edges/replyLabels';
+import { wordsYield, wordsYieldStyle } from './wordsYield';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y, LABEL_PADDING_X, LABEL_PADDING_Y, fittedConnectorCaption, labelChipSize, layoutEdgeLabel, layoutEdgeResponse, layoutRecoveryLabel } from '../edges/labelLayout';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from '../edges/kindStyle';
 import { proposedSleeve } from '../edges/proposed';
@@ -857,6 +858,22 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     if (captionBox && !captionCollapsed) return captionBox;
     return undefined;
   })();
+  // Where its words give way to the handles of the two shapes it joins (`wordsYield.ts`): a short
+  // connector's caption or label fills the gap between them, across the handles that face each other.
+  const captionYield = captionBox
+    ? wordsYieldStyle(
+        wordsYield(
+          { x: captionBox.left - CAPTION_PADDING_X, y: captionBox.top - CAPTION_PADDING_Y, width: captionBox.width + CAPTION_PADDING_X * 2, height: captionBox.height + CAPTION_PADDING_Y * 2 },
+          [sourceRect, targetRect],
+        ),
+      )
+    : undefined;
+  const labelYield = (() => {
+    if (!hasLabel || hidesOwnLabel || editing || !labelLayout) return undefined;
+    const size = labelChipSize({ width: recoveryLayout?.width ?? labelLayout.width, height: recoveryLayout?.height ?? labelLayout.height }, hasStep);
+    const at = labelChipRect(chipSide, chipX, chipY, size.width, size.height);
+    return wordsYieldStyle(wordsYield({ x: at.left, y: at.top, width: size.width, height: size.height }, [sourceRect, targetRect]));
+  })();
   // The condition chip, stacked under the words when they already hang where it would go.
   const conditionBox = (() => {
     if (!conditionText) return undefined;
@@ -1372,12 +1389,14 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             data-focus-dimmed={focusDimmed ? 'true' : undefined}
             data-shown={isShownStep ? 'true' : undefined}
             data-lens-dimmed={lensDimmed ? 'true' : undefined}
+            data-yields={captionYield ? '' : undefined}
             title={captionLayout.truncated ? (captionText ?? undefined) : undefined}
             style={{
               transform: `translate(${captionBox.left - CAPTION_PADDING_X}px, ${captionBox.top - CAPTION_PADDING_Y}px)`,
               color: captionIsUnusual ? theme.accents.amber.text : theme.edgeText,
               font: cssFont(FONTS.connectorCaption),
               lineHeight: `${captionLayout.lineHeight}px`,
+              ...captionYield,
             }}
           >
             {captionLayout.lines[0]?.text ?? captionText}
@@ -1397,7 +1416,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             data-shown={isShownStep ? 'true' : undefined}
             data-active={isActiveStep ? 'true' : undefined}
             data-lens-dimmed={lensDimmed ? 'true' : undefined}
-            style={{ transform: labelChipTransform(chipSide, chipX, chipY) }}
+            data-yields={labelYield ? '' : undefined}
+            style={{ transform: labelChipTransform(chipSide, chipX, chipY), ...labelYield }}
             onDoubleClick={() => authoring && !edge.compensationFor && setEditing(true)}
           >
             {hasStep && (

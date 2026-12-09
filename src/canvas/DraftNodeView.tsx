@@ -9,6 +9,7 @@ import { nodeBuildUp, nodeRevealWait, type RevealWait } from '../presentation/bu
 import { stepContextOf } from '../presentation/stepContext';
 import { arrivalFor, waitForArrival } from '../presentation/stepSignal';
 import { useHeldForLanding } from './buildUpArrival';
+import { selectionFlipped } from './bulkSelection';
 import { normalizeNoteText } from '../document/noteText';
 import { anchorBandOf, bandSpan, bandWords } from '../document/queueGeometry';
 import type { DraftNode } from '../document/types';
@@ -229,16 +230,16 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     [],
   );
 
-  // Handles move with the node's size, so React Flow has to re-measure them — when the size changes,
-  // not when the node mounts: React Flow measures a new node itself, every node that appeared in one
-  // batch. Asking here on mount as well made opening a diagram one store update per node, and every
-  // update re-runs every handle's and connector's selector: a 2.2 s freeze opening 500 shapes, 9 s at 1,000.
-  const measuredSize = useRef<string | null>(null);
-  useEffect(() => {
-    const size = `${node?.width}x${node?.height}`;
-    if (measuredSize.current !== null && measuredSize.current !== size) updateNodeInternals(id);
-    measuredSize.current = size;
-  }, [id, node?.width, node?.height, updateNodeInternals]);
+  // Many shapes selected or cleared at once skip their handles' fade (`bulkSelection.ts`). Said from
+  // a layout effect, so the canvas is marked in the commit that changes the shapes; never on mount,
+  // where nothing fades.
+  const shapeRef = useRef<HTMLDivElement>(null);
+  const wasSelected = useRef(Boolean(selected));
+  useLayoutEffect(() => {
+    if (wasSelected.current === Boolean(selected)) return;
+    wasSelected.current = Boolean(selected);
+    selectionFlipped(shapeRef.current);
+  }, [selected]);
 
   // `Enter` asks a node to start editing — there is no ref-based imperative
   // API into this memoized component, so a transient id in `uiStore` is the
@@ -368,6 +369,26 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       ),
     [bandTop, bandBottom, bandLeft, bandRight, bandGlyphTop, effectiveWidth, acrossStart, acrossLength],
   );
+
+  // Handles move with the node's size, so React Flow has to re-measure them — when the size changes,
+  // not when the node mounts: React Flow measures a new node itself, every node that appeared in one
+  // batch. Asking here on mount as well made opening a diagram one store update per node, and every
+  // update re-runs every handle's and connector's selector: a 2.2 s freeze opening 500 shapes, 9 s at 1,000.
+  //
+  // They also move, or change in number, in a box that stays the same size: a glyph grows into the
+  // room its words leave, a shape becomes another kind. React Flow keeps what it measured while the
+  // box is the same (`projection.ts` carries it along), so it is told of those here too. Not while
+  // the box is being resized by hand: its own observer measures every frame of that.
+  const handleCount = handleAnchorsOf(node?.type).length;
+  const settledSize = node !== undefined && effectiveWidth === node.width && effectiveHeight === node.height;
+  const measuredAs = useRef<{ size: string; styles: unknown; count: number } | null>(null);
+  useEffect(() => {
+    if (!settledSize) return;
+    const size = `${effectiveWidth}x${effectiveHeight}`;
+    const last = measuredAs.current;
+    if (last !== null && (last.size !== size || last.styles !== handleStyles || last.count !== handleCount)) updateNodeInternals(id);
+    measuredAs.current = { size, styles: handleStyles, count: handleCount };
+  }, [id, effectiveWidth, effectiveHeight, handleStyles, handleCount, settledSize, updateNodeInternals]);
 
   /**
    * React Flow passes a fresh `positionAbsoluteX`/`positionAbsoluteY` prop into
@@ -570,6 +591,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
 
   return (
     <div
+      ref={shapeRef}
       className="dc-node"
       // Named for assistive tech from what this component already has — React Flow's wrapper carries
       // no role of its own here (nodes are not DOM tab stops; see `Canvas.tsx`'s `nodesFocusable`),

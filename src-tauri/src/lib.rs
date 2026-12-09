@@ -26,6 +26,7 @@ mod relay;
 mod settings;
 mod sources;
 mod state;
+mod terminate;
 mod tray;
 mod updater;
 mod util;

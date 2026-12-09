@@ -147,10 +147,17 @@ pub struct Room {
     born: u64,
     last: u64,
     rules: Rules,
+    /// Guests whose leaving the owner has not been told yet: its queue was full when they went
+    /// (`settle`).
+    owed: Vec<String>,
     /// Who opened the room (its first socket's client), for the per-client budget of rooms no
     /// owner has claimed.
     pub opened_by: Option<String>,
 }
+
+/// The most leavings a room keeps for an owner that isn't keeping up. Past it the oldest goes
+/// unsaid, and the owner keeps a knock nobody is behind until it answers it.
+const MAX_OWED: usize = 256;
 
 /// The parts of `[limits]` a room reads.
 #[derive(Clone, Copy, Debug)]
@@ -218,6 +225,7 @@ impl Room {
             born: now,
             last: now,
             rules,
+            owed: Vec::new(),
             opened_by: None,
         }
     }
@@ -371,6 +379,8 @@ impl Room {
         let mut stalled = Vec::new();
         match peer.role {
             Role::Host => {
+                // Its door went with it: the next socket starts with nobody to be told about.
+                self.owed.clear();
                 for guest in self.guests() {
                     if !guest.out.send(host_event(false)) {
                         stalled.push(guest.id);
@@ -378,16 +388,36 @@ impl Room {
                 }
             }
             Role::Guest => {
-                if let (Some(host), Some(tag)) =
-                    (self.peers.iter().find(|p| p.role == Role::Host), &peer.tag)
-                {
-                    if !host.out.send(left(tag)) {
-                        stalled.push(host.id);
+                if let Some(tag) = peer.tag {
+                    if self.owed.len() >= MAX_OWED {
+                        self.owed.remove(0);
                     }
+                    self.owed.push(tag);
+                    self.settle();
                 }
             }
         }
         stalled
+    }
+
+    /// Tells the owner who has left, in the order they went, as far as its queue has room. An
+    /// owner that isn't keeping up is never closed for it, as it is never closed past its rate:
+    /// closed, every knock at its door was forgotten, and anyone holding the link could bring
+    /// that about by filling a slow owner's queue and leaving. What it has no room for waits
+    /// until the next frame to or from it; a guest's own frames it has no room for are dropped
+    /// (`received`), so a leaving said late is still said after everything of theirs it was sent.
+    /// An owner that has really gone stops answering the socket's pings and is closed for that.
+    fn settle(&mut self) {
+        let Some(host) = self.peers.iter().find(|p| p.role == Role::Host) else {
+            self.owed.clear();
+            return;
+        };
+        let told = self
+            .owed
+            .iter()
+            .take_while(|tag| host.out.send(left(tag)))
+            .count();
+        self.owed.drain(..told);
     }
 
     /// Closes a socket from the relay's side and tells the room at once (`closePeer`).
@@ -457,6 +487,7 @@ impl Room {
         };
         let role = peer.role;
         let from_tag = peer.tag.clone();
+        self.settle();
         // A frame for someone not here is dropped quietly: a guest may knock before the owner
         // arrives, and a guest may leave while the owner's answer is on its way.
         let target = match role {
@@ -477,6 +508,10 @@ impl Room {
             // Only a frame that reached someone is activity: knocking on an empty room isn't.
             self.last = self.last.max(now);
             Received::Delivered(len)
+        } else if target.role == Role::Host {
+            // The owner with no room for it loses the frame, never its socket (`settle`). A knock
+            // lost this way goes unanswered, which the knocker's page says as a busy door.
+            Received::Dropped
         } else {
             let stalled = target.id;
             self.close_stalled(vec![stalled]);
@@ -1120,6 +1155,120 @@ mod tests {
             false
         }
         fn close(&self, _: Close) {}
+    }
+
+    /// A client whose queue takes nothing more while `full` is set.
+    #[derive(Default)]
+    struct Slow {
+        queue: Fake,
+        full: std::sync::atomic::AtomicBool,
+    }
+
+    impl Slow {
+        fn fill(&self, full: bool) {
+            self.full.store(full, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    impl Outlet for Slow {
+        fn send(&self, text: String) -> bool {
+            !self.full.load(std::sync::atomic::Ordering::Relaxed) && self.queue.send(text)
+        }
+        fn close(&self, close: Close) {
+            self.queue.close(close);
+        }
+    }
+
+    fn knock() -> String {
+        json!({ "to": "host", "data": "knock" }).to_string()
+    }
+
+    #[test]
+    fn drops_a_frame_the_owner_has_no_room_for_and_keeps_its_socket() {
+        let mut room = Room::new(0, DEFAULT);
+        let host = Arc::new(Slow::default());
+        room.join(1, Role::Host, None, host.clone(), 0);
+        let guest = Arc::new(Fake::default());
+        room.join(2, Role::Guest, None, guest.clone(), 0);
+        host.fill(true);
+        assert_eq!(room.received(2, Some(&knock()), 1), Received::Dropped);
+        // Closed, every knock at its door was forgotten: anyone holding the link and able to
+        // fill a slow owner's queue could repeat that at will.
+        assert!(room.contains(1));
+        assert_eq!(host.queue.closed(), None);
+        assert_eq!(guest.last(), json!({ "event": "host", "present": true }));
+        assert_eq!(guest.closed(), None);
+        // The guest's next knock is heard once the owner has caught up.
+        host.fill(false);
+        assert_eq!(room.received(2, Some(&knock()), 2), Received::Delivered(5));
+        assert_eq!(host.queue.last()["data"], "knock");
+    }
+
+    #[test]
+    fn tells_a_slow_owner_who_left_once_it_has_room_instead_of_closing_it() {
+        let mut room = Room::new(0, DEFAULT);
+        let host = Arc::new(Slow::default());
+        room.join(1, Role::Host, None, host.clone(), 0);
+        room.join(2, Role::Guest, None, Arc::new(Fake::default()), 0);
+        room.join(3, Role::Guest, None, Arc::new(Fake::default()), 0);
+        let gone = room.tag_of(2).unwrap().to_owned();
+        let stays = room.tag_of(3).unwrap().to_owned();
+        host.fill(true);
+        room.departed(2);
+        assert!(room.contains(1));
+        assert_eq!(host.queue.closed(), None);
+        assert_eq!(host.queue.sent().len(), 1);
+        // Said before anything else goes to the owner, so a knock nobody is behind doesn't stay.
+        host.fill(false);
+        assert_eq!(room.received(3, Some(&knock()), 1), Received::Delivered(5));
+        assert_eq!(
+            host.queue.sent()[1..],
+            [
+                json!({ "event": "left", "from": gone }),
+                json!({ "from": stays, "data": "knock" }),
+            ]
+        );
+        // And once only.
+        room.received(3, Some(&knock()), 2);
+        assert_eq!(host.queue.sent().len(), 4);
+    }
+
+    #[test]
+    fn tells_a_slow_owner_who_left_when_the_owner_next_speaks() {
+        let mut room = Room::new(0, DEFAULT);
+        let host = Arc::new(Slow::default());
+        room.join(1, Role::Host, None, host.clone(), 0);
+        room.join(2, Role::Guest, None, Arc::new(Fake::default()), 0);
+        let stays = Arc::new(Fake::default());
+        room.join(3, Role::Guest, None, stays.clone(), 0);
+        let gone = room.tag_of(2).unwrap().to_owned();
+        let to = room.tag_of(3).unwrap().to_owned();
+        host.fill(true);
+        room.departed(2);
+        host.fill(false);
+        let answer = json!({ "to": to, "data": "seen" }).to_string();
+        assert_eq!(room.received(1, Some(&answer), 1), Received::Delivered(4));
+        assert_eq!(host.queue.last(), json!({ "event": "left", "from": gone }));
+        assert_eq!(stays.last()["data"], "seen");
+    }
+
+    #[test]
+    fn forgets_who_left_with_the_owner_they_were_owed_to() {
+        let mut room = Room::new(0, DEFAULT);
+        let host = Arc::new(Slow::default());
+        room.join(1, Role::Host, None, host.clone(), 0);
+        room.join(2, Role::Guest, None, Arc::new(Fake::default()), 0);
+        host.fill(true);
+        room.departed(2);
+        room.departed(1);
+        // The owner's next socket starts with nobody at its door: there is nobody to forget.
+        let back = Arc::new(Fake::default());
+        room.join(4, Role::Host, None, back.clone(), 1);
+        room.join(5, Role::Guest, None, Arc::new(Fake::default()), 1);
+        room.received(5, Some(&knock()), 2);
+        assert_eq!(back.sent().len(), 2);
+        assert_eq!(back.sent()[0]["event"], "ready");
+        assert_eq!(back.sent()[1]["data"], "knock");
     }
 
     #[test]

@@ -10,6 +10,7 @@
 
 import type { ArrangePreset } from '../agent/layoutPlan';
 import { crowdedNote, fixesList, type ArrangeFix } from '../lib/arrangeFixes';
+import { authoringNow } from '../store/authoring';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore, type ArrangeDirection, type ArrangePreview, type LayoutBusy, type TidyNothing } from '../store/uiStore';
 import { ARRANGE_FAILED, notifyLoadFailure } from '../ui/common/notifyLoadFailure';
@@ -41,11 +42,29 @@ async function busy<T>(kind: LayoutBusy['kind'], scoped: boolean, work: (signal:
   const controller = new AbortController();
   const mine: LayoutBusy = { kind, scoped, cancel: () => controller.abort() };
   ui.setLayoutBusy(mine);
+  // The view the layout is for, while it can still be drawn in. Leave it (another diagram, another
+  // room, the viewer, a presentation) and the work is stopped and its answer dropped: a preview
+  // that arrived afterwards showed over a diagram it was never worked out from, or over the viewer
+  // with no Apply or Cancel, and "Arranging…" stood over the next diagram refusing a new start.
+  const at = whereNow();
+  const stillThere = () => authoringNow() && whereNow() === at;
+  const leave = () => {
+    if (!stillThere()) controller.abort();
+  };
+  const stopWatching = [useEditorStore.subscribe(leave), useUiStore.subscribe(leave)];
   try {
-    return await work(controller.signal);
+    const result = await work(controller.signal);
+    return stillThere() ? result : null;
   } finally {
+    for (const stop of stopWatching) stop();
     if (useUiStore.getState().layoutBusy === mine) useUiStore.getState().setLayoutBusy(null);
   }
+}
+
+/** The diagram and the room on screen, as one word. */
+function whereNow(): string {
+  const editor = useEditorStore.getState();
+  return `${(editor.outer ?? editor.document).metadata.id} ${editor.path.join('/')}`;
 }
 
 /**

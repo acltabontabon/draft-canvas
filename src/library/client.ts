@@ -13,7 +13,12 @@ import type { PreviewLook } from './preview';
 import { serveLibrary } from './serve';
 import type { CatalogRow, Derived } from './types';
 
-export type ClientPort = Port<FromWorker, ToWorker> & { terminate?(): void };
+export type ClientPort = Port<FromWorker, ToWorker> & {
+  terminate?(): void;
+  /** A worker's own: its script failed to load or threw outside a message, or a message could not be read. */
+  onerror?: ((event: unknown) => void) | null;
+  onmessageerror?: ((event: unknown) => void) | null;
+};
 
 export interface ReadReply {
   results: ReadResult[];
@@ -48,8 +53,8 @@ export function inPagePorts(): { page: ClientPort; worker: Port<ToWorker, FromWo
 
 export class LibraryClient {
   private readonly port: ClientPort;
-  /** Whether diagrams can be read: only on a worker. */
-  readonly reads: boolean;
+  /** Whether diagrams can be read: only on a worker, and not on one that has failed. */
+  reads: boolean;
   /** Whether previews can be drawn: only on a worker that can measure text. Set false by its first refusal. */
   renders: boolean;
   private nextJob = 1;
@@ -72,6 +77,36 @@ export class LibraryClient {
       this.renders = false;
     }
     this.port.onmessage = ({ data }) => this.receive(data);
+    if (spawned) {
+      // A worker whose script never loads (offline when the Library was first opened, a release
+      // gone from the server under an open tab) or that dies says so here and nowhere else. Nobody
+      // was listening: every question already asked, and every one after, waited for ever.
+      this.port.onerror = () => this.gaveOut();
+      this.port.onmessageerror = () => this.gaveOut();
+    }
+  }
+
+  /** Set once the worker has failed: nothing more is sent, and every question is answered at once. */
+  private failed = false;
+
+  private gaveOut(): void {
+    if (this.failed) return;
+    this.failed = true;
+    this.reads = false;
+    this.renders = false;
+    this.settle();
+  }
+
+  /** Answers everything still waiting as a closed library would. */
+  private settle(): void {
+    for (const resolve of this.reading.values()) resolve({ results: [], dropped: true });
+    for (const resolve of this.searching.values()) resolve(null);
+    for (const resolve of this.relating.values()) resolve([]);
+    for (const resolve of this.rendering.values()) resolve({ failed: 'unsupported' });
+    this.reading.clear();
+    this.searching.clear();
+    this.relating.clear();
+    this.rendering.clear();
   }
 
   private receive(message: FromWorker): void {
@@ -101,6 +136,7 @@ export class LibraryClient {
   }
 
   private send(message: ToWorker): void {
+    if (this.failed) return;
     this.port.postMessage(message);
   }
 
@@ -122,6 +158,7 @@ export class LibraryClient {
 
   read(root: string, generation: number, epoch: number, priority: Extract<Priority, 2 | 3>, items: ReadItem[]): Promise<ReadReply> {
     const job = this.nextJob++;
+    if (this.failed) return Promise.resolve({ results: [], dropped: true });
     return new Promise((resolve) => {
       this.reading.set(job, resolve);
       this.send({ kind: 'read', job, root, generation, epoch, priority, items });
@@ -131,6 +168,7 @@ export class LibraryClient {
   /** Draws one diagram's preview on the worker, ahead of reading. */
   render(id: string, input: unknown, look: PreviewLook): Promise<RenderReply> {
     const job = this.nextJob++;
+    if (this.failed) return Promise.resolve({ failed: 'unsupported' });
     return new Promise((resolve) => {
       this.rendering.set(job, resolve);
       this.send({ kind: 'render', job, id, input, look });
@@ -140,6 +178,7 @@ export class LibraryClient {
   /** Answers with `null` when a newer search replaced this one before it ran. */
   search(query: string, options: { limit?: number; archived?: boolean } = {}): Promise<SearchReply | null> {
     const job = this.nextJob++;
+    if (this.failed) return Promise.resolve(null);
     return new Promise((resolve) => {
       this.searching.set(job, resolve);
       this.send({ kind: 'search', job, query, ...options });
@@ -149,6 +188,7 @@ export class LibraryClient {
   /** Diagrams naming the same parts as `id`; none where its words were never read. */
   related(id: string, limit = 8): Promise<RelatedResult[]> {
     const job = this.nextJob++;
+    if (this.failed) return Promise.resolve([]);
     return new Promise((resolve) => {
       this.relating.set(job, resolve);
       this.send({ kind: 'related', job, id, limit });
@@ -158,13 +198,6 @@ export class LibraryClient {
   close(): void {
     this.port.onmessage = null;
     this.port.terminate?.();
-    for (const resolve of this.reading.values()) resolve({ results: [], dropped: true });
-    for (const resolve of this.searching.values()) resolve(null);
-    for (const resolve of this.relating.values()) resolve([]);
-    this.relating.clear();
-    for (const resolve of this.rendering.values()) resolve({ failed: 'unsupported' });
-    this.reading.clear();
-    this.searching.clear();
-    this.rendering.clear();
+    this.settle();
   }
 }

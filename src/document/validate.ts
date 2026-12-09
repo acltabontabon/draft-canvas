@@ -494,7 +494,9 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
     const accent = oneOfOptional<Accent>(candidate.accent, ACCENTS);
     if (accent !== undefined) node.accent = accent;
 
-    if (typeof candidate.parentId === 'string') {
+    // An empty one is no parent: the second pass skips it as it skips none at all, so it stayed
+    // on the node and was written back into the file on every save.
+    if (typeof candidate.parentId === 'string' && candidate.parentId) {
       // Resolved in a second pass, once every node id is known.
       node.parentId = candidate.parentId;
     }

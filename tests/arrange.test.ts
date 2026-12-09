@@ -188,6 +188,25 @@ describe('starting Arrange', () => {
     expect(await startArrange()).toBe('preview');
   });
 
+  it('is stopped, and shows no preview, when the diagram it is for is left before it finishes', async () => {
+    stacked();
+    const started = startArrange();
+    // Another diagram opens while the first is being arranged.
+    useEditorStore.getState().setDocument(createDocument('Another'));
+    expect(await started).toBe('nothing');
+    expect(useUiStore.getState().arrangePreview).toBeNull();
+    // Nothing stands over the diagram now open, and it can be arranged in its turn.
+    expect(useUiStore.getState().layoutBusy).toBeNull();
+
+    stacked();
+    const tidying = startTidy(false);
+    useEditorStore.getState().setMode('present');
+    await tidying;
+    expect(useUiStore.getState().tidyPreview).toBeNull();
+    expect(useUiStore.getState().layoutBusy).toBeNull();
+    useEditorStore.getState().setMode('edit');
+  });
+
   it('a preset\'s ask is a preview too, set up to play its motion on Apply', async () => {
     stacked();
     expect(await startArrange({ preset: { direction: 'down' } })).toBe('preview');
