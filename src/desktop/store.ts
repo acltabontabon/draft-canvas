@@ -26,7 +26,7 @@ export type SettingsCategory = 'general' | 'appearance' | 'canvas' | 'history' |
 /** What the open document is, for the status bar, the window title and Home. */
 export type DesktopDoc =
   | { kind: 'none' }
-  | { kind: 'quick'; dirty: boolean }
+  | { kind: 'quick'; dirty: boolean; recovery?: RecoveryState }
   | {
       kind: 'file';
       name: string;
@@ -35,7 +35,15 @@ export type DesktopDoc =
       readOnly: boolean;
       /** The file was changed or removed outside the app while it was open. */
       outside?: 'changed' | 'missing';
+      recovery?: RecoveryState;
     };
+
+/**
+ * The recovery copy of unsaved work couldn't be written (a full disk, a folder that can't be written
+ * to), and is being tried again. Absent while copies are landing or nothing is unsaved. For a Quick
+ * Draft this is the only place the work is kept.
+ */
+export type RecoveryState = 'failing';
 
 /**
  * One project folder: its name and place, and — once something has shown it — the diagrams in it, by

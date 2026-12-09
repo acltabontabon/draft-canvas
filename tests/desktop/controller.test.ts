@@ -650,7 +650,8 @@ describe('Quick Draft', () => {
 
     await h.controller.returnHome();
 
-    expect(doc()).toEqual({ kind: 'quick', dirty: true });
+    // Said once in a dialog, and in the corner for as long as it stays true (`recovery-failing.test.tsx`).
+    expect(doc()).toEqual({ kind: 'quick', dirty: true, recovery: 'failing' });
     expect(h.errors).toEqual([{ title: 'Couldn’t close the document', message: 'The disk is full.' }]);
     await h.controller.returnHome();
     expect(h.recovery.size).toBe(1);
@@ -1155,7 +1156,7 @@ describe('quitting', () => {
     h.hostEvent({ type });
     await h.settle();
 
-    expect(doc()).toEqual({ kind: 'quick', dirty: true });
+    expect(doc()).toEqual({ kind: 'quick', dirty: true, recovery: 'failing' });
     expect(h.api.quitAck.mock.calls.map(([decision]) => decision)).toEqual(['working', 'cancel']);
     expect(h.errors).toEqual([{ title: 'Couldn’t keep the draft', message: 'The disk is full.' }]);
   });

@@ -38,6 +38,8 @@ day. Which ones you have seen is kept on this computer only.
 | Rename, revert, find on disk | **File → Rename File…**, **Revert to Saved…**, **Reveal in Finder** / **File Explorer** |
 
 - The file changes only when you save. Unsaved work has a recovery copy, and closing asks first.
+- If a recovery copy can't be written (a full disk, for one), the corner of the canvas says so
+  until one is. Draft Canvas keeps trying; saving to a file keeps your work meanwhile.
 - If the original file can't be opened, its recovery copy opens as a Quick Draft from Home.
 - If another app changes the file, it reloads when you have no unsaved edits; otherwise Draft Canvas
   asks before overwriting.
