@@ -5,7 +5,7 @@ Draw, move around and edit from the keyboard, and find any command in the comman
 Shortcuts use Mac keys. On Windows and Linux, use `Ctrl` for `⌘` and `Alt` for `⌥`.
 
 In the app, `?` lists every shortcut and `⌘K` opens the command palette; both are also in the **?**
-help menu. Single keys work when the canvas has focus (`Tab` from the toolbar), not in text fields
+help menu. The keys below are the built-in ones: you can [choose your own](#keys-of-your-own). Single keys work when the canvas has focus (`Tab` from the toolbar), not in text fields
 or dialogs.
 
 ## Add shapes
@@ -106,6 +106,9 @@ and **Other diagrams**, with the best match first. A shape says what it is and w
 with, and one in another view says where. The line under the list says what the highlighted
 command does.
 
+`↑` and `↓` move through the list, `Page Up` and `Page Down` a screenful at a time, and `Home` and
+`End` go to its ends while the search box is empty.
+
 With one Service, Data Store, Queue, Actor, Component or Artifact selected, **Draw this in another
 view…** draws the same thing in a second view. Once it is drawn again, **Where else is this?** goes
 to its other drawings and **Make this its own thing** separates one. While it is in hand, `Enter`
@@ -131,6 +134,35 @@ other two sections: what the installed release added, and every release with its
 can search. In the history, `↑` and `↓` move between releases and `Enter` opens one; `Alt` `←`
 goes back from a release to where you were. `Esc` clears a search, then closes About. It all ships
 with the app, so it reads the same offline.
+
+## Keys of your own
+
+Any command in the palette can have a key you choose, including the ones that come without one,
+such as **Tidy up** or **Align left**.
+
+1. Press `⌘K` and highlight the command.
+2. Press `Tab`, or click the keys at the end of its row.
+3. Press the keys you want. The row shows them, and they work as soon as you close the palette.
+
+![The command palette recording a key for Tidy up.](../media/guides/keys-recording.png)
+
+A key is a single press: a letter or digit alone, or with `⌘`, `⌥` and `Shift` in any combination.
+If another command already has the key, the palette says which one, and `Enter` gives the key to the
+new command instead. The other command is left without a key until you give it one. While
+recording, `Esc` cancels and `Backspace` puts the built-in key back.
+
+Giving a command a new key moves it: its built-in key stops working. A few keys stay as they are
+and cannot be given away: `Enter`, `Esc`, `Tab`, `Space`, the arrows and `Backspace`; copy, cut,
+paste, undo, redo and select all; zoom; `⌘K` and `?`; and the keys the browser or the system keeps,
+such as `⌘W` and `⌘S`. A command that lives on one of those keeps it and gains yours beside it.
+
+`?` lists the keys you chose first, under **Your keys**, each with **Reset**, and **Reset all** to
+put every key back. You can also click any key in that list and press a new one.
+
+![The shortcuts sheet with the keys you chose listed first.](../media/guides/keys-yours.png)
+
+Your keys are kept on this device, like your theme. They are not saved in a diagram, and they are
+off while you present.
 
 ## Search the library
 

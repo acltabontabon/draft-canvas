@@ -29,7 +29,7 @@ import { nodeIndex, edgeIndex } from '../../store/selectors';
 import { useThemeValue } from '../../theme/useTheme';
 import { Button } from '../common/Button';
 import { Tooltip } from '../common/Tooltip';
-import { shortcutFor } from '../../commands/shortcutLookup';
+import { keysFor } from '../../commands/keymap';
 import { NOTE_LABELS, BOUNDARY_PRESET_OPTION_LABELS } from '../../lib/nodeKindLabels';
 
 /**
@@ -422,7 +422,7 @@ export function Inspector() {
       </Tooltip>
       {/* The key is read from the command, not typed here: Delete is bound to Backspace on a Mac's
           keyboard and to whichever the platform's command table says elsewhere. */}
-      <Tooltip content={{ title: 'Delete selection', shortcut: shortcutFor('delete') }}>
+      <Tooltip content={{ title: 'Delete selection', shortcut: keysFor('delete') }}>
         {(tip) => <Button icon="trash" variant="quiet" aria-label="Delete selection" {...tip} onClick={() => useEditorStore.getState().deleteSelection()} />}
       </Tooltip>
     </div>

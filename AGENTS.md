@@ -85,6 +85,13 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Commands live in `src/commands/registry.ts`, with jump targets in `search.ts`. Call existing store
   actions or camera methods, never document operations directly. Add an operation and store wrapper
   before naming a new command.
+- A key a person gives a command (`commands/keymap.ts`) is a command id beside a chord, kept through
+  `lib/preferences.ts` and nothing else. It runs that command out of `commandsFor` for that moment
+  (`commands/run.ts`), never a store action of its own, and is off while presenting. Built-in keys
+  stay bound in `EditorScreen`'s `useKeyboard`, which asks the keymap first; a built-in key bound
+  anywhere else asks `builtInKeyStands`. `Command.shortcut` is always the built-in key: show keys
+  through `shownShortcut` or `keysFor`. Keys in `chords.ts`'s `reservedReason` are never given away.
+  Both recorders (a ⌘K row, the shortcuts sheet) are `ui/Editor/useKeyRecorder.ts`.
 - What `⌘K` opens on is `src/commands/suggest.ts`: lists of command ids looked up in `commandsFor`'s
   result, never commands of its own, and never Delete or anything else destructive. To have a new
   command suggested, add its id to the list for its situation; everything else is found by typing

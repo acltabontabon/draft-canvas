@@ -8,7 +8,7 @@ import { Button } from '../../common/Button';
 import { Tooltip } from '../../common/Tooltip';
 import { ToolbarMenu, type ToolbarMenuItem } from './ToolbarMenu';
 import { toolbarLabel, toolbarTooltip } from './toolbarTooltips';
-import { shortcutFor } from '../../../commands/shortcutLookup';
+import { keysFor } from '../../../commands/keymap';
 
 /**
  * Every way the diagram reaches someone else, behind one word everybody already knows. Before, that
@@ -55,7 +55,7 @@ export function ShareButton({ onExport }: { onExport: () => void }) {
       icon: 'export' as const,
       // Named and keyed as the palette names them: a row that opens a dialog says so with its "…".
       label: 'Export…',
-      shortcut: shortcutFor('export'),
+      shortcut: keysFor('export'),
       detail: 'An image, an editable file, a picture for your README, or another format',
       onSelect: choose(onExport),
     },

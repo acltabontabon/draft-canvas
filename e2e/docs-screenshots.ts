@@ -38,6 +38,7 @@ process.env.STARTERS_SNAPSHOT ??= 'current';
  *   npx tsx e2e/docs-screenshots.ts --reader-only --theme dark   (the guide's `share-*-dark.png` pair)
  *   npx tsx e2e/docs-screenshots.ts --viewer-only   (`viewing.md`: your own diagram in a phone-sized window)
  *   npx tsx e2e/docs-screenshots.ts --outage-only
+ *   npx tsx e2e/docs-screenshots.ts --keys-only   (`keyboard-and-commands.md`: recording a key, and the sheet's "Your keys")
  *   npx tsx e2e/docs-screenshots.ts --sequence-only
  *   npx tsx e2e/docs-screenshots.ts --walk-only
  *   npx tsx e2e/docs-screenshots.ts --layout-only
@@ -1334,6 +1335,48 @@ async function reviewScreenshots(page: Page) {
  * A connector's panel beside the connector it edits (`shapes-and-connectors.md`): a call between two
  * services with its operation and its reply, the panel clear of both ends.
  */
+/**
+ * Keys of your own (`keyboard-and-commands.md`): a command's row in ⌘K while it records a key, and
+ * the shortcuts sheet with the chosen keys listed first. Run from the main walkthrough's keyboard
+ * section too; either way it leaves the keys as it found them.
+ */
+async function chosenKeysShots(page: Page) {
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.type('tidy');
+  await expect(page.getByRole('option', { selected: true })).toContainText('Tidy up');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.dc-key-recorder')).toBeVisible();
+  await shotDialog(page, 'keys-recording');
+  await page.keyboard.press('Alt+t');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('fit to view');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Alt+f');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+/');
+  const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(sheet.getByRole('heading', { name: /Your keys/ })).toBeVisible();
+  // The filter has focus as the sheet opens; the picture is of the list, not a focus ring.
+  await sheet.getByLabel('Filter shortcuts').blur();
+  await shotDialog(page, 'keys-yours');
+  await sheet.getByRole('button', { name: 'Reset all' }).click();
+  await sheet.getByRole('button', { name: /^Put all/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+}
+
+async function chosenKeysScreenshots(page: Page) {
+  await page.getByRole('button', { name: START_BUTTON }).first().click();
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await drop(page, 's', { x: 440, y: 300 }, 'Checkout');
+  await drop(page, 'd', { x: 900, y: 300 }, 'Orders');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(1000, 600);
+  await chosenKeysShots(page);
+}
+
 async function connectorScreenshots(page: Page) {
   await page.getByRole('button', { name: START_BUTTON }).first().click();
   await expect(page.locator('.dc-editor')).toBeVisible();
@@ -1496,6 +1539,11 @@ async function main() {
 
     if (process.argv.includes('--viewer-only')) {
       await viewerScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--keys-only')) {
+      await chosenKeysScreenshots(page);
       return;
     }
 
@@ -1673,6 +1721,7 @@ async function main() {
     await page.keyboard.press('Shift+/');
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
+    await chosenKeysShots(page);
 
     // ── Depth ──────────────────────────────────────────────────────────────────────────────
     log('depth');

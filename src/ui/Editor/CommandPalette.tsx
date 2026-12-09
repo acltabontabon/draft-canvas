@@ -16,6 +16,7 @@ import {
   type JumpDestination,
 } from '../../commands/types';
 import { useCommandContext } from '../../commands/useCommandContext';
+import { canHaveKey, chosenKeyFor, shownShortcut, useKeymap } from '../../commands/keymap';
 import type { DraftNode } from '../../document/types';
 import { ariaShortcut } from '../../lib/platform';
 import type { FlowPlaybackController } from '../../presentation/useFlowPlayback';
@@ -27,6 +28,7 @@ import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { PaletteGlyph } from './paletteGlyph';
 import { technologyShapes } from './toolbar/technologyShapes';
 import { useOtherDiagrams } from './useOtherDiagrams';
+import { recorderLine, useKeyRecorder } from './useKeyRecorder';
 
 interface CommandPaletteProps {
   createAt: (preset: Preset, position: { x: number; y: number }) => DraftNode | null;
@@ -94,6 +96,9 @@ const TECHNOLOGY_PREFIX = 'add-technology:';
  */
 const INLINE_HINT_MAX = 34;
 
+/** How far Page Up and Page Down move the highlight: a little under the rows on screen at once. */
+const PAGE_ROWS = 8;
+
 const groupOf = (entry: Entry) => ('group' in entry ? entry.group : undefined);
 const isPlace = (entry: Entry) => groupOf(entry) === 'jump' || groupOf(entry) === 'elsewhere';
 
@@ -118,7 +123,7 @@ function contextOf(entry: Entry, searching: boolean): string | undefined {
   if (!entry.hint) return undefined;
   // A place is told from its namesakes by its hint: what it is and where.
   if (isPlace(entry)) return entry.hint;
-  if (entry.shortcut) return undefined;
+  if (shownShortcut(entry.id, entry.shortcut)) return undefined;
   return entry.hint.length <= INLINE_HINT_MAX ? entry.hint : undefined;
 }
 
@@ -139,6 +144,9 @@ function matchedBy(row: Row): string | undefined {
  * It opens on a short list of what is worth doing next from here (`commands/suggest.ts`), with the
  * whole catalogue behind "Show all commands"; typing searches everything that applies, whichever
  * list was showing.
+ *
+ * It is also where a command is given a key of the person's own: Tab on a row (or a click on its
+ * keys) and the next keys pressed become its shortcut (`useKeyRecorder.ts`, `commands/keymap.ts`).
  *
  * Deliberately not built on `Modal`: a title bar and close button are exactly the chrome a
  * palette shouldn't have. It borrows `Modal`'s conventions instead — a capture-phase Escape
@@ -190,6 +198,12 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
   const [active, setActive] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // Re-lists when a key is given or reset, so every row shows the keys as they now stand.
+  useKeymap();
+  // What the recorder last did, said aloud: the line under the list is not read by a screen reader.
+  const [said, setSaid] = useState('');
+  const recorder = useKeyRecorder(setSaid);
+  const { recording } = recorder;
 
   // Separate memos, so a keystroke only re-ranks: the commands follow the reactive slices above, the
   // jump rows follow the file (they reach every room, which is the expensive part on a big file),
@@ -388,6 +402,21 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
     [buildContext, returnFocusTo, setOpen],
   );
 
+  // A command may be given a key where commands are listed for their own sake: not a picker's
+  // options, and not a presentation, whose few keys are the walkthrough's.
+  const keyable = useCallback((entry: Entry) => !stage && mode !== 'present' && canHaveKey(entry), [stage, mode]);
+  const keyableRef = useRef(keyable);
+  keyableRef.current = keyable;
+  const recorderRef = useRef(recorder);
+  recorderRef.current = recorder;
+  const record = useCallback(
+    (entry: Entry) => {
+      if (recorderRef.current.recording?.id === entry.id) recorderRef.current.cancel();
+      else if (keyableRef.current(entry)) recorderRef.current.start(entry.id, entry.title, entry.shortcut);
+    },
+    [],
+  );
+
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const highlightRef = useRef(highlight);
@@ -411,6 +440,8 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
     const onKeyDown = (event: KeyboardEvent) => {
       // Enter confirming an IME conversion in the search box must not run the highlighted row.
       if (isImeKeyEvent(event)) return;
+      // A key being recorded for a command: every press is the recorder's, ⌘K and Escape included.
+      if (recorderRef.current.onKeyDown(event)) return;
       const meta = event.metaKey || event.ctrlKey;
       if (meta && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -446,6 +477,13 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
           event.preventDefault();
           moveTo(event.key === 'Home' ? 0 : rowsRef.current.length - 1);
           return;
+        case 'PageDown':
+        case 'PageUp':
+          // A screenful at a time through the full catalogue, as a list box moves.
+          event.preventDefault();
+          event.stopPropagation();
+          moveTo(highlightRef.current + (event.key === 'PageDown' ? PAGE_ROWS : -PAGE_ROWS));
+          return;
         case 'Enter': {
           event.preventDefault();
           event.stopPropagation();
@@ -461,17 +499,34 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
             leaveStage();
           }
           return;
-        case 'Tab':
+        case 'Tab': {
+          // Focus never leaves the search box, so Tab is free to mean the one other thing a row
+          // has: its key. Tab on a command, then the keys it should answer to.
           event.preventDefault();
           event.stopPropagation();
+          const row = rowsRef.current[highlightRef.current];
+          if (row && !event.shiftKey) record(row.entry);
           return;
+        }
         default:
           return;
       }
     };
+    const onKeyUp = (event: KeyboardEvent) => recorderRef.current.onKeyUp(event);
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [run, setOpen, leaveStage]);
+    window.addEventListener('keyup', onKeyUp, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+    };
+  }, [run, setOpen, leaveStage, record]);
+
+  // The row being recorded is the highlighted one; moving the highlight (the pointer can) or
+  // changing the list puts the recorder away rather than leaving it on a row out of sight.
+  const recordingId = recording?.id;
+  useEffect(() => {
+    if (recordingId && activeRow?.entry.id !== recordingId) recorderRef.current.cancel();
+  }, [recordingId, activeRow]);
 
   const placeholder = stage
     ? 'Filter…'
@@ -490,8 +545,13 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
   // only indent them.
   const plain = Boolean(stage) && !rows.some((row) => row.entry.glyph);
   // What the highlighted row has to say that its own line does not show.
-  const detail = activeRow && activeRow.entry.hint && contextOf(activeRow.entry, searching) !== activeRow.entry.hint ? activeRow.entry.hint : '';
+  const detail = recording
+    ? recorderLine(recording)
+    : activeRow && activeRow.entry.hint && contextOf(activeRow.entry, searching) !== activeRow.entry.hint
+      ? activeRow.entry.hint
+      : '';
   const stepsBack = Boolean(stage) || (browsing && !searching);
+  const activeKeyable = Boolean(activeRow) && keyable(activeRow!.entry);
 
   return (
     <div className="dc-palette-backdrop dc-commands-backdrop" onPointerDown={() => setOpen(false)}>
@@ -535,6 +595,11 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
             }}
           />
         </div>
+        {/* What the recorder asks and what it did, for a screen reader: the line under the list is
+            drawn for the eye and hidden from it. */}
+        <span className="dc-sr-only" role="status">
+          {recording ? recorderLine(recording) : said}
+        </span>
 
         {/* Outside the listbox — only options belong in one — and said aloud as the query changes. */}
         <span className="dc-sr-only" role="status">
@@ -570,17 +635,21 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
               )}
               {group.rows.map(({ row, index }) => {
                 const { entry } = row;
-                const context = contextOf(entry, searching);
-                const matched = matchedBy(row);
+                const recordingRow = recording?.id === entry.id && index === highlight ? recording : null;
+                const context = recordingRow ? undefined : contextOf(entry, searching);
+                const matched = recordingRow ? undefined : matchedBy(row);
+                const keys = shownShortcut(entry.id, entry.shortcut);
+                const canKey = keyable(entry);
                 return (
                   <div
                     key={row.key}
                     id={`dc-palette-row-${index}`}
                     role="option"
                     aria-selected={index === highlight}
-                    aria-keyshortcuts={ariaShortcut(entry.shortcut)}
+                    aria-keyshortcuts={ariaShortcut(keys)}
                     className="dc-palette-row"
                     data-quiet={entry.id === SHOW_ALL.id || undefined}
+                    data-recording={recordingRow ? true : undefined}
                     onPointerMove={() => {
                       if (highlightRef.current !== index) setActive(row.key);
                     }}
@@ -592,12 +661,37 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
                     {context && <span className="dc-palette-hint">{context}</span>}
                     {/* Said with the row for a screen reader, which never sees the detail line below. */}
                     {entry.hint && context !== entry.hint && <span className="dc-sr-only">{entry.hint}</span>}
-                    {entry.shortcut && (
-                      <span className="dc-palette-kbd" aria-hidden="true">
-                        {entry.shortcut.split(' ').map((key, i) => (
+                    {recordingRow ? (
+                      // The recorder, where the keys were: what is held so far, or the key in question.
+                      <span className="dc-palette-kbd dc-key-recorder" data-asking={recordingRow.pending ? true : undefined} aria-hidden="true">
+                        {(recordingRow.pending ? recordingRow.pending.shortcut.split(' ') : recordingRow.held).map((key, i) => (
                           <kbd key={`${key}-${i}`}>{key}</kbd>
                         ))}
+                        {!recordingRow.pending && <span className="dc-key-recorder-wait">{recordingRow.held.length > 0 ? '…' : 'Press keys'}</span>}
                       </span>
+                    ) : (
+                      (keys || (canKey && index === highlight)) && (
+                        // The keys are the pointer's way to change them, as Tab is the keyboard's. A
+                        // span, not a button: an option holds no controls, and the row is the option.
+                        <span
+                          className="dc-palette-kbd"
+                          aria-hidden="true"
+                          data-keyable={canKey || undefined}
+                          data-fresh={recorder.fresh === entry.id || undefined}
+                          title={canKey ? (keys ? 'Change its key' : 'Give it a key') : undefined}
+                          onClick={
+                            canKey
+                              ? (event) => {
+                                  event.stopPropagation();
+                                  setActive(row.key);
+                                  record(entry);
+                                }
+                              : undefined
+                          }
+                        >
+                          {keys ? keys.split(' ').map((key, i) => <kbd key={`${key}-${i}`}>{key}</kbd>) : <span className="dc-palette-key-add">Set key</span>}
+                        </span>
+                      )
                     )}
                   </div>
                 );
@@ -608,20 +702,45 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
 
         {/* One reserved line for what the highlighted command does, so the rows above stay one line
             each and the panel does not change height as the highlight moves. */}
-        <div className="dc-palette-detail" aria-hidden="true" hidden={rows.length === 0}>
+        <div className="dc-palette-detail" aria-hidden="true" hidden={rows.length === 0} data-recording={recording ? true : undefined}>
           {detail}
         </div>
         <div className="dc-palette-footer" aria-hidden="true">
-          <span>
-            <kbd>↑</kbd>
-            <kbd>↓</kbd> navigate
-          </span>
-          <span>
-            <kbd>↵</kbd> {activeRow && isPlace(activeRow.entry) ? 'go' : 'run'}
-          </span>
-          <span>
-            <kbd>Esc</kbd> {stepsBack ? 'back' : 'close'}
-          </span>
+          {recording ? (
+            <>
+              {recording.pending && (
+                <span>
+                  <kbd>↵</kbd> use it
+                </span>
+              )}
+              <span>
+                <kbd>Esc</kbd> cancel
+              </span>
+              {chosenKeyFor(recording.id) && (
+                <span>
+                  <kbd>⌫</kbd> {recording.builtIn ? 'built-in key' : 'remove key'}
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              <span>
+                <kbd>↑</kbd>
+                <kbd>↓</kbd> navigate
+              </span>
+              <span>
+                <kbd>↵</kbd> {activeRow && isPlace(activeRow.entry) ? 'go' : 'run'}
+              </span>
+              {activeKeyable && (
+                <span>
+                  <kbd>Tab</kbd> set key
+                </span>
+              )}
+              <span>
+                <kbd>Esc</kbd> {stepsBack ? 'back' : 'close'}
+              </span>
+            </>
+          )}
           <span className="dc-palette-footer-spacer" />
           {others.coverage && <span className="dc-palette-coverage">{others.coverage}</span>}
         </div>
