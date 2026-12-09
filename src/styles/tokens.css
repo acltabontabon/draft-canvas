@@ -67,6 +67,7 @@
   --dc-z-bar: 8; /* focus indicator, presentation bar, quick connect */
   --dc-z-menu: 9; /* context and move menus */
   --dc-z-drawer: 30; /* a sheet over a narrow canvas — under any dialog opened from it */
+  --dc-z-veil: 35; /* a diagram on its way in: over the screens and their sheets, under any dialog */
   --dc-z-modal: 40; /* modal and command-palette backdrops */
   --dc-z-toast: 60;
   --dc-z-prompt: 65; /* clipboard permission card */

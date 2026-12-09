@@ -7,6 +7,7 @@ import { readPreference, writePreference } from '../../../lib/preferences';
 import { relativeTime } from '../../../lib/relativeTime';
 import { useUiStore } from '../../../store/uiStore';
 import { Button } from '../../common/Button';
+import { LoadingMark } from '../../common/DrawingLoader';
 import { Icon } from '../../common/Icon';
 import { ProjectNameDialog } from '../ProjectDialogs';
 import { coverageLine } from '../search/results';
@@ -589,6 +590,8 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
     />
   );
   const [emptyTitle, emptyHint] = listed && shown.entries.length === 0 ? emptyWords() : ['', ''];
+  // The two of those that are a wait and not an answer: the library still being read, a search still running.
+  const emptyWaiting = !host || snapshot === EMPTY || (Boolean(query) && !found);
 
   return (
     <div className="dc-ws" data-rail={rail === 'shown' ? '' : undefined}>
@@ -792,7 +795,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
               <RecentlyDeleted items={deleted} projectName={projectName} onRestore={(item) => void restoreItem(item)} onPurge={(item) => void purgeItem(item)} />
             ) : shown.entries.length === 0 ? (
               <div className="dc-ws-empty">
-                <p className="dc-ws-empty-title">{emptyTitle}</p>
+                <p className="dc-ws-empty-title">{emptyWaiting && <LoadingMark size="line" />}{emptyTitle}</p>
                 {emptyHint && <p className="dc-ws-empty-hint">{emptyHint}</p>}
               </div>
             ) : (

@@ -136,6 +136,26 @@ describe('listing a source in the diagram', () => {
     expect(file().sources).toHaveLength(24);
   });
 
+  it('lists a folder dropped on the canvas without raising a dialog, and only where a drop can hand one over', async () => {
+    const dropped = { kind: 'directory', name: 'shop' };
+    const connectDropped = vi.fn(async (_diagram: string, _source: string, folder: unknown) => (folder === dropped ? { name: 'shop' } : null));
+    const { access } = fakeAccess(FILES, { connectDropped });
+    setSourceAccess(access);
+    const made = await connectFolder({ folder: dropped });
+    expect(made).toEqual({ id: expect.stringMatching(/^src_/), name: 'shop' });
+    expect(access.connect).not.toHaveBeenCalled();
+    expect(connectDropped).toHaveBeenCalledWith(expect.any(String), made!.id, dropped);
+    expect(file().sources).toEqual([{ id: made!.id, name: 'shop' }]);
+    // Not a folder this access can keep: nothing is listed.
+    expect(await connectFolder({ folder: 'not a folder' })).toBeNull();
+    // An access that takes no drops (the desktop shell's) is never asked to pick one instead.
+    const { access: desktop } = fakeAccess();
+    setSourceAccess(desktop);
+    expect(await connectFolder({ folder: dropped })).toBeNull();
+    expect(desktop.connect).not.toHaveBeenCalled();
+    expect(file().sources).toHaveLength(1);
+  });
+
   it('lists a picked folder and forgets a pick the diagram cannot list', async () => {
     const { access, forgotten } = fakeAccess();
     setSourceAccess(access);

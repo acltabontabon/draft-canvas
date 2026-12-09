@@ -431,7 +431,9 @@ test.describe('context menu — multi-selection contents and commands', () => {
     await expect(menuItem(page, 'Delete')).toBeVisible();
     // …plus one shared open point about both connectors, which any selection may raise.
     await expect(menuItem(page, 'Add open point…')).toBeVisible();
-    await expect(menu(page).getByRole('menuitem')).toHaveCount(3);
+    // Those three, and the row every menu ends with for what it leaves out.
+    await expect(menu(page).getByRole('menuitem', { name: /^More…/ })).toBeVisible();
+    await expect(menu(page).getByRole('menuitem')).toHaveCount(4);
   });
 
   test('Group into boundary, then Ungroup, both from the menu', async ({ page }) => {
@@ -515,6 +517,23 @@ test.describe('context menu — keyboard-only operation', () => {
     await page.locator('.dc-node').first().click();
     await page.keyboard.press('ContextMenu');
     await expect(menu(page)).toBeVisible();
+  });
+
+  test('More… opens the palette on the shape, and closing it gives focus back to where the menu was opened', async ({ page }) => {
+    await newCanvas(page, 'Context menu more focus');
+    await create(page, 'Service', { x: 400, y: 300 });
+    await page.locator('.dc-node').first().click();
+    const opener = await page.evaluateHandle(() => document.activeElement);
+    await page.keyboard.press('Shift+F10');
+    await menu(page).getByRole('menuitem', { name: /^More…/ }).click();
+    await expect(page.locator('.dc-palette-stage')).toBeVisible();
+    // Out of the shape's commands to the whole palette, then closed.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-palette-stage')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-palette')).toHaveCount(0);
+    // The menu and the palette closed in one render once, and focus fell to the page body.
+    expect(await opener.evaluate((element) => element === document.activeElement && element !== document.body)).toBe(true);
   });
 
   test('Escape closes the keyboard-opened menu with no change', async ({ page }) => {

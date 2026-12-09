@@ -337,7 +337,8 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
         return;
       }
       const ctx = buildContext();
-      const root = stageRootRef.current ?? picked.id;
+      // A stage of commands (a menu's **More…**) is not one command's argument: what was chosen is.
+      const root = stageRef.current?.commands ? picked.id : (stageRootRef.current ?? picked.id);
       // Close first: a command that opens another dialog must not end up underneath this one,
       // and a command that throws must never leave the overlay stuck open.
       // A dialog this command opens is mounted in the same render that closes the palette.
@@ -346,10 +347,11 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
       // The list was built a moment ago; what applies is asked again now. The diagram may have gone
       // view-only, a presentation started, or the selection changed since, in ways the list above
       // does not re-read. A command the registry no longer offers does not run, and its current
-      // form is the one that does. Places check their own target (`search.ts`); a stage's options
-      // were made by the command that just ran.
+      // form is the one that does. Places check their own target (`search.ts`); a picker's options
+      // were made by the command that just ran, but a stage of commands (a menu's **More…**) lists
+      // commands gathered when the menu was pressed, so those are asked again like any other.
       let entry = picked;
-      if (!stageRef.current && !isPlace(picked)) {
+      if ((!stageRef.current || stageRef.current.commands) && !isPlace(picked)) {
         const applicable = commandsFor(ctx);
         const sameId = picked.id.startsWith(TECHNOLOGY_PREFIX) ? 'add-service' : picked.id;
         const live = applicable.find((command) => command.id === sameId);

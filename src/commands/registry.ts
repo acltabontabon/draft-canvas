@@ -1174,8 +1174,23 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       id: 'about',
       title: 'About Draft Canvas',
       group: 'canvas',
-      keywords: ['version', 'update', 'info'],
+      keywords: ['version', 'update', 'info', 'licence', 'license', 'support'],
       run: (inner) => inner.ui.setAboutOpen(true),
+    },
+    // The two other sections of About, each a press away once it is open; here for whoever asks by name.
+    {
+      id: 'whats-new',
+      title: 'What’s new in Draft Canvas',
+      group: 'canvas',
+      keywords: ['release', 'changes', 'changelog', 'new', 'version'],
+      run: (inner) => inner.ui.setAboutOpen(true, 'whats-new'),
+    },
+    {
+      id: 'release-history',
+      title: 'Release history',
+      group: 'canvas',
+      keywords: ['releases', 'changelog', 'versions', 'previous', 'older'],
+      run: (inner) => inner.ui.setAboutOpen(true, 'history'),
     },
   );
   // Draft Canvas Preview on the web: copy diagrams to Stable (`ui/Library/BringToStable.tsx`).
@@ -2692,6 +2707,8 @@ const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   'shortcuts',
   'open-docs',
   'about',
+  'whats-new',
+  'release-history',
 ]);
 
 /** Whether `command` leaves the document as it is — what a shared (read-only) diagram may offer. */

@@ -4,28 +4,31 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { whatsNew } from './scripts/changelog.mjs';
+import { journal } from './scripts/changelog.mjs';
 // With their extensions: the config is loaded by Node itself, which resolves no other way.
 import { endpointOrigin } from './src/collab/relayEndpoint.ts';
 import { readPolicy } from './src/collab/relayPolicy.ts';
 import { relayFor } from './src/lib/channel.ts';
 
 /**
- * About → What's New, read out of CHANGELOG.md at build time — never a second copy of the words, and
- * never a fetch at startup. `virtual:release-highlights` is this build's releases and their marked
- * highlights, already filtered to the platform it's for: the web build carries no desktop copy and
- * the desktop build no web copy. A malformed changelog fails the build, naming the line.
+ * About's releases, read out of CHANGELOG.md at build time — never a second copy of the words, and
+ * never a fetch at startup. `virtual:release-highlights` is this build's releases as What's New and
+ * Release History list them (headline, introduction, marked highlights); `virtual:release-notes` is
+ * each one's notes in full, a module of its own so About opens without them and a release's page
+ * asks for them. Both are already filtered to the platform they're for: the web build carries no
+ * desktop copy and the desktop build no web copy. A malformed changelog fails the build, naming the line.
  */
 function releaseHighlights(platform: 'desktop' | 'web'): Plugin {
-  const id = 'virtual:release-highlights';
+  const modules: Record<string, 'releases' | 'notes'> = { 'virtual:release-highlights': 'releases', 'virtual:release-notes': 'notes' };
   const changelog = fileURLToPath(new URL('./CHANGELOG.md', import.meta.url));
   return {
     name: 'draft-canvas-release-highlights',
-    resolveId: (source) => (source === id ? `\0${id}` : undefined),
+    resolveId: (source) => (source in modules ? `\0${source}` : undefined),
     load(source) {
-      if (source !== `\0${id}`) return undefined;
+      const part = source.startsWith('\0') ? modules[source.slice(1)] : undefined;
+      if (!part) return undefined;
       this.addWatchFile(changelog);
-      return `export default ${JSON.stringify(whatsNew(readFileSync(changelog, 'utf8'), platform))};`;
+      return `export default ${JSON.stringify(journal(readFileSync(changelog, 'utf8'), platform)[part])};`;
     },
   };
 }
@@ -303,6 +306,11 @@ export default defineConfig(({ mode, command }) => {
       target: 'es2022',
       outDir: desktop ? 'dist-desktop' : 'dist',
       sourcemap: !desktop,
+      // The canvas's pointers at 2x (`src/styles/cursors/*-2x.png`) stay files. Inlined, all 32 rode
+      // in the editor's stylesheet for everyone, about 64 kB, for the displays at exactly 2x that
+      // ask for one; as files each is fetched when its cursor is first shown there. The SVGs beside
+      // them are small enough to inline and do, so a pointer never waits on the network.
+      assetsInlineLimit: (file) => (/[\\/]styles[\\/]cursors[\\/].+\.png$/.test(file) ? false : undefined),
       rollupOptions: {
         output: {
           // The canvas engine and the syntax highlighter are both large and

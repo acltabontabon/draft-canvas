@@ -134,6 +134,46 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Memoized routing and crossing plans must not retain planner scratch data through closures.
   Build returned lookup objects in module-level functions, as `planOf` in `crossings.ts` does.
 
+### Waiting
+
+- There is one sign for waiting: `LoadingMark` (`ui/common/DrawingLoader.tsx`), the product's mark
+  drawing itself. A screen still arriving is `DrawingLoader`; a line that says something is on its
+  way is `Loading`, or the mark with `size="line"` before the words already there. No spinner,
+  and no second animation for a wait. It moves by `transform` and `opacity` only, so it keeps
+  moving while the page's own thread is busy; do not draw it with stroke dashes or as an SVG.
+- A diagram arrives behind the opening veil (`ui/common/OpeningVeil.tsx`), and the screen it
+  replaces leaves under it: neither is a cut. A door in `useDocumentSession.ts` awaits `coverFor`
+  last before the block that puts the document into the editor (it raises `uiStore.opening` and
+  waits out the veil's fade in, `store/openingCover.ts`), `arriveWith` holds the veil, and
+  `canvas/OpeningWatch.tsx` lowers it once every shape is measured and the opening fit is applied.
+  `opening` is transient: never saved, undone, shared or exported. A new way to put a diagram on
+  screen does both; nothing else raises the veil, and the canvas already on screen taking a newer
+  copy of itself never does.
+- That fade in (`--dc-dur-fast`) is the only wait the veil may add to an open, and none where
+  there is no veil or motion is reduced. It is never left up: it is paint only and never takes the
+  pointer, a superseded open lowers its own, an `ErrorBoundary` that catches lowers it, so does
+  leaving the diagram, and `OPENING_HANG_MS` is only a hang guard. `OpeningWatch` is mounted only while a diagram is
+  arriving: `useNodesInitialized` looks over every node on each canvas update.
+
+### About and release notes
+
+- About, What's New, a release's page and Release History are one dialog (`ui/About/`), in one
+  panel that keeps its size: never a dialog on a dialog. Where someone is, and how they get back,
+  is `releases/navigation.ts`, pure; the dialog draws it and puts scroll and focus where each move
+  leaves them. A release's page goes back to the section that opened it, at the line and with the
+  search it was left with.
+- Every word of a release comes from `CHANGELOG.md` through `journal` (`scripts/changelog.mjs`):
+  headline, introduction, highlights, the drawing it names and its notes. Nothing is fetched and
+  nothing is written a second time; a release that said nothing about itself shows only what it
+  has. `virtual:release-notes` stays a chunk of its own, loaded on first ask.
+- The installed version is "Installed", never the latest. A newer one is mentioned only from what
+  the app already knows (`releases/standing.ts`): the web app's fetched build, the desktop
+  updater's last answer.
+- Support is one link in About, shown only when `supportDestination` (`lib/support.ts`) accepts
+  `PRODUCT.support`. No reminder, prompt, payment code or record of a press, anywhere.
+- A release's drawing is one named in `ui/About/sketchNames.ts` and drawn in `illustrations.tsx`, with
+  theme tokens. No screenshots or remote images in the dialog.
+
 ### Open points, connectors and presentation
 
 - Open points are root-only metadata attached by element id. They must not affect routing, node
@@ -540,7 +580,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - A source's folder is reached only through a reader someone handed over, and there are three:
   the CLI's (`cli/repo.ts`), the desktop shell's (`src-tauri/src/sources/`, asked through
   `desktop/sources.ts`) and the browser's over a picked folder (`sources/directoryReader.ts`).
-  The person picks every folder, in the system's or the browser's own dialog. Nothing matches a
+  The person picks every folder, in the system's or the browser's own dialog, or by dropping it on
+  the canvas where the browser hands the drop over as a folder handle (`ui/Editor/sourceDrop.ts`,
+  `SourceAccess.connectDropped`); the page never takes a path from a drop. Nothing matches a
   folder to a source, and where a browser has no folder picker there is no polyfill: a source comes
   in as a snapshot file (`sources/storage.ts`'s `importSnapshot`).
 - All three read a source by one set of rules, so one folder is one snapshot whichever read it:

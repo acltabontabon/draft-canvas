@@ -91,6 +91,12 @@ export interface CommandContext {
 export interface CommandStage {
   prompt: string;
   options: CommandOption[];
+  /**
+   * The options are commands in their own right, gathered for one target (a right-click menu's
+   * **More…**), not the argument of the command that opened the stage: history records the one
+   * chosen, and a picker it opens is that command's.
+   */
+  commands?: boolean;
 }
 
 export interface CommandOption {
