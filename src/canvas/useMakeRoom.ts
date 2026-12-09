@@ -111,6 +111,17 @@ export function useMakeRoom(paneRef: RefObject<HTMLDivElement | null>): void {
     const onPointerCancel = (event: PointerEvent) => {
       if (active && event.pointerId === active.pointerId) stop(false);
     };
+    // A release that never arrives: the pointer taken by a system dialog, or the window left with
+    // the button down and let go elsewhere. Nobody chose where the room ends, so it is given up, as
+    // Escape gives it up and as a shape drag is (`Canvas.tsx`). Left open, the undo bracket and
+    // `interactionActive` stayed set (the keyboard, a collaborator's changes and an agent's writes
+    // all wait on that) and the next move of a mouse with no button down went on pushing shapes.
+    const onLostCapture = (event: PointerEvent) => {
+      if (active && event.pointerId === active.pointerId) stop(false);
+    };
+    const onBlur = () => {
+      if (active) stop(false);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -127,14 +138,18 @@ export function useMakeRoom(paneRef: RefObject<HTMLDivElement | null>): void {
     pane.addEventListener('pointermove', onPointerMove, true);
     pane.addEventListener('pointerup', onPointerUp, true);
     pane.addEventListener('pointercancel', onPointerCancel, true);
+    pane.addEventListener('lostpointercapture', onLostCapture, true);
     pane.addEventListener('click', onClick, true);
     window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('blur', onBlur);
     return () => {
       pane.removeEventListener('pointerdown', onPointerDown, true);
       pane.removeEventListener('pointermove', onPointerMove, true);
       pane.removeEventListener('pointerup', onPointerUp, true);
       pane.removeEventListener('pointercancel', onPointerCancel, true);
+      pane.removeEventListener('lostpointercapture', onLostCapture, true);
       window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('blur', onBlur);
       // After the click that follows the releasing pointerup has been swallowed.
       window.setTimeout(() => pane.removeEventListener('click', onClick, true), 0);
       if (active?.axis) {
