@@ -1,12 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument, createNode } from '../../src/document/factory';
 import { addNodes } from '../../src/document/operations';
-import { LibraryClient, inPagePorts } from '../../src/library/client';
+import { LibraryClient, inPagePorts, type ClientPort } from '../../src/library/client';
+import type { FromWorker, Port, ToWorker } from '../../src/library/protocol';
 import { serveLibrary } from '../../src/library/serve';
 
 function client(): LibraryClient {
   return new LibraryClient(() => {
     const { page, worker } = inPagePorts();
+    serveLibrary(worker);
+    return page;
+  });
+}
+
+/**
+ * A client whose messages reach the worker together when they were sent in one turn, in the order
+ * sent. `inPagePorts` gives each message a timer of its own, and a timer set a millisecond after
+ * another can fire a turn of the event loop later: the queue takes its next job in between, so
+ * whether one request was "still waiting when a newer one came" was decided by the clock. On a slow
+ * runner the second of three searches was answered before the third arrived.
+ */
+function clientSendingTogether(): LibraryClient {
+  return new LibraryClient(() => {
+    let sent: ToWorker[] = [];
+    const page: ClientPort = {
+      onmessage: null,
+      postMessage: (message) => {
+        if (sent.push(message) > 1) return;
+        setTimeout(() => {
+          const batch = sent;
+          sent = [];
+          for (const each of batch) worker.onmessage?.({ data: each });
+        }, 0);
+      },
+    };
+    const worker: Port<ToWorker, FromWorker> = { onmessage: null, postMessage: (message) => setTimeout(() => page.onmessage?.({ data: message }), 0) };
     serveLibrary(worker);
     return page;
   });
@@ -41,7 +69,7 @@ describe('library worker scheduling', () => {
   });
 
   it('answers only the newest of the searches still waiting', async () => {
-    const library = client();
+    const library = clientSendingTogether();
     library.rows([{ id: 'a', name: 'Orders', activity: 0 }]);
     const [first, second, third] = await Promise.all([library.search('o'), library.search('or'), library.search('orders')]);
     // The first ran at once; the second was still waiting when the third came.
@@ -52,7 +80,7 @@ describe('library worker scheduling', () => {
   });
 
   it('answers a related request still waiting when a newer search comes', async () => {
-    const library = client();
+    const library = clientSendingTogether();
     library.rows([{ id: 'a', name: 'Orders', activity: 0 }]);
     // The first search runs at once; the related request waits behind it in the same queue, and the
     // second search used to clear that queue whole, leaving the related request unanswered.
