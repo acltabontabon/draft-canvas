@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { newCanvas, create, reopenAfterReload, cameraAtRest, cameraWritesDuring } from './canvas';
+import { newCanvas, create, reopenAfterReload, cameraAtRest, cameraWritesDuring, revealedHandle } from './canvas';
 
 /**
  * Looking inside a shape, drawing there, and coming back out — through the real UI.
@@ -137,9 +137,7 @@ async function noDepthMotion(page: Page): Promise<void> {
 async function connectToMeasuredHandle(page: Page): Promise<void> {
   const source = page.locator('.dc-node').nth(0);
   const target = page.locator('.dc-node').nth(1);
-  await page.mouse.move(1, 1);
-  await source.hover();
-  const from = (await source.locator('[data-handleid="right@1"]').boundingBox())!;
+  const from = await revealedHandle(page, source, source.locator('[data-handleid="right@1"]'));
   const targetHandle = target.locator('[data-handleid="right@1"]');
   const to = (await targetHandle.boundingBox())!;
   const zoom = await page.locator('.react-flow__viewport').evaluate((viewport) =>

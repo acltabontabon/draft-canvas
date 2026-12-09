@@ -106,19 +106,29 @@ export async function create(page: Page, tool: string, at: { x: number; y: numbe
   await expect(editor).toHaveCount(0);
 }
 
-/** Drags from a node's right-hand handle onto another node. */
-export async function connect(page: Page, fromIndex: number, toIndex: number) {
-  const source = page.locator('.dc-node').nth(fromIndex);
+/**
+ * Where a shape's connection handle is on screen, once it can be pressed: the right-hand one
+ * unless another is named. Every drag that starts on a handle asks here first.
+ */
+export async function revealedHandle(page: Page, source: Locator, grip: Locator = source.locator('.dc-handle').nth(1)) {
   // Off and back on: a drag that just ended over this shape leaves the pointer exactly where
   // `hover()` would put it, and WebKit only refreshes hover on real movement — so the handles stay
   // hidden and the next drag starts on bare canvas.
   await page.mouse.move(1, 1);
   await source.hover();
-  // Revealed by the hover, which can land a frame late on a busy machine: a press before then
-  // lands on the shape and moves it instead of drawing a connector.
-  const grip = source.locator('.dc-handle').nth(1);
+  // Revealed by the hover, as a transition: until its first frame the handle is still hidden to a
+  // hit test, and its centre sits on the shape's edge, over the canvas or a connector already
+  // leaving it. A press sent before that frame (a busy CI runner) lands there, the shape is no
+  // longer hovered, and no connector is drawn. Held at its first instant, the transition fails
+  // every drag that skips this wait.
   await expect(grip).toBeVisible();
-  const handle = (await grip.boundingBox())!;
+  return (await grip.boundingBox())!;
+}
+
+/** Drags from a node's right-hand handle onto another node. */
+export async function connect(page: Page, fromIndex: number, toIndex: number) {
+  const source = page.locator('.dc-node').nth(fromIndex);
+  const handle = await revealedHandle(page, source);
   const target = (await page.locator('.dc-node').nth(toIndex).boundingBox())!;
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();

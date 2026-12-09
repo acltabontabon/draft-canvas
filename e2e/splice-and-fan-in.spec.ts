@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { newCanvas, nextFrames } from './canvas';
+import { newCanvas, nextFrames, revealedHandle } from './canvas';
 
 /** Putting a shape into a connector, taking it back out with ⌥⌫, and connecting several at once. */
 
@@ -85,8 +85,7 @@ test('dragging from one of several selected shapes connects them all', async ({ 
     useEditorStore.getState().setSelection({ nodes: selected, edges: [] });
   }, [ids.Orders!, ids.Billing!, ids.Shipping!]);
   const source = page.locator(`.react-flow__node[data-id="${ids.Orders}"]`);
-  await source.hover();
-  const handle = (await source.locator('.dc-handle').nth(1).boundingBox())!;
+  const handle = await revealedHandle(page, source);
   const target = await centre(page, ids.Store!);
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
