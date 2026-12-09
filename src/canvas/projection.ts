@@ -79,7 +79,7 @@ export function projectNodes(
       return existing;
     }
     changed = true;
-    return {
+    const next: DraftRfNode = {
       id: node.id,
       type: NODE_COMPONENT,
       position: { x: node.x, y: node.y },
@@ -91,7 +91,16 @@ export function projectNodes(
       selectable: options.interactive,
       connectable: options.interactive,
       data: { id: node.id },
-    } satisfies DraftRfNode;
+    };
+    // What React Flow measured of the shape goes with it while its size is the same. A node handed
+    // over without it is one React Flow has never measured: it forgets where the handles are and
+    // waits for its resize observer to say, and until that answers (the next frame at best, and a
+    // long one on a large diagram) a press on a handle of that shape starts nothing at all. Every
+    // selection, undo, nudge and change from outside used to put each shape it touched through
+    // that, and be measured again, twelve handles a shape, to learn what it already knew.
+    // `DraftNodeView` asks for a new measurement when the handles themselves move.
+    if (existing?.measured && existing.width === node.width && existing.height === node.height) next.measured = existing.measured;
+    return next;
   });
 
   return changed ? projected : (previous as DraftRfNode[]);

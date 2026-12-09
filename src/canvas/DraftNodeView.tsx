@@ -229,17 +229,6 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     [],
   );
 
-  // Handles move with the node's size, so React Flow has to re-measure them — when the size changes,
-  // not when the node mounts: React Flow measures a new node itself, every node that appeared in one
-  // batch. Asking here on mount as well made opening a diagram one store update per node, and every
-  // update re-runs every handle's and connector's selector: a 2.2 s freeze opening 500 shapes, 9 s at 1,000.
-  const measuredSize = useRef<string | null>(null);
-  useEffect(() => {
-    const size = `${node?.width}x${node?.height}`;
-    if (measuredSize.current !== null && measuredSize.current !== size) updateNodeInternals(id);
-    measuredSize.current = size;
-  }, [id, node?.width, node?.height, updateNodeInternals]);
-
   // `Enter` asks a node to start editing — there is no ref-based imperative
   // API into this memoized component, so a transient id in `uiStore` is the
   // simplest hook, cleared as soon as it has been acted on. Consuming a
@@ -368,6 +357,26 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       ),
     [bandTop, bandBottom, bandLeft, bandRight, bandGlyphTop, effectiveWidth, acrossStart, acrossLength],
   );
+
+  // Handles move with the node's size, so React Flow has to re-measure them — when the size changes,
+  // not when the node mounts: React Flow measures a new node itself, every node that appeared in one
+  // batch. Asking here on mount as well made opening a diagram one store update per node, and every
+  // update re-runs every handle's and connector's selector: a 2.2 s freeze opening 500 shapes, 9 s at 1,000.
+  //
+  // They also move, or change in number, in a box that stays the same size: a glyph grows into the
+  // room its words leave, a shape becomes another kind. React Flow keeps what it measured while the
+  // box is the same (`projection.ts` carries it along), so it is told of those here too. Not while
+  // the box is being resized by hand: its own observer measures every frame of that.
+  const handleCount = handleAnchorsOf(node?.type).length;
+  const settledSize = node !== undefined && effectiveWidth === node.width && effectiveHeight === node.height;
+  const measuredAs = useRef<{ size: string; styles: unknown; count: number } | null>(null);
+  useEffect(() => {
+    if (!settledSize) return;
+    const size = `${effectiveWidth}x${effectiveHeight}`;
+    const last = measuredAs.current;
+    if (last !== null && (last.size !== size || last.styles !== handleStyles || last.count !== handleCount)) updateNodeInternals(id);
+    measuredAs.current = { size, styles: handleStyles, count: handleCount };
+  }, [id, effectiveWidth, effectiveHeight, handleStyles, handleCount, settledSize, updateNodeInternals]);
 
   /**
    * React Flow passes a fresh `positionAbsoluteX`/`positionAbsoluteY` prop into
