@@ -413,6 +413,20 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Fixed
 
+- **A file changed while it is being saved** — A save asks before replacing a file that Git, a sync
+  client or another program changed while the save was being written. The file was checked only
+  before the write began, so a change that landed during it, most likely on a slow or network
+  disk, was replaced without a question.
+- **A recovery copy that can't be written** — When the copy kept of unsaved work can't be written
+  (a full disk, for one), the corner of the canvas says so until one is, and Draft Canvas keeps
+  trying. It failed silently, which for a Quick Draft meant nothing was kept at all.
+- **Connected sources of a file that is away** — A diagram that is not in its folder when Draft
+  Canvas starts, as on a Git branch that is not checked out, keeps the folders connected to it.
+  They were forgotten, to be picked again one by one when the file came back.
+- **AI agents and a busy canvas** — Home, Open and New answer at once while an agent's change is
+  waiting for you to finish a drag or a word; they did nothing for up to 8 seconds. An agent is
+  told at once that a diagram being presented is busy, and no longer writes over a file that
+  would be repaired on opening before you have seen what the repair is.
 - **No browser menu on right-click** — Right-clicking where Draft Canvas has no menu of its own
   (Home, the toolbar, the empty part of a panel) showed the webview's: Back, Refresh, Save as and
   Print. It no longer appears. Text fields keep the system's menu for cut, copy, paste and spelling.
