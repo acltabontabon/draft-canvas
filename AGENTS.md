@@ -131,6 +131,11 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   need them are mounted only while their feature is on, as `canvas/BuildUpStyles.tsx` and
   `canvas/StoryStyles.tsx` do (`tests/performance.test.ts` holds the build-up and story names out
   of the always-loaded sheets).
+- An `opacity` or `transform` transition runs on a compositor layer of the element's own, and
+  whatever overlaps a composited layer gets one too. On chrome every shape or connector carries,
+  Select all does it to all of them at once: 6,000 handle fades, and the hit rings of 4,000 resize
+  handles, froze a large canvas for seconds. Such chrome must step back for a bulk change or a bulk
+  selection, as `canvas/bulkSelection.ts` does, and one shape's must stay exactly as it is.
 - Memoized routing and crossing plans must not retain planner scratch data through closures.
   Build returned lookup objects in module-level functions, as `planOf` in `crossings.ts` does.
 

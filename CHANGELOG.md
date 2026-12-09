@@ -342,6 +342,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Gateway** — A Gateway no longer draws a small arrow of its own leading in, which read as a
   second arrowhead on the end of any connector into it. The gate now stands on the shape's edge,
   so a connector arrives at it. Its connection points have not moved.
+- **Select all on a large diagram** — Selecting everything on a diagram of hundreds of shapes, and
+  clearing that selection, no longer freezes the canvas for seconds. The connection points of many
+  shapes selected together appear and go at once; one shape's still fade.
 
 #### Removed
 

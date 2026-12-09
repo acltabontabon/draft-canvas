@@ -136,6 +136,23 @@ async function pickContainer(context: ScenarioContext): Promise<Box> {
   return chosen;
 }
 
+/**
+ * Presses `key` and follows it until the canvas shows every shape selected, or none, and two frames
+ * have passed since. The second frame can start only once the first has been committed, so the wait
+ * takes in the painting a bulk selection causes and not only its script.
+ */
+async function pressAndSee(page: Page, key: string, selected: boolean): Promise<number> {
+  const started = Date.now();
+  await page.keyboard.press(key);
+  await page.waitForFunction(
+    `(document.querySelector('.dc-node[data-selected="true"]') !== null) === ${selected}`,
+    undefined,
+    { timeout: 120_000 },
+  );
+  await settle(page, 2);
+  return Date.now() - started;
+}
+
 const STEPS = 90;
 
 /** Wait for the actual transition to finish rather than padding its 640 ms with idle frames. */
@@ -661,6 +678,23 @@ export const SCENARIOS: Scenario[] = [
       return { clicked: (nodes as Box[]).length };
     },
     restore: ({ page }) => page.keyboard.press('Escape'),
+  },
+  {
+    id: 'select-all',
+    title: 'Select everything, then clear the selection (bulk selection)',
+    tailMs: 600,
+    async prepare({ page }) {
+      await page.locator('.dc-canvas').first().focus();
+      return {};
+    },
+    // Every shape shows its ring, resize handles and twelve connection handles at once, and every
+    // connector its halo and end handles: the cost is what the browser draws, far more than script,
+    // so each key is timed to the frame that shows it (`pressAndSee`).
+    async run({ page }) {
+      const selectMs = await pressAndSee(page, 'ControlOrMeta+a', true);
+      const clearMs = await pressAndSee(page, 'Escape', false);
+      return { selectMs, clearMs };
+    },
   },
   {
     id: 'type-label',
