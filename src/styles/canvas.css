@@ -19,12 +19,59 @@
   background: transparent;
 }
 
+/*
+ * The canvas's own pointers (`styles/cursors.css`, drawn in `scripts/cursors.mjs`). A rule asks for
+ * one by custom property with the system's keyword after it: `var(--dc-cursor-connect, crosshair)`.
+ * The properties are set only where the family is on, so for a finger, under forced colours and for
+ * someone who chose the system's pointer the keyword is what shows, as it was before the family.
+ * Only what is drawn on gets one: text, buttons and every panel keep the system's.
+ *
+ * React Flow puts the pane's cursor on a `::before` that covers it, so its own grab and pointer are
+ * not inherited by the whole flow. A rule for the pane that does not also name the `::before` is
+ * never seen: every one below names both.
+ */
+
 /* Empty canvas is not a target: a click on it only clears the selection, and a drag is a marquee.
    React Flow gives the pane a pointing hand while a marquee can start from it (`selectionOnDrag`),
-   which read as "click here" over nothing, against the grab on shapes and the crosshair of an armed
-   tool. The armed tool, the Pencil, Present and a recovery arrow set their own, further down. */
-.dc-canvas .react-flow__pane.selection {
-  cursor: default;
+   which read as "click here" over nothing, against the pointer on shapes and the crosshair of an
+   armed tool. The armed tool, the Pencil, Present and a recovery arrow set their own, further down. */
+.dc-canvas .react-flow__pane.selection,
+.dc-canvas .react-flow__pane.selection::before {
+  cursor: var(--dc-cursor-default, default);
+}
+
+/* A shape: the pointer with its dot over one that can be picked up, the card while it is held. The
+   hand is left to mean one thing, the view. `:where` keeps these under every rule further down
+   that a tool or a mode sets on a shape, whichever sheet it is in. */
+:where(.dc-canvas) .react-flow__node {
+  cursor: var(--dc-cursor-default, default);
+}
+
+:where(.dc-canvas) .react-flow__node.draggable,
+:where(.dc-canvas) .react-flow__nodesselection-rect {
+  cursor: var(--dc-cursor-hover, grab);
+}
+
+:where(.dc-canvas) .react-flow__node.draggable.dragging,
+:where(.dc-canvas) .react-flow__nodesselection-rect:active {
+  cursor: var(--dc-cursor-move, grabbing);
+}
+
+/* A resize handle: one drawing, turned. */
+:where(.dc-canvas) .react-flow__resize-control:is(.left, .right) {
+  cursor: var(--dc-cursor-ew, ew-resize);
+}
+
+:where(.dc-canvas) .react-flow__resize-control:is(.top, .bottom) {
+  cursor: var(--dc-cursor-ns, ns-resize);
+}
+
+:where(.dc-canvas) .react-flow__resize-control:is(.top.left, .bottom.right) {
+  cursor: var(--dc-cursor-nwse, nwse-resize);
+}
+
+:where(.dc-canvas) .react-flow__resize-control:is(.bottom.left, .top.right) {
+  cursor: var(--dc-cursor-nesw, nesw-resize);
 }
 
 /* The whole diagram on its own compositor layer. Without it a pan moved an uncomposited transform,
@@ -442,7 +489,7 @@
 /* ---------------------------------------------------------------- edges -- */
 
 .react-flow__edge-interaction {
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 /* The click band around a connector: 12px on screen at every zoom (the 12-unit attribute is the
@@ -459,7 +506,7 @@
 
 /* Present keeps its own reveals on hover but has nothing to select. */
 .dc-editor:not([data-authoring]) .react-flow__edge-interaction {
-  cursor: default;
+  cursor: var(--dc-cursor-default, default);
 }
 
 /* A connector's relationship caption belongs to it: clicking the words selects it, like its label.
@@ -475,10 +522,15 @@
   text-shadow: 0 0 3px var(--dc-canvas);
   white-space: pre;
   pointer-events: all;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
   -webkit-user-select: none;
   user-select: none;
   transition: opacity 180ms ease;
+}
+
+/* A connection point: the start of a connector, drawn as one. */
+.dc-canvas .react-flow__handle.connectionindicator {
+  cursor: var(--dc-cursor-connect, crosshair);
 }
 
 /* A node's connection handle sits over the last stretch of every arrow; while the pointer is really
@@ -486,7 +538,25 @@
    attribute sits on that one handle (`Canvas.tsx`'s `setHover`), never on the canvas: every handle in
    the diagram would be restyled each time it came or went. */
 .dc-canvas .react-flow__handle[data-edge-hover] {
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
+}
+
+/* While a connector is being drawn (`data-connecting`, written by `Canvas` for the length of the
+   drag and never rendered): the line itself ends at the pointer, so the pointer is only a ring to
+   aim with, and it fills over what will take the connector. That is any shape but the one the
+   line left (a drop anywhere on a shape connects to it) and the point React Flow marks. Before,
+   the cursor was whatever lay underneath, by turns. */
+.dc-canvas[data-connecting] .react-flow__pane,
+.dc-canvas[data-connecting] .react-flow__pane::before,
+.dc-canvas[data-connecting] .react-flow__node,
+.dc-canvas[data-connecting] .react-flow__edge-interaction,
+.dc-canvas[data-connecting] .react-flow__handle {
+  cursor: var(--dc-cursor-connecting, crosshair);
+}
+
+.dc-canvas[data-connecting] .react-flow__node:not([data-connect-from]) .dc-node:not([data-type='group']),
+.dc-canvas[data-connecting] .react-flow__handle.connectingto.valid {
+  cursor: var(--dc-cursor-land, crosshair);
 }
 
 /* The chips of one connector: no box of their own, only a name `edgePick.ts` can find. */
@@ -645,7 +715,7 @@
   border-radius: 50%;
   background: var(--dc-canvas);
   border: 1.5px solid var(--dc-selection);
-  cursor: move;
+  cursor: var(--dc-cursor-hover, move);
   touch-action: none;
   /* The label-renderer portal that hosts this sets `pointer-events: none` on
   itself so it never blocks the pane underneath — opt back in explicitly,
@@ -687,7 +757,12 @@
   border: 1.5px solid var(--dc-selection);
   touch-action: none;
   pointer-events: all;
-  cursor: move;
+  cursor: var(--dc-cursor-hover, move);
+}
+
+.dc-edge-endpoint:active,
+.dc-edge-bend:active {
+  cursor: var(--dc-cursor-move, move);
 }
 
 .dc-edge-bend::before {
@@ -716,13 +791,13 @@
 .dc-edge-bend[data-kind='run'][data-level='true'] {
   width: var(--dc-bar-long);
   height: var(--dc-bar-short);
-  cursor: row-resize;
+  cursor: var(--dc-cursor-ns, row-resize);
 }
 
 .dc-edge-bend[data-kind='run'][data-level='false'] {
   width: var(--dc-bar-short);
   height: var(--dc-bar-long);
-  cursor: col-resize;
+  cursor: var(--dc-cursor-ew, col-resize);
 }
 
 .dc-edge-bend[data-kind='add'] {
@@ -730,7 +805,7 @@
   height: 7px;
   border-radius: 50%;
   border-color: color-mix(in srgb, var(--dc-selection) 55%, transparent);
-  cursor: copy;
+  cursor: var(--dc-cursor-hover, copy);
 }
 
 .dc-edge-bend:hover {
@@ -3506,8 +3581,9 @@
 }
 
 .dc-canvas[data-recovery-connecting='true'] .react-flow__pane,
+.dc-canvas[data-recovery-connecting='true'] .react-flow__pane::before,
 .dc-canvas[data-recovery-connecting='true'] .react-flow__node {
-  cursor: crosshair;
+  cursor: var(--dc-cursor-connecting, crosshair);
 }
 
 .dc-recovery-connect-ghost {
@@ -4501,17 +4577,20 @@
 /* Make room (`canvas/useMakeRoom.ts`): the tool in hand shows as its cursor; its drag as the band of
    room being opened, edged by the line everything past it is pushed from. */
 .dc-canvas[data-make-room] .react-flow__pane,
+.dc-canvas[data-make-room] .react-flow__pane::before,
 .dc-canvas[data-make-room] .react-flow__node,
 .dc-canvas[data-make-room] .react-flow__edge {
-  cursor: crosshair;
+  cursor: var(--dc-cursor-precision, crosshair);
 }
 
-.dc-canvas[data-make-room='x'] :is(.react-flow__pane, .react-flow__node, .react-flow__edge) {
-  cursor: col-resize;
+.dc-canvas[data-make-room='x'] :is(.react-flow__pane, .react-flow__node, .react-flow__edge),
+.dc-canvas[data-make-room='x'] .react-flow__pane::before {
+  cursor: var(--dc-cursor-ew, col-resize);
 }
 
-.dc-canvas[data-make-room='y'] :is(.react-flow__pane, .react-flow__node, .react-flow__edge) {
-  cursor: row-resize;
+.dc-canvas[data-make-room='y'] :is(.react-flow__pane, .react-flow__node, .react-flow__edge),
+.dc-canvas[data-make-room='y'] .react-flow__pane::before {
+  cursor: var(--dc-cursor-ns, row-resize);
 }
 
 .dc-make-room-band {
@@ -5958,7 +6037,7 @@
 
 /* While a shape is still to be picked, what can be taken down says so under the pointer. */
 .dc-canvas[data-outage='on'] .react-flow__node {
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 /*
@@ -6574,12 +6653,24 @@
   --dc-sketch-ink: var(--dc-danger);
 }
 
-.dc-editor[data-armed='true'] .react-flow__pane {
-  cursor: crosshair;
+.dc-editor[data-armed='true'] .react-flow__pane,
+.dc-editor[data-armed='true'] .react-flow__pane::before {
+  cursor: var(--dc-cursor-create, crosshair);
 }
 
-.dc-editor:not([data-authoring]) .react-flow__pane {
-  cursor: grab;
+/* Reading and presenting, a drag on the canvas moves the view: four corners frame it, and close
+   on it while it is held. The middle button pans the same way while drawing. Tracing a flow is
+   still authoring, but a drag there pans too, and React Flow's own `grab` would show through. */
+.dc-editor:not([data-authoring]) .react-flow__pane,
+.dc-editor:not([data-authoring]) .react-flow__pane::before,
+.dc-editor[data-tracing] .react-flow__pane,
+.dc-editor[data-tracing] .react-flow__pane::before {
+  cursor: var(--dc-cursor-pan, grab);
+}
+
+.dc-canvas .react-flow__pane.dragging,
+.dc-canvas .react-flow__pane.dragging::before {
+  cursor: var(--dc-cursor-panning, grabbing);
 }
 
 /* The presenter's pointer (`PresentationPointer.tsx`): a soft ring in the accent, positioned by a
@@ -6898,7 +6989,7 @@
    pane still pans from it), and the one whose trail is kept up wears the selection ring. */
 .dc-agent-preview[data-pick='true'] .dc-preview-ink[data-moved='true'] .dc-ghost-node {
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 .dc-agent-preview[data-pick='true'] .dc-preview-ink[data-moved='true'] .dc-ghost-node:hover .dc-ghost-node-body::after,
@@ -6963,7 +7054,7 @@
 /* A selection-driven ghost is itself the click target; a drop-menu preview is the menu's. */
 .dc-ghost[data-trigger='select'] .dc-ghost-node-body {
   pointer-events: all;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 .dc-ghost[data-trigger='select'] .dc-ghost-node-body:hover {
@@ -7865,11 +7956,11 @@
 .dc-editor[data-tracing] :is(.dc-flow-panel, .dc-inspector, .dc-edge-inspector, .dc-element-inspector, .react-flow__resize-control) { display: none; }
 
 /* Tracing keeps connector hit bands active while editing gestures are suspended. */
-.dc-editor[data-tracing] .dc-edge-hit { pointer-events: stroke; cursor: pointer; }
+.dc-editor[data-tracing] .dc-edge-hit { pointer-events: stroke; cursor: var(--dc-cursor-hover, pointer); }
 
 /* Presenting a walk: a connector clicked is told next (`Canvas`'s click capture), so the hit bands
    that presentation otherwise leaves inert are live, and say so with the pointer. */
-.dc-editor[data-walk] .dc-edge-hit { pointer-events: stroke; cursor: pointer; }
+.dc-editor[data-walk] .dc-edge-hit { pointer-events: stroke; cursor: var(--dc-cursor-hover, pointer); }
 
 
 .dc-source-evidence { max-width: 320px; font-size: 11px; line-height: 1.5; }
@@ -8062,11 +8153,11 @@
 
 .dc-ink-layer[data-selectable='true'] .dc-ink-hit {
   pointer-events: stroke;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 .dc-ink-layer[data-selectable='true'] g[data-selected='true'] .dc-ink-hit {
-  cursor: move;
+  cursor: var(--dc-cursor-hover, move);
 }
 
 /* A chosen stroke wears a soft halo in the selection colour, under the ink. */
@@ -8086,14 +8177,15 @@ g[data-ink-erasing='true'] .dc-ink-stroke {
   pointer-events: none;
 }
 
-/* With the Pencil in hand, the canvas is paper: a fine crosshair to draw with, a ring to erase with,
-   and no browser gesture (scroll, text selection) stealing a stroke. Panning stays on the wheel,
-   the middle button and a pinch. */
+/* With the Pencil in hand, the canvas is paper: a pencil whose lead is the point that draws (a fine
+   crosshair where the family is off), a ring to erase with, and no browser gesture (scroll, text
+   selection) stealing a stroke. Panning stays on the wheel, the middle button and a pinch. */
 .dc-canvas[data-pencil] .react-flow__pane,
+.dc-canvas[data-pencil] .react-flow__pane::before,
 .dc-canvas[data-pencil] .react-flow__node,
 .dc-canvas[data-pencil] .react-flow__edge,
 .dc-canvas[data-pencil] .dc-ink-layer {
-  cursor: crosshair;
+  cursor: var(--dc-cursor-pencil, crosshair);
 }
 
 .dc-canvas[data-pencil] {
@@ -8102,10 +8194,13 @@ g[data-ink-erasing='true'] .dc-ink-stroke {
   user-select: none;
 }
 
+/* The ring is the size of what it erases in either form; the family's has a second tone, so it
+   does not fade on a dark canvas as this one does. */
 .dc-canvas[data-pencil='eraser'] .react-flow__pane,
+.dc-canvas[data-pencil='eraser'] .react-flow__pane::before,
 .dc-canvas[data-pencil='eraser'] .react-flow__node,
 .dc-canvas[data-pencil='eraser'] .react-flow__edge {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='8.5' fill='rgba(255,255,255,0.35)' stroke='%23596170' stroke-width='1.5'/%3E%3C/svg%3E") 11 11, cell;
+  cursor: var(--dc-cursor-eraser, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='8.5' fill='rgba(255,255,255,0.35)' stroke='%23596170' stroke-width='1.5'/%3E%3C/svg%3E") 11 11, cell);
 }
 
 /* Hover chrome — handles, connector traces — would only flicker under a pen. */

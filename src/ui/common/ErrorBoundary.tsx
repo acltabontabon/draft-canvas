@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { useUiStore } from '../../store/uiStore';
 import { Button } from './Button';
 
 export interface ErrorBoundaryAction {
@@ -39,6 +40,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
+    // A screen that failed is not arriving: the opening veil must not stay up over this message,
+    // waiting for a canvas that will never say it is drawn.
+    useUiStore.getState().endOpening();
     this.props.onError?.(error, info.componentStack ?? '');
   }
 

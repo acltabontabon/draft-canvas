@@ -6,6 +6,7 @@ import type { DesktopController } from '../controller';
 import type { ExplorerDirectory, ExplorerEntry, ExplorerStart } from '../api';
 import { thumbnailOf, type Thumbnail } from '../thumbnails';
 import { Button } from '../../ui/common/Button';
+import { Loading } from '../../ui/common/DrawingLoader';
 import { Icon } from '../../ui/common/Icon';
 import { Modal } from '../../ui/common/LazyModal';
 import { StarterGlyph } from '../../ui/Library/StarterGlyph';
@@ -263,7 +264,7 @@ export function FileExplorerDialog({ controller, onClose, mode, saveRequest }: {
           <div className="dc-explorer-content" data-preview={entry?.kind === 'file' ? 'true' : undefined} aria-busy={loading}>
             <div className="dc-explorer-list-wrap">
               <div className="dc-explorer-columns" aria-hidden="true"><span>Name</span><span>Modified</span></div>
-              {loading ? <p className="dc-explorer-empty" role="status">Opening folder…</p> : directory && target === directory.location.handle ? <>
+              {loading ? <Loading className="dc-explorer-empty">Opening folder…</Loading> : directory && target === directory.location.handle ? <>
                 <ListBox ref={listRef} aria-label="Folders and diagrams" className="dc-explorer-list" selectionMode="single" selectionBehavior="replace" items={directory.entries} selectedKeys={selected ? [selected] : []}
                   onSelectionChange={(keys) => selectEntry(keys === 'all' ? null : String([...keys][0] ?? '') || null)}
                   onAction={(key) => { const item = directory.entries.find((entry) => entryKey(entry) === key); if (item) void activate(item); }}

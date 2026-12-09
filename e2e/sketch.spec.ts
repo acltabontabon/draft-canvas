@@ -160,7 +160,9 @@ test('a rough box and an arrow stay ink: nothing reads a drawing, with a 1.x pre
   await page.mouse.click(left + 100, top + 2, { button: 'right' });
   const menu = page.locator('.dc-context-menu');
   await expect(menu.getByRole('menuitem', { name: 'Erase stroke' })).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveCount(1);
+  // Erase, then the More… row every menu ends with.
+  await expect(menu.getByRole('menuitem')).toHaveCount(2);
+  await expect(menu.getByRole('menuitem', { name: /^More…/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.press('ControlOrMeta+k');
   await page.keyboard.type('convert to shape');

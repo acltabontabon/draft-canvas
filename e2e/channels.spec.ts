@@ -43,7 +43,10 @@ test('Preview names itself and introduces itself once', async ({ page, browserNa
   await expect(page.getByRole('region', { name: 'A little ahead of what’s next.' })).toHaveCount(0);
 
   await page.getByRole('button', { name: /^About Draft Canvas Preview/ }).click();
-  await expect(page.getByLabel(/^Version .*, Preview$/)).toContainText('· Preview');
+  // Set as a version and a small label, and said as one sentence.
+  const about = page.getByRole('dialog', { name: /^About Draft Canvas/ });
+  await expect(about.locator('.dc-about-channel')).toHaveText('Preview');
+  await expect(about.getByText(/^Version .+, Preview channel$/)).toBeAttached();
   await page.screenshot({ path: shots('preview-about'), animations: 'disabled' });
 });
 

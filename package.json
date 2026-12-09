@@ -45,6 +45,7 @@
     "test:coverage": "vitest run --coverage",
     "licenses": "node scripts/third-party-licenses.mjs",
     "licenses:check": "node scripts/third-party-licenses.mjs --check",
+    "cursors": "node scripts/render-cursors.mjs",
     "icons:generate": "node scripts/technology-catalog.mjs",
     "icons:check": "node scripts/technology-catalog.mjs --check",
     "perf": "tsx benchmark/cli.ts",

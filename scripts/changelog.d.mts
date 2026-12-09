@@ -10,21 +10,47 @@ export interface ChangelogEntry {
   anchor: string;
   line: number;
   format: 'platform' | 'legacy';
+  /** The app drawing the section names with `<!-- illustration: name -->`, if it names one. */
+  illustration: string | null;
   intro: string;
   sections: Partial<Record<Platform, string>>;
 }
 
+export type Category = 'added' | 'changed' | 'deprecated' | 'removed' | 'fixed' | 'security';
+
 export interface WhatsNewRelease {
   version: string;
   date?: string;
+  /** The intro's first paragraph: the release's headline. */
   summary?: string;
+  /** The intro's other paragraphs, a blank line between them. */
+  introduction?: string;
+  illustration?: string;
   highlights: { title: string; description?: string }[];
+  /** Top-level bullets under each Keep a Changelog heading, for this platform. */
+  counts?: Partial<Record<Category, number>>;
   changelogUrl: string;
+}
+
+/** One stretch of a release's notes: a platform's part, or a prerelease's folded into it. */
+export interface ReleaseNotePart {
+  /** Absent for a section written before Shared/Desktop/Web. */
+  platform?: Platform;
+  /** The prerelease this part was first written for. */
+  from?: string;
+  /** Markdown, unwrapped, with the editorial markers taken out. */
+  body: string;
+}
+
+export interface Journal {
+  releases: WhatsNewRelease[];
+  notes: Record<string, ReleaseNotePart[]>;
 }
 
 export const REPO: string;
 export const PLATFORMS: Platform[];
 export const HIGHLIGHT: string;
+export const CATEGORIES: Category[];
 export const LABELS: Record<Platform, string>;
 export class ChangelogError extends Error {}
 export function parseVersion(version: string): { major: number; minor: number; patch: number; pre: string[] } | null;
@@ -40,5 +66,6 @@ export function platformsFor(platform: Audience): Platform[];
 export function unwrap(markdown: string): string;
 export function releaseNotes(changelog: string, options: { version: string; platform: Audience; tag: string }): string;
 export function plainText(markdown: string): string;
+export function journal(changelog: string, platform: Audience): Journal;
 export function whatsNew(changelog: string, platform: Audience): WhatsNewRelease[];
 export function withDraft(changelog: string, version: string): string;

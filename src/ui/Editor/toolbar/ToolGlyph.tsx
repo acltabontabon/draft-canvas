@@ -132,15 +132,15 @@ const GLYPHS: Record<string, ReactElement> = {
       <circle cx="17.4" cy="10" r="0.9" fill="currentColor" />
     </>
   ),
-  // A gateway: one way in, a gate, and three different destinations behind it.
+  // A gateway: a gate, and three different destinations behind it. No arrow of its own leading in:
+  // on the canvas a caller's connector ends at the gate, and a drawn one beside it read as two.
   gateway: (
     <>
-      <path d="M2 10h3.6M4.2 8.6 5.6 10 4.2 11.4" />
-      <rect x="6.8" y="3.2" width="2.6" height="13.6" rx="0.8" />
-      <path d="M9.4 5.4h3.2M9.4 10h3.2M9.4 14.6h3.2" />
-      <rect x="13.2" y="3.6" width="3.6" height="3.6" rx="0.9" />
-      <circle cx="15" cy="10" r="1.8" />
-      <path d="M15 12.8 16.9 16.3H13.1Z" />
+      <rect x="2.6" y="3.2" width="3" height="13.6" rx="1" />
+      <path d="M5.6 5.3h6.2M5.6 10h6.2M5.6 14.7h6.2" />
+      <rect x="13" y="3.3" width="4" height="4" rx="0.9" />
+      <circle cx="15" cy="10" r="2" />
+      <path d="M15 12.7 17.1 16.6H12.9Z" />
     </>
   ),
   // A worker: a trace, the short span of the request and the long one of the job it started.

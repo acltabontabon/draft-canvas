@@ -5,6 +5,7 @@ import { useDocumentSession } from './store/useDocumentSession';
 import { LibraryScreen } from './ui/Library/LibraryScreen';
 import { useHandoffReceiver } from './ui/Library/useHandoffReceiver';
 import { DrawingLoader } from './ui/common/DrawingLoader';
+import { OpeningVeil } from './ui/common/OpeningVeil';
 import { ErrorBoundary } from './ui/common/ErrorBoundary';
 import { PanelBoundary } from './ui/common/PanelBoundary';
 import { retryableLazy } from './ui/common/retryableLazy';
@@ -161,6 +162,12 @@ function Shell() {
   // `RETIRED_PREFERENCE_KEYS`. Documents are never touched: they live in IndexedDB.
   useEffect(() => retirePreferences(), []);
 
+  // A diagram that left the screen before its canvas was drawn (Back, pressed while it was still
+  // arriving) is not arriving any more: the veil goes with it.
+  useEffect(() => {
+    if (session.openId === null) useUiStore.getState().endOpening();
+  }, [session.openId]);
+
   useEffect(() => {
     // Only a head start: a failed fetch here is retried when the editor is opened.
     const warm = () => void loadEditor().catch(() => {});
@@ -195,13 +202,14 @@ function Shell() {
             <EditorChunk.Component session={session} />
           </Suspense>
         ) : hostKind() === 'desktop' && DesktopHomeChunk ? (
-          <Suspense fallback={<DrawingLoader />}>
+          <Suspense fallback={<DrawingLoader label="Opening Draft Canvas" />}>
             <DesktopHomeChunk.Component />
           </Suspense>
         ) : (
           <LibraryScreen session={session} />
         )}
       </ErrorBoundary>
+      <OpeningVeil />
       {host.invalidWhileOpen && session.openId && (
         <p className="dc-host-invalid" role="alert">
           The file’s text isn’t a valid diagram right now. The canvas shows its last valid version and won’t

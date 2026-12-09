@@ -396,7 +396,7 @@ you press **Done**. It has three tabs:
 - **Canvas**: a colour set, a canvas colour (any colour; words and shapes stay readable on it), a
   brand colour for what is selected and what to press, and a backdrop pattern or **Your SVG…**.
   Image exports draw the backdrop, except transparent ones. The next-shape suggestions switch is
-  here too.
+  here too, and so is **Draft Canvas pointers on the canvas** ([Pointers](accessibility.md#pointers)).
 - **Drawing**: drawing hand, line weight, corners and shadows, for everything or for one shape or
   kind, and the arrowhead, weight and colour rule for connectors. What a line means is never part
   of a style: an asynchronous call is dashed in every style.

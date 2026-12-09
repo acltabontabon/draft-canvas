@@ -11,8 +11,14 @@ are generated from it (`scripts/changelog.mjs`).
 - Group changes under `### Shared`, `### Desktop` or `### Web`, then
   [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories at `####`: Added, Changed,
   Deprecated, Removed, Fixed, Security. Omit empty headings.
-- An optional paragraph under the version heading becomes the What's New summary.
+- The paragraphs under the version heading are how the release introduces itself, on its release
+  page and in the app: the first is its headline, any after it its introduction. Both are optional;
+  a release without them is listed by its first highlight, or by how many changes it has.
 - Highlight a bullet with a bold title and `<!-- highlight -->`.
+- `<!-- illustration: name -->` on a line of its own, after the introduction, gives the release
+  one of the app's own drawings in What's New and on its page in the app. The names are the ones
+  listed in `src/ui/About/sketchNames.ts`, each drawn in `illustrations.tsx`; a name the app does
+  not have fails `tests/changelog.test.ts`. It is never printed in release notes.
 - Minor and major releases get a launch-style page; a patch opts in with `<!-- launch -->` on its own
   line in a platform section.
 - A launch page can include screenshots listed in `docs/media/releases/vX.Y.Z/screenshots.json`: an
@@ -32,6 +38,27 @@ are generated from it (`scripts/changelog.mjs`).
 - **Clearer connectors** — captions stay visible while editing.
   <!-- highlight -->
 ```
+
+### In the app
+
+**About Draft Canvas** has three sections: About, What's New and Release History. All three read
+what ships with the build, so they work offline and nothing is fetched.
+
+- `journal` in `scripts/changelog.mjs` turns the changelog into the release list (version, date,
+  headline, introduction, drawing, highlights and a count of each kind of change) and each
+  release's notes in full, for the platform being built. `vite.config.ts` serves them as
+  `virtual:release-highlights` and `virtual:release-notes`; the notes are a chunk of their own,
+  loaded when a release's page or a search of the history first asks.
+- What's New leads with the installed release. On a patch it leads with the minor release the
+  patch belongs to, with what the patches added above it.
+- The installed version is called **Installed**, never the latest. Anything newer is mentioned
+  only where the app already knows: a build the web app has fetched, or what the desktop updater
+  last found on its channel.
+- `ARCHIVED_RELEASES` in `src/releases/productReleases.ts` keeps the headlines of releases from
+  before the changelog carried them; the changelog wins wherever it says something.
+- Support is one optional link in About, to the address in `PRODUCT.support.paypal`
+  (`src/product.ts`). It is shown only for an `https:` PayPal address; set to `null`, or anything
+  else, nothing is shown.
 
 ## Release workflow
 

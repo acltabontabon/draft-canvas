@@ -21,6 +21,7 @@ import { onLibraryChanged, readDeletedIds } from '../storage/libraryStore';
 import { lastOpened, launchChoice, rememberOpened } from '../lib/launch';
 import { useCollabStore } from './collabStore';
 import { useUiStore } from './uiStore';
+import { veilCovers } from './openingCover';
 import { deviceStyle } from './styleStore';
 
 type EditorStoreModule = typeof import('./editorStore');
@@ -135,6 +136,11 @@ export function arriveWith(document: DraftDocument, context: { reopening: boolea
   // never got measured before this arrival superseded it — must not let that stale request fit the
   // canvas out from under whatever camera this arrival means to show instead.
   else ui.clearOpenFit(document.metadata.id);
+  // The veil a diagram arrives behind (`ui/common/OpeningVeil.tsx`): up before the editor is put
+  // together, lifted by the canvas once it is drawn. Every door raises it a beat earlier, to fade
+  // over the screen being left (`coverFor` below); this is what holds it for a door that does not.
+  // Not for the canvas already on screen taking a newer copy of itself, which changes in place.
+  if (!context.reopening) ui.beginOpening(document.metadata.id, document.metadata.title);
 }
 
 /** What a cross-tab conflict can be settled with — see `DocumentSession.resolveConflict`. */
@@ -246,6 +252,26 @@ export function useDocumentSession(): DocumentSession {
   // arrival effect deciding what the address should say — read it while it still said "nothing
   // open", cleared the address, and (a reload keeps `history.state`) stepped Back to the Library.
   // Firefox users landed on the Library on every refresh.
+  /**
+   * Raises the opening veil for `document` and waits until it covers what is on screen, so the
+   * screen being left fades out under it and is never cut away (`openingCover.ts`). Called last
+   * before the block that puts a document into the editor, with nothing awaited after it.
+   *
+   * False when a newer open or a return home was asked for meanwhile: the veil comes down again and
+   * the caller stops, exactly as it does for any other superseded request. The canvas on screen
+   * taking a newer copy of itself has nothing to leave and is not covered.
+   */
+  const coverFor = useCallback(async (document: DraftDocument, request: number): Promise<boolean> => {
+    const id = document.metadata.id;
+    if (openIdRef.current === id) return true;
+    const ui = useUiStore.getState();
+    ui.beginOpening(id, document.metadata.title);
+    await veilCovers();
+    if (request === navigation.current) return true;
+    ui.endOpening(id);
+    return false;
+  }, []);
+
   const setOpenId = useCallback((id: string | null) => {
     openIdRef.current = id;
     setOpenIdState(id);
@@ -585,7 +611,7 @@ export function useDocumentSession(): DocumentSession {
         notify(notice.message, 'error', notice.action);
         return;
       }
-      if (request !== navigation.current) return;
+      if (request !== navigation.current || !(await coverFor(loaded, request))) return;
       // Reopening the canvas already open (taking another tab's copy) keeps `openId`, so the effect
       // that tracks a newly opened document doesn't run again. Tracked before `setDocument`: the
       // still-live autosave subscription sees that revision bump, and must recognise the copy it
@@ -624,7 +650,7 @@ export function useDocumentSession(): DocumentSession {
       }
       setOpenId(loaded.metadata.id);
     },
-    [leaveShared, mayLeaveCurrent, notify, refreshLibrary, repository, setOpenId],
+    [coverFor, leaveShared, mayLeaveCurrent, notify, refreshLibrary, repository, setOpenId],
   );
 
   const openShared = useCallback(
@@ -642,7 +668,7 @@ export function useDocumentSession(): DocumentSession {
         notify(notice.message, 'error', notice.action);
         return;
       }
-      if (request !== navigation.current) return;
+      if (request !== navigation.current || !(await coverFor(document, request))) return;
       // Marked before `setOpenId`, so the autosave effect that runs for the new id sees it and stays
       // out. Deliberately no `autosave.track`, no repository write, no address entry: the diagram
       // exists only on screen until `makeEditableCopy` is asked for.
@@ -659,7 +685,7 @@ export function useDocumentSession(): DocumentSession {
       arriveWith(document, { reopening: false });
       setOpenId(document.metadata.id);
     },
-    [mayLeaveCurrent, notify, setOpenId],
+    [coverFor, mayLeaveCurrent, notify, setOpenId],
   );
 
   const openCollaborative = useCallback(
@@ -675,7 +701,7 @@ export function useDocumentSession(): DocumentSession {
         notify(notice.message, 'error', notice.action);
         return false;
       }
-      if (request !== navigation.current) return false;
+      if (request !== navigation.current || !(await coverFor(document, request))) return false;
       // As `openShared`: marked first, so autosave never touches the owner's file from here.
       sharedRef.current = true;
       editorStore.useEditorStore.getState().setDocument(document);
@@ -683,7 +709,7 @@ export function useDocumentSession(): DocumentSession {
       setOpenId(document.metadata.id);
       return true;
     },
-    [mayLeaveCurrent, notify, setOpenId],
+    [coverFor, mayLeaveCurrent, notify, setOpenId],
   );
 
   /** The address carries a share payload: decode it as an import, then show it read-only. */
@@ -782,7 +808,7 @@ export function useDocumentSession(): DocumentSession {
         await repository.save(document);
         const { useEditorStore } = await loadEditorStore();
         // Saved either way — it's in the Library — but only the latest open/create takes the editor.
-        if (request === navigation.current) {
+        if (request === navigation.current && (await coverFor(document, request))) {
           leaveShared();
           useEditorStore.getState().setDocument(document);
           arriveWith(document, { reopening: false, fresh: options?.fresh });
@@ -797,7 +823,7 @@ export function useDocumentSession(): DocumentSession {
       // failed re-read said "Could not save" about a diagram that was saved.
       await refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
     },
-    [leaveShared, mayLeaveCurrent, notify, projects, refreshLibrary, repository, setOpenId],
+    [coverFor, leaveShared, mayLeaveCurrent, notify, projects, refreshLibrary, repository, setOpenId],
   );
 
   const makeEditableCopy = useCallback(async () => {

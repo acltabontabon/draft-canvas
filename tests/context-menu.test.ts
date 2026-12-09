@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ariaShortcut, plainShortcut } from '../src/lib/platform';
-import { contextMenuCommandsFor, menuItemsOf, type ContextMenuEntry } from '../src/commands/contextMenu';
+import { contextMenuCommandsFor, menuItemsOf, MORE_COMMANDS, type ContextMenuEntry } from '../src/commands/contextMenu';
 import type { CommandContext } from '../src/commands/types';
 import { createDocument } from '../src/document/factory';
+import { inkOf } from '../src/document/ink';
+import { buildStroke } from '../src/ink/capture';
 import { stubContext } from './commandStubs';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
 import { useUiStore } from '../src/store/uiStore';
@@ -21,15 +23,21 @@ function reset() {
     focus: { active: false, nodeIds: [], edgeIds: [] },
     selectedFlowId: null,
   });
-  useUiStore.setState({ commandPaletteOpen: false, contextMenu: null });
+  useUiStore.setState({ commandPaletteOpen: false, commandPaletteStage: null, contextMenu: null, inkSelection: [] });
 }
 
+/** A menu without the **More…** row every menu ends with (`withMore`), which has tests of its own below. */
+const curated = (entries: ContextMenuEntry[]) => {
+  const last = entries[entries.length - 1];
+  return last?.type === 'command' && last.command.id === MORE_COMMANDS ? entries.slice(0, -2) : entries;
+};
+
 /** Every runnable item's id, grid cells and icon buttons included. */
-const idsOf = (entries: ContextMenuEntry[]) => menuItemsOf(entries).map((item) => item.command.id);
+const idsOf = (entries: ContextMenuEntry[]) => menuItemsOf(curated(entries)).map((item) => item.command.id);
 
 /** The menu's shape: a row per command id, `sep`, `header`, and one token per grid or icon row. */
 const layout = (entries: ContextMenuEntry[]) =>
-  entries.map((entry) => (entry.type === 'command' ? entry.command.id : entry.type === 'separator' ? 'sep' : entry.type));
+  curated(entries).map((entry) => (entry.type === 'command' ? entry.command.id : entry.type === 'separator' ? 'sep' : entry.type));
 
 const itemFor = (entries: ContextMenuEntry[], id: string) => menuItemsOf(entries).find((item) => item.command.id === id)!;
 
@@ -56,6 +64,8 @@ describe('contextMenuCommandsFor — empty canvas', () => {
       // What acts on the whole diagram, now that the header has no ⋯.
       'find-replace',
       'appearance',
+      // Otherwise only ⌘K leads to it on a diagram that lists no source.
+      'sources-connect',
     ]);
   });
 
@@ -103,7 +113,7 @@ describe('contextMenuCommandsFor — empty canvas', () => {
     useEditorStore.getState().copySelection();
     const entries = pane(stubContext());
     // Paste and Undo, the shapes, selection and view, then the whole diagram.
-    expect(layout(entries)).toEqual(['paste', 'undo', 'sep', 'grid', 'sep', 'select-all', 'fit', 'sep', 'find-replace', 'appearance']);
+    expect(layout(entries)).toEqual(['paste', 'undo', 'sep', 'grid', 'sep', 'select-all', 'fit', 'sep', 'find-replace', 'appearance', 'sources-connect']);
   });
 
   it('an Add command creates the node centered on the exact clicked position, not the tracked pointer', () => {
@@ -508,6 +518,82 @@ describe('contextMenuCommandsFor — a multi-selection', () => {
     useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0 });
     useEditorStore.getState().setSelection({ nodes: [useEditorStore.getState().document.nodes[0]!.id], edges: [] });
     expect(selectionMenu()).toEqual([]);
+  });
+});
+
+describe('contextMenuCommandsFor — More…', () => {
+  beforeEach(reset);
+
+  const tail = (entries: ContextMenuEntry[]) => entries.slice(-2).map((entry) => (entry.type === 'command' ? entry.command.id : entry.type));
+
+  it('ends every menu, after a separator, with the palette chord beside it', () => {
+    const state = useEditorStore.getState();
+    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    const db = state.addNode({ type: 'database', x: 200, y: 0, text: 'DB' });
+    const edge = state.connect(api.id, db.id)!;
+    const ctx = stubContext();
+    for (const target of [{ kind: 'pane' }, { kind: 'node', id: api.id }, { kind: 'edge', id: edge.id }] as const) {
+      const entries = contextMenuCommandsFor(ctx, target, { x: 0, y: 0 });
+      expect(tail(entries), target.kind).toEqual(['separator', MORE_COMMANDS]);
+      expect(itemFor(entries, MORE_COMMANDS).command.shortcut).toMatch(/ K$/);
+    }
+    useEditorStore.getState().setSelection({ nodes: [api.id, db.id], edges: [] });
+    expect(tail(contextMenuCommandsFor(stubContext(), { kind: 'selection' }, { x: 0, y: 0 }))).toEqual(['separator', MORE_COMMANDS]);
+  });
+
+  it('is not added to a menu that has nothing in it', () => {
+    expect(contextMenuCommandsFor(stubContext(), { kind: 'node', id: 'gone' }, { x: 0, y: 0 })).toEqual([]);
+  });
+
+  it('opens the palette on everything for the shape, headed by its name, pickers the menu leaves out included', () => {
+    const state = useEditorStore.getState();
+    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    state.addNode({ type: 'database', x: 200, y: 0, text: 'DB' });
+    // Right-click selects what it was opened on before the menu is built (`Canvas.tsx`).
+    state.setSelection({ nodes: [api.id], edges: [] });
+    const entries = contextMenuCommandsFor(stubContext(), { kind: 'node', id: api.id }, { x: 0, y: 0 });
+    itemFor(entries, MORE_COMMANDS).command.run(stubContext());
+    const ui = useUiStore.getState();
+    expect(ui.commandPaletteOpen).toBe(true);
+    expect(ui.commandPaletteStage?.prompt).toBe('API');
+    expect(ui.commandPaletteStage?.commands).toBe(true);
+    const ids = ui.commandPaletteStage!.options.map((option) => option.id);
+    expect(ids).toContain('connect-to');
+    expect(ids).not.toContain('add-service');
+  });
+
+  it('offers everything its menu offers, and nothing that acts on something else', () => {
+    const state = useEditorStore.getState();
+    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    const db = state.addNode({ type: 'database', x: 200, y: 0, text: 'DB' });
+    const line = [0, 10, 20, 30].map((x) => ({ x, y: 400, pressure: 0.5 }));
+    expect(state.drawInk(buildStroke(line, { tool: 'pen', color: 'graphite', size: 3 }, { zoom: 1, pressure: false })!)).toBe(true);
+    const offered = (target: Parameters<typeof contextMenuCommandsFor>[1]) => {
+      itemFor(contextMenuCommandsFor(stubContext(), target, { x: 0, y: 0 }), MORE_COMMANDS).command.run(stubContext());
+      return useUiStore.getState().commandPaletteStage!.options.map((option) => option.id);
+    };
+
+    useEditorStore.getState().setSelection({ nodes: [api.id], edges: [] });
+    const shape = offered({ kind: 'node', id: api.id });
+    // On the menu, but in the Open points group: More… used to leave it out.
+    expect(shape).toContain('open-point-add');
+    // A Selection row, but it takes every sketch, not the shape that was right-clicked.
+    expect(shape).not.toContain('ink-select-all');
+
+    useEditorStore.getState().setSelection({ nodes: [api.id, db.id], edges: [] });
+    // On the multi-selection's menu from the Canvas group.
+    expect(offered({ kind: 'selection' })).toContain('tidy');
+
+    useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+    useUiStore.getState().setInkSelection(inkOf(useEditorStore.getState().document).map((stroke) => stroke.id));
+    expect(offered({ kind: 'ink' })).toContain('ink-select-all');
+  });
+
+  it('opens the whole palette from the canvas, as ⌘K does', () => {
+    const entries = pane(stubContext());
+    itemFor(entries, MORE_COMMANDS).command.run(stubContext());
+    expect(useUiStore.getState().commandPaletteOpen).toBe(true);
+    expect(useUiStore.getState().commandPaletteStage).toBeNull();
   });
 });
 

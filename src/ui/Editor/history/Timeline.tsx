@@ -10,6 +10,7 @@ import { useEvolutionStore, type PlaybackState } from '../../../store/evolution/
 import { clearCompare, compareVersions, endCompare } from '../../../store/evolution/compare';
 import { lensEnter, loadTimeline, sessionSummary, showLive, showRevision, stepRevision } from '../../../store/evolution/historyView';
 import { Button } from '../../common/Button';
+import { LoadingMark } from '../../common/DrawingLoader';
 import { Icon } from '../../common/Icon';
 import { Tooltip } from '../../common/Tooltip';
 import { AlternativeSwitcher } from './Alternatives';
@@ -247,7 +248,7 @@ export function Timeline() {
             </div>
           ))}
           {timeline.revisions.length === 0 && (
-            <span className="dc-timeline-empty">{timeline.loading ? 'Reading history…' : (timeline.error ?? 'The first revision is added a moment after you change something.')}</span>
+            <span className="dc-timeline-empty">{timeline.loading && <LoadingMark size="line" />}{timeline.loading ? 'Reading history…' : (timeline.error ?? 'The first revision is added a moment after you change something.')}</span>
           )}
           {filtering && shown.length === 0 && timeline.revisions.length > 0 && <span className="dc-timeline-empty">No revision matches.</span>}
           <button type="button" role="option" className="dc-timeline-live" aria-selected={atLive} aria-current={atLive ? 'true' : undefined} onClick={showLive}>

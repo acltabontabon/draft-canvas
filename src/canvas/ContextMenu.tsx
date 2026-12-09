@@ -4,6 +4,7 @@ import { menuItemsOf, type AlignIcon, type ContextMenuEntry } from '../commands/
 import { warmCopyExports } from '../commands/registry';
 import type { Command } from '../commands/types';
 import { Icon, type IconName } from '../ui/common/Icon';
+import { handOffFocus } from '../ui/common/useFocusReturn';
 import { isEditableTarget } from '../lib/isEditableTarget';
 import { ariaShortcut, plainShortcut } from '../lib/platform';
 import {
@@ -84,6 +85,10 @@ export function ContextMenu({ screenPosition, entries, viaKeyboard = false, onSe
   useLayoutEffect(() => {
     const menu = panel.current;
     menu?.focus();
+    // A row that opens the palette or a dialog (**More…**, a rename) closes this menu in the same
+    // render, so what it opens reads the menu as what to give focus back to: gone by then, and focus
+    // fell to the page body. The menu stands in for what it was opened from, as the palette does.
+    handOffFocus(menu, returnFocusTo);
     return () => {
       const active = document.activeElement;
       const unclaimed = !active || active === document.body || (menu?.contains(active) ?? false);

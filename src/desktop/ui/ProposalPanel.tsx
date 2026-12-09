@@ -8,6 +8,7 @@ import { useEditorStore } from '../../store/editorStore';
 import { proposalStale } from '../../host/agentBridge';
 import { useUiStore } from '../../store/uiStore';
 import { Button } from '../../ui/common/Button';
+import { Loading } from '../../ui/common/DrawingLoader';
 import type { Proposal } from '../api';
 import { useDesktopController } from '../useDesktop';
 import { revealViewport } from './revealViewport';
@@ -182,7 +183,7 @@ export function ProposalPanel() {
         </Button>
       </div>
       {loading && proposals.length === 0 ? (
-        <p className="dc-muted dc-proposal-empty">Loading…</p>
+        <Loading className="dc-muted dc-proposal-empty">Loading…</Loading>
       ) : proposals.length === 0 ? (
         <p className="dc-muted dc-proposal-empty">No proposals for this diagram.</p>
       ) : (
@@ -327,9 +328,9 @@ function ProposalDetail({ proposal, onChanged }: { proposal: Proposal; onChanged
           {informational ? (
             <p className="dc-muted">No architectural impact — nothing to accept or reject.</p>
           ) : busy ? (
-            <p className="dc-muted">Working…</p>
+            <Loading className="dc-muted">Working…</Loading>
           ) : checking ? (
-            <p className="dc-muted">Checking it against the diagram…</p>
+            <Loading className="dc-muted">Checking it against the diagram…</Loading>
           ) : (
             <>
               {stale && !decided && !dryRunProblem && conflicts.length === 0 && <p className="dc-proposal-banner dc-proposal-banner-stale">The diagram changed elsewhere since this was submitted (unrelated to this proposal).</p>}
