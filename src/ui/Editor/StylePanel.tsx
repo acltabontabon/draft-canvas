@@ -139,6 +139,11 @@ function Panel({ leaving, camera }: { leaving: boolean; camera: RefObject<Camera
     const aside = panel.current;
     const roomOf = () => aside?.offsetWidth ?? 0;
     let fittedRoom: number | null = null;
+    // "Never closer than it was", as the diagram stood before the first framing. Not the zoom at each
+    // framing: a fit flies in an arc that draws back on the way, and a second framing begun while the
+    // first was in flight took the arc's own zoom for the limit, leaving the diagram a little smaller
+    // than the person had it.
+    let closest: number | null = null;
     let quiet = 0;
     // `fitView` frames for React Flow's own measure of its pane, which a ResizeObserver of its own
     // keeps, and in a busy WebKit that measure trailed the canvas past the fallback timer below: the
@@ -171,7 +176,8 @@ function Panel({ leaving, camera }: { leaving: boolean; camera: RefObject<Camera
       }
       waited = 0;
       fittedRoom = room;
-      void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.dock), maxZoom: getZoom(), nodes: flowFitViewNodes(state) });
+      closest ??= getZoom();
+      void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.dock), maxZoom: closest, nodes: flowFitViewNodes(state) });
     };
     // A wheel over the canvas, or a drag that starts on its empty pane, is the person moving the
     // view. A press on a shape is not: selecting something to look at leaves the view where it is.

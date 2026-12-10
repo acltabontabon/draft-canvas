@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { create, newCanvas, nextFrames } from './canvas';
+import { cameraAtRest, create, newCanvas, nextFrames } from './canvas';
 import { serveStarterGallery } from './gallery';
 
 /** The open file's own style, as the store holds it. */
@@ -206,11 +206,11 @@ test('the diagram is framed in the canvas that is left even when React Flow meas
     .toBeGreaterThan(8);
 });
 
-test('the diagram is framed for the room the panel ends with when it was framed part way there', async ({ page }) => {
-  // The fit waits for the canvas to stop changing size. A busy WebKit drew nothing for longer than
-  // that wait while the canvas was still narrowing, and the wait's timer came first: the diagram was
-  // framed for a canvas wider than the one that was left, that was taken for framed, and it stayed
-  // part under the panel. The panel held part way open makes that happen every time.
+/**
+ * Lets a journey hold the Appearance panel part way open: once `holdRoom` is set, the panel's own
+ * animations are paused as it is added, barely open, and kept in `room` for the journey to move.
+ */
+async function holdingRoom(page: Page) {
   await page.addInitScript(() => {
     const held = window as unknown as { holdRoom: boolean; room: Animation[] };
     held.holdRoom = false;
@@ -230,6 +230,14 @@ test('the diagram is framed for the room the panel ends with when it was framed 
       }
     }).observe(document, { childList: true, subtree: true });
   });
+}
+
+test('the diagram is framed for the room the panel ends with when it was framed part way there', async ({ page }) => {
+  // The fit waits for the canvas to stop changing size. A busy WebKit drew nothing for longer than
+  // that wait while the canvas was still narrowing, and the wait's timer came first: the diagram was
+  // framed for a canvas wider than the one that was left, that was taken for framed, and it stayed
+  // part under the panel. The panel held part way open makes that happen every time.
+  await holdingRoom(page);
   await newCanvas(page, 'Framed part way');
   await create(page, 'Service', { x: 160, y: 320 });
   await create(page, 'Data Store', { x: 1150, y: 320 });
@@ -257,6 +265,43 @@ test('the diagram is framed for the room the panel ends with when it was framed 
   });
   expect((await settings.boundingBox())!.x).toBeLessThan(partWay);
   await expect.poll(clear).toBeGreaterThan(8);
+});
+
+test('a diagram framed twice as the panel opens is no further away than it was', async ({ page }) => {
+  // A fit flies in an arc: it draws back a little on the way and comes in again. The second framing
+  // took "never closer than it was" from the zoom at that moment, and when the first was still in
+  // flight that was the arc's own, a little further out: the diagram was left smaller than the
+  // person had it, and stayed so (WebKit, on a CI runner: a 120 px shape came back 119).
+  await holdingRoom(page);
+  await newCanvas(page, 'Framed twice');
+  await create(page, 'Data Store', { x: 420, y: 320 });
+  await page.keyboard.press('Escape');
+  const node = page.locator('.react-flow__node').first();
+  const box = () => node.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return [Math.round(rect.width), Math.round(rect.height)];
+  });
+  const before = await box();
+  const viewport = () => page.locator('.react-flow__viewport').evaluate((element) => (element as HTMLElement).style.transform);
+  const resting = await viewport();
+  await page.evaluate(() => {
+    (window as unknown as { holdRoom: boolean }).holdRoom = true;
+  });
+  const settings = await openAppearance(page);
+  await page.evaluate(() => {
+    for (const animation of (window as unknown as { room: Animation[] }).room) animation.currentTime = 40;
+  });
+  // Framed part way, and on its way: the panel takes the rest of its room at once, so the second
+  // framing starts while the first is still in flight.
+  await expect.poll(viewport, { intervals: [10] }).not.toBe(resting);
+  await page.evaluate(() => {
+    for (const animation of (window as unknown as { room: Animation[] }).room) animation.finish();
+  });
+  await settings.evaluate((panel) => Promise.all(panel.getAnimations().map((animation) => animation.finished)));
+  // Long enough for the canvas to have gone quiet and the second framing to have begun.
+  await page.waitForTimeout(400);
+  await cameraAtRest(page);
+  expect(await box()).toEqual(before);
 });
 
 test('closing Appearance after changing rooms keeps the current room in view', async ({ page }) => {
