@@ -958,6 +958,28 @@
   font-size: 13.5px;
 }
 
+/* Start session, held at the foot of the dialog while what is above it scrolls. It rests where it
+   always did when everything fits; in a short window the choices pass under it, faded out by the
+   dialog's own surface. The margin and padding take up the dialog body's 18px, so the foot reaches
+   the body's edge. */
+.dc-collab-foot {
+  position: sticky;
+  bottom: -18px;
+  z-index: 1;
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+  margin: -6px -18px -18px;
+  padding: 14px 18px 18px;
+  border-radius: 0 0 var(--dc-radius-lg) var(--dc-radius-lg);
+  background: linear-gradient(to top, var(--dc-surface) 72%, transparent);
+  pointer-events: none;
+}
+
+.dc-collab-foot > * {
+  pointer-events: auto;
+}
+
 /* ------------------------------------------------------------ hero, cards -- */
 
 .dc-collab-how {
@@ -1913,4 +1935,6 @@
 /* Inside Collaborate's centred column the form reads left to right, like its fields elsewhere. */
 .dc-collab-centred .dc-collab-relay-setup {
   text-align: left;
+  /* Brought into view above the foot that holds Start session (`.dc-collab-foot`). */
+  scroll-margin-bottom: 76px;
 }

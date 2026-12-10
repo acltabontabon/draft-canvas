@@ -453,3 +453,31 @@ test('without the relay, a direct invite and reply code still work — and a wro
   await other.page.context().close();
   await right.page.context().close();
 });
+
+test('Start session stays in view in a short window, with a relay’s address being typed', async ({ page: owner }) => {
+  // The smallest window the editor is drawn in comfortably on a laptop: the dialog scrolls there once
+  // the relay's field is open, and Start session was scrolled out of it with nothing to say so.
+  await owner.setViewportSize({ width: 1280, height: 720 });
+  await newCanvas(owner, 'Short window');
+  await owner.getByRole('button', { name: 'Share', exact: true }).click();
+  await owner.getByRole('menuitem', { name: /^Collaborate/ }).click();
+  const dialog = owner.getByRole('dialog', { name: 'Collaborate' });
+  const start = dialog.getByRole('button', { name: 'Start session' });
+  const inside = async (what: ReturnType<Page['locator']>, name: string) => {
+    const frame = (await dialog.boundingBox())!;
+    const box = (await what.boundingBox())!;
+    expect(box.y, `${name}: top`).toBeGreaterThanOrEqual(frame.y);
+    expect(box.y + box.height, `${name}: bottom`).toBeLessThanOrEqual(frame.y + frame.height);
+  };
+  await inside(start, 'Start session');
+
+  await dialog.getByRole('button', { name: 'Use your own relay…' }).click();
+  const relay = dialog.getByRole('group', { name: 'Use your own relay' });
+  await relay.getByRole('textbox').first().fill('http://localhost:8787');
+  // A relay on this device: said as what it is, the connection to it and not what a session carries.
+  await expect(relay).toContainText('The connection to it has no TLS, so use it only for testing.');
+  await inside(start, 'Start session, with the relay’s address open');
+  // And the field's own button came up clear of it, not under it.
+  const connect = (await relay.getByRole('button', { name: 'Connect' }).boundingBox())!;
+  expect(connect.y + connect.height).toBeLessThanOrEqual((await start.boundingBox())!.y);
+});

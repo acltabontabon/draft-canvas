@@ -96,7 +96,7 @@ export function RelayConnect({ onConnected, autoFocus = false, initial = '', sub
           : step.kind === 'ready'
             ? `Ready. Sessions you start can run through ${step.host}.`
             : unencryptedLocal
-              ? 'A relay on this device. Its connection isn’t encrypted in transit, so use it only for testing.'
+              ? 'A relay on this device. The connection to it has no TLS, so use it only for testing.'
               : null;
 
   // A group, not a form: it is placed inside other forms (Collaborate's own), and a form can't hold
