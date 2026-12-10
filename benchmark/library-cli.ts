@@ -90,9 +90,10 @@ async function measure(size: number) {
     }
   }
 
-  // One diagram changed.
+  // One diagram changed: read again and put back in the index. The index replaces a diagram
+  // whatever its words are, so the same text costs what a changed one does.
   const changeStart = performance.now();
-  const outcome = extract(files[0]!.text.replace('"nodes":[', '"nodes":['));
+  const outcome = extract(files[0]!.text);
   if (outcome.ok) index.putRead(records[0]!.id, { ...outcome.value.derived, contentHash: await digest(outcome.value.canonical) });
   const changeMs = performance.now() - changeStart;
 

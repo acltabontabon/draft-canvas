@@ -80,6 +80,10 @@ test('a failed save names its reason, exports what is on screen, retries, and le
   expect(await asksBeforeClosing(page)).toBe(false);
 
   await failWrites(page, false);
+  // Leaving steps the address back over `#doc=`, and `history.back()` only asks: the address moves
+  // in a later task. A reload that got in first reopened the diagram from the address by itself,
+  // and the press below met a Home that was already on its way out (WebKit, on a CI runner).
+  await expect(page).not.toHaveURL(/#doc=/);
   await page.reload();
   await page.getByRole('button', { name: /^Disk full\b/ }).click();
   await expect(page.locator('.dc-editor')).toBeVisible();
