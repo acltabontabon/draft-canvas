@@ -134,7 +134,11 @@ function Panel({ leaving, camera }: { leaving: boolean; camera: RefObject<Camera
     // under the panel. A ResizeObserver reports this size first, and in WebKit the real resize can come
     // after the fallback timer has run.
     const opened = sizeOf();
-    let fittedAt: string | null = null;
+    // How much room the panel had taken when the diagram was last framed. The panel's own width, not
+    // the canvas's: a window resized later changes the canvas and is no reason to frame again.
+    const aside = panel.current;
+    const roomOf = () => aside?.offsetWidth ?? 0;
+    let fittedRoom: number | null = null;
     let quiet = 0;
     // `fitView` frames for React Flow's own measure of its pane, which a ResizeObserver of its own
     // keeps, and in a busy WebKit that measure trailed the canvas past the fallback timer below: the
@@ -147,11 +151,14 @@ function Panel({ leaving, camera }: { leaving: boolean; camera: RefObject<Camera
     };
     let waited = 0;
     const fit = () => {
-      const now = sizeOf();
-      // Framed for the canvas that is left: done. Framed only for the canvas as it was, because a timer
-      // ran ahead of the resize: once more for the size it settled at, unless the person has moved the
-      // view since.
-      if (fittedAt !== null && (fittedAt !== opened || now === opened || camera.current.moved)) return;
+      const room = roomOf();
+      // Framed with the panel as wide as it is now: done. Framed while it had taken less is framed for
+      // a canvas wider than the one that is left, and it happened two ways: for the canvas as it was,
+      // because a timer ran ahead of the resize, and for one part way through the narrowing, because
+      // nothing was drawn for longer than the wait below and its timer came first (WebKit, on a CI
+      // runner: the diagram stayed part under the panel). Once more for the room the panel has now,
+      // unless the person has moved the view since.
+      if (fittedRoom !== null && (room <= fittedRoom || camera.current.moved)) return;
       // Closed before the canvas settled: the view is on its way back, and is not framed over.
       if (!useUiStore.getState().stylePanelOpen) return;
       const state = useEditorStore.getState();
@@ -163,7 +170,7 @@ function Panel({ leaving, camera }: { leaving: boolean; camera: RefObject<Camera
         return;
       }
       waited = 0;
-      fittedAt = now;
+      fittedRoom = room;
       void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.dock), maxZoom: getZoom(), nodes: flowFitViewNodes(state) });
     };
     // A wheel over the canvas, or a drag that starts on its empty pane, is the person moving the
@@ -178,7 +185,7 @@ function Panel({ leaving, camera }: { leaving: boolean; camera: RefObject<Camera
       canvas && typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
             // Its first report is the size it already had: the canvas has not given up any room yet.
-            if (fittedAt === null && sizeOf() === opened) return;
+            if (fittedRoom === null && sizeOf() === opened) return;
             window.clearTimeout(quiet);
             quiet = window.setTimeout(fit, 120);
           })
