@@ -186,7 +186,8 @@ function buildLifecycleSection(life: LifecycleResult): string {
   if (life.library) sentences.push(`${life.library.diagrams} saved diagrams show up in the library in ${duration(life.library.readyMs)}.`);
   const switching = life.soak.find((s) => s.label.startsWith('switch'));
   if (switching) {
-    const clean = Math.abs(switching.domNodes.perCycle) < 1 && Math.abs(switching.listeners.perCycle) < 1;
+    // A count that falls from cycle to cycle leaves nothing behind either: it read "left -32 DOM nodes".
+    const clean = switching.domNodes.perCycle < 1 && switching.listeners.perCycle < 1;
     const leftBehind = clean
       ? 'and left no DOM nodes or listeners behind'
       : `and left ${switching.domNodes.perCycle.toFixed(0)} DOM nodes and ${switching.listeners.perCycle.toFixed(0)} listeners behind each time`;
