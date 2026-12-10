@@ -186,11 +186,20 @@ function buildLifecycleSection(life: LifecycleResult): string {
   if (life.library) sentences.push(`${life.library.diagrams} saved diagrams show up in the library in ${duration(life.library.readyMs)}.`);
   const switching = life.soak.find((s) => s.label.startsWith('switch'));
   if (switching) {
-    // A count that falls from cycle to cycle leaves nothing behind either: it read "left -32 DOM nodes".
-    const clean = switching.domNodes.perCycle < 1 && switching.listeners.perCycle < 1;
-    const leftBehind = clean
-      ? 'and left no DOM nodes or listeners behind'
-      : `and left ${switching.domNodes.perCycle.toFixed(0)} DOM nodes and ${switching.listeners.perCycle.toFixed(0)} listeners behind each time`;
+    // What is left behind is where the counts settle, not the slope of a line through them: one
+    // sample taken mid-switch (17,538 nodes among twenty-four of 14,307) read as "36 DOM nodes left
+    // behind each time", and a count that fell read as "left -32". The middle of the last third of
+    // the samples is set against the middle of the first third.
+    const middle = (values: number[]) => [...values].sort((x, y) => x - y)[Math.floor(values.length / 2)] ?? 0;
+    const settledBy = (values: number[]) => {
+      const third = Math.max(1, Math.floor(values.length / 3));
+      return middle(values.slice(-third)) - middle(values.slice(0, third));
+    };
+    const nodes = settledBy(switching.samples.map((sample) => sample.domNodes));
+    const listeners = settledBy(switching.samples.map((sample) => sample.listeners));
+    // Fewer than one a cycle is the page's own variation (a toast, a hint), not something kept.
+    const kept = [nodes >= switching.cycles ? `${nodes.toFixed(0)} DOM nodes` : null, listeners >= switching.cycles ? `${listeners.toFixed(0)} listeners` : null].filter((part): part is string => part !== null);
+    const leftBehind = kept.length === 0 ? 'and left no DOM nodes or listeners behind' : `and ended with ${kept.join(' and ')} more than it began with`;
     sentences.push(`Switching between diagrams ${switching.cycles} times grew the JS heap by ${switching.heap.totalMiB.toFixed(1)} MiB in total, ${leftBehind}.`);
   }
   const editing = life.soak.find((s) => s.label.startsWith('drag out and back'));
