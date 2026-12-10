@@ -268,6 +268,12 @@
   .dc-reader-footer { justify-content: center; }
 }
 
+/* A phone is narrower than the player's four controls with "Start walkthrough" spelled out: the
+   button ran past the right edge and was cut. It says "Start" there; its name is unchanged. */
+@media (max-width: 420px) {
+  .dc-reader-start-rest { display: none; }
+}
+
 @media (max-width: 600px) {
   .dc-modal-export .dc-modal-header { padding: 15px 14px 18px; }
   .dc-modal-export .dc-modal-body { padding: 14px 14px 18px; }
