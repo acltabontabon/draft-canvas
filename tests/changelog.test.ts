@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { asRelease, journal, parseChangelog, releaseNotes, versionFromTag, whatsNew } from '../scripts/changelog.mjs';
+import { asRelease, journal, parseChangelog, releaseNotes, releaseTags, versionFromTag, whatsNew } from '../scripts/changelog.mjs';
 import { commandLine, releaseBody } from '../scripts/release-notes.mjs';
 // @ts-expect-error -- a plain Node script, run by the action as it is
 import { assetName } from '../scripts/architecture-review-action.mjs';
@@ -466,10 +466,45 @@ describe('the real changelog and release configuration', () => {
   });
 
   it('parses, and every version’s notes can be generated', () => {
+    const tagOf = releaseTags(changelog);
     for (const entry of parseChangelog(changelog)) {
-      const tag = entry.version.includes('-') && !entry.version.startsWith('0.') ? `desktop-v${entry.version}` : `v${entry.version}`;
-      expect(() => releaseBody(tag, changelog), entry.version).not.toThrow();
+      expect(() => releaseBody(tagOf(entry.version), changelog), entry.version).not.toThrow();
     }
+  });
+
+  // Every prerelease before 2.0 was a desktop preview, tagged `desktop-v…`. A prerelease of
+  // everything is tagged `v…`, and only its compare link says so: a link built on the other tag
+  // (What's New's "full changelog", a relative link in its notes) is a page that isn't there.
+  it('reads a prerelease’s tag from its own compare link, and takes it by its shape without one', () => {
+    const tagOf = releaseTags(changelog);
+    expect(tagOf('1.12.0-beta.2')).toBe('desktop-v1.12.0-beta.2');
+    expect(tagOf('1.22.1')).toBe('v1.22.1');
+    for (const entry of parseChangelog(changelog).filter((one) => one.version.startsWith('2.') && one.version.includes('-'))) {
+      expect(tagOf(entry.version), entry.version).toBe(`v${entry.version}`);
+    }
+    const written = [
+      '# Changelog', '', '## [Unreleased]', '',
+      '## [2.0.0-rc.1] - 2026-12-11', '', 'A candidate.', '', '### Shared', '', '#### Added', '', '- **Something new** — See [the guide](docs/guides/layout.md). <!-- highlight -->', '',
+      '## [1.2.0] - 2026-01-02', '', '### Shared', '', '#### Fixed', '', '- A fix.', '',
+    ];
+    const linked = [...written, '[2.0.0-rc.1]: https://github.com/acltabontabon/draft-canvas/compare/v1.2.0...v2.0.0-rc.1', ''].join('\n');
+    const candidate = journal(linked, 'desktop');
+    expect(candidate.releases[0]).toMatchObject({ version: '2.0.0-rc.1' });
+    expect(candidate.releases[0]!.changelogUrl).toContain('/blob/v2.0.0-rc.1/CHANGELOG.md#');
+    expect(candidate.notes['2.0.0-rc.1']!.map((part) => part.tag)).toEqual(['v2.0.0-rc.1']);
+    // Its page sends people to Preview, which is what serves it, never to the Stable editor.
+    const page = releaseBody('v2.0.0-rc.1', linked);
+    expect(page).toContain('(https://preview.draftcanvas.dev/)');
+    expect(page).not.toContain('(https://draftcanvas.dev/)');
+    expect(page).not.toContain('brew install');
+    expect(page).toContain('/blob/v2.0.0-rc.1/CHANGELOG.md#');
+    expect(releaseBody('v1.2.0', linked)).toContain('(https://draftcanvas.dev/)');
+    // A release written the usual way says nothing about its tag: its shape is right.
+    expect(candidate.notes['1.2.0']!.every((part) => !('tag' in part))).toBe(true);
+    // No link of its own, or one that names some other tag: its shape, as before.
+    expect(journal(written.join('\n'), 'desktop').releases[0]!.changelogUrl).toContain('/blob/desktop-v2.0.0-rc.1/');
+    const astray = [...written, '[2.0.0-rc.1]: https://github.com/acltabontabon/draft-canvas/compare/v1.2.0...main', ''].join('\n');
+    expect(journal(astray, 'desktop').releases[0]!.changelogUrl).toContain('/blob/desktop-v2.0.0-rc.1/');
   });
 
   // The bracketed headings are reference links; without a definition they render as literal
@@ -497,7 +532,7 @@ describe('the real changelog and release configuration', () => {
     const versions = PRODUCT_RELEASES.map((release) => release.version);
     expect(new Set(versions).size).toBe(versions.length);
     expect(ARCHIVED_RELEASES.every((release) => compareVersions(release.version, '1.9.4') <= 0)).toBe(true);
-    const tagOf = (version: string) => (version.includes('-') ? `desktop-v${version}` : `v${version}`);
+    const tagOf = releaseTags(changelog);
     expect(PRODUCT_RELEASES.every((release) => release.changelogUrl?.startsWith(`https://github.com/acltabontabon/draft-canvas/blob/${tagOf(release.version)}/CHANGELOG.md#`))).toBe(true);
   });
 

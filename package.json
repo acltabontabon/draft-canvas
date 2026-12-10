@@ -1,7 +1,7 @@
 {
   "name": "draft-canvas",
   "private": true,
-  "version": "1.22.1",
+  "version": "2.0.0-rc.1",
   "type": "module",
   "description": "Explain software better: a local-first canvas for sketching, exploring and presenting how a system works.",
   "license": "Apache-2.0",

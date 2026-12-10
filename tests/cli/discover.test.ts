@@ -12,6 +12,7 @@ import { withSources } from '../../src/document/sources';
 import { parseSnapshot, type Snapshot } from '../../src/discovery';
 import { serializeDocument } from '../../src/export/project';
 import { scrubDir, symlinksAllowed } from '../platform';
+import pkg from '../../package.json' with { type: 'json' };
 
 const dir = mkdtempSync(join(tmpdir(), 'draftcanvas-discover-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -309,7 +310,13 @@ describe('draftcanvas check prints what it did before discovery read Compose fil
   it('as JSON, byte for byte but for the document format it names', async () => {
     const result = await main(['check', file, '--repo', pinned, '--today', '2026-01-01', '--json']);
     expect(result.code).toBe(1);
-    const json = scrub(result.stdout);
+    const printed = scrub(result.stdout);
+    // The report names the build that wrote it. That is the one thing here a release changes, so it
+    // is read as the version the pinned report was printed by: the first prerelease of everything
+    // (2.0.0-rc.1) failed this test on four more characters and nothing else.
+    const tool = `"tool": {\n    "name": "draftcanvas",\n    "version": ${JSON.stringify(pkg.version)}\n  }`;
+    expect(printed).toContain(tool);
+    const json = printed.replace(tool, tool.replace(JSON.stringify(pkg.version), '"1.22.1"'));
     expect(json.match(/"format": \d+/g)).toEqual(['"format": 41']);
     // The hash of the report the commit before printed, which said `"format": 36` and was otherwise this.
     expect(json.length).toBe(2480);

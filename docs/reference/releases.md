@@ -130,6 +130,12 @@ as newer. `main` holds the freeze with `tests/format-freeze.test.ts`.
 ## Versions and previews
 
 - A release is tag `vX.Y.Z`, matching `package.json`; web and desktop share it.
+- A prerelease of everything is tag `vX.Y.Z-alpha.N`, `-beta.N` or `-rc.N`, also matching
+  `package.json`. It goes to Preview only, and may be tagged on `develop/2.x`. Its compare link at
+  the end of the changelog names that tag (`compare/vPREVIOUS...vX.Y.Z-rc.N`), which is how What's
+  New and its notes tell it from a desktop preview: without the link they take any prerelease for
+  one. `[Unreleased]` keeps the headline and introduction the release itself will open with, over an
+  empty `### Shared`, so the release folds its prereleases in and can still be rehearsed.
 - A desktop preview is tag `desktop-vX.Y.Z-alpha.N` or `-beta.N`. It runs `desktop-release.yml` on its
   own and creates a prerelease whose notes include Shared and Desktop changes. Its `X.Y.Z` may equal
   or lead `package.json`, never trail it.

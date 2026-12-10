@@ -74,7 +74,10 @@ test('desktop sharing creates a protected public editor link and supports manual
   await expect(dialog.getByRole('button', { name: 'Copy link', exact: true })).toBeEnabled();
   await expect(dialog.getByRole('link', { name: 'Open Guided reader' })).toHaveAttribute('href', await manual.inputValue());
   const link = new URL(await manual.inputValue());
-  expect(link.origin).toBe('https://app.draftcanvas.dev');
+  // The desktop app shares to its own channel's editor: Stable from a release, Preview from a
+  // prerelease, whose diagrams the Stable editor may not be able to open (2.0.0-rc.1 was the first).
+  const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+  expect(link.origin).toBe(version.includes('-') ? 'https://preview.draftcanvas.dev' : 'https://app.draftcanvas.dev');
   expect(link.pathname).toBe('/');
   expect(link.hash).toMatch(/^#d=2\./);
   expect(link.href).not.toContain('copper');
