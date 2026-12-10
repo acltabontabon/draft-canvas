@@ -1,14 +1,13 @@
 /**
- * The film: the second and last room of the page.
+ * The film, when the site was built with one (scripts/film.mjs): a framed stage after the plates.
  *
- * It fills the window and starts when it is most of what the visitor can see. A browser only lets a video
- * start with sound after the visitor has done something on the page, so it is tried with sound first and,
- * if that is refused, started silent with captions and a plain "Sound on" button. It pauses when scrolled
- * away and resumes on return, unless the visitor paused it themselves. The dashes are its parts (the
- * editor's own presentation bar, borrowed): they fill as it plays and a press jumps there. So does the
- * timecode beside each feature at the top of the page. When it ends, the screen says so and points back up to the ways in.
- * Nothing is fetched until the room is near, and nothing starts by itself for a visitor who asked for
- * less motion.
+ * Nothing of it is fetched until it is wanted, and it starts only when the visitor asks: the play
+ * mark, a part of it, or a link to it from anywhere on the page. A browser lets a video start with
+ * sound only after a press, and every way to start it here is one, so it starts with sound; if that
+ * is refused all the same, it starts silent with captions and a plain "Sound on" button. It pauses
+ * when scrolled away and resumes on return, unless the visitor paused it themselves. The dashes are
+ * its parts (the editor's own presentation bar, borrowed): they fill as it plays and a press jumps
+ * there. When it ends, the stage points on to the ways in.
  */
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
@@ -23,13 +22,12 @@ export function setUpFilm() {
   const full = stage.querySelector('.film-full');
   const now = stage.querySelector('[data-film-now]');
   const end = stage.querySelector('.film-end');
-  const names = stage.dataset.filmSteps.split('|');
-  const steps = [...stage.querySelectorAll('[data-film-step]')].map((button, index) => ({
-    button, fill: button.firstElementChild, at: Number(button.dataset.filmStep), name: names[index],
+  const length = Number(stage.dataset.filmSeconds) || 0;
+  const steps = [...stage.querySelectorAll('[data-film-step]')].map((button) => ({
+    button, fill: button.firstElementChild, at: Number(button.dataset.filmStep),
   }));
-  const calm = !matchMedia('(prefers-reduced-motion: no-preference)').matches;
-  let held = false; // paused by the visitor: scrolling back does not restart it
-  let inView = false;
+  let held = true; // not asked for yet, or paused by the visitor: scrolling back does not start it
+  let inView = true;
 
   const captions = () => { for (const track of film.textTracks) track.mode = film.muted ? 'showing' : 'hidden'; };
   const reflectSound = () => {
@@ -45,17 +43,15 @@ export function setUpFilm() {
   };
 
   /** With sound if the browser allows it; silently, with captions, if it does not. */
-  const play = async (byItself = false) => {
+  const play = async () => {
+    held = false;
     end.hidden = true;
     try { await film.play(); } catch (error) {
-      if (error.name !== 'NotAllowedError' || film.muted || held || (byItself && !inView)) return;
+      if (error.name !== 'NotAllowedError' || film.muted || held) return;
       film.muted = true;
       try { await film.play(); } catch { /* not allowed to play at all: the play mark stays */ }
     }
     reflectSound();
-    // Starting takes a moment. If it started by itself and the visitor has scrolled away meanwhile, it
-    // must not be left playing out of sight (WebKit resolves the start late enough for this to happen).
-    if (byItself && !inView) film.pause();
   };
   const seek = (at) => {
     const go = () => { film.currentTime = at; };
@@ -67,6 +63,7 @@ export function setUpFilm() {
   film.addEventListener('pause', () => { if (!film.ended) setState('paused'); });
   film.addEventListener('ended', () => {
     const hadFocus = stage.contains(document.activeElement);
+    held = true;
     setState('ended');
     end.hidden = false;
     if (document.fullscreenElement === stage) void document.exitFullscreen();
@@ -74,15 +71,19 @@ export function setUpFilm() {
   });
 
   toggle.addEventListener('click', () => {
-    if (film.paused) { held = false; void play(); }
+    if (film.paused) void play();
     else { held = true; film.pause(); }
   });
   sound.addEventListener('click', () => { film.muted = !film.muted; reflectSound(); });
-  end.querySelector('.film-replay').addEventListener('click', () => { held = false; seek(0); void play(); toggle.focus({ preventScroll: true }); });
-  for (const step of steps) step.button.addEventListener('click', () => { held = false; seek(step.at); void play(); });
-  // A timecode anywhere on the page goes to the film and starts it there.
+  end.querySelector('.film-replay').addEventListener('click', () => {
+    seek(0);
+    // The play mark comes back with the stage; focus goes to it once it is there to take it.
+    void play().then(() => toggle.focus({ preventScroll: true }));
+  });
+  for (const step of steps) step.button.addEventListener('click', () => { seek(step.at); void play(); });
+  // A link to the film from anywhere on the page goes to it and starts it at the second it names.
   for (const link of document.querySelectorAll('[data-film-jump]')) {
-    link.addEventListener('click', () => { held = false; seek(Number(link.dataset.filmJump)); void play(); });
+    link.addEventListener('click', () => { seek(Number(link.dataset.filmJump)); void play(); });
   }
 
   if (stage.requestFullscreen) {
@@ -92,7 +93,7 @@ export function setUpFilm() {
 
   const paint = () => {
     const t = film.currentTime;
-    const total = film.duration || 122.7;
+    const total = film.duration || length;
     let current = 0;
     steps.forEach((step, index) => {
       const next = steps[index + 1]?.at ?? total;
@@ -109,8 +110,8 @@ export function setUpFilm() {
 
   if (!('IntersectionObserver' in window)) return;
   new IntersectionObserver(([entry]) => {
-    inView = entry.intersectionRatio >= 0.6;
-    if (inView) { if (!calm && !held && film.paused && !film.ended) void play(true); }
-    else film.pause();
-  }, { threshold: [0, 0.6, 1] }).observe(stage);
+    inView = entry.intersectionRatio >= 0.5;
+    if (inView) { if (!held && film.paused && !film.ended) void play(); }
+    else if (document.fullscreenElement !== stage) film.pause();
+  }, { threshold: [0, 0.5, 1] }).observe(stage);
 }

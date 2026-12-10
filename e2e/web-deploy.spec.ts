@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 /**
@@ -26,14 +26,22 @@ test('the landing page is served at the root, and points at the editor\'s own ad
 
   await page.goto(SITE);
 
-  const hero = page.getByRole('region', { name: 'Make your system clear.' });
+  const hero = page.locator('#features');
   await expect(hero.getByRole('heading', { level: 1 })).toBeInViewport();
-  await expect(hero.getByRole('link', { name: /Watch it happen/ })).toBeInViewport();
-  await expect(hero.getByRole('link', { name: /C4 levels/ })).toBeInViewport();
-  await expect(page.getByRole('link', { name: 'Open web editor' }).first()).toHaveAttribute(
-    'href',
-    'https://app.draftcanvas.dev/',
-  );
+  // Whatever the page may say about 2.0 on the day it was built, a way into the editor and a way
+  // to the downloads are on the first screen.
+  await expect(hero.locator('.features-actions a').first()).toBeInViewport();
+  await expect(hero.locator('.features-actions a[href="https://app.draftcanvas.dev/"]')).toHaveCount(1);
+  await expect(hero.locator('.features-actions a[href="#download"]')).toHaveCount(1);
+
+  // Every picture down the page is there, the size the page said it would be.
+  const pictures = page.locator('.plate-figure img');
+  await expect(pictures).toHaveCount(5);
+  for (const picture of await pictures.all()) {
+    await picture.scrollIntoViewIfNeeded();
+    await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(2400);
+    expect(await picture.evaluate((img: HTMLImageElement) => [img.width > 0, img.getAttribute('width'), img.getAttribute('height'), img.loading])).toEqual([true, '2400', '1500', 'lazy']);
+  }
   expect(failures, 'nothing on the landing page 404s').toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -70,76 +78,161 @@ test('an ordinary anchor stays on the landing page', async ({ page }) => {
   await expect(page.locator('#features')).toBeVisible();
 });
 
-test('the feature overview passes the accessibility scan at desktop width', async ({ page }) => {
+for (const colorScheme of ['dark', 'light'] as const) {
+  test(`the landing page passes the accessibility scan at desktop width, ${colorScheme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme });
+    await page.goto(SITE);
+    const audit = await new AxeBuilder({ page }).include('main').exclude('#download').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+    expect(audit.violations).toEqual([]);
+  });
+}
+
+test('a connector runs from each picture to the next, and meets both', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(`${SITE}#features`);
-  const audit = await new AxeBuilder({ page }).include('#features').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
-  expect(audit.violations).toEqual([]);
+  await page.goto(SITE);
+  // The pencil sketch, then the five pictures: five connectors between six things.
+  const ends = () =>
+    page.evaluate(() => {
+      const box = (node: Element) => node.getBoundingClientRect();
+      const anchors = [...document.querySelectorAll('[data-wire-anchor]')].map(box);
+      return [...document.querySelectorAll('.wire')].map((wire, index) => {
+        const from = box(wire.querySelector('.wire-from')!);
+        const head = box(wire.querySelector('.wire-head')!);
+        const a = anchors[index]!;
+        const b = anchors[index + 1]!;
+        return {
+          // Leaves from under the middle of one picture, or from under its words where they are below it.
+          leaves: Math.abs((from.left + from.right) / 2 - (a.left + a.right) / 2) <= 2 && from.top >= a.bottom,
+          // Arrives over the middle of the next, its point a few pixels clear of the frame.
+          arrives: Math.abs((head.left + head.right) / 2 - (b.left + b.right) / 2) <= 2 && b.top - head.bottom >= 0 && b.top - head.bottom <= 16,
+          bends: box(wire.querySelector('.wire-line')!).width > 40,
+        };
+      });
+    });
+  expect(await ends()).toEqual(Array.from({ length: 5 }, () => ({ leaves: true, arrives: true, bends: true })));
+  await expect(page.locator('.wire-caption')).toHaveText(['becomes', 'checked against', 'opens into', 'told as', 'kept by you']);
+
+  // Stacked, each is the short drop between two plates, and still meets both.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => (await ends()).every((wire) => wire.leaves && wire.arrives && !wire.bends)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'nothing is wider than a phone').toBe(true);
 });
 
-test('each thing the page names is a moment of the film, and starts the film there', async ({ page }) => {
+test('a connector draws itself once, when it is reached', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(SITE);
+  const drawn = page.locator('.wire.is-drawn');
+  expect(await drawn.count()).toBeLessThan(5);
+  await page.locator('.plate').last().scrollIntoViewIfNeeded();
+  await expect(page.locator('.wire').last()).toHaveClass(/is-drawn/);
+  await expect(page.locator('.plate').last()).toHaveClass(/is-seen/);
+});
+
+/**
+ * The film is on the page only when the site was built with one (www/scripts/film.mjs). Until then
+ * there is no room for it and no link to it, and what follows about playing it has nothing to ask.
+ */
+const hasFilm = async (page: Page) => (await page.locator('#film').count()) > 0;
+
+test('the film is all there, or not there at all', async ({ page, request }) => {
+  await page.goto(SITE);
+  if (!(await hasFilm(page))) {
+    await expect(page.locator('a[href="#film"], [data-film-jump], video')).toHaveCount(0);
+    return;
+  }
+  const film = page.locator('#film video');
+  for (const url of [await film.locator('source').getAttribute('src'), await film.locator('track').getAttribute('src'), await film.getAttribute('poster')]) {
+    expect((await request.head(new URL(url!, page.url()).href)).status(), url!).toBe(200);
+  }
+  // A way to it from the first screen, and from each of the five stories to its part.
+  await expect(page.locator('#features a[href="#film"]')).toBeInViewport();
+  await expect(page.locator('.plate a[href="#film"]')).toHaveCount(5);
+  const starts = await page.locator('#film [data-film-step]').evaluateAll((steps) => steps.map((step) => Number((step as HTMLElement).dataset.filmStep)));
+  expect(starts).toHaveLength(6);
+  expect(starts, 'each part starts after the one before').toEqual([...starts].sort((a, b) => a - b));
+  expect(new Set(starts).size).toBe(6);
+});
+
+test('a link to a part of the film goes there and starts it at that part', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fetched: string[] = [];
+  page.on('request', (request) => { if (request.url().endsWith('.mp4')) fetched.push(request.url()); });
+  await page.goto(SITE);
+  test.skip(!(await hasFilm(page)), 'this build has no film');
   const film = page.locator('#film video');
   // Nothing of the film is fetched or playing until it is wanted.
   expect(await film.evaluate((video: HTMLVideoElement) => video.paused && video.currentTime === 0)).toBe(true);
-  await page.getByRole('link', { name: /^Outage: watch it in the film/ }).click();
+  expect(fetched).toEqual([]);
+  const link = page.locator('.plate a[href="#film"]').nth(2);
+  const at = Number(await link.getAttribute('data-film-jump'));
+  await link.click();
   await expect(page).toHaveURL(SITE + '#film');
-  await expect(page.locator('#film')).toBeInViewport({ ratio: 0.9 });
-  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThanOrEqual(68);
-  await expect(page.locator('#film [aria-current="step"]')).toHaveAccessibleName(/^Outage/);
-  // The room is the whole window.
-  const box = (await page.locator('#film').boundingBox())!;
-  expect(Math.round(box.height)).toBe(768);
+  await expect(page.locator('#film .film-stage')).toBeInViewport({ ratio: 0.5 });
+  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => (video.paused ? -1 : video.currentTime))).toBeGreaterThanOrEqual(at);
+  await expect(page.locator('#film [aria-current="step"]')).toHaveAttribute('data-film-step', String(at));
 });
 
-test('the film starts by itself only when it fills the view, and never for reduced motion', async ({ page }) => {
+test('the film never starts by itself, and stops when it is scrolled away', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(SITE);
+  test.skip(!(await hasFilm(page)), 'this build has no film');
   const film = page.locator('#film video');
-  await page.locator('#film').scrollIntoViewIfNeeded();
-  await page.evaluate(() => document.getElementById('film')!.scrollIntoView());
-  // No press yet, so the browser may only start it silent: either way it is playing, and captioned if silent.
-  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => !video.paused)).toBe(true);
-  const silent = await film.evaluate((video: HTMLVideoElement) => video.muted);
-  if (silent) await expect(page.getByRole('button', { name: 'Turn the sound on' })).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => video.paused)).toBe(true);
-
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.reload();
-  await page.evaluate(() => document.getElementById('film')!.scrollIntoView());
+  const stage = page.locator('#film .film-stage');
+  await stage.scrollIntoViewIfNeeded();
   await page.waitForTimeout(600);
   expect(await film.evaluate((video: HTMLVideoElement) => video.paused)).toBe(true);
-  await expect(page.getByRole('button', { name: 'Play the film' })).toBeVisible();
+  await page.getByRole('button', { name: 'Play the film' }).click();
+  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => !video.paused)).toBe(true);
+  // Out of sight it waits, and carries on when it is looked at again.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => video.paused)).toBe(true);
+  await stage.scrollIntoViewIfNeeded();
+  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => !video.paused)).toBe(true);
+  // Paused by the visitor, it stays paused.
+  await page.getByRole('button', { name: 'Pause the film' }).click();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await stage.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(600);
+  expect(await film.evaluate((video: HTMLVideoElement) => video.paused)).toBe(true);
 });
 
-test('when the film ends, the screen points back to the ways in', async ({ page }) => {
+test('when the film ends, the stage points on to the ways in', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto(`${SITE}#film`);
+  await page.goto(SITE);
+  test.skip(!(await hasFilm(page)), 'this build has no film');
   const film = page.locator('#film video');
-  // It starts by itself here: the room is the whole view.
+  await page.locator('#film .film-stage').scrollIntoViewIfNeeded();
+  // From the keyboard, so focus is on the stage's own control when it ends (a click does not
+  // focus a button in WebKit).
+  await page.getByRole('button', { name: 'Play the film' }).focus();
+  await page.keyboard.press('Enter');
   await expect.poll(() => film.evaluate((video: HTMLVideoElement) => !video.paused && video.readyState > 0)).toBe(true);
-  const footerLink = page.getByRole('navigation', { name: 'Resources' }).getByRole('link', { name: 'Docs', exact: true });
-  await footerLink.evaluate((link) => (link as HTMLElement).focus({ preventScroll: true }));
   await film.evaluate((video: HTMLVideoElement) => { video.currentTime = video.duration - 0.2; });
   const end = page.locator('#film .film-end');
   await expect(end).toBeVisible({ timeout: 15_000 });
-  await expect(footerLink).toBeFocused();
-  await expect(end.getByRole('link', { name: 'Back to top' })).toHaveAttribute('href', '#features');
-  await end.getByRole('button', { name: 'Watch again' }).click();
+  await expect(end.getByRole('link', { name: 'Now draw yours' })).toHaveAttribute('href', '#start');
+  await expect(page.locator('#start')).toHaveCount(1);
+  await expect(end.getByRole('button', { name: 'Watch again' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(end).toBeHidden();
+  await expect(page.locator('#film .film-toggle')).toBeFocused();
   await expect.poll(() => film.evaluate((video: HTMLVideoElement) => !video.paused && video.currentTime < 5)).toBe(true);
 });
 
-test('the film keeps the viewer’s sound choice when jumping to a chapter', async ({ page }) => {
+test('the film keeps the viewer’s sound choice when jumping to a part', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(`${SITE}#film`);
+  await page.goto(SITE);
+  test.skip(!(await hasFilm(page)), 'this build has no film');
   const film = page.locator('#film video');
+  await page.locator('#film .film-stage').scrollIntoViewIfNeeded();
   await page.getByRole('button', { name: 'Turn the sound off' }).click();
-  await page.getByRole('button', { name: 'Technology, 0:31' }).click();
-  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => !video.paused && video.currentTime >= 31)).toBe(true);
+  const part = page.locator('#film [data-film-step]').nth(1);
+  const at = Number(await part.getAttribute('data-film-step'));
+  await part.click();
+  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => (video.paused ? -1 : video.currentTime))).toBeGreaterThanOrEqual(at);
   await expect(page.getByRole('button', { name: 'Turn the sound on' })).toBeVisible();
   expect(await film.evaluate((video: HTMLVideoElement) => video.muted && video.textTracks[0]?.mode === 'showing')).toBe(true);
 });
@@ -147,11 +240,19 @@ test('the film keeps the viewer’s sound choice when jumping to a chapter', asy
 test.describe('the landing page with scripting disabled', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('the film has browser controls and the downloads are available inline', async ({ page }) => {
+  test('everything is on the page, and the downloads are available inline', async ({ page }) => {
     await page.goto(SITE);
-    await expect(page.locator('#film video')).toHaveAttribute('controls', '');
-    await expect(page.locator('#film .film-toggle')).toBeHidden();
-    await page.getByRole('link', { name: 'Download desktop app' }).first().click();
+    // Nothing waits on a script to be shown: every plate's words and picture are there to read.
+    for (const plate of await page.locator('.plate').all()) {
+      await plate.scrollIntoViewIfNeeded();
+      await expect(plate.getByRole('heading', { level: 2 })).toBeVisible();
+      await expect(plate.locator('.plate-figure')).toHaveCSS('opacity', '1');
+    }
+    if (await hasFilm(page)) {
+      await expect(page.locator('#film video')).toHaveAttribute('controls', '');
+      await expect(page.locator('#film .film-toggle')).toBeHidden();
+    }
+    await page.locator('#features a[href="#download"]').first().click();
     await expect(page).toHaveURL(`${SITE}#download`);
     await expect(page.locator('#targets a')).toHaveCount(3);
     await expect(page.locator('#targets a').first()).toBeVisible();
@@ -316,6 +417,9 @@ test.describe('the documentation', () => {
     await page.goto(START);
     const sidebar = page.getByRole('navigation', { name: 'Documentation' });
     const privacy = sidebar.getByRole('link', { name: 'Privacy and security', exact: true });
+    // A group of the sidebar with more than one page is folded until one of its pages is open.
+    const group = sidebar.locator('details:not([open])', { has: page.locator('a[href$="/privacy/"]') });
+    if (await group.count()) await group.locator('summary').click();
     await expect(privacy).toBeVisible();
     await privacy.click();
     await expect(page).toHaveURL(`${DOCS}privacy/`);

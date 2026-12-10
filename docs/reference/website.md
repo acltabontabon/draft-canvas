@@ -7,9 +7,13 @@ build serves every address, all hosted on Cloudflare.
 | --- | --- | --- |
 | `draftcanvas.dev/` | Landing page | `www/` |
 | `draftcanvas.dev/docs/` | Guides and user-facing reference | `docs/`, rendered by `www/scripts/docs.mjs` |
-| `app.draftcanvas.dev/` | The editor | `dist/`, unchanged |
+| `app.draftcanvas.dev/` | The editor (Stable) | `dist/`, unchanged |
+| `preview.draftcanvas.dev/` | The editor ([Draft Canvas Preview](#draft-canvas-preview)) | The same build, `www/cloudflare/app-preview.jsonc` |
 | `www.draftcanvas.dev/` | Redirect to the apex | `www/cloudflare/www.js` |
-| `relay.draftcanvas.dev` | Live-collaboration relay ([below](#the-collaboration-relay)) | `www/cloudflare/relay.js` |
+| `relay.draftcanvas.dev`, `relay-preview.draftcanvas.dev` | Each channel's live-collaboration relay ([below](#the-collaboration-relay)) | `www/cloudflare/relay.js` |
+
+The relay people run themselves (Bring Your Own Relay) is a different program, `relay/`, with its
+own [protocol](relay-protocol.md) and [guide](../guides/relay.md); nothing here deploys it.
 
 ## The source
 
@@ -29,12 +33,27 @@ desktop installer links and generates the site's CSP with `connect-src 'none'`.
 
 ## The landing page
 
-`www/index.html` is a static page: one screen of words, then the film (`www/public/film/`).
+`www/index.html` is a static page: one screen of words, five plates that follow one diagram through
+what Draft Canvas does, the film, and the downloads.
 
-- Each name under the headline (`data-film-jump`, in seconds) starts the film at that moment.
-- The labelled dashes under the film are its parts (`data-film-step`). A re-cut film needs these
-  times, the jump links and the captions file updated together.
-- The film is never fetched before it is wanted, and reduced motion never starts it.
+- **Release state:** `www/scripts/siteState.mjs` decides once, at build time, what the page may say
+  about 2.0, and writes the title, description, eyebrow, actions and notes from it.
+
+  | State | When | The page says |
+  | --- | --- | --- |
+  | `released` | The root `package.json` version is a stable 2.0.0 or later | Draft Canvas 2.0, with the editor and the download as its actions |
+  | `preview` | Not released, `DC_PREVIEW_VERSION` names a 2.x version and `www/preview.json` is `auto` | 2.0 is in Preview; **Try 2.0 in Preview** leads, with Stable beside it and named by its version |
+  | `upcoming` | Otherwise | 2.0 is coming; the actions stay Stable's |
+
+  `DC_SITE_STATE=released|preview|upcoming npm --prefix www run build` builds one on purpose, to look at.
+- **Plates:** each picture is a capture of the editor in `www/public/stories/`, light and dark. The
+  connector drawn from one plate to the next is measured in `www/src/wires.js`; without JavaScript
+  there are no connectors and nothing else is missing.
+- **Film:** `www/public/film/draft-canvas-2.mp4`, its captions (`.vtt`) and its poster. Its parts and
+  their start times are `www/film.json`, the one place they are kept. With no film file the build
+  leaves out the film and every link to it; with one, it stops if the captions or the poster are
+  missing or the times are not filled in.
+- The film is never fetched before it is wanted and never starts by itself.
 
 ## The documentation
 
@@ -50,12 +69,11 @@ desktop installer links and generates the site's CSP with `connect-src 'none'`.
 
 | Command | Regenerates |
 | --- | --- |
-| `node --input-type=module -e "import { runnerImport } from 'vite'; await runnerImport('./www/scripts/checkout-preview.ts')"` | `www/src/checkout-views.json`: the diagram scenes and attachment previews, from `www/examples/` |
+| `node www/scripts/story-captures.mjs` | The five plates' pictures in `www/public/stories/`, from the editor running on `:6210` (its header lists the options) |
 | `npm --prefix www run social` | `og-image.png` and the Apple touch icon |
 
 Outputs are committed, so deploys need no browser. Run `social` after changing the headline or the
-social card's Shopify inventory diagram, and check that the headline stays legible at small preview
-sizes.
+first plate's picture, and check that the headline stays legible at small preview sizes.
 
 ## Deploying
 

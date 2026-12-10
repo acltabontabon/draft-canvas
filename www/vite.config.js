@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { DOCS_START, docsPaths, renderDocs } from './scripts/docs.mjs';
+import { fillFilm, readFilm } from './scripts/film.mjs';
 import { previewLink, readPreviewOverride } from './scripts/previewLink.mjs';
+import { fillLaunchCopy, launchCopy, siteState } from './scripts/siteState.mjs';
 
 /**
  * The version the download links point at.
@@ -52,17 +54,30 @@ function policyFor(html) {
 }
 
 /**
- * `__VERSION__` in index.html becomes the release the download links point at.
+ * What the build fills in on the landing page, so all of it is in the shipped HTML and none of it
+ * waits on a script:
  *
- * Done here rather than in JavaScript so the version, and the installer URLs built from it, are in
- * the shipped HTML: someone with scripting off still gets working downloads and an honest number.
+ * - `__VERSION__` becomes the release the download links point at. Someone with scripting off
+ *   still gets working downloads and an honest number.
+ * - What the page may say about 2.0 today (scripts/siteState.mjs): released, in Preview, or on its
+ *   way. Preview is the main way in only in the second; otherwise the quiet link to it stays
+ *   (scripts/previewLink.mjs).
+ * - The film, or no trace of one while its files are not in public/film/ (scripts/film.mjs).
  */
 function fillLandingHtml() {
+  const here = (path) => fileURLToPath(new URL(path, import.meta.url));
   return {
     name: 'draft-canvas-www:landing-html',
     transformIndexHtml: {
       order: 'pre',
-      handler: (html) => html.replaceAll('__VERSION__', appVersion).replace('<!-- preview-link -->', previewLink(process.env, readPreviewOverride(new URL('./preview.json', import.meta.url)))),
+      handler: (html) => {
+        const override = readPreviewOverride(new URL('./preview.json', import.meta.url));
+        const state = siteState({ version: appVersion, env: process.env, override });
+        const film = readFilm(here('./public/film'), here('./film.json'));
+        return fillFilm(fillLaunchCopy(html, launchCopy(state, appVersion)), film)
+          .replaceAll('__VERSION__', appVersion)
+          .replace('<!-- preview-link -->', state === 'preview' ? '' : previewLink(process.env, override));
+      },
     },
   };
 }
