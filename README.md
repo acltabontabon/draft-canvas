@@ -23,7 +23,7 @@ Free and open source. No account, no server that sees a diagram, no telemetry.
 > first as [Draft Canvas Preview](docs/guides/preview.md).
 <!-- in-development:end -->
 
-<img width="100%" alt="Draft Canvas in action: sketch an architecture, present a request flow, explore inside a service, and share the diagram." src="docs/media/demo.gif">
+<img width="100%" alt="Draft Canvas in action: a few shapes drawn and connected, a folder of source connected and what it holds added to the diagram, a change in the source reviewed and applied, a shape opened to see inside it, what a shape reaches lit up, and a flow presented step by step." src="docs/media/demo.gif">
 
 ## What it does
 
