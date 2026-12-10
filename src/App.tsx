@@ -60,7 +60,7 @@ const AgentActivityChunk = __DESKTOP__
   ? retryableLazy(() => import('./desktop/ui/AgentActivity').then((module) => ({ default: module.AgentActivity })))
   : null;
 
-function LazyAboutDialog() {
+function LazyAboutDialog({ diagramOpen }: { diagramOpen: boolean }) {
   const open = useUiStore((state) => state.aboutOpen);
   if (!open) return null;
   return (
@@ -70,7 +70,7 @@ function LazyAboutDialog() {
       )}
     >
       <Suspense fallback={null}>
-        <AboutChunk.Component />
+        <AboutChunk.Component diagramOpen={diagramOpen} />
       </Suspense>
     </PanelBoundary>
   );
@@ -127,11 +127,21 @@ function Shell() {
   useEffect(() => {
     if (!newCanvasRequest) return;
     useUiStore.setState({ newCanvasRequest: null });
-    const starter = newCanvasRequest.kind === 'example' ? 'example' as const : newCanvasRequest.document;
-    if (__DESKTOP__ && hostKind() === 'desktop') {
-      void import('./desktop/useDesktop').then(({ getDesktopController }) => getDesktopController().newQuickDraft(starter));
+    const starter = newCanvasRequest.kind === 'example' ? 'example' as const : newCanvasRequest.kind === 'blank' ? undefined : newCanvasRequest.document;
+    const before = useUiStore.getState().exampleDocumentId;
+    const made =
+      __DESKTOP__ && hostKind() === 'desktop'
+        ? import('./desktop/useDesktop').then(({ getDesktopController }) => getDesktopController().newQuickDraft(starter))
+        : session.replaceWithNew(starter);
+    if (newCanvasRequest.kind === 'example' && newCanvasRequest.walkthrough) {
+      // Owed only to the example this request opened. One that was refused (the diagram on screen
+      // couldn't be saved, so it stayed) opens nothing, and nothing starts on its behalf later.
+      void made.then(() => {
+        const arrived = useUiStore.getState().exampleDocumentId;
+        if (arrived && arrived !== before) useUiStore.setState({ exampleWalkthrough: arrived });
+      }, () => {});
     } else {
-      void session.replaceWithNew(starter);
+      void made;
     }
   }, [newCanvasRequest, session]);
 
@@ -267,7 +277,7 @@ function Shell() {
       )}
       <Toasts />
       <LiveAnnouncer />
-      <LazyAboutDialog />
+      <LazyAboutDialog diagramOpen={session.openId !== null} />
       <LazyShortcutSheet />
       {!__DESKTOP__ && <DiagnosticsDialog />}
       {DesktopSettingsChunk && hostKind() === 'desktop' && (

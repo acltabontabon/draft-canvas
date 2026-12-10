@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { editionSetting } from '../../commands/whatsNew';
 import type { Channel } from '../../lib/channel';
 import { supportDestination, type SupportDestination } from '../../lib/support';
 import { CHANNEL, PRODUCT } from '../../product';
 import { SECTIONS, backLabel, placeName, scrollOf, sectionOf, startJourney, travel, type Section } from '../../releases/navigation';
 import { applicableReleases, hasUnreadRelease, whatsNewStory } from '../../releases/productReleases';
 import type { ProductRelease } from '../../releases/types';
+import { useCollabStore } from '../../store/collabStore';
 import { useUiStore } from '../../store/uiStore';
 import { Modal } from '../common/Modal';
 import { AboutView } from './AboutView';
@@ -23,11 +25,11 @@ import './about.css';
  * focus where each move leaves them.
  */
 
-export function AboutDialog() {
+export function AboutDialog({ diagramOpen = false }: { diagramOpen?: boolean }) {
   const open = useUiStore((state) => state.aboutOpen);
   // Mounted only while open, so every open starts where it was asked to rather than on whatever
   // release the last visit drilled into.
-  return open ? <AboutExperience /> : null;
+  return open ? <AboutExperience diagramOpen={diagramOpen} /> : null;
 }
 
 export interface AboutExperienceProps {
@@ -37,12 +39,20 @@ export interface AboutExperienceProps {
   /** The releases this copy may show, newest first. */
   releases?: ProductRelease[];
   support?: SupportDestination | null;
+  /** A diagram is on screen behind About, not Home: decides what an edition's chapters offer to try. */
+  diagramOpen?: boolean;
 }
 
 /** The release with this version among those listed. */
 const find = (releases: ProductRelease[], version: string) => releases.find((release) => release.version === version);
 
-export function AboutExperience({ installed = PRODUCT.version, channel = CHANNEL, releases: given, support = supportDestination(PRODUCT.support) }: AboutExperienceProps) {
+export function AboutExperience({
+  installed = PRODUCT.version,
+  channel = CHANNEL,
+  releases: given,
+  support = supportDestination(PRODUCT.support),
+  diagramOpen = false,
+}: AboutExperienceProps) {
   const setOpen = useUiStore((state) => state.setAboutOpen);
   const lastSeen = useUiStore((state) => state.lastSeenProductRelease);
   const markSeen = useUiStore((state) => state.markProductReleaseSeen);
@@ -53,6 +63,22 @@ export function AboutExperience({ installed = PRODUCT.version, channel = CHANNEL
   const section = sectionOf(place);
   const placeKey = place.kind === 'release' ? `release:${place.version}` : place.kind;
   const unread = hasUnreadRelease(lastSeen, releases);
+
+  // What an edition's chapters may offer here: read as it stands, so a window resized or a session
+  // joined behind the dialog changes what is offered, not what a press does.
+  const readOnly = useUiStore((state) => state.readOnly);
+  const viewerFor = useUiStore((state) => state.viewerFor);
+  const workspace = useUiStore((state) => state.workspace);
+  const role = useCollabStore((state) => state.role);
+  const setting = useMemo(() => editionSetting(diagramOpen, { readOnly, viewerFor, workspace }, role), [diagramOpen, readOnly, viewerFor, workspace, role]);
+  // The chapter someone was on, and whether the opening has been drawn: kept while About is open.
+  const [chapter, setChapter] = useState(0);
+  const [openingSeen, setOpeningSeen] = useState(false);
+  const sawOpening = useCallback(() => setOpeningSeen(true), []);
+  const edition = useMemo(
+    () => ({ setting, chapter, onTurn: setChapter, seen: openingSeen, onSeen: sawOpening }),
+    [setting, chapter, openingSeen, sawOpening],
+  );
 
   const scroller = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -139,7 +165,16 @@ export function AboutExperience({ installed = PRODUCT.version, channel = CHANNEL
             onHistory={() => go('history')}
           />
         )}
-        {place.kind === 'whats-new' && <WhatsNewView releases={releases} installed={installed} headingRef={heading} onOpen={open} onHistory={() => go('history')} />}
+        {place.kind === 'whats-new' && (
+          <WhatsNewView
+            releases={releases}
+            installed={installed}
+            headingRef={heading}
+            edition={edition}
+            onOpen={open}
+            onHistory={() => go('history')}
+          />
+        )}
         {place.kind === 'history' && (
           <HistoryView
             releases={releases}

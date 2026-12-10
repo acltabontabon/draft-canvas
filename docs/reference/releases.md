@@ -51,6 +51,12 @@ what ships with the build, so they work offline and nothing is fetched.
   loaded when a release's page or a search of the history first asks.
 - What's New leads with the installed release. On a patch it leads with the minor release the
   patch belongs to, with what the patches added above it.
+- A release that opens a major version can be told as an edition: its stories as chapters, each
+  with a picture, a few lines and one thing to try, in place of the list of highlights. The copy
+  is `src/releases/editions.ts`, keyed by major version, and is product copy, not changelog text.
+  Each picture is the bundled example drawn by `renderDocumentSvg`
+  (`src/ui/About/EditionPicture.tsx`), and what each action does, and where it gives way to a link
+  to its guide, is `src/commands/whatsNew.ts`. A release with no edition is told as before.
 - The installed version is called **Installed**, never the latest. Anything newer is mentioned
   only where the app already knows: a build the web app has fetched, or what the desktop updater
   last found on its channel.
@@ -110,8 +116,8 @@ updates. Both happen only for a stable release that is the newest of its kind.
 - Preview may be released from `develop/2.x`; production only from `main`.
 - Preview stays up after a stable release, so people can bring their work across.
 
-**The 1.x document format is frozen at v34** (#271). Draft Canvas 2.x saves v35 and up, which 1.x
-refuses as newer. `main` holds the freeze with `tests/format-freeze.test.ts`.
+**The 1.x document format is frozen at v34.** Draft Canvas 2.x saves v35 and up, which 1.x refuses
+as newer. `main` holds the freeze with `tests/format-freeze.test.ts`.
 
 ## Versions and previews
 
@@ -135,6 +141,12 @@ refuses as newer. `main` holds the freeze with `tests/format-freeze.test.ts`.
   once, and published as `Draft-Canvas_<version>_cli.mjs` beside the installers: it is in
   `SHA256SUMS.txt` and under the same build attestation. The architecture review action
   (`action.yml`) downloads that file and refuses it unless both check out.
+- The standalone relay (`relay/`) is built in the release's `relay` job, with read access, no
+  secrets and no build cache: static Linux binaries for x64 and arm64, each started where it was
+  built, published as `Draft-Canvas_<version>_relay_linux_<arch>.tar.gz` under the same checksums
+  and attestation. Its container image (`ghcr.io/acltabontabon/draft-canvas-relay`) is made from
+  exactly those archives, scanned before it is pushed, and tagged `X.Y.Z`; a stable release also
+  moves `X.Y` and `latest`. Only a tag run moves an image tag.
 - The web deploy publishes the artifact verified in the same run and checks its recorded commit and
   version. It decides again at its own boundary, from the deployment records and what Cloudflare
   reports as live ([Deploying](website.md#deploying)). A prerelease cannot reach production through

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { count } from '../../lib/plural';
 import { parseVersion } from '../../lib/semver';
 import { PRODUCT } from '../../product';
+import { EDITIONS } from '../../releases/editions';
 import { markWelcomed, readWelcomedMajor, shouldWelcome, type WelcomeEvidence } from '../../releases/majorWelcome';
 import { releaseSeenBeforeThisRun } from '../../releases/seen';
 import type { DraftRepository } from '../../storage';
@@ -82,7 +83,8 @@ export function MajorWelcome({ evidence, dismiss }: { evidence: WelcomeEvidence;
         A new chapter.
       </h2>
       <p className="dc-preview-intro-body">
-        Welcome to Draft Canvas {major}.0. Your existing workspace is ready to use. Your diagrams will be upgraded safely as you work with them.
+        {/* What the release is, in its edition's own sentence; a major with no edition is simply welcomed. */}
+        {EDITIONS[major]?.welcome ?? `Welcome to Draft Canvas ${major}.0.`} Your workspace is ready, and your diagrams are upgraded as you work with them.
       </p>
       {facts.length > 0 && (
         <ul className="dc-major-welcome-facts">

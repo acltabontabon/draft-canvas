@@ -196,6 +196,18 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
     return () => cancelAnimationFrame(frame);
   }, [introduction, pickFlow]);
 
+  // The example, opened from What's New to be followed: the same reading, owed to that one diagram.
+  const walkthroughOwed = useUiStore((state) => state.exampleWalkthrough);
+  useEffect(() => {
+    if (!walkthroughOwed || walkthroughOwed !== fileOf(useEditorStore.getState()).metadata.id) return;
+    const frame = requestAnimationFrame(() => {
+      useUiStore.setState({ exampleWalkthrough: null });
+      const flowId = fileOf(useEditorStore.getState()).flows[0]?.id;
+      if (flowId) pickFlow(flowId);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [walkthroughOwed, pickFlow]);
+
   // A walkthrough belongs to the viewer. Leaving the viewer ends it: the editor has its own way to present.
   const { stop } = playback;
   useEffect(() => () => { if (useEditorStore.getState().flowPlayback.active && useEditorStore.getState().mode === 'edit') stop(); }, [stop]);

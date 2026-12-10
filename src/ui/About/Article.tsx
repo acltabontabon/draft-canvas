@@ -8,7 +8,7 @@ import { CATEGORY_LABELS, PLATFORM_LABELS, type ArticleBlock, type ArticleItem, 
  * heading: nothing is sorted or styled by a guess at what a line is about.
  */
 
-function Inlines({ parts }: { parts: Inline[] }) {
+export function Inlines({ parts }: { parts: Inline[] }) {
   return (
     <>
       {parts.map((part, at) => {

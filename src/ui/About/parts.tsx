@@ -51,16 +51,28 @@ export function ReleaseOpening({
   installed,
   headingRef,
   eyebrow,
+  edition = false,
+  settled = false,
 }: {
   release: ProductRelease;
   installed: string;
   headingRef?: RefObject<HTMLHeadingElement | null>;
   eyebrow?: string;
+  /** It opens an edition (`EditionFolio`): its drawing is given the room an occasion warrants. */
+  edition?: boolean;
+  /** Its drawing has been made once already in this visit: it is simply there, not drawn again. */
+  settled?: boolean;
 }) {
   const face = versionFace(release.version);
   const drawn = hasReleaseSketch(release.illustration);
   return (
-    <header className="dc-release-opening" data-kind={face.kind} data-drawn={drawn ? '' : undefined}>
+    <header
+      className="dc-release-opening"
+      data-kind={face.kind}
+      data-drawn={drawn ? '' : undefined}
+      data-edition={edition ? '' : undefined}
+      data-settled={settled ? '' : undefined}
+    >
       <div className="dc-release-opening-words">
         {eyebrow && (
           <p className="dc-about-eyebrow" aria-hidden="true">

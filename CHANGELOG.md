@@ -6,6 +6,17 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 ## [Unreleased]
 
+The architecture diagram you can trust.
+
+Draw freely, the way you would on a whiteboard. Then, when you choose, hold the drawing to the code
+it describes: connect a folder of source on your own computer, and the diagram says when the two
+no longer match.
+
+Go inside any shape without losing the big picture, and present the result one step at a time. No
+account, no server that sees a diagram, and no method you have to follow.
+
+<!-- illustration: grounded -->
+
 ### Shared
 
 #### Added
@@ -77,7 +88,7 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   Nothing is replaced, and trying again never brings anything twice. See
   [Draft Canvas Preview](docs/guides/preview.md).
 - **A welcome to 2.0** — The first time an existing workspace opens in 2.0, Home says so once:
-  your workspace is ready, and your diagrams are upgraded safely as you work with them. Each copy
+  your workspace is ready, and your diagrams are upgraded as you work with them. Each copy
   of a 1.x diagram is kept as it was. It's put away for good with one click, and **Explore what's
   new** opens What's New.
 - **Bring your own relay** — Run a live session through a relay you, your organization or someone
@@ -99,7 +110,7 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   Store or other part in a second view. Rename it or change its kind or technology in one place and
   every drawing follows; each keeps its own position, colour and notes, and one can keep a name of
   its own. `G` goes to where else it is. See
-  [Explain a system at different levels](docs/guides/depth.md#draw-one-thing-in-more-than-one-view).
+  [Explain a system at different levels](docs/guides/depth.md#draw-one-thing-in-more-than-one-view). <!-- highlight -->
 - **Walkthroughs across views** — A step of a flow can go inside a shape, play that shape's own
   flow, and come back out to the next step, so one presentation explains a system at more than one
   level. In **Flows**, choose **⋯ → Go inside here** on a step. See
@@ -172,7 +183,7 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   as an outline: its applications and how each is organised, where requests come in, what it
   talks to, what it stores and what it publishes and consumes, each with the file and line it
   was read from. It is read as text and no build is run; what the source does not say is listed
-  as not resolved, never guessed. See [Spring Boot](docs/guides/connected-sources.md#spring-boot).
+  as not resolved, never guessed. See [Spring Boot](docs/reference/source-readers.md#spring-boot).
 - **Across sources** — With two sources or more connected, the Sources panel lists what in one may
   talk to what in another, but only where both declare the same host, service name or channel on
   the same brokers, and that key points at one thing only, and says why. Confirm one to see it
@@ -208,13 +219,13 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   crowds is moved along its own line, or, if that can't help, its connector is re-routed or a shape
   nudged a little. Pinned ends, bends you drew and locked shapes stay as they are. A caption it can't
   clear is named, and **Check layout** counts crowded captions too. See
-  [Tidy up](docs/guides/shapes-and-connectors.md#tidy-up). <!-- highlight -->
+  [Tidy up](docs/guides/layout.md#tidy-up).
 - **Lock position** — Once a shape is where it belongs, lock it with the padlock in its options, on
   right-click or in `⌘K`. It stays exactly where it is and as big as it is: dragging, resizing, the
   arrow keys, Align, Make room, Arrange, Tidy up, a collaborator and your agent all work around it.
   You can still rename it, restyle it and connect to it. Align lines the other shapes up on a
   locked one, and dragging a selection moves only its free shapes. See
-  [Lock position](docs/guides/shapes-and-connectors.md#lock-position). <!-- highlight -->
+  [Lock position](docs/guides/layout.md#lock-position).
 - **File format 41** — Every 1.x diagram opens with its meaning unchanged. Diagrams saved by this
   version do not open in 1.x. Before its first save here, each 1.x diagram is kept exactly as it
   was.
@@ -260,13 +271,13 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   places, and **Browse** puts it away. The list shows a small drawing, where each diagram is and
   when it was edited, and a blank diagram says **Still a blank page** instead of showing an empty
   frame. A diagram found by something drawn in it opens there. See
-  [The Library](docs/guides/library.md). <!-- highlight -->
+  [The Library](docs/guides/library.md).
 - **A canvas to the edge** — The status bar is gone. Two small groups float in the canvas's bottom
   corners: the diagram's state on the left, the canvas's own controls on the right. At rest the left
   shows only the history clock; a dot while a change is being stored, **Saved** for a moment after,
   and a failed save, a live session, a connected source or agent access only while each is true.
   The zoom is one percentage that opens a slider, presets and **Fit to view**; `⌘+`, `⌘−` and the
-  wheel work as before. <!-- highlight -->
+  wheel work as before.
 - **Arrange's preview, as one card** — What the arrangement does sits beside **Result**, **Before**,
   **Moves**, **Cancel** and **Apply**. Under them are the reading direction, the flow to follow and
   the spacing. What it could not finish is said inside the card, and the result is framed above it.
@@ -282,7 +293,7 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   strip at the bottom holds every control, with one **Exit**, and steps back while you talk.
   **Focus** (`M`) chooses how much stays in the picture: Spotlight, Isolation or Unfold. `F` makes
   the window full screen and `⇧R` plays a step again. Nothing new is written into a diagram. See
-  [Present](docs/guides/flows-and-presentation.md#present). <!-- highlight -->
+  [Present](docs/guides/flows-and-presentation.md#present).
 - **What a step is tied to** — Under a step's words, labels say the technology of a data store or
   messaging shape at either end of its connector, **read in source** or **inferred from source**
   where the connector cites a connected source (with a small mark on the connector), and
@@ -320,12 +331,14 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   for `Tab`.
 - **About, What's New and Release History, as one place** — **About Draft Canvas** now has three
   sections a press apart, in a panel that keeps its size. What's New leads with the release you
-  have installed; every release has a page of its own with its full notes, read inside the app
-  and offline; and Release History lists them all by month and can be searched, notes included.
+  have installed, and tells 2.0 in five chapters, each with a picture drawn from the **Online
+  store** example and one thing to try; every release has a page of its own with its full notes,
+  read inside the app and offline; and Release History lists them all by month and can be
+  searched, notes included.
   Going back from a release returns to the line, and the search, you left. About itself says what
   Draft Canvas is and which version and channel you have installed, and holds the one link for
   supporting its development, which nothing else in the app brings up. `⌘K` reaches **What's new
-  in Draft Canvas** and **Release history** directly. See
+  in Draft Canvas** and **Release history** directly, on Home and in a diagram. See
   [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
 
 #### Fixed
@@ -361,6 +374,11 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   up at the next move, with nothing changed; a stroke is kept as far as it got.
 - **A save that failed, in a browser** — Closing the tab asks first while a save has failed. The
   edits since the last good save were dropped without a word.
+- **The viewer on a phone** — A walkthrough's start button fits a phone's width. On a screen
+  narrower than about 400 points it ran past the right edge and was cut.
+- **An empty canvas, previewing** — "Start drawing." steps aside while a change is shown
+  before it is written: rows ticked in a connected source, an agent's work, a proposal under
+  review. It used to show through the shapes that would be added until you chose **Add**.
 - **Select all on a large diagram** — Selecting everything on a diagram of hundreds of shapes, and
   clearing that selection, no longer freezes the canvas for seconds. The connection points of many
   shapes selected together appear and go at once; one shape's still fade.
@@ -434,7 +452,7 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   the same are in `⌘K`. Diagrams you have drawn on come before blank Quick Drafts (nothing is
   deleted) and a long title keeps to one line. The connectors draw themselves in as Home opens,
   **Quick Draft** straightens when you reach for it and a project's sheets fan out; none of it
-  moves when motion is reduced. <!-- highlight -->
+  moves when motion is reduced.
 - **Connect your agent** — Settings → AI agents opens on whether an agent is connected, with
   one-click setup for an agent found on your computer.
 
