@@ -87,6 +87,16 @@ describe('where a link in the notes leads', () => {
     expect(releaseTag('1.12.0-beta.1')).toBe('desktop-v1.12.0-beta.1');
   });
 
+  // A prerelease of everything is tagged `vX.Y.Z-rc.N`, which its version alone can't say.
+  it('a part that says which tag it was written at has its links resolved there', () => {
+    const body = '#### Added\n\n- See [how to contribute](CONTRIBUTING.md).';
+    const at = (parts: Parameters<typeof readArticle>[0], version: string) => JSON.stringify(readArticle(parts, version));
+    expect(at([{ platform: 'shared', tag: 'v2.0.0-rc.1', body }], '2.0.0-rc.1')).toContain('/blob/v2.0.0-rc.1/CONTRIBUTING.md');
+    expect(at([{ platform: 'shared', from: '2.0.0-rc.1', tag: 'v2.0.0-rc.1', body }], '2.0.0')).toContain('/blob/v2.0.0-rc.1/CONTRIBUTING.md');
+    expect(at([{ platform: 'shared', body }], '1.12.0-beta.1')).toContain('/blob/desktop-v1.12.0-beta.1/CONTRIBUTING.md');
+    expect(at([{ platform: 'shared', from: '1.12.0-beta.1', body }], '1.12.0')).toContain('/blob/desktop-v1.12.0-beta.1/CONTRIBUTING.md');
+  });
+
   it('only http and https addresses are ever opened', () => {
     expect(resolveNoteLink('https://example.com/a', 'v1.0.0')).toBe('https://example.com/a');
     for (const href of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'mailto:a@b.c', '//example.com', '/etc/passwd', '#top', '../secrets.md', 'docs/../../x.md']) {

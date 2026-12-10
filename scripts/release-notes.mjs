@@ -40,12 +40,18 @@ export function changelogSection(changelog, version) {
 const HOMEBREW = '- **macOS with Homebrew:** `brew install --cask acltabontabon/tap/draft-canvas`.';
 
 export function getIt(version) {
+  // A prerelease of everything (vX.Y.Z-rc.N) is served by Draft Canvas Preview and never by the
+  // Stable editor (scripts/release-channel.mjs), so its page must not send anyone to draftcanvas.dev
+  // for it. Homebrew follows stable releases only.
+  const stable = /^\d+\.\d+\.\d+$/.test(version);
   return [
     '### Get it',
     '',
-    '- **On the web:** [draftcanvas.dev](https://draftcanvas.dev/). Open the editor without an account.',
+    stable
+      ? '- **On the web:** [draftcanvas.dev](https://draftcanvas.dev/). Open the editor without an account.'
+      : '- **On the web:** [preview.draftcanvas.dev](https://preview.draftcanvas.dev/), Draft Canvas Preview. It keeps its diagrams apart from the editor at draftcanvas.dev, which stays on the latest release.',
     `- **Desktop (macOS and Windows):** the installers under **Assets** below. Installed copies update themselves.`,
-    ...(/^\d+\.\d+\.\d+$/.test(version) ? [HOMEBREW] : []),
+    ...(stable ? [HOMEBREW] : []),
   ].join('\n');
 }
 

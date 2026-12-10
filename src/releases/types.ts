@@ -45,6 +45,11 @@ export interface ReleaseNotePart {
   platform?: 'shared' | 'desktop' | 'web';
   /** The prerelease this part was first written for. */
   from?: string;
+  /**
+   * The tag this part was written at, said only when the version's shape would name another: a
+   * prerelease of everything is `vX.Y.Z-rc.N`, where every prerelease before 2.0 was `desktop-v…`.
+   */
+  tag?: string;
   /** Markdown as the changelog writes it, each paragraph and bullet on one line. */
   body: string;
 }

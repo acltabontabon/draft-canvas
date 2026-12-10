@@ -86,7 +86,10 @@ export function resolveNoteLink(href: string, tag: string): string | null {
   return `https://github.com/${REPO}/blob/${tag}/${path}${hash}`;
 }
 
-/** The tag a release's notes were written at: a prerelease is a desktop preview's own tag. */
+/**
+ * The tag a release's notes were written at, going by its version alone: a prerelease is a desktop
+ * preview's own tag. A part that was written at another says so itself (`ReleaseNotePart.tag`).
+ */
 export function releaseTag(version: string): string {
   return /^\d+\.\d+\.\d+-/.test(version) ? `desktop-v${version}` : `v${version}`;
 }
@@ -202,7 +205,7 @@ function groupsOf(body: string, tag: string): ArticleGroup[] {
 export function readArticle(parts: ReleaseNotePart[], version: string): ArticleSection[] {
   const tag = releaseTag(version);
   return parts
-    .map((part) => ({ platform: part.platform ?? null, from: part.from ?? null, groups: groupsOf(part.body, part.from ? releaseTag(part.from) : tag) }))
+    .map((part) => ({ platform: part.platform ?? null, from: part.from ?? null, groups: groupsOf(part.body, part.tag ?? (part.from ? releaseTag(part.from) : tag)) }))
     .filter((section) => section.groups.length > 0);
 }
 

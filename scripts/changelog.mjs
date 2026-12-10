@@ -87,6 +87,30 @@ export function changelogUrl(entry, tag) {
   return `https://github.com/${REPO}/blob/${tag}/CHANGELOG.md#${entry.anchor}`;
 }
 
+/** The tag a version's shape says it has: every prerelease before 2.0 was a desktop preview. */
+const tagByShape = (version) => (isPrerelease(version) ? `desktop-v${version}` : `v${version}`);
+
+/**
+ * The tag each version was released under, read from the compare links that end the changelog
+ * (`[2.0.0-rc.1]: …/compare/v1.22.1...v2.0.0-rc.1`). Only they say what a prerelease was: a desktop
+ * preview (`desktop-vX.Y.Z-pre`) or, from 2.0 on, a release of everything (`vX.Y.Z-pre`). A version
+ * with no link of its own, or one that names another version's tag, is taken by its shape. A link
+ * built on the wrong one of the two is a page that isn't there, in the app and on the release page.
+ */
+export function releaseTags(changelog) {
+  const written = new Map();
+  for (const line of changelog.split(/\r?\n/)) {
+    if (!line.startsWith('[')) continue;
+    const close = line.indexOf(']: ');
+    const dots = line.lastIndexOf('...');
+    if (close === -1 || dots < close) continue;
+    const version = line.slice(1, close);
+    const tag = line.slice(dots + 3).trim();
+    if (tag === `v${version}` || tag === `desktop-v${version}`) written.set(version, tag);
+  }
+  return (version) => written.get(version) ?? tagByShape(version);
+}
+
 const HEADING = /^## \[([^\]]+)\](?:\s+-\s+(\d{4}-\d{2}-\d{2}))?\s*$/;
 
 /**
@@ -368,6 +392,10 @@ function countsOf(body, counts) {
 export function journal(changelog, platform) {
   const entries = parseChangelog(changelog);
   const wanted = platformsFor(platform);
+  const tagOf = releaseTags(changelog);
+  // Said only where a version's shape would name the wrong tag (a prerelease of everything), so
+  // every part written before one existed reads as it did.
+  const tagged = (version) => (tagOf(version) === tagByShape(version) ? {} : { tag: tagOf(version) });
   const releases = [];
   const notes = {};
   for (const entry of entries) {
@@ -383,7 +411,7 @@ export function journal(changelog, platform) {
       (legacy ? [entry] : range).flatMap((part) => {
         const body = part.sections[key];
         if (!body) return [];
-        return [{ ...(legacy ? {} : { platform: key }), ...(part === entry ? {} : { from: part.version }), body: unwrap(dropMarkers(body)) }];
+        return [{ ...(legacy ? {} : { platform: key }), ...(part === entry ? {} : { from: part.version }), ...tagged(part.version), body: unwrap(dropMarkers(body)) }];
       }),
     );
     if (parts.length === 0 && highlights.length === 0) continue;
@@ -397,7 +425,7 @@ export function journal(changelog, platform) {
       ...(entry.illustration ? { illustration: entry.illustration } : {}),
       highlights,
       ...(Object.keys(counts).length > 0 ? { counts } : {}),
-      changelogUrl: changelogUrl(entry, isPrerelease(entry.version) ? `desktop-v${entry.version}` : `v${entry.version}`),
+      changelogUrl: changelogUrl(entry, tagOf(entry.version)),
     });
     if (parts.length > 0) notes[entry.version] = parts;
   }

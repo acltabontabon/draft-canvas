@@ -19,6 +19,21 @@ account, no server that sees a diagram, and no method you have to follow.
 
 ### Shared
 
+## [2.0.0-rc.1] - 2026-12-11
+
+Beyond boxes and arrows.
+
+Draw freely, the way you would on a whiteboard. Then, when you choose, hold the drawing to the code
+it describes: connect a folder of source on your own computer, and the diagram says when the two
+no longer match.
+
+Go inside any shape without losing the big picture, and present the result one step at a time. No
+account, no server that sees a diagram, and no method you have to follow.
+
+<!-- illustration: grounded -->
+
+### Shared
+
 #### Added
 
 - **A viewer for reading diagrams** — Where a window is too small to draw in, and wherever a
@@ -3567,6 +3582,7 @@ pre-release milestone; this is the one meant for real use.
   your device. Documents are encrypted at rest in your browser.
 
 [Unreleased]: https://github.com/acltabontabon/draft-canvas/compare/v1.22.1...main
+[2.0.0-rc.1]: https://github.com/acltabontabon/draft-canvas/compare/v1.22.1...v2.0.0-rc.1
 [1.22.1]: https://github.com/acltabontabon/draft-canvas/compare/v1.22.0...v1.22.1
 [1.22.0]: https://github.com/acltabontabon/draft-canvas/compare/v1.21.1...v1.22.0
 [1.21.1]: https://github.com/acltabontabon/draft-canvas/compare/v1.21.0...v1.21.1

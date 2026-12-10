@@ -38,6 +38,8 @@ export interface ReleaseNotePart {
   platform?: Platform;
   /** The prerelease this part was first written for. */
   from?: string;
+  /** The tag it was written at, said only when its version's shape would name another (`vX.Y.Z-rc.N`). */
+  tag?: string;
   /** Markdown, unwrapped, with the editorial markers taken out. */
   body: string;
 }
@@ -59,6 +61,7 @@ export function isPrerelease(version: string): boolean;
 export function versionFromTag(tag: string): { version: string; desktopPreview: boolean };
 export function headingAnchor(heading: string): string;
 export function changelogUrl(entry: ChangelogEntry, tag: string): string;
+export function releaseTags(changelog: string): (version: string) => string;
 export function parseChangelog(text: string): ChangelogEntry[];
 export function findEntry(entries: ChangelogEntry[], version: string): ChangelogEntry;
 export function releaseRange(entries: ChangelogEntry[], version: string): ChangelogEntry[];
