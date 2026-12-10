@@ -19,8 +19,8 @@ outside the markers.
 
 These were measured on `develop/2.x` on 10 December 2026, before 2.0 was released: the version the
 tables name is the last one released. **Opening** is timed in a browser profile that has never run
-Draft Canvas, so it includes a first visit's start-up. On this build Home took about 1.3 s to appear
-on a first visit and about 0.1 s on every visit after it; with the app already open, the small
+Draft Canvas, so it includes a first visit's start-up: Home took about 0.2 s to appear on a first
+visit of this build and about 0.1 s on every visit after it. With the app already open, the small
 diagram opened in about 0.25 s.
 
 <!-- performance-results:start -->
@@ -69,12 +69,12 @@ How long a diagram takes to appear after you choose it, the longest stretch the 
 
 | Diagram | Opens in | Longest freeze while opening | Export |
 |---|---|---|---|
-| Small — 50 shapes / 75 connectors | 1.7 s | 112 ms | – |
-| Medium — 200 shapes / 300 connectors | 2.0 s | 328 ms | 103 ms / 806 ms |
-| Large — 500 shapes / 800 connectors | 2.5 s | 788 ms | 179 ms / 1.6 s |
-| Stress — 1,000 shapes / 1,500 connectors | 3.2 s | 1.4 s | 293 ms / 2.0 s |
+| Small — 50 shapes / 75 connectors | 409 ms | 121 ms | – |
+| Medium — 200 shapes / 300 connectors | 664 ms | 352 ms | 99 ms / 819 ms |
+| Large — 500 shapes / 800 connectors | 1.3 s | 864 ms | 201 ms / 1.8 s |
+| Stress — 1,000 shapes / 1,500 connectors | 2.4 s | 1.5 s | 413 ms / 2.0 s |
 
-100 saved diagrams show up in the library in 259 ms. Switching between diagrams 25 times grew the JS heap by 1.6 MiB in total, and left no DOM nodes or listeners behind. Dragging a shape out and back 150 times on the large diagram — enough to fill the undo history — took the heap from 124 MiB to 124 MiB, where it stopped growing.
+100 saved diagrams show up in the library in 329 ms. Switching between diagrams 25 times grew the JS heap by 1.7 MiB in total, and left no DOM nodes or listeners behind. Dragging a shape out and back 150 times on the large diagram — enough to fill the undo history — took the heap from 124 MiB to 124 MiB, where it stopped growing.
 
 <!-- performance-results:end -->
 

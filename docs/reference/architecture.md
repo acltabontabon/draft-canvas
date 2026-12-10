@@ -313,7 +313,8 @@ What is known stays on the device; what the person decided about the drawing is 
 - `putBody` is the one write that replaces a body. In the same transaction it reads the stored row
   and, when that row is in a 1.x format (`isV1Format`), adds it unchanged to `originals`; a failure
   aborts the write. `draft-canvas` v5 fences 1.x tabs out of storage, after this build's offline
-  shell is installed.
+  shell is installed. A first visit waits for neither: with no database and no shell of any build
+  registered, there is nobody to fence (`openBrowserStorage` in `src/storage/index.ts`).
 - A failed autosave keeps the document and says why; panning does not retry it. The reload stash
   covers a same-tab refresh only and fails when storage is full.
 - Backups skip unreadable diagrams and say so; a partial backup does not reset the last-backup date,

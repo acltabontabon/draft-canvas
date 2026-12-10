@@ -135,6 +135,8 @@ describe('1.x formats', () => {
   });
 
   it('opens the database at v5 with the two new stores', async () => {
+    // Nothing stored yet: opening makes the database, which is no upgrade of anyone's.
+    expect(await IndexedDbRepository.openingWill()).toBe('create');
     const repository = await IndexedDbRepository.open();
     expect(DB_VERSION).toBe(5);
     expect(repository.upgradedFrom).toBe(0);
@@ -147,9 +149,11 @@ describe('1.x formats', () => {
   it('upgrades a 1.x v4 database, leaving every 1.x row as it was', async () => {
     const row = await seedPlainV1(v34Document());
     expect(await IndexedDbRepository.needsUpgrade()).toBe(true);
+    expect(await IndexedDbRepository.openingWill()).toBe('upgrade');
     const repository = await IndexedDbRepository.open();
     expect(repository.upgradedFrom).toBe(4);
     expect(await IndexedDbRepository.needsUpgrade()).toBe(false);
+    expect(await IndexedDbRepository.openingWill()).toBe('current');
     expect(await readBody(row.id)).toEqual(row);
   });
 });

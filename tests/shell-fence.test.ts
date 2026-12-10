@@ -142,6 +142,45 @@ describe('shell before fence', () => {
   });
 });
 
+describe('whether a shell was here before this page load', () => {
+  it('says no with none registered, yes with one active or waiting, and yes when the browser cannot say', async () => {
+    const container = { controller: null as unknown, register: vi.fn(), getRegistration: vi.fn(async (): Promise<unknown> => undefined) };
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: container });
+    const { earlierShellHere } = await load();
+    expect(await earlierShellHere()).toBe(false);
+    container.getRegistration.mockResolvedValue({ installing: null, waiting: null, active: new FakeWorker('activated') });
+    expect(await earlierShellHere()).toBe(true);
+    container.getRegistration.mockResolvedValue({ installing: new FakeWorker('installing'), waiting: new FakeWorker('installed'), active: null });
+    expect(await earlierShellHere()).toBe(true);
+    container.getRegistration.mockRejectedValue(new Error('refused'));
+    expect(await earlierShellHere()).toBe(true);
+  });
+
+  it('does not take this visit’s own first install for an earlier shell', async () => {
+    // The page registers its worker on load, which can come before storage is opened: by then the
+    // registration exists, with a worker that is only installing. Counted as an earlier shell, it
+    // made a first visit wait for itself.
+    const container = { controller: null as unknown, register: vi.fn(), getRegistration: vi.fn(async (): Promise<unknown> => ({ installing: new FakeWorker('installing'), waiting: null, active: null })) };
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: container });
+    const { earlierShellHere } = await load();
+    expect(await earlierShellHere()).toBe(false);
+  });
+
+  it('says yes at once when a shell controls this page', async () => {
+    const container = { controller: new FakeWorker('activated'), register: vi.fn(), getRegistration: vi.fn(async (): Promise<unknown> => undefined) };
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: container });
+    const { earlierShellHere } = await load();
+    expect(await earlierShellHere()).toBe(true);
+    expect(container.getRegistration).not.toHaveBeenCalled();
+  });
+
+  it('says no where there are no service workers to answer a load', async () => {
+    vi.stubEnv('PROD', false);
+    const { earlierShellHere } = await load();
+    expect(await earlierShellHere()).toBe(false);
+  });
+});
+
 describe('opening browser storage', () => {
   it('installs the shell before an upgrade, opens, then activates it', async () => {
     vi.resetModules();
@@ -149,10 +188,11 @@ describe('opening browser storage', () => {
     vi.doMock('../src/lib/shellFence', () => ({
       ensureShellInstalled: vi.fn(async () => void order.push('shell')),
       activateShell: vi.fn(async () => void order.push('activate')),
+      earlierShellHere: vi.fn(async () => false),
     }));
     const { IndexedDbRepository } = await import('../src/storage/IndexedDbRepository');
     const open = IndexedDbRepository.open.bind(IndexedDbRepository);
-    vi.spyOn(IndexedDbRepository, 'needsUpgrade').mockResolvedValue(true);
+    vi.spyOn(IndexedDbRepository, 'openingWill').mockResolvedValue('upgrade');
     vi.spyOn(IndexedDbRepository, 'open').mockImplementation(async () => {
       order.push('open');
       return open();
@@ -166,12 +206,40 @@ describe('opening browser storage', () => {
   it('waits on nothing when the database is already at its version', async () => {
     vi.resetModules();
     const shell = vi.fn(async () => {});
-    vi.doMock('../src/lib/shellFence', () => ({ ensureShellInstalled: shell, activateShell: vi.fn(async () => {}) }));
+    vi.doMock('../src/lib/shellFence', () => ({ ensureShellInstalled: shell, activateShell: vi.fn(async () => {}), earlierShellHere: vi.fn(async () => true) }));
     const { IndexedDbRepository } = await import('../src/storage/IndexedDbRepository');
-    vi.spyOn(IndexedDbRepository, 'needsUpgrade').mockResolvedValue(false);
+    vi.spyOn(IndexedDbRepository, 'openingWill').mockResolvedValue('current');
     const { getRepository } = await import('../src/storage');
     await getRepository();
     expect(shell).not.toHaveBeenCalled();
     vi.doUnmock('../src/lib/shellFence');
+  });
+
+  /** Opens storage with the database in `state` and a shell registered here or not; true when it waited for this build's shell. */
+  async function waitsForShell(state: 'current' | 'upgrade' | 'create' | 'unknown', earlierShell: boolean): Promise<boolean> {
+    vi.resetModules();
+    const shell = vi.fn(async () => {});
+    vi.doMock('../src/lib/shellFence', () => ({ ensureShellInstalled: shell, activateShell: vi.fn(async () => {}), earlierShellHere: vi.fn(async () => earlierShell) }));
+    const { IndexedDbRepository } = await import('../src/storage/IndexedDbRepository');
+    vi.spyOn(IndexedDbRepository, 'openingWill').mockResolvedValue(state);
+    const { getRepository } = await import('../src/storage');
+    await getRepository();
+    vi.doUnmock('../src/lib/shellFence');
+    return shell.mock.calls.length > 0;
+  }
+
+  it('waits on nothing on a first visit: no database, and no shell of any build registered here', async () => {
+    // Nobody to fence. It used to wait for the whole app to be cached before Home was shown.
+    expect(await waitsForShell('create', false)).toBe(false);
+  });
+
+  it('still waits wherever an earlier build could answer the next load', async () => {
+    // A database missing where some build's shell is registered: that shell could be 1.x's.
+    expect(await waitsForShell('create', true)).toBe(true);
+    // An older database is the upgrade itself, with or without a shell.
+    expect(await waitsForShell('upgrade', false)).toBe(true);
+    expect(await waitsForShell('upgrade', true)).toBe(true);
+    // A browser that can't say what is stored: prepared for the upgrade that may come.
+    expect(await waitsForShell('unknown', false)).toBe(true);
   });
 });

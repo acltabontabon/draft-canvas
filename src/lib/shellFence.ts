@@ -59,6 +59,28 @@ function installed(worker: ServiceWorker): Promise<void> {
 }
 
 /**
+ * Whether some build's shell was here before this page load: one that could answer the next load.
+ * It controls this page, or its registration has a worker that is active or waiting. False where
+ * there are no service workers to answer anything. When the browser can't say, the answer is yes:
+ * the caller then waits for this build's shell, which is the safe side.
+ *
+ * A registration with a worker that is only installing is not one: it is this visit's own first
+ * install, begun by the page a moment ago (`lib/serviceWorker.ts` registers on load, which can come
+ * before storage is opened). Counted as an earlier shell, it made every first visit wait for
+ * itself.
+ */
+export async function earlierShellHere(): Promise<boolean> {
+  if (!workersAvailable()) return false;
+  try {
+    if (navigator.serviceWorker.controller) return true;
+    const registration = await navigator.serviceWorker.getRegistration(SHELL_SCOPE);
+    return registration !== undefined && (registration.active !== null || registration.waiting !== null);
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Registers this build's worker and waits, at most `timeoutMs`, for it to be installed (waiting or
  * active). Without service workers, or offline, it returns at once: storage opens regardless.
  */
