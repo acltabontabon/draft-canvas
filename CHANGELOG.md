@@ -497,6 +497,15 @@ account, no server that sees a diagram, and no method you have to follow.
   connectors** and **Present** are in `⌘K` as before. Earlier conversations stay in your agent's
   own history.
 
+### Web
+
+#### Fixed
+
+- **A first visit** — Home appears at once the first time Draft Canvas opens in a browser. It used
+  to show "Opening local storage…" until the whole app had been saved for offline use: about a
+  second on a fast connection, up to six on a slow one. Upgrading from 1.x still waits for that, as
+  it must.
+
 ## [1.22.1] - 2026-11-27
 
 ### Shared

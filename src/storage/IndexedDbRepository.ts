@@ -152,18 +152,25 @@ export class IndexedDbRepository implements DraftRepository {
   }
 
   /**
-   * Whether opening will upgrade the database: it is older than this build's version, or not there
-   * yet. Asked without opening it (opening would create it). A browser that can't list databases
-   * answers yes, so the caller prepares for an upgrade that may not come.
+   * What opening will do to the database, asked without opening it (opening would create it):
+   * nothing (`current`), take an older one to this build's version (`upgrade`), or make one where
+   * there is none (`create`). A browser that can't list databases answers `unknown`, so the caller
+   * prepares for an upgrade that may not come.
    */
-  static async needsUpgrade(): Promise<boolean> {
-    if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') return true;
+  static async openingWill(): Promise<'current' | 'upgrade' | 'create' | 'unknown'> {
+    if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') return 'unknown';
     try {
       const found = (await indexedDB.databases()).find((database) => database.name === DB_NAME);
-      return (found?.version ?? 0) < DB_VERSION;
+      if (!found) return 'create';
+      return (found.version ?? 0) < DB_VERSION ? 'upgrade' : 'current';
     } catch {
-      return true;
+      return 'unknown';
     }
+  }
+
+  /** Whether opening will upgrade the database: it is older than this build's version, or not there yet. */
+  static async needsUpgrade(): Promise<boolean> {
+    return (await IndexedDbRepository.openingWill()) !== 'current';
   }
 
   static async open(): Promise<IndexedDbRepository> {
