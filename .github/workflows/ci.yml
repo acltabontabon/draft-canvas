@@ -254,12 +254,24 @@ jobs:
       # stalled download times out and retries instead of holding the step until its limit.
       # The image's Microsoft package source, which nothing here installs from, sometimes answers
       # 403; `apt-get update` then failed the step (exit 100) before a test ran. It is dropped first.
+      # A runner on AWS is pointed at its own region's mirror as it starts. One reached this step
+      # with no package source at all: `apt-get update` fetched nothing and every package was
+      # "Unable to locate", while runners of the same image in the same run installed as usual.
+      # Why that one had none is not known, so the install is tried again after a wait, and each
+      # failure prints the sources it found.
       - name: Install the selected browser and system dependencies
         run: |
           sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
           sudo grep -rlE 'packages\.microsoft\.com' /etc/apt/sources.list.d/ | xargs -r sudo rm -f
           printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/99ci-network > /dev/null
-          npx playwright install --with-deps "$PLAYWRIGHT_BROWSER"
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps "$PLAYWRIGHT_BROWSER"; then exit 0; fi
+            echo "::warning::Installing $PLAYWRIGHT_BROWSER failed (attempt $attempt of 3). The package sources as they are:"
+            ls -l /etc/apt/sources.list.d/ || true
+            cat /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/*.sources || true
+            if [[ $attempt != 3 ]]; then sleep 20; fi
+          done
+          exit 1
         timeout-minutes: 10
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
