@@ -1,7 +1,7 @@
 # Diagram history
 
-Draft Canvas records each diagram's history as you work, with nothing to set up. Browse it, compare
-versions, restore one, or explore an alternative design.
+Draft Canvas records each diagram's history as you work, in Git on your device, with nothing to set
+up. Browse it, compare versions, restore one, or explore an alternative design.
 
 ## Recording
 
@@ -10,23 +10,15 @@ drawing; change either in [Settings](#settings). If a diagram is open in two bro
 records its history.
 
 The clock in the canvas's bottom-left corner opens a short journal of the diagram: the current
-version, when history last recorded it, and what is kept from before. From there, **Explore
-timeline**, **Add to history now** or open **History settings…**. Its last lines say where the
-diagram itself is kept and that history keeps earlier versions on this device.
+version, when history last recorded it, what is kept from before, and where the diagram itself is
+kept. From there, choose **Explore timeline**, **Add to history now** or **History settings…**.
 
-The clock shows words only when it needs you: **Continue history?**, **History paused**,
+![The clock's journal open over the canvas's bottom-left corner: Current version, Earlier versions, Explore timeline, History settings, and a line saying the diagram is saved in this browser.](../media/guides/history-journal.png)
+
+The clock shows words only when it needs you: **Continue history?**
+([a copy](#when-a-diagram-looks-like-a-copy)), **History paused**,
 **History paused: storage full** or **History unavailable**. In each case your diagram is still
 saved.
-
-## From the Library
-
-Without opening a diagram, select it in the Library, press `Space` for Quick Look and choose
-**Versions**: its saved versions are listed, newest first. Choose one to see it as it was; **Open
-this version as a copy** opens it as a new diagram beside the one it came from, which stays as it
-is. Nothing is restored or replaced from here.
-
-A diagram that has no history on this device shows none. In the desktop app a project file's
-versions are found when exactly one copy of it kept a history; open the file to see the rest.
 
 ## The timeline
 
@@ -90,6 +82,16 @@ element, with the connectors it needs, as one undo step.
 Choose the revision, click **Restore…**, read the note, then click **Restore**. The diagram becomes
 that version, as one undo step. Restoring adds a new revision, so nothing in history is lost.
 
+## From the Library
+
+Without opening a diagram, select it in the [Library](library.md), press `Space` for Quick Look and
+choose **Versions**: its saved versions are listed, newest first. Choose one to see it as it was.
+**Open this version as a copy** opens it as a new diagram beside the one it came from, which stays
+as it is. Nothing is restored or replaced from here.
+
+A diagram that has no history on this device shows none. In the desktop app a project file's
+versions are found when exactly one copy of it kept a history; open the file to see the rest.
+
 ## Alternatives
 
 An alternative is another direction the architecture could take, such as "Event-driven payments".
@@ -114,7 +116,7 @@ If X only adds to where you are, you move to its latest revision. Otherwise you 
 
 A merge shows the combined result on the canvas and lists each difference that needs a decision,
 such as a shape both sides moved differently. Click a difference to see it, then choose **Keep
-this** or **Take “X”**. **Merge** is enabled once every difference is decided, and is one undo step.
+this** or **Take X**. **Merge** is enabled once every difference is decided, and is one undo step.
 **Cancel** leaves both architectures as they were.
 
 ![Bringing an alternative into the main architecture: one change combined, and one difference to decide, a shape both sides renamed.](../media/guides/history-alternatives.png)
@@ -132,6 +134,13 @@ history?**. This happens with a duplicated file, a file moved outside Draft Canv
 **Duplicate** in the Library copies no history unless you choose **Copy its history too**. On the
 desktop, renaming or moving a file inside the app keeps its history.
 
+## Live sessions
+
+When you [share a diagram live](collaborating.md), only you, the owner, record its history.
+Collaborators never receive it and cannot open the timeline. Revisions credit the people whose
+changes they contain ("with Ada"), marked unverified because people name themselves. Ending the
+session records its changes right away.
+
 ## Agents and history
 
 On the desktop, a [connected agent](connect-an-ai-agent.md) can read the open diagram's history
@@ -141,13 +150,6 @@ which you accept with **Name it** in the clock's details.
 
 Reading a past revision in full is off unless you turn on **Let agents read past revisions in full**
 in **Settings → History**, because history can hold content you later deleted.
-
-## Live sessions
-
-When you [share a diagram live](collaborating.md), only you, the owner, record its history.
-Collaborators never receive it and cannot open the timeline. Revisions credit the people whose
-changes they contain ("with Ada"), marked unverified because people name themselves. Ending the
-session records its changes right away.
 
 ## Settings
 
@@ -159,10 +161,10 @@ Open **History settings…** from the clock or `⌘K`, or **Settings → History
 | **Add a revision after**, **While drawing steadily, at least every** | How often revisions are added |
 | **Let agents read past revisions in full** (desktop) | See [Agents and history](#agents-and-history) |
 | **Recorded as** | The name and email on revisions; "Draft Canvas" if empty. A label, not a sign-in |
-| **Record this diagram's history** | Pauses or resumes this diagram only |
+| **Record this diagram’s history** | Pauses or resumes this diagram only |
 | **Export history…** | Saves the whole history as a Git `.bundle` file, which opens with `git clone history.bundle` |
 | **Import history…** | Continues this diagram from a `.bundle`. Its earlier history stays on the device |
-| **Remove this diagram's history…** | Deletes its revisions from this device; the diagram, exports and published copies are unchanged. Recording starts again with your next change unless you turn it off first |
+| **Remove this diagram’s history…** | Deletes its revisions from this device; the diagram, exports and published copies are unchanged. Recording starts again with your next change unless you turn it off first |
 
 ## Privacy
 
@@ -178,8 +180,8 @@ image or link) never includes its history. See
 ## Publishing and project repositories (desktop)
 
 With Git 2.38 or later installed, the desktop app can publish history and commit diagrams to your
-projects. Both are in **Settings → History** and do nothing until you ask. Draft
-Canvas uses your own Git sign-in (credential manager or SSH key) and never stores a password.
+projects. Both are in **Settings → History** and do nothing until you ask. Draft Canvas uses your
+own Git sign-in (credential manager or SSH key) and never stores a password.
 
 ### Publish history
 

@@ -1,7 +1,8 @@
 # Draft Canvas Desktop
 
-Draft Canvas Desktop is the editor as an app for macOS (Apple Silicon and Intel) and Windows (x64),
-with local files, project folders and Quick Drafts. No account needed.
+Draft Canvas Desktop is the editor as an app for macOS (Apple Silicon and Intel) and Windows (x64).
+It adds local files, project folders, Quick Drafts and a connection for your own coding agent. No
+account is needed.
 
 ## Installing
 
@@ -35,7 +36,7 @@ day. Which ones you have seen is kept on this computer only.
 | Save | `⌘S`; a Quick Draft asks where the first time |
 | Save a copy | **Save As…** (`⌘⇧S`) |
 | New named file | **New File…** (`⌘⇧N`) |
-| Rename, revert, find on disk | **File → Rename File…**, **Revert to Saved…**, **Reveal in Finder** / **File Explorer** |
+| Rename, revert, find on disk | **File → Rename File…**, **Revert to Saved…**, **Reveal in Finder** (Windows: **Reveal in File Explorer**) |
 
 - The file changes only when you save. Unsaved work has a recovery copy, and closing asks first.
   On a Mac that includes **Quit** in the Dock's menu and logging out: choosing **Cancel** there
@@ -61,19 +62,25 @@ open the file. Encrypted `.dcenc` files open only in the web app.
 
 ![The folder explorer with navigation and a diagram preview.](../media/guides/desktop-explorer.png)
 
-A project is an ordinary folder of `.draftcanvas` files, and it is in [the Library](library.md)
-with your recent files and Quick Drafts. `⌘F` on Home opens the Library to find a diagram, and
-`⌘K` searches inside diagrams too; see
-[Search the library](keyboard-and-commands.md#search-the-library). In a project's view,
-**New diagram** adds a diagram to the folder you are in, and **Disconnect project…** in its **⋯**
-menu takes the project off the list after asking; its files stay. Draft Canvas follows a project's
-folder by itself, so there is nothing to scan; see
-[Folders keep themselves in step](library.md#folders-keep-themselves-in-step).
+A project is an ordinary folder of `.draftcanvas` files. It sits in [the Library](library.md#projects)
+with your recent files and Quick Drafts, and Draft Canvas follows the folder by itself, so there is
+nothing to scan ([Folders keep themselves in step](library.md#folders-keep-themselves-in-step)).
 
-To move a diagram to another project, point at its tile on Home and choose **Move to a project**,
-or in the Library right-click its card and choose **Move to project…**, or drag the card onto a
-project in the sidebar. For the open diagram, use **File → Move to Project…**. It lands in the project's top folder. If the project has a diagram with that
-name, Draft Canvas asks first: **Keep both** numbers the moved one, and nothing is replaced.
+- **Find a diagram:** `⌘F` on Home opens the Library, and `⌘K` searches inside diagrams too
+  ([Search the library](keyboard-and-commands.md#search-the-library)).
+- **Add a diagram:** in a project's view, **New diagram** adds one to the folder you are in.
+- **Take a project off the list:** **Disconnect project…** in its **⋯** menu, after asking. Its files
+  stay.
+
+To move a diagram to another project, do any of these:
+
+- On Home, point at its tile and choose the move button (**Move** *name* **to a project…**).
+- In the Library, right-click its card and choose **Move to project…**, or drag the card onto a
+  project in the sidebar.
+- For the open diagram, choose **File → Move to Project…**.
+
+The diagram lands in the project's top folder. If the project has a diagram with that name, Draft
+Canvas asks first: **Keep both** numbers the moved one, and nothing is replaced.
 
 ![Move "checkout": the project it is in now, and Payments asking to keep both copies.](../media/guides/desktop-move.png)
 
@@ -88,8 +95,8 @@ tray (Windows) and asks whether to keep doing that. Change it in **Settings → 
 
 Draft Canvas has no assistant of its own. Your own coding agent (Claude Code, Codex, Cursor and
 others) reads and changes diagrams through the app, in the folders you allow, and you review what it
-proposes on the canvas. Set it up in **Settings → AI agents**: see
-[Connect an AI agent](connect-an-ai-agent.md).
+proposes on the canvas. Set it up in **Settings → AI agents**;
+[Connect an AI agent](connect-an-ai-agent.md) has the steps.
 
 ## Settings
 

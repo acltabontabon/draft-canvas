@@ -58,7 +58,7 @@ None of these changes a diagram: everything a 1.x diagram holds opens in 2.0 as 
 
 | Gone in 2.0 | Use instead |
 | --- | --- |
-| **Nodi**, the desktop app's built-in companion, and `⌘J` | Your own coding agent, [connected in **Settings → AI agents**](connect-an-ai-agent.md). Nodi's layout skills are [Arrange](shapes-and-connectors.md#arrange)'s own choices. |
+| **Nodi**, the desktop app's built-in companion, and `⌘J` | Your own coding agent, [connected in **Settings → AI agents**](connect-an-ai-agent.md). Nodi's layout skills are [Arrange](layout.md#arrange)'s own choices. |
 | Export to Mermaid, PlantUML, C4-PlantUML, Structurizr DSL and draw.io, with **Other formats** and **Copy source as…** | The `.draftcanvas` file for the architecture, and PNG or SVG for a picture ([Export a file](#export-a-file)). Mermaid is still [imported](#importing-a-mermaid-flowchart). |
 | `read_diagram`'s `mermaid`, `plantuml` and `c4` formats, for agents | `draft` (the default), `edit` or `outline`, and `render_diagram` for a picture. An agent that asks for a removed format is refused with a hint naming these ([Agent integration](../reference/agent-integration.md)). |
 | **Smart Ink** and **Convert to shape** | The shape tools and a shape's handles. [Sketches](sketching.md) stay as drawn. |
@@ -78,18 +78,20 @@ Open **Share → Export…** (`⌘⇧E`).
 
 ![Export with Save an editable file selected.](../media/guides/export-document.png)
 
-- Files include every level.
-- A file keeps everything, source references included (the files and lines its shapes cite, and its
-  [connected sources](connected-sources.md)). For a diagram that has any, **Include source
-  references** is ticked: untick it to leave them out of a file you are sending to someone. The
-  diagram you exported from is unchanged. See [Sharing them](connected-sources.md#sharing-them).
+- A file includes every level.
 - An encrypted file needs a passphrase of at least 8 characters. Send it separately; it can't be
   recovered. `.dcenc` files open in the web app only.
 - **Copy** puts an image on the clipboard; `⌘K` has **Copy as image** and **Copy as SVG**. If the
   clipboard refuses, the file downloads instead.
-- Draft Canvas does not write other tools' formats (Mermaid, PlantUML, C4-PlantUML, Structurizr DSL
-  or draw.io). Send the `.draftcanvas` file when someone needs the architecture, and a PNG or SVG
-  when they need a picture.
+- Draft Canvas does not write other tools' formats. Send the `.draftcanvas` file when someone needs
+  the architecture, and a PNG or SVG when they need a picture.
+
+**Source references** are the files and lines a diagram's shapes cite, and its
+[connected sources](connected-sources.md). A `.draftcanvas` file keeps them: for a diagram that has
+any, **Include source references** is ticked, and you untick it to leave them out of a file you are
+sending to someone. Everything else that leaves your device (an editable image, a link, a live
+session, a docs download) leaves them out unless you tick it. The diagram you exported from is
+unchanged either way. See [Sharing them](connected-sources.md#sharing-them).
 
 Image options:
 
@@ -98,14 +100,13 @@ Image options:
 - Open-point markers are included unless you untick them. [Sketches](sketching.md) are drawn too,
   except in a **Selection only** image.
 - **Editable** embeds the whole diagram so the image can be imported and edited again. It is on by
-  default for SVG, off for PNG. The diagram inside leaves out its source references (the files and
-  lines its shapes cite, and its [connected sources](connected-sources.md)) unless you tick
+  default for SVG, off for PNG. The diagram inside leaves out its source references unless you tick
   **Include source references** under it.
 
 ## Import a file
 
-In the web app, choose **Import a file** on Home or **Import…** in the Library's **⋯** menu, or drop the file onto
-Home, the Library or the canvas. In the desktop app, use **Open file…** on Home.
+In the web app, choose **Import a file** on Home or **Import…** in the Library's **⋯** menu, or drop
+the file onto Home, the Library or the canvas. In the desktop app, use **Open file…** on Home.
 
 - `.draftcanvas` or `.json` opens as a diagram.
 - `.dcenc` asks for the passphrase (web only).
@@ -128,11 +129,10 @@ Canvas lays it out itself and skips styling. A `sequenceDiagram` becomes an edit
 ## Share a diagram
 
 Send a read-only link, an [exported file or image](#export-a-file), or invite people to
-[edit live](collaborating.md). A link opens as a view-only snapshot. It leaves out the diagram's
-source references (the files and lines its shapes cite, and its
-[connected sources](connected-sources.md)) unless you tick **Include source references** for that
-link. The option is shown only for a diagram that has any, and is off every time. An exported
-`.draftcanvas` file keeps them unless you untick it there.
+[edit live](collaborating.md). A link opens as a view-only snapshot in the
+[viewer](viewing.md). It leaves out the diagram's source references unless you tick **Include source
+references** for that link. The option is shown only for a diagram that has any, and is off every
+time.
 
 ### Create a protected link
 
@@ -154,7 +154,8 @@ Before you send a link:
   stores or recovers the passphrase.
 - Links have no expiry and can't be revoked. Someone who unlocks a diagram can save or capture it,
   and browsers and messages may keep the link.
-- A link holds up to 32 KB, compressed. Export a file if the diagram is too large.
+- A link holds up to 32 KB, compressed. If a diagram's own drawings (from its style) don't fit, the
+  link carries the built-in drawings instead. Export a file if the diagram is still too large.
 
 ### Read a shared diagram
 

@@ -19,23 +19,23 @@ a finger pans instead, so a resting hand leaves no marks.
 
 ## Sketches
 
-A sketch is annotation. It stays exactly as drawn: it never becomes a shape or a connector, never
-moves, connects or changes the shapes under it, and routing, Arrange, Tidy up and agents ignore it.
-To add a shape or a connector, use the [shape tools and handles](shapes-and-connectors.md).
+A sketch is annotation. It never becomes a shape or a connector, never moves, connects or changes
+the shapes under it, and routing, Arrange, Tidy up, outages and agents ignore it. To add a shape or
+a connector, use the [shape tools and handles](shapes-and-connectors.md).
 
 With **Select**, click a stroke to choose it (`Shift`-click for more), drag to move it, and press
 `Backspace` to erase it. A marquee picks up the strokes inside it, and copy, cut, paste and
 duplicate carry chosen strokes like anything else. Right-click a stroke for **Erase stroke**.
 
-Sketches belong to the view they were drawn in. Inside a [room](depth.md), add a shape before
-drawing or pasting a sketch. Deleting a room's last shape takes its sketches with it; undo brings
-them back.
+Sketches belong to the view they were drawn in. Inside a [shape](depth.md), add a shape to the view
+before drawing or pasting a sketch. Deleting a view's last shape takes its sketches with it; undo
+brings them back.
 
 ## Saving, exporting and sharing
 
 - Sketches are saved with the diagram.
 - PNG and SVG exports draw them, except a selection-only export.
 - In a live session, collaborators see each stroke once it is finished.
+- A file holds up to 4,000 strokes, and a very long stroke is simplified to 2,000 points.
 - Older versions of Draft Canvas refuse to open a file with sketches rather than open it without
   them.
-- A file holds up to 4,000 strokes, and very long strokes are simplified to 2,000 points.

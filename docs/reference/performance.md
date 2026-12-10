@@ -8,6 +8,8 @@ runs in Chromium against the production build.
 | `npm run perf` / `perf:stress` | Load time, JS heap and a 40-step drag on real starter-based diagrams; `perf:stress` adds a larger workload |
 | `npm run perf:interaction` | Frame times and input latency while panning, zooming, dragging, connecting and presenting |
 | `npm run perf:lifecycle` | Opening, exporting, a 100-diagram Library, and memory over long sessions |
+| `npm run perf:library` | The Library's index and search on a large library; see [The library](#the-library) |
+| `npm run perf:living` | Reading a large connected source cold, warm and shared between diagrams (Node, no browser) |
 | `npm run perf:check` | The release gate; see [Performance acceptance](#performance-acceptance) |
 
 ## Latest results
@@ -169,9 +171,9 @@ in the background (2.4 ms at the 95th percentile each); a search took 17 ms at t
 an idle index and 25 ms from keystroke to results while the worker was reading; one changed diagram was
 searchable in 2 ms. The index held 113 MiB in the worker, the page's list 1.6 MiB, and what is kept of
 every diagram 44 MiB. The shell listed the 10,000 files in 97 ms cold and 73 ms warm, and handed over
-their 325 MB of text in 4.1 s in 2 MB batches, at 64 MB peak memory. A Rust extractor was not built:
-handing text to the one TypeScript extractor stays far inside the 90-second budget. These are one
-machine's numbers; run the scripts on yours.
+their 325 MB of text in 4.1 s in 2 MB batches, at 64 MB peak memory. Handing text to the one
+TypeScript extractor stays far inside the 90-second budget, so there is no second extractor in Rust.
+These are one machine's numbers; run the scripts on yours.
 
 ## Publishing results
 

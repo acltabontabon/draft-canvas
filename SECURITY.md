@@ -14,7 +14,8 @@ no bug bounty or response SLA.
 ## Supported versions
 
 - **Web (hosted or self-hosted) and desktop:** the latest stable `vX.Y.Z`. No backports.
-- **Desktop previews:** until the next preview, or the release they lead to.
+- **Draft Canvas Preview and desktop prereleases:** the newest one, until the next or the release it
+  leads to.
 
 ## Threat model
 
@@ -60,6 +61,11 @@ It doesn't encrypt the Library copy, the desktop file or recovery copies.
   into the agent's skill folder.
 - **Your agent** may send diagram content to its AI provider. See
   [Optional AI agents](docs/reference/privacy.md#optional-ai-agents).
+- **Connected sources** are read, never run: no link is followed, and credentials, private keys and
+  what a `.gitignore` hides are not read. Agents get no access to a connected folder. See
+  [Connected sources](docs/reference/privacy.md#connected-sources).
+- **The command-line tool** reads files only: it changes no diagram, has no network code and runs no
+  other program.
 
 ## Live collaboration
 

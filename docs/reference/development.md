@@ -22,6 +22,8 @@ to run are in [Contributing](../../CONTRIBUTING.md); implementation rules in
 | `npm run e2e:fence` | The 2.0 upgrade fence against real v1.1.0, v1.9.4 and v1.22.1 builds, made once from their tags into `node_modules/.cache/draft-canvas-fence/` |
 | `npm run e2e:desktop` | Desktop browser suite against a fake shell (no Rust needed) |
 | `npm run e2e:mcp` | Real MCP sidecar to editor round trip; run after `desktop:check` |
+| `npm run cli` / `cli:build` | Run the headless CLI from `cli/` (`npm run cli -- check a.draftcanvas`); build it into `dist-cli/draftcanvas.mjs`, the one file a release ships |
+| `npm run relay:conformance` | Build the standalone relay (`relay/`, needs Rust) and hold it to [protocol version 2](relay-protocol.md) |
 | `npm run desktop:dev` / `desktop:build` | Desktop app with hot reload (web side on :5198); a desktop installer |
 | `npm run desktop:check` | `desktop:web` build, `desktop:rust` (`cargo fmt`, `clippy`, tests) and `desktop:version` |
 | `npm run desktop:bindings` | Regenerate `src/desktop/wire.ts` from Rust payloads |
@@ -86,12 +88,18 @@ and `FUZZ_LOG=1` prints the steps of a run that passed.
 
 ## CI
 
-`ci.yml` is the entry point for pull requests and `main`.
+`ci.yml` is the entry point for every pull request and for pushes to `main`.
 
 - **Flaky tests fail.** CI retries once, but `--fail-on-flaky-tests` fails a test that passes only on
   retry.
 - **Desktop checks** (`desktop-ci.yml`) run only when `src/`, `src-tauri/`, desktop tests, root
   package or build config, workflows or CI scripts change (`scripts/ci-plan.mjs`).
+- **Relay checks** (`relay-ci.yml`: Rust, the image and the charts) run only when `relay/`, `deploy/`,
+  `src/collab/`, the conformance suite, workflows or CI scripts change. The relay binary is built
+  on every full run, because the browser suites use it.
+- **The headless CLI** is built and tried in the `build` job of every full run.
+- **`develop/2.x`:** `close-issues.yml` closes the issues a pull request merged there names, since
+  GitHub does that only for the default branch.
 - **Docs only:** changes limited to `docs/**/*.md`, `docs/media/` images and video, `README.md`,
   `CONTRIBUTING.md`, `AGENTS.md`, `CODE_OF_CONDUCT.md` and `SECURITY.md` run workflow validation, doc
   link checks and the site build only. `CHANGELOG.md` is compiled into the editor, so it runs full CI.
@@ -122,6 +130,9 @@ history.
 | Browser autosave | `src/store/useDocumentSession.ts` → `src/storage/autosave.ts` |
 | Desktop saving | `src/desktop/controller.ts` → `src/desktop/tauri/api.ts` → `src-tauri/src/commands/documents.rs` |
 | Live collaboration | `src/store/collabBridge.ts` → `src/collab/` → `src/collab/transport/` |
+| Headless CLI | `cli/bin.ts` → `cli/main.ts` → `cli/commands.ts` → `src/checks/`, `src/model/`, `src/discovery/` |
+| Standalone relay | `relay/src/main.rs` → `cli.rs` (`serve`, `check-config`, `token`, `healthcheck`) → `server.rs` |
+| Release channel (Stable or Preview) | `src/lib/channel.ts`, from the page's own origin or the desktop version |
 | Collaboration relay address | `VITE_COLLAB_RELAY` (see `vite.config.ts`); empty disables session links |
 
 Build `dist/` for static hosting; see [Self-hosting](../guides/self-hosting.md).

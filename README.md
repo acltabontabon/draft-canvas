@@ -1,9 +1,10 @@
 <h1 align="center"><img src="www/public/favicon.svg" width="40" height="40" alt="" align="absmiddle">&nbsp;Draft Canvas</h1>
 
 <p align="center">
-<strong>Explain software better.</strong><br>
-A canvas for developers to sketch a system, explore how it fits together and walk others through it.<br>
-Free, open source and local-first: your diagrams stay on your device.
+<strong>The architecture diagram you can trust.</strong><br>
+A local-first canvas for drawing software architecture.<br>
+Draw freely, hold the drawing to the code it describes, read it at every level and tell it as a story.<br>
+Free and open source. No account, no server that sees a diagram, no telemetry.
 </p>
 
 <!-- release-badges:start -->
@@ -15,22 +16,57 @@ Free, open source and local-first: your diagrams stay on your device.
 </p>
 <!-- release-badges:end -->
 
+> **Draft Canvas 2.0 is in development on this branch and is not released.** This page describes
+> 2.0. The web app and the downloads below are the latest release, the one on the badge above; its
+> README is on [`main`](https://github.com/acltabontabon/draft-canvas/tree/main). 2.0 reaches people
+> first as [Draft Canvas Preview](docs/guides/preview.md).
+
 <img width="100%" alt="Draft Canvas in action: sketch an architecture, present a request flow, explore inside a service, and share the diagram." src="docs/media/demo.gif">
 
-## Why Draft Canvas
+## What it does
 
-- **It knows software architecture.** Services, APIs, queues, stores and actors are shapes with meaning,
-  and C4 views nest inside each other, from system context down to components.
-- **Diagrams you can walk through.** Present a request's path step by step, draw sequence diagrams
-  beside the architecture, or take a shape down to see what fails.
-- **Your files, on your device.** No account, nothing uploaded. Share a live session when you choose.
-- **Your agent, your decisions.** Connect the coding agent you already use. It proposes changes on the
-  canvas, and you accept or reject each one.
+- **Start with a thought.** Open a **Quick Draft** and draw. Shapes are drawn as what they are (a
+  Service, a Queue, a Data Store), connectors say what they mean, and `Tab` accepts the shape
+  suggested next. [Shapes and connectors](docs/guides/shapes-and-connectors.md)
+- **Ground it in your code.** **Connect a source…** reads a folder on your own computer and draws
+  what you tick, each shape citing the file and line it was read from. When the source changes, the
+  diagram says so and you decide what to apply. Nothing is run and nothing is sent. In CI, the
+  `draftcanvas` command line and a GitHub Action ([action.yml](action.yml)) check a diagram and say
+  what a pull request means for it. [Connected sources](docs/guides/connected-sources.md) ·
+  [Checking a diagram](docs/guides/checking-a-diagram.md)
+- **See the whole system.** Go inside any shape, from system context to containers to components.
+  **Checks** say what the drawing leaves unfinished; **Outage** takes a shape down and shows what
+  fails. [System levels](docs/guides/depth.md)
+- **Tell its story.** **Present** tells a flow one step at a time, goes inside a shape and comes back
+  out. Share links open in a read-only viewer.
+  [Flows and presenting](docs/guides/flows-and-presentation.md)
+- **Yours, all the way down.** Diagrams and their history stay on your device. Live sessions can
+  run, encrypted end to end, through a relay you run. Your own coding agent works only in the
+  folders you allow. [Privacy and security](docs/reference/privacy.md)
+
+## Try it
+
+- **Web:** open [app.draftcanvas.dev](https://app.draftcanvas.dev/). There is nothing to install.
+- **Desktop:** [download the app](https://github.com/acltabontabon/draft-canvas/releases/latest) for
+  macOS or Windows, for project folders and coding agents, or install it with Homebrew:
+
+  ```bash
+  brew install --cask acltabontabon/tap/draft-canvas
+  ```
+
+- **Self-host:** the editor is a static site with no backend. `npm ci && npm run build`, then serve
+  `dist/`. See [Self-hosting](docs/guides/self-hosting.md) and
+  [Run your own relay](docs/guides/relay.md).
+- **From this branch:** `npm install && npm run dev` runs 2.0 on `http://localhost:5180`, and
+  `npm run cli -- --help` its command line.
+
+**Try an example** on Home opens the Online store diagram. Then follow
+[Getting started](docs/guides/getting-started.md).
 
 ## Examples
 
-Whole systems from the [starters gallery](https://github.com/acltabontabon/draft-canvas-starters). Open
-one from **Starters** in the app, present its flows and step inside its services.
+Whole systems from the [starters gallery](https://github.com/acltabontabon/draft-canvas-starters). Run
+**Browse starters…** from `⌘K` to open one, present its flows and go inside its services.
 
 <table>
 <tr>
@@ -66,24 +102,11 @@ one from **Starters** in the app, present its flows and step inside its services
 </tr>
 </table>
 
-## Get started
-
-Open the [web app](https://app.draftcanvas.dev/): there's nothing to install. For your project folders
-and coding agents, [download the desktop app](https://github.com/acltabontabon/draft-canvas/releases/latest)
-for macOS or Windows, or install it with Homebrew:
-
-```bash
-brew install --cask acltabontabon/tap/draft-canvas
-```
-
-Then follow [Getting started](https://draftcanvas.dev/docs/getting-started/), or browse the
-[documentation](https://draftcanvas.dev/docs/).
-
 ## Map a repository with your agent
 
 In the desktop app, open your project folder, then in **Settings → AI agents** turn on **Allow agent
 access**, tick the folder, and click **Add to…** and **Install skill** for your agent (Claude Code,
-Codex, Cursor, OpenCode or any MCP client). Start a new agent session and ask:
+Codex, Cursor, Gemini CLI, Junie, OpenCode or any MCP client). Start a new agent session and ask:
 
 > Use the Draft Canvas skill to map this repository’s runtime architecture. Verify boundaries and
 > connections in source, cite evidence, and mark inferences. Add component views where they explain
@@ -91,13 +114,18 @@ Codex, Cursor, OpenCode or any MCP client). Start a new agent session and ask:
 > dependencies or concurrent effects into an invented execution order. Inspect every view and fix
 > readability before finishing; tell me the scope and any unresolved questions.
 
-Ask again when the code changes, and the agent updates the same diagram. See
-[Bring your own agent](https://draftcanvas.dev/docs/connect-an-ai-agent/).
+Ask again when the code changes, and the agent updates the same diagram. Each change is one undo
+step, and you can ask for a proposal to review before anything is applied. See
+[Connect an AI agent](docs/guides/connect-an-ai-agent.md).
 
-## Contributing
+## Documentation and contributing
 
-Contributions are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues
-privately, as described in [SECURITY.md](SECURITY.md). Ideas and feedback go to
-[issues](https://github.com/acltabontabon/draft-canvas/issues/new/choose).
+- [Guides](docs/index.md) for this branch. The released version's are at
+  [draftcanvas.dev/docs](https://draftcanvas.dev/docs/).
+- [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and the
+  [engineering reference](CONTRIBUTING.md#reference): architecture, the file format, the agent tools
+  and the relay protocol.
+- Report security issues privately, as described in [SECURITY.md](SECURITY.md). Ideas and feedback
+  go to [issues](https://github.com/acltabontabon/draft-canvas/issues/new/choose).
 
 Draft Canvas is licensed under [Apache 2.0](LICENSE).
