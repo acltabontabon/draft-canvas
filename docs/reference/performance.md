@@ -17,19 +17,25 @@ runs in Chromium against the production build.
 Written by `npm run perf:publish` ([Publishing results](#publishing-results)). Edit only the prose
 outside the markers.
 
+These were measured on `develop/2.x` on 10 December 2026, before 2.0 was released: the version the
+tables name is the last one released. **Opening** is timed in a browser profile that has never run
+Draft Canvas, so it includes a first visit's start-up. On this build Home took about 1.3 s to appear
+on a first visit and about 0.1 s on every visit after it; with the app already open, the small
+diagram opened in about 0.25 s.
+
 <!-- performance-results:start -->
 ### At rest
 
-On a typical architecture diagram (~90 nodes — services, databases, queues, boundaries), Draft Canvas loads in about 429 ms and settles at about 17 MiB of memory. A larger, more detailed diagram (~225 nodes) loads in about 502 ms and uses about 33 MiB.
+On a typical architecture diagram (~90 nodes — services, databases, queues, boundaries), Draft Canvas loads in about 313 ms and settles at about 25 MiB of memory. A larger, more detailed diagram (~225 nodes) loads in about 429 ms and uses about 42 MiB.
 
 | Diagram | Size | Load time | Memory (JS heap) | 40-step drag |
 |---|---|---|---|---|
-| Typical | 90 nodes / 73 connections | 429 ms | 17 MiB | 699 ms |
-| Large | 225 nodes / 182 connections | 502 ms | 33 MiB | 689 ms |
+| Typical | 90 nodes / 73 connections | 313 ms | 25 MiB | 698 ms |
+| Large | 225 nodes / 182 connections | 429 ms | 42 MiB | 678 ms |
 
 Measured against the production build in Chromium, on real architecture diagrams (not synthetic shapes) built from Draft Canvas's own starter catalog. These are reference-machine numbers, not a guarantee for every device. The drag column is how long a scripted 40-step drag takes end to end — one step per frame at 60 Hz, so it is the length of the gesture rather than any lag in it; how each frame fares is in the next table.
 
-Measured on: Apple M2 Pro, macOS 27.0.0, Chromium 153.0.8010.12, Draft Canvas 1.12.0.
+Measured on: Apple M2 Pro, macOS 27.2.0, Chromium 159.0.8154.6, Draft Canvas 1.22.1.
 
 ![JS heap vs. diagram size](../../benchmark/memory-chart.svg)
 
@@ -39,11 +45,23 @@ How long a frame takes while panning, zooming, selecting and dragging in a big d
 
 | Diagram | Pan | Zoom | Select a shape | Drag | Longest freeze after an edit |
 |---|---|---|---|---|---|
-| Medium — 200 shapes / 300 connectors | 16.8 ms | 16.7 ms | 33.4 ms | 16.7 ms | none over 50 ms |
-| Large — 500 shapes / 800 connectors | 66.7 ms | 16.8 ms | 66.7 ms | 50.1 ms | 110 ms |
-| Stress — 1,000 shapes / 1,500 connectors | 150.0 ms | 50.0 ms | 183.3 ms | 150.0 ms | 154 ms |
+| Medium — 200 shapes / 300 connectors | 16.7 ms | 16.7 ms | 16.7 ms | 16.8 ms | 71 ms |
+| Large — 500 shapes / 800 connectors | 16.8 ms | 16.8 ms | 66.8 ms | 16.8 ms | 171 ms |
+| Stress — 1,000 shapes / 1,500 connectors | 50.1 ms | 16.8 ms | 133.4 ms | 66.6 ms | 344 ms |
 
-These diagrams are generated, deliberately dense ones: boundaries nested three deep, connectors that cross boundaries and each other, notes and code on shapes and connectors, and shapes with a room inside. Measured with real mouse input against the production build (new headless Chromium 153.0.8010.12, 1600×1000 @1x, 3 runs each).
+These diagrams are generated, deliberately dense ones: boundaries nested three deep, connectors that cross boundaries and each other, notes and code on shapes and connectors, and shapes with a room inside. Measured with real mouse input against the production build (new headless Chromium 159.0.8154.6, 1600×1000 @1x, 3 runs each).
+
+### While you present
+
+How long a frame takes going into a presentation, from one step to the next, and coming back out to the editor (95th percentile), and the longest freeze in any of the three:
+
+| Diagram | Start presenting | Step to step | Leave | Longest freeze |
+|---|---|---|---|---|
+| Medium — 200 shapes / 300 connectors | 116.6 ms | 50.0 ms | 83.3 ms | 190 ms |
+| Large — 500 shapes / 800 connectors | 366.7 ms | 66.7 ms | 216.7 ms | 459 ms |
+| Stress — 1,000 shapes / 1,500 connectors | 716.6 ms | 150.1 ms | 1083.3 ms | 938 ms |
+
+Measured on the same generated diagrams, presenting each one's first flow with the camera moving as it does for a presenter and every step left to come to rest.
 
 ### Opening one, and working for a long time
 
@@ -51,12 +69,12 @@ How long a diagram takes to appear after you choose it, the longest stretch the 
 
 | Diagram | Opens in | Longest freeze while opening | Export |
 |---|---|---|---|
-| Small — 50 shapes / 75 connectors | 443 ms | 55 ms | – |
-| Medium — 200 shapes / 300 connectors | 581 ms | 164 ms | 193 ms / 841 ms |
-| Large — 500 shapes / 800 connectors | 845 ms | 356 ms | 102 ms / 1.8 s |
-| Stress — 1,000 shapes / 1,500 connectors | 1.3 s | 715 ms | 161 ms / 2.1 s |
+| Small — 50 shapes / 75 connectors | 1.7 s | 112 ms | – |
+| Medium — 200 shapes / 300 connectors | 2.0 s | 328 ms | 103 ms / 806 ms |
+| Large — 500 shapes / 800 connectors | 2.5 s | 788 ms | 179 ms / 1.6 s |
+| Stress — 1,000 shapes / 1,500 connectors | 3.2 s | 1.4 s | 293 ms / 2.0 s |
 
-100 saved diagrams show up in the library in 89 ms. Switching between diagrams 25 times grew the JS heap by 0.9 MiB in total, and left no DOM nodes or listeners behind. Dragging a shape out and back 150 times on the large diagram — enough to fill the undo history — took the heap from 101 MiB to 103 MiB, where it stopped growing.
+100 saved diagrams show up in the library in 259 ms. Switching between diagrams 25 times grew the JS heap by 1.6 MiB in total, and left no DOM nodes or listeners behind. Dragging a shape out and back 150 times on the large diagram — enough to fill the undo history — took the heap from 124 MiB to 124 MiB, where it stopped growing.
 
 <!-- performance-results:end -->
 

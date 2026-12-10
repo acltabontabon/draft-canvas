@@ -123,7 +123,7 @@ export async function measureExport(page: Page, kind: 'svg' | 'png'): Promise<Ex
 
 export interface LibraryResult {
   diagrams: number;
-  /** From the page starting to load to every row being on screen. */
+  /** From the page starting to load to the Library listing every diagram, its first rows drawn. */
   readyMs: number;
   longestTaskMs: number;
   rows: number;
@@ -174,16 +174,21 @@ export async function measureLibrary(browser: Browser, baseUrl: string, count: n
   const t0 = Date.now();
   await page.goto(`${baseUrl}/?bench=1&again=${Date.now()}`);
   await showLibrary(page);
-  await page.waitForFunction((n) => document.querySelectorAll('.dc-library-item').length >= n, count, {
-    timeout: 60_000,
-  });
+  // The Library draws only the rows in view (`ui/Library/workspace/Cards.tsx`), so every diagram is
+  // never in the page at once: this waited for a hundred cards and timed out. Listed is the page's
+  // own count saying all of them, with the first window of cards drawn.
+  const listed = (n: number) => {
+    const said = /(\d[\d,]*) diagrams?/.exec(document.querySelector('.dc-ws-facts')?.textContent ?? '');
+    return said !== null && Number(said[1]!.replace(/,/g, '')) >= n && document.querySelectorAll('.dc-library-item').length > 0;
+  };
+  await page.waitForFunction(listed, count, { timeout: 60_000 });
   await settle(page, 2);
   const readyMs = Date.now() - t0;
   // The observers need a moment: the recorder starts with the page, the window is the whole load.
   await startRecording(page);
   await nextFrame(page);
   const raw = await stopRecording(page);
-  const rows = await page.locator('.dc-library-item').count();
+  const rows = await page.evaluate(() => Number((/(\d[\d,]*) diagrams?/.exec(document.querySelector('.dc-ws-facts')?.textContent ?? '')?.[1] ?? '0').replace(/,/g, '')));
   await context.close();
   return { diagrams: count, readyMs, longestTaskMs: longest(raw), rows };
 }
