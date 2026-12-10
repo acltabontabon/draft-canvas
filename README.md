@@ -1,7 +1,7 @@
 <h1 align="center"><img src="www/public/favicon.svg" width="40" height="40" alt="" align="absmiddle">&nbsp;Draft Canvas</h1>
 
 <p align="center">
-<strong>The architecture diagram you can trust.</strong><br>
+<strong>Beyond boxes and arrows.</strong><br>
 A local-first canvas for drawing software architecture.<br>
 Draw freely, hold the drawing to the code it describes, read it at every level and tell it as a story.<br>
 Free and open source. No account, no server that sees a diagram, no telemetry.
@@ -16,10 +16,12 @@ Free and open source. No account, no server that sees a diagram, no telemetry.
 </p>
 <!-- release-badges:end -->
 
+<!-- in-development:start -->
 > **Draft Canvas 2.0 is in development on this branch and is not released.** This page describes
 > 2.0. The web app and the downloads below are the latest release, the one on the badge above; its
 > README is on [`main`](https://github.com/acltabontabon/draft-canvas/tree/main). 2.0 reaches people
 > first as [Draft Canvas Preview](docs/guides/preview.md).
+<!-- in-development:end -->
 
 <img width="100%" alt="Draft Canvas in action: sketch an architecture, present a request flow, explore inside a service, and share the diagram." src="docs/media/demo.gif">
 
