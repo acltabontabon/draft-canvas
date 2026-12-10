@@ -81,6 +81,12 @@ function Start() {
   // Use your own relay: the address field, shown when asked for or when a relay is the only way.
   const [connecting, setConnecting] = useState(false);
   const setupAccess = useRef<RelayAccess | null>(null);
+  // Asked for in a short window, the address field and its Connect button come up clear of the
+  // foot that holds Start session, not under it.
+  const setup = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (connecting) setup.current?.scrollIntoView({ block: 'nearest' });
+  }, [connecting]);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     void useRelayStore.getState().load();
@@ -250,7 +256,7 @@ function Start() {
           )}
         </fieldset>
         {!blocked && ((connecting || (mode === 'relay' && usable.length === 0 && policy.unknownRelays)) ? (
-          <div className="dc-collab-relay-setup">
+          <div ref={setup} className="dc-collab-relay-setup">
             <RelayConnect
               autoFocus={connecting}
               initial={relay?.endpoint}
@@ -281,9 +287,13 @@ function Start() {
           </p>
         )}
         {citesSources && <ShareSourcesOption checked={shareSources} onChange={setShareSources} />}
-        <Button type="submit" variant="solid" icon="people" className="dc-collab-go" disabled={!loaded || blocked || !available || !readName(name)}>
-          Start session
-        </Button>
+        {/* The one thing the dialog is for stays in view: with a relay chosen the choices are taller
+            than a small window, and the button was scrolled out of it with nothing to say so. */}
+        <div className="dc-collab-foot">
+          <Button type="submit" variant="solid" icon="people" className="dc-collab-go" disabled={!loaded || blocked || !available || !readName(name)}>
+            Start session
+          </Button>
+        </div>
       </form>
     </div>
   );

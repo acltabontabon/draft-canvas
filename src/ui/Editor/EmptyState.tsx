@@ -33,8 +33,12 @@ export function EmptyState({ onAddStarter }: EmptyStateProps) {
   const empty = useEditorStore((state) => isCanvasEmpty(state.document));
   const authoring = useAuthoring();
   const armed = useUiStore((state) => state.armed);
+  // A change shown before it is written (rows ticked in a source, an agent's work, a proposal under
+  // review) is drawn on this same canvas: the invitation showed through its shapes until it was
+  // added, as if nothing were there. Nothing is in the document yet, but the page is not blank.
+  const previewing = useUiStore((state) => state.sourcePreview !== null || state.agentPreview !== null || state.proposalPreview !== null);
   // Choosing a tool hands the whole canvas back to drawing, including the space under the cards.
-  const visible = empty && authoring && armed === null;
+  const visible = empty && authoring && armed === null && !previewing;
   /** The shape whose inside this is, when the canvas is showing one. */
   const insideOf = useEditorStore((state) => {
     if (state.path.length === 0) return null;

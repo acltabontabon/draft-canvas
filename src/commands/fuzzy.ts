@@ -29,6 +29,14 @@ const MAX_GAP_PENALTY = 3;
 /** What separates words, in a name or in what was typed: "load-balancer", "event_bus", "Node.js". */
 const SEPARATORS = new Set([' ', '-', '_', '/', '.', '…', ' ']);
 
+/**
+ * An apostrophe, straight or typographic. The app writes "What’s new"; a keyboard types "what's
+ * new", and plenty of people type "whats new". All three are the same words, so an apostrophe typed
+ * is matched to either kind where the name has one, and otherwise passed over like a separator.
+ * Kept apart from `SEPARATORS`: the letter after one does not start a word.
+ */
+const APOSTROPHES = new Set(["'", '’', 'ʼ']);
+
 function isWordStart(text: string, index: number): boolean {
   return index === 0 || SEPARATORS.has(text[index - 1]!);
 }
@@ -91,8 +99,10 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
     // A separator in what was typed is how the person spells the name, not a letter the name has to
     // have: "load-balancer" and "loadbalancer" both mean Load Balancer. It is matched where it
     // stands next in the text (so "node.js" keeps its run) and otherwise passed over.
-    if (SEPARATORS.has(char)) {
-      if (prev >= 0 && t[prev + 1] === char) {
+    const apostrophe = APOSTROPHES.has(char);
+    if (apostrophe || SEPARATORS.has(char)) {
+      const next = prev >= 0 ? t[prev + 1] : undefined;
+      if (next !== undefined && (next === char || (apostrophe && APOSTROPHES.has(next)))) {
         prev += 1;
         cursor = prev + 1;
         indices.push(prev);

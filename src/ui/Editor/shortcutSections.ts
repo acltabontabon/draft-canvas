@@ -67,7 +67,7 @@ export const SECTIONS: Section[] = [
       { commandId: 'delete-keep-lines', label: 'Delete and join the connectors through it' },
       { commandId: 'select-all' },
       { commandId: 'export', label: `Export (${mod} E also works)` },
-      { commandId: 'find-replace', label: 'Find and replace across every room' },
+      { commandId: 'find-replace', label: 'Find and replace across every view' },
     ],
   },
   {
@@ -78,7 +78,7 @@ export const SECTIONS: Section[] = [
       { keys: [alt, 'Shift', '→'], label: 'Follow an outgoing connector' },
       { keys: [alt, 'Shift', '←'], label: 'Follow an incoming connector' },
       { keys: ['G'], label: 'Go where the selected linked junction continues — with several places, pick one' },
-      { keys: ['Shift', 'G'], label: 'Back to where you followed a junction from' },
+      { keys: ['Shift', 'G'], label: 'Back to where you were before going inside a shape or jumping somewhere' },
       { keys: [alt, 'G'], label: 'Forward again' },
       { commandId: 'edit-text', label: 'Rename or edit the selected shape (F2 also works)' },
       { commandId: 'look-inside', label: 'Look inside the selected shape' },
@@ -151,7 +151,7 @@ export const SECTIONS: Section[] = [
   },
   {
     title: 'Open points',
-    rows: [{ commandId: 'open-point-add', label: 'Raise an open point about the selection — the list of what is still open is in the status bar' }],
+    rows: [{ commandId: 'open-point-add', label: 'Raise an open point about the selection — the list of what is still open is in the canvas’s bottom corner' }],
   },
   {
     title: 'Flows & presentation',

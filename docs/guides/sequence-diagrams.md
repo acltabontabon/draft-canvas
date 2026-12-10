@@ -1,7 +1,7 @@
 # Sequence diagrams
 
 A sequence shows who says what to whom, in what order and under which condition. It sits on the
-canvas beside your architecture and lays itself out.
+canvas beside your architecture, lays itself out, and can use the same shapes.
 
 Shortcuts use Mac keys. On Windows and Linux, use `Ctrl` for `⌘` and `Alt` for `⌥`.
 
@@ -42,8 +42,8 @@ stays attached when either sequence moves.
 ### Replies
 
 Drag back from whoever was called to whoever called it. While a reply is owed, the line turns dashed
-and says **Reply to** the caller before you let go; otherwise the drag draws a call. Hold `⌥` to draw
-a call anyway. With a call selected, `R` or **Reply** adds its reply.
+and says **Reply to** the caller as you drag; otherwise the drag draws a call. Hold `⌥` to draw a
+call anyway. With a call selected, `R` or **Reply** adds its reply.
 
 ![Dragging back from Orders to Checkout API: the line is already a reply.](../media/guides/sequence-reply.png)
 
@@ -99,8 +99,7 @@ both.
 
 To attach detail to a message, right-click it and choose **Attach note** or **Attach code**, or drag
 a canvas note or code card onto the arrow until **Attach to message** appears. Click a chip below the
-arrow to reopen its card. Cards move with the message, and the current message's cards open while
-presenting.
+arrow to reopen its card. Cards move with the message.
 
 ![A code card attached to a checkout message.](../media/guides/sequence-attachment.png)
 
@@ -147,13 +146,18 @@ A [flow](flows-and-presentation.md#draw-a-flow-as-a-sequence) already has an ord
 
 Select the sequence and choose **Present this sequence** (also in `⌘K` and the right-click menu). It
 plays one message at a time, with the [same keys as a flow](flows-and-presentation.md#present). The
-caption names the condition or branch of the current message.
+caption names the condition or branch of the current message, and its attached cards open.
+
+The point that crosses follows the message's kind: a dot for a call, a small square for an
+asynchronous message, a ring for a reply, and one that opens out or closes where a message creates
+or destroys its receiver.
 
 ![Presentation highlights the current message and keeps every participant's lifeline visible.](../media/guides/sequence-present.png)
 
 ## Export and import
 
-- PNG and SVG images show sequences as drawn, with message numbers and connectors between sequences.
+- PNG and SVG images show sequences as drawn, with message numbers and connectors between
+  sequences. See [Saving and sharing](saving-and-sharing.md).
 - A sequence is saved in the `.draftcanvas` file, which is how to hand one on for editing. Draft
   Canvas does not export Mermaid or PlantUML text.
 - Paste or import a Mermaid `sequenceDiagram` to get an editable sequence; anything not drawn is

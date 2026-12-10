@@ -1,11 +1,9 @@
 # Draft Canvas Preview
 
-**A little ahead of what's next.**
-
-Draft Canvas Preview, at [preview.draftcanvas.dev](https://preview.draftcanvas.dev/), runs the
-newest release of any kind: alphas, betas and release candidates as they come, and each stable
-release too. [Stable](https://app.draftcanvas.dev/) runs only stable releases. Use Preview to try
-upcoming features before they reach Stable.
+Draft Canvas Preview, at [preview.draftcanvas.dev](https://preview.draftcanvas.dev/), is where
+upcoming features can be tried before they reach Stable. It runs the newest release of any kind:
+alphas, betas and release candidates as they come, and each stable release too.
+[Stable](https://app.draftcanvas.dev/) runs only stable releases.
 
 ## What is separate
 
@@ -21,7 +19,7 @@ About, next to the version. Feedback goes to [GitHub](https://github.com/acltabo
 
 ## Bring diagrams to Stable
 
-When you want to keep a diagram you made in Preview, copy it to Stable:
+To keep a diagram you made in Preview, copy it to Stable:
 
 1. In Preview's Library, choose **Bring to Stable…**, or find it in `⌘K`.
 2. Pick the diagrams. You can also bring your styles, and each diagram's history. History includes

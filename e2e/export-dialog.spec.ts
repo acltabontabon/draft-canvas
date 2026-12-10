@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { cameraAtRest } from './canvas';
 
 /**
  * The Export dialog itself, driven for real: how it is opened, how its modes are walked from the
@@ -91,6 +92,9 @@ test.describe('Export dialog', () => {
 
   test('is fully reachable by keyboard: switch mode, pick the format, export, close', async ({ page }) => {
     await importDocument(page, sagaDocument(), 'saga.draftcanvas');
+    // The diagram drawn and still before the first key: in WebKit on a CI runner, a shortcut pressed
+    // the instant the editor appeared was dropped and the dialog never opened (it passed on retry).
+    await cameraAtRest(page);
     await page.keyboard.press('Meta+e');
     const dialog = page.getByRole('dialog', { name: 'Export & share' });
     await expect(dialog).toBeVisible();

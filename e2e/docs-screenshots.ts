@@ -44,9 +44,12 @@ process.env.STARTERS_SNAPSHOT ??= 'current';
  *   npx tsx e2e/docs-screenshots.ts --layout-only
  *   npx tsx e2e/docs-screenshots.ts --appearance-only
  *   npx tsx e2e/docs-screenshots.ts --junctions-only
- *   npx tsx e2e/docs-screenshots.ts --history-only
+ *   npx tsx e2e/docs-screenshots.ts --history-only   (the clock's journal, the timeline, comparing, alternatives)
+ *   npx tsx e2e/docs-screenshots.ts --quick-look-only (`library.md`: Quick Look with a diagram's versions and what is related)
+ *   npx tsx e2e/docs-screenshots.ts --focus-only     (`flows-and-presentation.md`: the Focus menu while presenting)
  *   npx tsx e2e/docs-screenshots.ts --example-only   (asking about one shape, a walkthrough going inside)
- *   npx tsx e2e/docs-screenshots.ts --sources-only   (a Spring Boot source in the Sources panel)
+ *   npx tsx e2e/docs-screenshots.ts --sources-only   (a Spring Boot source in the Sources panel, and what ticked rows would add)
+ *   npx tsx e2e/docs-screenshots.ts --across-only    (a candidate across two connected sources)
  *   npx tsx e2e/docs-screenshots.ts --lens-only      (the Evidence lens over a diagram whose source changed)
  *   npx tsx e2e/docs-screenshots.ts --proposed-only
  *   npx tsx e2e/docs-screenshots.ts --checks-only     (the Checks list, nothing proposed)
@@ -483,6 +486,17 @@ async function junctionScreenshots(page: Page) {
  * instead of 30 (the `history-idle` preference, set before the app loads), so each step is a
  * revision of its own, as in `e2e/history.spec.ts`.
  */
+/**
+ * The bottom-left corner of the window, up and across far enough to hold what opened from it: a
+ * popover is a small thing, and a whole window around it would make the picture about the canvas.
+ */
+async function aroundCorner(page: Page, popover: Locator) {
+  const surface = await box(popover);
+  const size = page.viewportSize()!;
+  const y = Math.max(0, Math.floor(surface.y - 28));
+  return { x: 0, y, width: Math.min(size.width, Math.ceil(surface.x + surface.width + 28)), height: size.height - y };
+}
+
 async function historyScreenshots(page: Page) {
   await page.setViewportSize({ width: 1200, height: 760 });
   const clock = page.locator('.dc-history-chip');
@@ -533,8 +547,15 @@ async function historyScreenshots(page: Page) {
   await rename('Order Service', 'Orders');
   await recorded();
 
-  // The timeline, from the clock's details, and the first sketch shown in its lens.
+  // The clock's journal: where the diagram is now, what is kept from before, and the ways on.
   await clock.click();
+  const journal = page.locator('.dc-history-details');
+  await expect(journal.locator('.dc-journal')).toBeVisible();
+  await page.mouse.move(1100, 120);
+  await page.waitForTimeout(400); // the popover's own way in, before it is measured
+  await shot(page, 'history-journal', await aroundCorner(page, journal));
+
+  // The timeline, from the journal, and the first sketch shown in its lens.
   await page.getByRole('button', { name: 'Explore timeline' }).click();
   await expect(timeline).toBeVisible();
   await expect(page.locator('.dc-editor')).toHaveAttribute('data-timeline', '');
@@ -1082,6 +1103,144 @@ async function sourcesScreenshots(page: Page) {
   await applications.getByRole('treeitem').first().focus();
   await page.keyboard.press('ArrowRight');
   await shot(page, 'sources-spring');
+
+  // An application and the store it keeps, ticked and asked for: drawn on the canvas first, and the
+  // bar says what they are. The application's own row: a client inside another carries its name too.
+  await applications.getByRole('treeitem', { name: /^payments-service, application/ }).getByRole('checkbox', { name: 'payments-service', exact: true }).first().check();
+  await panel.getByRole('checkbox', { name: 'payments-mongo.internal', exact: true }).check();
+  await panel.getByRole('button', { name: 'Add to the diagram' }).click();
+  await expect(page.locator('.dc-sources-bar')).toContainText('from Shop');
+  await cameraAtRest(page);
+  await page.mouse.move(40, 300);
+  await shot(page, 'sources-add-preview');
+  await page.locator('.dc-sources-bar').getByRole('button', { name: 'Cancel' }).click();
+}
+
+/**
+ * A candidate across sources (`connected-sources.md`): three repositories of an online store, each
+ * read from the command line and brought in as a snapshot, and the one row that says where both
+ * sides name the same host.
+ */
+async function acrossScreenshots(page: Page) {
+  const snapshot = (name: string) => join(REPO_ROOT, 'e2e/fixtures/sources/across', `${name}.discovery.json`);
+  await openDocument(page, twoViewStore(), 'online-store.draftcanvas');
+  await palette(page, 'Connect a source');
+  const panel = page.locator('.dc-sources');
+  await expect(panel).toBeVisible();
+  const another = panel.locator('.dc-sources-scroll > input[type="file"]');
+  await another.setInputFiles(snapshot('orders'));
+  for (const name of ['payments', 'notifications']) {
+    await panel.getByRole('button', { name: 'Connect another source…' }).click();
+    await another.setInputFiles(snapshot(name));
+  }
+  await expect(panel.locator('.dc-sources-block')).toHaveCount(3);
+  const across = panel.locator('.dc-sources-across');
+  await across.getByRole('button', { name: /Across sources/ }).click();
+  const calls = across.locator('.dc-sources-across-row').filter({ hasText: 'orders-api calls payments-service' });
+  // Opened: where each side says it, and why the two were put side by side.
+  await calls.getByRole('button', { name: 'orders-api calls payments-service' }).click();
+  await expect(calls).toContainText('payments: openapi.yaml:3');
+  await page.mouse.move(40, 300);
+  await shot(page, 'sources-across');
+}
+
+/**
+ * Quick Look in the Library (`library.md`, `history.md`): the example with a few saved versions,
+ * beside a second diagram that names two of the same parts.
+ */
+async function quickLookScreenshots(page: Page) {
+  await page.setViewportSize({ width: 1200, height: 760 });
+  const clock = page.locator('.dc-history-chip');
+  const recorded = async () => {
+    await page.waitForTimeout(1000);
+    await expect(clock).toHaveAttribute('aria-label', /Every change is in this diagram’s history/, { timeout: 20_000 });
+  };
+  const rename = async (from: string, to: string) => {
+    await exampleShape(page, from).dblclick();
+    const editor = page.locator('.dc-node-editor');
+    await editor.fill(to);
+    await editor.press('Enter');
+    await expect(editor).toBeHidden();
+    await page.mouse.click(40, 560);
+    await recorded();
+  };
+  await openExample(page);
+  await recorded();
+  // A name tried and taken back: two more versions, and the drawing ends as it began.
+  await rename('Shipping', 'Fulfilment');
+  await rename('Fulfilment', 'Shipping');
+  await page.getByRole('button', { name: /Back to your diagrams/ }).click();
+
+  // A second diagram of the same store's payments: it names Orders and the Payment provider too.
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'payments.draftcanvas',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'draft-canvas',
+        version: 39,
+        metadata: { id: 'payments-guide', title: 'Payments', createdAt: 1, updatedAt: 2 },
+        nodes: [
+          storePart('orders', 'service', 'Orders', 0, 0),
+          storePart('payments', 'service', 'Payments', 320, 0),
+          storePart('provider', 'service', 'Payment provider', 640, 0, { serviceKind: 'external' }),
+          storePart('ledger', 'database', 'Ledger', 320, 220, { databaseKind: 'sql' }),
+        ],
+        edges: [storeLine('orders-payments', 'orders', 'payments', 'calls'), storeLine('payments-provider', 'payments', 'provider', 'calls'), storeLine('payments-ledger', 'payments', 'ledger', 'writes')],
+        viewport: { x: 0, y: 0, zoom: 1 },
+      }),
+    ),
+  });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await page.getByRole('button', { name: /Back to your diagrams/ }).click();
+  await openGallery(page);
+
+  // Diagrams are read in the background: asked until this one's related diagrams are known.
+  const look = page.getByRole('dialog', { name: 'Quick Look: Online store' });
+  const related = look.getByRole('region', { name: 'Related diagrams' });
+  await expect(async () => {
+    if (await look.isVisible()) await page.keyboard.press('Escape');
+    await page.locator('.dc-ws-card-open', { hasText: 'Online store' }).focus();
+    await page.keyboard.press('Space');
+    await expect(related).toBeVisible({ timeout: 1_500 });
+  }).toPass({ timeout: 30_000 });
+  await expect(look.getByRole('img', { name: 'The whole of Online store' })).toBeVisible();
+  await look.getByRole('button', { name: 'Versions' }).click();
+  await expect(look.getByRole('complementary', { name: 'Saved versions' }).getByRole('button')).not.toHaveCount(0);
+  await shot(page, 'library-quick-look');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize(VIEWPORT);
+}
+
+/**
+ * The Focus menu while presenting (`flows-and-presentation.md`): an online store with a flow that
+ * leaves half of it out, told in Isolation, so the picture shows the choice and what it does.
+ */
+async function focusScreenshots(page: Page) {
+  await page.setViewportSize({ width: 1200, height: 720 });
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'online-store.draftcanvas',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(storeWithFlows())),
+  });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await presentButton(page).click();
+  await page.getByRole('menuitemradio', { name: 'Place an order' }).click();
+  await expect(page.locator('.dc-present-card[data-kind="opening"]')).toBeVisible();
+  await page.waitForTimeout(1300); // the opening draws itself in before it takes a key
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await cameraAtRest(page);
+  await page.getByRole('button', { name: 'Focus: Spotlight' }).click();
+  await page.getByRole('menuitemradio', { name: 'Isolation' }).click();
+  // Opened again on the choice just made.
+  await page.getByRole('button', { name: 'Focus: Isolation' }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Isolation' })).toBeVisible();
+  await shot(page, 'present-focus');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize(VIEWPORT);
 }
 
 /**
@@ -1110,28 +1269,62 @@ async function baselineKept(page: Page): Promise<void> {
 }
 
 /**
- * The Evidence lens over a diagram drawn from a Spring Boot source that has since changed: the
- * diagram and two readings of the source (`e2e/fixtures/living/`), brought in as snapshots.
+ * A diagram drawn from a source, and the source read again (`e2e/fixtures/living/online-store/`: a
+ * small Spring Boot store of three applications, read by `draftcanvas discover` before and after
+ * shipping gained a database of its own). The rows named are ticked in the first reading and added;
+ * the second reading is then compared with it. A reading is brought in as a snapshot file: a folder
+ * picker cannot be driven from a script.
+ */
+async function drawnFromSource(page: Page, first: string, stores: RegExp[], second: string) {
+  const reading = (name: string) => join(REPO_ROOT, 'e2e/fixtures/living/online-store', name);
+  await page.goto(URL);
+  await page.getByRole('button', { name: START_BUTTON }).first().click();
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  const title = page.getByLabel('Diagram title');
+  await title.fill('Online store');
+  await title.blur();
+  await page.mouse.click(40, 560);
+  await palette(page, 'Connect a source');
+  const panel = page.locator('.dc-sources');
+  await expect(panel).toBeVisible();
+  await panel.locator('input[type="file"]').first().setInputFiles(reading(first));
+  const row = (group: string, name: RegExp) => panel.getByRole('region', { name: group }).getByRole('treeitem', { name }).first().getByRole('checkbox').first();
+  for (const name of [/^orders, application/, /^payments, application/, /^shipping, application/]) await row('Applications', name).check();
+  for (const name of stores) await row('Stores', name).check();
+  await panel.getByRole('button', { name: 'Add to the diagram' }).click();
+  await page.locator('.dc-sources-bar').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.dc-node')).toHaveCount(3 + stores.length);
+  await expect(panel).toBeVisible();
+  // The first reading becomes what was reviewed; the second is compared with it.
+  await baselineKept(page);
+  await panel.locator('.dc-sources-block input[type="file"]').first().setInputFiles(reading(second));
+  await expect(page.getByRole('button', { name: /\d to review/ })).toBeVisible();
+  return panel;
+}
+
+/** Scrolls the canvas sideways, as two fingers on a trackpad would, until a shape's left edge is at `x`. */
+async function panShapeTo(page: Page, shape: Locator, x: number) {
+  await page.mouse.move(820, 330);
+  for (let turn = 0; turn < 60; turn += 1) {
+    const off = (await box(shape)).x - x;
+    if (Math.abs(off) < 4) break;
+    await page.mouse.wheel(Math.sign(off) * Math.min(120, Math.max(8, Math.abs(off))), 0);
+    await page.waitForTimeout(60);
+  }
+  await cameraAtRest(page);
+}
+
+/**
+ * The Evidence lens over a diagram drawn from a source that has since changed: every shape marked
+ * with what it cites, and the one store the newer reading no longer has.
  */
 async function evidenceLensScreenshots(page: Page) {
-  const fixture = (name: string) => join(REPO_ROOT, 'e2e/fixtures/living', name);
-  await page.goto(URL);
-  const input = page.locator('input[type="file"]');
-  await input.waitFor({ state: 'attached' });
-  await input.setInputFiles(fixture('shop.draftcanvas'));
-  await expect(page.locator('.dc-editor')).toBeVisible();
-  await page.getByRole('button', { name: /1 source/ }).click();
-  const panel = page.locator('.dc-sources');
-  const snapshot = panel.locator('input[type="file"]').first();
-  // The first reading becomes what was reviewed; the second is compared with it.
-  await snapshot.setInputFiles(fixture('reviewed.json'));
-  await expect(panel.getByText(/^Read /)).toBeVisible();
-  await baselineKept(page);
-  await snapshot.setInputFiles(fixture('current.json'));
-  await expect(page.getByRole('button', { name: /3 to review/ })).toBeVisible();
+  const panel = await drawnFromSource(page, 'current.json', [/^orders-db/, /^payments-db/, /^shipping-db/], 'reviewed.json');
   await panel.getByRole('button', { name: 'Evidence lens' }).click();
   await expect(page.getByRole('region', { name: 'Evidence lens' })).toBeVisible();
-  await page.getByRole('button', { name: /payments-mongo\.internal: Not found/ }).click();
+  // The card opens in the bottom-left corner: the diagram is moved clear of where it will be.
+  await panShapeTo(page, exampleShape(page, 'shipping'), 450);
+  await page.getByRole('button', { name: /shipping-db: Not found/ }).click();
   await page.mouse.move(40, 300);
   await shot(page, 'sources-evidence-lens');
 }
@@ -1302,30 +1495,23 @@ async function sameThingScreenshots(page: Page) {
 }
 
 /**
- * A change from a connected source, reviewed on the canvas (`connected-sources.md`): the same shop
- * and readings as the Evidence lens, with what the source reads drawn over the diagram.
+ * A change from a connected source, reviewed on the canvas (`connected-sources.md`): the same store
+ * and readings as the Evidence lens, with what the source reads now drawn over the diagram.
  */
 async function reviewScreenshots(page: Page) {
-  // Taller than the other pictures: the change, and enough of the diagram under it to place it.
-  await page.setViewportSize({ width: VIEWPORT.width, height: 800 });
-  const fixture = (name: string) => join(REPO_ROOT, 'e2e/fixtures/living', name);
-  await page.goto(URL);
-  const input = page.locator('input[type="file"]');
-  await input.waitFor({ state: 'attached' });
-  await input.setInputFiles(fixture('shop.draftcanvas'));
-  await expect(page.locator('.dc-editor')).toBeVisible();
-  await page.getByRole('button', { name: /1 source/ }).click();
-  const panel = page.locator('.dc-sources');
-  const snapshot = panel.locator('input[type="file"]').first();
-  await snapshot.setInputFiles(fixture('reviewed.json'));
-  await expect(panel.getByText(/^Read /)).toBeVisible();
-  await baselineKept(page);
-  await snapshot.setInputFiles(fixture('current.json'));
-  await page.getByRole('button', { name: /3 to review/ }).click();
+  // Taller than the other pictures: the change, and the whole diagram beside it.
+  await page.setViewportSize({ width: VIEWPORT.width, height: 760 });
+  await drawnFromSource(page, 'reviewed.json', [/^orders-db/, /^payments-db/], 'current.json');
+  await page.getByRole('button', { name: /1 to review/ }).click();
   const review = page.getByRole('region', { name: 'Review changes from source' });
   await expect(review).toBeVisible();
   await review.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Proposed', exact: true }).click();
   await cameraAtRest(page);
+  // The review frames the change closely; stepped back, the diagram it belongs to is in the picture.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await palette(page, 'Zoom to 100%');
+  await cameraAtRest(page);
+  await panShapeTo(page, exampleShape(page, 'payments'), 120);
   await page.mouse.move(40, 300);
   await shot(page, 'sources-review');
   await page.setViewportSize(VIEWPORT);
@@ -1479,11 +1665,26 @@ async function main() {
     });
     const page = await context.newPage();
     // History records after 5 s of quiet instead of 30, so its pictures need no long waits.
-    if (process.argv.includes('--history-only')) await page.addInitScript(() => localStorage.setItem('draft-canvas.history-idle', '5'));
+    if (process.argv.includes('--history-only') || process.argv.includes('--quick-look-only')) await page.addInitScript(() => localStorage.setItem('draft-canvas.history-idle', '5'));
     await page.goto(URL);
 
     if (process.argv.includes('--history-only')) {
       await historyScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--quick-look-only')) {
+      await quickLookScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--focus-only')) {
+      await focusScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--across-only')) {
+      await acrossScreenshots(page);
       return;
     }
 

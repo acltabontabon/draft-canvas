@@ -3,35 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Draft Canvas — Explain software better</title>
-    <meta name="description" content="Draw how your software works, follow a request through it, see what breaks, and walk your team through it. Free, open source, and local-first." />
+    <title>__SITE_TITLE__</title>
+    <meta name="description" content="__SITE_DESCRIPTION__" />
     <link rel="canonical" href="https://draftcanvas.dev/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Draft Canvas" />
     <meta property="og:url" content="https://draftcanvas.dev/" />
-    <meta property="og:title" content="Draft Canvas — Explain software better" />
-    <meta property="og:description" content="An architecture canvas for developers. Draw the system, follow one request through it, and see what breaks. Free, open source, and local-first." />
+    <meta property="og:title" content="__SITE_TITLE__" />
+    <meta property="og:description" content="__SITE_DESCRIPTION__" />
     <meta property="og:image" content="https://draftcanvas.dev/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Draft Canvas — Shopify’s inventory reservation architecture drawn in Draft Canvas." />
+    <meta property="og:image:alt" content="Draft Canvas 2.0: beyond boxes and arrows. An online store, drawn in Draft Canvas." />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon-180.png" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#101217" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#101217" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <link rel="stylesheet" href="./src/styles.css" />
-    <script>
-      if (matchMedia('(prefers-reduced-motion: no-preference)').matches && Element.prototype.animate) {
-        const page = document.documentElement;
-        page.dataset.sketchPending = '';
-        if (!location.hash || location.hash === '#features') page.dataset.overviewInkPending = '';
-        setTimeout(() => {
-          delete page.dataset.sketchPending;
-          delete page.dataset.overviewInkPending;
-        }, 2500);
-      }
-    </script>
   </head>
   <body class="landing">
     <a class="skip" href="#main">Skip to content</a>
@@ -48,73 +38,195 @@
           </header>
           <div class="features-layout">
             <header class="features-intro">
-              <p class="features-eyebrow">An architecture canvas for developers</p>
-              <h1 id="features-title">Make your<br />system <em>clear.<svg class="features-underline" viewBox="0 0 144 12" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M3 9C39 2 94 2 141 6" /></svg></em></h1>
-              <p class="features-lead">Draw how your software works, follow a request through it, and see what breaks.</p>
+              <p class="features-eyebrow"><!-- site:eyebrow --></p>
+              <h1 id="features-title">Beyond boxes <br />and <em>arrows.<svg class="features-underline" viewBox="0 0 144 12" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M3 9C39 2 94 2 141 6" /></svg></em></h1>
+              <p class="features-lead"><span>Draw a system the way you’d explain it.</span> <span>Then hold it to the code it describes.</span></p>
               <div class="features-actions">
-                <a class="features-primary" href="https://app.draftcanvas.dev/">Open web editor <span aria-hidden="true">↗</span></a>
-                <a class="features-explore" href="#download" data-download>Download desktop app</a>
+                <!-- site:actions -->
               </div>
+              <!-- site:note -->
               <!-- preview-link -->
-              <a class="features-film" href="#film" data-film-jump="0">Watch it happen in 2:02 <span aria-hidden="true">↓</span></a>
-              <ul class="features-moments" role="list" aria-label="In the film">
-                <li><a href="#film" data-film-jump="31.9" aria-label="Tech-aware shapes: watch it in the film, at 0:31">Tech-aware shapes</a></li>
-                <li><a href="#film" data-film-jump="54.6" aria-label="Sequence diagrams: watch it in the film, at 0:54">Sequence diagrams</a></li>
-                <li><a href="#film" data-film-jump="61.5" aria-label="C4 levels: watch it in the film, at 1:01">C4 levels</a></li>
-                <li><a href="#film" data-film-jump="68.1" aria-label="Outage: watch it in the film, at 1:08">Outage</a></li>
-                <li><a href="#film" data-film-jump="78.7" aria-label="AI agents: watch it in the film, at 1:18">AI agents</a></li>
-                <li><a href="#film" data-film-jump="86.3" aria-label="Live collaboration: watch it in the film, at 1:26">Live collaboration</a></li>
-              </ul>
+              <!-- film:start -->
+              <a class="features-film" href="#film" data-film-jump="0">Watch the film <span class="features-film-length">__FILM_LENGTH__</span> <span aria-hidden="true">↓</span></a>
+              <!-- film:end -->
             </header>
           </div>
           <p class="features-license">Free and open source under <a href="https://github.com/acltabontabon/draft-canvas/blob/main/LICENSE">Apache 2.0</a>. No account. Your files stay on your device, and live sessions can run through <a href="./docs/relay/">a relay you run</a>.</p>
+          <!-- The thought the page follows: three shapes in pencil, which the first picture below draws properly. -->
+          <svg class="sketch" viewBox="-18 0 254 50" width="254" height="50" aria-hidden="true" focusable="false" data-wire-anchor>
+            <path pathLength="1" d="M27.6 15.2c.3 4.3-3 7.7-7.2 7.8-4.3.1-7.8-3.2-7.9-7.4-.1-4.4 3.2-7.9 7.5-8 4.2-.1 7.4 3.3 7.6 7.6Z" />
+            <path pathLength="1" d="M7.2 43.8c.6-8.3 5.4-13.7 13-13.9 7.5-.2 12.5 5.1 13.4 13.6" />
+            <path pathLength="1" d="M44 28.3c9.8-.9 19.7-.6 29.6-.3M68.4 23.8l5.4 4.3-5.2 4.2" />
+            <path pathLength="1" d="M83.2 13.6c17.3-1 34.7-.7 52 .1.7 9.6.5 19.3-.2 28.9-17.2.9-34.5.7-51.7-.3-.8-9.5-.7-19.1-.1-28.7Z" />
+            <path pathLength="1" d="M144 28.1c9.7-.8 19.5-.5 29.3-.2M168 23.7l5.5 4.2-5.3 4.3" />
+            <path pathLength="1" d="M182.8 13.9c16.7-.9 33.4-.8 50.1 0 .8 9.5.6 19.1-.1 28.6-16.6 1-33.3.8-49.9-.2-.8-9.4-.7-18.9-.1-28.4Z" />
+          </svg>
         </div>
-        <img class="features-pencil" src="./canvas-pencil.svg" width="20" height="20" alt="" aria-hidden="true" />
       </section>
 
-      <section class="film-room" id="film" aria-label="The film" tabindex="-1">
-        <div class="film-stage" data-film data-film-steps="Question|Draw|Events|Suggestions|Technology|Follow one order|Sequence|C4 levels|Outage|Your agent|Together|New in 1.22|One picture" data-state="idle">
-          <video class="film-video" controls playsinline preload="none" poster="./film/poster.jpg" aria-label="Draft Canvas, the film: one order followed through a system. 2 minutes 3 seconds.">
-            <source src="./film/follow-one-order.mp4" type="video/mp4" />
-            <track kind="captions" src="./film/follow-one-order.vtt" srclang="en" label="English" default />
+      <section class="stories" id="stories" aria-label="Draft Canvas 2.0, in five stories">
+        <article class="plate plate--right" aria-labelledby="freeform-title" data-wire="becomes">
+          <figure class="plate-figure" data-wire-anchor>
+            <picture>
+              <source srcset="./stories/01-freeform-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="./stories/01-freeform-dark.webp" width="2400" height="1500" loading="lazy" decoding="async" alt="A Quick Draft in Draft Canvas. Shopper calls Storefront, Storefront calls Orders, and Orders sends to a queue named order-events. Under the selected queue a Worker is suggested, with Tab to take it." />
+            </picture>
+          </figure>
+          <div class="plate-words">
+            <p class="plate-label"><span>01</span> Freeform</p>
+            <h2 id="freeform-title">Start with a thought.</h2>
+            <p class="plate-lead">Open a <strong>Quick Draft</strong> and draw. A Service, a Queue and a Data Store are drawn as what they are, and a connector says what it is as soon as you make it.</p>
+            <ul class="plate-facts" role="list">
+              <li>The next shape is suggested where your drawing already runs. <kbd>Tab</kbd> takes it.</li>
+              <li><kbd>⌘K</kbd> opens on what to do next.</li>
+              <li><strong>Tidy up</strong> clears crowded captions. <strong>Arrange</strong> shows a preview first.</li>
+            </ul>
+            <!-- film:start -->
+            <a class="plate-film" href="#film" data-film-jump="__FILM_AT_0__">Watch this part <span aria-hidden="true">↓</span></a>
+            <!-- film:end -->
+          </div>
+        </article>
+
+        <article class="plate plate--wide" aria-labelledby="grounded-title" data-wire="checked against">
+          <figure class="plate-figure" data-wire-anchor>
+            <picture>
+              <source srcset="./stories/02-grounded-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="./stories/02-grounded-dark.webp" width="2400" height="1500" loading="lazy" decoding="async" alt="A diagram of an online store, drawn from its source code: payments, orders and shipping, and the databases two of them depend on. A database that is new in the source, shipping-db, is drawn faint beside shipping and marked From source. A bar under the diagram offers Later, Not relevant here and Apply, and the corner reads 1 source, 1 to review." />
+            </picture>
+          </figure>
+          <div class="plate-words">
+            <div class="plate-head">
+              <p class="plate-label"><span>02</span> Grounded</p>
+              <h2 id="grounded-title">Ground it in your code.</h2>
+            </div>
+            <div class="plate-body">
+            <p class="plate-lead"><strong>Connect a source…</strong> points a diagram at a folder of source on your own computer. Tick what it finds and it is drawn, each shape citing the file and line it was read from. Nothing is run and nothing is sent.</p>
+            <ul class="plate-facts" role="list">
+              <li>When the source changes, the diagram says so: <strong>1 to review</strong>.</li>
+              <li><strong>Apply</strong>, <strong>Keep as drawn</strong>, <strong>Not relevant here</strong> or <strong>Later</strong>, on the canvas.</li>
+              <li><code>draftcanvas check</code> asks the same question from the command line and CI.</li>
+            </ul>
+            <!-- film:start -->
+            <a class="plate-film" href="#film" data-film-jump="__FILM_AT_1__">Watch this part <span aria-hidden="true">↓</span></a>
+            <!-- film:end -->
+            </div>
+          </div>
+        </article>
+
+        <article class="plate plate--left" aria-labelledby="aware-title" data-wire="opens into">
+          <figure class="plate-figure" data-wire-anchor>
+            <picture>
+              <source srcset="./stories/03-aware-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="./stories/03-aware-dark.webp" width="2400" height="1500" loading="lazy" decoding="async" alt="Inside the Orders shape of the Online store: Checkout calls Payments client, which calls the Payment provider, and Checkout writes to the Orders database. The Depth map lists three levels, Online store, Orders and Checkout, with Orders marked You are here." />
+            </picture>
+          </figure>
+          <div class="plate-words">
+            <p class="plate-label"><span>03</span> Aware</p>
+            <h2 id="aware-title">See the whole system.</h2>
+              <p class="plate-lead">Go inside any shape and the big picture stays with you: <strong>Depth</strong> shows the view above, the one you are in and the one below. A part drawn in more than one view is still one thing.</p>
+              <ul class="plate-facts" role="list">
+                <li><strong>Reaches</strong> lights everything a shape’s arrows lead to.</li>
+                <li><strong>Checks</strong> lists what the drawing itself leaves unfinished.</li>
+                <li><strong>Outage</strong> takes a shape down and shows what fails.</li>
+              </ul>
+              <!-- film:start -->
+              <a class="plate-film" href="#film" data-film-jump="__FILM_AT_2__">Watch this part <span aria-hidden="true">↓</span></a>
+              <!-- film:end -->
+          </div>
+        </article>
+
+        <article class="plate plate--right plate--low" aria-labelledby="present-title" data-wire="told as">
+          <figure class="plate-figure" data-wire-anchor>
+            <picture>
+              <source srcset="./stories/04-present-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="./stories/04-present-dark.webp" width="2400" height="1500" loading="lazy" decoding="async" alt="The Online store being presented. Step 3 of 5 rests on Storefront calling Orders, with the words on the picture: Orders is not one thing. Here is what it does with one order." />
+            </picture>
+          </figure>
+          <div class="plate-words">
+            <p class="plate-label"><span>04</span> Present</p>
+            <h2 id="present-title">Tell its story.</h2>
+            <p class="plate-lead"><strong>Present</strong> opens on the diagram as you drew it and tells each step with its words on the picture. A walkthrough can go inside a shape, play the flow drawn there and come back out.</p>
+            <ul class="plate-facts" role="list">
+              <li>Each connector is drawn by what it is: a call, a reply, an event, a write.</li>
+              <li><strong>Build up</strong>, and <strong>Focus</strong> with Spotlight, Isolation or Unfold.</li>
+              <li>A viewer for reading a diagram anywhere, share links included.</li>
+            </ul>
+            <!-- film:start -->
+            <a class="plate-film" href="#film" data-film-jump="__FILM_AT_3__">Watch this part <span aria-hidden="true">↓</span></a>
+            <!-- film:end -->
+          </div>
+        </article>
+
+        <article class="plate plate--left plate--broad" aria-labelledby="yours-title" data-wire="kept by you">
+          <figure class="plate-figure" data-wire-anchor>
+            <picture>
+              <source srcset="./stories/05-yours-light.webp" media="(prefers-color-scheme: light)" />
+              <img src="./stories/05-yours-dark.webp" width="2400" height="1500" loading="lazy" decoding="async" alt="The Online store with Appearance open beside the canvas. The Sketch style is chosen, and the diagram is redrawn in loose pencil lines." />
+            </picture>
+          </figure>
+          <div class="plate-words">
+            <p class="plate-label"><span>05</span> Yours</p>
+            <h2 id="yours-title">Yours, all the way down.</h2>
+            <p class="plate-lead">Diagrams live on your device, with no account and no telemetry. Live sessions are encrypted end to end, and can run through a relay you run.</p>
+            <ul class="plate-facts" role="list">
+              <li>Your own coding agent works only in the folders you allow: watch each change, undo it in one step, or ask for a proposal to review first.</li>
+              <li>A style of your own, in <strong>Appearance</strong>.</li>
+              <li>Source references stay on your device unless you tick <strong>Include source references</strong>.</li>
+            </ul>
+            <!-- film:start -->
+            <a class="plate-film" href="#film" data-film-jump="__FILM_AT_4__">Watch this part <span aria-hidden="true">↓</span></a>
+            <!-- film:end -->
+          </div>
+        </article>
+      </section>
+
+      <!-- film:start -->
+      <section class="film-room" id="film" aria-labelledby="film-title" tabindex="-1">
+        <header class="film-head">
+          <p class="plate-label"><span>Film</span> __FILM_LENGTH__</p>
+          <h2 id="film-title">Watch it happen.</h2>
+          <noscript><p class="plate-label"><a href="./film/draft-canvas-2.mp4">Watch the film as a file (MP4)</a></p></noscript>
+        </header>
+        <div class="film-stage" data-film data-film-seconds="__FILM_SECONDS__" data-state="idle">
+          <video class="film-video" controls playsinline preload="none" poster="./film/draft-canvas-2-poster.jpg" aria-label="Draft Canvas 2.0, the film. __FILM_LENGTH__.">
+            <!-- The address is held here until the film is asked for (src/film.js): some engines
+                 fetch a video's first bytes on load whatever `preload` says. -->
+            <source data-src="./film/draft-canvas-2.mp4" type="video/mp4" />
+            <track kind="captions" src="./film/draft-canvas-2.vtt" srclang="en" label="English" default />
           </video>
           <button class="film-toggle" type="button" aria-label="Play the film">
             <svg viewBox="0 0 96 96" aria-hidden="true" fill="none"><path class="film-play-ring" pathLength="1" d="M48 6c25 0 42 18 42 42S72 90 48 90 6 73 6 48 22 6 48 6Z" /><path class="film-play-mark" d="M40 32v32l26-16-26-16Z" /></svg>
           </button>
           <div class="film-hud">
-            <button class="film-sound" type="button" aria-pressed="false">
+            <button class="film-sound" type="button" aria-pressed="true" aria-label="Turn the sound off">
               <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none"><path d="M3 8h3l4-3.5v11L6 12H3V8Z" /><path class="film-sound-waves" d="M13 7.5a3.6 3.6 0 0 1 0 5M15.3 5.4a6.6 6.6 0 0 1 0 9.2" /><path class="film-sound-off" d="m13.5 8 4 4m0-4-4 4" /></svg>
-              <span data-film-sound-label>Sound on</span>
+              <span data-film-sound-label>Sound</span>
             </button>
             <ol class="film-steps" role="list">
-              <li><button type="button" data-film-step="0" aria-label="Question, 0:00"><span></span><em>Question</em></button></li>
-              <li><button type="button" data-film-step="6.2" aria-label="Draw, 0:06"><span></span><em>Draw</em></button></li>
-              <li><button type="button" data-film-step="20.3" aria-label="Events, 0:20"><span></span><em>Events</em></button></li>
-              <li><button type="button" data-film-step="24.4" aria-label="Suggestions, 0:24"><span></span><em>Suggestions</em></button></li>
-              <li><button type="button" data-film-step="31.9" aria-label="Technology, 0:31"><span></span><em>Technology</em></button></li>
-              <li><button type="button" data-film-step="40.5" aria-label="Follow one order, 0:40"><span></span><em>Follow</em></button></li>
-              <li><button type="button" data-film-step="54.6" aria-label="Sequence, 0:54"><span></span><em>Sequence</em></button></li>
-              <li><button type="button" data-film-step="61.5" aria-label="C4 levels, 1:01"><span></span><em>C4</em></button></li>
-              <li><button type="button" data-film-step="68.1" aria-label="Outage, 1:08"><span></span><em>Outage</em></button></li>
-              <li><button type="button" data-film-step="78.7" aria-label="Your agent, 1:18"><span></span><em>Agent</em></button></li>
-              <li><button type="button" data-film-step="86.3" aria-label="Together, 1:26"><span></span><em>Together</em></button></li>
-              <li><button type="button" data-film-step="95.2" aria-label="New in 1.22, 1:35"><span></span><em>New</em></button></li>
-              <li><button type="button" data-film-step="109.5" aria-label="One picture, 1:49"><span></span><em>Clear</em></button></li>
+              <!-- film:chapters -->
             </ol>
-            <p class="film-now" data-film-now>1:48</p>
+            <p class="film-now" data-film-now>__FILM_LENGTH__</p>
             <button class="film-full" type="button" aria-label="Full screen" hidden>
               <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5" /></svg>
             </button>
           </div>
           <div class="film-end" hidden>
-            <p class="film-eyebrow">That took 1:48.</p>
-            <h2>Now draw <em>yours.</em></h2>
+            <p class="film-eyebrow">That was Draft Canvas 2.0.</p>
             <div class="film-end-actions">
-              <a class="features-explore" href="#features">Back to top <span aria-hidden="true">↑</span></a>
+              <a class="features-explore" href="#start">Now draw yours <span aria-hidden="true">↓</span></a>
               <button class="features-explore film-replay" type="button">Watch again <span aria-hidden="true">↺</span></button>
             </div>
           </div>
         </div>
+      </section>
+      <!-- film:end -->
+
+      <section class="closing" id="start" aria-labelledby="closing-title" tabindex="-1">
+        <h2 id="closing-title">Now draw <em>yours.</em></h2>
+        <div class="features-actions">
+          <!-- site:actions -->
+        </div>
+        <!-- site:closing -->
       </section>
 
       <dialog class="dl" id="download" aria-labelledby="dl-title" aria-describedby="dl-lead">
@@ -202,7 +314,7 @@
         <nav aria-label="Resources">
           <a href="./docs/getting-started/">Docs</a>
           <a href="./docs/privacy/">Privacy and security</a>
-          <a href="https://ko-fi.com/aclt_attic">Support</a>
+          <a href="https://paypal.me/acltabontabon">Support</a>
         </nav>
       </div>
     </footer>

@@ -14,7 +14,7 @@ import { hasReleaseSketch, type ReleaseSketchName } from './sketchNames';
 type Tone = 'line' | 'accent' | 'faint' | 'guide';
 
 /** One stroke: `d`, how it is toned, and its place in the order the drawing is made. */
-function Stroke({ d, tone = 'line', i, dashed }: { d: string; tone?: Tone; i: number; dashed?: boolean }) {
+export function Stroke({ d, tone = 'line', i, dashed }: { d: string; tone?: Tone; i: number; dashed?: boolean }) {
   return dashed ? (
     // A dashed line can't also be drawn by its dashes, so it only fades in, in its turn.
     <path className="dc-about-sketch-stroke" data-tone={tone} data-dashed="" d={d} style={{ '--i': i } as React.CSSProperties} />
@@ -23,9 +23,9 @@ function Stroke({ d, tone = 'line', i, dashed }: { d: string; tone?: Tone; i: nu
   );
 }
 
-function Caption({ x, y, i, children }: { x: number; y: number; i: number; children: string }) {
+export function Caption({ x, y, i, anchor, children }: { x: number; y: number; i: number; anchor?: 'start' | 'middle' | 'end'; children: string }) {
   return (
-    <text className="dc-about-sketch-caption" x={x} y={y} style={{ '--i': i } as React.CSSProperties}>
+    <text className="dc-about-sketch-caption" x={x} y={y} textAnchor={anchor} style={{ '--i': i } as React.CSSProperties}>
       {children}
     </text>
   );
@@ -151,6 +151,29 @@ const RELEASE_SKETCHES: Record<ReleaseSketchName, () => ReactElement> = {
       <Stroke i={4} tone="line" d="M172 84l4 22 6-8 10 0z" />
       <Stroke i={5} tone="line" d="M184 112h24" />
       <Stroke i={6} tone="guide" dashed d="M150 62h26c8 0 12 4 12 12" />
+    </>
+  ),
+  /** A rough box, drawn again as a diagram, and one of its shapes tied to the file it was read from. */
+  grounded: () => (
+    <>
+      {/* The thought: a box drawn in one go, corners overshot, a word not yet written. */}
+      <Stroke i={0} tone="faint" d="M10 24c16-3 34-2 52-3 3 12 2 25 1 39-17 2-36 2-53 1-2-12-2-25 0-37z" />
+      <Stroke i={1} tone="faint" d="M22 41c7-5 11 5 18 0s9-3 13 1" />
+      <Stroke i={2} tone="guide" dashed d="M70 42h20" />
+      {/* The diagram it becomes: a shape, what it calls, what that keeps. */}
+      <Stroke i={3} tone="accent" d="M98 24l46-1c3 0 4 1 4 4l1 28c0 3-1 4-4 4l-46 1c-3 0-4-1-4-4l-1-28c0-3 1-4 4-4z" />
+      <Stroke i={4} tone="line" d="M106 36h24M106 45h15" />
+      <Stroke i={5} tone="accent" d="M152 42h22" />
+      <Stroke i={5} tone="accent" d="M168 37l7 5-7 5" />
+      <Stroke i={6} tone="accent" d="M182 31c0-7 28-7 28 0l1 22c0 7-28 7-28 0z" />
+      <Stroke i={6} tone="accent" d="M182 31c1 7 27 6 28 0" />
+      {/* What it is held to: the file, and the line that still matches. */}
+      <Stroke i={7} tone="guide" dashed d="M121 64v20" />
+      <Stroke i={8} tone="line" d="M106 88h22l9 9v25h-31z" />
+      <Stroke i={8} tone="line" d="M128 88v9h9" />
+      <Stroke i={9} tone="faint" d="M112 104h17M112 110h11" />
+      <Stroke i={10} tone="accent" d="M112 116l3 3 6-7" />
+      <Stroke i={11} tone="guide" d="M30 92h10m-5-5v10M196 96h10m-5-5v10" />
     </>
   ),
 };

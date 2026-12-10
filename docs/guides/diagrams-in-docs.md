@@ -57,9 +57,9 @@ line from **Copy Markdown**:
 ```
 
 It is a snapshot: to update it, download again and replace both files. The `.draftcanvas` in the
-ZIP leaves out the diagram's source references (the files and lines its shapes cite, and its
-[connected sources](connected-sources.md)): what sits beside documentation is read by its readers.
-Tick **Include source references** before downloading to keep them in that copy.
+ZIP leaves out the diagram's [source references](connected-sources.md#sharing-them), because what
+sits beside documentation is read by its readers. Tick **Include source references** before
+downloading to keep them in that copy.
 
 ## Diagrams with levels
 

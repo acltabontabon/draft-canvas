@@ -1,14 +1,12 @@
 # Run your own relay
 
-**Deploy a relay. Add its endpoint. Start collaborating.**
-
-Bring Your Own Relay (BYOR) lets a live session run through a relay you or your organization runs,
-from the official, unmodified Draft Canvas — web or desktop. Use it when collaboration has to stay
-on your own network or infrastructure: behind a VPN, inside a private cloud, on a server at home, or
+Bring Your Own Relay (BYOR) runs a live session through a relay that you or your organization
+runs, from the unmodified Draft Canvas web or desktop app. Use it when collaboration has to stay on
+your own network or infrastructure: behind a VPN, inside a private cloud, on a server at home, or
 with no internet at all.
 
-You need no account, no registration and no licence, and Draft Canvas's maintainers have no part
-in your relay: it doesn't call home, report usage or ask anyone's permission.
+Deploy a relay, add its address in the app, and start a session. You need no account, no
+registration and no licence. The relay doesn't call home, report usage or ask anyone's permission.
 
 ## What a relay does
 
@@ -49,8 +47,8 @@ certificate for your domain:
 RELAY_DOMAIN=relay.example.com RELAY_VERSION=VERSION docker compose -f deploy/compose/compose.tls.yaml up -d
 ```
 
-Images are tagged with each release's version (`2.0.0`) and its minor version (`2.0`). Pin the full
-version in production; it is also how you roll back.
+Images are tagged with each release's full version (such as `2.0.0`) and its minor version (`2.0`).
+Pin the full version in production; it is also how you roll back.
 
 ### As a binary
 
@@ -75,13 +73,11 @@ to one replica: sessions are held in that one process, and a second would split 
 
 ## Add it in Draft Canvas
 
-1. Open **Collaborate**, choose **Use your own relay…** and paste the relay's address, such as
-   `https://relay.example.com`.
-2. Choose **Connect**. If the relay asks for one, paste the access token.
-3. Start the session. Everyone you invite joins through the same relay.
-
-The relay is saved under **Settings → Collaboration** for next time. See
-[Collaborating live](collaborating.md#use-your-own-relay).
+In **Collaborate**, choose **Use your own relay…**, paste the relay's address (such as
+`https://relay.example.com`) and choose **Connect**. If the relay asks for one, paste the access
+token. Everyone invited to the session joins through the same relay.
+[Collaborating live](collaborating.md#use-your-own-relay) has each step, and what happens when the
+relay can't be reached.
 
 To hand a relay to many people at once, export it from **Settings → Collaboration** as a
 `.draftrelay` file and share that. It holds the name and address, never a token.
@@ -199,8 +195,9 @@ told so rather than failing silently.
 A restarted relay remembers no rooms, so the first host to return claims each one. Someone who holds
 a session link (and a token, if the relay asks for one) could claim it before the owner, which
 stops the session from reconnecting through that room until the claim runs out, 12 hours after its
-holder leaves. Restart while sessions are idle where you can. They still can't read it or pass for the
-owner: guests check the owner's signature, so the owner starts a new session with a new link.
+holder leaves. Restart while sessions are idle where you can. Whoever claims a room still can't read
+the session or pass for the owner: guests check the owner's signature. The owner starts a new session
+with a new link.
 
 ## Build your own
 

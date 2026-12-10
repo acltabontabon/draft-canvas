@@ -85,7 +85,7 @@ afterEach(() => {
 });
 
 describe('What’s New', () => {
-  it('a major release leads as an occasion: its number, headline, introduction, drawing and highlights', () => {
+  it('a major release leads as an occasion: its number, headline, introduction, drawing and its chapters', () => {
     const { baseElement } = open('2.0.0');
     const title = screen.getByRole('heading', { name: 'What’s new in version 2.0.0' });
     expect(title).toHaveTextContent('2.0');
@@ -93,8 +93,10 @@ describe('What’s New', () => {
     expect(screen.getByText('A viewer for reading. A library that searches.')).toBeInTheDocument();
     expect(screen.getByText('Diagrams open to read where there is no room to draw.')).toBeInTheDocument();
     expect(baseElement.querySelector('.dc-release-opening svg')).not.toBeNull();
-    expect(screen.getByText('A viewer')).toBeInTheDocument();
-    expect(screen.getByText('Read a diagram in any window.')).toBeInTheDocument();
+    // 2.0 is told as an edition (`tests/whats-new-edition.test.tsx`): its stories as chapters, in
+    // place of the list of highlights, which stay in its own notes.
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.queryByText('Read a diagram in any window.')).toBeNull();
     expect(screen.getByText('12 additions, 4 changes, 9 fixes')).toBeInTheDocument();
     expect(screen.getByText(/December 1, 2026/)).toHaveTextContent('Installed');
   });

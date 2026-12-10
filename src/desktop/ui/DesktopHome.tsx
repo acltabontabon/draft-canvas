@@ -3,6 +3,7 @@ import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { relativeTime } from '../../lib/relativeTime';
 import { Button } from '../../ui/common/Button';
 import { UniversalSearch } from '../../ui/Library/search/UniversalSearch';
+import { aboutSearchCommands } from '../../ui/Library/search/aboutCommands';
 import { useSearchShortcut } from '../../ui/Library/search/useSearchShortcut';
 import { useUiStore } from '../../store/uiStore';
 import { useLibraryHost } from '../../host/library';
@@ -158,6 +159,7 @@ export function DesktopHome() {
         { id: 'library', title: 'Open the Library', keywords: 'all diagrams projects browse view', run: () => setBrowse('all') },
         { id: 'add-project', title: 'Add project…', keywords: 'folder link', run: () => setAddingProject(true) },
         ...(shelf.recents > 0 ? [{ id: 'clear-recent', title: 'Clear recent', keywords: 'forget files opened lately', run: () => void controller.clearRecents() }] : []),
+        ...aboutSearchCommands(),
       ]}
       onOpenProject={(project) => setBrowse({ project, relPath: '' })}
     />

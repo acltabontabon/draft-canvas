@@ -36,6 +36,7 @@ import { LibraryWorkspace } from './workspace/LibraryWorkspace';
 import { compareText, fold } from '../../library/tokens';
 import type { WorkspaceActions } from './workspace/actions';
 import { UniversalSearch } from './search/UniversalSearch';
+import { aboutSearchCommands } from './search/aboutCommands';
 import type { SearchCommand } from './search/results';
 import { useSearchShortcut } from './search/useSearchShortcut';
 
@@ -198,6 +199,7 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
       launch === 'last'
         ? { id: 'launch-home', title: 'Open on Home when Draft Canvas starts', keywords: 'startup launch restore last diagram home', run: () => chooseLaunch('home') }
         : { id: 'launch-last', title: 'Open the last diagram when Draft Canvas starts', keywords: 'startup launch restore continue where left off', run: () => chooseLaunch('last') },
+      ...aboutSearchCommands(),
     ],
     [session, launch, drawable],
   );

@@ -1,11 +1,12 @@
 # Connect an AI agent
 
-Let a coding agent such as Claude Code, Codex, Cursor, Gemini CLI, Junie or OpenCode draw and update
-diagrams in Draft Canvas Desktop, on macOS or Windows.
+Let your own coding agent (Claude Code, Codex, Cursor, Gemini CLI, Junie, OpenCode or another MCP
+client) draw and update diagrams in Draft Canvas Desktop, on macOS or Windows. Draft Canvas has no
+assistant of its own.
 
-Agents reach only the folders you allow. Your agent may send diagram content to its AI provider, as
-it does with code. [Agent integration](../reference/agent-integration.md) describes the tools agents
-use.
+Agents reach only the folders you allow, and you can ask for any change as a proposal to review
+first. Your agent may send diagram content to its AI provider, as it does with code.
+[Agent integration](../reference/agent-integration.md) describes the tools agents use.
 
 ## Turn it on
 
@@ -77,8 +78,9 @@ Open your agent in the repository and ask:
 > Don’t turn dependencies or concurrent effects into an invented execution order. Inspect every
 > view and fix readability before finishing; tell me the scope and any unresolved questions.
 
-Draft Canvas shows the agent's source evidence but does not check it, so read the inferred parts and
-open questions first.
+Draft Canvas shows the evidence the agent cites. It can check that each cited file and name is still
+there ([Checking a diagram](checking-a-diagram.md)), not that the agent read the code correctly, so
+read the inferred parts and open questions first.
 
 ![A storefront diagram with services, stores, an event stream and workers.](../media/guides/agent-skill-example.png)
 

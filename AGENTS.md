@@ -178,6 +178,16 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   headline, introduction, highlights, the drawing it names and its notes. Nothing is fetched and
   nothing is written a second time; a release that said nothing about itself shows only what it
   has. `virtual:release-notes` stays a chunk of its own, loaded on first ask.
+- A major release may also carry an edition (`releases/editions.ts`, pure data keyed by major
+  version): a few curated chapters What's New shows in place of the flat list of highlights. It is
+  the one place release words live outside the changelog, so keep it to what the changelog already
+  says. A chapter's picture is the bundled example drawn by `renderDocumentSvg`
+  (`ui/About/EditionPicture.tsx`, a chunk of its own), and its one action goes through
+  `commands/whatsNew.ts`, which swaps to a guide link wherever the action could not be honest. A
+  release with no edition reads exactly as before.
+- What only a coming release shows is tested in a build rehearsed as that release (`DC_RELEASE_AS`
+  in `vite.config.ts`, `asRelease` in `scripts/changelog.mjs`): `e2e/rehearsal/`, run by
+  `npm run e2e:rehearsal`. Nothing in `src/` reads it, and no release build sets it.
 - The installed version is "Installed", never the latest. A newer one is mentioned only from what
   the app already knows (`releases/standing.ts`): the web app's fetched build, the desktop
   updater's last answer.

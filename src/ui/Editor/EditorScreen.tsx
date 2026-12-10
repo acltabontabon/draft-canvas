@@ -579,6 +579,21 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     [playback, getViewport, setMode],
   );
 
+  // "Present the example", asked for from What's New: the example opens like any diagram, and then
+  // presents its walkthrough once. Owed to that one diagram (`uiStore.exampleWalkthrough`) and
+  // cleared as it starts, so nothing presents itself later. The viewer reads it its own way.
+  const walkthroughOwed = useUiStore((state) => state.exampleWalkthrough);
+  useEffect(() => {
+    if (!walkthroughOwed || viewing) return;
+    const frame = requestAnimationFrame(() => {
+      const editing = useEditorStore.getState();
+      if (editing.document.metadata.id !== walkthroughOwed || editing.mode !== 'edit') return;
+      useUiStore.setState({ exampleWalkthrough: null });
+      const flowId = editing.document.flows[0]?.id;
+      if (flowId) onPresent(flowId);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [walkthroughOwed, viewing, onPresent]);
 
   // Coming back out. The selection is restored by the store (`setMode` is the one door every exit
   // goes through); the camera can only be restored here, because React Flow owns it. Keyed on the

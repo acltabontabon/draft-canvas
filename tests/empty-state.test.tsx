@@ -137,6 +137,20 @@ describe('EmptyState', () => {
     expect(screen.queryByRole('group', { name: 'Suggested starters' })).not.toBeInTheDocument();
   });
 
+  it('stays away while a change is shown on the canvas before it is written', () => {
+    // Rows ticked in a connected source and asked for: the document is still empty, and the shapes
+    // that would be added are drawn where the invitation was. It showed through them until Add.
+    const after = createDocument('Empty');
+    try {
+      useUiStore.setState({ sourcePreview: { sourceId: 's1', sourceName: 'shop', path: [], nodes: [], edges: [], after } as never });
+      renderEmpty();
+      expect(screen.queryByRole('group', { name: 'Suggested starters' })).not.toBeInTheDocument();
+      expect(document.querySelector('.dc-empty')).toBeNull();
+    } finally {
+      useUiStore.setState({ sourcePreview: null });
+    }
+  });
+
   it('reads the blank-canvas keys out as a polite status, naming the keys that really exist', () => {
     const { container } = renderEmpty();
     const hint = container.querySelector('.dc-empty-start')!;

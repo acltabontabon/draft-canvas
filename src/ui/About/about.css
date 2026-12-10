@@ -550,6 +550,18 @@
   padding-bottom: 6px;
 }
 
+/* An edition's opening: its drawing is the occasion's, given more room than a release's own. */
+.dc-release-opening[data-edition][data-drawn] {
+  grid-template-columns: minmax(0, 1fr) 272px;
+}
+
+/* Made once: coming back to What's New in the same visit finds the drawing finished. */
+.dc-release-opening[data-settled] .dc-about-sketch-stroke {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  animation: none;
+}
+
 /* The number is the title, set as large as it warrants: its own shape says how much changed. */
 .dc-release-face {
   display: flex;
@@ -692,6 +704,276 @@
 .dc-release-highlights[data-brief] strong {
   font-size: 13px;
   font-weight: 500;
+}
+
+/* ---------------------------------------------------------- an edition -- */
+
+/* A major release's stories, as a folio: a numbered index, and one chapter on the page at a time. */
+.dc-edition {
+  margin-top: 40px;
+}
+
+.dc-edition > .dc-about-label {
+  margin-bottom: 12px;
+}
+
+.dc-edition-index {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0 18px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-edition-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 11px 0 4px;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--dc-text-faint);
+  cursor: pointer;
+  transition: color var(--dc-dur-fast) ease;
+}
+
+/* Where someone is: a rule drawn on the index's own line, said by `aria-selected` too. */
+.dc-edition-tab::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background-color var(--dc-dur-fast) ease;
+}
+
+.dc-edition-tab:hover {
+  color: var(--dc-text);
+}
+
+.dc-edition-tab[aria-selected='true'] {
+  color: var(--dc-text);
+}
+
+.dc-edition-tab[aria-selected='true']::before {
+  background: var(--dc-text);
+}
+
+.dc-edition-tab:focus-visible,
+.dc-edition-action:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 3px;
+}
+
+.dc-edition-tab-number,
+.dc-edition-number {
+  font-family: var(--dc-about-serif);
+  font-size: 12.5px;
+  font-style: italic;
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.dc-edition-tab[aria-selected='true'] .dc-edition-tab-number,
+.dc-edition-number {
+  color: var(--dc-selection);
+}
+
+.dc-edition-tab-name {
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+/* Every chapter in one cell: the folio is as tall as its longest, and nothing moves as they turn. */
+.dc-edition-stage {
+  display: grid;
+  margin-top: 18px;
+}
+
+.dc-edition-chapter {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  align-content: start;
+  gap: 22px 40px;
+  visibility: hidden;
+}
+
+.dc-edition-chapter[data-active] {
+  visibility: visible;
+}
+
+/* A chapter arrives from the side it was reached from, in the dialog's own time. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-edition-stage[data-direction] .dc-edition-chapter[data-active] {
+    animation: dc-about-arrive var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  .dc-edition-stage[data-direction='forward'] {
+    --dc-about-from: 14px 0;
+  }
+
+  .dc-edition-stage[data-direction='back'] {
+    --dc-about-from: -14px 0;
+  }
+}
+
+/* The picture's own frame, held open before its drawing has loaded. */
+.dc-edition-picture {
+  grid-column: 1 / -1;
+  aspect-ratio: 880 / 336;
+}
+
+.dc-edition-drawing {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* A pencil's words over the product's own drawing: a little larger than a sketch's, to be read at the picture's scale. */
+.dc-edition-marks .dc-about-sketch-caption {
+  font-size: 15px;
+  fill: var(--dc-text-muted);
+}
+
+.dc-edition-marks .dc-about-sketch-stroke[data-tone='accent'] {
+  stroke-width: 2;
+}
+
+.dc-about-view .dc-edition-words .dc-about-eyebrow {
+  margin-bottom: 9px;
+}
+
+.dc-edition-name {
+  margin: 0;
+  font-family: var(--dc-about-serif);
+  font-size: 27px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  color: var(--dc-text);
+}
+
+.dc-edition-name:focus {
+  outline: none;
+}
+
+.dc-about-view .dc-edition-body {
+  max-width: 46ch;
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--dc-text-muted);
+}
+
+.dc-edition strong {
+  font-weight: 600;
+  color: var(--dc-text);
+}
+
+.dc-edition code {
+  padding: 1px 5px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-xs);
+  font-family: var(--dc-mono);
+  font-size: 0.88em;
+  color: var(--dc-text);
+}
+
+/* The one thing to try: a control, the only one on the page that takes someone out of it. */
+.dc-edition-action {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 18px;
+  padding: 8px 14px;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.3;
+  color: var(--dc-text);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color var(--dc-dur-fast) ease,
+    color var(--dc-dur-fast) ease;
+}
+
+.dc-edition-action[data-try] {
+  border-color: var(--dc-selection);
+}
+
+.dc-edition-action:hover {
+  border-color: var(--dc-selection);
+  color: var(--dc-selection);
+}
+
+/* What else belongs to the story: a few lines to glance down, each behind a pencil's dash. */
+.dc-edition-also {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  margin: 26px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-edition-also li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dc-text-muted);
+}
+
+.dc-edition-also li::before {
+  content: '';
+  position: absolute;
+  top: 0.78em;
+  left: 0;
+  width: 8px;
+  height: 1px;
+  background: var(--dc-selection);
+}
+
+.dc-edition-turn {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-top: 26px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-edition-turn .dc-about-textlink[aria-disabled='true'] {
+  color: var(--dc-text-faint);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.dc-edition-count {
+  font-family: var(--dc-about-serif);
+  font-size: 12.5px;
+  font-style: italic;
+  font-variant-numeric: lining-nums;
+  color: var(--dc-text-faint);
 }
 
 /* ------------------------------------------------------------- what's new -- */
@@ -1464,6 +1746,18 @@
     font-size: 84px;
   }
 
+  .dc-release-opening[data-edition][data-drawn] {
+    grid-template-columns: minmax(0, 1fr) 216px;
+  }
+
+  .dc-edition-index {
+    gap: 0 12px;
+  }
+
+  .dc-edition-chapter {
+    gap: 20px 28px;
+  }
+
   .dc-article-group {
     grid-template-columns: 96px minmax(0, 1fr);
     column-gap: 18px;
@@ -1495,8 +1789,41 @@
   }
 
   .dc-about-identity,
-  .dc-release-opening[data-drawn] {
+  .dc-release-opening[data-drawn],
+  .dc-release-opening[data-edition][data-drawn] {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* No room for five names in a row: the numbers stand for them, and the chapter says its own. */
+  .dc-edition-tab {
+    align-items: center;
+    padding-bottom: 8px;
+  }
+
+  .dc-edition-tab-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .dc-edition-tab-number {
+    font-size: 14px;
+  }
+
+  .dc-edition-chapter {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .dc-edition-name {
+    font-size: 24px;
+  }
+
+  .dc-edition-also {
+    margin-top: 6px;
   }
 
   .dc-about-sketch--identity {

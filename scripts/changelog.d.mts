@@ -68,4 +68,5 @@ export function releaseNotes(changelog: string, options: { version: string; plat
 export function plainText(markdown: string): string;
 export function journal(changelog: string, platform: Audience): Journal;
 export function whatsNew(changelog: string, platform: Audience): WhatsNewRelease[];
+export function asRelease(changelog: string, version: string): string;
 export function withDraft(changelog: string, version: string): string;

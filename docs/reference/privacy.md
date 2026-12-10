@@ -25,6 +25,10 @@ anyone with access to the profile can read them.
 | IndexedDB `draft-canvas-starters` | Downloaded starters gallery and its style packs, when you load it; never your diagrams |
 | IndexedDB `draft-canvas-styles` | Styles you make in **Settings → Appearance**; never your diagrams |
 | IndexedDB `draft-canvas-history` | Each diagram's history, as Git objects, including content later deleted from the diagram (see [Diagram history](../guides/history.md#privacy)) |
+| IndexedDB `draft-canvas-library` | What you decided in the Library: pins, archive, collections, titles |
+| IndexedDB `draft-canvas-library-cache` | What the Library read from your diagrams to list, search and preview them: names, labels, kinds and drawn previews. Rebuilt whenever it is cleared |
+| IndexedDB `draft-canvas-sources` | For each [connected source](#connected-sources): the browser's handle to the folder you picked, its last two snapshots, a random key and what you decided about what was found. Never file contents |
+| IndexedDB `draft-canvas-relays` | Relays you saved for live sessions; never an access token |
 | Cache Storage | Offline app files, never diagrams |
 | localStorage | Short preferences, such as theme, export choices and live-session name |
 | sessionStorage | Unsaved edits held across a reload, removed once restored |
@@ -36,6 +40,10 @@ anyone with access to the profile can read them.
   discarded), and each diagram's history (`history/`) until you remove it in **Settings → History**.
   Removing a history deletes its revisions from this device only; exported or published copies are
   not affected.
+- The same folder holds what you decided in the Library (`library/meta.json`), each diagram as 1.x
+  last saved it (`originals/`, removed only from **Settings → History → Storage**), what is kept of
+  [connected sources](#connected-sources) (`sources-cache/`) and the
+  [agent request log](#optional-ai-agents).
 - The app reads only files and folders you pick, plus folders you allow for agents. **Use in docs**
   writes its pictures beside the saved diagram and adds one line to a Markdown file you choose.
 
@@ -143,7 +151,7 @@ nothing anywhere. See [Connected sources](../guides/connected-sources.md) for wh
 - In the desktop app the folder you pick is kept in the app's settings, and belongs to the file the
   diagram is saved in. The editor itself is never told where the folder is: it names files by
   their path inside the source. A copy of the file made outside the app has no connection.
-- A source's files are read by the rules in [What is never read or stored](../guides/connected-sources.md#what-is-never-read-or-stored):
+- A source's files are read by the rules in [What is never read or stored](source-readers.md#what-is-never-read-or-stored):
   no link is followed, and version-control folders, names that begin with a dot, files whose name
   says they hold credentials, files that hold a private key, files with a second name (hard
   links) and what a `.gitignore` hides are not read. Agents get no access to a connected folder.
@@ -155,7 +163,7 @@ nothing anywhere. See [Connected sources](../guides/connected-sources.md) for wh
 - In the desktop app a file of a source opens only in an editor you chose from a fixed list, and
   the app asks you itself, in its own dialog, before that choice takes effect. The page cannot
   choose one for you.
-- What is not yet verified is said in [What is known and what is not](../guides/connected-sources.md#what-is-known-and-what-is-not):
+- What is not yet verified is said in [What is known and what is not](source-readers.md#what-is-known-and-what-is-not):
   the Windows reader checks a file after opening it, which is weaker than the macOS and Linux
   reader, and is tested on NTFS only; skipping cloud-only files (iCloud, OneDrive) has not been
   verified; whether a working tree is clean is never reported; and stopping a run takes effect

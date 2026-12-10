@@ -124,6 +124,12 @@ the same shape.
   from the view around it (most Data Stores there are SQL), as a convention of the drawing and not
   a checked fact. Like `technology`, it lets a technology set later change the kind; picking a kind
   clears it. It came with v41.
+- A shape may carry `held: true`: its position is locked (**Lock position**). A drag, a resize,
+  Align, Arrange, Tidy up, a collaborator's move and an agent's all leave it where it is and work
+  round it; its words, kind, connectors and style stay open. It belongs to that drawing alone, is
+  never drawn in an export and is not read as architecture. Only `true` is kept. A connector may
+  carry `portal: true`: it is drawn as a labelled stub at each end with no line between, and means
+  exactly what the connector means. Both came with v29.
 - Compensating actions are ordinary `compensates` connectors, and `compensationFor` links one to the
   interaction it counteracts. An invalid link is removed and the action kept. Older unlinked ones
   stay unlinked: migration never guesses which operation they counteract.

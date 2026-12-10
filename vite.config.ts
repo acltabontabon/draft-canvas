@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { journal } from './scripts/changelog.mjs';
+import { asRelease, journal } from './scripts/changelog.mjs';
 // With their extensions: the config is loaded by Node itself, which resolves no other way.
 import { endpointOrigin } from './src/collab/relayEndpoint.ts';
 import { readPolicy } from './src/collab/relayPolicy.ts';
@@ -28,9 +28,25 @@ function releaseHighlights(platform: 'desktop' | 'web'): Plugin {
       const part = source.startsWith('\0') ? modules[source.slice(1)] : undefined;
       if (!part) return undefined;
       this.addWatchFile(changelog);
-      return `export default ${JSON.stringify(journal(readFileSync(changelog, 'utf8'), platform)[part])};`;
+      const text = readFileSync(changelog, 'utf8');
+      const rehearsed = rehearsedRelease();
+      return `export default ${JSON.stringify(journal(rehearsed ? asRelease(text, rehearsed) : text, platform)[part])};`;
     },
   };
+}
+
+/**
+ * A release rehearsed before it is cut. `DC_RELEASE_AS=2.0.0` builds this checkout as that release
+ * will be: About and What's New say that version, and the changelog's `[Unreleased]` is read as its
+ * notes, dated today. It is how a release's What's New (and a major release's welcome and edition)
+ * is looked at and tested before the version is bumped: `e2e/rehearsal/` runs against such a build.
+ * No release build sets it, and nothing it makes is published.
+ */
+function rehearsedRelease(): string | null {
+  const asked = process.env.DC_RELEASE_AS?.trim();
+  if (!asked) return null;
+  if (!/^\d+\.\d+\.\d+$/.test(asked)) throw new Error(`DC_RELEASE_AS names a release as X.Y.Z, not "${asked}".`);
+  return asked;
 }
 
 /**
@@ -40,6 +56,8 @@ function releaseHighlights(platform: 'desktop' | 'web'): Plugin {
  * on the version the installer carries, instead of naming the last release.
  */
 function appVersion(desktop: boolean): string {
+  const rehearsed = rehearsedRelease();
+  if (rehearsed) return rehearsed;
   const read = (path: string) => JSON.parse(readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')) as { version?: string };
   const released = read('./package.json').version as string;
   if (!desktop) return released;

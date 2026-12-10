@@ -68,7 +68,8 @@ describe('the welcome', () => {
     prefs.set('last-seen-product-release', '1.22.1');
     const { unmount } = render(<WebMajorWelcome repository={repository(3, 2)} />);
     const region = await screen.findByRole('region', { name: 'A new chapter.' });
-    expect(region.textContent).toContain('Welcome to Draft Canvas 2.0. Your existing workspace is ready to use.');
+    expect(region.textContent).toContain('Draft Canvas 2.0 goes beyond boxes and arrows: draw freely, then hold the drawing to your code when you choose.');
+    expect(region.textContent).toContain('Your workspace is ready, and your diagrams are upgraded as you work with them.');
     expect(region.textContent).toContain('3 diagrams in your Library');
     expect(region.textContent).toContain('2 copies from before 2.0 kept as they were');
     expect(region.textContent).toContain('1 style of your own');

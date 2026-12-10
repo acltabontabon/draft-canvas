@@ -30,7 +30,12 @@ export interface JunctionPeekState {
   by: 'hover' | 'ask';
 }
 
-export type NewCanvasRequest = { kind: 'example' } | { kind: 'canvas'; document: DraftDocument };
+export type NewCanvasRequest =
+  /** The bundled example. `walkthrough`: it starts its walkthrough once it has opened. */
+  | { kind: 'example'; walkthrough?: true }
+  /** A blank canvas, made the way this host makes one. */
+  | { kind: 'blank' }
+  | { kind: 'canvas'; document: DraftDocument };
 
 export interface FlowTrace {
   documentId: string;
@@ -559,8 +564,16 @@ export interface UiStore {
   /** A new canvas to open, once: the bundled example, or a gallery starter's diagram. Handled by
    *  the shell (`App.tsx`), which knows how this host makes a canvas. */
   newCanvasRequest: NewCanvasRequest | null;
-  requestExample: () => void;
+  requestExample: (options?: { walkthrough?: boolean }) => void;
   requestCanvas: (document: DraftDocument) => void;
+  /** A blank canvas, from somewhere with no session of its own to ask (What's New). */
+  requestQuickDraft: () => void;
+  /**
+   * The id of an example that has just opened and is owed its walkthrough ("Present the example" in
+   * What's New). Started once, by whichever of the editor and the viewer shows that diagram, and
+   * cleared as it starts. Transient: never saved.
+   */
+  exampleWalkthrough: string | null;
   flowTrace: FlowTrace | null;
   setFlowTrace: (trace: FlowTrace | null) => void;
 
@@ -1303,7 +1316,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
   exampleDocumentId: null,
   setExampleDocumentId: (exampleDocumentId) => set({ exampleDocumentId }),
   newCanvasRequest: null,
-  requestExample: () => set({ newCanvasRequest: { kind: 'example' } }),
+  requestExample: (options) => set({ newCanvasRequest: options?.walkthrough ? { kind: 'example', walkthrough: true } : { kind: 'example' } }),
+  requestQuickDraft: () => set({ newCanvasRequest: { kind: 'blank' } }),
+  exampleWalkthrough: null,
   requestCanvas: (document) => set({ newCanvasRequest: { kind: 'canvas', document } }),
   flowTrace: null,
   // Tracing takes no edits (`editingLockedIn`): whatever was in hand to be placed is put down.

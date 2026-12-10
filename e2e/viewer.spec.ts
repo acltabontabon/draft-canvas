@@ -210,6 +210,23 @@ test.describe('a window too small to edit in', () => {
     await expect(page.getByRole('toolbar', { name: 'Create' })).toBeVisible();
   });
 
+  test('keeps the walkthrough’s controls inside a phone’s width', async ({ page }) => {
+    await page.goto('/');
+    await openStarter(page, 'Microservices');
+    // The narrowest phone still in common use. "Start walkthrough" spelled out ran 12px past its
+    // right edge here and was cut; it stayed "visible", so only its box says whether it fits.
+    const narrow = { width: 375, height: 812 };
+    await resize(page, narrow);
+    await expect(viewer(page)).toBeVisible();
+    const walkthrough = page.getByRole('region', { name: 'Flow walkthrough' });
+    const start = walkthrough.getByRole('button', { name: 'Start walkthrough', exact: true });
+    await expect(start).toBeVisible();
+    for (const button of await walkthrough.getByRole('button').all()) {
+      const box = await button.boundingBox();
+      if (box) expect(box.x + box.width).toBeLessThanOrEqual(narrow.width);
+    }
+  });
+
   test('tells a flow with the story’s own motion, in the page only while it is told', async ({ page }) => {
     await page.goto('/');
     await openStarter(page, 'Microservices');

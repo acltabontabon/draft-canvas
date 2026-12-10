@@ -26,7 +26,7 @@ Usage
       crosses, which flows run over it, and what the drawing says fails if it stops.
   draftcanvas diff <before> <after> [--with-proposed] [--json]
       What changed between two versions, in the diagram's own terms.
-  draftcanvas review --base <revision> [--repo <folder>] [--output <file.md>] [--json]
+  draftcanvas review --base <revision> [--repo <folder>] [--fail-on error|warning|info|never] [--output <file.md>] [--json]
       For a pull request: what every diagram in the repository changes about the architecture
       since the base revision, as Markdown. Reads the repository's history; runs no git.
   draftcanvas changes [<diagram>] --base <revision> [--repo <folder>] [--source <id or name>] [--scope <sub-path>] [--output <file.md>] [--json]
@@ -39,8 +39,9 @@ Usage
       The diagram as SVG. The same bytes on every machine.
   draftcanvas discover --repo <folder> [--scope <sub-path>] [--name <display name>] [--previous <snapshot.json>] --output <snapshot.json>
       What a repository holds, read from its files: the applications, stores and brokers a Compose
-      file declares and the kinds of project there are. Writes a snapshot of facts and where each
-      was read, never file contents. Runs nothing, fetches nothing and changes no diagram.
+      file declares, a Spring Boot application's outline, what OpenAPI and AsyncAPI documents
+      describe, and the kinds of project there are. Writes a snapshot of facts and where each was
+      read, never file contents. Runs nothing, fetches nothing and changes no diagram.
   draftcanvas discover --compare <earlier.json> <later.json> [--json]
       What two snapshots of one repository say differently: new, no longer found, changed, or not
       read this time.

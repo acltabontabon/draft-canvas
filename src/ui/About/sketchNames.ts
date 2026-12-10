@@ -3,7 +3,7 @@
  * `illustrations.tsx` draws one for each, and does not compile until it does;
  * `tests/changelog.test.ts` fails a changelog that names one not listed here.
  */
-export const RELEASE_SKETCH_NAMES = ['sequence', 'history', 'outage', 'routing', 'together'] as const;
+export const RELEASE_SKETCH_NAMES = ['sequence', 'history', 'outage', 'routing', 'together', 'grounded'] as const;
 
 export type ReleaseSketchName = (typeof RELEASE_SKETCH_NAMES)[number];
 

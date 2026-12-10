@@ -16,7 +16,8 @@ scripts and wiring are in the [development reference](development.md).
 - **One action per capability.** Menus, shortcuts and the palette call the same operation.
 
 **Deliberately not built:** accounts, cloud sync, a hosted collaboration service, cloud-provider icon
-packs, standalone image nodes and a built-in AI generation service.
+packs, standalone image nodes, a built-in AI assistant or generation service, and export to other
+diagram tools' formats.
 
 ## Shape of the system
 
@@ -263,6 +264,20 @@ freshly built catalogue before it runs.
   undone or shared.
 - **View levels** change how rooms are shown, not the tree.
 
+## The architecture model, checks and the CLI
+
+- `model/` reads the architecture out of a file: parts, boundaries and relations across every view.
+  A Junction is read through, and shapes that share `same` are one part. It is derived, never
+  stored.
+- `checks/` is the one entry the editor, the CLI and agents call (`checkDiagram`). It reads the
+  drawing alone; handed a reader over a repository the person chose, it also holds the diagram's
+  evidence against what is there. It reports, and never changes a diagram.
+- `cli/` is the same code without a browser: the same migrations, validation, model and renderer,
+  built into one file (`scripts/build-cli.mjs`). It has no network code and runs no other program;
+  a repository's history is read with a Git library, never `git`.
+- `model/`, `checks/`, `discovery/`, `sources/`, `living/` and `library/` never reach the editor
+  (`tests/layering.test.ts`), so the CLI and the workers load them alone.
+
 ## Living Architecture
 
 A diagram connected to a source is compared with it again without being asked, and changes only
@@ -352,7 +367,7 @@ The passphrase export is separate. See [Security](../../SECURITY.md#browser-stor
 Files, clipboard, stored records and collaboration changes pass one migrate-and-validate boundary.
 Recoverable defects are repaired and reported; newer formats are refused by name.
 
-**Format numbers have one meaning across both lines (#271):**
+**Format numbers have one meaning across both lines:**
 - 1.x is frozen at v34. `main` holds that with `tests/format-freeze.test.ts`, so a 1.x fix never
   changes the file format.
 - 2.x continues from v35 (`CURRENT_VERSION` in `src/document/types.ts`). A number above 34 is

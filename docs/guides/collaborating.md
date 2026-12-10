@@ -3,8 +3,8 @@
 Edit a diagram together and see each other's changes, pointers and selections as they happen. No
 account is needed, and Draft Canvas never receives your diagram.
 
-Whoever starts the session is the owner. It runs from their tab or desktop app, and their copy is the
-one that is saved. A session holds the owner and up to 10 collaborators.
+Whoever starts the session is the owner. The session runs from their tab or desktop app, and their
+copy is the one that is saved. A session holds the owner and up to 10 collaborators.
 
 ## Start a session
 
@@ -41,11 +41,10 @@ one-time link; they send back a reply code for you to paste.
 
 ## Use your own relay
 
-Bring Your Own Relay (BYOR) runs a session through a relay that you, your organization or someone
-you trust runs, instead of connecting browsers directly. Everything in the session goes through it,
-encrypted end to end so it can't read any of it. Use it when sessions must stay on your company's
-network or VPN, or when direct connections are blocked. To run one, see
-[Run your own relay](relay.md).
+A session can run through a relay that you, your organization or someone you trust runs, instead
+of connecting browsers directly. Everything in the session goes through it, encrypted end to end, so
+the relay can't read any of it. Use one when sessions must stay on your company's network or VPN, or
+when direct connections are blocked. To run one, see [Run your own relay](relay.md).
 
 1. In **Collaborate**, choose **Use your own relay…**.
 2. Paste the relay's address (`relay.example.com` or `https://relay.example.com` both work) and
@@ -57,9 +56,10 @@ network or VPN, or when direct connections are blocked. To run one, see
 ![The Collaborate dialog with a relay address pasted under Who can join?, and Connect.](../media/guides/relay-connect.png)
 
 The relay is saved, named after its address. **Settings → Collaboration** (`⌘K`: **Collaboration
-settings…**) lists your relays: choose which new sessions use, **Test**, rename, export, remove,
-**Add a relay** or **Import** a `.draftrelay` file someone sent you. An imported relay is shown
-before it is kept, and never used until you choose it. Changing it never moves a session that is
+settings…**) lists your relays. There you choose which one new sessions use, **Test** it, rename,
+export or remove it, **Add a relay**, or **Import** a `.draftrelay` file someone sent you. An exported
+file holds the relay's name and address, never a token. An imported relay is shown before it is
+kept, and is never used until you choose it. Changing the choice never moves a session that is
 already running.
 
 ![Settings → Collaboration: how new sessions connect, two saved relays, the one in use marked Ready, and what a relay can see.](../media/guides/relay-settings.png)
@@ -102,27 +102,28 @@ read by whatever answers there later.
 
 ![The owner's canvas with Grace's face in the people column, her named pointer, and her selection outlined in her colour.](../media/guides/collab-live.png)
 
-- Edits reach everyone when committed. Changes from others wait while you drag or resize.
-- Undo takes back only your own edits, down to the detail you changed: undoing a rename leaves a
+- **Edits** reach everyone when committed. Changes from others wait while you drag or resize.
+- **The same shape at the same moment.** Two people both keep their change when they changed
+  different things about a shape or connector: one renames it while the other moves it. If they
+  change the same thing (both rename it), the last change to reach the owner wins. A change to a
+  shape someone has just deleted does not bring it back.
+- **Undo** takes back only your own edits, down to the detail you changed: undoing a rename leaves a
   shape where someone else has since moved it. If someone changed the same detail or built on the
   same thing since, their work stays and Draft Canvas says why. Redo puts back only what the undo
   before it took.
-- The people column (top right) shows everyone, each in a colour. Hover a face to see where they are;
-  **Find** takes you there.
-- Pointers and selections show for people inside the same shape (level) as you.
-- Collaborators can follow the owner's presentation. Moving the canvas, stepping into or out of a
-  shape, or `Esc` stops following.
-- Two people can change the same shape or connector at the same moment and both keep their change,
-  as long as they changed different things about it: one renames it while the other moves it. If
-  they change the same thing (both rename it), the last change to reach the owner wins. A change
-  to a shape someone has just deleted does not bring it back.
+- **The people column** (top right) shows everyone, each in a colour. Hover a face to see where they
+  are; **Find** takes you there.
+- **Pointers and selections** show for people in the same view as you.
+- **Presenting.** Collaborators can follow the owner's presentation. Moving the canvas, stepping
+  into or out of a shape, or `Esc` stops following.
 
 ## Replies
 
-An open point can be talked about where it is. Open its marker and type under it, or choose **Reply**
-under it in the **Open points** list: `Enter` sends, `Shift+Enter` starts a new line. Replies show in the order
-they were written, with the name the writer goes by in the session (or the name this device was
-given for sessions) and when.
+An [open point](shapes-and-connectors.md#open-points) can be talked about where it is. Open its
+marker and type under it, or choose **Reply** under it in the **Open points** list. `Enter` sends and
+`Shift+Enter` starts a new line. Replies show in the order they were written, each with when it was
+written and the name its writer goes by in the session (or the name this device was given for
+sessions).
 
 ![An open point on a Payment provider asking who retries when the provider times out, with Sam's reply under it, a second reply written on this device that offers Edit and Delete, and the Reply field.](../media/guides/open-point-replies.png)
 
@@ -179,12 +180,13 @@ stops when you turn it off or end the session.
 | **Reconnecting…** | Your edits are sent when the connection recovers. If it doesn't, ask the owner to **Re-invite** you. |
 | **Too many edits are waiting to be shared** | Up to 8,192 edits or 32 MiB can wait for the connection. Past that, the latest edit is taken back; earlier ones are kept and sent on reconnection. Wait before editing more. |
 | **Your copy of Draft Canvas and the owner's don't match** | Whoever is behind updates the app. |
-| **This diagram is too large to share live** | The limit is 16 MB. Share an export instead. |
-| **Couldn't reach the relay at …** | Check the address, and that you're on the network or VPN the relay is on. A relay whose certificate your device doesn't trust can't be reached either. |
+| **This diagram is too large to share live** | The limit is about 16 MiB. Share an export instead. |
+| **Draft Canvas couldn't reach the relay at …** | Check the address, and that you're on the network or VPN the relay is on. A relay whose certificate your device doesn't trust can't be reached either. |
 | **This relay needs an access token** / **didn't accept the access token** | Ask whoever runs the relay for a token, then paste it. |
-| **The relay doesn't allow this app** | Whoever runs the relay adds your web app's address to its allowed origins. |
+| **The relay at … doesn't allow this app** | Whoever runs the relay adds your web app's address to its allowed origins. |
 | **Something answered at …, but it isn't a Draft Canvas relay** | Check the address: it may be a website or a proxy's page. |
-| **Reconnecting to your relay…** | Keep working; your changes are sent when the relay is back. |
+| **The relay at … speaks a different version of the relay protocol** | The relay or the app needs an update. |
+| **Reconnecting to …**, naming your relay | Keep working; your changes are sent when the relay is back. |
 | **Your organization doesn't allow this relay** | Your device's policy limits which relays can be used. Ask your administrator. |
 
 ## Privacy

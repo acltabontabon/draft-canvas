@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { journal, parseChangelog, releaseNotes, versionFromTag, whatsNew } from '../scripts/changelog.mjs';
+import { asRelease, journal, parseChangelog, releaseNotes, versionFromTag, whatsNew } from '../scripts/changelog.mjs';
 import { commandLine, releaseBody } from '../scripts/release-notes.mjs';
 // @ts-expect-error -- a plain Node script, run by the action as it is
 import { assetName } from '../scripts/architecture-review-action.mjs';
@@ -359,6 +359,24 @@ describe('the journal is every release, with what each one said about itself', (
     for (const marker of ['<!-- illustration: Sequence -->', '<!--illustration: sequence-->', '<!-- illustration -->']) {
       expect(() => journal(WRITTEN.replace('<!-- illustration: sequence -->', marker), 'web'), marker).toThrow(/illustration marker/);
     }
+  });
+});
+
+describe('a release rehearsed before it is cut', () => {
+  const changelog = ['# Changelog', '', '## [Unreleased]', '', 'A headline of its own.', '', '### Shared', '', '#### Added', '', '- **Something new** — It does a thing. <!-- highlight -->', '', '## [1.2.0] - 2026-01-02', '', '### Shared', '', '#### Fixed', '', '- **An old fix** — It was fixed.', ''].join('\n');
+
+  it('reads what is unreleased as that release, dated today, and leaves the rest alone', () => {
+    const rehearsed = journal(asRelease(changelog, '2.0.0'), 'web').releases;
+    expect(rehearsed.map((release) => release.version)).toEqual(['2.0.0', '1.2.0']);
+    expect(rehearsed[0]).toMatchObject({ summary: 'A headline of its own.', date: new Date().toISOString().slice(0, 10) });
+    expect(rehearsed[0]!.highlights.map((highlight) => highlight.title)).toEqual(['Something new']);
+    // Nothing of it without the rehearsal: an unreleased section is no release.
+    expect(journal(changelog, 'web').releases.map((release) => release.version)).toEqual(['1.2.0']);
+  });
+
+  it('leaves a changelog that already lists the version as it is, and refuses what is not a version', () => {
+    expect(asRelease(changelog, '1.2.0')).toBe(changelog);
+    expect(() => asRelease(changelog, 'next')).toThrow(/needs a version/);
   });
 });
 
