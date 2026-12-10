@@ -138,6 +138,12 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   need them are mounted only while their feature is on, as `canvas/BuildUpStyles.tsx` and
   `canvas/StoryStyles.tsx` do (`tests/performance.test.ts` holds the build-up and story names out
   of the always-loaded sheets).
+- A mark that comes and goes with a gesture is written on the few elements it styles, never on
+  the canvas with rules beneath it: `.dc-canvas[data-connecting] .react-flow__handle` had every
+  shape, handle and connector restyled at each end of a connector's drag, in the frame the
+  connector lands. The pointer of a connector being drawn hangs from marks on the pane, the shape
+  the line left and the one thing the pointer is over (`Canvas.tsx`'s `markConnecting`;
+  `tests/performance.test.ts` holds it).
 - An `opacity` or `transform` transition runs on a compositor layer of the element's own, and
   whatever overlaps a composited layer gets one too. On chrome every shape or connector carries,
   Select all does it to all of them at once: 6,000 handle fades, and the hit rings of 4,000 resize

@@ -142,7 +142,8 @@ describe('the rules that ask for a cursor', () => {
     for (const { path, css } of sheets) {
       for (const { selector, body } of rulesOf(css)) {
         if (!/cursor:/.test(body) || !selector.includes('.react-flow__pane')) continue;
-        expect(selector, `${path}: ${selector}`).toMatch(/\.react-flow__pane[.\w-]*::before/);
+        // Classes or a mark of the pane's own may stand between (`.react-flow__pane[data-connecting]::before`).
+        expect(selector, `${path}: ${selector}`).toMatch(/\.react-flow__pane(?:[.\w-]|\[[^\]]*\])*::before/);
       }
     }
   });

@@ -1055,6 +1055,25 @@ describe('build-up while nothing is being presented', () => {
     expect(readFileSync(resolve(process.cwd(), 'src/ui/Editor/EditorScreen.tsx'), 'utf8')).not.toContain('buildUp.css');
   });
 
+  it('styles the pointer of a connector being drawn from the few elements it marks, never from the canvas', () => {
+    // `.dc-canvas[data-connecting] .react-flow__handle` and its like had every shape, every handle
+    // (twelve a shape) and every connector restyled when a connector's drag began and again when
+    // it ended: the frame a connector landed in ran half as long again as 1.22.1's, 2.0.0-rc.1's
+    // one confirmed slowdown. The marks are on the pane, the shape the line left and the one thing
+    // the pointer is over (`Canvas.tsx`'s `markConnecting`).
+    const always = ['tokens.css', 'app.css', 'share.css', 'canvas.css', 'cursors.css'];
+    for (const name of always) {
+      const css = readFileSync(resolve(process.cwd(), 'src/styles', name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      // No rule reads the canvas's own mark: it is there for whoever asks whether a connector is being drawn.
+      expect(css, name).not.toMatch(/\.dc-canvas\[data-connecting\]/);
+    }
+    const canvasCss = readFileSync(resolve(process.cwd(), 'src/styles/canvas.css'), 'utf8');
+    expect(canvasCss).toContain('.dc-canvas .react-flow__pane[data-connecting]');
+    expect(canvasCss).toContain('.dc-canvas .react-flow__node[data-connect-over]:not([data-connect-from]) .dc-node');
+    const canvas = readFileSync(resolve(process.cwd(), 'src/canvas/Canvas.tsx'), 'utf8');
+    expect(canvas).toContain("setAttribute('data-connect-over', '')");
+  });
+
   it('keeps the story own rules out of the stylesheets the editor always has', () => {
     // What kind of signal travels and how it lands are styled from the canvas's root over every
     // shape and connector: a cost of presenting, mounted by `canvas/StoryStyles.tsx` and by

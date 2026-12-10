@@ -586,21 +586,27 @@
   cursor: var(--dc-cursor-hover, pointer);
 }
 
-/* While a connector is being drawn (`data-connecting`, written by `Canvas` for the length of the
-   drag and never rendered): the line itself ends at the pointer, so the pointer is only a ring to
-   aim with, and it fills over what will take the connector. That is any shape but the one the
-   line left (a drop anywhere on a shape connects to it) and the point React Flow marks. Before,
-   the cursor was whatever lay underneath, by turns. */
-.dc-canvas[data-connecting] .react-flow__pane,
-.dc-canvas[data-connecting] .react-flow__pane::before,
-.dc-canvas[data-connecting] .react-flow__node,
-.dc-canvas[data-connecting] .react-flow__edge-interaction,
-.dc-canvas[data-connecting] .react-flow__handle {
+/* While a connector is being drawn (marks written by `Canvas` for the length of the drag and never
+   rendered): the line itself ends at the pointer, so the pointer is only a ring to aim with, and
+   it fills over what will take the connector. That is any shape but the one the line left (a drop
+   anywhere on a shape connects to it) and the point React Flow marks. Before, the cursor was
+   whatever lay underneath, by turns.
+
+   Each rule hangs from a mark on the element it styles or on the one shape or connector the
+   pointer is over (`data-connect-over`), and from the shape the line left (`data-connect-from`).
+   None hangs from the canvas: a rule under `.dc-canvas[data-connecting]` has every shape, handle
+   and connector in the diagram restyled when the drag starts and again when it ends, in the frame
+   the connector lands (`tests/performance.test.ts` holds that no rule does). */
+.dc-canvas .react-flow__pane[data-connecting],
+.dc-canvas .react-flow__pane[data-connecting]::before,
+.dc-canvas .react-flow__node:is([data-connect-over], [data-connect-from]),
+.dc-canvas .react-flow__edge[data-connect-over] .react-flow__edge-interaction,
+.dc-canvas .react-flow__node:is([data-connect-over], [data-connect-from]) .react-flow__handle {
   cursor: var(--dc-cursor-connecting, crosshair);
 }
 
-.dc-canvas[data-connecting] .react-flow__node:not([data-connect-from]) .dc-node:not([data-type='group']),
-.dc-canvas[data-connecting] .react-flow__handle.connectingto.valid {
+.dc-canvas .react-flow__node[data-connect-over]:not([data-connect-from]) .dc-node:not([data-type='group']),
+.dc-canvas .react-flow__node[data-connect-over] .react-flow__handle.connectingto.valid {
   cursor: var(--dc-cursor-land, crosshair);
 }
 

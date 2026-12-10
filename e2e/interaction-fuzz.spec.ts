@@ -92,6 +92,7 @@ async function look(page: Page): Promise<Seen> {
     if (ui.spliceDrag) problems.push('spliceDrag is still set');
     if (document.querySelector('[data-connecting]')) problems.push('data-connecting is still on the canvas');
     if (document.querySelector('[data-connect-from]')) problems.push('data-connect-from is still on a shape');
+    if (document.querySelector('[data-connect-over]')) problems.push('data-connect-over is still on a shape or a connector');
     if (document.querySelector('[data-connect-cancelled]')) problems.push('data-connect-cancelled is still on the canvas');
 
     // React Flow's own copy of each shape: reached through its context, which nothing exports.

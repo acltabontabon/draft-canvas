@@ -6,6 +6,9 @@ import { join } from 'node:path';
 import { McpSession } from '../agent-conversations';
 import type {} from './mockShell';
 
+/** How long the page may take to answer one tool call before the journey gives the call up. */
+const ANSWER_WAIT_MS = 30_000;
+
 /** A real stdio MCP client and sidecar joined to the real browser editor. Only the OS broker/disk
  *  are faked here; native admission, journaling and access checks have their Rust integration tests. */
 export async function connect(page: Page, handle: string) {
@@ -40,7 +43,12 @@ export async function connect(page: Page, handle: string) {
             }
             const id = nextId++;
             await page.evaluate(({ id, tool, args, handle, session }) => window.__shell.emit({ type: 'agent-request', id, tool, args, context: tool === 'get_capabilities' ? {} : { handle, open: true, diagramId: 'd_mcp00000001', session } }), { id, tool, args, handle, session });
-            await expect.poll(() => page.evaluate((id) => !!window.__shell.agentResponse(id), id)).toBe(true);
+            // The page's answer, waited for as long as the work may take. `expect.poll` gives up after
+            // five seconds by itself, and the journey's first call boots the agent worker and has
+            // `create_diagram` lay a whole architecture out: on CI's macOS runner in WebKit that
+            // wait ran out once, the connection was dropped, and the journey passed when tried
+            // again, which `--fail-on-flaky-tests` fails. A call that is never answered still fails here.
+            await expect.poll(() => page.evaluate((id) => !!window.__shell.agentResponse(id), id), { timeout: ANSWER_WAIT_MS }).toBe(true);
             const outcome = await page.evaluate((id) => window.__shell.agentResponse(id), id) as { ok: boolean; value?: Record<string, unknown>; error?: unknown };
             let value = outcome.value;
             if (tool === 'create_diagram' && outcome.ok) {

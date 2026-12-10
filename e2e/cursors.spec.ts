@@ -36,9 +36,14 @@ test.describe('pointers on the canvas', () => {
 
   test('a connector being drawn is marked on the canvas and unmarked when it ends', async ({ page }) => {
     await twoServices(page);
+    // A third shape the pointer never crosses: it is told nothing of the drag.
+    await create(page, 'Service', { x: 520, y: 600 });
+    await page.keyboard.press('Escape');
     const canvas = page.locator('.dc-canvas');
     const source = page.locator('.dc-node').first();
     const target = page.locator('.dc-node').nth(1);
+    const bystander = page.locator('.react-flow__node').nth(2);
+    const resting = await cursorOf(bystander);
 
     await page.mouse.move(1, 1);
     await source.hover();
@@ -61,10 +66,26 @@ test.describe('pointers on the canvas', () => {
     // stays what it was over open canvas.
     expect(landing).not.toBe(travelling);
     expect(await cursorOf(source)).toBe(travelling);
+    // Only what the pointer is over is marked, and only it is restyled: a mark on the canvas with
+    // rules beneath it restyled every shape, handle and connector at each end of the drag.
+    await expect(page.locator('[data-connect-over]')).toHaveCount(1);
+    await expect(page.locator('.react-flow__node').nth(1)).toHaveAttribute('data-connect-over', '');
+    expect(await cursorOf(bystander)).toBe(resting);
+
+    // Back over open canvas nothing is under the pointer, and the ring is the pane's own.
+    await page.mouse.move(box.x + box.width / 2, box.y - 120, { steps: 4 });
+    await nextFrames(page);
+    await expect(page.locator('[data-connect-over]')).toHaveCount(0);
+    expect(await cursorOf(page.locator('.react-flow__pane'), '::before')).toBe(travelling);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+    await expect(page.locator('[data-connect-over]')).toHaveCount(1);
 
     await page.mouse.up();
     await expect(canvas).not.toHaveAttribute('data-connecting');
+    await expect(page.locator('[data-connecting]')).toHaveCount(0);
     await expect(page.locator('[data-connect-from]')).toHaveCount(0);
+    await expect(page.locator('[data-connect-over]')).toHaveCount(0);
+    expect(await cursorOf(page.locator('.react-flow__pane'), '::before')).not.toBe(travelling);
   });
 
   test('asked for the system pointer, the canvas shows it', async ({ page }) => {

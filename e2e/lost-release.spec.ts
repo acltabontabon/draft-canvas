@@ -42,7 +42,7 @@ const state = (page: Page) =>
       undo: editor.history.past.length as number,
       held: useUiStore.getState().interactionActive as boolean,
       dragging: document.querySelectorAll('.react-flow__node.dragging').length,
-      connecting: document.querySelector('[data-connecting]') !== null,
+      connecting: document.querySelector('[data-connecting], [data-connect-from], [data-connect-over]') !== null,
     };
   });
 
