@@ -15,7 +15,7 @@ export default defineConfig({
   // as it is hosted — which this config cannot produce: it serves the app alone, from `vite dev`.
   // `playwright.web.config.ts` (`npm run e2e:web`).
   // `fence/` serves real 1.x builds beside this one from its own server: `npm run e2e:fence`.
-  testIgnore: ['offline.spec.ts', 'channels.spec.ts', 'bring-to-stable.spec.ts', 'web-deploy.spec.ts', '**/e2e/desktop/**', '**/e2e/fence/**'],
+  testIgnore: ['offline.spec.ts', 'channels.spec.ts', 'bring-to-stable.spec.ts', 'web-deploy.spec.ts', '**/e2e/desktop/**', '**/e2e/fence/**', '**/e2e/rehearsal/**'],
   // A cold `vite dev` compiles the editor chunk on the first test's clock — see `e2e/warm.ts`.
   globalSetup: './e2e/warm.ts',
   fullyParallel: false,

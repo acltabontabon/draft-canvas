@@ -57,6 +57,11 @@ what ships with the build, so they work offline and nothing is fetched.
   Each picture is the bundled example drawn by `renderDocumentSvg`
   (`src/ui/About/EditionPicture.tsx`), and what each action does, and where it gives way to a link
   to its guide, is `src/commands/whatsNew.ts`. A release with no edition is told as before.
+- A release can be rehearsed before it is cut. `DC_RELEASE_AS=2.0.0 npm run dev` (or a build)
+  runs this checkout as that release will be: About and What's New say that version, and the
+  changelog's `[Unreleased]` is read as its notes. Use it to read What's New before bumping the
+  version; `npm run e2e:rehearsal` drives the welcome and the edition in such a build. No release
+  build sets it.
 - The installed version is called **Installed**, never the latest. Anything newer is mentioned
   only where the app already knows: a build the web app has fetched, or what the desktop updater
   last found on its channel.
@@ -86,7 +91,10 @@ what ships with the build, so they work offline and nothing is fetched.
 
    Before the dated section exists, add `--draft`, or `--draft X.Y.Z` for What's New.
 
-5. Commit, push, then push the `vX.Y.Z` tag.
+5. For the release that opens a major version, remove the README's note that the version is in
+   development (everything between its `in-development` markers). `npm run check` fails while a
+   stable version still carries it.
+6. Commit, push, then push the `vX.Y.Z` tag.
 
 The tag runs `release.yml`. Its first job classifies the tag with `scripts/release-channel.mjs`, read
 from `main`, never from the tag. Then come full CI, a draft release and the desktop release. After

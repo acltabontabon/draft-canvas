@@ -20,6 +20,7 @@ to run are in [Contributing](../../CONTRIBUTING.md); implementation rules in
 | `npm run e2e:install` | Install Playwright browsers once |
 | `npm run e2e` / `e2e:offline` / `e2e:web` | Editor, offline production-build and assembled-site browser suites |
 | `npm run e2e:fence` | The 2.0 upgrade fence against real v1.1.0, v1.9.4 and v1.22.1 builds, made once from their tags into `node_modules/.cache/draft-canvas-fence/` |
+| `npm run e2e:rehearsal` | What only the next release shows (a major release's welcome and its What's New edition), against this checkout built as that release (`DC_RELEASE_AS`), web and desktop screens |
 | `npm run e2e:desktop` | Desktop browser suite against a fake shell (no Rust needed) |
 | `npm run e2e:mcp` | Real MCP sidecar to editor round trip; run after `desktop:check` |
 | `npm run cli` / `cli:build` | Run the headless CLI from `cli/` (`npm run cli -- check a.draftcanvas`); build it into `dist-cli/draftcanvas.mjs`, the one file a release ships |

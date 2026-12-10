@@ -282,6 +282,11 @@ jobs:
       - if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' && matrix.shard == 1 }}
         timeout-minutes: 3
         run: npm run e2e:web -- --fail-on-flaky-tests
+      # What only the next release shows (a major release's welcome, its What's New edition), in this
+      # checkout built as that release: a build of its own, made here, and never the verified artifact.
+      - if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' && matrix.shard == 1 }}
+        timeout-minutes: 6
+        run: npm run e2e:rehearsal -- --fail-on-flaky-tests
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
@@ -290,6 +295,7 @@ jobs:
             playwright-report/
             playwright-report-offline/
             playwright-report-web/
+            playwright-report-rehearsal/
           retention-days: 7
 
   desktop:

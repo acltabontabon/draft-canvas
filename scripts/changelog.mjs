@@ -413,6 +413,18 @@ export function whatsNew(changelog, platform) {
   return journal(changelog, platform).releases.filter((release) => release.highlights.length > 0);
 }
 
+/**
+ * The changelog as it will read once `[Unreleased]` is cut as `version`, dated today: everything
+ * under `[Unreleased]` becomes that release's notes. For rehearsing a release before it is made
+ * (`DC_RELEASE_AS`, `vite.config.ts`); a changelog that already lists the version is left as it is.
+ */
+export function asRelease(changelog, version) {
+  if (!parseVersion(version)) throw new ChangelogError(`A rehearsed release needs a version, not "${version}".`);
+  if (parseChangelog(changelog).some((entry) => entry.version === version)) return changelog;
+  const today = new Date().toISOString().slice(0, 10);
+  return changelog.replace(/^## \[Unreleased\][^\n]*$/m, (heading) => `${heading}\n\n## [${version}] - ${today}`);
+}
+
 /** The changelog with an empty, dated `## [version]` section on top, unless it has one — for previews. */
 export function withDraft(changelog, version) {
   if (!parseVersion(version)) throw new ChangelogError(`--draft needs a version, not "${version}".`);

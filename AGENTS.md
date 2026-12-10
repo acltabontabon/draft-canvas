@@ -185,6 +185,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   (`ui/About/EditionPicture.tsx`, a chunk of its own), and its one action goes through
   `commands/whatsNew.ts`, which swaps to a guide link wherever the action could not be honest. A
   release with no edition reads exactly as before.
+- What only a coming release shows is tested in a build rehearsed as that release (`DC_RELEASE_AS`
+  in `vite.config.ts`, `asRelease` in `scripts/changelog.mjs`): `e2e/rehearsal/`, run by
+  `npm run e2e:rehearsal`. Nothing in `src/` reads it, and no release build sets it.
 - The installed version is "Installed", never the latest. A newer one is mentioned only from what
   the app already knows (`releases/standing.ts`): the web app's fetched build, the desktop
   updater's last answer.
