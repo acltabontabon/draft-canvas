@@ -54,7 +54,7 @@ export interface Edition {
 
 const TWO: Edition = {
   major: 2,
-  welcome: 'Draft Canvas 2.0 is the architecture diagram you can trust: draw freely, then hold the drawing to your code when you choose.',
+  welcome: 'Draft Canvas 2.0 goes beyond boxes and arrows: draw freely, then hold the drawing to your code when you choose.',
   chapters: [
     {
       id: 'start',

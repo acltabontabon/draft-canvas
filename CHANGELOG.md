@@ -6,7 +6,7 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 ## [Unreleased]
 
-The architecture diagram you can trust.
+Beyond boxes and arrows.
 
 Draw freely, the way you would on a whiteboard. Then, when you choose, hold the drawing to the code
 it describes: connect a folder of source on your own computer, and the diagram says when the two
@@ -379,6 +379,12 @@ account, no server that sees a diagram, and no method you have to follow.
 - **An empty canvas, previewing** — "Start drawing." steps aside while a change is shown
   before it is written: rows ticked in a connected source, an agent's work, a proposal under
   review. It used to show through the shapes that would be added until you chose **Add**.
+- **A change from source, applied** — The view stays where it was when you apply the last change
+  under review. It slid sideways by about a shape's width as the review closed, leaving the
+  leftmost shapes half out of the window.
+- **Collaborate in a small window** — **Start session** stays in view. With a relay's address open
+  in a window about 720 points tall it was scrolled out of the dialog, with nothing to say so. The
+  note for a relay on this device now says what it means: the connection to it has no TLS.
 - **Select all on a large diagram** — Selecting everything on a diagram of hundreds of shapes, and
   clearing that selection, no longer freezes the canvas for seconds. The connection points of many
   shapes selected together appear and go at once; one shape's still fade.

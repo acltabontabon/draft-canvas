@@ -47,7 +47,7 @@ const HISTORY: ProductRelease[] = [
   {
     version: '2.0.0',
     date: '2026-12-10',
-    summary: 'The architecture diagram you can trust.',
+    summary: 'Beyond boxes and arrows.',
     introduction: 'Draw freely.\n\nGo inside any shape.',
     illustration: 'grounded',
     highlights: [{ title: 'Connected sources', description: 'Connect a diagram to a folder of source.' }],
@@ -165,7 +165,7 @@ describe('the 2.0 edition, as written', () => {
   it('is introduced by the release’s own words in the changelog, with a drawing the app has', () => {
     const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8').replace('## [Unreleased]', '## [2.0.0] - 2026-12-10');
     const release = journal(changelog, 'web').releases.find((one: ProductRelease) => one.version === '2.0.0')!;
-    expect(release.summary).toBe('The architecture diagram you can trust.');
+    expect(release.summary).toBe('Beyond boxes and arrows.');
     expect(release.introduction!.split('\n\n')).toHaveLength(2);
     expect(release.illustration).toBe('grounded');
     // A few highlights that carry the stories, not a list of everything.
@@ -178,7 +178,7 @@ describe('What’s New, leading with 2.0', () => {
   it('opens with the number, the line, the introduction and its drawing, then the chapters in place of a list', () => {
     const { baseElement } = open('2.0.0');
     expect(screen.getByRole('heading', { name: 'What’s new in version 2.0.0' })).toHaveTextContent('2.0');
-    expect(screen.getByText('The architecture diagram you can trust.')).toBeInTheDocument();
+    expect(screen.getByText('Beyond boxes and arrows.')).toBeInTheDocument();
     expect(screen.getByText('Draw freely.')).toBeInTheDocument();
     expect(baseElement.querySelector('.dc-release-opening[data-edition] svg[data-sketch="grounded"]')).not.toBeNull();
     expect(tabs().map((tab) => tab.textContent)).toEqual(['01Start with a thought', '02Ground it in your code', '03See the whole system', '04Tell its story', '05Yours, all the way down']);

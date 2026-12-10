@@ -41,7 +41,7 @@ const card = `<!doctype html><html><head><meta charset="utf-8"><style>
 </style></head><body>
   <div class="card">
     <p class="brand">DRAFT CANVAS 2.0</p>
-    <h1>The architecture diagram<br>you can <em>trust.<svg viewBox="0 0 144 12" preserveAspectRatio="none"><path d="M3 9C39 2 94 2 141 6" /></svg></em></h1>
+    <h1>Beyond boxes<br>and <em>arrows.<svg viewBox="0 0 144 12" preserveAspectRatio="none"><path d="M3 9C39 2 94 2 141 6" /></svg></em></h1>
     <img src="data:image/webp;base64,${picture}" alt="">
   </div>
 </body></html>`;

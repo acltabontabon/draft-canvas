@@ -39,7 +39,7 @@ const PREVIEW = 'https://preview.draftcanvas.dev/';
 const arrow = '<span aria-hidden="true">↗</span>';
 const dot = '<span aria-hidden="true">·</span>';
 
-const HEADLINE = 'The architecture diagram you can trust';
+const HEADLINE = 'Beyond boxes and arrows';
 const PROMISE = 'draw a system the way you’d explain it, then hold it to the code it describes';
 const sentence = (text) => text[0].toUpperCase() + text.slice(1);
 
