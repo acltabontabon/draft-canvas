@@ -42,10 +42,25 @@ export function setUpFilm() {
     toggle.setAttribute('aria-label', state === 'playing' ? 'Pause the film' : 'Play the film');
   };
 
+  /**
+   * Gives the video its address, the first time the film is wanted. Until then the page holds it in
+   * `data-src`: `preload="none"` is a hint, and WebKit on Linux fetched the file on load all the
+   * same. True when this call is the one that set it going.
+   */
+  const arm = () => {
+    const source = film.querySelector('source[data-src]');
+    if (!source) return false;
+    source.src = source.dataset.src;
+    source.removeAttribute('data-src');
+    film.load();
+    return true;
+  };
+
   /** With sound if the browser allows it; silently, with captions, if it does not. */
   const play = async () => {
     held = false;
     end.hidden = true;
+    arm();
     try { await film.play(); } catch (error) {
       if (error.name !== 'NotAllowedError' || film.muted || held) return;
       film.muted = true;
@@ -56,7 +71,7 @@ export function setUpFilm() {
   const seek = (at) => {
     const go = () => { film.currentTime = at; };
     if (film.readyState >= 1) go();
-    else { film.addEventListener('loadedmetadata', go, { once: true }); film.load(); }
+    else { film.addEventListener('loadedmetadata', go, { once: true }); if (!arm()) film.load(); }
   };
 
   film.addEventListener('play', () => setState('playing'));

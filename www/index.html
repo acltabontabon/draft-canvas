@@ -185,10 +185,13 @@
         <header class="film-head">
           <p class="plate-label"><span>Film</span> __FILM_LENGTH__</p>
           <h2 id="film-title">Watch it happen.</h2>
+          <noscript><p class="plate-label"><a href="./film/draft-canvas-2.mp4">Watch the film as a file (MP4)</a></p></noscript>
         </header>
         <div class="film-stage" data-film data-film-seconds="__FILM_SECONDS__" data-state="idle">
           <video class="film-video" controls playsinline preload="none" poster="./film/draft-canvas-2-poster.jpg" aria-label="Draft Canvas 2.0, the film. __FILM_LENGTH__.">
-            <source src="./film/draft-canvas-2.mp4" type="video/mp4" />
+            <!-- The address is held here until the film is asked for (src/film.js): some engines
+                 fetch a video's first bytes on load whatever `preload` says. -->
+            <source data-src="./film/draft-canvas-2.mp4" type="video/mp4" />
             <track kind="captions" src="./film/draft-canvas-2.vtt" srclang="en" label="English" default />
           </video>
           <button class="film-toggle" type="button" aria-label="Play the film">

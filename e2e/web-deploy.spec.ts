@@ -143,7 +143,9 @@ test('the film is all there, or not there at all', async ({ page, request }) => 
     return;
   }
   const film = page.locator('#film video');
-  for (const url of [await film.locator('source').getAttribute('src'), await film.locator('track').getAttribute('src'), await film.getAttribute('poster')]) {
+  // The film's own address is held in `data-src` until it is asked for.
+  const source = film.locator('source');
+  for (const url of [(await source.getAttribute('data-src')) ?? (await source.getAttribute('src')), await film.locator('track').getAttribute('src'), await film.getAttribute('poster')]) {
     expect((await request.head(new URL(url!, page.url()).href)).status(), url!).toBe(200);
   }
   // A way to it from the first screen, and from each of the five stories to its part.
