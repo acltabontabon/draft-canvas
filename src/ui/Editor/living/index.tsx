@@ -45,6 +45,8 @@ export function ReviewSurface({ buildCommandContext }: { buildCommandContext: ()
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const lastIndex = useRef(0);
+  /** The change the camera was last brought to: see the framing below. */
+  const framedFor = useRef<string | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const focused = useRef(false);
   if (index !== -1) lastIndex.current = index;
@@ -80,7 +82,13 @@ export function ReviewSurface({ buildCommandContext }: { buildCommandContext: ()
       const edgesOf = [...(view?.edges ?? []), ...(before?.edges ?? [])].filter((edge) => ids.has(edge.id));
       const ends = new Set(edgesOf.flatMap((edge) => [edge.source, edge.target]));
       const framed = [...shapes, ...(before?.nodes ?? []).filter((node) => ends.has(node.id))];
-      if (framed.length > 0) {
+      // The camera comes to a change once, when the person arrives at it. The diagram changing under
+      // the same change (Apply writes before the change is gone from the list, and an undo while
+      // reviewing) works the preview out again and leaves the view alone: framed a second time on
+      // what Apply had just added, the view slid sideways by about a shape's width as review closed.
+      const arrival = `${record.id}:${record.fingerprint}`;
+      if (framed.length > 0 && framedFor.current !== arrival) {
+        framedFor.current = arrival;
         const bounds = framed.reduce(
           (box, node) => ({ x: Math.min(box.x, node.x), y: Math.min(box.y, node.y), right: Math.max(box.right, node.x + node.width), bottom: Math.max(box.bottom, node.y + node.height) }),
           { x: Infinity, y: Infinity, right: -Infinity, bottom: -Infinity },

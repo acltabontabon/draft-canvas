@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { cameraAtRest } from './canvas';
 
 /*
  * The Evidence lens: what every drawing cites in its connected source and how it stands in what was
@@ -122,4 +123,43 @@ test('shows what is kept as drawn as still read, and gives way to a review', asy
   const card = page.getByRole('group', { name: 'What payments-mongo.internal cites' });
   await expect(card).toContainText('Kept as drawn: itself.');
   await expect(card).toContainText('“payments-mongo.internal” is no longer found in shop.');
+});
+
+test('applying the last change under review leaves the view where it was', async ({ page }) => {
+  // A diagram drawn from a source's first reading, then the source read again with one thing new in
+  // it (`fixtures/living/online-store/`: a small store before and after shipping gained a database).
+  const reading = (name: string) => ({ name, mimeType: 'application/json', buffer: fixture(join('online-store', name)) });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Quick Draft\b/ }).first().click();
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await page.locator('.react-flow__pane').click({ position: { x: 40, y: 560 } });
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.type('Connect a source');
+  await page.keyboard.press('Enter');
+  const panel = sources(page);
+  await panel.locator('input[type="file"]').first().setInputFiles(reading('reviewed.json'));
+  const row = (group: string, name: RegExp) => panel.getByRole('region', { name: group }).getByRole('treeitem', { name }).first().getByRole('checkbox').first();
+  for (const name of [/^orders, application/, /^payments, application/, /^shipping, application/]) await row('Applications', name).check();
+  for (const name of [/^orders-db/, /^payments-db/]) await row('Stores', name).check();
+  await panel.getByRole('button', { name: 'Add to the diagram' }).click();
+  await page.locator('.dc-sources-bar').getByRole('button', { name: 'Add', exact: true }).click();
+  const shapes = page.locator('.react-flow__node');
+  await expect(shapes).toHaveCount(5);
+  await baselineKept(page);
+  await panel.locator('.dc-sources-block input[type="file"]').first().setInputFiles(reading('current.json'));
+  await page.getByRole('button', { name: /1 to review/ }).click();
+  const review = page.getByRole('region', { name: 'Review changes from source' });
+  await expect(review).toContainText('“shipping-db” is new in online-store.');
+  await cameraAtRest(page);
+  const camera = () => page.locator('.react-flow__viewport').evaluate((element) => (element as HTMLElement).style.transform);
+  const framed = await camera();
+
+  // Applied: the database is drawn, review has nothing left and closes, and the camera stays on what
+  // the person was looking at. It was brought to the change a second time as the change went, and
+  // the view slid sideways by about a shape's width, the leftmost shapes half out of the window.
+  await review.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(shapes).toHaveCount(6);
+  await expect(review).toHaveCount(0);
+  await cameraAtRest(page);
+  expect(await camera()).toBe(framed);
 });
