@@ -1758,25 +1758,55 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   }, [document.nodes]);
 
   /**
-   * While a connector is drawn the canvas says so to the stylesheet alone: `data-connecting` on the
-   * canvas and `data-connect-from` on the shape the line left, which `canvas.css` reads for the
-   * pointer (a ring to aim with, filled over what will take the connector). Written straight to
-   * the DOM and never rendered: the start and the end of the drag draw nothing again for it.
+   * While a connector is drawn the canvas says so to the stylesheet alone, which reads it for the
+   * pointer (a ring to aim with, filled over what will take the connector): `data-connecting` on
+   * the canvas and on its pane, `data-connect-from` on the shape the line left, and
+   * `data-connect-over` on the one shape or connector the pointer is over. Written straight to the
+   * DOM and never rendered: the start and the end of the drag draw nothing again for it.
+   *
+   * The pointer is styled from the marks on those few elements and never from the canvas's own:
+   * a rule under `.dc-canvas[data-connecting]` restyles every shape, every handle (twelve a shape)
+   * and every connector when the mark comes and again when it goes. That made the frame a
+   * connector lands in half as long again as 1.22.1's (a 64 ms task at 200 shapes where there had
+   * been none), most of it forced in the middle of `onConnectEnd` by the measure that follows.
    */
-  const connectFromMark = useRef<Element | null>(null);
-  const markConnecting = useCallback((from: string | null) => {
-    const canvas = paneRef.current;
-    if (!canvas) return;
-    canvas.setAttribute('data-connecting', '');
-    const shape = from ? canvas.querySelector(`.react-flow__node[data-id=${JSON.stringify(from)}]`) : null;
-    shape?.setAttribute('data-connect-from', '');
-    connectFromMark.current = shape;
-  }, []);
+  const connectMarks = useRef<{ pane: Element | null; from: Element | null; over: Element | null; stop: () => void } | null>(null);
   const unmarkConnecting = useCallback(() => {
+    const marks = connectMarks.current;
+    connectMarks.current = null;
     paneRef.current?.removeAttribute('data-connecting');
-    connectFromMark.current?.removeAttribute('data-connect-from');
-    connectFromMark.current = null;
+    if (!marks) return;
+    marks.stop();
+    marks.pane?.removeAttribute('data-connecting');
+    marks.from?.removeAttribute('data-connect-from');
+    marks.over?.removeAttribute('data-connect-over');
   }, []);
+  const markConnecting = useCallback(
+    (from: string | null) => {
+      const canvas = paneRef.current;
+      if (!canvas) return;
+      unmarkConnecting();
+      canvas.setAttribute('data-connecting', '');
+      const pane = canvas.querySelector('.react-flow__pane');
+      pane?.setAttribute('data-connecting', '');
+      const shape = from ? canvas.querySelector(`.react-flow__node[data-id=${JSON.stringify(from)}]`) : null;
+      shape?.setAttribute('data-connect-from', '');
+      // `pointerover` comes once for each thing the pointer crosses onto, not once a move, and the
+      // mark moves only when that thing is another shape or connector.
+      const onOver = (event: PointerEvent) => {
+        const marks = connectMarks.current;
+        if (!marks) return;
+        const over = event.target instanceof Element ? event.target.closest('.react-flow__node, .react-flow__edge') : null;
+        if (over === marks.over) return;
+        marks.over?.removeAttribute('data-connect-over');
+        over?.setAttribute('data-connect-over', '');
+        marks.over = over;
+      };
+      canvas.addEventListener('pointerover', onOver, true);
+      connectMarks.current = { pane, from: shape, over: null, stop: () => canvas.removeEventListener('pointerover', onOver, true) };
+    },
+    [unmarkConnecting],
+  );
 
   const onConnectStart = useCallback((startEvent: MouseEvent | TouchEvent, params: { nodeId: string | null }) => {
     connectCancelled.current = false;
