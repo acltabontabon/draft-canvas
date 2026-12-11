@@ -152,12 +152,27 @@ against that release's checksum and build attestation, runs `review` against the
 base commit and writes the report to the job summary. It fails the step when a new finding
 reaches `fail-on`.
 
+It then runs `changes` against the same base and adds a **Source changes** section to the same
+summary: for every diagram [connected to a source](connected-sources.md), what the pull request
+makes the source read differently, with the file each was read from.
+
+- What is read from source never fails the step. Only `review` and `fail-on` decide how it ends,
+  even when the source could not be read.
+- With nothing to look at, it is one line and not a section.
+- It needs no setup beyond the diagram: a diagram that lists one connected source is matched to
+  the repository it is kept in.
+- It reads declarations, not one language: OpenAPI and AsyncAPI documents, Compose files and
+  build files are read for any stack, and a Spring Boot project is read from its Java source.
+  [What is read](../reference/source-readers.md#what-is-read) has the list.
+
 | Input | Default | |
 | --- | --- | --- |
 | `version` | the tag the action is pinned to | The release whose tool to use, such as `v2.0.0` |
 | `base` | the pull request's base commit | The revision to compare with |
 | `repo` | `.` | The checked-out repository |
 | `fail-on` | `error` | `error`, `warning`, `info` or `never` |
+| `source-changes` | `true` | `false` leaves the **Source changes** section out |
+| `source` | | Which connected source the repository is, by id or name, for a diagram that lists several |
 | `cli-path` | | An already-built `draftcanvas.mjs` to use instead of downloading one |
 
 - Use the `pull_request` event with read permissions. The action runs nothing from the repository

@@ -19,6 +19,14 @@ account, no server that sees a diagram, and no method you have to follow.
 
 ### Shared
 
+#### Added
+
+- **Source changes in the architecture review** — The GitHub Action now also says what a pull
+  request makes the source read differently for every diagram connected to it, in the same job
+  summary as the review. It never fails a build, and is one line when there is nothing to look
+  at. `source-changes: false` leaves it out. See
+  [As a GitHub Action](docs/guides/checking-a-diagram.md#as-a-github-action).
+
 #### Changed
 
 - **A shorter source report** — `draftcanvas changes` says a sentence once when two readers found
