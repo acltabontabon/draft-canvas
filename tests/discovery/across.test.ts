@@ -253,8 +253,8 @@ describe('confirming', () => {
     expect(edge).toMatchObject({ source: shapeIdFor('src_orders', candidate.from.fact), target: shapeIdFor('src_payments', candidate.to.fact), semantic: 'calls', confirmed: true });
     // Each side's references as its reader wrote them: two sources, neither stronger for the other.
     expect(edge.evidence!.map((entry) => [entry.source, entry.path, entry.basis, entry.via])).toEqual([
-      ['src_orders', 'src/main/java/com/shop/orders/payments/PaymentsClient.java', 'observed', 'spring/2'],
-      ['src_orders', 'src/main/resources/application.yml', 'observed', 'spring/2'],
+      ['src_orders', 'src/main/java/com/shop/orders/payments/PaymentsClient.java', 'observed', 'spring/3'],
+      ['src_orders', 'src/main/resources/application.yml', 'observed', 'spring/3'],
       ['src_payments', 'openapi.yaml', 'observed', 'openapi/1'],
     ]);
     // It is kept when the file is saved and read again, and goes wherever references do not.
@@ -315,7 +315,7 @@ describe('confirming', () => {
     const spring = payments.facts.find((fact) => fact.kind === 'application' && fact.by === 'spring')!;
     const next = applied(diagram([orders, payments]), orders, payments, { candidate, to: spring.id });
     expect(everyEdge(next)[0]).toMatchObject({ target: shapeIdFor('src_payments', spring.id), confirmed: true });
-    expect(everyEdge(next)[0]!.evidence!.filter((entry) => entry.source === 'src_payments').map((entry) => entry.via)).toEqual(['spring/2', 'spring/2']);
+    expect(everyEdge(next)[0]!.evidence!.filter((entry) => entry.source === 'src_payments').map((entry) => entry.via)).toEqual(['spring/3', 'spring/3']);
   });
 
   it('puts a specification\'s references on the shape of what it describes, and draws no connector', async () => {

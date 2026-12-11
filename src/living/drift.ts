@@ -640,7 +640,13 @@ export function driftOf(input: DriftInput): Drift {
     }
     if (compared.standing === 'inconclusive') {
       const drawings = existing(was ? drawingsOfFact(edgesBefore, was.id) : drawingsOfFact(edgesNow, is!.id));
-      if (drawings.length > 0) emit({ kind: 'evidence-unavailable', certainty: 'unknown', subjects: drawings.map((drawing) => drawing.subject), says: say.uncompared(drawnLabel(drawings[0]!), compared.why ?? ''), refs: (is ?? was)!.refs }, ['open', compared.why ?? '']);
+      if (drawings.length > 0) {
+        // Said by its two ends, as every other sentence about a link is: a connector with no label has only an id to go by.
+        const link = (is ?? was)!;
+        const facts = is ? factsNow : factsBefore;
+        const says = typeof link.to === 'string' ? say.uncomparedLink(nameOf(link.from, facts), link.kind, nameOf(link.to, facts), compared.why ?? '') : say.uncompared(drawnLabel(drawings[0]!), compared.why ?? '');
+        emit({ kind: 'evidence-unavailable', certainty: 'unknown', subjects: drawings.map((drawing) => drawing.subject), says, refs: link.refs }, ['open', compared.why ?? '']);
+      }
       continue;
     }
     // Gone: the same ends read another way, the same link between ends that moved, or no longer found.

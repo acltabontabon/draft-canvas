@@ -474,9 +474,10 @@ async function review(args: Args, version: string): Promise<Outcome> {
 // --- changes ---------------------------------------------------------------------------------
 
 async function changes(args: Args, version: string): Promise<Outcome> {
-  only(args, ['json', 'repo', 'base', 'source', 'scope', 'output']);
+  only(args, ['json', 'repo', 'base', 'source', 'scope', 'output', 'brief']);
   const base = text(args, 'base');
   if (!base) throw new UsageError('Name the revision to compare with: --base main.');
+  if (args.flags.brief && args.flags.json) throw new UsageError('--brief shortens the Markdown report: it has no say over --json.');
   const folder = text(args, 'repo') ?? '.';
   const scope = normalizeScope(text(args, 'scope') ?? '');
   if (scope === null) throw new UsageError('--scope takes a folder inside the repository, as a relative path.');
@@ -493,7 +494,7 @@ async function changes(args: Args, version: string): Promise<Outcome> {
   const named = diagram === undefined ? undefined : result.diagrams[0];
   if (named && named.status !== 'compared') throw new UsageError(`${printable(named.path)} was not compared: ${printable(named.problem ?? 'it could not be read')}.`);
   // A record is something to read, never a failure: this exits 0 whatever it found.
-  const content = args.flags.json ? `${JSON.stringify({ schema: CHANGES_SCHEMA, tool: { name: 'draftcanvas', version }, ...result }, null, 2)}\n` : changesMarkdown(result);
+  const content = args.flags.json ? `${JSON.stringify({ schema: CHANGES_SCHEMA, tool: { name: 'draftcanvas', version }, ...result }, null, 2)}\n` : changesMarkdown(result, { brief: args.flags.brief === true });
   return write(args, '', content);
 }
 

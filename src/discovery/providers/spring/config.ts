@@ -305,7 +305,15 @@ export interface ConfigSource {
 export type Lookup =
   | { status: 'set'; value: string; path: string; line: number }
   | { status: 'unkept'; path: string; line: number }
-  | { status: 'depends'; path: string; line: number; profile?: string; inDefault: boolean };
+  | {
+      status: 'depends';
+      path: string;
+      line: number;
+      profile?: string;
+      inDefault: boolean;
+      /** What the default configuration writes for it, when imported configuration is the only thing that could make it another. */
+      written?: string;
+    };
 
 export interface ConfigTable {
   lookup(key: string): Lookup | undefined;
@@ -370,7 +378,7 @@ export function configTable(sources: readonly ConfigSource[]): ConfigTable {
     for (const candidate of candidates) if (candidate.rank > winner.rank || (candidate.rank === winner.rank && candidate.path === winner.path && candidate.section >= winner.section)) winner = candidate;
     // Another file of the same standing, or another spelling in the same document, with another value: the order is not plain.
     const unclear = candidates.some((candidate) => candidate !== winner && candidate.rank === winner.rank && candidate.value !== winner.value && (candidate.path !== winner.path || (candidate.section === winner.section && candidate.raw !== winner.raw)));
-    if (imports || other || unclear) return { status: 'depends', path: winner.path, line: winner.line, inDefault: true };
+    if (imports || other || unclear) return { status: 'depends', path: winner.path, line: winner.line, inDefault: true, ...(!other && !unclear && winner.value !== undefined ? { written: winner.value } : {}) };
     return winner.value === undefined ? { status: 'unkept', path: winner.path, line: winner.line } : { status: 'set', value: winner.value, path: winner.path, line: winner.line };
   };
   const values = (asked: string): string[] => {

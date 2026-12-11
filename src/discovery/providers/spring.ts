@@ -54,7 +54,12 @@ const BUILD_FILES: ReadonlySet<string> = new Set(['pom.xml', 'build.gradle', 'bu
  * `com.shop.build`), and a package is read whatever it is called.
  */
 const NOT_SOURCE: ReadonlySet<string> = new Set(['node_modules', 'target', 'build', 'out', 'dist', '.gradle', 'generated', 'generated-sources', 'generated-src', 'buildSrc']);
-const CONFIG_FILE = /^(config\/)?application(?:-([A-Za-z0-9_.]{1,40}))?\.(properties|ya?ml)$/;
+/**
+ * `application` files are an application's configuration. A `bootstrap` file is what Spring Cloud
+ * reads before them, and is read here for one thing: the name an application gives itself there
+ * when its own configuration sets none.
+ */
+const CONFIG_FILE = /^(config\/)?(application|bootstrap)(?:-([A-Za-z0-9_.]{1,40}))?\.(properties|ya?ml)$/;
 const OTHER_LANGUAGE = /^(?:java|kotlin|groovy|scala)\/.{1,400}\.(?:kt|groovy|scala)$/;
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -62,7 +67,7 @@ const joinFolder = (folder: string, rest: string): string => (folder === '' ? re
 
 type Chosen =
   | { kind: 'build'; module: string }
-  | { kind: 'config'; module: string; profile?: string; yaml: boolean; inConfigFolder: boolean }
+  | { kind: 'config'; module: string; profile?: string; yaml: boolean; inConfigFolder: boolean; bootstrap: boolean }
   | { kind: 'java'; module: string; package: string }
   | { kind: 'other'; module: string };
 
@@ -88,7 +93,7 @@ function classify(path: string): Chosen | null {
   if (tail.startsWith('java/') && file.endsWith('.java')) return { kind: 'java', module, package: parts.slice(src + 3, -1).join('.') };
   if (tail.startsWith('resources/')) {
     const config = tail.slice('resources/'.length).match(CONFIG_FILE);
-    return config ? { kind: 'config', module, ...(config[2] === undefined ? {} : { profile: config[2] }), yaml: config[3] !== 'properties', inConfigFolder: config[1] !== undefined } : null;
+    return config ? { kind: 'config', module, ...(config[3] === undefined ? {} : { profile: config[3] }), yaml: config[4] !== 'properties', inConfigFolder: config[1] !== undefined, bootstrap: config[2] === 'bootstrap' } : null;
   }
   return OTHER_LANGUAGE.test(tail) ? { kind: 'other', module } : null;
 }
@@ -335,6 +340,8 @@ export const springProvider: Provider = {
     const pomDeps: { folder: string; artifacts: Located[]; path: string }[] = [];
     const artifacts = new Map<string, string | null>();
     const configs = new Map<string, ConfigSource[]>();
+    /** `bootstrap` files by module: read only for the application's name. */
+    const bootstraps = new Map<string, ConfigSource[]>();
     /** Java files that are there and were not read to their end, by where each is: what one declares is not known. */
     const unread: { module: string; package: string }[] = [];
     const index = new TypeIndex();
@@ -381,8 +388,9 @@ export const springProvider: Provider = {
         // Read, and not to its end: a type it declares past where reading stopped is one nothing here knows of.
         if (source.file.stoppedAt !== undefined || source.file.capped !== undefined) unread.push({ module: chosen.module, package: chosen.package });
       } else if (chosen.kind === 'config') {
-        const held = configs.get(chosen.module) ?? [];
-        configs.set(chosen.module, held);
+        const into = chosen.bootstrap ? bootstraps : configs;
+        const held = into.get(chosen.module) ?? [];
+        into.set(chosen.module, held);
         held.push({ path, ...(chosen.profile === undefined ? {} : { profile: chosen.profile }), yaml: chosen.yaml, inConfigFolder: chosen.inConfigFolder, file: chosen.yaml ? readYaml(text) : readProperties(text) });
       } else {
         const file = baseName(path);
@@ -409,6 +417,8 @@ export const springProvider: Provider = {
             child.refs.push(ref(path, module.line));
             build.declared = true;
           }
+          // What it states up to there stands; nothing after it was read, so nothing after it is said to be absent.
+          if (pom.broken !== undefined) say(path, 'unresolved', because('notBuildFile'));
           if (pom.computed !== undefined) say(path, 'unresolved', because('modulesComputed', pom.computed));
           pomDeps.push({ folder, artifacts: pom.dependencies, path });
         } else if (file.startsWith('settings.gradle')) {
@@ -511,7 +521,11 @@ export const springProvider: Provider = {
       if (type.kind === 'annotation' || (type.kind === 'class' && type.modifiers.includes('abstract'))) return undefined;
       const mine = effOf(known);
       if (has(mine, 'Generated')) return undefined;
-      const part: Part = { known, effs: mine, isApplication: !!has(mine, 'SpringBootApplication') || (!!has(mine, 'SpringBootConfiguration') && !!has(mine, 'EnableAutoConfiguration')) };
+      // An application as Spring Boot was first written: auto-configuration switched on by a plain
+      // configuration class. A library's shared configuration is written the same way, so this
+      // one counts only where it has the `main` that starts it.
+      const startsItself = !!has(mine, 'Configuration') && type.methods.some((method) => method.name === 'main' && method.modifiers.includes('static'));
+      const part: Part = { known, effs: mine, isApplication: !!has(mine, 'SpringBootApplication') || ((!!has(mine, 'SpringBootConfiguration') || startsItself) && !!has(mine, 'EnableAutoConfiguration')) };
       if (has(mine, 'RestController')) part.controller = WORD.restController;
       else if (has(mine, 'Controller')) part.controller = WORD.controller;
       else for (const [key, word] of STEREOTYPES) if (!part.stereotype && has(mine, key)) part.stereotype = word;
@@ -625,9 +639,26 @@ export const springProvider: Provider = {
       // Its name: what `spring.application.name` is settled to, else its build module's, else its
       // class's. A name set to a setting that is not settled is that setting's key, and says so:
       // never the module's name, as if nothing were set.
+      //
+      // Configuration imported from elsewhere (a config server) could set any key another way, the
+      // name included. The name its own default configuration writes is still what it is called:
+      // it is the name it asks that server for its configuration by. Without this, every
+      // application behind a config server was called "spring.application.name". The sentence
+      // says what could still change it.
+      //
+      // Under Spring Cloud's bootstrap the name is often written in `bootstrap.yml` and nowhere
+      // else. It is the same name, so it is read from there when the application's own files set
+      // none: moving it from one file to the other is then not read as the application renamed.
       const NAME = 'spring.application.name';
-      const configured = table.lookup(NAME);
-      const settledName: Resolved = !configured ? null : configured.status === 'set' ? resolvePlaceholders(configured.value, table) : { unresolved: NAME, cause: configured.status };
+      const configured = table.lookup(NAME) ?? configTable(bootstraps.get(module) ?? []).lookup(NAME);
+      const settledName: Resolved = !configured
+        ? null
+        : configured.status === 'set'
+          ? resolvePlaceholders(configured.value, table)
+          : configured.status === 'depends' && configured.written !== undefined
+            ? resolvePlaceholders(configured.written, table)
+            : { unresolved: NAME, cause: configured.status };
+      const importing = configured?.status === 'depends' && configured.written !== undefined;
       const literal = settledName && 'text' in settledName ? sanitize.name(settledName.text) : null;
       const open = configured && literal === null ? (settledName && 'unresolved' in settledName ? settledName : { unresolved: NAME, cause: 'unkept' as const }) : undefined;
       const openKey = open ? (sanitize.key(open.unresolved) ?? sanitize.key(NAME)) : null;
@@ -645,9 +676,10 @@ export const springProvider: Provider = {
         // The application is in the source either way: only where its name comes from differs, and the sentence says where.
         origin: 'found',
         ...(literal === null && openKey !== null ? { resolution: 'unresolved' as const } : {}),
-        refs: [ref(path, known.type.line, known.type.name), ...(configured ? [ref(configured.path, configured.line, NAME)] : [])],
+        // Named for its build module, it was read from the build file too: one that could not be read to its end then leaves the name not compared, never changed.
+        refs: [ref(path, known.type.line, known.type.name), ...(configured ? [ref(configured.path, configured.line, NAME)] : []), ...(name === fromModule && build?.refs[0] ? [build.refs[0]] : [])],
         attrs: { ...(base ? { basePackage: base } : {}), ...(bases.length > 1 ? { packages: bases.length } : {}), ...(modules.size > 1 ? { buildModules: modules.size } : {}), ...(fallback ? { default: fallback } : {}) },
-        why: literal !== null ? because('namedByConfig') : open && openKey !== null ? because(`destination${causeWord(open)}`, openKey) : fromModule !== null ? because('namedByModule') : because('namedByClass'),
+        why: literal !== null ? because(importing ? 'namedByConfigImporting' : 'namedByConfig') : open && openKey !== null ? because(`destination${causeWord(open)}`, openKey) : fromModule !== null ? because('namedByModule') : because('namedByClass'),
       });
       const id = context.factId('application', key);
       const built = buildFacts.get(module);

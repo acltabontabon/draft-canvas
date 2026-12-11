@@ -60,6 +60,8 @@ describe('what the Spring Boot reader chooses to read', () => {
       'orders/build.gradle.kts',
       'orders/src/main/resources/application-prod.properties',
       'orders/src/main/resources/application.yml',
+      // Read for one thing: the name an application gives itself there when its own files set none.
+      'orders/src/main/resources/bootstrap.yml',
       'orders/src/main/resources/config/application.yaml',
       'orders/src/main/java/com/shop/Orders.java',
       'orders/src/main/java/com/shop/package-info.java',
@@ -80,7 +82,7 @@ describe('the fuller project: three applications in a multi-module Gradle build'
 
   it('reads an outline of it: applications, how each is organised, entry points, clients, channels, stores', async () => {
     const snapshot = await read(files);
-    expect(snapshot.providers).toEqual([{ id: 'spring', version: 2 }]);
+    expect(snapshot.providers).toEqual([{ id: 'spring', version: 3 }]);
     expect(unread(snapshot)).toEqual([]);
     expect(outline(snapshot)).toEqual([
       'application notifications',
@@ -822,8 +824,8 @@ describe('from the overview to a diagram', () => {
     expect(named(room('config').nodes)).toEqual(['component ClockConfig', 'component auditTrail', 'component clock']);
     // Each shape cites where it was read, and an inferred module says it is inferred where a person reads it.
     expect(shape(app).evidence).toEqual([
-      { path: 'orders-api/src/main/java/com/shop/orders/OrdersApplication.java', basis: 'observed', symbol: 'OrdersApplication', commit: 'a1b2c3d4', line: 11, explanation: 'Named by spring.application.name in its default configuration.', source: 'src_shop', via: 'spring/2' },
-      { path: 'orders-api/src/main/resources/application.yml', basis: 'observed', symbol: 'spring.application.name', commit: 'a1b2c3d4', line: 3, explanation: 'Named by spring.application.name in its default configuration.', source: 'src_shop', via: 'spring/2' },
+      { path: 'orders-api/src/main/java/com/shop/orders/OrdersApplication.java', basis: 'observed', symbol: 'OrdersApplication', commit: 'a1b2c3d4', line: 11, explanation: 'Named by spring.application.name in its default configuration.', source: 'src_shop', via: 'spring/3' },
+      { path: 'orders-api/src/main/resources/application.yml', basis: 'observed', symbol: 'spring.application.name', commit: 'a1b2c3d4', line: 3, explanation: 'Named by spring.application.name in its default configuration.', source: 'src_shop', via: 'spring/3' },
     ]);
     expect(shape(factOf(snapshot, 'module', 'web', 'orders-api')).evidence![0]).toMatchObject({ basis: 'inferred', explanation: "A package directly under the application's base package; a naming convention, not a declared boundary." });
 

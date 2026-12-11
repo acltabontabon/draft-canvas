@@ -39,6 +39,7 @@ to run are in [Contributing](../../CONTRIBUTING.md); implementation rules in
 | `npm run starters:fixtures` | Refresh the vendored starter snapshot in `tests/fixtures/starters/` |
 | `npm run perf`, `perf:*` | Benchmarks and the release gate; see [Performance](performance.md) |
 | `npm run adoption:compare` | ELK/Ajv comparison harness |
+| `npm run replay:sources -- --repo <clone>` | Replay a repository's merged pull requests through the source readers and `changes`; see [Replaying a repository](source-readers.md#replaying-a-repository) |
 | `npx tsx e2e/docs-screenshots.ts` | Regenerate guide screenshots |
 
 `desktop:rust` needs the desktop web build (`desktop:web`) first.

@@ -29,11 +29,12 @@ Usage
   draftcanvas review --base <revision> [--repo <folder>] [--fail-on error|warning|info|never] [--output <file.md>] [--json]
       For a pull request: what every diagram in the repository changes about the architecture
       since the base revision, as Markdown. Reads the repository's history; runs no git.
-  draftcanvas changes [<diagram>] --base <revision> [--repo <folder>] [--source <id or name>] [--scope <sub-path>] [--output <file.md>] [--json]
+  draftcanvas changes [<diagram>] --base <revision> [--repo <folder>] [--source <id or name>] [--scope <sub-path>] [--brief] [--output <file.md>] [--json]
       For a pull request: what the source reads differently since the base revision, for every
       diagram connected to it (or the one named), as Markdown. The same change records the editor
       reviews: new in, no longer found in, reads differently in. --source says which of a
-      diagram's connected sources the repository is, when it lists more than one. Reads the
+      diagram's connected sources the repository is, when it lists more than one. --brief writes
+      one line in place of the report when nothing in it is to be looked at. Reads the
       repository's history; runs no git, and changes no diagram.
   draftcanvas render <diagram> [--output <file.svg>] [--theme light|dark] [--view <ids>] [--transparent]
       The diagram as SVG. The same bytes on every machine.

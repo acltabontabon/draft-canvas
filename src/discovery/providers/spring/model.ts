@@ -232,7 +232,8 @@ export const ANNOTATIONS: Readonly<Record<string, readonly string[]>> = {
   TransactionalEventListener: [`${SPRING}.transaction.event.TransactionalEventListener`],
   ApplicationModuleListener: [`${SPRING}.modulith.events.ApplicationModuleListener`, `${SPRING}.modulith.ApplicationModuleListener`],
   Scheduled: [`${SPRING}.scheduling.annotation.Scheduled`],
-  FeignClient: [`${SPRING}.cloud.openfeign.FeignClient`],
+  // The second is the name it had before Spring Cloud OpenFeign: an upgrade across it changes an import, not what is declared.
+  FeignClient: [`${SPRING}.cloud.openfeign.FeignClient`, `${SPRING}.cloud.netflix.feign.FeignClient`],
   HttpExchange: [`${EXCHANGE}.HttpExchange`],
   GetExchange: [`${EXCHANGE}.GetExchange`],
   PostExchange: [`${EXCHANGE}.PostExchange`],
