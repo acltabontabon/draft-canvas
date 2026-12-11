@@ -43,6 +43,10 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **A technology with no logo is written on its shape** — "Kotlin + Ktor", "Go, gRPC" or
+  "In-house rules engine" used to show as the same plain mark, with the words only in Details. They
+  are now written under the shape's name wherever it has a line for them, and a shape sized by an
+  agent or by Arrange is given that line. A product with a logo is still its logo.
 - **An agent knows how to draw before its first call** — A connected agent is now shown every
   operation with its arguments, each shape type by name, and how long a name and a description
   read well, where it was shown one tool and had to ask twice. The Draft Canvas skill says what it

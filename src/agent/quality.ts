@@ -16,7 +16,7 @@
 
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { boundaryHeaderTextBox, naturalArchitectureSize, type DescribeContext } from '../nodes/describe';
-import { nodeTechnologyIcon, technologyMarkBounds } from '../nodes/technology';
+import { nodeTechnologyIcon, technologyMarkBounds, technologyWritten } from '../nodes/technology';
 import { isC4Element } from '../depth/c4';
 import { TEXT_SIZES } from '../render/text/fonts';
 import { captionSizer } from './place';
@@ -110,7 +110,7 @@ export function smallestFontPresent(nodes: readonly DraftNode[], edges: readonly
     if (node.type === 'note' || node.type === 'text' || node.type === 'code') consider(TEXT_SIZES.noteBody);
     if (isC4Element(node)) {
       if (node.description) consider(TEXT_SIZES.nodeDescription);
-      if (node.technology && !nodeTechnologyIcon(node)) consider(TEXT_SIZES.nodeTechnology);
+      if (node.technology && (!nodeTechnologyIcon(node) || technologyWritten(node))) consider(TEXT_SIZES.nodeTechnology);
     }
   }
   for (const edge of edges) {
