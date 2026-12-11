@@ -55,6 +55,9 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **Fewer connector labels cut short** — When the arrangement chosen for an agent's new diagram
+  leaves a connector too short for its words, the same arrangement with more room is tried and
+  kept where it shows them, hides nothing more and crosses nothing more.
 - **A long fan stands in two lines** — One shape calling six or more that call nothing else used
   to be drawn as a single file, a strip down a diagram taller than the screen. A new diagram from
   an agent now staggers them in two lines where that fits the screen clearly better and crosses

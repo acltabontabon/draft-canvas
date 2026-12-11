@@ -294,6 +294,34 @@ function chooseArrangement(
     if (hasLabelledTrunk(row.placed) && !pastDeadline()) keepRow(judge({ ...found, peers: 'layer', fans: 'unlabelled' }));
     if (hasSharedSideTrunk(row.placed) && !pastDeadline()) keepRow(judge({ ...found, peers: 'layer', fans: 'unshared' }));
   }
+  // Words cut short or left out. A connector's label is drawn on its line, and a line shorter than
+  // its words shows them with an ellipsis, or not at all. It hides nothing the gate counts (the
+  // connector is there, and says what it is on hover), so an arrangement that cut a caption was as
+  // good as one that did not, and the receipt's advice was to arrange again, which laid out the
+  // same thing. The same arrangement a spacing roomier, and without a shared trunk where it has one,
+  // is judged beside it: kept where it shows more of the words, hides nothing more and crosses
+  // nothing more.
+  if (best && !starter && !pastDeadline()) {
+    const cut = (c: Candidate) => proportionFindings(c.placed, ctx).filter((finding) => finding.kind === 'hidden-caption').length;
+    const chosen = best as Candidate;
+    const before = cut(chosen);
+    if (before > 0) {
+      const errorsOnly = (c: Candidate) => ({ report: { errors: c.found.errors, warnings: [] }, fit: c.fit });
+      const roomier = chosen.layout.spacing === 'compact' ? ('comfortable' as const) : chosen.layout.spacing === 'comfortable' ? ('spacious' as const) : undefined;
+      const { fans: _fans, ...plain } = chosen.layout;
+      const layouts: LayoutSpec[] = [
+        ...(roomier ? [{ ...chosen.layout, spacing: roomier }] : []),
+        ...(hasLabelledTrunk(chosen.placed) ? [{ ...plain, fans: 'unlabelled' as const }] : []),
+      ];
+      for (const layout of layouts) {
+        if (pastDeadline()) break;
+        const shown = judge(layout);
+        if (cut(shown) >= before || isBetterCandidate(errorsOnly(chosen), errorsOnly(shown)) || shown.legibility.crossings > chosen.legibility.crossings) continue;
+        best = shown;
+        break;
+      }
+    }
+  }
   // A hub that calls many shapes which call nothing: all of them in one file make a strip down a
   // view taller than a screen. The same arrangement with the fan staggered in two files is judged
   // beside it, and kept where it hides nothing more, crosses nothing more and fits a screen
