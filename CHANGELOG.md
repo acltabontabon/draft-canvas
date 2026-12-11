@@ -44,6 +44,10 @@ account, no server that sees a diagram, and no method you have to follow.
 - **A build file that does not parse is no longer read as a removal** — A `pom.xml` whose tags
   stop matching is read up to there and said to be not read to its end. What it declares after
   that is not compared, where it used to read as no longer found.
+- **Large changes are arranged in about half the time** — An agent's change, a new diagram from an
+  agent and what you add from the Sources panel routed every connector again for each arrangement
+  they tried. A change of fifty shapes now gets twice as far in the time it has, and comes out
+  with fewer connectors left crossing a shape.
 
 ## [2.0.0-rc.1] - 2026-12-11
 

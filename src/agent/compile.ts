@@ -24,6 +24,7 @@ import type { DescribeContext } from '../nodes/describe';
 import { reviewFile } from './review';
 import { adviceFor } from './advice';
 import { routingPlan } from '../edges/bundles';
+import { withRouteMemo } from '../edges/edgeRoutes';
 
 export interface Composed {
   text: string;
@@ -45,7 +46,9 @@ export interface ComposeOptions {
 
 export function compose(raw: unknown, diagramId: string, options: ComposeOptions = {}): Composed {
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
-  return withDeadline(deadline, () => composeWithin(raw, diagramId, options.report ?? silent, options.starter));
+  // Every candidate arrangement and every repair of one draws the whole view again: a route already
+  // worked out in this run is kept for it (see `applyUpdate`).
+  return withRouteMemo(() => withDeadline(deadline, () => composeWithin(raw, diagramId, options.report ?? silent, options.starter)));
 }
 
 function composeWithin(raw: unknown, diagramId: string, report: Report, starter?: AgentStarter): Composed {
