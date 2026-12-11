@@ -1205,6 +1205,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Proposal previews follow the same rule. `ProposalPanel.tsx` sets `uiStore.proposalPreview` from
   its dry run and clears it on Accept, Reject, Dismiss, Close, proposal switches and document switches.
   Accept is the only `applyToFile` that commits the proposal.
+- Whatever tries one arrangement after another keeps its routes for the run (`withRouteMemo` in
+  `edges/edgeRoutes.ts`): `applyUpdate`, `compose`, Arrange and Tidy up do. A candidate redraws the
+  whole view, almost all of it as the one before did; without it every route is worked out again.
 - Keep `src/agent/` free of React, the store and DOM access, including module-load side effects.
   The worker must load without `document` or `window`; preserve worker-safe dependencies.
 - Tool schemas come from `src/agent/schema.ts`. Regenerate `src-tauri/mcp/tools.json` with

@@ -132,9 +132,10 @@ export function routedCaption(
 /** The caption key only when there is one, so inputs without stay byte-identical. */
 const withCaption = (caption: string | undefined) => (caption ? { caption } : {});
 
-/** How many routes have been worked out from scratch — counted, so a test can hold a layout job to
- *  working each out once (`withRouteMemo`) on any machine. */
-export const routeWork = { computed: 0 };
+/** How many routes have been worked out from scratch, and how many were asked for through the cache
+ *  (`edgeRoutes`) — counted, so a test can hold a layout job to working each out once
+ *  (`withRouteMemo`) on any machine. */
+export const routeWork = { computed: 0, asked: 0 };
 
 /** Routes a connector from scratch, exactly as both renderers draw it. Uncached: for a gesture's
  *  frames, whose inputs no later frame repeats. */
@@ -210,6 +211,7 @@ export function withRouteMemo<T>(work: () => T): T {
 
 /** A connector's routes, from the shared cache when anything has already worked them out. */
 export function edgeRoutes(inputs: EdgeRouteInputs, scope: PlanScope = 'canvas'): EdgeRoutes {
+  routeWork.asked += 1;
   const key = keyOf(inputs);
   const known = SHARED.get(key) ?? (scope === 'transient' ? jobRoutes?.get(key) : undefined);
   if (known) return known;

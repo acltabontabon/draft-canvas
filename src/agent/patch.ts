@@ -98,6 +98,7 @@ import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, fl
 import { pastDeadline, relaxLayoutAnchors, repairAnchors } from './route';
 import { arrangeView, fitGroups, placeBeside, placeInGroup, readArrange, scopeOf } from './arrange';
 import { arrangeFreshRoom } from './compile';
+import { withRouteMemo } from '../edges/edgeRoutes';
 import { asDrawn, checkQuality, isBetterReport, isClean, type QualityIssue, type QualityReport } from './quality';
 import { moveInside, moveOutside } from './restructure';
 import { newFindings, REVIEW_LIMIT, reviewView } from './review';
@@ -269,7 +270,22 @@ function laterAdd(ops: readonly unknown[]): (problem: { path: string; message: s
 /** What an agent is told to do about a position lock: it is the person's, and so is undoing it. */
 const UNLOCK_ADVICE = 'Only they can unlock it (Unlock position, in ⌘K).';
 
+/**
+ * Applies an `update_diagram` request to `file`, in the view at `path`.
+ *
+ * It keeps the routes it works out for as long as it runs (`withRouteMemo`), as the editor's Arrange
+ * and Tidy up do. Repairing a layout tries one anchoring after another and draws every connector of
+ * the view for each, almost all of them exactly as the candidate before drew them; without this
+ * every one was routed again. Adding an overview of 50 shapes and 63 connectors spent two thirds of
+ * its time routing connectors it had already routed, and inside the time an agent's change is
+ * given it got through less than half the repairs it now does. Routing is pure in its inputs, so
+ * the result is the one it would have been; only how far a deadline lets it get differs.
+ */
 export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknown, rawLayout: unknown, rawScope: unknown = undefined): PatchResult {
+  return withRouteMemo(() => applyUpdateWithin(file, path, rawOps, rawLayout, rawScope));
+}
+
+function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown, rawLayout: unknown, rawScope: unknown): PatchResult {
   const problems = new Problems();
   const r = new Reader(problems);
   // Only a list of operations Draft Canvas made itself, from its own reading of a connected source,
