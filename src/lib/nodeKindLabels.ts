@@ -87,6 +87,9 @@ export const ARTIFACT_KIND_OPTION_LABELS: Record<ArtifactKind, string> = {
   config: 'Config',
   secret: 'Secret',
   certificate: 'Certificate',
+  package: 'Package',
+  schema: 'Schema',
+  policy: 'Policy',
 };
 
 export const COMPONENT_KIND_OPTION_LABELS: Record<ComponentKind, string> = {

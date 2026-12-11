@@ -39,6 +39,9 @@ const NAMES: Record<NodeCategory, string> = {
   config: 'Config',
   secret: 'Secret',
   certificate: 'Certificate',
+  package: 'Package',
+  schema: 'Schema',
+  policy: 'Policy',
   generic: 'Generic',
 };
 

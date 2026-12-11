@@ -160,6 +160,9 @@
       "component:port": {
         "art": "a1322cz91xr4mm7"
       },
+      "artifact": {
+        "builtin": true
+      },
       "artifact:file": {
         "art": "a0s0o2cz1xq83sl"
       },

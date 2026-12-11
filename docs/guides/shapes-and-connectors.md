@@ -17,13 +17,13 @@ in its toolbar.
 | Queue | `Q` | Queue, Topic, Stream |
 | Actor | `A` | Human, System, Device, Group, Third Party, AI Agent |
 | Component | `M` | Generic, Module, Adapter, Port |
-| Artifact | | File, Config, Secret, Certificate |
+| Artifact | | File, Config, Secret, Certificate, Package, Schema, Policy |
 | Junction | `J` | |
 | Boundary | `B` | See [Boundaries](#boundaries) |
 | Text / Note / Code | `T` / `N` / `C` | |
 
 **Shapes**, at the end of the toolbar, finds a shape by what you would call it: `cache`, `user`,
-`load balancer`, `cdn`, `tls`, `pod`. A technology gives its shape, with its logo where there is
+`load balancer`, `cdn`, `tls`, `sdk`, `openapi`, `iam role`, `pod`. A technology gives its shape, with its logo where there is
 one: `kafka` gives a Queue that is a Kafka stream, `redis` a cache, `spring` a Service built with
 Spring. The same names work in `⌘K` (**Add Load Balancer**, **Add TLS Certificate**).
 
@@ -32,7 +32,11 @@ or run **Turn into Queue** and the like from `⌘K`. Its name, connectors, flows
 
 Use **External** for a service you don't own. For a sidecar, put the service and a Proxy in a
 Boundary (`pod` gives you one). Draw an **Artifact** when a config, secret or certificate is part
-of what you are explaining.
+of what you are explaining. A **Package** is a library, SDK or image several services are built
+with, so the coupling between them shows; a **Schema** is the shape of an API or a message that
+two sides agree on; a **Policy** is a rule that grants or denies, such as an IAM role.
+
+![The seven kinds of Artifact side by side: a file, a config, a secret, a certificate, a package drawn as a parcel, a schema and a policy.](../media/guides/artifact-kinds.png)
 
 ![A CDN forwarding to a load balancer that distributes to three instances of an API, with the config, secret and certificate each one uses.](../media/guides/shapes-by-name.png)
 

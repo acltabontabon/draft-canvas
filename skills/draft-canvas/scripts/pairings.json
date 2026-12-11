@@ -35,6 +35,9 @@
   "config": "config",
   "secret": "secret",
   "certificate": "certificate",
+  "package": "package",
+  "schema": "schema",
+  "policy": "policy",
   "junction": "junction",
   "microservice": "service",
   "application": "service",
@@ -61,6 +64,18 @@
   "key": "secret",
   "credential": "secret",
   "cert": "certificate",
+  "library": "package",
+  "sdk": "package",
+  "container-image": "package",
+  "docker-image": "package",
+  "contract": "schema",
+  "api-spec": "schema",
+  "openapi": "schema",
+  "protobuf": "schema",
+  "iam-role": "policy",
+  "iam-policy": "policy",
+  "rbac": "policy",
+  "network-policy": "policy",
   "api-gateway": "gateway",
   "external": "external",
   "external-service": "external",
@@ -188,6 +203,16 @@
    "command",
    "query"
   ],
+  "actor>package": [
+   "writes",
+   "reads",
+   "uses"
+  ],
+  "actor>policy": [
+   "writes",
+   "reads",
+   "uses"
+  ],
   "actor>proxy": [
    "calls",
    "http",
@@ -199,6 +224,11 @@
    "http",
    "command",
    "query"
+  ],
+  "actor>schema": [
+   "writes",
+   "reads",
+   "uses"
   ],
   "actor>secret": [
    "writes",
@@ -275,6 +305,16 @@
    "command",
    "query"
   ],
+  "agent>package": [
+   "writes",
+   "reads",
+   "uses"
+  ],
+  "agent>policy": [
+   "writes",
+   "reads",
+   "uses"
+  ],
   "agent>proxy": [
    "calls",
    "http",
@@ -286,6 +326,11 @@
    "http",
    "command",
    "query"
+  ],
+  "agent>schema": [
+   "writes",
+   "reads",
+   "uses"
   ],
   "agent>searchIndex": [
    "searches",
@@ -495,6 +540,20 @@
    "readsWrites",
    "dependsOn"
   ],
+  "component>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "component>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
   "component>port": [
    "uses",
    "calls",
@@ -526,6 +585,13 @@
    "query",
    "event",
    "compensates",
+   "dependsOn"
+  ],
+  "component>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "component>searchIndex": [
@@ -761,6 +827,16 @@
    "command",
    "query"
   ],
+  "device>package": [
+   "writes",
+   "reads",
+   "uses"
+  ],
+  "device>policy": [
+   "writes",
+   "reads",
+   "uses"
+  ],
   "device>proxy": [
    "calls",
    "http",
@@ -777,6 +853,11 @@
    "http",
    "command",
    "query"
+  ],
+  "device>schema": [
+   "writes",
+   "reads",
+   "uses"
   ],
   "device>secret": [
    "writes",
@@ -907,6 +988,20 @@
    "readsWrites",
    "dependsOn"
   ],
+  "external>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "external>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
   "external>port": [
    "calls",
    "implements",
@@ -937,6 +1032,13 @@
    "query",
    "event",
    "compensates",
+   "dependsOn"
+  ],
+  "external>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "external>searchIndex": [
@@ -1091,6 +1193,20 @@
    "reads",
    "writes"
   ],
+  "gateway>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "gateway>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
   "gateway>port": [
    "calls",
    "implements",
@@ -1111,6 +1227,13 @@
   "gateway>scheduler": [
    "routes",
    "calls",
+   "dependsOn"
+  ],
+  "gateway>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "gateway>searchIndex": [
@@ -1231,6 +1354,20 @@
    "reads",
    "writes"
   ],
+  "loadBalancer>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "loadBalancer>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
   "loadBalancer>port": [
    "calls",
    "implements",
@@ -1251,6 +1388,13 @@
   "loadBalancer>scheduler": [
    "routes",
    "calls",
+   "dependsOn"
+  ],
+  "loadBalancer>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "loadBalancer>searchIndex": [
@@ -1329,6 +1473,70 @@
   ],
   "objectStorage>worker": [
    "reads"
+  ],
+  "package>component": [
+   "reads",
+   "dependsOn"
+  ],
+  "package>external": [
+   "reads",
+   "dependsOn"
+  ],
+  "package>gateway": [
+   "reads",
+   "dependsOn"
+  ],
+  "package>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "package>proxy": [
+   "reads",
+   "dependsOn"
+  ],
+  "package>scheduler": [
+   "reads",
+   "dependsOn"
+  ],
+  "package>service": [
+   "reads",
+   "dependsOn"
+  ],
+  "package>worker": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>component": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>external": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>gateway": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>proxy": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>scheduler": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>service": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>worker": [
+   "reads",
+   "dependsOn"
   ],
   "port>component": [
    "implementedBy"
@@ -1439,6 +1647,20 @@
    "reads",
    "dependsOn"
   ],
+  "proxy>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "proxy>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
   "proxy>port": [
    "calls",
    "implements",
@@ -1459,6 +1681,13 @@
   "proxy>scheduler": [
    "routes",
    "calls",
+   "dependsOn"
+  ],
+  "proxy>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "proxy>searchIndex": [
@@ -1642,6 +1871,20 @@
    "readsWrites",
    "dependsOn"
   ],
+  "scheduler>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "scheduler>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
   "scheduler>port": [
    "calls",
    "implements",
@@ -1662,6 +1905,13 @@
   "scheduler>scheduler": [
    "triggers",
    "calls",
+   "dependsOn"
+  ],
+  "scheduler>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "scheduler>searchIndex": [
@@ -1695,6 +1945,38 @@
   "scheduler>worker": [
    "triggers",
    "calls",
+   "dependsOn"
+  ],
+  "schema>component": [
+   "reads",
+   "dependsOn"
+  ],
+  "schema>external": [
+   "reads",
+   "dependsOn"
+  ],
+  "schema>gateway": [
+   "reads",
+   "dependsOn"
+  ],
+  "schema>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "schema>proxy": [
+   "reads",
+   "dependsOn"
+  ],
+  "schema>scheduler": [
+   "reads",
+   "dependsOn"
+  ],
+  "schema>service": [
+   "reads",
+   "dependsOn"
+  ],
+  "schema>worker": [
+   "reads",
    "dependsOn"
   ],
   "secret>component": [
@@ -1833,6 +2115,20 @@
    "readsWrites",
    "dependsOn"
   ],
+  "service>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "service>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
   "service>port": [
    "calls",
    "implements",
@@ -1863,6 +2159,13 @@
    "query",
    "event",
    "compensates",
+   "dependsOn"
+  ],
+  "service>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "service>searchIndex": [
@@ -2096,6 +2399,20 @@
    "readsWrites",
    "dependsOn"
   ],
+  "worker>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "worker>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
   "worker>port": [
    "calls",
    "implements",
@@ -2126,6 +2443,13 @@
    "query",
    "event",
    "compensates",
+   "dependsOn"
+  ],
+  "worker>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "worker>searchIndex": [

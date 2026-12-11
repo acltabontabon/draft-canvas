@@ -21,7 +21,7 @@ import { CONTRAST } from '../render/style/scheme';
 import { artShapes, drawnBounds, isWords } from '../render/style/art';
 import { artSlotOf, shapeKindOf } from '../document/style';
 import { BOUNDARY_HEADER_HEIGHT } from '../document/boundaryHeader';
-import { ADAPTER_BODY_INSET, ARTIFACT_GLYPH_WIDTH, DS_GLYPH_HEIGHT, DS_GLYPH_TOP, MODULE_GLYPH_WIDTH, PORT_GLYPH_WIDTH, SCHEDULER_GLYPH_WIDTH, dataStoreGlyphTop, dataStoreScale, isGlyphComponentKind, isGlyphServiceKind, isGlyphShape, setWordsMeasure } from '../document/dataStoreGeometry';
+import { ADAPTER_BODY_INSET, ARTIFACT_GLYPH_WIDTH, PARCEL_DEPTH_X, PARCEL_DEPTH_Y, DS_GLYPH_HEIGHT, DS_GLYPH_TOP, MODULE_GLYPH_WIDTH, PORT_GLYPH_WIDTH, SCHEDULER_GLYPH_WIDTH, dataStoreGlyphTop, dataStoreScale, isGlyphComponentKind, isGlyphServiceKind, isGlyphShape, setWordsMeasure } from '../document/dataStoreGeometry';
 import { queueTubeSpan } from '../document/queueGeometry';
 import { HATCH_STEP, HATCH_TOWARD_CANVAS, HATCH_WIDTH } from '../render/hatch';
 import { roughenPath } from '../render/roughness/roughPath';
@@ -168,6 +168,9 @@ const ARTIFACT_KIND_LABELS: Partial<Record<ArtifactKind, string>> = {
   config: 'CONFIG',
   secret: 'SECRET',
   certificate: 'CERTIFICATE',
+  package: 'PACKAGE',
+  schema: 'SCHEMA',
+  policy: 'POLICY',
 };
 const DATABASE_KIND_LABELS: Partial<Record<DatabaseKind, string>> = {
   sql: 'SQL',
@@ -1574,10 +1577,11 @@ function glyphCaption(
 
 /**
  * An Artifact is drawn the way a Data Store is: a compact glyph, its name and kind underneath. The
- * glyph is always the same sheet with its corner turned, because all four kinds are a document of
- * some sort; what is drawn on the sheet says which. Nothing here is a card with a cap or a
- * cylinder, so a config beside the service that reads it can never be mistaken for a second
- * service or a second store.
+ * glyph is the same sheet with its corner turned for every kind that is a document of some sort,
+ * and what is drawn on the sheet says which. A Package is the one kind that is not a document, so
+ * it is the one kind that is not a sheet: a carton (`parcelGlyph`). Nothing here is a card with a
+ * cap or a cylinder, so a config beside the service that reads it can never be mistaken for a
+ * second service or a second store.
  */
 function artifact(node: DraftNode, ctx: DescribeContext): Shape[] {
   const palette = accentOf(ctx.theme, node.accent ?? 'neutral');
@@ -1599,6 +1603,8 @@ function artifactGlyph(node: DraftNode, ctx: DescribeContext, palette: AccentPal
   const fold = 11;
   const stroke: Stroke = { color: palette.line, width: 1.5 };
   const mark: Stroke = { color: palette.chip, width: 1.4, linecap: 'round' };
+
+  if (node.artifactKind === 'package') return parcelGlyph(node, ctx, { x, y, w, h }, palette, stroke, mark);
 
   const sheet = [
     `M${x + r},${y}`,
@@ -1622,10 +1628,102 @@ function artifactGlyph(node: DraftNode, ctx: DescribeContext, palette: AccentPal
   ];
 }
 
+type Corner = { x: number; y: number };
+
+/**
+ * A Package: a sealed carton, seen from a little above and to one side, in the box the sheet would
+ * have had. Its front face is the box's own left and bottom edges and its far edges the box's top
+ * and right, so the glyph's anchor points are on the carton exactly as they are on a sheet; only
+ * two corners are cut, each by less than the sheet's turned one.
+ *
+ * Three things make it a parcel and not a crate or a cube: the tape that runs over the lid and a
+ * short way down the front, the seam it covers, and the address label low on the front face, which
+ * is the family's ruled lines again, two short ones this time.
+ */
+function parcelGlyph(
+  node: DraftNode,
+  ctx: DescribeContext,
+  box: { x: number; y: number; w: number; h: number },
+  palette: AccentPalette,
+  stroke: Stroke,
+  mark: Stroke,
+): Shape[] {
+  const { x, y, w, h } = box;
+  const profile = ctx.style.hand;
+  // How far the carton goes back: across, and up. Kept in proportion on a box too narrow for the
+  // full glyph, so the lid never swallows the front.
+  const across = Math.min(PARCEL_DEPTH_X, w * 0.22);
+  const up = PARCEL_DEPTH_Y;
+  const front = x + w - across;
+  const lid = y + up;
+
+  // The carton's seven corners, each moved by the hand once and then shared by every line that
+  // meets there. Put through `roughOutline` as separate paths, the outline's corners would move and
+  // the edges drawn inside it would not, and at Sketch the lid came away from the box.
+  const at = (index: number, px: number, py: number): Corner => ({
+    x: px + jitter(node.id, index * 2, profile.outline),
+    y: py + jitter(node.id, index * 2 + 1, profile.outline),
+  });
+  const frontTopLeft = at(0, x, lid);
+  const backTopLeft = at(1, x + across, y);
+  const backTopRight = at(2, x + w, y);
+  const backBottomRight = at(3, x + w, y + h - up);
+  const frontBottomRight = at(4, front, y + h);
+  const frontBottomLeft = at(5, x, y + h);
+  const frontTopRight = at(6, front, lid);
+
+  const to = (p: Corner) => `L${p.x},${p.y}`;
+  /** A corner turned on a small radius: in along one edge, out along the next. */
+  const turned = (from: Corner, corner: Corner, next: Corner, r: number) => {
+    const toward = (other: Corner) => {
+      const length = Math.hypot(other.x - corner.x, other.y - corner.y) || 1;
+      return { x: corner.x + ((other.x - corner.x) / length) * r, y: corner.y + ((other.y - corner.y) / length) * r };
+    };
+    const into = toward(from);
+    const out = toward(next);
+    return `L${into.x},${into.y} Q${corner.x},${corner.y} ${out.x},${out.y}`;
+  };
+  // Only the two corners that are the box's own are turned, as a sheet's are. The four where the
+  // carton's faces meet stay sharp: they are folds in card.
+  const outline = [
+    `M${frontTopLeft.x},${frontTopLeft.y}`,
+    to(backTopLeft),
+    turned(backTopLeft, backTopRight, backBottomRight, 2.5),
+    to(backBottomRight),
+    to(frontBottomRight),
+    turned(frontBottomRight, frontBottomLeft, frontTopLeft, 2.5),
+    // Back to the start by name: the bow pass draws the runs it is given and drops a bare `Z`,
+    // which left the carton without its left edge at Draft and Sketch.
+    to(frontTopLeft),
+    'Z',
+  ].join(' ');
+  // The three edges that meet at the front face's top right corner.
+  const lidEdge = `M${frontTopLeft.x},${frontTopLeft.y} ${to(frontTopRight)} ${to(frontBottomRight)}`;
+  const sideEdge = `M${frontTopRight.x},${frontTopRight.y} ${to(backTopRight)}`;
+  // Tape: over the lid from the back edge to the front one, then a short way down the face.
+  const tapeBack = { x: (backTopLeft.x + backTopRight.x) / 2, y: (backTopLeft.y + backTopRight.y) / 2 };
+  const tapeFront = { x: (frontTopLeft.x + frontTopRight.x) / 2, y: (frontTopLeft.y + frontTopRight.y) / 2 };
+  const tape = `M${tapeBack.x},${tapeBack.y} ${to(tapeFront)} L${tapeFront.x},${tapeFront.y + 8}`;
+  const labelTop = y + h - 13;
+  const label = `M${x + 6},${labelTop} H${x + 16} M${x + 6},${labelTop + 5.5} H${x + 12}`;
+
+  // The corners are already where the hand put them; what is left is the bow of each straight run.
+  const bowed = (d: string, key: string) => roughenPath(d, `${node.id}:${key}`, 0, profile.bow);
+  const fold: Stroke = { color: palette.line, width: 1.2 };
+  return [
+    { t: 'path', d: bowed(outline, 'carton'), fill: palette.fill, stroke },
+    { t: 'path', d: bowed(lidEdge, 'lid'), fill: 'none', stroke: fold },
+    { t: 'path', d: bowed(sideEdge, 'side'), fill: 'none', stroke: fold },
+    { t: 'path', d: `${tape} ${label}`, fill: 'none', stroke: mark },
+  ];
+}
+
 /**
  * What is written on the sheet. A file is ruled lines. A config is two sliders, set differently: a
  * thing with values someone chose. A secret is a key. A certificate is a line of text over a seal
- * with its two ribbon tails, the one part of a paper certificate everyone recognises.
+ * with its two ribbon tails, the one part of a paper certificate everyone recognises. A schema is a
+ * pair of braces: the shape of something, with nothing in it. A policy is a shield with a tick, a
+ * thing that lets through what it allows.
  */
 function artifactMark(
   kind: ArtifactKind,
@@ -1667,6 +1765,38 @@ function artifactMark(
         { t: 'path', d: `M${cx - 2.6},${cy + 3.5} L${cx - 4.2},${cy + 10.5} M${cx + 2.6},${cy + 3.5} L${cx + 4.2},${cy + 10.5}`, fill: 'none', stroke: mark },
         { t: 'ellipse', cx, cy, rx: seal, ry: seal, fill: palette.fill, stroke: { color: palette.chip, width: 1.4 } },
         { t: 'ellipse', cx, cy, rx: 1.5, ry: 1.5, fill: palette.chip },
+      ];
+    }
+    case 'schema': {
+      // Each brace is one stroke: a hook, the spine, the cusp at the middle, and back.
+      const cx = x + w / 2;
+      const top = y + 17;
+      const mid = y + 26;
+      const bottom = y + 35;
+      const brace = (side: 1 | -1) => {
+        const spine = cx + side * 6.5;
+        const hook = cx + side * 3.5;
+        const cusp = cx + side * 9.5;
+        return `M${hook},${top} Q${spine},${top} ${spine},${top + 3} V${mid - 2.5} Q${spine},${mid} ${cusp},${mid} Q${spine},${mid} ${spine},${mid + 2.5} V${bottom - 3} Q${spine},${bottom} ${hook},${bottom}`;
+      };
+      return [{ t: 'path', d: `${brace(-1)} ${brace(1)}`, fill: 'none', stroke: mark }];
+    }
+    case 'policy': {
+      const cx = x + w / 2;
+      const top = y + 15.5;
+      const half = 8;
+      const shield = [
+        `M${cx},${top}`,
+        `L${cx + half},${top + 3}`,
+        `V${top + 9.5}`,
+        `Q${cx + half},${top + 17} ${cx},${top + 20.5}`,
+        `Q${cx - half},${top + 17} ${cx - half},${top + 9.5}`,
+        `V${top + 3}`,
+        'Z',
+      ].join(' ');
+      return [
+        { t: 'path', d: shield, fill: palette.fill, stroke: { color: palette.chip, width: 1.4 } },
+        { t: 'path', d: `M${cx - 3.6},${top + 10.2} L${cx - 1},${top + 12.8} L${cx + 3.8},${top + 7.4}`, fill: 'none', stroke: mark },
       ];
     }
     default:

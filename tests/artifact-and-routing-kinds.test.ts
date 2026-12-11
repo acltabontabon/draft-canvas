@@ -5,6 +5,7 @@ import { convertedNode } from '../src/document/convert';
 import { boxForKind, createDocument, createNode, defaultSizeFor, displayNameFor } from '../src/document/factory';
 import { LIMITS } from '../src/document/limits';
 import { addNodes } from '../src/document/operations';
+import { PARCEL_DEPTH_X, PARCEL_DEPTH_Y } from '../src/document/dataStoreGeometry';
 import { anchorBandOf } from '../src/document/queueGeometry';
 import { isLinkable } from '../src/document/sequenceLinks';
 import { kindForTechnology } from '../src/document/technologyKind';
@@ -111,6 +112,15 @@ describe('Artifact', () => {
     expect(trafficRoleOf(artifact)).toBe('excluded');
   });
 
+  it('keeps every kind an artifact to the rules, whatever its caption says', () => {
+    for (const artifactKind of ARTIFACT_KINDS) {
+      const node = createNode({ type: 'artifact', artifactKind, x: 0, y: 0 });
+      expect(baseCategory(categoryOf(node)), artifactKind).toBe('artifact');
+      expect(capabilityFor(categoryOf(node), 'service'), artifactKind).toEqual(capabilityFor('artifact', 'service'));
+      expect(trafficRoleOf(node), artifactKind).toBe('excluded');
+    }
+  });
+
   it.each([
     ['artifact', 'reads', 'reads', 'read by'],
     ['config', 'reads', 'configured by', 'configures'],
@@ -120,6 +130,13 @@ describe('Artifact', () => {
     ['certificate', 'reads', 'presents', 'presented by'],
     ['certificate', 'uses', 'trusts', 'trusted by'],
     ['certificate', 'writes', 'issues', 'issued by'],
+    ['package', 'reads', 'built with', 'built into'],
+    ['package', 'writes', 'publishes', 'published by'],
+    ['schema', 'reads', 'conforms to', 'describes'],
+    ['schema', 'writes', 'defines', 'defined by'],
+    ['schema', 'uses', 'validates against', 'validates'],
+    ['policy', 'reads', 'governed by', 'governs'],
+    ['policy', 'uses', 'enforces', 'enforced by'],
   ] as const)('a connector to a %s that %s reads "%s", and "%s" drawn from it', (kind, semantic, active, passive) => {
     expect(relationLabel(semantic, 'service', kind)).toBe(active);
     expect(relationLabel(semantic, kind, 'service')).toBe(passive);
@@ -173,6 +190,52 @@ describe('Artifact', () => {
     const node = createNode({ type: 'artifact', x: 0, y: 0 });
     const band = anchorBandOf(node)!;
     expect(band.right! - band.left!).toBeLessThan(node.width / 2);
+  });
+
+  /** A glyph's paths where they are drawn: out of the group that scales and places the glyph. */
+  const drawnPaths = (node: ReturnType<typeof createNode>, style: 'clean' | 'sketch' = 'clean') =>
+    describeNode(node, describeContext(LIGHT, style)).shapes.flatMap((shape) => {
+      if (shape.t !== 'group') return [];
+      const scale = shape.scale ?? 1;
+      const move = shape.translate ?? { x: 0, y: 0 };
+      return shape.children.flatMap((child) =>
+        child.t === 'path'
+          ? [{ filled: child.fill !== 'none', points: [...child.d.matchAll(/(-?\d+(?:\.\d+)?)[ ,](-?\d+(?:\.\d+)?)/g)].map((pair) => ({ x: Number(pair[1]) * scale + move.x, y: Number(pair[2]) * scale + move.y })) }]
+          : [],
+      );
+    });
+
+  it('draws a Package as a carton that fills the box a sheet would, so its points are on it', () => {
+    const sheet = createNode({ type: 'artifact', artifactKind: 'config', x: 0, y: 0, text: 'orders-sdk' });
+    const carton = createNode({ type: 'artifact', artifactKind: 'package', x: 0, y: 0, text: 'orders-sdk' });
+    // Same box, same band: nothing that routes or lays out can tell the two apart.
+    expect({ width: carton.width, height: carton.height }).toEqual({ width: sheet.width, height: sheet.height });
+    const band = anchorBandOf(carton)!;
+    expect(band).toEqual(anchorBandOf(sheet));
+
+    const outline = drawnPaths(carton).find((path) => path.filled)!;
+    const xs = outline.points.map((point) => point.x);
+    const ys = outline.points.map((point) => point.y);
+    // The carton reaches all four edges of the band its anchors are spread along...
+    expect(Math.min(...xs)).toBeCloseTo(band.left!, 1);
+    expect(Math.max(...xs)).toBeCloseTo(band.right!, 1);
+    expect(Math.min(...ys)).toBeCloseTo(band.top, 1);
+    expect(Math.max(...ys)).toBeCloseTo(band.bottom, 1);
+    // ...and the two corners it cuts are shallower than the sheet's turned one (11).
+    expect(PARCEL_DEPTH_X).toBeLessThan(11);
+    expect(PARCEL_DEPTH_Y).toBeLessThan(11);
+  });
+
+  it('keeps the carton in one piece when it is drawn by hand', () => {
+    const carton = createNode({ id: 'pkg', type: 'artifact', artifactKind: 'package', x: 0, y: 0, text: 'orders-sdk' });
+    const [outline, lid, side] = drawnPaths(carton, 'sketch');
+    const key = (point: { x: number; y: number }) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`;
+    const corners = new Set(outline!.points.map(key));
+    // The lid's and the side's edges start and end on corners the outline itself passes through:
+    // roughened apart, the outline's corners moved and these did not.
+    expect(corners.has(key(lid!.points[0]!))).toBe(true);
+    expect(corners.has(key(lid!.points.at(-1)!))).toBe(true);
+    expect(corners.has(key(side!.points.at(-1)!))).toBe(true);
   });
 });
 
@@ -258,6 +321,19 @@ describe('shapes by name', () => {
     ['yaml', 'Config'],
     ['tls', 'TLS Certificate'],
     ['cert', 'Certificate'],
+    ['package', 'Package'],
+    ['npm', 'Package'],
+    ['library', 'Library'],
+    ['sdk', 'SDK'],
+    ['docker image', 'Container Image'],
+    ['schema', 'Schema'],
+    ['openapi', 'OpenAPI Spec'],
+    ['proto', 'Protobuf'],
+    ['avro', 'Event Schema'],
+    ['policy', 'Policy'],
+    ['iam', 'IAM Role'],
+    ['rbac', 'RBAC Rule'],
+    ['nacl', 'Network Policy'],
     ['jwt', 'Token'],
     ['api key', 'API Key'],
     ['pod', 'Pod'],
