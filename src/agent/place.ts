@@ -670,7 +670,9 @@ export function arrangeParts(parts: RoomParts, layout: LayoutSpec, ctx: Describe
               ? { id: n.id, width: Math.max(n.width, along), height: before + n.height, lead: before + lineAcross(n), ...parent }
               : { id: n.id, width: before + n.width, height: Math.max(n.height, along), lead: before + lineAcross(n), ...parent };
           }
-          return { id: n.id, width: n.width, height: n.height, ...parent, ...(band ? { band: (band.top + band.bottom) / 2 } : {}), ...(memberNotes.has(n.id) ? { first: true } : {}) };
+          // Reading down, a glyph's middle is what lines up with its row, not the middle of the box
+          // that holds it and its words.
+          return { id: n.id, width: n.width, height: n.height, ...parent, ...(band ? { band: (band.top + band.bottom) / 2 } : {}), ...(band && !right ? { alongLead: (band.top + band.bottom) / 2 } : {}), ...(memberNotes.has(n.id) ? { first: true } : {}) };
         }),
       groups: [...groups.values()].map((g) => ({
         id: g.id,

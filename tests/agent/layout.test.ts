@@ -26,6 +26,31 @@ describe('layered layout', () => {
     expect(isotonic([0, 100], [1, 1], [10])).toEqual([0, 100]);
   });
 
+  it('lines a row up on each drawing\'s middle, not on the middle of the box around it', () => {
+    // A store is a glyph at the top of its box with its words under it: 114 deep, its cylinder's
+    // middle 36 down. Read down the page beside two cards, it stood with the box's middle on theirs,
+    // and the cylinder a dozen pixels above the row.
+    const out = layoutGraph({
+      boxes: [{ id: 'hub', width: 176, height: 68 }, { id: 'store', width: 120, height: 114, alongLead: 36 }, { id: 'card', width: 176, height: 68 }],
+      groups: [],
+      edges: [{ id: 'a', source: 'hub', target: 'store' }, { id: 'b', source: 'hub', target: 'card' }],
+      direction: 'down',
+      spacing: { layer: 104, sibling: 54, pad: 36, component: 108 },
+    });
+    const store = out.boxes.get('store')!;
+    const card = out.boxes.get('card')!;
+    expect(store.y + 36).toBe(card.y + 34);
+    // Reading across, the same boxes are centred as they were: their line is `band`, across the flow.
+    const across = layoutGraph({
+      boxes: [{ id: 'hub', width: 176, height: 68 }, { id: 'store', width: 120, height: 114 }, { id: 'card', width: 176, height: 68 }],
+      groups: [],
+      edges: [{ id: 'a', source: 'hub', target: 'store' }, { id: 'b', source: 'hub', target: 'card' }],
+      direction: 'right',
+      spacing: { layer: 104, sibling: 54, pad: 36, component: 108 },
+    });
+    expect(across.boxes.get('store')!.x + 60).toBe(across.boxes.get('card')!.x + 88);
+  });
+
   it('puts a chain on one straight line in the reading direction', () => {
     const doc = build({
       nodes: ['a', 'b', 'c', 'd'].map((id) => service(id)),
