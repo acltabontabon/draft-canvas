@@ -38,6 +38,11 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **Shapes in a row sit level** — In a diagram that reads down the page, a Data Store or another
+  shape drawn as a glyph stood a little above the cards beside it, its box centred on theirs. Its
+  drawing is centred on them now. Arrange and agents' diagrams both. A view is also turned the
+  other way when that reads better and fits the screen better, each by a little, where it used to
+  need one of them by a lot.
 - **A step an agent adds to a path goes into the path** — When an agent puts a new shape between
   two that were connected (a gateway between an app and its API), what stands past it slides along
   to make room, as **Make room** does, and the new shape sits on the line. It used to be set down
