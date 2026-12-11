@@ -38,6 +38,11 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **What an agent adds lands beside what it belongs with** — Each shape an agent adds to a diagram
+  is placed beside the shape it connects to, on the end of the row that shape's other targets
+  stand in when there is one, and the way the diagram already reads. Several added at once used to
+  be set down together in one row, often far from all of them. When there is no good place for
+  one, the agent is told so with the arrange that makes room, where it was told nothing was wrong.
 
 #### Fixed
 

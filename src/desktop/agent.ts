@@ -613,6 +613,8 @@ function receiptCounts(result: Extract<JobResult, { kind: 'update' }>) {
     ...(result.counts.arranged ? { arranged: result.counts.arranged } : {}),
     ...advisoriesReceipt(result.advisories, 5),
     quality: qualityReceipt('touched', result.quality),
+    // The change went in, but what it added fits badly (`changeWarnings`): the arrange that fixes it.
+    ...(result.suggestedOp && !result.problems.length ? { suggestedOp: result.suggestedOp } : {}),
     ...(result.legibility ? { legibility: legibilityReceipt(result.legibility, result.proportion) } : {}),
   };
 }

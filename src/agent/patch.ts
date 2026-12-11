@@ -94,9 +94,11 @@ import {
   type RoomContext,
   type RoomSpec,
 } from './input';
-import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, measureContext, noteNode, placeBlock, placeRoom, sizeToFit } from './place';
+import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, measureContext, noteNode, placeBlock, placeRoom, sizeToFit, spacingOf, type PlacedRoom } from './place';
 import { pastDeadline, relaxLayoutAnchors, repairAnchors } from './route';
-import { arrangeView, fitGroups, placeBeside, placeInGroup, readArrange, scopeOf } from './arrange';
+import { arrangeView, fitGroups, placeBeside, placeInGroup, readArrange, readingDirectionOf, scopeOf } from './arrange';
+import { legibilityOf, type Legibility } from './legibility';
+import { disturbedBy, updateMetrics, usualLength } from './metrics';
 import { arrangeFreshRoom } from './compile';
 import { withRouteMemo } from '../edges/edgeRoutes';
 import { asDrawn, checkQuality, isBetterReport, isClean, type QualityIssue, type QualityReport } from './quality';
@@ -443,7 +445,10 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       // A newly-added block has nothing manual to preserve, so peer sizing defaults on for it even
       // when the request's own top-level layout (also `arrange`'s base, which defaults it off) left
       // the field unset.
-      const blockLayout: LayoutSpec = { ...layout, normalizePeerSizes: layout.normalizePeerSizes ?? true };
+      // And it reads the way the view already does, when the request names no direction: a new
+      // target in a view that reads down the page went to its caller's right, across the flow.
+      const reads = layout.directionChosen || !view.edges.length ? layout.direction : readingDirectionOf(view);
+      const blockLayout: LayoutSpec = { ...layout, direction: reads, normalizePeerSizes: layout.normalizePeerSizes ?? true };
       view = addToView(view, room, blockLayout, ctx, touched, advisories);
       // The per-request caps bound one batch; the document's own limits are file-wide, across every
       // room. Validation would otherwise drop what is over them on the next open, silently — so an
@@ -1504,11 +1509,117 @@ function grownInPlace(view: DraftDocument, node: DraftNode, width: number, heigh
 }
 
 /**
- * Adds new elements without moving existing ones: the new part is laid out on its own, then placed
- * as one block beside the existing element it connects to most — inside that element's boundary
- * when the new elements belong there, which grows to hold them.
+ * The parts one add's new elements are placed as: each set of new elements that are connected to one
+ * another, in the order the existing elements they hang off stand along the reading direction.
+ *
+ * An add was placed as one block beside the one element it connected to most. Three new shapes for
+ * three different elements (a cache for the app, a provider and a queue for the API) were laid out
+ * as a row of strangers and set down wherever a row that long was free, a screen away from all
+ * three, with a connector trailing back to each.
+ */
+function partsOf(view: DraftDocument, room: RoomSpec, direction: LayoutSpec['direction']): RoomSpec[] {
+  const fresh = [...room.nodes.map((n) => n.id), ...room.groups.map((g) => g.id)];
+  if (fresh.length < 2 || view.nodes.length === 0) return [room];
+  const existing = new Map(view.nodes.map((n) => [n.id, n]));
+  const leader = new Map(fresh.map((id) => [id, id]));
+  const find = (id: string): string => {
+    let at = id;
+    while (leader.get(at) !== at) at = leader.get(at) as string;
+    return at;
+  };
+  const join = (a: string, b: string | undefined) => {
+    if (b !== undefined && leader.has(a) && leader.has(b)) leader.set(find(a), find(b));
+  };
+  for (const e of room.relationships) join(e.from, e.to);
+  for (const n of room.nodes) join(n.id, n.group);
+  for (const g of room.groups) join(g.id, g.parent);
+
+  // Each connected set's host: the existing element most of its connectors run to. Between equals,
+  // the one that feeds it (the set goes downstream of what calls it), then by id.
+  const reach = new Map<string, Map<string, { count: number; feeds: number }>>();
+  const loose: RoomSpec['relationships'] = [];
+  for (const e of room.relationships) {
+    const inside = leader.has(e.from) ? e.from : leader.has(e.to) ? e.to : undefined;
+    if (inside === undefined) {
+      loose.push(e);
+      continue;
+    }
+    const outside = inside === e.from ? e.to : e.from;
+    if (leader.has(outside) || !existing.has(outside)) continue;
+    const hosts = reach.get(find(inside)) ?? new Map<string, { count: number; feeds: number }>();
+    const host = hosts.get(outside) ?? { count: 0, feeds: 0 };
+    hosts.set(outside, { count: host.count + 1, feeds: host.feeds + (outside === e.from ? 1 : 0) });
+    reach.set(find(inside), hosts);
+  }
+  const hostOf = (set: string) =>
+    [...(reach.get(set) ?? [])].sort((a, b) => b[1].count - a[1].count || b[1].feeds - a[1].feeds || (a[0] < b[0] ? -1 : 1))[0]?.[0];
+
+  // One part per connected set, each placed in turn: a second new target of one service finds the
+  // first already there and joins it (`addBlock`'s line), as a row of that service's targets. Laid
+  // out together they were two strangers side by side along the flow, one reading as the other's.
+  const blocks = new Map<string, { host?: string; ids: Set<string> }>();
+  for (const id of fresh) {
+    const set = find(id);
+    const host = hostOf(set);
+    const block = blocks.get(set) ?? { ...(host ? { host } : {}), ids: new Set<string>() };
+    block.ids.add(id);
+    blocks.set(set, block);
+  }
+  if (blocks.size < 2 && !loose.length) return [room];
+  const along = (block: { host?: string }) => {
+    const host = block.host ? existing.get(block.host) : undefined;
+    return host ? (direction === 'right' ? host.x : host.y) : Number.POSITIVE_INFINITY;
+  };
+  const ordered = [...blocks.values()].sort((a, b) => along(a) - along(b));
+  const empty = { flows: [], notes: [], sequences: [] };
+  const parts: RoomSpec[] = ordered.map((block) => ({
+    ...room,
+    ...empty,
+    nodes: room.nodes.filter((n) => block.ids.has(n.id)),
+    groups: room.groups.filter((g) => block.ids.has(g.id)),
+    relationships: room.relationships.filter((e) => block.ids.has(e.from) || block.ids.has(e.to)),
+  }));
+  // Connectors between elements that were both there already belong to no block.
+  if (loose.length) parts.push({ ...room, ...empty, nodes: [], groups: [], relationships: loose });
+  // Flows, notes and sequences may be about anything this add brought: they go in once it is all there.
+  const last = parts[parts.length - 1] as RoomSpec;
+  parts[parts.length - 1] = { ...last, flows: room.flows, notes: room.notes, sequences: room.sequences };
+  return parts;
+}
+
+/**
+ * Adds new elements without moving existing ones, each part of them (`partsOf`) beside the existing
+ * element it belongs with.
  */
 function addToView(
+  view: DraftDocument,
+  room: RoomSpec,
+  layout: LayoutSpec,
+  ctx: ReturnType<typeof measureContext>,
+  touched: Set<string>,
+  advisories: string[],
+): DraftDocument {
+  let next = view;
+  for (const part of partsOf(view, room, layout.direction)) next = addBlock(next, part, layout, ctx, touched, advisories);
+  return next;
+}
+
+/** One place to try a new part: beside `host`, reading `direction`. */
+interface Attempt {
+  host?: string;
+  direction: LayoutSpec['direction'];
+  /** Only straight ahead of the host, on its line (`placeBlock`'s `ahead`). */
+  squarely?: boolean;
+  /** Only on the end of the line the host's other targets stand in: past `node`, or before it. */
+  beside?: { node: DraftNode; before: boolean; gap: number };
+}
+
+/**
+ * Adds one part of an add: laid out on its own, then placed as one block beside the existing
+ * element it connects to most — inside that element's boundary when the new elements belong there,
+ * which grows to hold them.
+ */
+function addBlock(
   view: DraftDocument,
   room: RoomSpec,
   layout: LayoutSpec,
@@ -1547,18 +1658,78 @@ function addToView(
   };
   // Into an empty view, the flows that come with it say what the main path is (see `arrangeFreshRoom`).
   const fresh = view.nodes.length === 0 && bridging.length === 0;
-  const block = spec.nodes.length || spec.groups.length ? (fresh ? arrangeFreshRoom({ ...spec, flows: room.flows }, layout, ctx) : placeRoom(spec, layout, ctx)) : undefined;
-  if (block) advisories.push(...block.advisories);
+  // Laid out along the direction it is placed in: tried across the flow, a part of two is turned
+  // too, where it used to be set down across the flow still standing along it.
+  const hasBlock = spec.nodes.length > 0 || spec.groups.length > 0;
+  const blocks = new Map<LayoutSpec['direction'], PlacedRoom>();
+  const blockFor = (direction: LayoutSpec['direction']): PlacedRoom | undefined => {
+    if (!hasBlock) return undefined;
+    let made = blocks.get(direction);
+    if (!made) {
+      const turned = { ...layout, direction };
+      made = fresh ? arrangeFreshRoom({ ...spec, flows: room.flows }, turned, ctx) : placeRoom(spec, turned, ctx);
+      blocks.set(direction, made);
+    }
+    return made;
+  };
   // The existing elements the new part connects to, most connections first: where it may go.
   const weight = new Map<string, number>();
+  const feeds = new Map<string, number>();
   for (const e of bridging) {
     const outside = existingIds.has(e.from) ? e.from : e.to;
     weight.set(outside, (weight.get(outside) ?? 0) + 1);
+    if (outside === e.from && newIds.has(e.to)) feeds.set(outside, (feeds.get(outside) ?? 0) + 1);
   }
-  const hosts = [...weight.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([id]) => id);
+  // Between equals, the one that feeds the new part: it goes downstream of what calls it. By id
+  // alone, a gateway added between an app and its API was hosted by the API (a before w) and set
+  // down upstream of it, behind the app that calls it.
+  const hosts = [...weight.entries()].sort((a, b) => b[1] - a[1] || (feeds.get(b[0]) ?? 0) - (feeds.get(a[0]) ?? 0) || (a[0] < b[0] ? -1 : 1)).map(([id]) => id);
 
-  /** The new part set beside `host` (reading `direction`), and every connector to it anchored. */
-  const placeWith = (host: string | undefined, direction: LayoutSpec['direction'], notes: string[]): DraftDocument => {
+  /** Whether the new part feeds `host` more than it is fed by it: it then goes upstream of it. */
+  const feedsHost = (host: string | undefined) => bridging.filter((e) => e.to === host).length > bridging.filter((e) => e.from === host).length;
+
+  /**
+   * The ends of the line `host`'s other targets stand in (its callers, for a part that feeds it):
+   * the nearest ones ahead of it that share a stretch of the reading direction. The end the host
+   * stands nearer comes first, so the line stays under it.
+   */
+  const lineEnds = (host: string): NonNullable<Attempt['beside']>[] => {
+    const hostNode = view.nodes.find((n) => n.id === host);
+    if (!hostNode) return [];
+    const upstream = feedsHost(host);
+    const right = layout.direction === 'right';
+    const start = (n: DraftNode) => (right ? n.x : n.y);
+    const end = (n: DraftNode) => (right ? n.x + n.width : n.y + n.height);
+    const across = (n: DraftNode) => (right ? n.y + n.height / 2 : n.x + n.width / 2);
+    const byId = new Map(view.nodes.map((n) => [n.id, n]));
+    const ahead = [
+      ...new Set(
+        view.edges
+          .filter((e) => (upstream ? e.target : e.source) === host)
+          .map((e) => byId.get(upstream ? e.source : e.target))
+          .filter((n): n is DraftNode => !!n && n.id !== host && n.type !== 'group' && (upstream ? end(n) <= start(hostNode) : start(n) >= end(hostNode))),
+      ),
+    ];
+    if (!ahead.length) return [];
+    const nearest = ahead.reduce((a, b) => (Math.abs(start(b) - start(hostNode)) < Math.abs(start(a) - start(hostNode)) ? b : a));
+    const line = ahead.filter((n) => start(n) < end(nearest) && end(n) > start(nearest)).sort((a, b) => across(a) - across(b));
+    const first = line[0] as DraftNode;
+    const last = line[line.length - 1] as DraftNode;
+    // As far apart as the line's own shapes stand, within reason; a line of one is given the usual gap.
+    const second = line[line.length - 2];
+    const between = second ? (right ? last.y - second.y - second.height : last.x - second.x - second.width) : spacingOf(layout).sibling;
+    const gap = Math.max(32, Math.min(120, Math.round(between)));
+    const ends = [{ node: last, before: false, gap }, { node: first, before: true, gap }];
+    return across(hostNode) < (across(first) + across(last)) / 2 ? ends.reverse() : ends;
+  };
+
+  /**
+   * The new part set beside its host (reading `direction`), and every connector to it anchored.
+   * `undefined` when the attempt names one spot (`squarely`, `beside`) and it is taken.
+   */
+  const placeWith = (attempt: Attempt, notes: string[]): DraftDocument | undefined => {
+    const { host, direction } = attempt;
+    const block = blockFor(direction);
     const placedNodes: DraftNode[] = [];
     if (block) {
       const hostNode = host ? view.nodes.find((n) => n.id === host) : undefined;
@@ -1576,11 +1747,17 @@ function addToView(
         }),
       );
       const gap = Math.max(72, captionRoom + 40);
-      const feedsHost = bridging.filter((e) => e.to === host).length > bridging.filter((e) => e.from === host).length;
       const touching = bridging.filter((e) => e.from === host || e.to === host).map((e) => block.nodes.find((n) => n.id === (e.from === host ? e.to : e.from)))[0];
       const meets = touching ? lineOf(touching) : undefined;
-      const origin =
-        (hostNode ? placeBlock(view, hostNode, size, direction, hostGroup, gap, feedsHost, [], meets && { x: meets.x - minX, y: meets.y - minY }) : undefined) ?? freeOriginFor(view, size);
+      const lead = meets && { x: meets.x - minX, y: meets.y - minY };
+      const spot = attempt.beside
+        ? // On the end of the line its host's other targets stand in, across the flow, level with them.
+          placeBlock(view, attempt.beside.node, size, direction === 'right' ? 'down' : 'right', hostGroup, attempt.beside.gap, attempt.beside.before, [], lead, 'ahead')
+        : hostNode
+          ? placeBlock(view, hostNode, size, direction, hostGroup, gap, feedsHost(host), [], lead, attempt.squarely ? 'ahead' : 'square')
+          : undefined;
+      if (!spot && (attempt.beside || attempt.squarely)) return undefined;
+      const origin = spot ?? freeOriginFor(view, size);
       for (const n of block.nodes) {
         const moved = { ...n, x: Math.round(n.x - minX + origin.x), y: Math.round(n.y - minY + origin.y) };
         if (!moved.parentId && hostGroup && intoExisting.some((s) => s.id === n.id)) moved.parentId = hostGroup;
@@ -1599,27 +1776,60 @@ function addToView(
     return { ...candidate, edges: [...candidate.edges, ...cross] };
   };
 
-  // Local repair before any refusal: beside the best-connected element in the reading direction,
-  // then across it, then beside the next ones. Only the new part ever moves; the most readable
-  // candidate is kept (the first clean one ends the search).
+  // Where the new part may go, best first. Straight ahead of the element it connects to most, on
+  // its line. Failing that, on the end of the line that element's other targets already stand in:
+  // a third subscriber goes beside the two that are there, not round the back of the topic. Then
+  // anywhere beside it (`placeBlock`), across the reading direction, and beside the next elements.
+  // Only the new part ever moves; the most readable candidate is kept (the first clean one that
+  // keeps it close ends the search).
   const other = layout.direction === 'right' ? 'down' : 'right';
-  const tries: { host?: string; direction: LayoutSpec['direction'] }[] = hosts.length
-    ? [{ host: hosts[0], direction: layout.direction }, ...(block ? [{ host: hosts[0], direction: other as LayoutSpec['direction'] }] : []), ...hosts.slice(1, 3).map((host) => ({ host, direction: layout.direction }))]
+  const main = hosts[0];
+  const tries: Attempt[] = main
+    ? [
+        ...(hasBlock ? [{ host: main, direction: layout.direction, squarely: true }, ...lineEnds(main).map((beside) => ({ host: main, direction: layout.direction, beside }))] : []),
+        { host: main, direction: layout.direction },
+        ...(hasBlock ? [{ host: main, direction: other as LayoutSpec['direction'] }] : []),
+        ...hosts.slice(1, 3).map((host) => ({ host, direction: layout.direction })),
+      ]
     : [{ direction: layout.direction }];
   const judged = new Set([...newIds, ...room.relationships.map((e) => e.id)]);
-  let best: { view: DraftDocument; report: QualityReport; notes: string[] } | undefined;
+  // How far a candidate leaves the new part from what it connects to (`metrics.ts`): a spot that is
+  // free but a screen away, or behind the shape that calls it, is passed over for a nearer one.
+  //
+  // And what it does to the lines that were already there. A spot is free when no shape stands in
+  // it, but a connector may run through it, and that connector is then drawn another way: set down
+  // in the space a line ran over, a new shape sent that line the long way round the whole diagram
+  // and across another. Nothing judged it, since only what the edit adds is checked.
+  let usual: number | undefined;
+  let was: Legibility | undefined;
+  const wasEdges = new Set(view.edges.map((e) => e.id));
+  const strainOf = (candidate: DraftDocument) => {
+    usual ??= usualLength(view);
+    was ??= legibilityOf(view.nodes, view.edges);
+    const change = updateMetrics(view, candidate, layout.direction, usual);
+    const now = legibilityOf(candidate.nodes, candidate.edges);
+    // A new connector across an old one counts here too: a spot without the crossing is better.
+    const crossings = Math.max(0, now.crossings - was.crossings);
+    return change.farAdded.length + change.longConnectors.length + change.backward.length + change.offPath.length + disturbedBy(was, now, wasEdges).length + crossings;
+  };
+  let best: { view: DraftDocument; report: QualityReport; strain: number; notes: string[]; direction: LayoutSpec['direction'] } | undefined;
   for (const attempt of tries) {
     if (best && pastDeadline()) break;
     const notes: string[] = [];
-    const candidate = placeWith(attempt.host, attempt.direction, notes);
+    const candidate = placeWith(attempt, notes);
+    if (!candidate) continue;
     if (tries.length === 1) {
-      best = { view: candidate, report: { errors: [], warnings: [] }, notes };
+      best = { view: candidate, report: { errors: [], warnings: [] }, strain: 0, notes, direction: attempt.direction };
       break;
     }
     const report = checkQuality(candidate.nodes, candidate.edges, ctx, judged);
-    if (!best || isBetterReport(report, best.report)) best = { view: candidate, report, notes };
-    if (isClean(report)) break;
+    const strain = strainOf(candidate);
+    // Readable first, as ever; between two as readable, the one that keeps the new part close.
+    if (!best || isBetterReport(report, best.report) || (!isBetterReport(best.report, report) && strain < best.strain)) best = { view: candidate, report, strain, notes, direction: attempt.direction };
+    if (isClean(report) && strain === 0) break;
   }
+  const block = blockFor(best!.direction);
+  if (block) advisories.push(...block.advisories);
   advisories.push(...best!.notes);
   let next = best!.view;
   // New connectors may release provisional layout pins for a simpler readable picture; every

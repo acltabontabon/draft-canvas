@@ -18,6 +18,7 @@ import { defaultSizeFor } from '../document/factory';
 import { bandWords } from '../document/queueGeometry';
 import type { DraftEdge, DraftNode } from '../document/types';
 import type { DescribeContext } from '../nodes/describe';
+import type { Legibility } from './legibility';
 import { lineOf } from './place';
 import { proportionFindings } from './proportion';
 import { drawnRoute } from './route';
@@ -154,10 +155,12 @@ const BACKWARD_SLACK = 24;
 export interface UpdateMetrics {
   /** Added shapes set down far from everything they connect to. */
   farAdded: string[];
-  /** New connectors far longer than the view's connectors were. */
+  /** Connectors to a new shape far longer than the view's connectors were. */
   longConnectors: string[];
-  /** New connectors that point back against the way the view reads. */
+  /** Connectors to or from a new shape that point back against the way the view reads. */
   backward: string[];
+  /** New shapes on the way from one shape that was there to another, but not standing between them. */
+  offPath: string[];
 }
 
 const gapBetween = (a: DraftNode, b: DraftNode) =>
@@ -170,19 +173,25 @@ const median = (values: number[]) => {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 };
 
+/** How long a view's connectors usually are, as drawn: what a new one is long against. */
+export function usualLength(view: View): number {
+  return median(
+    visibleEdges(view.edges)
+      .map((edge) => drawnRoute(edge, view.nodes, view.edges))
+      .flatMap((route) => (route && route.points.length > 1 ? [lengthOf(route.points)] : [])),
+  );
+}
+
 /**
  * What an edit did to a view's picture: `before` as it was, `after` with the edit applied, read in
  * the direction `before` reads. Only what the edit added is judged, against what was already there.
+ * `usual` is `usualLength(before)`, for a caller judging several candidates against one view.
  */
-export function updateMetrics(before: View, after: View, direction: Direction): UpdateMetrics {
+export function updateMetrics(before: View, after: View, direction: Direction, usual = usualLength(before)): UpdateMetrics {
   const was = new Set(before.nodes.map((node) => node.id));
   const wasEdge = new Set(before.edges.map((edge) => edge.id));
   const byId = new Map(after.nodes.map((node) => [node.id, node]));
   const edges = visibleEdges(after.edges);
-  const lengthIn = (view: View, edge: DraftEdge) => {
-    const route = drawnRoute(edge, view.nodes, view.edges);
-    return route && route.points.length > 1 ? lengthOf(route.points) : undefined;
-  };
 
   const farAdded: string[] = [];
   for (const node of after.nodes) {
@@ -194,12 +203,14 @@ export function updateMetrics(before: View, after: View, direction: Direction): 
     if (neighbours.length && Math.min(...neighbours.map((other) => gapBetween(node, other))) > FAR_ADDED) farAdded.push(node.id);
   }
 
-  const usual = median(visibleEdges(before.edges).map((edge) => lengthIn(before, edge)).filter((length): length is number => length !== undefined));
   const longConnectors: string[] = [];
   const backward: string[] = [];
   for (const edge of edges) {
-    if (wasEdge.has(edge.id)) continue;
-    const length = lengthIn(after, edge);
+    // A connector between two shapes that were both there runs as far as they stand apart, whichever
+    // way that is: only where a new shape was put can make one long or turn it round.
+    if (wasEdge.has(edge.id) || (was.has(edge.source) && was.has(edge.target))) continue;
+    const route = drawnRoute(edge, after.nodes, after.edges, undefined, byId);
+    const length = route && route.points.length > 1 ? lengthOf(route.points) : undefined;
     if (length !== undefined && length > Math.max(usual * 2, LONG_CONNECTOR)) longConnectors.push(edge.id);
     const source = byId.get(edge.source);
     const target = byId.get(edge.target);
@@ -209,11 +220,49 @@ export function updateMetrics(before: View, after: View, direction: Direction): 
     // Beside its source across the flow is neither forward nor back; behind it by more than that is.
     if (along < -BACKWARD_SLACK && -along > across / 2) backward.push(edge.id);
   }
-  return { farAdded, longConnectors, backward };
+  // A step put into a path: called by a shape that was there and calling one that was there and
+  // stands ahead of the first. It reads as a step only between the two; beside or past either, the
+  // path doubles back through it.
+  const start = (node: DraftNode) => (direction === 'right' ? node.x : node.y);
+  const end = (node: DraftNode) => (direction === 'right' ? node.x + node.width : node.y + node.height);
+  const offPath: string[] = [];
+  for (const node of after.nodes) {
+    if (was.has(node.id) || !formOf(node)) continue;
+    const callers = edges.filter((edge) => edge.target === node.id && was.has(edge.source)).flatMap((edge) => byId.get(edge.source) ?? []);
+    const callees = edges.filter((edge) => edge.source === node.id && was.has(edge.target)).flatMap((edge) => byId.get(edge.target) ?? []);
+    const through = callers.some((caller) => callees.some((callee) => callee !== caller && start(callee) >= end(caller) && !(start(node) >= end(caller) && end(node) <= start(callee))));
+    if (through) offPath.push(node.id);
+  }
+  return { farAdded, longConnectors, backward, offPath };
+}
+
+/**
+ * The connectors that were there before an edit and read worse for it: one that now goes the long
+ * way round, has no clear line, or crosses a connector it did not cross. `before` and `after` are
+ * the view's legibility either side of the edit, `was` the connectors it already had.
+ *
+ * A spot is free for a new shape when no shape stands in it. A connector may still run through it,
+ * and is then drawn another way: a provider set down in the space a line ran over sent that line
+ * under the whole diagram and across another, and since an edit is judged on what it adds, nothing
+ * saw it.
+ */
+export function disturbedBy(before: Legibility, after: Legibility, was: ReadonlySet<string>): string[] {
+  const pair = (ids: readonly [string, string]) => [...ids].sort().join('\u0000');
+  const crossed = new Set(before.crossed.map(pair));
+  const out = new Set<string>();
+  for (const id of after.detours) if (was.has(id) && !before.detours.includes(id)) out.add(id);
+  for (const id of after.unresolved) if (was.has(id) && !before.unresolved.includes(id)) out.add(id);
+  for (const ids of after.crossed) {
+    if (was.has(ids[0]) && was.has(ids[1]) && !crossed.has(pair(ids))) {
+      out.add(ids[0]);
+      out.add(ids[1]);
+    }
+  }
+  return [...out];
 }
 
 /** Every measure of a view that says something is wrong, by name: empty when it reads as made well. */
-export function failingOf(metrics: ViewMetrics | UpdateMetrics): string[] {
+export function failingOf(metrics: ViewMetrics | UpdateMetrics | Record<string, unknown>): string[] {
   return Object.entries(metrics)
     .filter(([, value]) => Array.isArray(value) && value.length > 0)
     .map(([name]) => name);

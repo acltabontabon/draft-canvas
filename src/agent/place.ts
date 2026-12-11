@@ -9,7 +9,6 @@
 import { familyKindOf } from '../document/dataStoreGeometry';
 import { technologyKindPatch } from '../document/technologyKind';
 import { capabilityFor, categoryOf, inferRelationship, isSyncPairing } from '../document/connectorSemantics';
-import { relationshipCaptionLabel } from '../document/edgeSemantics';
 import { createAttachment, createDocument, createEdge, createNode, defaultSizeFor } from '../document/factory';
 import { createFlow, setFlowVariantOf } from '../document/flow';
 import { DEFAULTS } from '../document/limits';
@@ -20,10 +19,10 @@ import { roomOf } from '../depth/tree';
 import { layoutGraph, LayoutError, type Direction, type LayoutEdge } from '../layout/layered';
 import { assignAnchors, MIN_LABELLED_FAN, type AnchorRect, type TitleSpan } from '../layout/anchors';
 import { compatibilityKey } from '../edges/bundles';
-import { routedLabel } from '../edges/edgeRoutes';
+import { routedCaption, routedLabel } from '../edges/edgeRoutes';
+import { connectorWordsSize } from '../edges/labelLayout';
 import { boundaryHeaderTextBox, nameLineCount, naturalArchitectureSize, naturalCodeSize, naturalNoteHeight, naturalTextSize, type DescribeContext, sizingContext } from '../nodes/describe';
-import { FONTS, LINE_HEIGHTS } from '../render/text/fonts';
-import { layoutText } from '../render/text/layout';
+import { FONTS } from '../render/text/fonts';
 import { getMeasurer } from '../render/text/measure';
 import { BAND, BOUNDARY_HEADER, INNER_BAND, BOUNDARY_HEADER_TITLE_ONLY, BOUNDARY_PAD, GUTTER } from './compose';
 import { AgentError } from './errors';
@@ -35,8 +34,6 @@ import { applyRoutes } from './placement';
 import { applyPlaces } from './placeExplicit';
 
 const SPACING_FACTOR = { compact: 0.8, comfortable: 1, spacious: 1.3 } as const;
-/** How wide a connector's caption may grow before it wraps — the canvas's own chip limit. */
-const EDGE_LABEL_MAX = 220;
 
 export interface PlacedRoom {
   nodes: DraftNode[];
@@ -386,15 +383,9 @@ export function connectorFor(spec: RelationshipSpec, source: DraftNode, target: 
  * alone, a named action with none was judged as its caption, a box no renderer draws.
  */
 export function edgeLabelSize(edge: DraftEdge, source: DraftNode, target: DraftNode, ctx: DescribeContext): { width: number; height: number } {
-  const text = routedLabel(edge) ?? (edge.semantic ? relationshipCaptionLabel(edge.semantic, { source: categoryOf(source), target: categoryOf(target) }) : '');
-  if (!text) return { width: 0, height: 0 };
-  const layout = layoutText(text, {
-    font: FONTS.edgeLabel,
-    maxWidth: EDGE_LABEL_MAX,
-    lineHeight: FONTS.edgeLabel.size * LINE_HEIGHTS.label,
-    measurer: ctx.measurer,
-  });
-  return { width: Math.ceil(layout.width) + 12, height: Math.ceil(layout.height) + 6 };
+  // Exactly the words the canvas draws, measured as it measures them (`connectorWordsSize`).
+  const size = connectorWordsSize(routedLabel(edge)?.trim() || undefined, routedCaption(edge, categoryOf(source), categoryOf(target)), ctx.measurer);
+  return { width: Math.ceil(size.width), height: Math.ceil(size.height) };
 }
 
 /** Where a connector meets a shape along one side: the side's axis coordinate (y for left/right). */
@@ -902,6 +893,13 @@ export function placeBlock(
   /** Where, from the block's top-left, the connector to the host meets it: set on the host's own
    *  line, so the connector between them runs straight. The block's middle when not given. */
   lead?: { x: number; y: number },
+  /**
+   * Which spots, in what order. `slide` (as it always was): along the side ahead before any other
+   * side. `square`: the side ahead and the two across it squarely first, then slid, and the side
+   * behind the host last. `ahead`: only straight ahead of the host on its own line, right beside
+   * it, the one spot that needs no bend, and `undefined` when that is taken.
+   */
+  order: 'slide' | 'square' | 'ahead' = 'slide',
 ): { x: number; y: number } | undefined {
   const allowed = new Set<string>();
   let at = intoGroup;
@@ -935,12 +933,26 @@ export function placeBlock(
   // A new part keeps the reading direction first (sliding along that side before trying another);
   // an annotation is about its host, so every side squarely beside it comes before any slid spot —
   // slid far enough along, a note sits beside the neighbour instead and reads as that one's.
-  const order = lines.length
-    ? [0, 1, -1, 2, -2].flatMap((slide) => sides.map((side) => ({ side, slide })))
-    : sides.flatMap((side) => [0, 1, -1, 2, -2].map((slide) => ({ side, slide })));
-  for (let ring = 0; ring < 8; ring += 1) {
+  //
+  // `square` is that rule for a part too, as an addition asks for it (`patch.ts`'s `addBlock`):
+  // beside a host with a neighbour already ahead of it, the first free spot slid along the side
+  // ahead is diagonally off the host and squarely under the neighbour, and a cache added for the app
+  // was drawn as the API's. The side behind the host comes last of all.
+  const [ahead, ...rest] = sides;
+  const behind = rest.pop() as string;
+  const slides = [0, 1, -1, 2, -2];
+  const spots =
+    order === 'ahead'
+      ? [{ side: ahead as string, slide: 0 }]
+      : lines.length
+        ? slides.flatMap((slide) => sides.map((side) => ({ side, slide })))
+        : order === 'square'
+          ? [...slides.flatMap((slide) => [ahead as string, ...rest].map((side) => ({ side, slide }))), ...slides.map((slide) => ({ side: behind, slide }))]
+          : sides.flatMap((side) => slides.map((slide) => ({ side, slide })));
+  // `ahead` is the first ring only: a ring further out is the far side of whatever took the first.
+  for (let ring = 0; ring < (order === 'ahead' ? 1 : 8); ring += 1) {
     const gap = firstGap + ring * 48;
-    for (const { side, slide } of order) {
+    for (const { side, slide } of spots) {
       // Along the side, centred on the host first, then sliding either way.
       const step = slide * (side === 'right' || side === 'left' ? size.height / 2 + 24 : size.width / 2 + 24);
       const x = side === 'right' ? host.x + host.width + gap : side === 'left' ? host.x - gap - size.width : cx - size.width / 2 + step;

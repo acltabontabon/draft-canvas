@@ -25,7 +25,10 @@ import { connectorRoutes } from '../edges/connectorRoutes';
 import { captionsTogether, crosses, drawnRoute, othersOf, overlaps, routeProblem, stacked, together, type Box, type Other } from './route';
 
 export interface QualityIssue {
-  kind: 'overlap' | 'outside-group' | 'clipped-text' | 'through-node' | 'label-over-node' | 'label-collision' | 'label-crossed' | 'shared-run' | 'invalid-geometry' | 'jog';
+  kind:
+    | 'overlap' | 'outside-group' | 'clipped-text' | 'through-node' | 'label-over-node' | 'label-collision' | 'label-crossed' | 'shared-run' | 'invalid-geometry' | 'jog'
+    // Where an edit left what it added (`metrics.ts`'s `updateMetrics`): warnings only, and only on an update.
+    | 'far-added' | 'long-connector' | 'backward' | 'off-path' | 'disturbed';
   ids: string[];
   message: string;
   /** Found in another view than the one an update changes (a linked junction renamed there): its path. */
@@ -49,6 +52,11 @@ const WEIGHT: Record<QualityIssue['kind'], number> = {
   'label-crossed': 20,
   'shared-run': 25,
   jog: 1,
+  'far-added': 5,
+  'long-connector': 3,
+  backward: 3,
+  'off-path': 3,
+  disturbed: 4,
 };
 
 const weightOf = (issues: readonly QualityIssue[]) => issues.reduce((sum, issue) => sum + WEIGHT[issue.kind], 0);
