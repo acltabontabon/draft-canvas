@@ -249,10 +249,21 @@ Ops run in order:
 - `view.inside` names the view to change.
 - Existing elements never move except by `arrange` or `set.place`. Boundaries grow to hold new
   members.
+- New elements go beside what they connect to, each connected set of them on its own: straight
+  ahead of the element it connects to most, else on the end of the row that element's other
+  targets stand in, else the nearest free spot beside it. They follow the way the view already
+  reads when `layout.direction` is left out. One `add` may put elements into several existing
+  boundaries, as long as the ones joined to each other name the same one.
 - As in the editor, one ordinary relationship runs each way between two elements. A second, added
   or re-pointed, is `UNSUPPORTED` (a `compensates` action may sit beside its step).
 - A `set.kind` the pairing doesn't offer is `UNSUPPORTED`; on a new relationship it is left out with
   an advisory.
+- If new content fits but badly, the change is applied and its receipt says so, as warnings under
+  `quality.warningProblems` with a `suggestedOp` (an `arrange`) to send next: `far-added` (set down
+  far from everything it connects to), `off-path` (a step added between two elements that stands
+  beside them), `backward` (a connector to it points against the way the view reads),
+  `long-connector`, and `disturbed` (a connector that was there now goes round or across another,
+  because something was set down where it ran).
 - If new content cannot fit, `LAYOUT_CONSTRAINED` carries `suggestedOp`, an `arrange` to add to the
   request. A problem in another view (a linked junction renamed there) names that view and carries
   none: arrange that view in a request of its own first.
@@ -540,6 +551,7 @@ retry and dead-letter paths step off them.
 | --- | --- | --- | --- |
 | Error | Overlapping shapes; a member outside its boundary; clipped text; a connector through a shape; a caption over a shape or another caption; a line through a caption; connectors overlapping for over 30 px; invalid geometry | Repaired, else `LAYOUT_FAILED` (or kept under `allowDegraded`) | Only touched content is judged. An error is `LAYOUT_CONSTRAINED`. |
 | Warning | A lone connector between facing sides that still steps sideways | Reported | Reported |
+| Warning | A new element set down far from what it connects to, beside the path it is a step of, or with a connector that runs long or against the reading direction (`src/agent/metrics.ts`) | Does not apply | Reported, with `suggestedOp` |
 
 - Repair tries re-anchoring, roomier spacing, then the other direction. It stops at a 6 s soft
   budget; a worker still busy at 20 s is ended. Either way nothing changes.

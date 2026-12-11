@@ -312,8 +312,6 @@ export const REQUESTS: PlainCase[] = [
     id: 'u01-three-neighbours',
     title: 'Three new shapes, each for a different shape already there',
     kind: 'update',
-    // All three are set down in one row, up and to the right of everything, far from their own shapes.
-    drawn: ['farAdded', 'longConnectors'],
     base: 'p01-three-tier',
     ops: [
       {
@@ -334,8 +332,9 @@ export const REQUESTS: PlainCase[] = [
     id: 'u03-insert-between',
     title: 'A gateway put between two shapes that were joined',
     kind: 'update',
-    // The gateway lands left of and below the shape that calls it, and its line to the API runs the long way.
-    known: ['backward', 'longConnectors'],
+    // Nothing between the two moves aside for it, so the gateway stands above the API and the path
+    // goes up to it and back down.
+    known: ['offPath'],
     base: 'p06-pipeline',
     ops: [
       {

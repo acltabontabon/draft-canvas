@@ -12,6 +12,8 @@ import { count } from '../lib/plural';
 import { productNamedIn } from '../nodes/technology';
 import type { Legibility } from './legibility';
 import type { RoomSpec } from './input';
+import type { UpdateMetrics } from './metrics';
+import type { QualityIssue } from './quality';
 
 /** More elements than this in one view read as a wall; the next C4 level is where the rest go. */
 export const CROWDED_VIEW = 15;
@@ -139,4 +141,28 @@ export function routingAdvice(view: { edges: readonly { id: string; source: stri
   const detours = l.detours.filter(mine).slice(0, 3);
   if (detours.length) out.push(`${quote(detours)} ${detours.length > 1 ? 'go' : 'goes'} the long way round: ${JSON.stringify({ op: 'arrange', move: false })} chooses ${detours.length > 1 ? 'their' : 'its'} sides again.`);
   return out;
+}
+
+/**
+ * Where an edit left what it added, as warnings for its receipt (`metrics.ts`'s `updateMetrics`).
+ *
+ * An edit never moves what was there, so a new shape goes where there is room, and sometimes the
+ * only room is far from the shape it connects to, or on the wrong side of it. Every one of those
+ * used to come back as a clean receipt, and an agent told nothing is wrong reports the diagram done.
+ * Each warning says what happened in the picture; the receipt carries the arrange that fixes it.
+ */
+export function changeWarnings(change: UpdateMetrics, disturbed: readonly string[], view: { nodes: readonly { id: string; text?: string }[]; edges: readonly { id: string; source: string; target: string }[] }, direction: 'right' | 'down'): QualityIssue[] {
+  const name = (id: string) => `"${view.nodes.find((node) => node.id === id)?.text?.trim() || id}"`;
+  const ends = (id: string) => {
+    const edge = view.edges.find((one) => one.id === id);
+    return edge ? [edge.source, edge.target] : [];
+  };
+  const reads = direction === 'right' ? 'left to right' : 'top to bottom';
+  return [
+    ...change.farAdded.map((id): QualityIssue => ({ kind: 'far-added', ids: [id], message: `${name(id)} was set down far from everything it connects to: there was no room nearer.` })),
+    ...change.offPath.map((id): QualityIssue => ({ kind: 'off-path', ids: [id], message: `${name(id)} is a step between two shapes that were already there, but stands beside them: there was no room between, so the path doubles back through it.` })),
+    ...change.backward.map((id): QualityIssue => ({ kind: 'backward', ids: [id, ...ends(id)], message: `Connector ${id} points back against the way this view reads (${reads}): ${ends(id).map(name).join(' and ')} stand the wrong way round for it.` })),
+    ...change.longConnectors.map((id): QualityIssue => ({ kind: 'long-connector', ids: [id, ...ends(id)], message: `Connector ${id} runs far longer than this view's others, between ${ends(id).map(name).join(' and ')}.` })),
+    ...disturbed.map((id): QualityIssue => ({ kind: 'disturbed', ids: [id, ...ends(id)], message: `Connector ${id}, between ${ends(id).map(name).join(' and ')}, was drawn clear before this change and now goes round or across another: something was set down where it ran.` })),
+  ];
 }

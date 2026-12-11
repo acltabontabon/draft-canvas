@@ -16,7 +16,9 @@ import { elsewhereFix, smallestArrange, type QualityReport } from './quality';
 import { planArrange, planTidy, type ArrangePlanResult, type ArrangePreset, type TidyPlanResult } from './layoutPlan';
 import { withDeadline } from './route';
 import { legibilityOf, type Legibility } from './legibility';
-import { routingAdvice } from './advice';
+import { changeWarnings, routingAdvice } from './advice';
+import { readingDirectionOf } from './arrange';
+import { disturbedBy, updateMetrics } from './metrics';
 import { measureContext } from './place';
 import { proportionAdvice, proportionFindings, type ProportionFinding } from './proportion';
 import type { AgentStarter } from './starter';
@@ -56,7 +58,8 @@ export type JobResult =
       advisories: string[];
       /** Readability problems the edit would leave, among what it touched. */
       problems: string[];
-      /** When there are problems: the smallest op that would make room (an `arrange` over a scope). */
+      /** When there are problems, or what was added fits badly (`changeWarnings`): the smallest op
+       *  that would make room (an `arrange` over a scope). */
       suggestedOp?: Record<string, unknown>;
       /** When every problem is in another view, which no op of this request reaches: what to do instead. */
       elsewhere?: string;
@@ -96,8 +99,17 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
     const issues = result.quality.errors;
     // An arrange added to this request lays out this view only: one for a problem elsewhere is no help.
     const here = issues.filter((issue) => !issue.view);
-    const suggestedOp = view && here.length ? smallestArrange(view, here) : undefined;
     const legibility = view && result.file !== job.file ? legibilityOf(view.nodes, view.edges) : undefined;
+    // Where the edit left what it added, against the view as it was: a new shape set down far from
+    // its own, or on the wrong side of it, is readable and so was never an error, and never said.
+    const before = legibility ? viewOf(job.file, job.path) : undefined;
+    const reads = before ? readingDirectionOf(before) : undefined;
+    const wasEdges = new Set(before?.edges.map((edge) => edge.id));
+    const strained = view && before && reads && legibility
+      ? changeWarnings(updateMetrics(before, view, reads), disturbedBy(legibilityOf(before.nodes, before.edges), legibility, wasEdges), view, reads)
+      : [];
+    // An arrange for what does not fit, or failing that for what fits badly: the same op either way.
+    const suggestedOp = view && here.length ? smallestArrange(view, here) : view && strained.length && !issues.length ? smallestArrange(view, strained) : undefined;
     const proportion = view && legibility ? proportionFindings(view, measureContext()) : undefined;
     // Advised only about what the edit touched, and about a small overview only when the edit is what
     // made it small: the view as it was is measured for that one question.
@@ -118,7 +130,7 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
       problems: issues.map((issue) => issue.message),
       ...(suggestedOp ? { suggestedOp } : {}),
       ...(issues.length && !here.length ? { elsewhere: elsewhereFix(issues) } : {}),
-      quality: result.quality,
+      quality: strained.length ? { errors: result.quality.errors, warnings: [...result.quality.warnings, ...strained] } : result.quality,
       ...(legibility ? { legibility } : {}),
       ...(proportion ? { proportion } : {}),
     };

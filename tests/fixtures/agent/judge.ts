@@ -10,7 +10,8 @@
 
 import { readingDirectionOf } from '../../../src/agent/arrange';
 import { runJob } from '../../../src/agent/jobs';
-import { failingOf, updateMetrics, viewMetrics, type UpdateMetrics, type ViewMetrics } from '../../../src/agent/metrics';
+import { legibilityOf } from '../../../src/agent/legibility';
+import { disturbedBy, failingOf, updateMetrics, viewMetrics, type UpdateMetrics, type ViewMetrics } from '../../../src/agent/metrics';
 import { measureContext } from '../../../src/agent/place';
 import type { DraftDocument } from '../../../src/document/types';
 import { deserializeDocument } from '../../../src/export/project';
@@ -23,7 +24,7 @@ export interface Judged {
   /** Those of `failing` the receipt does not name: what the agent could not know to fix. */
   untold: string[];
   /** The measures themselves, and each shape's box, for a failure's message. */
-  detail: Partial<ViewMetrics & UpdateMetrics> & { refused?: string; boxes?: string[] };
+  detail: Partial<ViewMetrics & UpdateMetrics> & { disturbed?: string[]; refused?: string; boxes?: string[] };
 }
 
 /** How a receipt names each measure: a proportion finding's kind, or an edit's warning. */
@@ -37,6 +38,8 @@ const FINDING_OF: Record<string, string> = {
   farAdded: 'far-added',
   longConnectors: 'long-connector',
   backward: 'backward',
+  offPath: 'off-path',
+  disturbed: 'disturbed',
 };
 
 const boxesOf = (doc: DraftDocument) => doc.nodes.map((node) => `${node.id} ${Math.round(node.width)}×${Math.round(node.height)} at ${Math.round(node.x)},${Math.round(node.y)}`);
@@ -74,8 +77,9 @@ export function judge(entry: PlainCase): Judged {
     const brought = Object.fromEntries(
       (['largeGlyphs', 'columnCards', 'hiddenCaptions', 'stackedNames', 'deepFans'] as const).map((name) => [name, now[name].filter((id) => !was[name].includes(id))]),
     );
-    const metrics = { ...brought, ...change };
-    const failing = failingOf(metrics as unknown as UpdateMetrics);
+    const disturbed = disturbedBy(legibilityOf(before.nodes, before.edges), legibilityOf(result.file.nodes, result.file.edges), new Set(before.edges.map((edge) => edge.id)));
+    const metrics = { ...brought, ...change, disturbed };
+    const failing = failingOf(metrics);
     const said = new Set<string>([
       ...result.quality.warnings.map((issue) => String(issue.kind)),
       ...(result.proportion ?? []).map((finding) => String(finding.kind)),
