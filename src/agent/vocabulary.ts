@@ -140,10 +140,32 @@ export const ELEMENT_TYPE_NAMES = Object.keys(ELEMENT_TYPES);
 /** Other words an agent may use for a type; `resolveType` accepts them, the schema's enum does not list them. */
 export const ELEMENT_TYPE_ALIASES: readonly string[] = Object.keys(ALIASES);
 
-export function resolveType(word: string): NativeShape | undefined {
-  const key = word.trim().toLowerCase().replace(/[\s_]+/g, '-');
+/** The real type a word names outright: its own name, or one of the other words for it. */
+function namedType(key: string): string | undefined {
   // Own keys only: "constructor" or "__proto__" from an agent is not a type.
-  const named = Object.hasOwn(ELEMENT_TYPES, key) ? key : Object.hasOwn(ALIASES, key) ? ALIASES[key]! : undefined;
+  return Object.hasOwn(ELEMENT_TYPES, key) ? key : Object.hasOwn(ALIASES, key) ? ALIASES[key] : undefined;
+}
+
+/**
+ * The type a word names, as `typeNameOf` reads it: outright, or by the noun it ends in. An agent
+ * that has not looked the types up writes what the thing is called where it comes from
+ * ("mobile-app", "orders-db", "payments-api", "notification worker"), and the last word of that is
+ * nearly always a type or another word for one. Refusing it cost a round trip to learn that a
+ * mobile app is a service; the longest ending that is a type is what it is drawn as.
+ */
+export function typeNameOf(word: string): string | undefined {
+  const parts = word.trim().toLowerCase().replace(/[\s_]+/g, '-').split('-').filter(Boolean);
+  for (let from = 0; from < parts.length; from += 1) {
+    const named = namedType(parts.slice(from).join('-'));
+    if (named) return named;
+    // "external-api", "third-party-crm": whatever it ends in, it is somebody else's system first.
+    if (from === 0 && parts.length > 1 && (parts[0] === 'external' || (parts[0] === 'third' && parts[1] === 'party'))) return 'external-system';
+  }
+  return undefined;
+}
+
+export function resolveType(word: string): NativeShape | undefined {
+  const named = typeNameOf(word);
   const direct = named === undefined ? undefined : ELEMENT_TYPES[named];
   if (!direct) return undefined;
   const { summary: _summary, ...shape } = direct;

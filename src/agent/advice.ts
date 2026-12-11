@@ -41,8 +41,91 @@ export function technologyAdvice(elements: readonly { id: string; technology?: s
   ];
 }
 
+/** What a plain service's name says it is: a kind of service, which an update can make it… */
+const SERVICE_KINDS: readonly [RegExp, string][] = [
+  [/\b(api )?gateway$|\bingress$/i, 'gateway'],
+  [/\bapi$/i, 'api'],
+  [/\b(worker|consumer)$/i, 'worker'],
+  [/\b(scheduler|cron( job)?)$/i, 'scheduler'],
+  [/\bload balancer$/i, 'load-balancer'],
+  [/\b(proxy|cdn|waf)$/i, 'proxy'],
+];
+/** …or something that is not a service at all, which has to be added again as what it is. */
+const OTHER_KINDS: readonly [RegExp, string][] = [
+  [/\bcache$/i, 'cache'],
+  [/\b(db|database|data ?store)$/i, 'database'],
+  [/\b(dead.?letter queue|dlq)$/i, 'dead-letter-queue'],
+  [/\bqueue$/i, 'queue'],
+  [/\b(topic|event bus)$/i, 'topic'],
+  [/\b(stream|event log)$/i, 'stream'],
+  [/\b(bucket|object storage|blob storage)$/i, 'object-storage'],
+  [/\b(search )?index$/i, 'search-index'],
+];
+
+/**
+ * Plain services whose own names say they are something more particular.
+ *
+ * Every kind has its own drawing: an API's ports, a gateway's fan, a worker's belt, a store's
+ * cylinder, a queue's tube. They are how a reader tells the parts of an architecture apart before
+ * reading a word, and how the layout knows a store hangs off its service. An agent that sends
+ * everything as `service` gets a diagram of identical boxes with the differences written inside
+ * them. A kind of service is one update away; anything else is a different shape, and an element
+ * is not turned into another shape in place, so that one is named with what to add it as.
+ */
+export function kindAdvice(elements: readonly { id: string; label: string; shape: { type: string; serviceKind?: string } }[]): string[] {
+  const plain = elements.filter((e) => e.shape.type === 'service' && (e.shape.serviceKind ?? 'generic') === 'generic');
+  const named = (table: readonly [RegExp, string][]) =>
+    plain.flatMap((e) => {
+      const kind = table.find(([words]) => words.test(e.label.trim()))?.[1];
+      return kind ? [{ id: e.id, kind }] : [];
+    });
+  const out: string[] = [];
+  const kinds = named(SERVICE_KINDS);
+  if (kinds.length) {
+    const shown = kinds.slice(0, 4).map((k) => JSON.stringify({ op: 'update', id: k.id, set: { type: k.kind } }));
+    out.push(`${quote(kinds.map((k) => k.id))} ${kinds.length > 1 ? 'are' : 'is'} drawn as ${kinds.length > 1 ? 'plain services' : 'a plain service'} but named for a kind that has its own drawing, which tells the parts apart at a glance: ${shown.join(', ')}${kinds.length > 4 ? `, and ${kinds.length - 4} more` : ''}.`);
+  }
+  const taken = new Set(kinds.map((k) => k.id));
+  const others = named(OTHER_KINDS).filter((k) => !taken.has(k.id));
+  if (others.length) {
+    out.push(`${others.slice(0, 4).map((k) => `"${k.id}" is named for a ${k.kind} (type "${k.kind}")`).join('; ')}${others.length > 4 ? `; and ${others.length - 4} more` : ''}, but drawn as ${others.length > 1 ? 'plain services' : 'a plain service'}. A service can't be turned into another shape in place: remove ${others.length > 1 ? 'each' : 'it'} and add it again with that type and the same relationships.`);
+  }
+  return out;
+}
+
+/** A connector has to cross this many others before a pair of junctions is worth what it costs. */
+const MANY_CROSSED = 3;
+
+/**
+ * Connectors a pair of linked junctions would replace: one that goes the long way round the view,
+ * or cuts across several others, between two shapes that stand far apart.
+ *
+ * A linked junction is "continues at A", drawn where the line leaves and again where it arrives.
+ * People use it for exactly this, and an agent that does not know it exists draws the line the
+ * whole way. Never for a step of a flow: a flow follows drawn connectors, and a junction pair is
+ * two of them. The ops are given whole, because the pair is easy to get half right.
+ */
+export function junctionAdvice(room: Pick<RoomSpec, 'relationships' | 'flows'>, legibility: Pick<Legibility, 'detours' | 'crossed'>): string[] {
+  const steps = new Set(room.flows.flatMap((flow) => flow.steps.flatMap((step) => [...(step.relationship ? [step.relationship] : []), ...(step.extraEdgeIds ?? [])])));
+  const crossedBy = new Map<string, number>();
+  for (const [a, b] of legibility.crossed) for (const id of [a, b]) crossedBy.set(id, (crossedBy.get(id) ?? 0) + 1);
+  const far = room.relationships.filter((r) => !steps.has(r.id) && (legibility.detours.includes(r.id) || (crossedBy.get(r.id) ?? 0) >= MANY_CROSSED));
+  const [first] = far;
+  if (!first) return [];
+  const link = `via-${first.id}`;
+  const ops = [
+    { op: 'remove', ids: [first.id] },
+    {
+      op: 'add',
+      nodes: [{ id: `${first.id}-out`, type: 'junction', label: 'A', link }, { id: `${first.id}-in`, type: 'junction', label: 'A', link }],
+      relationships: [{ id: `${first.id}-a`, from: first.from, to: `${first.id}-out`, ...(first.label ? { label: first.label } : {}) }, { id: `${first.id}-b`, from: `${first.id}-in`, to: first.to }],
+    },
+  ];
+  return [`${quote(far.map((r) => r.id))} ${far.length > 1 ? 'run' : 'runs'} round or across the rest of the view to join shapes that stand far apart. Where the line itself is not the point, a pair of linked junctions ("continues at A") replaces it: one beside where it leaves, one beside where it arrives. For "${first.id}": ${JSON.stringify(ops)}. Keep the line when it is a step someone will follow.`];
+}
+
 export function adviceFor(room: RoomSpec, legibility: Legibility, primaryFlow?: string): string[] {
-  const out: string[] = [...technologyAdvice(room.nodes)];
+  const out: string[] = [...technologyAdvice(room.nodes), ...kindAdvice(room.nodes)];
   const byId = new Map(room.nodes.map((n) => [n.id, n]));
 
   // A boundary of external systems (or people) each called from a different shape: laid out as one
@@ -112,6 +195,7 @@ export function adviceFor(room: RoomSpec, legibility: Legibility, primaryFlow?: 
       `The arrangement has ${count(legibility.crossings, 'crossing')}${pairs.length ? ` (${pairs.join(', ')}${legibility.crossed.length > 3 ? ', …' : ''})` : ''}${where.length ? `, and ${new Set(where).size === 1 ? 'connector' : 'connectors'} ${quote([...new Set(where)])} run around or through other parts` : ''}. Automatic routing could not remove these without worsening the drawing; a direction left out is chosen by comparing both. To help: ${hint}.`,
     );
   }
+  out.push(...junctionAdvice(room, legibility));
   return out;
 }
 
