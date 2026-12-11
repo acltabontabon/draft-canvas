@@ -111,7 +111,7 @@ class Refuses(unittest.TestCase):
         request = minimal()
         request['nodes'].append({'id': 'app', 'type': 'mobile-app', 'label': 'Courier app', 'description': 'What couriers carry.'})
         request['nodes'].append({'id': 'positions', 'type': 'Positions DB', 'label': 'Positions', 'description': 'Where each courier is.'})
-        request['nodes'].append({'id': 'maps', 'type': 'external-api', 'label': 'Maps', 'description': 'Somebody else\'s.'})
+        request['nodes'].append({'id': 'maps', 'type': 'external-api', 'label': 'Maps', 'description': 'Not ours.'})
         self.assertNotIn('unknown type', '\n'.join(report(request).errors))
         self.assertEqual(checker.normalized_type('edge-api-gateway'), 'api-gateway')
         self.assertEqual(checker.normalized_type('external-api'), 'external-system')
