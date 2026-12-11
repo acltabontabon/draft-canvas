@@ -328,9 +328,6 @@ export const REQUESTS: PlainCase[] = [
     id: 'u03-insert-between',
     title: 'A gateway put between two shapes that were joined',
     kind: 'update',
-    // Nothing between the two moves aside for it, so the gateway stands above the API and the path
-    // goes up to it and back down.
-    known: ['offPath'],
     base: 'p06-pipeline',
     ops: [
       {

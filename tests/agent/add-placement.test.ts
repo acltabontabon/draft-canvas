@@ -86,18 +86,84 @@ describe('what an update\'s receipt says of where things landed', () => {
     expect(result.suggestedOp).toBeUndefined();
   });
 
-  it('warns, with the arrange that fixes it, when a step is put into a path that has no room for it', () => {
-    // A gateway between two shapes that stand a caption apart: nothing moves aside, so it goes beside.
-    const result = update(row(), [
-      { op: 'add', nodes: [n('gw', 'api-gateway', 'Gateway')], relationships: [r('x', 'web', 'gw', 'Calls'), r('y', 'gw', 'api', 'Routes')] },
-      { op: 'remove', ids: ['a'] },
-    ]);
+  const step = [
+    { op: 'add', nodes: [n('gw', 'api-gateway', 'Gateway')], relationships: [r('x', 'web', 'gw', 'Calls'), r('y', 'gw', 'api', 'Routes')] },
+    { op: 'remove', ids: ['a'] },
+  ];
+
+  it('warns, with the arrange that fixes it, when a step is put into a path and nothing may move for it', () => {
+    // A gateway between two shapes that stand a caption apart, with room not to be made: it goes beside.
+    const base = row();
+    const result = runJob({ kind: 'update', file: base, path: [], ops: step, layout: { makeRoom: false } }, Number.POSITIVE_INFINITY);
+    if (result.kind !== 'update') throw new Error('expected an update');
     const warning = result.quality.warnings.find((issue) => issue.kind === 'off-path');
     expect(warning?.ids).toEqual(['gw']);
     expect(warning?.message).toContain('"Gateway"');
     // The change is readable, so it is not refused: it goes in, with what would set it right.
     expect(result.problems).toEqual([]);
     expect(result.suggestedOp).toMatchObject({ op: 'arrange' });
+    expect(result.madeRoom).toBeUndefined();
+    for (const node of base.nodes) expect([of(result.file, node.id).x, of(result.file, node.id).y]).toEqual([node.x, node.y]);
+  });
+});
+
+describe('making room for a step put into a path', () => {
+  const step = [
+    { op: 'add', nodes: [n('gw', 'api-gateway', 'Gateway')], relationships: [r('x', 'web', 'gw', 'Calls'), r('y', 'gw', 'api', 'Routes')] },
+    { op: 'remove', ids: ['a'] },
+  ];
+  const update = (file: DraftDocument, ops: unknown[], layout?: unknown) => {
+    const result = runJob({ kind: 'update', file, path: [], ops, layout }, Number.POSITIVE_INFINITY);
+    if (result.kind !== 'update') throw new Error('expected an update');
+    return result;
+  };
+
+  it('slides what is past the gap along the reading direction and sets the step in it, on the line', () => {
+    const base = row();
+    const result = update(base, step);
+    const [web, gw, api] = ['web', 'gw', 'api'].map((id) => of(result.file, id)) as [DraftNode, DraftNode, DraftNode];
+    // Between the two, on their line: the path reads straight through it.
+    expect(gw.x).toBeGreaterThanOrEqual(web.x + web.width);
+    expect(gw.x + gw.width).toBeLessThanOrEqual(api.x);
+    // (A glyph's line and a card's meet within a pixel: a glyph's band is not a whole number deep.)
+    expect(Math.abs(lineOf(gw).y - lineOf(web).y)).toBeLessThan(1);
+    // Nothing before the gap moved; everything past it slid by one distance, and kept its level.
+    expect([web.x, web.y]).toEqual([of(base, 'web').x, of(base, 'web').y]);
+    const delta = api.x - of(base, 'api').x;
+    expect(delta).toBeGreaterThan(0);
+    for (const id of ['api', 'ship', 'db']) expect([of(result.file, id).x - of(base, id).x, of(result.file, id).y]).toEqual([delta, of(base, id).y]);
+    // Said, since an add otherwise moves nothing, and nothing left to warn of.
+    expect(result.madeRoom).toEqual([{ axis: 'x', delta, moved: ['api', 'ship', 'db'] }]);
+    expect(result.quality.warnings.filter((issue) => issue.kind === 'off-path')).toEqual([]);
+    expect(result.suggestedOp).toBeUndefined();
+  });
+
+  it('hangs what the step calls beside it, off the line', () => {
+    const result = update(row(), [
+      { op: 'add', nodes: [n('gw', 'api-gateway', 'Gateway'), n('auth', 'service', 'Auth')], relationships: [r('x', 'web', 'gw', 'Calls'), r('y', 'gw', 'api', 'Routes'), r('z', 'gw', 'auth', 'Checks token')] },
+      { op: 'remove', ids: ['a'] },
+    ]);
+    const [gw, auth, api] = ['gw', 'auth', 'api'].map((id) => of(result.file, id)) as [DraftNode, DraftNode, DraftNode];
+    expect(Math.abs(lineOf(gw).y - lineOf(api).y)).toBeLessThan(1);
+    expect(auth.y).toBeGreaterThanOrEqual(gw.y + gw.height);
+    expect(auth.x + auth.width).toBeLessThanOrEqual(api.x);
+  });
+
+  it('stops at a position-locked shape, and says which', () => {
+    const base = row();
+    const locked = { ...base, nodes: base.nodes.map((node) => (node.id === 'ship' ? { ...node, held: true as const } : node)) };
+    const result = update(locked, step);
+    expect(result.madeRoom).toBeUndefined();
+    for (const node of locked.nodes) expect([of(result.file, node.id).x, of(result.file, node.id).y]).toEqual([node.x, node.y]);
+    expect(result.advisories.join('\n')).toContain('"Shipping" is position-locked');
+  });
+
+  it('makes none for what is read from a source, which never moves what is drawn', () => {
+    const base = row();
+    const result = runJob({ kind: 'update', file: base, path: [], ops: step, layout: undefined, projected: true }, Number.POSITIVE_INFINITY);
+    if (result.kind !== 'update') throw new Error('expected an update');
+    expect(result.madeRoom).toBeUndefined();
+    expect(of(result.file, 'api').x).toBe(of(base, 'api').x);
   });
 });
 

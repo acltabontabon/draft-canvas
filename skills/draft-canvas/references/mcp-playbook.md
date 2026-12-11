@@ -140,9 +140,12 @@ A route end is a side (pinned at its middle), `{side, offset}` (pinned exactly, 
 face away; `set.route: null` makes both ends automatic and drops the bends. `read_diagram` with
 `include: ["geometry"]` gives each relationship's `pins` (an end missing there is automatic) and a
 `status` when its line couldn't be drawn clear.
-A new element is placed beside what it connects to; existing ones never move unless you arrange
-or `set.place` them. A flow's steps keep their captions and highlights when `set.steps` keeps their
-relationship.
+A new element is placed beside what it connects to; existing ones stay unless you arrange or
+`set.place` them. One exception: a step added between two connected elements (add `gw` with
+`web → gw` and `gw → api`, and remove `web → api`, in one request) opens a gap for itself, and what
+stands past it slides along. The receipt's `madeRoom` lists what slid; `layout: {makeRoom: false}`
+keeps everything where it is. A flow's steps keep their captions and highlights when `set.steps`
+keeps their relationship.
 
 ## Linked junctions
 

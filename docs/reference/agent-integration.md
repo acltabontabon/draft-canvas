@@ -259,8 +259,14 @@ Ops run in order:
 | `{op:"moveInside", owner, ids}` / `{op:"moveOutside", ids}` | One C4 level down or up ([C4 support](#c4-support)). |
 
 - `view.inside` names the view to change.
-- Existing elements never move except by `arrange` or `set.place`. Boundaries grow to hold new
-  members.
+- Existing elements stay where they are except by `arrange` or `set.place`, with one exception:
+  a step added between two connected elements (one calls it, it calls the other) opens a gap for
+  itself. What stands past it slides along the reading direction, as **Make room** does in the
+  editor: nothing is laid out again, a boundary the gap passes through stretches, and a
+  position-locked shape stays (the step is then placed beside the path, and an advisory says
+  which shape held). The receipt lists what slid as `madeRoom: [{axis, delta, moved}]`.
+  `layout: {makeRoom: false}` turns it off; it is off under a `scope` and for what is read from a
+  source. Boundaries grow to hold new members.
 - New elements go beside what they connect to, each connected set of them on its own: straight
   ahead of the element it connects to most, else on the end of the row that element's other
   targets stand in, else the nearest free spot beside it. They follow the way the view already
@@ -552,10 +558,11 @@ retry and dead-letter paths step off them.
 | `primaryFlow` | Lay out one flow as the main path |
 | `allowDegraded` | Keep a layout that fails the gate, with `degraded: true` |
 | `normalizePeerSizes` | One size for peer shapes; on for new content, off for `arrange` |
+| `makeRoom` | On an update: `false` keeps every existing element where it is when a step is added to a path |
 | `viewport: [width, height]` | Prefer layouts readable at that size; refuse if none is |
 
 `update_diagram`, `preview_diagram` and `submit_proposal` take only `direction`, `spacing`,
-`normalizePeerSizes` and `viewport`; their `arrange` op takes `primaryFlow`.
+`normalizePeerSizes`, `viewport` and `makeRoom`; their `arrange` op takes `primaryFlow`.
 
 **Quality gate** (`src/agent/quality.ts`), checked on connectors as drawn:
 
@@ -828,7 +835,8 @@ Threat model: another local program, or a web page, trying to drive the bridge.
 ## Not supported
 
 - Accepting part of a proposal.
-- Pinning shapes: updates never move one, and `arrange` moves only its scope.
+- Pinning shapes: updates move one only to make room for a step put into a path, never a
+  position-locked one, and `arrange` moves only its scope.
 - Some graph shapes: one hub shared by four or more boundaries, or six or more labelled routes from
   one gateway, is refused or tangled. Split it into views.
 - Starting a presentation.

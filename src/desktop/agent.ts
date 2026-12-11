@@ -615,6 +615,8 @@ function receiptCounts(result: Extract<JobResult, { kind: 'update' }>) {
     quality: qualityReceipt('touched', result.quality),
     // The change went in, but what it added fits badly (`changeWarnings`): the arrange that fixes it.
     ...(result.suggestedOp && !result.problems.length ? { suggestedOp: result.suggestedOp } : {}),
+    // Existing shapes slid to open a gap for a step put into a path: said, since an add otherwise moves nothing.
+    ...(result.madeRoom ? { madeRoom: result.madeRoom } : {}),
     ...(result.legibility ? { legibility: legibilityReceipt(result.legibility, result.proportion) } : {}),
   };
 }

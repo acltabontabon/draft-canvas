@@ -315,6 +315,13 @@ export interface LayoutSpec {
   normalizePeerSizes?: boolean;
   /** The intended presentation frame, `[width, height]` px — see `agent/quality.ts`'s `FitReport`. */
   viewport?: [number, number];
+  /**
+   * An add may open a gap for a step put into a path: what stands past the gap slides along the
+   * reading direction, as Make room does in the editor (`document/makeRoom.ts`). Nothing is laid
+   * out again and a position-locked shape stays where it is. `false` keeps every existing shape
+   * exactly where it stands; left out, room is made.
+   */
+  makeRoom?: boolean;
   /** Internal to repair (never read from a request): see `LayoutInput.ties`. */
   ties?: 'align' | 'balance';
   /** Internal (never read from a request): `unlabelled` keeps labelled connectors off shared trunks,
@@ -1162,7 +1169,9 @@ export function readLayout(r: Reader, value: unknown, path: string, flowIds: Set
   const allowDegraded = r.bool(raw.allowDegraded, `${path}/allowDegraded`) ?? false;
   const normalizePeerSizes = r.bool(raw.normalizePeerSizes, `${path}/normalizePeerSizes`);
   const viewport = readViewport(r, raw.viewport, `${path}/viewport`);
+  const makeRoom = r.bool(raw.makeRoom, `${path}/makeRoom`);
   return {
+    ...(makeRoom !== undefined ? { makeRoom } : {}),
     direction,
     ...(raw.direction !== undefined ? { directionChosen: true } : {}),
     spacing,
