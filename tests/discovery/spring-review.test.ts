@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { memoryReader, parseSnapshot, snapshotText, springProvider, type Provider, type Snapshot } from '../../src/discovery';
+import { compareSnapshots, memoryReader, parseSnapshot, snapshotText, springProvider, type Provider, type Snapshot } from '../../src/discovery';
+import { readPom } from '../../src/discovery/providers/spring/build';
 import { readJava } from '../../src/discovery/providers/spring/javaDeclarations';
 import { APPLICATION, lines, springFacts } from './spring-support';
-import { run, runTwice } from './support';
+import { run, runTwice, stateOf } from './support';
 
 /**
  * What a review of the Spring Boot reader found, each held as a case: places where it said
@@ -132,7 +133,10 @@ describe('configuration: a value is resolved only when nothing in the files read
     // Set to a setting the files do not set: named by that key, never by the module as if nothing were set.
     expect(await named('spring.application.name=${APP_NAME:orders-service}\n')).toEqual(['F application "APP_NAME" found/unresolved {"basePackage":"com.shop","default":"orders-service"} why="Named by APP_NAME, which is not set in the files read; a default is written in the source."']);
     expect(await named('spring.application.name=${app.name}\napp.name=orders\n')).toEqual(['F application "orders" found/resolved {"basePackage":"com.shop"} why="Named by spring.application.name in its default configuration."']);
-    expect(await named('spring.application.name=orders\nspring.config.import=configserver:\n')).toEqual([`F application "spring.application.name" found/unresolved {"basePackage":"com.shop"} why="Named by spring.application.name, ${DEPENDS}"`]);
+    // Imported configuration could set any key another way. The name the application writes for itself is still its name, and the sentence says what could change it.
+    expect(await named('spring.application.name=orders\nspring.config.import=configserver:\n')).toEqual(['F application "orders" found/resolved {"basePackage":"com.shop"} why="Named by spring.application.name in its default configuration; configuration it imports could set another."']);
+    // A profile that sets it another way is a different matter: which name it has depends on how it is started.
+    expect(await named('spring.application.name=orders\nspring.config.import=configserver:\n#---\nspring.config.activate.on-profile=blue\nspring.application.name=orders-blue\n')).toEqual([`F application "spring.application.name" found/unresolved {"basePackage":"com.shop"} why="Named by spring.application.name, ${DEPENDS}"`]);
     expect(await named('other=x\n')).toEqual(['F application "shop-orders" found/resolved {"basePackage":"com.shop"} why="Named for its build module; its default configuration sets no spring.application.name."']);
     // Named for its class, the application is found like any other: only where its name comes from differs.
     expect(lines(await read(APP), (line) => line.startsWith('F application'))).toEqual(['F application "App" found/resolved {"basePackage":"com.shop"} why="Named for its application class; no spring.application.name or build module names it."']);
@@ -649,5 +653,88 @@ describe('work across files in proportion to what is read', () => {
     const stopped = await run(memoryReader(files), [stopping], { signal: controller.signal });
     expect(springFacts(stopped).length).toBeLessThan(springFacts(whole).length);
     expect(stopped.units.some((unit) => unit.state === 'scanned' && unit.path.endsWith('.java'))).toBe(false);
+  });
+});
+
+/**
+ * What replaying merged pull requests of repositories this project did not write found
+ * (`benchmark/source-replay.ts`): each read as a change something that was none, or as nothing
+ * something that was there.
+ */
+describe('replayed over other people\u2019s repositories', () => {
+  const applications = (snapshot: Snapshot): string[] => lines(snapshot, (line) => line.startsWith('F application'));
+  const NAMED = 'why="Named by spring.application.name in its default configuration."';
+
+  it('names an application by its bootstrap file when its own configuration sets no name, so moving the name between them reads as nothing', async () => {
+    const inBootstrap = await read({ ...APP, 'src/main/resources/bootstrap.yml': 'spring:\n  application:\n    name: customers-service\n  cloud:\n    config:\n      uri: http://localhost:8888\n' });
+    expect(applications(inBootstrap)).toEqual([`F application "customers-service" found/resolved {"basePackage":"com.shop"} ${NAMED}`]);
+    // Its own configuration is what stands when both name it.
+    const both = await read({ ...APP, 'src/main/resources/bootstrap.yml': 'spring.application.name: from-bootstrap\n', 'src/main/resources/application.yml': 'spring.application.name: from-application\n' });
+    expect(applications(both)).toEqual([`F application "from-application" found/resolved {"basePackage":"com.shop"} ${NAMED}`]);
+    // Nothing else in a bootstrap file is taken for the application's configuration.
+    const listening = await read({
+      ...APP,
+      'src/main/java/com/shop/events/L.java': `package com.shop.events;\n${LISTENER_IMPORTS}@Component\npublic class L {\n  @KafkaListener(topics = "\${orders.topic}") void on(String m) {}\n}\n`,
+      'src/main/resources/bootstrap.properties': 'orders.topic=from-bootstrap\n',
+    });
+    expect(channels(listening)).toEqual(['F channel "orders.topic" found/unresolved in=App {"via":"kafka"} why="Named by orders.topic, which is not set in the files read."']);
+    // The name moves from one file to the other, as it does when Spring Cloud's bootstrap is retired: the application reads the same.
+    const moved = await read({ ...APP, 'src/main/resources/application.yml': 'spring:\n  application:\n    name: customers-service\n  config:\n    import: optional:configserver:http://localhost:8888/\n' });
+    const name = (snapshot: Snapshot): string => snapshot.facts.find((fact) => fact.kind === 'application')!.name;
+    expect(name(moved)).toBe(name(inBootstrap));
+  });
+
+  it('takes a class that switches auto-configuration on and starts itself for an application, and a shared configuration written the same way for none', async () => {
+    const legacy = (name: string, main: boolean): string =>
+      `package com.shop;\nimport org.springframework.boot.SpringApplication;\nimport org.springframework.boot.autoconfigure.EnableAutoConfiguration;\nimport org.springframework.context.annotation.ComponentScan;\nimport org.springframework.context.annotation.Configuration;\n@EnableAutoConfiguration\n@Configuration\n@ComponentScan\npublic class ${name} {\n${main ? `  public static void main(String[] args) { SpringApplication.run(${name}.class, args); }\n` : ''}}\n`;
+    const snapshot = await read({ 'src/main/java/com/shop/ConfigService.java': legacy('ConfigService', true), 'src/main/java/com/shop/SharedConfig.java': legacy('SharedConfig', false) });
+    expect(applications(snapshot)).toEqual(['F application "ConfigService" found/resolved {"basePackage":"com.shop"} why="Named for its application class; no spring.application.name or build module names it."']);
+  });
+
+  it('reads a Feign client declared under the name it had before Spring Cloud OpenFeign, so an upgrade across it is not a new client', async () => {
+    const client = (pkg: string): Record<string, string> => ({
+      ...APP,
+      'src/main/java/com/shop/client/RatesClient.java': `package com.shop.client;\nimport ${pkg}.FeignClient;\n@FeignClient(name = "rates-service")\npublic interface RatesClient {}\n`,
+    });
+    const before = await read(client('org.springframework.cloud.netflix.feign'));
+    const after = await read(client('org.springframework.cloud.openfeign'));
+    const clients = (snapshot: Snapshot): string[] => lines(snapshot, (line) => line.startsWith('F client'));
+    expect(clients(before)).toHaveLength(1);
+    expect(clients(before)).toEqual(clients(after));
+    const comparison = compareSnapshots(before, after);
+    expect([comparison.counts.facts.new, comparison.counts.facts.gone]).toEqual([0, 0]);
+  });
+
+  it('reads a POM no further than where its tags stop balancing, and never says what it declares after that is gone', async () => {
+    const pom = (version: string): string =>
+      `<project>\n<parent>\n<artifactId>parent</artifactId>\n${version}\n</parent>\n<artifactId>vets</artifactId>\n<dependencies><dependency><artifactId>spring-boot-starter-data-jpa</artifactId></dependency></dependencies>\n</project>\n`;
+    const whole = readPom(pom('<version>2.3.1</version>'))!;
+    expect(whole.broken).toBeUndefined();
+    expect(whole.dependencies.map((dependency) => dependency.value)).toEqual(['spring-boot-starter-data-jpa']);
+    // A version tag that lost its `<`, as one pull request left it: every tag after it is one deeper than it is.
+    const broken = readPom(pom('<version>2.3.2/version>'))!;
+    expect(broken.broken).toBe(5);
+    expect(broken.dependencies).toEqual([]);
+    // A tag that closes nothing, a file that ends with one open, and tags that only look unbalanced.
+    expect(readPom('<project></modules></project>')!.broken).toBe(1);
+    expect(readPom('<project>\n<modules>\n')!.broken).toBe(3);
+    expect(readPom('<?xml version="1.0"?>\n<m:project xmlns:m="x"><!-- </x> --><a/><b><![CDATA[</c>]]></b></m:project>')!.broken).toBeUndefined();
+
+    const files = (version: string): Record<string, string> => ({ 'pom.xml': pom(version), ...APP });
+    const before = await read(files('<version>2.3.1</version>'));
+    const after = await run(memoryReader(files('<version>2.3.2/version>')), [springProvider], { previous: before });
+    expect(stateOf(before, 'pom.xml', 'spring')).toBe('scanned');
+    expect(stateOf(after, 'pom.xml', 'spring')).toBe('unresolved');
+    expect(lines(before, (line) => line.startsWith('F store'))).toHaveLength(1);
+    const comparison = compareSnapshots(before, after);
+    // The store its build declared is not compared: nothing is said to be no longer found.
+    expect(comparison.counts.facts.gone + comparison.counts.links.gone).toBe(0);
+    expect(comparison.facts.find((item) => item.before?.kind === 'store')?.standing).toBe('inconclusive');
+    // The application was named for the module that file declares. It is the same application, and what it is called now is not compared: never "renamed".
+    const application = comparison.facts.find((item) => item.before?.kind === 'application')!;
+    expect(application.before!.refs.map((ref) => ref.path)).toContain('pom.xml');
+    expect(application.after).toBeDefined();
+    expect(application.standing).toBe('inconclusive');
+    expect(comparison.counts.facts.changed + comparison.counts.links.changed).toBe(0);
   });
 });

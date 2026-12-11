@@ -77,6 +77,7 @@
     "perf:check": "npm run build && npm run perf:interaction -- --skip-build --sizes medium --scenarios pan-drag,drag-single,select-clicks --iterations 3 && npm run perf:lifecycle -- --skip-build --sizes medium --only load,export && tsx benchmark/gate-cli.ts",
     "desktop:bindings": "node scripts/desktop-bindings.mjs",
     "adoption:compare": "tsx benchmark/adoption/compare.ts",
+    "replay:sources": "tsx benchmark/source-replay.ts",
     "cli": "tsx cli/bin.ts",
     "cli:build": "node scripts/build-cli.mjs"
   },

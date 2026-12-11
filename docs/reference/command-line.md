@@ -328,6 +328,15 @@ Compared with `main` (e2367e3f728c). Read from source as written; nothing here w
   and nothing is fetched, so in CI fetch the base branch first. What a `.gitignore` of that
   revision hides is not read, as it is not read from a folder, and nor is a file the folder holds
   under a second name. A base that was not read to its end says so.
+- **A sentence is said once.** Two records that say the same thing, such as a new module two
+  readers each found, are one line with the place of each.
+- **A file that is not read to its end.** What is drawn from one can never be compared. Where the
+  file is the same at the base as in the folder, and everything read from it reads the same, that
+  is no doing of this change: it is counted under **Read, and raising nothing** and not listed.
+  Where the change touches the file, it is listed under **Could not be compared**. In `--json`
+  every record is there, and `untouched` names the ones that are only counted.
+- **`--brief`** writes one line in place of the report when nothing in it is to be looked at, for
+  a job summary other reports share. It has no say over `--json`.
 - **It never fails a build.** It changes no diagram, and exits `0` whatever it found: a record is
   something to read. A diagram you name that could not be compared is wrong input, and exits `2`.
 - Every name in the report is escaped, and it runs in the main checkout, as `review` does.

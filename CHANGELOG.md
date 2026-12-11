@@ -19,6 +19,32 @@ account, no server that sees a diagram, and no method you have to follow.
 
 ### Shared
 
+#### Added
+
+- **Source changes in the architecture review** — The GitHub Action now also says what a pull
+  request makes the source read differently for every diagram connected to it, in the same job
+  summary as the review. It never fails a build, and is one line when there is nothing to look
+  at. `source-changes: false` leaves it out. See
+  [As a GitHub Action](docs/guides/checking-a-diagram.md#as-a-github-action).
+
+#### Changed
+
+- **A shorter source report** — `draftcanvas changes` says a sentence once when two readers found
+  the same thing, and names a connector by its two ends. Something drawn from a file that is not
+  read to its end is listed only when the change touches that file, and counted otherwise.
+  `--brief` writes one line when nothing is to be looked at.
+- **Spring Boot applications are read more as they are** — An application behind a config server
+  is called by the name its own configuration gives it, and one that keeps its name in
+  `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
+  a Feign client under its older name, are now found. The first read of a source after updating
+  says the reader changed.
+
+#### Fixed
+
+- **A build file that does not parse is no longer read as a removal** — A `pom.xml` whose tags
+  stop matching is read up to there and said to be not read to its end. What it declares after
+  that is not compared, where it used to read as no longer found.
+
 ## [2.0.0-rc.1] - 2026-12-11
 
 Beyond boxes and arrows.

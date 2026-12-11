@@ -118,7 +118,7 @@ describe('confirming, against what is already drawn and what this device can kee
     expect(edges()).toHaveLength(1);
     // The shape cites the specification it was found by too.
     const payments = nodes().find((node) => node.text === 'payments-service')!;
-    expect(payments.evidence!.map((entry) => entry.via).sort()).toEqual(['openapi/1', 'spring/2', 'spring/2']);
+    expect(payments.evidence!.map((entry) => entry.via).sort()).toEqual(['openapi/1', 'spring/3', 'spring/3']);
   });
 
   it('adds no step to the history when confirmed again with nothing new to write', async () => {
