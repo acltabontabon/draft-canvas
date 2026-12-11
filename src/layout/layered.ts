@@ -52,6 +52,13 @@ export interface LayoutBox {
    * shape itself, not the pair's middle, is what lines up with its neighbours. Overrides `band`.
    */
   lead?: number;
+  /**
+   * Where, along the flow from its start, the box's drawing has its middle, when that is not the
+   * box's own: a glyph stands at the top of its box with its words under it. Boxes of one layer
+   * line up on this. Centred box on box, a store in a row of cards read down the page stood a
+   * dozen pixels above them, its cylinder level with their top edges.
+   */
+  alongLead?: number;
   /** Laid out ahead of everything else in its boundary, under its title — a note about the boundary
    *  itself reads as its caption, not as a stray shape after the flow. */
   first?: boolean;
@@ -332,9 +339,11 @@ export function layoutGraph(input: LayoutInput): LayoutOutput {
   const depthOf = (id: string) => chain(id).length;
   const deepestFirst = [...input.groups].sort((a, b) => depthOf(b.id) - depthOf(a.id) || get(order, a.id) - get(order, b.id));
   const bands = new Map<string, number>();
+  const alongLeads = new Map<string, number>();
   for (const box of input.boxes) {
     if (box.lead !== undefined) bands.set(box.id, box.lead);
     else if (box.band !== undefined && input.direction === 'right') bands.set(box.id, box.band);
+    if (box.alongLead !== undefined) alongLeads.set(box.id, box.alongLead);
   }
   const across = (p: Point) => (input.direction === 'right' ? p.y : p.x);
   const zero = { x: 0, y: 0 };
@@ -369,7 +378,7 @@ export function layoutGraph(input: LayoutInput): LayoutOutput {
     return across(rect) + (bands.get(end) ?? (input.direction === 'right' ? rect.height : rect.width) / 2);
   };
   const first = new Set(input.boxes.filter((b) => b.first).map((b) => b.id));
-  const env: Env = { sizes, order, direction: input.direction, spacing: input.spacing, local, bands, ties: input.ties ?? 'align', peers: input.peers ?? 'rank', exits, enters, endLine, first, hangs, hangsMembers: (g) => get(members, g) };
+  const env: Env = { sizes, order, direction: input.direction, spacing: input.spacing, local, bands, alongLeads, ties: input.ties ?? 'align', peers: input.peers ?? 'rank', exits, enters, endLine, first, hangs, hangsMembers: (g) => get(members, g) };
   // A cluster's items and connectors, its satellites (and their connectors) taken out: they are laid
   // out with the boundary they hang off, as part of its block.
   const itemsOf = (cluster: string | undefined) => (children.get(cluster) ?? []).filter((id) => !satelliteIds.has(id));
@@ -540,6 +549,8 @@ interface Env {
   local: Map<string, Point>;
   /** Each box's connection line, down from its top (see `LayoutBox.band`); absent means its middle. */
   bands: Map<string, number>;
+  /** Each box's middle along the flow, from its start, when it is not the box's own (`LayoutBox.alongLead`). */
+  alongLeads: Map<string, number>;
   ties: 'align' | 'balance';
   peers: 'rank' | 'layer';
   /** Items with an edge leaving the cluster they sit in (to somewhere outside it)… */
@@ -1123,7 +1134,11 @@ function layerComponent(ids: string[], edges: LiftedEdge[], env: Env): Block {
   }
 
   // Along the reading direction: each layer as deep as its deepest box, gaps wide enough for captions.
-  const depth = layers.map((layer) => Math.max(0, ...layer.map((id) => get(slots, id).along)));
+  // Its boxes share a line: each one's middle along the flow, or where its drawing has its middle
+  // (`alongLeads`). A layer is as deep as the most that stands before that line plus the most after.
+  const middle = (id: string) => (get(slots, id).dummy ? 0 : env.alongLeads.get(id) ?? get(slots, id).along / 2);
+  const before = layers.map((layer) => Math.max(0, ...layer.map(middle)));
+  const depth = layers.map((layer, r) => at(before, r) + Math.max(0, ...layer.map((id) => get(slots, id).along - middle(id))));
   const layerStart: number[] = [];
   let cursor = 0;
   for (let r = 0; r < layerCount; r += 1) {
@@ -1150,8 +1165,8 @@ function layerComponent(ids: string[], edges: LiftedEdge[], env: Env): Block {
     place: (x, y) => {
       for (const id of ids) {
         const r = get(rank, id);
-        // Centred in its layer, so boxes of different depths still share a centre line.
-        const a = at(layerStart, r) + (at(depth, r) - along(id)) / 2;
+        // On its layer's line, so boxes of different depths still share one.
+        const a = at(layerStart, r) + at(before, r) - (env.alongLeads.get(id) ?? along(id) / 2);
         const c = get(centre, id) - get(slots, id).lead - minAcross;
         env.local.set(id, direction === 'right' ? { x: x + a, y: y + c } : { x: x + c, y: y + a });
       }

@@ -416,7 +416,12 @@ export function fitsClearlyBetter(other: Proportioned, same: Proportioned): bool
   const sameFill = fillOf(same.width, same.height, same.viewport);
   const [w, h] = viewOf(same.viewport);
   if (Math.max(same.width / w, same.height / h) < FILL_MATTERS) return false;
-  return sameFill < FILL_ENOUGH && otherFill >= Math.max(FILL_TURNED, sameFill * FILL_GAIN) && other.crossings <= same.crossings && other.cost <= same.cost + MIN_GAIN;
+  if (sameFill < FILL_ENOUGH && otherFill >= Math.max(FILL_TURNED, sameFill * FILL_GAIN) && other.crossings <= same.crossings && other.cost <= same.cost + MIN_GAIN) return true;
+  // Or both at once, each by less. A view that reads a third better the other way and fits the
+  // screen better too was kept as it was when it missed each test alone by a little: 19 saved where
+  // 25 were asked, 0.58 of the view filled where 0.64 was. Two near misses the same way are one
+  // clear answer, so half the outright gain is enough from a direction that also fits better.
+  return sameFill < FILL_ENOUGH && otherFill > sameFill && other.crossings <= same.crossings && other.cost < same.cost * CLEARLY_BETTER && same.cost - other.cost > MIN_GAIN / 2;
 }
 
 /**

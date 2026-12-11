@@ -59,8 +59,6 @@ export const REQUESTS: PlainCase[] = [
     id: 'p02-long-names',
     title: 'Long names, and three targets under one service',
     kind: 'create',
-    // The store's glyph stands higher than the two cards it shares a row with.
-    known: ['unlevel'],
     request: {
       title: 'Notifications',
       nodes: [
