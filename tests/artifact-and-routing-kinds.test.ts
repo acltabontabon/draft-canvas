@@ -137,6 +137,9 @@ describe('Artifact', () => {
     ['schema', 'uses', 'validates against', 'validates'],
     ['policy', 'reads', 'governed by', 'governs'],
     ['policy', 'uses', 'enforces', 'enforced by'],
+    ['model', 'reads', 'loads', 'loaded by'],
+    ['model', 'writes', 'trains', 'trained by'],
+    ['model', 'uses', 'runs', 'run by'],
   ] as const)('a connector to a %s that %s reads "%s", and "%s" drawn from it', (kind, semantic, active, passive) => {
     expect(relationLabel(semantic, 'service', kind)).toBe(active);
     expect(relationLabel(semantic, kind, 'service')).toBe(passive);
@@ -334,6 +337,10 @@ describe('shapes by name', () => {
     ['iam', 'IAM Role'],
     ['rbac', 'RBAC Rule'],
     ['nacl', 'Network Policy'],
+    ['model', 'Model'],
+    ['weights', 'Model'],
+    ['embeddings', 'Embedding Model'],
+    ['llm', 'AI Agent'],
     ['jwt', 'Token'],
     ['api key', 'API Key'],
     ['pod', 'Pod'],

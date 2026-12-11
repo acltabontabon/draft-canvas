@@ -215,7 +215,7 @@ export type ComponentKind = (typeof COMPONENT_KINDS)[number];
  * holds no one else's data, which is why it is none of Service, Data Store or Component: a config
  * file is not a small database, and a certificate is not a module.
  *
- * Seven kinds, each a different relationship to what uses it: a `file` is read or written, a
+ * Eight kinds, each a different relationship to what uses it: a `file` is read or written, a
  * `config` is read (and watched for change), a `secret` is read by what it unlocks and never
  * shown, a `certificate` is presented and trusted. A `package` is built once and shipped into
  * everything that depends on it (a library, an SDK, a container image), which is the coupling a
@@ -223,11 +223,15 @@ export type ComponentKind = (typeof COMPONENT_KINDS)[number];
  * agreed rather than read: one side defines it and the others conform to it (an OpenAPI
  * description, a protobuf file, an event's shape). A `policy` grants or denies: it governs what it
  * is attached to and is enforced by something else (an IAM role, an RBAC rule, a network policy).
+ * A `model` is trained by one thing and loaded and run by another (a classifier, an embedding
+ * model, the weights of a language model): what it is was decided by data, not written, which is
+ * why it is neither a package nor a config. A model somebody else hosts and you call is an
+ * External System, and one that acts on its own an AI Agent; this is the file that gets loaded.
  * Anything narrower ("Dockerfile", ".env", "JWT signing key", "TLS cert", "npm package") is a name
- * typed onto one of the seven, and what the shape picker's search finds them by
+ * typed onto one of the eight, and what the shape picker's search finds them by
  * (`lib/conceptPresets.ts`).
  */
-export const ARTIFACT_KINDS = ['file', 'config', 'secret', 'certificate', 'package', 'schema', 'policy'] as const;
+export const ARTIFACT_KINDS = ['file', 'config', 'secret', 'certificate', 'package', 'schema', 'policy', 'model'] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
 /** Loose, technology-neutral presets for a `group` boundary. A preset only

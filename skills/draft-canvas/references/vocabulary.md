@@ -41,6 +41,7 @@ signals that point to each one.
 | A shared library, SDK or container image several things are built with | `package` | `npm` · `Docker` |
 | An OpenAPI description, protobuf file or event schema that sides agree on | `schema` | `OpenAPI` · `Protobuf` |
 | An IAM role, RBAC rule or network policy that grants or denies | `policy` | `AWS IAM` · `Open Policy Agent` |
+| A trained model a service loads and runs (a classifier, embeddings, model weights) | `model` | `PyTorch` · `ONNX` |
 | Any other file that matters to the story (an export, a report, a Dockerfile) | `file` | `CSV` |
 | The point where a path leaves this part of the diagram to carry on elsewhere ("continues at A") | `junction` with a `link` | |
 

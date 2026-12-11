@@ -71,6 +71,7 @@ export const ELEMENT_TYPES: Record<string, NativeShape & { summary: string }> = 
   package: { type: 'artifact', artifactKind: 'package', summary: 'Code built once and shipped into what depends on it (a shared library, an SDK, a container image). Not a module inside one service.' },
   schema: { type: 'artifact', artifactKind: 'schema', summary: 'The agreed shape of an API or a message (an OpenAPI description, a protobuf file, an event schema). One side defines it, the others conform.' },
   policy: { type: 'artifact', artifactKind: 'policy', summary: 'A rule that grants or denies (an IAM role, an RBAC rule, a network policy). Governs what it is attached to.' },
+  model: { type: 'artifact', artifactKind: 'model', summary: 'A trained model that is loaded and run (a classifier, an embedding model, model weights). A hosted model you call is an external-system; one that acts on its own is an ai-agent.' },
   junction: { type: 'ellipse', summary: 'A small routing point where connectors meet or split; with a link, one point drawn in several places, which people travel between.' },
 };
 
@@ -113,6 +114,9 @@ const ALIASES: Record<string, string> = {
   'iam-policy': 'policy',
   rbac: 'policy',
   'network-policy': 'policy',
+  'ml-model': 'model',
+  'embedding-model': 'model',
+  weights: 'model',
   'api-gateway': 'gateway',
   external: 'external-system',
   'external-service': 'external-system',

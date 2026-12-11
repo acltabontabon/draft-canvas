@@ -38,6 +38,7 @@
   "package": "package",
   "schema": "schema",
   "policy": "policy",
+  "model": "model",
   "junction": "junction",
   "microservice": "service",
   "application": "service",
@@ -76,6 +77,9 @@
   "iam-policy": "policy",
   "rbac": "policy",
   "network-policy": "policy",
+  "ml-model": "model",
+  "embedding-model": "model",
+  "weights": "model",
   "api-gateway": "gateway",
   "external": "external",
   "external-service": "external",
@@ -203,6 +207,11 @@
    "command",
    "query"
   ],
+  "actor>model": [
+   "writes",
+   "reads",
+   "uses"
+  ],
   "actor>package": [
    "writes",
    "reads",
@@ -304,6 +313,11 @@
    "http",
    "command",
    "query"
+  ],
+  "agent>model": [
+   "writes",
+   "reads",
+   "uses"
   ],
   "agent>package": [
    "writes",
@@ -532,6 +546,13 @@
    "query",
    "event",
    "compensates",
+   "dependsOn"
+  ],
+  "component>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "component>objectStorage": [
@@ -827,6 +848,11 @@
    "command",
    "query"
   ],
+  "device>model": [
+   "writes",
+   "reads",
+   "uses"
+  ],
   "device>package": [
    "writes",
    "reads",
@@ -980,6 +1006,13 @@
    "query",
    "event",
    "compensates",
+   "dependsOn"
+  ],
+  "external>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "external>objectStorage": [
@@ -1188,6 +1221,13 @@
    "calls",
    "dependsOn"
   ],
+  "gateway>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
   "gateway>objectStorage": [
    "dependsOn",
    "reads",
@@ -1349,6 +1389,13 @@
    "calls",
    "dependsOn"
   ],
+  "loadBalancer>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
   "loadBalancer>objectStorage": [
    "dependsOn",
    "reads",
@@ -1428,6 +1475,38 @@
   "loadBalancer>worker": [
    "routes",
    "calls",
+   "dependsOn"
+  ],
+  "model>component": [
+   "reads",
+   "dependsOn"
+  ],
+  "model>external": [
+   "reads",
+   "dependsOn"
+  ],
+  "model>gateway": [
+   "reads",
+   "dependsOn"
+  ],
+  "model>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "model>proxy": [
+   "reads",
+   "dependsOn"
+  ],
+  "model>scheduler": [
+   "reads",
+   "dependsOn"
+  ],
+  "model>service": [
+   "reads",
+   "dependsOn"
+  ],
+  "model>worker": [
+   "reads",
    "dependsOn"
   ],
   "objectStorage>component": [
@@ -1641,6 +1720,13 @@
   "proxy>loadBalancer": [
    "routes",
    "calls",
+   "dependsOn"
+  ],
+  "proxy>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "proxy>objectStorage": [
@@ -1863,6 +1949,13 @@
   "scheduler>loadBalancer": [
    "triggers",
    "calls",
+   "dependsOn"
+  ],
+  "scheduler>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "scheduler>objectStorage": [
@@ -2107,6 +2200,13 @@
    "query",
    "event",
    "compensates",
+   "dependsOn"
+  ],
+  "service>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "service>objectStorage": [
@@ -2391,6 +2491,13 @@
    "query",
    "event",
    "compensates",
+   "dependsOn"
+  ],
+  "worker>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
    "dependsOn"
   ],
   "worker>objectStorage": [

@@ -67,6 +67,7 @@ export type NodeCategory =
   | 'package'
   | 'schema'
   | 'policy'
+  | 'model'
   | 'generic';
 
 type CategorizableNode = Pick<DraftNode, 'type'> &
@@ -141,7 +142,7 @@ export function categoryOf(node: CategorizableNode): NodeCategory {
     // watches it for change (`baseCategory` gives them all the `artifact` rows). Never folded to a
     // data store: nothing queries a certificate. The kinds are told apart for captions alone: a
     // service is configured by a config, authenticates with a secret, presents a certificate, is
-    // built with a package, conforms to a schema and is governed by a policy.
+    // built with a package, conforms to a schema, is governed by a policy and loads a model.
     case 'artifact':
       switch (node.artifactKind) {
         case 'config':
@@ -156,6 +157,8 @@ export function categoryOf(node: CategorizableNode): NodeCategory {
           return 'schema';
         case 'policy':
           return 'policy';
+        case 'model':
+          return 'model';
         default:
           return 'artifact';
       }
@@ -561,7 +564,7 @@ export const MATRIX: Record<string, ConnectionCapability> = {
  * on what a shape *does* asks about this; only wording (`edgeSemantics.ts`'s `relationLabel`) reads
  * the finer category.
  */
-const ARTIFACT_KIND_CATEGORIES: ReadonlySet<NodeCategory> = new Set(['config', 'secret', 'certificate', 'package', 'schema', 'policy']);
+const ARTIFACT_KIND_CATEGORIES: ReadonlySet<NodeCategory> = new Set(['config', 'secret', 'certificate', 'package', 'schema', 'policy', 'model']);
 
 export function baseCategory(category: NodeCategory): NodeCategory {
   if (category === 'loadBalancer' || category === 'proxy') return 'gateway';

@@ -58,6 +58,7 @@ TYPES = {
     'package',
     'schema',
     'policy',
+    'model',
     'junction',
 }
 ALIASES = {
@@ -98,6 +99,9 @@ ALIASES = {
     'iam-policy',
     'rbac',
     'network-policy',
+    'ml-model',
+    'embedding-model',
+    'weights',
     'api-gateway',
     'external',
     'external-service',

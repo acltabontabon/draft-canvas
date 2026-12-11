@@ -171,6 +171,7 @@ const ARTIFACT_KIND_LABELS: Partial<Record<ArtifactKind, string>> = {
   package: 'PACKAGE',
   schema: 'SCHEMA',
   policy: 'POLICY',
+  model: 'MODEL',
 };
 const DATABASE_KIND_LABELS: Partial<Record<DatabaseKind, string>> = {
   sql: 'SQL',
@@ -1577,7 +1578,7 @@ function glyphCaption(
 
 /**
  * An Artifact is drawn the way a Data Store is: a compact glyph, its name and kind underneath. The
- * glyph is the same sheet with its corner turned for every kind that is a document of some sort,
+ * glyph is the same sheet with its corner turned for every kind that is a file of some sort,
  * and what is drawn on the sheet says which. A Package is the one kind that is not a document, so
  * it is the one kind that is not a sheet: a carton (`parcelGlyph`). Nothing here is a card with a
  * cap or a cylinder, so a config beside the service that reads it can never be mistaken for a
@@ -1723,7 +1724,8 @@ function parcelGlyph(
  * thing with values someone chose. A secret is a key. A certificate is a line of text over a seal
  * with its two ribbon tails, the one part of a paper certificate everyone recognises. A schema is a
  * pair of braces: the shape of something, with nothing in it. A policy is a shield with a tick, a
- * thing that lets through what it allows.
+ * thing that lets through what it allows. A model is two layers of two nodes, each joined to both
+ * of the other layer: the smallest drawing that is still a network.
  */
 function artifactMark(
   kind: ArtifactKind,
@@ -1797,6 +1799,20 @@ function artifactMark(
       return [
         { t: 'path', d: shield, fill: palette.fill, stroke: { color: palette.chip, width: 1.4 } },
         { t: 'path', d: `M${cx - 3.6},${top + 10.2} L${cx - 1},${top + 12.8} L${cx + 3.8},${top + 7.4}`, fill: 'none', stroke: mark },
+      ];
+    }
+    case 'model': {
+      const cx = x + w / 2;
+      const columns = [cx - 7, cx + 7] as const;
+      const rows = [y + 20, y + 32] as const;
+      const node = 2.7;
+      // The links first, so each node sits on top of where they meet.
+      const links = rows.flatMap((from) => rows.map((to) => `M${columns[0]},${from} L${columns[1]},${to}`)).join(' ');
+      return [
+        { t: 'path', d: links, fill: 'none', stroke: { ...mark, width: 1.2 } },
+        ...columns.flatMap((nx) =>
+          rows.map((ny): Shape => ({ t: 'ellipse', cx: nx, cy: ny, rx: node, ry: node, fill: palette.fill, stroke: { color: palette.chip, width: 1.4 } })),
+        ),
       ];
     }
     default:

@@ -90,6 +90,7 @@ export const ARTIFACT_KIND_OPTION_LABELS: Record<ArtifactKind, string> = {
   package: 'Package',
   schema: 'Schema',
   policy: 'Policy',
+  model: 'Model',
 };
 
 export const COMPONENT_KIND_OPTION_LABELS: Record<ComponentKind, string> = {

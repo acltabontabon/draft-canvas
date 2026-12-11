@@ -179,7 +179,8 @@ const ROUTING_VERBS: Partial<Record<NodeCategory, string>> = {
  * certificate *issues* it. It is *built with* a package, which whatever writes it *publishes*; it
  * *conforms to* a schema and is *governed by* a policy, which their owner *defines*; and what
  * `uses` one of those two checks against it: a gateway *validates against* a schema and
- * *enforces* a policy. `passive` is the same relationship with the arrow drawn from the artifact.
+ * *enforces* a policy. It *loads* a model, which whatever writes it *trains*, and what `uses` one
+ * *runs* it. `passive` is the same relationship with the arrow drawn from the artifact.
  * A plain File keeps the store wording, in both directions.
  */
 const ARTIFACT_CAPTIONS: Partial<Record<NodeCategory, Partial<Record<EdgeSemantic, { active: string; passive: string }>>>> = {
@@ -220,6 +221,12 @@ const ARTIFACT_CAPTIONS: Partial<Record<NodeCategory, Partial<Record<EdgeSemanti
     writes: { active: 'defines', passive: 'defined by' },
     uses: { active: 'enforces', passive: 'enforced by' },
     watches: { active: 'watches for changes', passive: 'watched by' },
+  },
+  model: {
+    reads: { active: 'loads', passive: 'loaded by' },
+    writes: { active: 'trains', passive: 'trained by' },
+    uses: { active: 'runs', passive: 'run by' },
+    watches: { active: 'watches for new versions', passive: 'watched by' },
   },
 };
 

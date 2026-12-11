@@ -42,6 +42,7 @@ const NAMES: Record<NodeCategory, string> = {
   package: 'Package',
   schema: 'Schema',
   policy: 'Policy',
+  model: 'Model',
   generic: 'Generic',
 };
 

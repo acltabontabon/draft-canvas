@@ -17,7 +17,7 @@ in its toolbar.
 | Queue | `Q` | Queue, Topic, Stream |
 | Actor | `A` | Human, System, Device, Group, Third Party, AI Agent |
 | Component | `M` | Generic, Module, Adapter, Port |
-| Artifact | | File, Config, Secret, Certificate, Package, Schema, Policy |
+| Artifact | | File, Config, Secret, Certificate, Package, Schema, Policy, Model |
 | Junction | `J` | |
 | Boundary | `B` | See [Boundaries](#boundaries) |
 | Text / Note / Code | `T` / `N` / `C` | |
@@ -34,9 +34,10 @@ Use **External** for a service you don't own. For a sidecar, put the service and
 Boundary (`pod` gives you one). Draw an **Artifact** when a config, secret or certificate is part
 of what you are explaining. A **Package** is a library, SDK or image several services are built
 with, so the coupling between them shows; a **Schema** is the shape of an API or a message that
-two sides agree on; a **Policy** is a rule that grants or denies, such as an IAM role.
+two sides agree on; a **Policy** is a rule that grants or denies, such as an IAM role; a **Model**
+is a trained model that one thing trains and another loads and runs.
 
-![The seven kinds of Artifact side by side: a file, a config, a secret, a certificate, a package drawn as a parcel, a schema and a policy.](../media/guides/artifact-kinds.png)
+![The eight kinds of Artifact side by side: a file, a config, a secret, a certificate, a package drawn as a parcel, a schema, a policy and a model.](../media/guides/artifact-kinds.png)
 
 ![A CDN forwarding to a load balancer that distributes to three instances of an API, with the config, secret and certificate each one uses.](../media/guides/shapes-by-name.png)
 
