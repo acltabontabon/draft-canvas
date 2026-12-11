@@ -330,6 +330,8 @@ export interface LayoutSpec {
   fans?: 'all' | 'unshared' | 'unlabelled';
   /** Internal (never read from a request): see `LayoutInput.peers`. */
   peers?: 'rank' | 'layer';
+  /** Internal (never read from a request): see `LayoutInput.wrap`. */
+  wrap?: boolean;
 }
 
 export interface StarterSpec {

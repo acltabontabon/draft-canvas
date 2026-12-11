@@ -55,6 +55,10 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **A long fan stands in two lines** — One shape calling six or more that call nothing else used
+  to be drawn as a single file, a strip down a diagram taller than the screen. A new diagram from
+  an agent now staggers them in two lines where that fits the screen clearly better and crosses
+  nothing more: about half as deep.
 - **Shapes in a row sit level** — In a diagram that reads down the page, a Data Store or another
   shape drawn as a glyph stood a little above the cards beside it, its box centred on theirs. Its
   drawing is centred on them now. Arrange and agents' diagrams both. A view is also turned the
