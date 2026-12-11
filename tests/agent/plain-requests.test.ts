@@ -7,7 +7,7 @@ import { REQUESTS } from '../fixtures/agent/requests';
  * that the shape it added landed a screen away, reports the diagram as done. Each name leaves this
  * list in the change that puts it in the receipt.
  */
-const NOT_YET_TOLD = new Set(['largeGlyphs', 'columnCards', 'deepFans', 'unlevel']);
+const NOT_YET_TOLD = new Set(['deepFans', 'unlevel']);
 
 // Each case composes and lays out a whole diagram, as the layout gallery's do.
 describe('plain requests', { timeout: 45_000 }, () => {

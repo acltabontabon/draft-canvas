@@ -92,8 +92,10 @@ pointer.
 | Boundaries nested in one view | 32 |
 | Bridge frame | 4 MiB, at most 4 calls in flight per connection (the sidecar holds a fifth until one ends) |
 
-Text is never truncated: a shape grows to 280 × 320 px, and a name that still does not fit is
-`LIMIT_EXCEEDED`. Other bounds are in each tool's schema (`get_capabilities({tool})`), read page
+A shape's own text is never truncated: it grows to 360 × 320 px, wider before taller, and a name
+that still does not fit is `LIMIT_EXCEEDED`. A shape drawn as a glyph keeps its kind's size however
+long the words under it. A connector's label or caption can be cut short on a short line; a receipt
+lists those as `hiddenCaptions`. Other bounds are in each tool's schema (`get_capabilities({tool})`), read page
 sizes under [Reading](#reading) and deadlines under [Retries](#retries-and-the-request-ledger).
 
 ## Errors
@@ -580,6 +582,8 @@ found; an update's advisories name those the edit touched, each with the op that
 | `stackedNames` | Shapes whose name wraps into more than two lines where a wider box takes fewer |
 | `hiddenCaptions` | Connectors whose label or caption is cut short or left out for lack of room |
 | `heavyHeaders` | Boundaries whose header band is 45% or more of their height |
+| `largeGlyphs` | Shapes drawn as a glyph more than 1.35× the size of their kind in a default box |
+| `columnCards` | Cards taller than 85% of their width: a description held as a column of short lines |
 | `smallOverview` | The view fitted to a 1440×900 screen draws its smallest text under 8 px; `scale` says how small |
 
 **Advisories** (`src/agent/advice.ts`) name what to change, with ops where possible:

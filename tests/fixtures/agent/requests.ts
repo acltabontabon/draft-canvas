@@ -146,8 +146,6 @@ export const REQUESTS: PlainCase[] = [
     id: 'p05-long-text',
     title: 'Descriptions as long as an agent writes them when nobody says how long',
     kind: 'create',
-    // The store is drawn twice its usual size, and the app holds its sentence as a six-line column.
-    known: ['columnCards', 'largeGlyphs'],
     request: {
       title: 'Delivery tracking',
       nodes: [
@@ -204,8 +202,6 @@ export const REQUESTS: PlainCase[] = [
     id: 'p08-peers',
     title: 'Two of a kind side by side, one described and one not',
     kind: 'create',
-    // The API with no description is grown to match the one with, and its glyph grows into the room.
-    known: ['largeGlyphs'],
     request: {
       title: 'Search',
       nodes: [

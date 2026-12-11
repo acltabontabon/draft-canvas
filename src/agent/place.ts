@@ -6,7 +6,7 @@
  * from a diagram someone drew and arranged by hand.
  */
 
-import { familyKindOf } from '../document/dataStoreGeometry';
+import { dataStoreScale, familyKindOf, isGlyphShape } from '../document/dataStoreGeometry';
 import { technologyKindPatch } from '../document/technologyKind';
 import { capabilityFor, categoryOf, inferRelationship, isSyncPairing } from '../document/connectorSemantics';
 import { createAttachment, createDocument, createEdge, createNode, defaultSizeFor } from '../document/factory';
@@ -145,6 +145,11 @@ const PEER_SUBKIND_FIELD: Partial<Record<DraftNodeType, keyof DraftNode>> = {
   artifact: 'artifactKind',
 };
 
+/** The shapes drawn as a glyph with their words beneath it, whose box nobody sees. */
+const isGlyphForm = (node: DraftNode) => node.type === 'database' || node.type === 'artifact' || isGlyphShape(node);
+/** How far a glyph's scale may move when its box is made a peer's size and still be the same glyph. */
+const GLYPH_STEADY = 0.05;
+
 /** How much larger than its group's typical size a shape may be before it is left as its own case
  *  instead of being folded into (or stretching) the shared size — one long description must not
  *  balloon every sibling that happens to share its type. */
@@ -230,12 +235,22 @@ export function peerNormalize(elements: Map<string, DraftNode>, edges: readonly 
       const width = Math.max(node.width, sharedWidth);
       const height = Math.max(node.height, sharedHeight);
       if (width === node.width && height === node.height) continue;
-      // Growing can only help text fit, but verified rather than assumed: a member that somehow
-      // still wouldn't fit at the shared size is left at its own size instead of clipping.
-      const check = naturalArchitectureSize({ ...node, width, height }, ctx, { maxWidth: width, maxHeight: height });
-      if (!check.fits) continue;
-      node.width = width;
-      node.height = height;
+      // A glyph is what a glyph shape is seen as, not its box, and a glyph grows into a box with
+      // room to spare (`dataStoreScale`): given the box of a peer with a sentence under it, the
+      // one with no sentence was drawn the larger of the two. It takes as much of the shared size
+      // as leaves its glyph the size it is: all of it, its width alone, or none.
+      const sizes = isGlyphForm(node) ? [{ width, height }, { width, height: node.height }] : [{ width, height }];
+      for (const size of sizes) {
+        if (size.width === node.width && size.height === node.height) continue;
+        if (isGlyphForm(node) && Math.abs(dataStoreScale({ ...node, ...size }) - dataStoreScale(node)) > GLYPH_STEADY) continue;
+        // Growing can only help text fit, but verified rather than assumed: a member that somehow
+        // still wouldn't fit at the shared size is left at its own size instead of clipping.
+        const check = naturalArchitectureSize({ ...node, ...size }, ctx, { maxWidth: size.width, maxHeight: size.height });
+        if (!check.fits) continue;
+        node.width = size.width;
+        node.height = size.height;
+        break;
+      }
     }
   }
 }

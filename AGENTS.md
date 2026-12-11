@@ -214,10 +214,12 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Where a connector meets a shape is `anchorBandOf` and `bandSpan` in `document/queueGeometry.ts`,
   read by the router, the handles (`DraftNodeView`) and the layout alike. Never work out a point on
   a side as a fraction of the box by hand: a glyph's anchors sit on the glyph, its top and bottom
-  ones spread along its reach, and a Service or Component glyph grows into the room its words leave
+  ones spread along its reach, and a glyph grows into the room its words leave
   (`standingOf` in `document/dataStoreGeometry.ts`: grown to fill the box, then lowered so the
   bottom points stay under its name), so anything that asks for a band passes what `bandWords`
-  takes from the shape. `nodes/describe.ts` hands that geometry its line counts
+  takes from the shape. A glyph keeps its kind's size in a box only as big as its words; a Data
+  Store or Artifact whose box was sized for the older, larger drawing keeps that one (`standsFree`),
+  so do not resize a stored box to change how it draws. `nodes/describe.ts` hands that geometry its line counts
   (`setWordsMeasure`); do not measure text anywhere else in `document/`. A shape whose drawing is
   not its box needs every one of its twelve points on what is drawn.
 - Connector visuals have two renderers: `canvas/DraftEdgeView.tsx` and `edges/describe.ts`.
