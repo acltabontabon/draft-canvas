@@ -28,8 +28,15 @@ carry no agent data. Setup and everyday use:
 
 ## Tools
 
-Discovery advertises one dispatcher, `diagram_tool({tool, args})`: send an operation from the tool
-table as `tool`, with its arguments in `args`.
+Discovery advertises every operation in the tool table as a tool of its own, with its common
+arguments: about 19 KB, which carries each element type by name, the lengths a name and a
+description read well at, and what a receipt is for. The server's `instructions` say the same in a
+paragraph, for an agent that connects without the skill. `get_capabilities({tool})` returns an
+operation's complete schema.
+
+Started with `--entry-tool`, the sidecar advertises one dispatcher instead,
+`diagram_tool({tool, args})` (under 700 bytes): send an operation as `tool`, with its arguments in
+`args`. The dispatcher answers by name in every session.
 
 | Dispatcher call | Returns |
 | --- | --- |
@@ -43,8 +50,8 @@ table as `tool`, with its arguments in `args`.
   ones).
 - The dispatcher is annotated as mutating; the broker checks permissions, review-only restrictions
   and idempotency against the resolved operation.
-- `--full-tools` advertises each operation as its own tool with read/write annotations, for clients
-  that need them or tool allowlists. Operation names work directly without it too.
+- Each operation carries its own read/write annotations, for clients that use them or tool
+  allowlists. `--full-tools` is accepted and means the default.
 - Schemas live in `src/agent/schema.ts`; `npm run agent:schemas` regenerates `tools.json` and
   `entry-tools.json` in `src-tauri/mcp/`.
 

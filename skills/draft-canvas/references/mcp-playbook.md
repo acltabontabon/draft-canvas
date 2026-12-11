@@ -7,7 +7,7 @@ descriptions themselves are the contract; this is the working knowledge around t
 
 | Step | Call | Keep |
 | --- | --- | --- |
-| Look up unfamiliar layout guidance | `get_capabilities({topics: ["readability"]})` | — |
+| Look up the types, or layout guidance | `get_capabilities({topics: ["types"]})`, `{topics: ["readability"]}` | — |
 | Find an existing diagram | `list_diagrams({query: "<system name>"})` | `diagramId`, `revision` |
 | Read it | `read_diagram({diagramId, view?: {inside: [...]}})` | ids, `revision` |
 | Draw it | `create_diagram({requestId, title, …, open: true})` | `diagramId`, `revision` |
@@ -51,8 +51,22 @@ A create or update answers with:
 - `pinned` (create) — connector ends the layout kept pinned because an automatic end would draw them
   differently. Every other end is automatic: it faces its shape and follows it when the person moves
   shapes, so leave ends alone unless the person wants one fixed.
-- `advisories` — sentences naming what in the request to change, often with the exact ops. At most
-  ten on a create, five on an update; `advisoriesDropped` counts the rest.
+- `legibility` also carries, only when found: `hiddenCaptions` (a connector's words cut short or
+  left out: shorten the label, or arrange for a longer gap), `stackedNames` (a name wrapped into a
+  column: shorten it), `columnCards` (a description held as a column of short lines: shorten it or
+  move it to a note), `largeGlyphs` (a shape drawn clearly larger than its kind), `heavyHeaders`
+  and `smallOverview` (the view fitted to a laptop screen is too small to read: split it, or move
+  detail inside).
+- `quality.warningProblems` on an update — where what you added landed badly: `far-added` (far
+  from everything it connects to), `off-path` (a step put between two shapes with no room between
+  them), `backward` (a connector to it points against the way the view reads), `long-connector`,
+  `disturbed` (a connector that was there now goes round or across another). The receipt's
+  `suggestedOp` is the arrange that fixes them: send it in the next `update_diagram`.
+- `advisories` — sentences naming what in the request to change, often with the exact ops: a plain
+  `service` named for a kind ("Orders API") with the update that gives it that kind; a connector
+  that runs round the view with the pair of linked junctions that replaces it; a boundary of
+  externals to ungroup; detail to move inside. At most ten on a create, five on an update;
+  `advisoriesDropped` counts the rest.
 
 Create and arrange already try bounded routing repairs, then polish avoidable crossings and detours
 without moving shapes again or sacrificing readable neighbours and shared trunks. Manual routes
@@ -141,7 +155,8 @@ again at another may be sent to each view separately; the link joins them.
   One that joins an existing group (an `add` with `link`, or `set.link`) takes the group's label.
 - `read_diagram` returns each junction's `link`, and `linkedJunctions: [{link, label, places:
   [{id, view}]}]` for every group on the page. `query` finds junctions by their link too.
-- `rename_element` renames a linked group by its label when no other shape carries that label.
+- A rename by label (`update_diagram` with `rename: {from, to}`) renames a linked group by its label
+  when no other shape carries that label.
 - `link` on anything but a junction is refused. A link adds no relationship; draw the lines to and
   from each junction as usual.
 
@@ -156,7 +171,7 @@ Read the message and any `hint` before trying again.
 | `DUPLICATE_ID` | An id is taken (ids are file-wide) | Rename it |
 | `UNSUPPORTED_TYPE` | Unknown element type | Use a listed type, or set `fallbackType` |
 | `DUPLICATE_TITLE` | A diagram with that title exists | Update that one, or ask the person; `allowDuplicateTitle` only on their say-so |
-| `LAYOUT_FAILED` | No readable layout | Fewer elements per view (move detail inside), or send `layout: {allowDegraded: true}` and fix after |
+| `LAYOUT_FAILED` | No readable layout | Fewer elements per view (move detail inside), shorter labels, a named main path. `layout: {allowDegraded: true}` only as a last resort: it keeps a layout known to be hard to read, to fix after |
 | `LAYOUT_CONSTRAINED` | A new element didn't fit beside its neighbours. A problem in another view (a linked junction renamed there) names that view and has no `suggestedOp` | Add the `suggestedOp` (an arrange) to the same update. Another view: arrange it in a request with that `view` first, then resend |
 | `REVISION_CONFLICT` | The person edited meanwhile | `read_diagram`, rebuild the change on the new revision; or `onConflict: "rebase"` when your change doesn't touch what they edited |
 | `LIMIT_EXCEEDED` | Too much in one request | Split it into a create plus updates |

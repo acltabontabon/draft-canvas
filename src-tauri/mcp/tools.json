@@ -276,7 +276,7 @@
   {
     "name": "render_diagram",
     "title": "Render a diagram as an image",
-    "description": "Render view/preview as PNG or SVG; focus narrows it. read_diagram gives meaning.",
+    "description": "Render a view or preview as PNG or SVG, to look at what was drawn: do it after creating, and after an edit that adds shapes. focus narrows it. read_diagram gives meaning.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -356,7 +356,7 @@
   {
     "name": "create_diagram",
     "title": "Create a diagram",
-    "description": "Create a new diagram. Supply nodes and relationships in reading order, plus flows. Let the app lay out; layout.primaryFlow names the main path. Common fields below; advanced fields: get_capabilities({tool:\"create_diagram\"}). Keep receipt id/revision for follow-ups.",
+    "description": "Create a new diagram from what exists and how it connects. Never positions or sizes: shapes are sized to their words and the view is laid out. Supply nodes and relationships in reading order, plus flows; layout.primaryFlow names the main path. Then read the receipt before reporting: apply the ops its advisories give (kinds, junctions, inside views), and render_diagram to look. Common fields below; advanced fields: get_capabilities({tool:\"create_diagram\"}). Keep receipt id/revision for follow-ups.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -420,27 +420,31 @@
               },
               "type": {
                 "type": "string",
-                "description": "E.g. person, service, database, queue, component; get_capabilities lists all types."
+                "description": "What it is; each has its own drawing, so never service for everything: service, api, worker, scheduler, gateway, load-balancer, proxy, external-system, database, sql-database, nosql-database, cache, file-system, object-storage, search-index, table, queue, topic, stream, dead-letter-queue, person, user-group, external-actor, system-actor, device, ai-agent, component, module, adapter, port, file, config, secret, certificate, junction."
               },
               "label": {
-                "type": "string"
+                "type": "string",
+                "description": "Its name: a few words, about 24 characters."
               },
               "description": {
-                "type": "string"
+                "type": "string",
+                "description": "What it is responsible for: one sentence, about 90 characters. More than that goes in a note."
               },
               "technology": {
-                "type": "string"
+                "type": "string",
+                "description": "One product as it is called (\"PostgreSQL 16\"): shows its logo."
               },
               "group": {
-                "type": "string"
+                "type": "string",
+                "description": "Id of the boundary it sits in."
               },
               "link": {
                 "type": "string",
-                "description": "Junction group id"
+                "description": "Junctions only. Two junctions with one link and label are one point (\"continues at A\"): use a pair in place of a connector that would cross the whole view."
               },
               "inside": {
                 "type": "object",
-                "description": "Nested room: nodes, relationships, groups, flows, notes; at most 3 levels."
+                "description": "Its internals as a view of their own: nodes, relationships, groups, flows, notes; at most 3 levels. Use it once a view passes about 15 elements."
               }
             },
             "required": [
@@ -465,7 +469,8 @@
                 "type": "string"
               },
               "label": {
-                "type": "string"
+                "type": "string",
+                "description": "What happens, as a few words (\"Places order\"), about 32 characters."
               },
               "semantic": {
                 "enum": [
@@ -599,7 +604,7 @@
   {
     "name": "update_diagram",
     "title": "Update a diagram",
-    "description": "Apply ops as one change, preserving positions unless moved/arranged. E.g. ops:[{op:\"update\",id:\"element-id\",set:{description:\"New description\"}}]. Take ids and expectedRevision from read_diagram (a query lookup suffices) and send a fresh UUID requestId. Nested target: pass its view. On REVISION_CONFLICT reread/rebuild. Receipt verifies routine edits. previewId applies an exact preview instead of ops.",
+    "description": "Apply ops as one change, preserving positions unless moved/arranged. E.g. ops:[{op:\"update\",id:\"element-id\",set:{description:\"New description\"}}]. Take ids and expectedRevision from read_diagram (a query lookup suffices) and send a fresh UUID requestId. Nested target: pass its view. On REVISION_CONFLICT reread/rebuild. Receipt verifies routine edits; new elements go beside what they connect to, and quality.warningProblems with suggestedOp say when one landed badly. previewId applies an exact preview instead of ops.",
     "inputSchema": {
       "type": "object",
       "properties": {
