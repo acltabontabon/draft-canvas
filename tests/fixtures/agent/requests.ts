@@ -115,8 +115,6 @@ export const REQUESTS: PlainCase[] = [
     id: 'p04-hub',
     title: 'One service calling seven others',
     kind: 'create',
-    // Seven targets in one file, 910 down the page.
-    known: ['deepFans'],
     request: {
       title: 'Checkout dependencies',
       nodes: [
