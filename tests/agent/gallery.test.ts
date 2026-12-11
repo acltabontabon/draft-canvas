@@ -211,6 +211,18 @@ describe('layout gallery', { timeout: 45_000 }, () => {
     expect(checkQuality(doc.nodes, doc.edges, measureContext(), touched).errors).toEqual([]);
   });
 
+  it('19: a connector\'s words that an arrangement cut short are shown by a roomier one', () => {
+    // Its caption on "b" had an ellipsis: nothing the gate counts, so the arrangement that cut it was
+    // as good as one that did not, and the advice was to arrange again, which laid out the same thing.
+    const entry = GALLERY.find((g) => g.id === '19-loan-application-context')! as { request: Record<string, unknown> };
+    const { receipt } = compose({ requestId: 'g', ...entry.request }, 'd_gallery00001', starterOf(entry.request));
+    expect((receipt.legibility as { hiddenCaptions?: string[] }).hiddenCaptions).toBeUndefined();
+    expect(receipt.degraded).toBeUndefined();
+    // Not every one can be: the topic fan-out's "s2" is still cut at the roomiest spacing, and its receipt still says so.
+    const fan = GALLERY.find((g) => g.id === '03-topic-fanout')! as { request: Record<string, unknown> };
+    expect((compose({ requestId: 'g', ...fan.request }, 'd_gallery00001', starterOf(fan.request)).receipt.legibility as { hiddenCaptions?: string[] }).hiddenCaptions).toEqual(['s2']);
+  });
+
   it('14: the starter keeps its own flows', () => {
     const entry = GALLERY.find((g) => g.id === '14-starter-flow')!;
     const { doc } = galleryDocument(entry);
