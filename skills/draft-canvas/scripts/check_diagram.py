@@ -240,6 +240,7 @@ REQUEST_FIELDS = {
     'sequences',
     'layout',
     'open',
+    'picture',
     'allowDuplicateTitle',
     'fallbackType',
 }

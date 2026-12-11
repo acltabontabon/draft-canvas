@@ -78,8 +78,9 @@ polish rounds, tell the person what you would still change.
 
 ## Look before you finish
 
-`render_diagram` returns the PNG the person would export. For a new map, render the top view and
-each inside view that needs a visual check. For edits, render affected regions when placement,
+`create_diagram` returns a PNG of the top view with its receipt, and `render_diagram` returns the
+PNG the person would export of any view. For a new map, look at the picture that came back and
+render each inside view that needs a visual check. For edits, render affected regions when placement,
 routing or legibility needs visual verification. A clean receipt verifies routine text or metadata edits.
 Judge it as a reader:
 

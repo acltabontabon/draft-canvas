@@ -119,8 +119,10 @@ Read the receipt before reporting:
   `stackedNames` (shorten the label), `columnCards` (shorten the description or move it to a note),
   `largeGlyphs`, `crossings`, and each inside view's under `views`.
 
-Then `render_diagram` for a new diagram, a visual request or a receipt that leaves a question, at
-the default scale, focused when the change was local, and look at it as a reader would. Batch
+A `create_diagram` answer carries a picture of the top view (`picture: false` leaves it out): look
+at it as a reader would. After an edit that adds or moves shapes, for a visual request, for an
+inside view, or when a receipt leaves a question, call `render_diagram` at the default scale,
+focused when the change was local. Batch
 justified fixes and stop after two rounds. Preserve real relationships even when they cross. For a
 routine text edit the receipt is enough.
 Report what changed, where to open it, and anything you are unsure of.

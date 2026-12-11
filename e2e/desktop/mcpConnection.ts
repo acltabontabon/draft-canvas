@@ -54,7 +54,10 @@ export async function connect(page: Page, handle: string) {
             if (tool === 'create_diagram' && outcome.ok) {
               // The real worker composes the file; only native disk persistence is mocked.
               handle = await page.evaluate(value => window.__shell.addFile(String(value.title), String(value.text)), value!);
-              value = { ...(value!.receipt as Record<string, unknown>), diagramId: 'd_mcp00000001', revision: 'f:1' };
+              // As the shell does (`attach_picture` in broker.rs): the page's picture on the receipt,
+              // where the sidecar reads one.
+              const picture = value!.picture as { mimeType: string; data: string; width: number; height: number } | undefined;
+              value = { ...(value!.receipt as Record<string, unknown>), diagramId: 'd_mcp00000001', revision: 'f:1', ...(picture ? { mimeType: picture.mimeType, data: picture.data, picture: { width: picture.width, height: picture.height } } : {}) };
             }
             if (tool === 'submit_proposal' && outcome.ok) {
               const proposalId = `p_${id}`;

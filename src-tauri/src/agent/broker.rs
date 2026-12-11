@@ -861,6 +861,33 @@ async fn preview(
 
 // ─── create_diagram ─────────────────────────────────────────────────────────────────────────────
 
+/// The most base64 a create's picture may be, well inside the bridge's 4 MiB frame with the receipt.
+const CREATE_PICTURE_MAX_BASE64: usize = 1_500_000;
+
+/// Puts the page's picture of a new diagram on its receipt, as the sidecar reads one (`mimeType` and
+/// `data` at the top, which it sends as MCP image content): the picture's size stays under `picture`.
+/// A page that sent none, or one too big or not an image, leaves the receipt as it was.
+fn attach_picture(receipt: &mut Value, composed: &Value) {
+    let Some(picture) = composed.get("picture") else {
+        return;
+    };
+    let (Some(mime), Some(data)) = (
+        picture.get("mimeType").and_then(Value::as_str),
+        picture.get("data").and_then(Value::as_str),
+    ) else {
+        return;
+    };
+    if !mime.starts_with("image/") || data.is_empty() || data.len() > CREATE_PICTURE_MAX_BASE64 {
+        return;
+    }
+    receipt["mimeType"] = json!(mime);
+    receipt["data"] = json!(data);
+    receipt["picture"] = json!({
+        "width": picture.get("width").cloned().unwrap_or(Value::Null),
+        "height": picture.get("height").cloned().unwrap_or(Value::Null),
+    });
+}
+
 /// Resolves a request's ledger entry before any work: a replay, a wait for an identical request
 /// already running, or a go-ahead holding the key.
 async fn admit<'a>(
@@ -1177,6 +1204,10 @@ async fn create(
         .with_ledger(|l| l.advance(&key, Stage::Committed, now, |e| e.receipt = Some(stored)))
         .ok_or_else(ledger_unavailable)?
         .map_err(|_| ledger_unavailable())?;
+
+    // The picture of what was drawn goes out with this answer and nowhere else: not into the ledger
+    // above, where a replayed receipt is read from, and a megabyte of PNG would be kept for nothing.
+    attach_picture(&mut receipt, &composed);
 
     // Opening is a side effect of *this* answer only; a replay never repeats it. Asked for by the agent
     // (`open`), or by the page when the person watched it being made where it replaces nothing.
@@ -1978,6 +2009,29 @@ pub fn gate_passed(agent: &Agent, page_id: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_create_carries_the_pages_picture_where_the_sidecar_reads_one_and_nothing_else_of_it() {
+        let composed = json!({"receipt": {"created": {"elements": 2}}, "picture": {"mimeType": "image/png", "data": "iVBORw0KGgo=", "width": 640, "height": 240, "bytes": 8}});
+        let mut receipt = composed["receipt"].clone();
+        attach_picture(&mut receipt, &composed);
+        assert_eq!(receipt["mimeType"], "image/png");
+        assert_eq!(receipt["data"], "iVBORw0KGgo=");
+        assert_eq!(receipt["picture"], json!({"width": 640, "height": 240}));
+        assert_eq!(receipt["created"]["elements"], 2);
+
+        // No picture, one that is not an image, or one too big for the frame: the receipt as it was.
+        for picture in [
+            json!(null),
+            json!({"mimeType": "text/html", "data": "x"}),
+            json!({"mimeType": "image/png", "data": ""}),
+            json!({"mimeType": "image/png", "data": "x".repeat(CREATE_PICTURE_MAX_BASE64 + 1)}),
+        ] {
+            let mut plain = json!({"created": {"elements": 2}});
+            attach_picture(&mut plain, &json!({"picture": picture}));
+            assert_eq!(plain, json!({"created": {"elements": 2}}));
+        }
+    }
 
     #[test]
     fn cancelling_before_page_registration_still_prevents_the_update() {
