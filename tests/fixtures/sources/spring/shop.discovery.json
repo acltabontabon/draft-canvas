@@ -8,7 +8,7 @@
   "providers": [
     {
       "id": "spring",
-      "version": 2
+      "version": 3
     }
   ],
   "revision": {
@@ -1866,6 +1866,10 @@
           "path": "notifications/src/main/java/com/shop/notifications/NotificationsApplication.java",
           "line": 7,
           "symbol": "NotificationsApplication"
+        },
+        {
+          "path": "settings.gradle.kts",
+          "line": 5
         }
       ],
       "attrs": {

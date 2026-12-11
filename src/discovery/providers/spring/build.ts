@@ -153,6 +153,12 @@ export interface Pom {
   dependencies: Located[];
   /** A module written with a `${property}`: line of the first. */
   computed?: number;
+  /**
+   * The line its tags stop balancing at: a closing tag that closes nothing open there, or the end
+   * of the text with one still open. Nothing past it is read, since which tag anything is in is no
+   * longer known: a dependency declared there would read as not declared.
+   */
+  broken?: number;
   /** Characters stepped over: for the tests that hold this to the length of the text. */
   work: number;
 }
@@ -209,6 +215,11 @@ export function readPom(text: string): Pom | null {
     // A declaration or a processing instruction: neither is an element.
     if (second === 0x3f || second === 0x21) continue;
     if (second === 0x2f) {
+      // Past the depth names are kept to, a tag is closed by whatever closes next.
+      if (depth === 0 || (depth <= MAX_POM_DEPTH && names[depth - 1] !== tagName(text, open + 2, close))) {
+        pom.broken = lineOf(open);
+        break;
+      }
       if (depth === 3 && dependency && names.slice(0, 3).join('/') === DEPENDENCY) {
         // There when the application runs: no scope or `compile` or `runtime`, and not optional.
         const runs = dependency.scope === undefined || dependency.scope === 'compile' || dependency.scope === 'runtime';
@@ -219,15 +230,7 @@ export function readPom(text: string): Pom | null {
       if (names.length > depth) names.length = depth;
       continue;
     }
-    let nameEnd = open + 1;
-    const reach = Math.min(close, open + 66);
-    while (nameEnd < reach) {
-      const code = text.charCodeAt(nameEnd);
-      if (code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d || code === 0x2f) break;
-      nameEnd += 1;
-    }
-    const tag = text.slice(open + 1, nameEnd);
-    const name = tag.includes(':') ? tag.slice(tag.lastIndexOf(':') + 1) : tag;
+    const name = tagName(text, open + 1, close);
     if (depth === 0 && !isProject) {
       if (name !== 'project') return null;
       isProject = true;
@@ -256,7 +259,21 @@ export function readPom(text: string): Pom | null {
     } else if (value.includes('$')) pom.computed ??= line;
     else if (pom.modules.length < MAX_ENTRIES) pom.modules.push({ value, line, profile: path.startsWith('project/profiles/') });
   }
+  if (isProject && depth > 0 && pom.broken === undefined) pom.broken = lineOf(text.length);
   return isProject ? pom : null;
+}
+
+/** The name of the tag written from `from`, without a namespace prefix: read no further than a name goes. */
+function tagName(text: string, from: number, close: number): string {
+  let end = from;
+  const reach = Math.min(close, from + 65);
+  while (end < reach) {
+    const code = text.charCodeAt(end);
+    if (code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d || code === 0x2f) break;
+    end += 1;
+  }
+  const tag = text.slice(from, end);
+  return tag.includes(':') ? tag.slice(tag.lastIndexOf(':') + 1) : tag;
 }
 
 /** The store a starter is for, by the last part of its name. */

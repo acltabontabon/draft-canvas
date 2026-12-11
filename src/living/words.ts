@@ -35,6 +35,7 @@ export const say = {
   mayNowBeOneOf: (label: string, count: number): string => `${quoted(label)} may now be at one of ${count} places.`,
   notWhereCited: (label: string, path: string, source: string): string => `${quoted(label)} is not found where it cites ${path} in ${source}.`,
   uncompared: (label: string, why: string): string => `${quoted(label)} could not be compared. ${why}`,
+  uncomparedLink: (from: string, kind: LinkKind, to: string, why: string): string => `${between(from, kind, to)} could not be compared. ${why}`,
   otherBranch: (): string => 'On another branch than the one compared. Not compared here.',
   busy: (): string => 'The repository is part way through a checkout, merge or rebase. Compared when it settles.',
   carried: (): string => 'Compared with what was reviewed on another branch: what is no longer found is reviewed one at a time.',

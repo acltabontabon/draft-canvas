@@ -1,6 +1,10 @@
 // The architecture review action (`action.yml`): fetches the headless CLI a release attached,
 // checks that it is the file that release built, runs `draftcanvas review` on the checked-out
-// repository and writes the report to the job summary.
+// repository and writes the report to the job summary. Then `draftcanvas changes`: what the source
+// reads differently for the diagrams connected to it, in the same summary.
+//
+// Only `review` decides how the step ends. What is read from source is something to read, never a
+// failure: `changes` cannot fail the step, whatever it finds and even when it cannot finish.
 //
 // What it will not do: run anything from the repository under review, pass a value from the event
 // through a shell, or use a CLI it could not verify. The download is the only thing that leaves
@@ -53,6 +57,32 @@ export function baseRevision(named, pullRequestBase) {
   return base;
 }
 
+/** Whether to say what the source reads differently: on unless the input says `false`. */
+export function sourceChangesWanted(input) {
+  const said = (input ?? '').trim().toLowerCase();
+  if (said === '' || said === 'true') return true;
+  if (said === 'false') return false;
+  throw new Error(`"source-changes" takes true or false, not "${said.slice(0, 60)}".`);
+}
+
+/** `text` cut to what a job summary still has room for, saying so when it was cut. */
+function fitted(text, room) {
+  if (Buffer.byteLength(text) <= room) return text;
+  return `${Buffer.from(text).subarray(0, Math.max(0, room)).toString('utf8')}\n\n…the report is longer than a job summary holds; the rest is in the report file.\n`;
+}
+
+/**
+ * Runs `draftcanvas changes` and returns what to add to the summary. It never throws and never has
+ * a say over the step: a tool too old to know the command, or a repository it cannot finish
+ * reading, is one line saying so.
+ */
+function sourceChanges(cli, repo, base, source, report) {
+  const args = [cli, 'changes', '--repo', repo, '--base', base, '--brief', '--output', report, ...(source ? ['--source', source] : [])];
+  const result = spawnSync(process.execPath, args, { stdio: ['ignore', 'inherit', 'inherit'] });
+  if (!result.error && result.status === 0 && existsSync(report)) return readFileSync(report, 'utf8');
+  return '**Source changes:** not compared. The command-line tool could not finish reading them; what it said is in this step\'s log.\n';
+}
+
 function download(tag, dir) {
   const name = assetName(tag);
   mkdirSync(dir, { recursive: true });
@@ -79,15 +109,24 @@ export function run(env = process.env) {
     cli = download(releaseTag(env.DC_VERSION, env.DC_ACTION_REF), join(temp, 'draft-canvas-cli'));
   }
   const base = baseRevision(env.DC_BASE, env.DC_BASE_SHA);
+  const withSource = sourceChangesWanted(env.DC_SOURCE_CHANGES);
+  const repo = (env.DC_REPO ?? '').trim() || '.';
   const report = join(temp, 'architecture-review.md');
-  const args = [cli, 'review', '--repo', (env.DC_REPO ?? '').trim() || '.', '--base', base, '--fail-on', (env.DC_FAIL_ON ?? '').trim() || 'error', '--output', report];
+  const args = [cli, 'review', '--repo', repo, '--base', base, '--fail-on', (env.DC_FAIL_ON ?? '').trim() || 'error', '--output', report];
   const result = spawnSync(process.execPath, args, { stdio: ['ignore', 'inherit', 'inherit'] });
   if (result.error) throw result.error;
   if (existsSync(report)) {
-    let text = readFileSync(report, 'utf8');
-    if (Buffer.byteLength(text) > SUMMARY_LIMIT) text = `${Buffer.from(text).subarray(0, SUMMARY_LIMIT).toString('utf8')}\n\n…the report is longer than a job summary holds; the rest is in the report file.\n`;
-    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, text);
+    let text = fitted(readFileSync(report, 'utf8'), SUMMARY_LIMIT);
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `report=${report}\n`);
+    // Only after a review that ran: one that could not finish (a base this checkout does not have)
+    // has said why, and reading the source against the same base would say it again.
+    if (withSource && (result.status === 0 || result.status === 1)) {
+      const changes = join(temp, 'source-changes.md');
+      const said = sourceChanges(cli, repo, base, (env.DC_SOURCE ?? '').trim(), changes);
+      text += `\n${fitted(said, SUMMARY_LIMIT - Buffer.byteLength(text) - 1)}`;
+      if (env.GITHUB_OUTPUT && existsSync(changes)) appendFileSync(env.GITHUB_OUTPUT, `source-changes-report=${changes}\n`);
+    }
+    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, text);
   }
   return result.status ?? 3;
 }

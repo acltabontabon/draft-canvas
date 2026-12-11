@@ -242,6 +242,9 @@ against every diagram connected to a source, and writes the same change records 
 It changes no diagram. [`changes`](../reference/command-line.md#changes) has its options and an
 example report.
 
+The [GitHub Action](checking-a-diagram.md#as-a-github-action) runs it on every pull request, after
+the review, and adds what it finds to the same job summary. It never fails a build.
+
 ## Source references in a diagram
 
 A shape or connector brought in from a source cites it: the file, the line and the name there,

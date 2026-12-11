@@ -224,5 +224,97 @@ describe('draftcanvas changes', () => {
     expect(await main(['changes', '--repo', work, '--base', 'main', '--fail-on', 'error'])).toMatchObject({ code: 2 });
     expect(await main(['changes', '--repo', work, '--base', 'main', '-o', join(dir, 'x.draftcanvas')])).toMatchObject({ code: 2 });
     expect(await main(['changes', '--repo', dir, '--base', 'main'])).toMatchObject({ code: 3 });
+    // --brief shortens the Markdown, and has no say over the data.
+    expect(await main(['changes', '--repo', work, '--base', 'main', '--brief', '--json'])).toMatchObject({ code: 2, stderr: expect.stringContaining('--brief') });
+  }, READ_TIMEOUT);
+
+  it('writes one line with --brief when nothing is to be looked at, and the whole report when something is', async () => {
+    const quiet = await main(['changes', '--repo', work, '--base', 'main', '--brief']);
+    expect(quiet).toMatchObject({ code: 0, stderr: '' });
+    expect(quiet.stdout).toMatch(/^\*\*Source changes:\*\* nothing the connected diagram draws reads differently from `main` \([0-9a-f]{12}\)\.\n$/);
+    edit(ORDER_EMAILS, (text) => text.replace('    @KafkaListener(topics = "payments.settled"', '    @KafkaListener(topics = "fraud.flagged.v1", groupId = "notifications")\n    public void flagged(String orderId) {\n    }\n\n    @KafkaListener(topics = "payments.settled"'));
+    try {
+      const said = (await main(['changes', '--repo', work, '--base', 'main', '--brief'])).stdout;
+      expect(said).toBe((await main(['changes', '--repo', work, '--base', 'main'])).stdout);
+      expect(said).toContain('## Source changes');
+    } finally {
+      restore(ORDER_EMAILS);
+    }
+    // A diagram that could not be compared is something to look at: never folded into one line.
+    writeFileSync(join(work, 'docs/two.draftcanvas'), serializeDocument({ ...diagram, sources: [SOURCE, { id: 'src_other', name: 'other' }] }));
+    try {
+      expect((await main(['changes', '--repo', work, '--base', 'main', '--brief'])).stdout).toContain('Not compared: it lists 2 connected sources');
+    } finally {
+      rmSync(join(work, 'docs/two.draftcanvas'));
+    }
+  }, READ_TIMEOUT);
+
+  it('says a sentence once, with each place it was read, when two records say the same thing', async () => {
+    const result = await changes({ folder: work, base: 'main' });
+    const compared = result.diagrams.find((entry) => entry.status === 'compared')!;
+    const record = (id: string, path: string): Drift['records'][number] => ({ id, fingerprint: id, source: SOURCE.id, kind: 'part-new', certainty: 'confirmed', subjects: [], says: '“billing” is new in shop.', refs: [{ path }] });
+    const twice = { ...result, diagrams: [{ ...compared, drift: { ...compared.drift!, records: [record('c_1', 'billing/pom.xml'), record('c_2', 'pom.xml'), { ...record('c_3', 'docker-compose.yml'), says: '“cache” is new in shop.' }] } }] };
+    const words = changesMarkdown(twice);
+    // Two lines for three records, and the count is of lines: what a person reads.
+    expect(words).toContain('**To review** (2)');
+    expect(words).toContain('- “billing” is new in shop. — `billing/pom.xml`, `pom.xml`\n');
+    expect(words).toContain('- “cache” is new in shop. — `docker-compose.yml`\n');
+    expect(words.match(/“billing” is new/g)).toHaveLength(1);
+  }, READ_TIMEOUT);
+});
+
+/**
+ * A file a reader does not read to its end can never be compared, so what is drawn from it is a
+ * "could not be compared" record every time. A pull request is about what it changed: where that
+ * file is the same at the base as in the folder, the record is counted and not listed.
+ */
+describe('draftcanvas changes, where a file is not read to its end', () => {
+  const odd = join(dir, 'odd');
+  // One service with a name that is not kept: the Compose reader says the file is not fully accounted for.
+  const COMPOSE = ['services:', '  "db password=hunter2":', '    image: postgres', '  web:', '    image: nginx', ''].join('\n');
+  const run = (...args: string[]) => main(['changes', '--repo', odd, '--base', 'main', ...args]);
+
+  beforeAll(async () => {
+    mkdirSync(join(odd, 'docs'), { recursive: true });
+    writeFileSync(join(odd, 'compose.yaml'), COMPOSE);
+    writeFileSync(join(odd, 'README.md'), 'Odd.\n');
+    const baseline = await discover(fileSystemReader(odd, REPO_LIMITS, 'source'), { source: SOURCE, providers: PROVIDERS, now: () => 0 });
+    expect(baseline.units.find((unit) => unit.path === 'compose.yaml')).toMatchObject({ state: 'unresolved' });
+    writeFileSync(join(odd, 'docs/odd.draftcanvas'), serializeDocument(drawn(baseline, { facts: overviewOf(baseline), links: [] })));
+    await git.init({ fs, dir: odd, defaultBranch: 'main' });
+    for (const path of filesUnder(odd)) await git.add({ fs, dir: odd, filepath: path });
+    await git.commit({ fs, dir: odd, message: 'base', author });
+  }, READ_TIMEOUT);
+
+  it('counts what could not be compared and did not change, and does not list it', async () => {
+    writeFileSync(join(odd, 'README.md'), 'Odd, and described.\n');
+    try {
+      const report = JSON.parse((await run('--json')).stdout) as { diagrams: { untouched?: string[]; drift: Drift }[] };
+      const records = report.diagrams[0]!.drift.records;
+      // The record is the editor's own, and is still in the data.
+      expect(records.map((record) => [record.certainty, record.says])).toEqual([['unknown', '“web” could not be compared. A file it was read from was not read to its end in one of the reads.']]);
+      expect(report.diagrams[0]!.untouched).toEqual([records[0]!.id]);
+      const words = (await run()).stdout;
+      expect(words).not.toContain('**Could not be compared**');
+      expect(words).toContain('Nothing this diagram draws reads differently.');
+      // Said all the same: a file that is not read to its end is never an all-clear.
+      expect(words).toContain('- 1 drawn from a file that is not read to its end, and the same as at the base: not compared.');
+      expect((await run('--brief')).stdout).toMatch(/^\*\*Source changes:\*\* nothing the connected diagram draws reads differently from `main`/);
+    } finally {
+      writeFileSync(join(odd, 'README.md'), 'Odd.\n');
+    }
+  }, READ_TIMEOUT);
+
+  it('lists it when the change touches the file it is read from', async () => {
+    writeFileSync(join(odd, 'compose.yaml'), COMPOSE.replace('image: nginx', 'image: nginx:1.27'));
+    try {
+      const report = JSON.parse((await run('--json')).stdout) as { diagrams: { untouched?: string[]; drift: Drift }[] };
+      expect(report.diagrams[0]!.untouched).toBeUndefined();
+      const words = (await run('--brief')).stdout;
+      expect(words).toContain('**Could not be compared** (1)');
+      expect(words).toContain('“web” could not be compared.');
+    } finally {
+      writeFileSync(join(odd, 'compose.yaml'), COMPOSE);
+    }
   }, READ_TIMEOUT);
 });

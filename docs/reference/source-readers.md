@@ -37,10 +37,17 @@ everything it lists is what the source declares, never what happens when the app
   lists, each inside the build that names it. They are listed beside the folders the `manifest`
   reader found, since two readers read them.
 - **Applications.** A class with `@SpringBootApplication`, or with `@SpringBootConfiguration` and
-  `@EnableAutoConfiguration`. It is named by `spring.application.name` where its configuration
-  settles one, else for its build module, else for the class, and says which. A name set to a
-  setting that is not settled is listed under that setting's key, not resolved. Up to 64
-  applications are read in one run.
+  `@EnableAutoConfiguration`. A `@Configuration` class with `@EnableAutoConfiguration` is one too
+  when it has the `main` that starts it, as applications were written before
+  `@SpringBootApplication`; a shared configuration written the same way, with no `main`, is not.
+  It is named by `spring.application.name` where its configuration settles one, else for its
+  build module, else for the class, and says which. A name set to a setting that is not settled is
+  listed under that setting's key, not resolved. Up to 64 applications are read in one run.
+  - The name its own configuration writes stands even when more configuration is imported
+    (`spring.config.import`, a config server): it is the name it asks for that configuration by.
+    The reference says imported configuration could set another.
+  - Where its own configuration sets no name, the one in a `bootstrap.properties` or
+    `bootstrap.yml` beside it is read. Nothing else in a bootstrap file is.
 - **An application's reach.** The packages it scans (`scanBasePackages`, `@ComponentScan`, or its
   own package), in its own build module and the modules that one is built with:
   `project(":name")` under `implementation`, `api`, `compileOnly` or `runtimeOnly` in Gradle, a
@@ -59,7 +66,8 @@ everything it lists is what the source declares, never what happens when the app
 - **Consumers and schedules.** Methods with `@KafkaListener`, `@RabbitListener`, `@JmsListener`,
   `@SqsListener`, `@EventListener` or `@Scheduled`. A schedule says when where the source writes
   it out: the cron expression, or how often.
-- **Clients.** `@FeignClient` and `@HttpExchange` interfaces, and classes that build a
+- **Clients.** `@FeignClient` (under the name it has in Spring Cloud OpenFeign, or the one it had
+  before it) and `@HttpExchange` interfaces, and classes that build a
   `RestClient`, a `WebClient` or a `RestTemplate` with a base address. Of an address only the
   host and the port are kept. A Feign client given a name and no address (none in the annotation,
   none in `spring.cloud.openfeign.client.config.<name>.url`) says that name as the service it asks
@@ -716,3 +724,29 @@ that name.
 - A snapshot holds at most 5,000 facts and 10,000 links.
 - A run stops after a fixed amount of work, counted in files and their size and never in time, so a
   slow machine reads exactly what a fast one does. Files it did not reach are marked `budget`.
+
+## Replaying a repository
+
+The readers are tested against fixtures written for them. `npm run replay:sources` is how they are
+held to code nobody here wrote: it replays a repository's merged pull requests through the readers
+and through [`changes`](command-line.md#changes), and prints what each one would have been told.
+
+```bash
+git clone --no-checkout --depth 400 https://github.com/<owner>/<repository>.git clone
+npm run replay:sources -- --repo clone --count 60 --verbose --output replay.json
+```
+
+- A pull request is a commit on the first-parent line whose subject names one, as a squash or a
+  merge writes it. `--every` takes every commit on that line.
+- Each is read at the commit before it and at the commit it left, straight from the object store:
+  nothing is checked out, no `git` program runs, and nothing in the repository is run.
+- The two readings are set against the diagram a team would have had at the earlier commit: the
+  overview the Sources panel offers, drawn and connected, with every relationship found between
+  what is drawn.
+- It prints, for each pull request, how many facts and links read differently and the records
+  `changes` would have listed, then how many were silent and how long both reads and the
+  comparison took. `--verbose` lists every fact and link that reads differently, drawn or not.
+
+It judges nothing. Whether a record is one a reviewer wants, true and not worth saying, or wrong
+is for a person to say, reading the output beside the pull request. A record that is wrong is a
+bug in a reader, and gets a case in `tests/discovery/spring-review.test.ts` with its fix.

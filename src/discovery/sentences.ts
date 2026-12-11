@@ -241,10 +241,26 @@ const SPRING_SENTENCES = {
 /** The Spring Boot reader as it was first released: kept, so the snapshots it wrote still open. */
 export const SPRING_READER_V1 = declareReader('spring', 1, SPRING_SENTENCES);
 
-export const SPRING_READER = declareReader('spring', 2, {
+const SPRING_SENTENCES_V2 = {
   ...SPRING_SENTENCES,
   setAgainst: 'Set against these brokers by {key} in its default configuration.',
   templateExchange: 'It is sent to the exchange spring.rabbitmq.template.exchange names, with this as its routing key, not to a queue of this name.',
+} as const;
+
+/** The reader of version 2: kept, so the snapshots it wrote still open. */
+export const SPRING_READER_V2 = declareReader('spring', 2, SPRING_SENTENCES_V2);
+
+/**
+ * Version 3 reads more as what it is, after the reader was replayed over repositories this project
+ * did not write (`benchmark/source-replay.ts`): an application is named by what its default
+ * configuration sets even when it imports more configuration, one declared the way Spring Boot
+ * was first written (`@EnableAutoConfiguration` on a configuration class) is an application, a
+ * Feign client is one under the name it had before Spring Cloud OpenFeign, and a POM whose tags
+ * stop balancing is read no further than there. The same sentences, and one more.
+ */
+export const SPRING_READER = declareReader('spring', 3, {
+  ...SPRING_SENTENCES_V2,
+  namedByConfigImporting: 'Named by spring.application.name in its default configuration; configuration it imports could set another.',
 });
 
 /**
@@ -295,7 +311,7 @@ export const ASYNCAPI_READER = declareReader('asyncapi', 1, {
  * Every reader, and every version of one, this build can hold a snapshot to. A reader whose version
  * is raised keeps the declaration of the version before it here, or snapshots it wrote stop opening.
  */
-export const KNOWN_READERS: readonly ReaderDeclaration[] = [ASYNCAPI_READER, COMPOSE_READER, MANIFEST_READER, OPENAPI_READER, SPRING_READER_V1, SPRING_READER];
+export const KNOWN_READERS: readonly ReaderDeclaration[] = [ASYNCAPI_READER, COMPOSE_READER, MANIFEST_READER, OPENAPI_READER, SPRING_READER_V1, SPRING_READER_V2, SPRING_READER];
 
 /** The readers this build runs, one version of each: what a run of it names (`PROVIDERS`). */
 export const CURRENT_READERS: readonly ReaderDeclaration[] = [ASYNCAPI_READER, COMPOSE_READER, MANIFEST_READER, OPENAPI_READER, SPRING_READER];
