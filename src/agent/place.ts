@@ -685,6 +685,7 @@ export function arrangeParts(parts: RoomParts, layout: LayoutSpec, ctx: Describe
       spacing: spacingOf(layout),
       ...(layout.ties ? { ties: layout.ties } : {}),
       ...(layout.peers ? { peers: layout.peers } : {}),
+      ...(layout.wrap ? { wrap: true } : {}),
     });
   } catch (error) {
     if (error instanceof LayoutError) throw new AgentError('LAYOUT_FAILED', error.message);
