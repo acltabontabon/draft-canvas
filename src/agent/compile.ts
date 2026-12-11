@@ -25,6 +25,7 @@ import { reviewFile } from './review';
 import { adviceFor } from './advice';
 import { routingPlan } from '../edges/bundles';
 import { withRouteMemo } from '../edges/edgeRoutes';
+import { technologyWritten } from '../nodes/technology';
 
 export interface Composed {
   text: string;
@@ -51,10 +52,15 @@ export function compose(raw: unknown, diagramId: string, options: ComposeOptions
   return withRouteMemo(() => withDeadline(deadline, () => composeWithin(raw, diagramId, options.report ?? silent, options.starter)));
 }
 
-function composeWithin(raw: unknown, diagramId: string, report: Report, starter?: AgentStarter): Composed {
+/** Whether any shape of a request, in any of its views, has a technology that is written on it. */
+function writesTechnology(room: RoomSpec): boolean {
+  return room.nodes.some((node) => technologyWritten({ type: node.shape.type, technology: node.technology }) || (node.inside ? writesTechnology(node.inside) : false));
+}
+
+function composeWithin(raw: unknown, diagramId: string, report: Report, starter?: AgentStarter, lean = false): Composed {
   report('preparing');
   const spec = readCreate(raw, starter);
-  const ctx = measureContext();
+  const ctx = lean ? { ...measureContext(), leanWords: true } : measureContext();
   // A brand-new diagram has nothing manual to preserve, so peer sizing defaults on unless the
   // request explicitly turned it off.
   const layout0: LayoutSpec = { ...spec.layout, normalizePeerSizes: spec.layout.normalizePeerSizes ?? true };
@@ -78,6 +84,19 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
   // what an agent arranges, is held only to what the request added or changed.
   const kept = spec.starter && starter ? starterKeptIds(starter, spec.starter.prefix, placed.nodes) : undefined;
   const issues = kept ? found.errors.filter((issue) => !issue.ids.every((id) => kept.has(id))) : found.errors;
+  // A technology with no logo of its own is written under its shape, a line deeper for each one. A
+  // view already as dense as can be laid out has no room for a line under every shape, and a
+  // request that was drawn before would be refused for it. Laid out again without those lines: the
+  // marks still say there is a technology, and the receipt says the names are not written.
+  if (issues.length > 0 && !lean && !spec.starter && writesTechnology(spec)) {
+    try {
+      const leaner = composeWithin(raw, diagramId, report, starter, true);
+      const advisories = [...((leaner.receipt.advisories as string[] | undefined) ?? []), 'This view is too dense to write each technology\'s name under its shape, so they show as marks only. Fewer elements in the view (move detail into an inside view) leaves room for them.'];
+      return { ...leaner, receipt: { ...leaner.receipt, advisories } };
+    } catch (error) {
+      if (!(error instanceof AgentError)) throw error;
+    }
+  }
   report('finishing', { nodes: placed.nodes, edges: placed.edges, flows: placed.flows });
   if (issues.length > 0 && !spec.layout.allowDegraded) {
     const why = outOfTime || pastDeadline() ? ' (it ran out of time before every repair could be tried)' : '';

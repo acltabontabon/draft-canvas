@@ -97,6 +97,23 @@ export function technologyIcon(technology: string | undefined, snapshot: Technol
   return (slug ? snapshot.get(slug) : undefined) ?? GENERIC_TECHNOLOGY_ICON;
 }
 
+/**
+ * Whether a shape's technology is written on it: it names no product with a logo of its own.
+ *
+ * Every technology used to be shown as a mark and nothing else, a product's logo or, for anything
+ * else, one plain chip. The logo says "PostgreSQL". The chip says only that something was typed:
+ * "Kotlin + Ktor", "In-house rules engine" and "COBOL on z/OS" were all the same chip, and the words
+ * were in the inspector. Now they are on the shape, where there is a line for them.
+ *
+ * By the name, never by whether a logo has been loaded yet: a size worked out before the logo
+ * arrives has to be the size after.
+ */
+export function technologyWritten(node: Pick<DraftNode, 'type' | 'technology'>): boolean {
+  const technology = node.technology?.trim();
+  if (!technology || !(C4_TEXT_TYPES as readonly string[]).includes(node.type)) return false;
+  return !(NAMES.get(normalizedName(technology)) ?? leadingProduct(technology));
+}
+
 const VERSION_WORD = /^v?\d+(?:\.\d+)*(?:\.x)?$/i;
 const word = (token: string) => token.replace(/^[(\[,;:]+|[)\],;:.]+$/g, '');
 

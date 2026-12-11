@@ -285,10 +285,13 @@ const NAME_HEIGHT = 320;
  * as a name. `undefined` when nothing in reach shows everything.
  */
 export function balancedSize(node: DraftNode, ctx: DescribeContext): { width: number; height: number } | undefined {
+  // With a line for a technology that is written on the shape (`technologyWritten`): a box made
+  // for a shape's words is made for all of them. Unless the view has no room for it (`leanWords`).
+  const technologyLine = !ctx.leanWords;
   for (const bounds of [
-    { maxWidth: NAME_WIDTH, maxHeight: NAME_HEIGHT },
-    { maxWidth: LONG_NAME_WIDTH, maxHeight: NAME_HEIGHT },
-    { maxWidth: LONG_NAME_WIDTH, maxHeight: NAME_HEIGHT, maxNameLines: 3 },
+    { maxWidth: NAME_WIDTH, maxHeight: NAME_HEIGHT, technologyLine },
+    { maxWidth: LONG_NAME_WIDTH, maxHeight: NAME_HEIGHT, technologyLine },
+    { maxWidth: LONG_NAME_WIDTH, maxHeight: NAME_HEIGHT, maxNameLines: 3, technologyLine },
   ]) {
     const natural = naturalArchitectureSize(node, ctx, bounds);
     if (natural.fits) return { width: natural.width, height: natural.height };

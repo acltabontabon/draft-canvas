@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createDocument, createNode } from '../src/document/factory';
 import { describeContext, describeNode, naturalArchitectureSize } from '../src/nodes/describe';
 import { nodeReading } from '../src/nodes/readings';
-import { GENERIC_TECHNOLOGY_ICON, loadTechnologyIcon, nodeTechnologyIcon, technologyIcon, technologyMarkBounds, technologySuggestions } from '../src/nodes/technology';
+import { GENERIC_TECHNOLOGY_ICON, loadTechnologyIcon, nodeTechnologyIcon, technologyIcon, technologyMarkBounds, technologySuggestions, technologyWritten } from '../src/nodes/technology';
+import { sizeToFit } from '../src/agent/place';
 import { dataStoreGlyphBounds } from '../src/document/dataStoreGeometry';
 import { DARK, LIGHT } from '../src/render/theme/tokens';
 import { renderDocumentSvg } from '../src/render/svg/document';
@@ -97,13 +98,31 @@ describe('Quiet corner rendering', () => {
     expect(svg).not.toMatch(/<image|(?:href|src)="https?:/);
   });
 
-  it('uses the same generic path on canvas and export, preserving all custom text in details', () => {
-    const node = createNode({ type: 'service', x: 0, y: 0, technology: 'Internal engine / Redis 7' });
+  it('writes a technology that has no logo of its own on the shape, beside the same plain mark on canvas and export', () => {
+    const node = createNode({ type: 'service', x: 0, y: 0, text: 'Pricing', technology: 'Internal engine / Redis 7' });
     const { svg } = renderDocumentSvg({ ...createDocument('Custom technology'), nodes: [node] });
     expect(svg).toContain(GENERIC_TECHNOLOGY_ICON.path);
     expect(svg).toContain('<title>Internal engine / Redis 7</title>');
-    expect(svg).not.toContain('[Internal engine');
+    // The plain mark alone said only that something was typed: every such technology was one chip.
+    expect(svg).toContain('[Internal engine / Redis 7]');
     expect(nodeTechnologyIcon(node)).toBe(GENERIC_TECHNOLOGY_ICON);
+    expect(technologyWritten(node)).toBe(true);
+    // A product with a logo is its logo, as before, loaded yet or not.
+    expect(technologyWritten({ ...node, technology: 'PostgreSQL 16' })).toBe(false);
+    expect(renderDocumentSvg({ ...createDocument('Known'), nodes: [{ ...node, technology: 'PostgreSQL 16' }] }).svg).not.toContain('[PostgreSQL');
+  });
+
+  it('writes it only where the shape has a line to spare, and never at the cost of its description', () => {
+    const described = createNode({ type: 'service', x: 0, y: 0, text: 'Pricing', description: 'Works out what an order costs.', technology: 'Internal engine' });
+    // A box sized before technologies were written holds its description and no more: nothing is taken from it.
+    const before = renderDocumentSvg({ ...createDocument('Sized'), nodes: [described] }).svg;
+    expect(before).toContain('Works out what an order');
+    // Sized for its words now, it has the line.
+    const sized = sizeToFit(described, describeContext(LIGHT));
+    expect(sized.height).toBeGreaterThan(described.height);
+    const after = renderDocumentSvg({ ...createDocument('Sized'), nodes: [sized] }).svg;
+    expect(after).toContain('[Internal engine]');
+    expect(after).toContain('Works out what an order');
   });
 
   it.each([LIGHT, DARK])('uses muted theme ink in $name without a badge background', (theme) => {
