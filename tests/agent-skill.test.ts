@@ -59,7 +59,7 @@ describe('the agent skill', () => {
     const description = /^description: (.+)$/m.exec(skillMd)?.[1] ?? '';
     for (const word of ['architecture', 'diagram', 'C4', 'flow', 'repository', 'update', 'review']) expect(description, word).toContain(word);
     expect(description.length).toBeLessThanOrEqual(1024);
-    for (const rule of ['Never send positions or sizes', 'layout.primaryFlow', 'linked junctions', 'Read the receipt', 'Draw from a description']) expect(skillMd, rule).toContain(rule);
+    for (const rule of ['Never send positions or sizes', 'layout.primaryFlow', 'linked junctions', 'read the receipt', 'picture of it', 'Draw from a description']) expect(skillMd, rule).toContain(rule);
     expect(Buffer.byteLength(skillMd)).toBeLessThanOrEqual(3200);
   });
 

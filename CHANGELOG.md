@@ -55,6 +55,9 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **An agent sees what it drew** — A new diagram from an agent comes back to it with a picture of
+  the result, where it used to get numbers and had to ask for a picture in a second call, which
+  most did not. It is told to look before reporting.
 - **Fewer connector labels cut short** — When the arrangement chosen for an agent's new diagram
   leaves a connector too short for its words, the same arrangement with more room is tried and
   kept where it shows them, hides nothing more and crosses nothing more.

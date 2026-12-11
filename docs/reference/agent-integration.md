@@ -223,6 +223,10 @@ raise with the person, not a change to make. A focused read keeps the findings a
 `create_diagram` writes a new file.
 
 - A title in use is `DUPLICATE_TITLE` unless `allowDuplicateTitle` is set.
+- A create answers with its receipt and a PNG of the top view, light theme at scale 1, as MCP
+  image content; the receipt keeps only its size, under `picture: {width, height}`.
+  `picture: false` leaves it out. A view too big for the canvas, or a PNG over 1 MB, comes back
+  without one: use `render_diagram`. A replayed receipt carries none.
 - A type may be written as the thing is called: `mobile-app`, `orders-db` and `payments-api` are
   read by the type they end in (`external-…` is an external system). A word that ends in no type
   is `UNSUPPORTED_TYPE`.
