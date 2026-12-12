@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { Panel, useReactFlow } from '@xyflow/react';
-import { applyOutageFix, keepAsOpenPoint, keptAsOpenPoint, outageFixLabel } from '../commands/outage';
+import { applyOutageFix, goToElsewhere, keepAsOpenPoint, keptAsOpenPoint, outageFixLabel } from '../commands/outage';
 import { displayNameFor } from '../document/factory';
 import { failureDomainNoun } from '../document/standing';
 import type { DraftNode } from '../document/types';
@@ -13,7 +13,7 @@ import { useEditorStore } from '../store/editorStore';
 import { outageIn, outageReviewIn, runtimeOf } from '../store/outage';
 import { editingLockedIn, useUiStore } from '../store/uiStore';
 import type { Outage, OutageFlow, OutageNote, OutageReviewEntry } from '../traffic';
-import { listOf, outageNameOf, outageSummary } from '../traffic/outage';
+import { listOf, outageNameOf, outageSummary, viewNameOf } from '../traffic/outage';
 import { useShallow } from 'zustand/react/shallow';
 import standingCss from '../styles/outage-standing.css?inline';
 import { arrowFor, placeSketches, type Rect, type SketchRequest } from '../traffic/sketchLayout';
@@ -361,6 +361,27 @@ export function OutageDock() {
                       <span>{note.text}</span>
                     </li>
                   ))}
+                </ul>
+              </>
+            )}
+            {/* A walk reads one view. What is down stands with, or is drawn again as, something in
+                another: named here with the way there, never read as taking over or as not. */}
+            {outage.elsewhere && (
+              <>
+                <h3 id="dc-outage-elsewhere">Not read in this view</h3>
+                <ul className="dc-outage-rows dc-outage-elsewhere" aria-labelledby="dc-outage-elsewhere">
+                  {outage.elsewhere.map((item) => {
+                    const of = outageNameOf(editor().document.nodes.find((node) => node.id === item.of));
+                    const where = viewNameOf(item);
+                    return (
+                      <li key={`${item.kind}:${item.of}:${item.path.join('/')}`}>
+                        <button type="button" data-tone="quiet" title={`Go to ${where}`} onClick={() => goToElsewhere(item)}>
+                          <strong>{item.kind === 'set' ? listOf(item.nodes.map(outageNameOf)) : of}</strong>
+                          <span>{item.kind === 'set' ? `stands with ${of} · ${where}` : `drawn again · ${where}`}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               </>
             )}

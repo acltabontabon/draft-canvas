@@ -184,6 +184,26 @@ export interface Outage {
   notes: OutageNote[];
   /** Every flow of this graph that runs over a connector, in the order they are listed. */
   flows: OutageFlow[];
+  /**
+   * What this reading could not read, because it is drawn in another view: parts something down
+   * stands with, and other drawings of it. Absent when everything it rests on is in this view.
+   * Where it is set, nothing here says those parts take over, and nothing says they do not.
+   */
+  elsewhere?: OutageElsewhere[];
+}
+
+/** Something a shape of the view read is tied to, drawn in another view (`resilience/sets.ts`). */
+export interface OutageElsewhere {
+  /** The shape of this view it is about. */
+  of: string;
+  /** `set`: parts it stands with. `drawing`: the same part, drawn again. */
+  kind: 'set' | 'drawing';
+  /** What is drawn there. */
+  nodes: readonly DraftNode[];
+  /** The view they are drawn in: owner ids from the document inward, `[]` for the top. */
+  path: readonly string[];
+  /** The shapes that own that view, outermost first. */
+  owners: readonly DraftNode[];
 }
 
 /** Whoever makes this interaction holds its request open until it returns — inside a loop too: a
@@ -273,9 +293,67 @@ export function outageOf(
   edges: readonly DraftEdge[],
   target: OutageTarget,
   flows: readonly DraftFlow[] = [],
+  /** What the view's shapes are tied to in other views, where the caller has the whole file. */
+  around: readonly OutageElsewhere[] = NOTHING_AROUND,
 ): Outage | null {
   const graph = graphOf(analysis, nodes, edges);
-  return readOutage(graph, flowStepsOf(flows, graph.edgeById), target, null);
+  const outage = readOutage(graph, flowStepsOf(flows, graph.edgeById), target, null);
+  return outage && around.length > 0 ? withElsewhere(outage, nodes, around) : outage;
+}
+
+const NOTHING_AROUND: readonly OutageElsewhere[] = Object.freeze([]);
+
+/** "the view inside Payments", or "the top view": where something else is drawn. */
+export function viewNameOf(elsewhere: Pick<OutageElsewhere, 'owners'>): string {
+  const owner = elsewhere.owners[elsewhere.owners.length - 1];
+  return owner ? `the view inside ${outageNameOf(owner)}` : 'the top view';
+}
+
+/**
+ * The same reading, saying what it did not read. A walk reads one view: connectors never cross
+ * views, so nothing drawn here can take work to a stand-in drawn in another, and nothing drawn
+ * there is seen. So the states stand as this view draws them, and the reading says, in its
+ * headline and beside what is down, that part of what it stands with was not read. It never
+ * concludes that the part elsewhere takes over, and never that it does not: a note that said
+ * "so nothing does" of the members here no longer says it.
+ */
+function withElsewhere(outage: Outage, nodes: readonly DraftNode[], around: readonly OutageElsewhere[]): Outage {
+  const lost = new Set(outage.lost);
+  const elsewhere = around.filter((item) => lost.has(item.of));
+  if (elsewhere.length === 0) return outage;
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const name = (id: string) => outageNameOf(byId.get(id));
+  const notes: OutageNote[] = [];
+  const sentences: string[] = [];
+  for (const id of outage.lost) {
+    const sets = elsewhere.filter((item) => item.of === id && item.kind === 'set');
+    const drawings = elsewhere.filter((item) => item.of === id && item.kind === 'drawing');
+    if (sets.length > 0) {
+      const names = sets.flatMap((item) => item.nodes.map(outageNameOf));
+      const where = sets.length === 1 ? viewNameOf(sets[0]!) : 'other views';
+      notes.push({
+        id: `elsewhere:${id}`,
+        tone: 'effect',
+        note: 'stands with one in another view',
+        text: `${name(id)} also stands with ${listOf(names)}, drawn in ${where}. This reading is of one view, so nothing here says what ${names.length === 1 ? 'it does' : 'they do'} while ${name(id)} is down.`,
+        focus: [id],
+      });
+      sentences.push(`${listOf(names)}, drawn in ${where}, ${names.length === 1 ? 'stands' : 'stand'} with ${name(id)} and ${names.length === 1 ? 'is' : 'are'} not read here.`);
+    } else if (drawings.length > 0) {
+      sentences.push(`${name(id)} is drawn in ${drawings.length === 1 ? viewNameOf(drawings[0]!) : `${drawings.length} other views`} too, and what reaches it there is not read here.`);
+    }
+  }
+  const settled = (note: OutageNote): OutageNote =>
+    note.id.startsWith('never:') && elsewhere.some((item) => item.kind === 'set' && note.id === `never:${item.of}`) && note.text.endsWith(', so nothing does.')
+      ? { ...note, note: 'never takes over', text: `${note.text.slice(0, -', so nothing does.'.length)}.` }
+      : note;
+  return {
+    ...outage,
+    // One sentence in the headline, however much lies elsewhere: the notes and the list say the rest.
+    headline: sentences.length > 0 ? `${outage.headline} ${sentences[0]}` : outage.headline,
+    notes: [...outage.notes.map(settled), ...notes],
+    elsewhere,
+  };
 }
 
 /** What a review keeps of a reading (`review.ts`): what the outage changes, never what carries on. */

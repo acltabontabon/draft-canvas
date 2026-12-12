@@ -8,7 +8,8 @@ vi.mock('../src/lib/preferences', () => ({
   writePreference: (key: string, value: string) => void preferences.set(key, value),
 }));
 
-import { applyOutageFix, keepAsOpenPoint, keptAsOpenPoint, outageCandidate, outageFixLabel, startOutage, toggleOutage } from '../src/commands/outage';
+import { applyOutageFix, goToElsewhere, keepAsOpenPoint, keptAsOpenPoint, outageCandidate, outageFixLabel, startOutage, toggleOutage } from '../src/commands/outage';
+import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { LIMITS } from '../src/document/limits';
 import { parseDocument } from '../src/document/validate';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
@@ -289,5 +290,37 @@ describe('keeping a question as an open point', () => {
     } finally {
       notify.mockRestore();
     }
+  });
+});
+
+describe('a walk of one view, where what is down stands with something in another', () => {
+  const split = () => ({
+    ...createDocument('Split'),
+    nodes: [
+      { ...createNode({ id: 'app', type: 'service', text: 'Checkout', x: 0, y: 0 }) },
+      { ...createNode({ id: 'db', type: 'database', text: 'Orders DB', x: 0, y: 240 }), standsWith: 'r1', succession: 'holds' as const },
+      {
+        ...createNode({ id: 'dr', type: 'service', text: 'DR site', x: 400, y: 0 }),
+        inside: { nodes: [{ ...createNode({ id: 'db-dr', type: 'database', text: 'Orders DB (DR)', x: 0, y: 0 }), standsWith: 'r1', succession: 'candidate' as const }], edges: [], flows: [], viewport: { x: 0, y: 0, zoom: 1 } },
+      },
+    ],
+    edges: [createEdge({ id: 'write', source: 'app', target: 'db', semantic: 'writes' })],
+  });
+
+  it('says what it did not read, keeps that reading through a drag, and offers the way there', () => {
+    store.getState().setDocument(split());
+    store.getState().takeDown('db');
+    const outage = outageIn(store.getState())!;
+    expect(outage.elsewhere!.map((item) => [item.of, item.nodes.map((node) => node.id), item.path])).toEqual([['db', ['db-dr'], ['dr']]]);
+    expect(outage.headline).toMatch(/is not read here\.$/);
+
+    store.getState().updateNodeById('app', { x: 80, y: 40 });
+    expect(outageIn(store.getState())).toBe(outage);
+
+    // The way there is the editor's own landing, asked for and nothing more: no room change here.
+    goToElsewhere(outage.elsewhere![0]!);
+    expect(useUiStore.getState().pendingFocus).toMatchObject({ elementId: 'db-dr', room: ['dr'], opened: true });
+    expect(store.getState().path).toEqual([]);
+    useUiStore.getState().setPendingFocus(null);
   });
 });

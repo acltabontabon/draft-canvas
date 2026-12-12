@@ -327,6 +327,46 @@ describe('reading what the diagram says of it', () => {
   });
 });
 
+describe('a set drawn across views', () => {
+  /** The standby is drawn inside the DR site, another view: nothing in the top view reaches it. */
+  const split = () =>
+    build({
+      nodes: [
+        { id: 'checkout', type: 'service', label: 'Checkout' },
+        { id: 'db', type: 'database', label: 'Orders DB', standsAs: 'primary', standsWith: 'orders', succession: 'holds' },
+        { id: 'dr', type: 'system', label: 'DR site', inside: { nodes: [{ id: 'db-dr', type: 'database', label: 'Orders DB (DR)', standsAs: 'standby', standsWith: 'orders', succession: 'candidate' }] } },
+      ],
+      relationships: [
+        { id: 'writes', from: 'checkout', to: 'db', semantic: 'writes' },
+        { id: 'uses', from: 'checkout', to: 'dr', semantic: 'calls' },
+      ],
+    });
+
+  it('names the members it did not read, and settles nothing about them', () => {
+    const outage = read(split(), { outage: { element: 'db' } }).outage as Loose;
+    expect(outage.partial).toBe(true);
+    expect(outage.notRead).toEqual([{ of: 'db', kind: 'standsWith', ids: ['db-dr'], view: { inside: ['dr'] } }]);
+    expect(outage.headline).toMatch(/Orders DB \(DR\), drawn in the view inside DR site, stands with Orders DB and is not read here\.$/);
+    // Neither a recovery nor its absence: nothing stands in here, and nothing says nothing does.
+    expect(outage.standsIn ?? []).toEqual([]);
+    expect(outage.notes.map((note: Loose) => note.text).join(' ')).not.toMatch(/so nothing does|takes over from Orders DB\./);
+    expect(outage.notes.some((note: Loose) => /This reading is of one view/.test(note.text))).toBe(true);
+  });
+
+  it('lists them with their view when asked what stands in for what', () => {
+    const set = (read(split(), { include: ['resilience'] }).resilience.sets as Loose[])[0]!;
+    expect(set.members.map((member: Loose) => member.id)).toEqual(['db']);
+    expect(set.inOtherViews).toEqual([{ id: 'db-dr', view: { inside: ['dr'] } }]);
+  });
+
+  it('says nothing of other views where everything it stands with is in this one', () => {
+    const file = update(shop(), [{ op: 'standIn', for: 'orders-db', as: 'standby', id: 'standby' }]);
+    const outage = read(file, { outage: { element: 'orders-db' } }).outage as Loose;
+    expect(outage.partial).toBeUndefined();
+    expect(outage.notRead).toBeUndefined();
+  });
+});
+
 describe('what an agent is told', () => {
   it('explains the fields, the op and the limits in one topic', () => {
     const topic = (capabilities({ topics: ['resilience'] }) as Loose).resilience as Record<string, string>;

@@ -12,7 +12,7 @@
  */
 
 import { copiesData, failureDomainsOf } from '../document/standing';
-import { drawnIn, partOf as setPartOf, setIndex } from '../resilience/sets';
+import { drawnIn, elsewhereOf, partOf as setPartOf, setIndex } from '../resilience/sets';
 import { isArchitecture } from '../document/architectureShapes';
 import { continuationsFor } from '../continuation';
 import { classify, systemBoundaryOf, type C4Classification } from '../depth/c4';
@@ -27,7 +27,7 @@ import { categoryOf } from '../document/connectorSemantics';
 import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftNode } from '../document/types';
 import { AgentError } from './errors';
 import { reviewView, type ReviewFinding } from './review';
-import { analyzeTraffic, outageOf, outageReview, type Outage, type OutageReviewEntry } from '../traffic';
+import { analyzeTraffic, outageOf, outageReview, type Outage, type OutageElsewhere, type OutageReviewEntry } from '../traffic';
 import { countBySeverity, sortFindings } from '../checks/finding';
 import { impactOf } from '../checks/impact';
 import { builtinFindings } from '../checks/rules';
@@ -275,7 +275,7 @@ export function readDiagram(file: DraftDocument, args: ReadArgs, revision: strin
     ? reviewView(read.nodes, read.edges, { level, nested: path.length > 0 }).filter((finding) => !scope || finding.ids.some((id) => scope.has(id)))
     : [];
   const first = offsets.every((offset) => offset === 0);
-  const outage = first ? outageRead(read, args.outage) : undefined;
+  const outage = first ? outageRead(read, args.outage, elsewhereOf(file, read.nodes, path)) : undefined;
   // What the diagram says of what stands in for what, on the first page only, when asked.
   const resilience = first && includes.has('resilience') ? resilienceRead(file, read, path) : undefined;
   // File-wide readings, on the first page only: what the checks find in every view, and what a
@@ -316,7 +316,7 @@ export function readDiagram(file: DraftDocument, args: ReadArgs, revision: strin
  * one is picked. What the drawing leaves open comes back as `open` questions — facts for the agent
  * to reason about and the person to decide, never a change to make unasked.
  */
-function outageRead(view: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[]; flows: readonly DraftFlow[] }, input: ReadArgs['outage']): Record<string, unknown> | undefined {
+function outageRead(view: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[]; flows: readonly DraftFlow[] }, input: ReadArgs['outage'], around: readonly OutageElsewhere[] = []): Record<string, unknown> | undefined {
   if (input === undefined || input === null) return undefined;
   if (typeof input !== 'object' || Array.isArray(input)) throw new AgentError('INVALID_INPUT', 'outage is {element?, allInstances?}, {elements: [...]} or {connector}.');
   const connector = input.connector === undefined ? undefined : typeof input.connector === 'string' ? input.connector : '';
@@ -328,7 +328,7 @@ function outageRead(view: { nodes: readonly DraftNode[]; edges: readonly DraftEd
     const missing = several.find((id) => !view.nodes.some((node) => node.id === id));
     if (missing !== undefined) throw new AgentError('INVALID_INPUT', `outage.elements: "${missing}" is not an element or group of this view.`, { hint: 'Read the view first and pass its element or group ids.' });
     const [first, ...also] = several;
-    const outage = outageOf(analyzeTraffic({ nodes: view.nodes, edges: view.edges }), view.nodes, view.edges, { id: first!, whole: true, ...(also.length > 0 ? { also } : {}) }, view.flows);
+    const outage = outageOf(analyzeTraffic({ nodes: view.nodes, edges: view.edges }), view.nodes, view.edges, { id: first!, whole: true, ...(also.length > 0 ? { also } : {}) }, view.flows, around);
     if (!outage) return { elements: several, readable: false, reason: 'Nothing that runs here depends on them or is reached through them, so the drawing says nothing about their outage.' };
     return { elements: several, ...outageFacts(outage) };
   }
@@ -346,7 +346,7 @@ function outageRead(view: { nodes: readonly DraftNode[]; edges: readonly DraftEd
     return { connector, ...outageFacts(outage) };
   }
   if (element !== undefined) {
-    const outage = outageOf(analysis, view.nodes, view.edges, { id: element, whole: input.allInstances === true }, view.flows);
+    const outage = outageOf(analysis, view.nodes, view.edges, { id: element, whole: input.allInstances === true }, view.flows, around);
     if (!outage) return { element, readable: false, reason: 'Nothing that runs here depends on it or is reached through it, so the drawing says nothing about its outage.' };
     return { element, ...outageFacts(outage) };
   }
@@ -441,6 +441,11 @@ function outageFacts(outage: Outage): Record<string, unknown> {
     basis: 'Read from the drawing alone: no load, timing or likelihood is assumed.',
     ...(outage.instances ? { instances: outage.instances } : {}),
     headline: outage.headline,
+    // Part of what is down stands with, or is drawn again as, something in another view. This is
+    // a reading of one view: it settles nothing about those, either way. Read that view too.
+    ...(outage.elsewhere
+      ? { partial: true, notRead: outage.elsewhere.map((item) => ({ of: item.of, kind: item.kind === 'set' ? 'standsWith' : 'sameElement', ids: item.nodes.map((node) => node.id), view: { inside: [...item.path] } })) }
+      : {}),
     ...(outage.targets.length > 1 ? { down: outage.targets } : {}),
     affected: [...outage.nodes].filter(([, state]) => state !== 'unaffected' && !STANDS_IN.has(state)).map(([id, state]) => ({ id, state })),
     // What takes the work of what is down, as drawn: never listed as affected, because none of it is harmed.

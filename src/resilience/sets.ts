@@ -27,6 +27,8 @@ export interface SetIndex {
   sets: ReadonlyMap<string, readonly SetMember[]>;
   /** Every member of a set, by shape id. */
   byId: ReadonlyMap<string, SetMember>;
+  /** Every part drawn more than once (`same`), by the part's id: each of its drawings, in file order. */
+  drawings: ReadonlyMap<string, readonly SetMember[]>;
 }
 
 const NO_MEMBERS: readonly SetMember[] = Object.freeze([]);
@@ -51,7 +53,24 @@ function build(file: DraftDocument): SetIndex {
       else sets.set(node.standsWith, [member]);
     }
   }
-  return { sets, byId };
+  // A part drawn again carries the id of the thing it draws; the drawing it was founded from
+  // carries none, and is known by its own id. So: every shape that names a part, and that part.
+  const named = new Set<string>();
+  for (const room of roomsOf(file)) for (const node of room.graph.nodes) if (node.same) named.add(node.same);
+  const drawings = new Map<string, SetMember[]>();
+  if (named.size > 0) {
+    for (const room of roomsOf(file)) {
+      for (const node of room.graph.nodes) {
+        const part = partOf(node);
+        if (!named.has(part) || !isArchitecture(node)) continue;
+        const drawing: SetMember = { node, path: room.path, owners: room.owners };
+        const held = drawings.get(part);
+        if (held) held.push(drawing);
+        else drawings.set(part, [drawing]);
+      }
+    }
+  }
+  return { sets, byId, drawings };
 }
 
 export function setIndex(file: DraftDocument): SetIndex {
@@ -93,4 +112,50 @@ export function standsWithOf(file: DraftDocument, node: Pick<DraftNode, 'id' | '
 /** Whether a member is drawn in the room at `path`. */
 export function drawnIn(member: SetMember, path: DepthPath): boolean {
   return pathKey(member.path) === pathKey(path);
+}
+
+/** What a reading of one view could not read: something a shape of it is tied to, drawn in another. */
+export interface Elsewhere {
+  /** The shape of the view read that it is about. */
+  of: string;
+  /** `set`: parts it stands with. `drawing`: the same part, drawn again. */
+  kind: 'set' | 'drawing';
+  /** What is drawn there. */
+  nodes: DraftNode[];
+  /** The view they are drawn in: owner ids from the document inward, `[]` for the top. */
+  path: DepthPath;
+  /** The shapes that own that view, outermost first. */
+  owners: readonly DraftNode[];
+}
+
+/**
+ * For the view at `path`: what its shapes stand with, and where else they are drawn, in other
+ * views. One entry for each shape, kind and view, in the order the view lists its shapes. A part
+ * that has a drawing in this view is not elsewhere: the view reads it here.
+ *
+ * Empty for a file with no sets and nothing drawn twice, which is every diagram until someone
+ * says otherwise, so asking costs one look at two empty maps.
+ */
+export function elsewhereOf(file: DraftDocument, room: readonly DraftNode[], path: DepthPath): Elsewhere[] {
+  const index = setIndex(file);
+  if (index.sets.size === 0 && index.drawings.size === 0) return [];
+  const here = new Set(room.map(partOf));
+  const out: Elsewhere[] = [];
+  const add = (of: string, kind: Elsewhere['kind'], members: readonly SetMember[]) => {
+    const byView = new Map<string, Elsewhere>();
+    for (const member of members) {
+      const key = pathKey(member.path);
+      const held = byView.get(key);
+      if (held) held.nodes.push(member.node);
+      else byView.set(key, { of, kind, nodes: [member.node], path: member.path, owners: member.owners });
+    }
+    out.push(...byView.values());
+  };
+  for (const node of room) {
+    if (!isArchitecture(node)) continue;
+    if (node.standsWith) add(node.id, 'set', standsWithOf(file, node, path).filter((member) => !here.has(partOf(member.node))));
+    const drawn = index.drawings.get(partOf(node));
+    if (drawn) add(node.id, 'drawing', drawn.filter((member) => !drawnIn(member, path)));
+  }
+  return out;
 }

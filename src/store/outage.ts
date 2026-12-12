@@ -3,7 +3,8 @@ import type { DraftEdge, DraftFlow, DraftNode } from '../document/types';
 import { analyzeTraffic, carriesWork, mayHaveTraffic, outageOf, outageReview, type Outage, type OutageEdgeState, type OutageReview, type OutageState, type TrafficAnalysis } from '../traffic';
 import type { DepthPath } from '../depth/tree';
 import type { ProposedSet } from '../document/proposed';
-import type { EditorStore } from './editorStore';
+import { elsewhereOf } from '../resilience/sets';
+import { fileOf, type EditorStore } from './editorStore';
 import { proposedSetOf } from './proposed';
 import { nodeIndex } from './selectors';
 
@@ -101,7 +102,11 @@ export function outageIn(state: View): Outage | null {
   // Flows are read against the outage too, and editing one leaves the graph's reading as it was.
   const { flows } = state.document;
   if (known && known.down === down && known.whole === whole && known.connector === connector && known.also === also && known.flows === flows) return known.outage;
-  const outage = outageOf(analysis, memo.read.nodes, memo.read.edges, connector ? { id: down, connector } : { id: down, whole, ...(also.length > 0 ? { also } : {}) }, flows);
+  // What this room's shapes stand with, or are drawn as again, in other views: read here, where a
+  // reading is made, and not on every ask. A person edits only the room on screen, so the rest of
+  // the file changes under an open walk only by someone else's hand; the next reading sees it.
+  const around = connector ? [] : elsewhereOf(fileOf({ document: state.document, path: state.path ?? NO_PATH, outer: state.outer ?? null }), memo.read.nodes, state.path ?? NO_PATH);
+  const outage = outageOf(analysis, memo.read.nodes, memo.read.edges, connector ? { id: down, connector } : { id: down, whole, ...(also.length > 0 ? { also } : {}) }, flows, around);
   outages.set(analysis, { down, whole, connector, also, flows, outage });
   return outage;
 }
