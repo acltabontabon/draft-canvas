@@ -6,7 +6,7 @@
 //! elsewhere; the parts that only *do* — download, verify, replace, relaunch — are the plugin's.
 
 use super::{
-    is_offered, Backend, BoxFuture, Host, Publish, Remote, Snapshot, UpdateError, Updater,
+    is_offered, Backend, BoxFuture, Host, Phase, Publish, Remote, Snapshot, UpdateError, Updater,
 };
 use crate::state::{AppState, HostEvent};
 use crate::util::{lock, now_ms};
@@ -75,14 +75,15 @@ impl PluginBackend {
 }
 
 /// Which manifest an installation reads, from the version it is — there's no setting to get wrong. A
-/// prerelease reads `alpha.json`, which carries the newest release of any kind, so an alpha moves on
-/// to newer alphas and then to the release they led up to. Everything else reads `stable.json`, which
-/// never carries a prerelease.
+/// prerelease is Draft Canvas Preview and reads `preview.json`: the newest 2.x+ prerelease, or the
+/// newest stable release once that is newer, so a beta moves on to newer betas and then to the
+/// release they led up to. Everything else reads `stable.json`, which never carries a prerelease.
+/// (1.x prereleases read `alpha.json`, which `scripts/update-manifest.mjs` still keeps for them.)
 pub fn channel_for(version: &Version) -> &'static str {
     if version.pre.is_empty() {
         "stable"
     } else {
-        "alpha"
+        "preview"
     }
 }
 
@@ -127,10 +128,9 @@ fn classify(error: &PluginError) -> UpdateError {
         }
         PluginError::Reqwest(inner) if inner.is_decode() => UpdateError::BadManifest,
         PluginError::Reqwest(_) | PluginError::Network(_) => UpdateError::Interrupted,
-        PluginError::ReleaseNotFound => UpdateError::Other(
-            "Draft Canvas couldn't find any update information. Nothing may have been published yet."
-                .into(),
-        ),
+        // Every endpoint answered without a manifest: a 404 on a channel nothing has been
+        // published to yet (`preview.json` before the first Preview build), not a broken one.
+        PluginError::ReleaseNotFound => UpdateError::NotPublished,
         PluginError::Serialization(_) | PluginError::Semver(_) | PluginError::Http(_) => {
             UpdateError::BadManifest
         }
@@ -245,19 +245,9 @@ impl Backend for PluginBackend {
                 ));
             };
             can_replace_bundle()?;
-            let app = self.app.clone();
             // On Windows the plugin starts the installer and ends this process, so a successful call
-            // never returns there. The page has already kept everything by now. Companion runs are
-            // stopped first: that exit skips `RunEvent::Exit`, and a running agent would hold the
-            // sidecar the installer replaces.
-            let install = move || {
-                if let Some(companion) =
-                    app.try_state::<std::sync::Arc<crate::companion::Companion>>()
-                {
-                    companion.stop_all(std::time::Duration::from_secs(3));
-                }
-                update.install(&package)
-            };
+            // never returns there. The page has already kept everything by now.
+            let install = move || update.install(&package);
             match tauri::async_runtime::spawn_blocking(install).await {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => return Err(UpdateError::InstallFailed(error.to_string())),
@@ -354,8 +344,13 @@ async fn checks(app: AppHandle, updater: Updater, wake: Arc<CheckWake>) {
         let wanted = app.state::<AppState>().settings.get().auto_check_updates;
         if wanted && !updater.installing() {
             // Said to nobody on screen (Settings shows it), but kept where a bug report can find it.
-            if let Some(failure) = updater.check(false).await.error {
+            let looked = updater.check(false).await;
+            if let Some(failure) = looked.error {
                 eprintln!("Draft Canvas: update check failed: {}", failure.message);
+            } else if matches!(looked.state, Phase::ChannelUnavailable { .. }) {
+                eprintln!(
+                    "Draft Canvas: the update channel couldn't be reached; looking again tomorrow."
+                );
             }
         }
         let looked = SystemTime::now();
@@ -427,11 +422,27 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_with_no_manifest_is_not_published_not_broken() {
+        assert_eq!(
+            classify(&PluginError::ReleaseNotFound),
+            UpdateError::NotPublished
+        );
+    }
+
+    #[test]
     fn the_channel_follows_the_installed_version() {
         assert_eq!(channel_for(&Version::parse("1.10.0").unwrap()), "stable");
         assert_eq!(
-            channel_for(&Version::parse("1.10.0-alpha.1").unwrap()),
-            "alpha"
+            channel_for(&Version::parse("2.0.0-beta.1").unwrap()),
+            "preview"
+        );
+        assert_eq!(
+            channel_for(&Version::parse("2.1.0-rc.2").unwrap()),
+            "preview"
+        );
+        assert_eq!(
+            channel_for(&Version::parse("2.0.0+build.3").unwrap()),
+            "stable"
         );
         assert_eq!(
             channel_for(&Version::parse("1.10.0+build.3").unwrap()),
@@ -443,8 +454,8 @@ mod tests {
     fn the_channel_is_filled_into_the_endpoint() {
         let config = serde_json::json!({ "endpoints": ["https://example.test/{{channel}}.json"] });
         assert_eq!(
-            endpoints(&config, "alpha").unwrap()[0].as_str(),
-            "https://example.test/alpha.json"
+            endpoints(&config, "preview").unwrap()[0].as_str(),
+            "https://example.test/preview.json"
         );
         assert_eq!(
             endpoints(&config, "stable").unwrap()[0].as_str(),
@@ -468,8 +479,8 @@ mod tests {
             serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
         let updater = &config["plugins"]["updater"];
         assert_eq!(
-            endpoints(updater, "alpha").unwrap()[0].as_str(),
-            "https://github.com/acltabontabon/draft-canvas/releases/download/desktop-updates/alpha.json"
+            endpoints(updater, "preview").unwrap()[0].as_str(),
+            "https://github.com/acltabontabon/draft-canvas/releases/download/desktop-updates/preview.json"
         );
     }
 

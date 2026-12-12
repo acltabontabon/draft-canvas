@@ -73,3 +73,55 @@ test('an automatic connector uses the shared side band and follows a moved shape
     expect(routed.from.x).toBeCloseTo(routed.to.x, 1);
   }).toPass({ timeout: 5_000 });
 });
+
+test('a shape let go of in the same frame as its last move is saved where it was let go', async ({ page }) => {
+  await open(page);
+  const near = page.locator('.react-flow__node[data-id="near"]');
+  const from = (await near.boundingBox())!;
+  const source = (await page.locator('.react-flow__node[data-id="source"]').boundingBox())!;
+  const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+  const end = { x: source.x + source.width / 2, y: source.y - from.height };
+  // The press, every move and the release in one task, so no frame is drawn between them: what a
+  // slow frame does to a quick drag. A drop used to commit the last frame *drawn*, which here is
+  // the one before the drag began: the canvas showed the shape moved and the diagram had not.
+  await near.evaluate(
+    (element, { start, end }) => {
+      const mouse = (type: string, x: number, y: number) =>
+        new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1 });
+      element.dispatchEvent(mouse('mousedown', start.x, start.y));
+      for (let step = 1; step <= 15; step += 1) {
+        element.dispatchEvent(mouse('mousemove', start.x + ((end.x - start.x) * step) / 15, start.y + ((end.y - start.y) * step) / 15));
+      }
+      element.dispatchEvent(mouse('mouseup', end.x, end.y));
+    },
+    { start, end },
+  );
+  const saved = () =>
+    page.evaluate(async () => {
+      const { useEditorStore } = await import('/src/store/editorStore.ts');
+      const node = useEditorStore.getState().document.nodes.find((entry: { id: string }) => entry.id === 'near');
+      return { x: node.x, y: node.y };
+    });
+  // Moved all the way but for the first step, which only begins the drag: from 410, 41 to above
+  // the other shape, which the diagram has at 0, 0.
+  await expect.poll(async () => (await saved()).y).toBeLessThan(-134);
+  const at = await saved();
+  expect(at.x).toBeLessThan(60);
+  // And the canvas agrees with the diagram: the shape is drawn there, with its connector on it.
+  await cameraAtRest(page);
+  await expect(async () => {
+    const drawn = (await near.boundingBox())!;
+    expect(drawn.x - source.x).toBeCloseTo(at.x, 0);
+    expect(drawn.y - source.y).toBeCloseTo(at.y, 0);
+    const routed = await ends(page);
+    // Routes are kept on the half pixel (`pathfinder.ts`'s `round`), and a synthetic drag can let go
+    // at a fraction of one, so either end may sit up to a quarter of a pixel off the drawn edge. Asking
+    // for a twentieth failed this test whenever the drop landed between two half pixels. At the start
+    // it failed about half of all Chromium runs, with the route's end 0.1 px above the source's top.
+    expect(Math.abs(routed.to.y - (drawn.y + drawn.height))).toBeLessThanOrEqual(0.3);
+    expect(Math.abs(routed.from.y - source.y)).toBeLessThanOrEqual(0.3);
+  }).toPass({ timeout: 5_000 });
+  // One step back puts it where it was.
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(saved).toEqual({ x: 410, y: 41 });
+});

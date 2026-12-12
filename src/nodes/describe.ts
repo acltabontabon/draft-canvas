@@ -21,8 +21,9 @@ import { CONTRAST } from '../render/style/scheme';
 import { artShapes, drawnBounds, isWords } from '../render/style/art';
 import { artSlotOf, shapeKindOf } from '../document/style';
 import { BOUNDARY_HEADER_HEIGHT } from '../document/boundaryHeader';
-import { ADAPTER_BODY_INSET, ARTIFACT_GLYPH_WIDTH, DS_GLYPH_HEIGHT, DS_GLYPH_TOP, MODULE_GLYPH_WIDTH, PORT_GLYPH_WIDTH, SCHEDULER_GLYPH_WIDTH, dataStoreGlyphTop, dataStoreScale, isGlyphComponentKind, isGlyphServiceKind, isGlyphShape, setWordsMeasure } from '../document/dataStoreGeometry';
+import { ADAPTER_BODY_INSET, ARTIFACT_GLYPH_WIDTH, PARCEL_DEPTH_X, PARCEL_DEPTH_Y, DS_GLYPH_HEIGHT, DS_GLYPH_TOP, MODULE_GLYPH_WIDTH, PORT_GLYPH_WIDTH, SCHEDULER_GLYPH_WIDTH, dataStoreGlyphTop, dataStoreScale, isGlyphComponentKind, isGlyphServiceKind, isGlyphShape, setWordsMeasure } from '../document/dataStoreGeometry';
 import { queueTubeSpan } from '../document/queueGeometry';
+import { HATCH_STEP, HATCH_TOWARD_CANVAS, HATCH_WIDTH } from '../render/hatch';
 import { roughenPath } from '../render/roughness/roughPath';
 import { bowControlPoint, roughEllipsePath, roughRectOvershootPath, roughRectPath } from '../render/roughness/roughRect';
 import { jitter } from '../render/roughness/seed';
@@ -31,9 +32,11 @@ import { FONTS, LINE_HEIGHTS, TEXT_SIZES, type FontSpec } from '../render/text/f
 import { baselineOf, fitLabel, layoutRichText, layoutText, type RichBox, type RichRun, type TextLayout } from '../render/text/layout';
 import type { CalloutKind } from '../render/text/markdown';
 import { getMeasurer, type TextMeasurer } from '../render/text/measure';
-import { contrast } from '../lib/colour';
+import { contrast, mix } from '../lib/colour';
+import { isArchitecture } from '../document/architectureShapes';
+import { markerRail, RAIL_SIZE } from '../document/markerRail';
 import { clamp } from '../lib/math';
-import { nodeTechnologyIcon, technologyIconSnapshot, technologyMarkBounds, TECHNOLOGY_MARK_SIZE, type TechnologyIconSnapshot } from './technology';
+import { nodeTechnologyIcon, technologyIconSnapshot, technologyMarkBounds, technologyWritten, TECHNOLOGY_MARK_SIZE, type TechnologyIconSnapshot } from './technology';
 import { NOTE_ACCENTS, NOTE_LABELS } from './noteKinds';
 import { describeSequence, naturalSequenceSize, sequenceFrame, sequenceLayoutOf, type SequenceKit } from './sequence';
 import type { SequenceLayout } from '../sequence/layout';
@@ -56,6 +59,12 @@ export interface DescribeContext {
    *  it; a caller never does. */
   shape?: ResolvedShape;
   technologyIcons: TechnologyIconSnapshot;
+  /** The shape's technology is written beside its mark (`technologyWritten`), where its other words
+   *  leave a line for it. `describeNode` sets it; a caller never does. */
+  spareTechnology?: boolean;
+  /** Sizes are made without a line for a written technology (`agent/place.ts`'s `balancedSize`):
+   *  for a view too dense to hold one under every shape. Only a size's caller sets it. */
+  leanWords?: boolean;
 }
 
 export function describeContext(theme: Theme, style: StyleInput = 'clean'): DescribeContext {
@@ -165,6 +174,10 @@ const ARTIFACT_KIND_LABELS: Partial<Record<ArtifactKind, string>> = {
   config: 'CONFIG',
   secret: 'SECRET',
   certificate: 'CERTIFICATE',
+  package: 'PACKAGE',
+  schema: 'SCHEMA',
+  policy: 'POLICY',
+  model: 'MODEL',
 };
 const DATABASE_KIND_LABELS: Partial<Record<DatabaseKind, string>> = {
   sql: 'SQL',
@@ -255,28 +268,34 @@ function c4Detail(node: DraftNode, ctx: DescribeContext, maxWidth: number, maxHe
   const bodyFont = FONTS.nodeDescription;
   const techLineHeight = techFont.size * LINE_HEIGHTS.label;
   const bodyLineHeight = bodyFont.size * LINE_HEIGHTS.label;
-  const tech =
-    node.technology && maxHeight >= techLineHeight
-      ? layoutText(`[${node.technology}]`, {
-          font: techFont,
-          maxWidth,
-          lineHeight: techLineHeight,
-          maxLines: 1,
-          measurer: ctx.measurer,
-        })
+  const techLine = () =>
+    layoutText(`[${node.technology}]`, {
+      font: techFont,
+      maxWidth,
+      lineHeight: techLineHeight,
+      maxLines: 1,
+      measurer: ctx.measurer,
+    });
+  const bodyIn = (height: number) => {
+    const lines = Math.floor(height / bodyLineHeight);
+    return node.description && lines >= 1
+      ? layoutText(node.description, { font: bodyFont, maxWidth, lineHeight: bodyLineHeight, maxLines: lines, measurer: ctx.measurer })
       : undefined;
-  const used = tech ? tech.height + (node.description ? C4_PART_GAP : 0) : 0;
-  const bodyLines = Math.floor((maxHeight - used) / bodyLineHeight);
-  const body =
-    node.description && bodyLines >= 1
-      ? layoutText(node.description, {
-          font: bodyFont,
-          maxWidth,
-          lineHeight: bodyLineHeight,
-          maxLines: bodyLines,
-          measurer: ctx.measurer,
-        })
-      : undefined;
+  };
+  let tech: ReturnType<typeof techLine> | undefined;
+  let body: ReturnType<typeof bodyIn>;
+  if (ctx.spareTechnology) {
+    // Written beside its mark: the description is laid out as it is without it, and the technology
+    // takes a line only where one is left over, whole. A box sized before technologies were written
+    // shows exactly the description it showed, never a line less of it.
+    body = bodyIn(maxHeight);
+    const left = maxHeight - (body ? body.height + C4_PART_GAP : 0);
+    const line = node.technology && left >= techLineHeight ? techLine() : undefined;
+    tech = line && !line.truncated ? line : undefined;
+  } else {
+    tech = node.technology && maxHeight >= techLineHeight ? techLine() : undefined;
+    body = bodyIn(maxHeight - (tech ? tech.height + (node.description ? C4_PART_GAP : 0) : 0));
+  }
   if (!tech && !body) return null;
   const height = (tech?.height ?? 0) + (tech && body ? C4_PART_GAP : 0) + (body?.height ?? 0);
   return {
@@ -401,8 +420,11 @@ export function describeNode(node: DraftNode, ctx: DescribeContext): DisplayList
   const look = ctx.style.shape(node);
   const own = look.plain ? (ctx.shape ? { ...ctx, shape: undefined } : ctx) : { ...ctx, shape: look };
   // This is a display projection only: the full technology (and its version) stays in the file,
-  // inspector and source exports. Unrecognized or mixed stacks use the neutral technology mark.
-  const shapes = restyle(withArt(node, own, shapesFor(icon ? { ...node, technology: undefined } : node, own)), look);
+  // the inspector and reads. Unrecognized or mixed stacks use the neutral technology mark.
+  // …except the name of a technology that has no logo of its own, which is written as well
+  // (`technologyWritten`): the plain mark alone says only that something was typed.
+  const written = technologyWritten(node);
+  const shapes = restyle(withArt(node, own, shapesFor(icon && !written ? { ...node, technology: undefined } : node, written ? { ...own, spareTechnology: true } : own)), look);
   const mark = technologyMarkBounds(node, ctx.technologyIcons);
   if (icon && mark) {
     shapes.push({
@@ -413,7 +435,111 @@ export function describeNode(node: DraftNode, ctx: DescribeContext): DisplayList
       children: [{ t: 'path', d: icon.path, fill: ctx.theme.textMuted }],
     });
   }
-  return { width: node.width, height: node.height, shapes };
+  return { width: node.width, height: node.height, shapes: node.proposed && isArchitecture(node) ? asProposed(node, ctx, shapes) : shapes };
+}
+
+/* ------------------------------------------------------------- proposed -- */
+
+/** How far a proposed drawing's fill is taken toward the canvas: an outline with a wash, not a surface. */
+const PROPOSED_WASH = 0.62;
+/** The word, in the caption style a kind is named in (`variantCaption`). */
+export const PROPOSED_WORD = 'PROPOSED';
+
+/**
+ * A proposed drawing: the same drawing as an outline over a washed, hatched fill, and the word
+ * "proposed" at the left end of the marker rail (`document/markerRail.ts`). Only how it looks
+ * changes: every shape keeps its place and outline, so the size, anchors and routing are exactly
+ * those of the drawing as it exists, and nothing here is measured but the one word. Neither dashes
+ * nor colour alone say it: a dash means how a connector is read, and colour is the person's. The
+ * hatching follows the drawing's own silhouette (a clip of the shapes its fill covers), so a
+ * cylinder, a person or a style's own artwork is hatched inside its outline and nowhere else.
+ */
+function asProposed(node: DraftNode, ctx: DescribeContext, shapes: Shape[]): Shape[] {
+  return [...hatched(shapes, ctx, 1), proposedWord(node, ctx)];
+}
+
+/**
+ * `shapes` with every fill washed toward the canvas and hatching laid over them, under the words.
+ * A group that draws part of the shape (a glyph scaled into its box) is treated in its own units,
+ * so its hatching keeps the same spacing and weight on screen; a group that carries a title (the
+ * technology mark) is a mark, not the drawing, and is left as it is.
+ */
+function hatched(shapes: Shape[], ctx: DescribeContext, scale: number): Shape[] {
+  const canvas = ctx.theme.canvas;
+  const silhouettes: string[] = [];
+  const bodies: Shape[] = [];
+  let outline: string | undefined;
+  const washed = shapes.map((shape): Shape => {
+    if (shape.t === 'group') {
+      if (shape.title !== undefined) return shape;
+      const children = hatched(shape.children, ctx, scale * (shape.scale ?? 1));
+      return children === shape.children ? shape : { ...shape, children };
+    }
+    if (shape.t !== 'rect' && shape.t !== 'ellipse' && shape.t !== 'path') return shape;
+    if (!shape.fill || shape.fill === 'none' || shape.fill === 'transparent') return shape;
+    silhouettes.push(silhouetteOf(shape));
+    bodies.push(shape);
+    outline ??= shape.stroke?.color;
+    return { ...shape, fill: mix(shape.fill, canvas, PROPOSED_WASH) };
+  });
+  const bounds = silhouettes.length > 0 ? drawnBounds(bodies) : undefined;
+  if (!bounds) return washed.some((shape, index) => shape !== shapes[index]) ? washed : shapes;
+  const hatch: Shape = {
+    t: 'group',
+    clip: { paths: silhouettes },
+    children: [{ t: 'path', d: hatchPath(bounds, HATCH_STEP / scale), fill: 'none', stroke: { color: mix(outline ?? ctx.theme.textMuted, canvas, HATCH_TOWARD_CANVAS), width: HATCH_WIDTH / scale } }],
+  };
+  // Over the fills and under the words: placed before the first word or mark drawn after the drawing.
+  const out: Shape[] = [];
+  let placed = false;
+  for (const shape of washed) {
+    if (!placed && (shape.t === 'text' || shape.t === 'rich' || (shape.t === 'group' && shape.title !== undefined))) {
+      out.push(hatch);
+      placed = true;
+    }
+    out.push(shape);
+  }
+  if (!placed) out.push(hatch);
+  return out;
+}
+
+/** The outline of a filled shape, as path data for a clip. */
+function silhouetteOf(shape: Extract<Shape, { t: 'rect' | 'ellipse' | 'path' }>): string {
+  if (shape.t === 'path') return shape.d;
+  if (shape.t === 'ellipse') {
+    const { cx, cy, rx, ry } = shape;
+    return `M ${cx - rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx + rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx - rx} ${cy} Z`;
+  }
+  const { x, y, w, h } = shape;
+  const r = Math.max(0, Math.min(shape.r ?? 0, w / 2, h / 2));
+  if (r === 0) return `M ${x} ${y} H ${x + w} V ${y + h} H ${x} Z`;
+  return `M ${x + r} ${y} H ${x + w - r} A ${r} ${r} 0 0 1 ${x + w} ${y + r} V ${y + h - r} A ${r} ${r} 0 0 1 ${x + w - r} ${y + h} H ${x + r} A ${r} ${r} 0 0 1 ${x} ${y + h - r} V ${y + r} A ${r} ${r} 0 0 1 ${x + r} ${y} Z`;
+}
+
+/** Lines at 45° across `box`, one path, for the clip to keep inside the drawing. */
+function hatchPath(box: { x: number; y: number; w: number; h: number }, step: number): string {
+  const parts: string[] = [];
+  const left = Math.floor(box.x);
+  const top = Math.floor(box.y);
+  const right = Math.ceil(box.x + box.w);
+  const bottom = Math.ceil(box.y + box.h);
+  const height = bottom - top;
+  for (let x = left - height; x <= right; x += step) parts.push(`M ${round2(x)} ${bottom} L ${round2(x + height)} ${top}`);
+  return parts.join(' ');
+}
+
+const round2 = (value: number): number => Math.round(value * 100) / 100;
+
+/** The word above the drawing's top-left corner, where the marker rail starts its row. */
+function proposedWord(node: DraftNode, ctx: DescribeContext): Shape {
+  const at = markerRail(node, { proposed: true }).proposed!;
+  const font = FONTS.variantTag;
+  const lineHeight = font.size * LINE_HEIGHTS.label;
+  const layout = layoutText(PROPOSED_WORD, { font, maxWidth: Math.max(node.width, 80), lineHeight, maxLines: 1, measurer: ctx.measurer });
+  // Quiet words are held to 3:1 on a style's canvas (`CONTRAST.muted`); this one is small type, and
+  // the only thing that says the drawing is proposed, so it is held to the floor for words.
+  const fill = contrast(ctx.theme.textMuted, ctx.theme.canvas) >= CONTRAST.text ? ctx.theme.textMuted : ctx.theme.text;
+  return { t: 'text', x: at.x, y: at.y + (RAIL_SIZE - layout.height) / 2, layout, font, fill, align: 'start' };
 }
 
 /**
@@ -1070,25 +1196,31 @@ function proxyGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] 
 }
 
 /**
- * Gateway: one way in, a gate, and three different things behind it. Everything arrives on the one
- * arrow; the bar is the gateway; the square, the circle and the triangle are deliberately not alike,
- * because a gateway chooses a destination by what was asked for. A Load Balancer's three are
+ * Gateway: a gate, and three different things behind it. The bar is the gateway, and the one way in:
+ * it stands on the glyph's left edge, where the three left connection points are, so whatever calls
+ * a gateway arrives at the gate itself. The square, the circle and the triangle are deliberately not
+ * alike, because a gateway chooses a destination by what was asked for. A Load Balancer's three are
  * identical, and that difference is the whole distinction between the two.
+ *
+ * The way in used to be drawn: a short arrow of the glyph's own leading up to a bar set a third of
+ * the way across. With nothing connected it read as intended. With a caller connected, that
+ * connector's arrowhead stopped at the tail of the drawn one, and the two read as one line with a
+ * second, smaller arrow on the end of it. A diagram's connectors are the way in, so the glyph no
+ * longer draws one. It keeps the box's full width, and with it every connection point it had: the
+ * room the arrow took went to a sturdier gate and larger destinations.
  */
 function gatewayGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
   const { x, y, w, h } = box;
   const mid = y + h / 2;
   const line: Stroke = { color: palette.chip, width: 1.4, linecap: 'round' };
-  const bar = { x: x + 17, w: 8 };
-  const rows = [y + 6.25, mid, y + h - 6.25];
-  const stemEnd = x + w - 15.5;
-  const size = 11;
+  const bar = { x: x + 0.75, w: 10 };
+  const size = 12;
+  const rows = [y + size / 2 + 0.75, mid, y + h - size / 2 - 0.75];
   const dx = x + w - size - 0.75;
-  const inTip = bar.x - 2.5;
+  const stemEnd = dx - 3.75;
   return [
-    { t: 'path', d: `M${x + 1},${mid} L${inTip},${mid} ${arrowhead(inTip, mid)}`, fill: 'none', stroke: line },
     { t: 'path', d: rows.map((cy) => `M${bar.x + bar.w},${cy} H${stemEnd}`).join(' '), fill: 'none', stroke: line },
-    hand.rect('gate', { x: bar.x, y: y + 0.75, w: bar.w, h: h - 1.5, r: 2.5 }),
+    hand.rect('gate', { x: bar.x, y: y + 0.75, w: bar.w, h: h - 1.5, r: 3 }),
     hand.rect('to-a', { x: dx, y: rows[0]! - size / 2, w: size, h: size, r: 3 }),
     { t: 'ellipse', cx: dx + size / 2, cy: rows[1]!, rx: size / 2, ry: size / 2, fill: palette.fill, stroke: { color: palette.line, width: 1.5 } },
     hand.path('to-c', roundedPolygon([[dx + size / 2, rows[2]! - size / 2], [dx + size + 0.5, rows[2]! + size / 2], [dx - 0.5, rows[2]! + size / 2]], 1.6)),
@@ -1461,10 +1593,11 @@ function glyphCaption(
 
 /**
  * An Artifact is drawn the way a Data Store is: a compact glyph, its name and kind underneath. The
- * glyph is always the same sheet with its corner turned, because all four kinds are a document of
- * some sort; what is drawn on the sheet says which. Nothing here is a card with a cap or a
- * cylinder, so a config beside the service that reads it can never be mistaken for a second
- * service or a second store.
+ * glyph is the same sheet with its corner turned for every kind that is a file of some sort,
+ * and what is drawn on the sheet says which. A Package is the one kind that is not a document, so
+ * it is the one kind that is not a sheet: a carton (`parcelGlyph`). Nothing here is a card with a
+ * cap or a cylinder, so a config beside the service that reads it can never be mistaken for a
+ * second service or a second store.
  */
 function artifact(node: DraftNode, ctx: DescribeContext): Shape[] {
   const palette = accentOf(ctx.theme, node.accent ?? 'neutral');
@@ -1486,6 +1619,8 @@ function artifactGlyph(node: DraftNode, ctx: DescribeContext, palette: AccentPal
   const fold = 11;
   const stroke: Stroke = { color: palette.line, width: 1.5 };
   const mark: Stroke = { color: palette.chip, width: 1.4, linecap: 'round' };
+
+  if (node.artifactKind === 'package') return parcelGlyph(node, ctx, { x, y, w, h }, palette, stroke, mark);
 
   const sheet = [
     `M${x + r},${y}`,
@@ -1509,10 +1644,103 @@ function artifactGlyph(node: DraftNode, ctx: DescribeContext, palette: AccentPal
   ];
 }
 
+type Corner = { x: number; y: number };
+
+/**
+ * A Package: a sealed carton, seen from a little above and to one side, in the box the sheet would
+ * have had. Its front face is the box's own left and bottom edges and its far edges the box's top
+ * and right, so the glyph's anchor points are on the carton exactly as they are on a sheet; only
+ * two corners are cut, each by less than the sheet's turned one.
+ *
+ * Three things make it a parcel and not a crate or a cube: the tape that runs over the lid and a
+ * short way down the front, the seam it covers, and the address label low on the front face, which
+ * is the family's ruled lines again, two short ones this time.
+ */
+function parcelGlyph(
+  node: DraftNode,
+  ctx: DescribeContext,
+  box: { x: number; y: number; w: number; h: number },
+  palette: AccentPalette,
+  stroke: Stroke,
+  mark: Stroke,
+): Shape[] {
+  const { x, y, w, h } = box;
+  const profile = ctx.style.hand;
+  // How far the carton goes back: across, and up. Kept in proportion on a box too narrow for the
+  // full glyph, so the lid never swallows the front.
+  const across = Math.min(PARCEL_DEPTH_X, w * 0.22);
+  const up = PARCEL_DEPTH_Y;
+  const front = x + w - across;
+  const lid = y + up;
+
+  // The carton's seven corners, each moved by the hand once and then shared by every line that
+  // meets there. Put through `roughOutline` as separate paths, the outline's corners would move and
+  // the edges drawn inside it would not, and at Sketch the lid came away from the box.
+  const at = (index: number, px: number, py: number): Corner => ({
+    x: px + jitter(node.id, index * 2, profile.outline),
+    y: py + jitter(node.id, index * 2 + 1, profile.outline),
+  });
+  const frontTopLeft = at(0, x, lid);
+  const backTopLeft = at(1, x + across, y);
+  const backTopRight = at(2, x + w, y);
+  const backBottomRight = at(3, x + w, y + h - up);
+  const frontBottomRight = at(4, front, y + h);
+  const frontBottomLeft = at(5, x, y + h);
+  const frontTopRight = at(6, front, lid);
+
+  const to = (p: Corner) => `L${p.x},${p.y}`;
+  /** A corner turned on a small radius: in along one edge, out along the next. */
+  const turned = (from: Corner, corner: Corner, next: Corner, r: number) => {
+    const toward = (other: Corner) => {
+      const length = Math.hypot(other.x - corner.x, other.y - corner.y) || 1;
+      return { x: corner.x + ((other.x - corner.x) / length) * r, y: corner.y + ((other.y - corner.y) / length) * r };
+    };
+    const into = toward(from);
+    const out = toward(next);
+    return `L${into.x},${into.y} Q${corner.x},${corner.y} ${out.x},${out.y}`;
+  };
+  // Only the two corners that are the box's own are turned, as a sheet's are. The four where the
+  // carton's faces meet stay sharp: they are folds in card.
+  const outline = [
+    `M${frontTopLeft.x},${frontTopLeft.y}`,
+    to(backTopLeft),
+    turned(backTopLeft, backTopRight, backBottomRight, 2.5),
+    to(backBottomRight),
+    to(frontBottomRight),
+    turned(frontBottomRight, frontBottomLeft, frontTopLeft, 2.5),
+    // Back to the start by name: the bow pass draws the runs it is given and drops a bare `Z`,
+    // which left the carton without its left edge at Draft and Sketch.
+    to(frontTopLeft),
+    'Z',
+  ].join(' ');
+  // The three edges that meet at the front face's top right corner.
+  const lidEdge = `M${frontTopLeft.x},${frontTopLeft.y} ${to(frontTopRight)} ${to(frontBottomRight)}`;
+  const sideEdge = `M${frontTopRight.x},${frontTopRight.y} ${to(backTopRight)}`;
+  // Tape: over the lid from the back edge to the front one, then a short way down the face.
+  const tapeBack = { x: (backTopLeft.x + backTopRight.x) / 2, y: (backTopLeft.y + backTopRight.y) / 2 };
+  const tapeFront = { x: (frontTopLeft.x + frontTopRight.x) / 2, y: (frontTopLeft.y + frontTopRight.y) / 2 };
+  const tape = `M${tapeBack.x},${tapeBack.y} ${to(tapeFront)} L${tapeFront.x},${tapeFront.y + 8}`;
+  const labelTop = y + h - 13;
+  const label = `M${x + 6},${labelTop} H${x + 16} M${x + 6},${labelTop + 5.5} H${x + 12}`;
+
+  // The corners are already where the hand put them; what is left is the bow of each straight run.
+  const bowed = (d: string, key: string) => roughenPath(d, `${node.id}:${key}`, 0, profile.bow);
+  const fold: Stroke = { color: palette.line, width: 1.2 };
+  return [
+    { t: 'path', d: bowed(outline, 'carton'), fill: palette.fill, stroke },
+    { t: 'path', d: bowed(lidEdge, 'lid'), fill: 'none', stroke: fold },
+    { t: 'path', d: bowed(sideEdge, 'side'), fill: 'none', stroke: fold },
+    { t: 'path', d: `${tape} ${label}`, fill: 'none', stroke: mark },
+  ];
+}
+
 /**
  * What is written on the sheet. A file is ruled lines. A config is two sliders, set differently: a
  * thing with values someone chose. A secret is a key. A certificate is a line of text over a seal
- * with its two ribbon tails, the one part of a paper certificate everyone recognises.
+ * with its two ribbon tails, the one part of a paper certificate everyone recognises. A schema is a
+ * pair of braces: the shape of something, with nothing in it. A policy is a shield with a tick, a
+ * thing that lets through what it allows. A model is two layers of two nodes, each joined to both
+ * of the other layer: the smallest drawing that is still a network.
  */
 function artifactMark(
   kind: ArtifactKind,
@@ -1554,6 +1782,52 @@ function artifactMark(
         { t: 'path', d: `M${cx - 2.6},${cy + 3.5} L${cx - 4.2},${cy + 10.5} M${cx + 2.6},${cy + 3.5} L${cx + 4.2},${cy + 10.5}`, fill: 'none', stroke: mark },
         { t: 'ellipse', cx, cy, rx: seal, ry: seal, fill: palette.fill, stroke: { color: palette.chip, width: 1.4 } },
         { t: 'ellipse', cx, cy, rx: 1.5, ry: 1.5, fill: palette.chip },
+      ];
+    }
+    case 'schema': {
+      // Each brace is one stroke: a hook, the spine, the cusp at the middle, and back.
+      const cx = x + w / 2;
+      const top = y + 17;
+      const mid = y + 26;
+      const bottom = y + 35;
+      const brace = (side: 1 | -1) => {
+        const spine = cx + side * 6.5;
+        const hook = cx + side * 3.5;
+        const cusp = cx + side * 9.5;
+        return `M${hook},${top} Q${spine},${top} ${spine},${top + 3} V${mid - 2.5} Q${spine},${mid} ${cusp},${mid} Q${spine},${mid} ${spine},${mid + 2.5} V${bottom - 3} Q${spine},${bottom} ${hook},${bottom}`;
+      };
+      return [{ t: 'path', d: `${brace(-1)} ${brace(1)}`, fill: 'none', stroke: mark }];
+    }
+    case 'policy': {
+      const cx = x + w / 2;
+      const top = y + 15.5;
+      const half = 8;
+      const shield = [
+        `M${cx},${top}`,
+        `L${cx + half},${top + 3}`,
+        `V${top + 9.5}`,
+        `Q${cx + half},${top + 17} ${cx},${top + 20.5}`,
+        `Q${cx - half},${top + 17} ${cx - half},${top + 9.5}`,
+        `V${top + 3}`,
+        'Z',
+      ].join(' ');
+      return [
+        { t: 'path', d: shield, fill: palette.fill, stroke: { color: palette.chip, width: 1.4 } },
+        { t: 'path', d: `M${cx - 3.6},${top + 10.2} L${cx - 1},${top + 12.8} L${cx + 3.8},${top + 7.4}`, fill: 'none', stroke: mark },
+      ];
+    }
+    case 'model': {
+      const cx = x + w / 2;
+      const columns = [cx - 7, cx + 7] as const;
+      const rows = [y + 20, y + 32] as const;
+      const node = 2.7;
+      // The links first, so each node sits on top of where they meet.
+      const links = rows.flatMap((from) => rows.map((to) => `M${columns[0]},${from} L${columns[1]},${to}`)).join(' ');
+      return [
+        { t: 'path', d: links, fill: 'none', stroke: { ...mark, width: 1.2 } },
+        ...columns.flatMap((nx) =>
+          rows.map((ny): Shape => ({ t: 'ellipse', cx: nx, cy: ny, rx: node, ry: node, fill: palette.fill, stroke: { color: palette.chip, width: 1.4 } })),
+        ),
       ];
     }
     default:
@@ -2513,12 +2787,8 @@ function thirdPartyGlyph(
  * participant-card treatment; absent `actorFrame` preserves that look for existing diagrams.
  */
 function actor(node: DraftNode, ctx: DescribeContext): Shape[] {
-  const palette = accentOf(ctx.theme, node.accent);
+  const { palette, stroke, glyphShapes, scale, offsetY, label, detailShapes } = actorStanding(node, ctx);
   const cx = node.width / 2;
-  // 1.5 — same body stroke weight as Service/Data Store/Queue, for one consistent line weight
-  // across every technical shape.
-  const stroke: Stroke = { color: palette.line, width: 1.5 };
-  const kind = node.actorKind ?? 'human';
 
   const card = { x: 0.75, y: 0.75, w: node.width - 1.5, h: node.height - 1.5, r: corner(ctx, 10) };
   const container = outlineShape(node.id, ctx, card, { fill: palette.fill, stroke });
@@ -2537,6 +2807,35 @@ function actor(node: DraftNode, ctx: DescribeContext): Shape[] {
     r: 1.5,
     fill: palette.chip,
   };
+
+  // Keep the glyph's original top inset instead of scaling the empty space above it, then centre
+  // the visible glyph-and-label block in whatever height remains.
+  const grownGlyph = scaledGlyph(glyphShapes, scale, cx, GLYPH_TOP * (1 - scale) + offsetY);
+  const shapes: Shape[] = node.actorFrame === 'borderless' ? grownGlyph : [container, topBar, ...grownGlyph];
+  if (label) shapes.push({ ...label, y: label.y + offsetY });
+  shapes.push(...detailShapes.map((shape) => (shape.t === 'text' ? { ...shape, y: shape.y + offsetY } : shape)));
+  return shapes;
+}
+
+/**
+ * How far either side of its centre each Actor kind's figure reaches at its normal size: the
+ * bust's shoulders, the monitor, the phone, the outer two of a group, the tower of a third party,
+ * a robot's ears.
+ */
+const ACTOR_FIGURE_REACH: Record<NonNullable<DraftNode['actorKind']>, number> = { human: 30, system: 29, device: 13, group: 34, thirdParty: 24, agent: 26 };
+
+/**
+ * Where an Actor's figure stands in its box and what is set under it: everything `actor` draws
+ * from, worked out once, so anything that needs to know where the figure is (`actorFigureBox`)
+ * reads the same arrangement the drawing does.
+ */
+function actorStanding(node: DraftNode, ctx: DescribeContext) {
+  const palette = accentOf(ctx.theme, node.accent);
+  const cx = node.width / 2;
+  // 1.5 — same body stroke weight as Service/Data Store/Queue, for one consistent line weight
+  // across every technical shape.
+  const stroke: Stroke = { color: palette.line, width: 1.5 };
+  const kind = node.actorKind ?? 'human';
 
   const { shapes: glyphShapes, glyphBottom } =
     kind === 'system'
@@ -2598,14 +2897,20 @@ function actor(node: DraftNode, ctx: DescribeContext): Shape[] {
   const extraHeight = Math.max(0, node.height - baseline.contentBottom - ACTOR_CAPTION_MARGIN);
   const scale = Math.max(1, Math.min((node.width - PADDING * 2) / ACTOR_GLYPH_WIDTH, 1 + extraHeight / GLYPH_SLOT));
   const { label, detailShapes, contentBottom } = scale === 1 ? baseline : captionAt(scale);
-  // Keep the glyph's original top inset instead of scaling the empty space above it, then centre
-  // the visible glyph-and-label block in whatever height remains.
   const offsetY = Math.max(0, Math.floor((node.height - contentBottom - GLYPH_TOP) / 2));
-  const grownGlyph = scaledGlyph(glyphShapes, scale, cx, GLYPH_TOP * (1 - scale) + offsetY);
-  const shapes: Shape[] = node.actorFrame === 'borderless' ? grownGlyph : [container, topBar, ...grownGlyph];
-  if (label) shapes.push({ ...label, y: label.y + offsetY });
-  shapes.push(...detailShapes.map((shape) => (shape.t === 'text' ? { ...shape, y: shape.y + offsetY } : shape)));
-  return shapes;
+  return { palette, stroke, kind, glyphShapes, glyphBottom, scale, offsetY, label, detailShapes };
+}
+
+/**
+ * The box an Actor's figure is drawn in, from the node's own top-left corner: what canvas chrome
+ * that stands by the figure rather than by the box (a borderless Actor has no card to stand in)
+ * places itself against. The same standing `actor` draws from, so the two cannot drift.
+ */
+export function actorFigureBox(node: DraftNode, ctx: DescribeContext): { left: number; right: number; top: number; bottom: number } {
+  const { kind, glyphBottom, scale, offsetY } = actorStanding(node, ctx);
+  const reach = ACTOR_FIGURE_REACH[kind] * scale;
+  const top = GLYPH_TOP + offsetY;
+  return { left: node.width / 2 - reach, right: node.width / 2 + reach, top, bottom: top + (glyphBottom - GLYPH_TOP) * scale };
 }
 
 /* ----------------------------------------------------------------- notes -- */
@@ -3612,6 +3917,14 @@ export function naturalCodeSize(
 /** How many lines of name a glyph shape keeps under its glyph while being edited, before the name
  *  is treated as a paragraph and given the wide column. */
 const GLYPH_NAME_LINES = 3;
+/** How much larger than in the box it starts from a glyph may be drawn in the box its words are
+ *  given (`naturalArchitectureSize`): past this it reads as a bigger thing, not the same one. */
+const GLYPH_KEPT = 1.3;
+/** The widest a written technology may be for a box to be made a line deeper for it. */
+const WRITTEN_TECHNOLOGY = 200;
+/** The tallest a card is made for its words, as a share of its width, before it is made wider. */
+const CARD_DEPTH = 0.62;
+
 /**
  * The box an architecture shape needs for its name and C4 detail to show in full, starting from its
  * current size and only ever growing — the size an arranged diagram gives it, so nothing it was
@@ -3627,9 +3940,14 @@ const GLYPH_NAME_LINES = 3;
 export function naturalArchitectureSize(
   node: DraftNode,
   ctx: DescribeContext,
-  bounds: { maxWidth: number; maxHeight: number; maxNameLines?: number } = { maxWidth: 280, maxHeight: 320 },
+  bounds: { maxWidth: number; maxHeight: number; maxNameLines?: number; technologyLine?: boolean } = { maxWidth: 280, maxHeight: 320 },
 ): { width: number; height: number; fits: boolean } {
-  const verdict = (width: number, height: number) => captionVerdict(describeNode({ ...node, width, height }, ctx).shapes, node, bounds.maxNameLines ?? 2);
+  // Measured as it exists: a proposed drawing's treatment is how it looks, never what it needs.
+  // A box is made a line deeper for a technology that is written on the shape, never wider than its
+  // other words make it: a long one ("Spring Boot 3 on Kubernetes with Istio and Envoy sidecars") is
+  // a sentence, and stays the mark it was with its words in Details.
+  const technologyLine = Boolean(bounds.technologyLine) && technologyWritten(node) && ctx.measurer.width(`[${node.technology}]`, FONTS.nodeTechnology) <= WRITTEN_TECHNOLOGY;
+  const verdict = (width: number, height: number) => captionVerdict(describeNode({ ...node, width, height, proposed: undefined }, ctx).shapes, node, bounds.maxNameLines ?? 2, technologyLine);
   const start = verdict(node.width, node.height);
   if (start.fits) return { width: node.width, height: node.height, fits: true };
   // The shapes drawn as a glyph with the name beneath it, not as a card around the name.
@@ -3683,15 +4001,29 @@ export function naturalArchitectureSize(
   // balanced box every card does. (A glyph Service has the same wide box and keeps it for now: the
   // layouts drawn around it are held to it.)
   const shortest = glyph && node.type !== 'component';
+  // …but only among the boxes that leave the glyph about the size it was. The shortest box of all
+  // is often a wide one, and a Data Store's glyph is as big as its box lets it be: a store with two
+  // sentences under it took a box 240 across and was drawn at twice the size of the store beside
+  // it, as if it were twice the database. A narrower box holds the same words in more lines under
+  // a glyph that still reads as one of its kind. Only when no such box holds them does the
+  // shortest of all win, as it did.
+  const usualScale = shortest ? dataStoreScale(node) : 1;
   let best: { width: number; height: number } | undefined;
+  let grown: { width: number; height: number } | undefined;
   for (let width = node.width; ; width = Math.min(bounds.maxWidth, width + WIDTH_STEP)) {
     const height = minHeightAt(width);
     if (height !== undefined) {
-      if (!shortest && height <= Math.max(node.height, width)) return { width, height, fits: true };
-      if (!best || height < best.height) best = { width, height };
+      // A card grows wider before it grows tall: a box as tall as it is wide holds a sentence as a
+      // column of five or six short lines, where one a little wider holds it in three. (A glyph
+      // Component's box is its glyph and the words under it, and is as deep as it is wide to start with.)
+      if (!shortest && height <= Math.max(node.height, width * (glyph ? 1 : CARD_DEPTH))) return { width, height, fits: true };
+      if (shortest && dataStoreScale({ ...node, width, height }) > usualScale * GLYPH_KEPT) {
+        if (!grown || height < grown.height) grown = { width, height };
+      } else if (!best || height < best.height) best = { width, height };
     }
     if (width >= bounds.maxWidth) break;
   }
+  best ??= grown;
   return best ? { ...best, fits: true } : { width: bounds.maxWidth, height: bounds.maxHeight, fits: false };
 }
 
@@ -3703,17 +4035,20 @@ export function nameLineCount(node: DraftNode, ctx: DescribeContext): number {
     if (shape.t === 'group') shape.children.forEach(visit);
     else if (shape.t === 'text' && shape.role === 'label') lines = Math.max(lines, shape.layout.lines.length);
   };
-  describeNode(node, ctx).shapes.forEach(visit);
+  describeNode(node.proposed ? { ...node, proposed: undefined } : node, ctx).shapes.forEach(visit);
   return lines;
 }
 
 /** Whether every text in a shape's display list shows in full — the C4 detail drawn at all, not just
  *  not cut short, since a part with no room is left out rather than ellipsised — and whether the name
  *  shows at its own full size within the requested line count. */
-function captionVerdict(shapes: Shape[], node: DraftNode, maxNameLines: number): { fits: boolean; nameComfortable: boolean } {
+function captionVerdict(shapes: Shape[], node: DraftNode, maxNameLines: number, technologyLine = false): { fits: boolean; nameComfortable: boolean } {
   let fits = true;
   let nameComfortable = true;
-  let technology = !node.technology || Boolean(nodeTechnologyIcon(node));
+  // A technology is shown by its mark. One that is written too (`technologyWritten`) has to have
+  // its line only where a size is being made for the shape (`technologyLine`): a shape that already
+  // has a size shows it if there is room, and is never found too small for want of it.
+  let technology = !node.technology || (Boolean(nodeTechnologyIcon(node)) && !technologyLine);
   let description = !node.description;
   const visit = (shape: Shape) => {
     if (shape.t === 'group') {

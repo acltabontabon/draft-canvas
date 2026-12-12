@@ -9,7 +9,7 @@ import type { DiffField, ElementDiffRow } from '../../agent/proposal';
  */
 
 const PLACE = new Set(['x', 'y', 'width', 'height', 'z']);
-const ROUTE = new Set(['sourceAnchor', 'targetAnchor', 'routeMode', 'waypoints']);
+const ROUTE = new Set(['sourceAnchor', 'targetAnchor', 'routeMode', 'waypoints', 'captionAt']);
 
 const NAMES: Record<string, string> = {
   accent: 'Colour',
@@ -22,6 +22,7 @@ const NAMES: Record<string, string> = {
   lineStyle: 'Line',
   source: 'From',
   target: 'To',
+  reply: 'Reply',
 };
 
 export interface ReviewRows {

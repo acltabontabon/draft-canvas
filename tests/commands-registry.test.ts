@@ -3,6 +3,7 @@ import { commandsFor, isReadSafe, primaryCommandsFor, readSafeMenu } from '../sr
 import { contextMenuCommandsFor, menuItemsOf } from '../src/commands/contextMenu';
 import { isStage } from '../src/commands/types';
 import { rank } from '../src/commands/fuzzy';
+import { CONCEPT_PRESETS } from '../src/lib/conceptPresets';
 import { STARTER_IDS } from './fixtures/starters-v1';
 import { seedGallery } from './fixtures/gallery';
 import { useGalleryStore } from '../src/store/galleryStore';
@@ -51,9 +52,9 @@ describe('commandsFor — edit mode', () => {
 
   it('a shared (read-only) diagram offers no document-wide edits, but keeps Canvas settings', () => {
     useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
-    expect(ids(stubContext())).toEqual(expect.arrayContaining(['arrange', 'find-replace', 'settings']));
+    expect(ids(stubContext())).toEqual(expect.arrayContaining(['arrange', 'arrange-across', 'arrange-down', 'arrange-roomy', 'arrange-snug', 'find-replace', 'settings']));
     const shared = ids(stubContext({ ui: { ...useUiStore.getState(), readOnly: { sharedTitle: 'Shared' } } }));
-    expect(shared).not.toContain('arrange');
+    expect(shared.filter((id) => id.startsWith('arrange'))).toEqual([]);
     expect(shared).not.toContain('find-replace');
     // Personality is a device preference; only the document's Background is hidden in the dialog.
     expect(shared).toContain('settings');
@@ -175,15 +176,29 @@ describe('commandsFor — edit mode', () => {
     // `onPresent` is where the framing, and the camera and selection to come back to, are decided.
     // A palette command that flipped the mode itself would start a presentation that looks and
     // exits differently from the toolbar's — which is exactly what it used to do.
+    useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     useEditorStore.getState().createFlow('Checkout');
     const ctx = stubContext({ playback: stubPlayback({ canStart: true }) });
     commandsFor(ctx).find((command) => command.id === 'present')!.run(ctx);
     expect(ctx.onPresent).toHaveBeenCalledWith();
   });
 
+  it('offers no Present on a canvas with nothing drawn, and still the Flows panel and the flow lens', () => {
+    // Nothing drawn is nothing to present (`presentation/presentable.ts`): the toolbar hides Present
+    // and the palette must not offer what the toolbar would refuse. Flows are not presentation.
+    useEditorStore.getState().createFlow('Checkout');
+    const empty = commandsFor(stubContext({ playback: stubPlayback({ canStart: false }) })).map((command) => command.id);
+    expect(empty).not.toContain('present');
+    expect(empty).not.toContain('present-diagram');
+    expect(empty).toEqual(expect.arrayContaining(['flow-manage', 'switch-flow']));
+    useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    expect(commandsFor(stubContext()).map((command) => command.id)).toContain('present');
+  });
+
   it('Present flow… names the flow it starts, so the one entry point frames it', () => {
     // Two, because with only one playable flow "Present" starts it directly and the stage that
     // lets you choose isn't offered at all.
+    useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     const flowId = useEditorStore.getState().createFlow('Checkout')!;
     useEditorStore.getState().createFlow('Refund');
     const flows = useEditorStore.getState().document.flows;
@@ -421,7 +436,8 @@ describe('commandsFor — contextual (8.2)', () => {
     const boldAgain = commandsFor(stubContext()).find((c) => c.id === 'text-toggle-bold')!;
     expect(boldAgain.title).toBe('Remove bold');
     boldAgain.run(stubContext());
-    expect(useEditorStore.getState().document.nodes[0]!.textBold).toBe(false);
+    // Off is the field gone, as a file keeps it: `false` was a value a reload and a collaborator dropped.
+    expect('textBold' in useEditorStore.getState().document.nodes[0]!).toBe(false);
 
     const italic = commandsFor(stubContext()).find((c) => c.id === 'text-toggle-italic')!;
     italic.run(stubContext());
@@ -953,6 +969,37 @@ describe('architecture starters', () => {
     ['boundary', 'add-boundary'],
   ])('never takes "%s" away from %s', (query, id) => {
     expect(top(query)).toBe(id);
+  });
+
+  // "tls" led with Add Reverse Proxy, for its keyword "tls termination", over Add TLS Certificate,
+  // and "firewall" with Add WAF over Add Firewall: a keyword typed from its start earns a bonus an
+  // "Add …" title cannot. A command that has always meant the word (Add Queue for "topic") may
+  // still lead; another shape-by-name may not, unless its own name starts with what was typed.
+  it('never gives a shape\'s name, or its first word, to another shape that only has it as a keyword', () => {
+    const commands = commandsFor(stubContext());
+    const taken: string[] = [];
+    for (const preset of CONCEPT_PRESETS) {
+      const name = preset.label.toLowerCase();
+      for (const query of new Set([name, name.split(' ')[0]!])) {
+        if (query.length < 3) continue;
+        const first = rank(query, commands)[0]!.entry;
+        const firstName = first.title.replace(/^Add /, '').toLowerCase();
+        if (first.id !== `add-${preset.id}` && first.id.startsWith('add-concept:') && !firstName.startsWith(query)) {
+          taken.push(`"${query}" leads with ${first.title}, not Add ${preset.label}`);
+        }
+      }
+    }
+    expect(taken).toEqual([]);
+  });
+
+  it.each([
+    ['tls', 'Add TLS Certificate', 'Add Reverse Proxy'],
+    ['firewall', 'Add Firewall', 'Add WAF'],
+    ['sidecar', 'Add Sidecar', 'Add Pod'],
+  ])('"%s" leads with %s and still lists %s', (query, first, also) => {
+    const titles = rank(query, commandsFor(stubContext())).map((row) => row.entry.title);
+    expect(titles[0]).toBe(first);
+    expect(titles).toContain(also);
   });
 
   it('a selected service\'s own continuations never take "data store" or "service" away from creation', () => {

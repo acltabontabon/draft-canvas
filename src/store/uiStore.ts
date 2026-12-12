@@ -1,14 +1,17 @@
 import { create } from 'zustand';
 import type { SequenceEdit, SequenceFocus } from '../sequence/focus';
+import type { AcrossChoice } from '../agent/discovered';
+import type { CommandStage } from '../commands/types';
 import type { ArrangeFix } from '../lib/arrangeFixes';
 import type { Preset } from '../lib/presets';
 import { ANY_CANDIDATE, dismissalKey } from '../continuation/dismissal';
 import type { DismissalKey, MaterializedContinuation } from '../continuation';
-import type { DraftDocument, DraftEdge, DraftInk, DraftNode, InkColor, OpenPointTarget } from '../document/types';
-import type { InkShapeChoice } from '../ink/choices';
-import { EMPTY_TRAIL, type Trail } from '../junctions/trail';
-import type { Box } from '../ink/geometry';
-import type { CaptionCorner } from '../presentation/framing';
+import { experienceFor, type ViewerReason, type Workspace } from '../capability/policy';
+import { EMPTY_PLACES, type Places } from '../depth/history';
+import type { DepthPath } from '../depth/tree';
+import type { Accent, DraftDocument, DraftEdge, DraftNode, DraftViewport, InkColor, OpenPointTarget } from '../document/types';
+import type { Told } from '../presentation/composition';
+import type { NarrativeRegion } from '../presentation/narrativePlacement';
 import type { ExportMode } from '../export/exportTypes';
 import type { PresentationReveal } from '../presentation/presentationAttachments';
 import { readPreference, writePreference } from '../lib/preferences';
@@ -27,7 +30,12 @@ export interface JunctionPeekState {
   by: 'hover' | 'ask';
 }
 
-export type NewCanvasRequest = { kind: 'example' } | { kind: 'canvas'; document: DraftDocument };
+export type NewCanvasRequest =
+  /** The bundled example. `walkthrough`: it starts its walkthrough once it has opened. */
+  | { kind: 'example'; walkthrough?: true }
+  /** A blank canvas, made the way this host makes one. */
+  | { kind: 'blank' }
+  | { kind: 'canvas'; document: DraftDocument };
 
 export interface FlowTrace {
   documentId: string;
@@ -45,6 +53,15 @@ export interface FlowTrace {
 export type StylePanelTab = 'styles' | 'canvas' | 'drawing';
 
 export type ToastAction = { label: string; run: () => void };
+
+/** What the Library shows and where it was left (`ui/Library/workspace/model.ts` for the shapes). */
+export interface LibraryWorkspaceView {
+  scope: { kind: 'everything' | 'recent' | 'pinned' | 'drafts' | 'archive' } | { kind: 'project'; id: string; folder?: string } | { kind: 'collection'; id: string } | { kind: 'deleted' } | { kind: 'smart'; id: 'unfinished' | 'architecture' | 'interactions' | 'code' | 'attention' | 'older' | 'duplicates' } | { kind: 'connections'; id: string };
+  filters: { projects: readonly string[]; range: 'any' | 'today' | 'week' | 'month' | 'older' };
+  query: string;
+  focused: number;
+  scrollTop: number;
+}
 /**
  * A toast's optional button — e.g. "Undo" for something that was just removed — and, for the rare
  * question with more than one answer (a join request while presenting), the other answers beside it.
@@ -113,6 +130,14 @@ export type ContextMenuTarget =
  * the same click converted to document coordinates, used by the pane menu's "Add …"/"Paste" rows —
  * meaningless for `node`/`edge`/`selection` targets, which act on the target itself, not a point.
  */
+/** What is in hand to be put down (`UiStore.junctionPlacing`). */
+export interface PlacingState {
+  /** The Junction to link to, or the part to draw again. */
+  sourceId: string;
+  /** Present when it is a part drawn in another view; absent for a Junction's counterpart. */
+  part?: true;
+}
+
 export interface ContextMenuState {
   target: ContextMenuTarget;
   screenPosition: { x: number; y: number };
@@ -157,9 +182,17 @@ export interface TidyPreview {
   base: DraftDocument;
   /** That room after tidying. */
   view: DraftDocument;
-  /** How many shapes it nudges and how many connectors it re-attaches, for the bar's summary. */
+  /** How many shapes it nudges, connectors it re-attaches and captions it moves, for the bar's summary. */
   moved: number;
   reattached: number;
+  captions?: number;
+  /** Connectors re-attached, and shapes nudged, to clear a crowded caption. */
+  captionLines?: number;
+  captionShapes?: number;
+  /** Crowded captions it found no safe way to clear, which the bar says. */
+  captionsLeft?: number;
+  /** Crowded captions not looked at again because the work budget ran out. */
+  captionsUnchecked?: number;
   /** Whether only the selection was tidied. */
   scoped: boolean;
   /** The work budget was spent before every repair was tried (a large diagram): running Tidy up
@@ -178,6 +211,10 @@ export interface TidyNothing {
   stopped: boolean;
   /** What reads badly all the same (`agent/proportion.ts`): laying the room out again may fix it. */
   reads: ArrangeFix[];
+  /** Crowded captions Tidy up found no safe way to clear: it is not "already tidy" then. */
+  captionsLeft?: number;
+  /** Crowded captions it never got to, having stopped early. */
+  captionsUnchecked?: number;
 }
 
 /**
@@ -221,8 +258,10 @@ export interface ArrangePreview {
   crossings?: { before: number; after: Partial<Record<ArrangeDirection, number>> };
   /** The flow this arrangement lays out in one line, when one was chosen. */
   followed?: string;
-  /** Asked for by a layout skill of Nodi's: Apply plays the rearrangement (`canvas/arrangeMotion.ts`)
-   *  instead of cutting to it. */
+  /** The spacing this arrangement was asked for, when one was chosen; absent for the standard one. */
+  spacing?: 'compact' | 'spacious';
+  /** Asked for with a preset (a direction, a spacing, a flow to follow): Apply plays the
+   *  rearrangement (`canvas/arrangeMotion.ts`) instead of cutting to it. */
   motion?: boolean;
 }
 
@@ -263,9 +302,91 @@ export interface ProposalPreview {
   edges: readonly DraftEdge[];
   /** The review panel's "Show on canvas" toggle — ghost data stays cached while this is off. */
   visible: boolean;
-  /** Which surface is reviewing it (`useProposalReview`): only that one clears it. The review panel
-   *  when unset. */
-  owner?: 'panel' | 'companion';
+}
+
+/**
+ * What adding a person's choice from a connected source would put in the diagram, worked out and
+ * not yet added: drawn as a ghost on the canvas (`canvas/AgentPreviewLayer.tsx`) with Add and
+ * Cancel beside it (`ui/Editor/sources/SourcePreviewBar.tsx`). Transient like every preview here:
+ * never saved, undone, shared or exported, and dropped the moment the diagram changes. Add works
+ * the same choice out again on the diagram as it is then (`sourcesStore.addFromSnapshot`).
+ */
+export interface SourcePreview {
+  sourceId: string;
+  /** What the person calls the source, for the bar. */
+  sourceName: string;
+  /** The view the new shapes go into; the ghost shows only while the person is in it. */
+  path: readonly string[];
+  /** That view as it would be after adding. */
+  nodes: readonly DraftNode[];
+  edges: readonly DraftEdge[];
+  /**
+   * The whole diagram as it would be after adding. What is added may go inside shapes: a view the
+   * person looks into while the preview is up shows its own part of it, read from here.
+   */
+  after: DraftDocument;
+  /**
+   * Of the new shapes, the ones that go inside shapes and not into the view the preview opened on:
+   * how many, in how many views. `unseen`: some of those views are inside shapes that are
+   * themselves new, so there is nowhere to look until they are added.
+   */
+  within?: { shapes: number; views: number; unseen: boolean };
+  /** What is placed or shown another way than asked, as sentences. */
+  notes?: readonly string[];
+  /** `editorStore.revision` when it was worked out: any edit since makes it stale. */
+  revision: number;
+  /** New shapes, new connectors, and shapes or connectors that only gain a reference. */
+  shapes: number;
+  connectors: number;
+  references: number;
+  /** The ids that are new, selected once they are added. */
+  added: { nodes: readonly string[]; edges: readonly string[] };
+  /** The shape it goes inside of, when the person asked for that: its name, and where they stood before stepping in. */
+  inside?: { name: string; from: readonly string[] };
+  /** Add was pressed and is being worked out: the diagram changing now is this preview going in, not going stale. */
+  committing?: boolean;
+  /** The choice itself, handed to `addFromSnapshot` on Add. */
+  selection: { facts?: readonly string[]; links?: readonly string[]; drawnAs?: Readonly<Record<string, string>>; attach?: readonly string[]; view?: readonly string[]; inside?: string };
+  /**
+   * A candidate across two sources being confirmed, handed to `addAcross` on Add in place of
+   * `selection`: Add draws it and keeps the decision; Cancel decides nothing.
+   */
+  across?: AcrossChoice;
+  /** What the bar says it is, when it is about one thing: the candidate's own sentence. */
+  title?: string;
+}
+
+/** How a change read from a source is shown while it is reviewed: the drawing, the ghosts over it, or the result. */
+export type LivingShow = 'existing' | 'proposed' | 'result';
+
+/**
+ * The change from a connected source being reviewed on the canvas (Living Architecture). Transient:
+ * never saved, undone, shared or exported, and cleared when another diagram opens, when presenting
+ * starts and when the bar is closed. Set only by the person entering review.
+ */
+export interface LivingReview {
+  sourceId: string;
+  recordId: string;
+  show: LivingShow;
+}
+
+/** The Evidence lens while it is on, and the drawing whose references are listed (`kind:path/id`), when one is. */
+export interface SourceLens {
+  at?: string;
+}
+
+/** What the reviewed change would make of the view it is in, worked out and not applied. */
+export interface LivingPreview {
+  recordId: string;
+  path: readonly string[];
+  nodes: readonly DraftNode[];
+  edges: readonly DraftEdge[];
+  /** `editorStore.revision` it was worked out on: any edit since makes it stale. */
+  revision: number;
+  /** Shapes whose label it changes, as drawn now and as it would be. */
+  renames: readonly { id: string; before: string; after: string }[];
+  /** The change is potential: drawn with a dotted outline and a question mark. */
+  uncertain: boolean;
 }
 
 export interface ContinuationOffer extends MaterializedContinuation {
@@ -275,6 +396,12 @@ export interface ContinuationOffer extends MaterializedContinuation {
    * included). Only `'select'` offers carry it; one entry or none means there is nothing to cycle.
    */
   alternatives?: readonly string[];
+  /**
+   * What the preview would add, as it was shown (`previewSignature`): accepting checks the live
+   * drawing still gives exactly this (`revalidateOffer`) and refreshes the ghost instead when it
+   * doesn't. Only on offers shown ahead of being accepted — the selection's ghost and `]`.
+   */
+  signature?: string;
 }
 
 /**
@@ -340,8 +467,14 @@ export interface PresentationState {
    * step that has left the screen moves it.
    */
   framing: 'guided' | 'manual' | 'overview';
-  /** Where the step caption sits, worked out from the interaction's place on screen. */
-  captionCorner: CaptionCorner;
+  /** Where the step's words sit: the part of the picture the step leaves clear (`narrativePlacement.ts`). */
+  narrative: NarrativeRegion;
+  /**
+   * What the step puts on stage, part by part, in the diagram's units (`composition.ts`'s
+   * `toldOf`): what its words keep off, asked again when the presenter moves the camera by hand.
+   * `null` with no step told, or one that brought a picture of its own.
+   */
+  told: Told | null;
   /** The soft pointer that follows the cursor for calling attention to an area. */
   pointer: boolean;
   /** The control strip has receded: no pointer or key for a while, and nothing in it focused. */
@@ -349,14 +482,37 @@ export interface PresentationState {
   /** The flow-space box the camera was last asked to frame (a step's interaction, or a whole flow)
    *  — `null` with nothing framed. Read by the caption to stay off it as the camera moves. */
   focus: { x: number; y: number; width: number; height: number } | null;
+  /**
+   * The presenter's notes are showing in the control strip (`N`). Off until asked for: they are on
+   * the screen being presented from, so anyone who can see that screen can read them.
+   */
+  notes: boolean;
+  /**
+   * A walkthrough is between rooms (`commands/presentation.ts`): a step went inside a shape, or
+   * the telling is coming back out, and the room has not landed yet. The words wait for the
+   * picture: no caption shows and the strip holds what it said, until the audience is looking at
+   * what the words are about.
+   */
+  crossing: boolean;
+  /**
+   * The step whose detail has been asked for (`D`, or the control under its words), as
+   * `flowId:step`: the code a connector carries (`DraftEdge.details`: a payload, a header block,
+   * an error) is shown only then, and only for that step, so stepping on closes it. It may hold
+   * what nobody meant an audience to read, and used to open by itself with every step that had one.
+   */
+  detail: string | null;
 }
 
 export const PRESENTATION_AT_REST: PresentationState = {
   framing: 'guided',
-  captionCorner: 'bottom-left',
+  narrative: 'bottom-left',
+  told: null,
   pointer: false,
   idle: false,
   focus: null,
+  notes: false,
+  crossing: false,
+  detail: null,
 };
 
 /**
@@ -388,39 +544,13 @@ export type InkSizeName = 's' | 'm' | 'l';
 
 /** The Pencil's settings — a device preference, like the theme, never document data. */
 export interface InkPrefs {
-  /** Smart Ink: the pen offers to turn what it draws into shapes and connectors. */
-  smart: boolean;
   penColor: InkColor;
   highlighterColor: InkColor;
   penSize: InkSizeName;
   highlighterSize: InkSizeName;
 }
 
-export const DEFAULT_INK_PREFS: InkPrefs = { smart: false, penColor: 'graphite', highlighterColor: 'yellow', penSize: 'm', highlighterSize: 'm' };
-
-/**
- * Smart Ink's offer for one drawing, shown in a small popover beside it (`InkSuggestionPopover`).
- * `converted`: the drawing already became `nodeId`, and the choices re-type it. `offer`: the reading
- * was too uncertain to act on, so the strokes are still ink and a choice converts them.
- */
-export interface InkSuggestion {
-  token: number;
-  mode: 'converted' | 'offer';
-  nodeId?: string;
-  strokeIds: string[];
-  /** The strokes as drawn, so "Keep as sketch" can put them back even after other edits. */
-  strokes: DraftInk[];
-  /** Where the drawing was, in room coordinates. */
-  drawn: Box;
-  /** Recommended first. */
-  choices: InkShapeChoice[];
-  /** The choice applied (`converted`), or -1. */
-  chosen: number;
-  /** Shapes inside the drawing — what a Boundary made from it holds. */
-  encloses: string[];
-  /** The room it belongs to (`pathKey`). */
-  room: string;
-}
+export const DEFAULT_INK_PREFS: InkPrefs = { penColor: 'graphite', highlighterColor: 'yellow', penSize: 'm', highlighterSize: 'm' };
 
 export interface UiStore {
   sharedFlowIntroduction: { documentId: string; flowId: string } | null;
@@ -434,8 +564,16 @@ export interface UiStore {
   /** A new canvas to open, once: the bundled example, or a gallery starter's diagram. Handled by
    *  the shell (`App.tsx`), which knows how this host makes a canvas. */
   newCanvasRequest: NewCanvasRequest | null;
-  requestExample: () => void;
+  requestExample: (options?: { walkthrough?: boolean }) => void;
   requestCanvas: (document: DraftDocument) => void;
+  /** A blank canvas, from somewhere with no session of its own to ask (What's New). */
+  requestQuickDraft: () => void;
+  /**
+   * The id of an example that has just opened and is owed its walkthrough ("Present the example" in
+   * What's New). Started once, by whichever of the editor and the viewer shows that diagram, and
+   * cleared as it starts. Transient: never saved.
+   */
+  exampleWalkthrough: string | null;
   flowTrace: FlowTrace | null;
   setFlowTrace: (trace: FlowTrace | null) => void;
 
@@ -449,11 +587,6 @@ export interface UiStore {
   /** Selected sketch strokes, by id — apart from `editorStore.selection`, which holds shapes and connectors. */
   inkSelection: readonly string[];
   setInkSelection: (ids: readonly string[]) => void;
-  inkSuggestion: InkSuggestion | null;
-  setInkSuggestion: (suggestion: InkSuggestion | null) => void;
-  /** Strokes fading out as a drawing resolves into a shape. Transient; drawn, never saved. */
-  inkResolving: { token: number; strokes: DraftInk[] } | null;
-  setInkResolving: (resolving: { token: number; strokes: DraftInk[] } | null) => void;
   shortcutsOpen: boolean;
   /** The Find and replace dialog (⌘H, or the palette's "Find and replace…"). */
   findReplaceOpen: boolean;
@@ -466,6 +599,8 @@ export interface UiStore {
   fitRequestId: number;
   exportOpen: boolean;
   aboutOpen: boolean;
+  /** Which section About opens on: itself, What's New (the major-version welcome's way in, and ⌘K's) or the release history. */
+  aboutView: 'about' | 'whats-new' | 'history';
   diagnosticsOpen: boolean;
   /** Whether the Collaborate dialog (`ui/collab/CollaborateDialog.tsx`) is open. */
   collabOpen: boolean;
@@ -474,6 +609,12 @@ export interface UiStore {
    * waiting for the person to say who they are and join. Transient: never stored.
    */
   joinInvite: string | null;
+  /** "Join a live session": the dialog a session link is pasted into (how the desktop app joins). */
+  joinLinkOpen: boolean;
+  /** Draft Canvas Preview's Bring to Stable dialog (`ui/Library/BringToStable.tsx`). Transient. */
+  bringToStableOpen: boolean;
+  /** Settings → Collaboration, as the web shows it: the page alone (the desktop opens its own Settings there). */
+  collabSettingsOpen: boolean;
   /**
    * Set while a diagram opened from a share link (`src/share/`) is on screen. It is nobody's file:
    * not in the library, never autosaved, and `editorStore.apply`/`applyToFile` refuse every change
@@ -481,6 +622,33 @@ export interface UiStore {
    */
   /** `collaborative`: a collaborator's copy in a live session (view-only, or a session that ended), not a share link. */
   readOnly: { sharedTitle: string; collaborative?: true } | null;
+  /**
+   * Whether this window has room for the editor (`capability/policy.ts`). A fact about the window
+   * and nothing more: it locks nothing by itself. `'adequate'` until the window is measured
+   * (`store/capabilityWatch.ts`), which happens before the first paint. Transient.
+   */
+  workspace: Workspace;
+  /** The person asked to look without editing ("View only"). Theirs to undo; dropped with the diagram. Transient. */
+  viewOnlyRequested: boolean;
+  /**
+   * The local reason the viewer is on screen, as last committed: the window is too small to edit
+   * in (`'workspace'`), or the person chose to look (`'requested'`). `null` when neither holds.
+   * This, not what the window or the person would like next, is what locks the diagram: a change
+   * is decided first and committed here once nothing is in flight (`commands/experience.ts`).
+   *
+   * Read-only access is not kept here. It is `readOnly`, and it puts the viewer on screen by being
+   * set, with nothing to commit and nothing that can lag behind it (`viewingIn`). So permission is
+   * never a state this field has to catch up with, and lifting it leaves whatever is here in charge.
+   * Being in the viewer is not presenting: `editorStore.mode` says that.
+   * Never saved, undone, shared or exported.
+   */
+  viewerFor: Exclude<ViewerReason, 'permission'> | null;
+  /**
+   * A change to the viewer that is waiting for a gesture already under way to finish. While set,
+   * nothing new is authored (`editorStore`'s `authoringHeld`), and the gesture in hand ends by its
+   * own rules. Cleared by committing the change or by its cause going away.
+   */
+  experiencePending: { reason: Exclude<ViewerReason, 'permission'> } | null;
   /**
    * A past revision is on screen in the history lens (`canvas/HistoryLens.tsx`): the live diagram is
    * hidden and takes no edits from here until the lens closes. Changes from elsewhere (a
@@ -585,6 +753,15 @@ export interface UiStore {
   openPointsPanelOpen: boolean;
   /** Whether the overview's resolved section is unfolded — kept for the session, like a disclosure. */
   openPointsResolvedOpen: boolean;
+  /** Whether the Checks list (`ChecksPanel.tsx`) is showing. It shares the Open points corner. */
+  checksPanelOpen: boolean;
+  /**
+   * Whether the Sources panel (`ui/Editor/sources/SourcesPanel.tsx`) is showing, in the corner Checks
+   * and Open points share. A view of what a connected source holds: never saved, undone, shared or exported.
+   */
+  sourcesPanelOpen: boolean;
+  /** What the Sources panel opens on: one source's block, or the way to connect one. `null` is the list as it stands. */
+  sourcesPanelFocus: string | 'connect' | null;
   /** Whether the Flows panel — the one surface for flows (`FlowPanel.tsx`) — is visible. */
   flowPanelOpen: boolean;
   /** Whether the Outline — this view as a navigable list (`OutlinePanel.tsx`) — is docked open. */
@@ -598,8 +775,6 @@ export interface UiStore {
    *  which proposal it's showing — `null` shows the list for the current diagram. */
   proposalPanelOpen: boolean;
   proposalPanelId: string | null;
-  /** Whether the agent companion (`desktop/ui/Companion.tsx`, desktop only) is open, or resting. */
-  companionOpen: boolean;
   /**
    * A flow id the panel should open in rename mode, with its title selected — set by every
    * "new flow" entry point so naming is part of creating, not a separate errand. One-shot, like
@@ -651,9 +826,17 @@ export interface UiStore {
    * the gesture people repeat most.
    */
   quietEdgeId: string | null;
+  /**
+   * The selected connector's editor, when the canvas has no room for it clear of the connector's own
+   * controls: `away` hands it to the status bar, `expanded` is the person opening it there anyway —
+   * over whatever it covers, by their choice, until their next drag or Escape. Transient: never saved.
+   */
+  connectorOptions: { edgeId: string; state: 'away' | 'expanded' } | null;
+  /** Whether the connector editor's "More" section is open — a view preference while editing, never saved. */
+  connectorMoreOpen: boolean;
   /** True once a newer app build has finished downloading in the background
    *  and is waiting to be activated — see `serviceWorker.ts`
-   *  and `AboutDialog.tsx`'s update-ready state. */
+   *  and About's update-ready line (`ui/About/parts.tsx`). */
   updateReady: boolean;
   /** The version whose About → What's New notes this device has acknowledged — see
    *  `releases/seen.ts`'s `readLastSeenRelease`/`markLastSeenRelease`. */
@@ -667,33 +850,72 @@ export interface UiStore {
    */
   commandPaletteQuery: string;
   /**
+   * A picker the palette should open straight onto: a surface that already knows which second step
+   * it means (the Go key on a part drawn in several views) hands it over, and the palette shows its
+   * options instead of the command list. Read once, by the open that carried it, and cleared by
+   * every ordinary open like the query. Transient.
+   */
+  commandPaletteStage: CommandStage | null;
+  /**
    * The node or edge id the palette's "Jump to" just landed on, so its view can flash
    * once. Cleared by the palette itself a moment later — the same shape as `editRequestId`: a
    * one-shot request into memoized views that have no imperative API.
    */
   jumpFlashId: string | null;
+  /**
+   * Position-locked shapes (`DraftNode.held`) a move was just asked of and refused by: outlined for
+   * a moment so it is plain why nothing happened (`canvas.css`, "position lock"). Cleared a moment
+   * later by whoever set it (`editorStore.ts`'s `sayPositionLocked`); never saved.
+   */
+  lockRefused: ReadonlySet<string> | null;
+  /**
+   * The part of the room a flow's step shows (`DraftFlowStep.frame`), outlined on the canvas while
+   * its row in Flows is looked at, or for a moment after `Add this view` took it (`flash`). Canvas
+   * chrome: transient, never saved, undone, shared or exported.
+   *
+   * It is of one step (`flowId`, `stepId`), and that is how the Flows panel lets go of it: when
+   * that step's view changes or goes, when the step or its row goes, and with the panel
+   * (`setFlowPanelOpen`). Told apart by the frame object instead, an outline whose step had just
+   * lost its view matched nothing and stayed on the canvas.
+   */
+  framePreview: {
+    flowId: string;
+    stepId: string;
+    frame: { x: number; y: number; width: number; height: number };
+    accent?: Accent;
+    flash?: boolean;
+  } | null;
   /** The Junction whose linked places are showing. Transient: never saved, undone or exported. */
   junctionPeek: JunctionPeekState | null;
   /**
-   * A counterpart waiting to be put down: the next click on the canvas places a Junction linked to
-   * this one. Kept apart from `armed` because it has to outlast a move to another room, which is
-   * exactly where a counterpart is often wanted. Transient.
+   * Something in hand waiting to be put down in a view: the next click on the canvas places it.
+   * A counterpart of a linked Junction, which is what this was made for and is named after, or,
+   * with `part`, another drawing of the part `sourceId` (`commands/appearances.ts`). One state for
+   * both, since only one thing is in hand at a time. Kept apart from `armed` because it has to
+   * outlast a move to another room, which is exactly where either is wanted. Transient: never
+   * saved, undone, shared or exported.
    */
-  junctionPlacing: { sourceId: string } | null;
+  junctionPlacing: PlacingState | null;
   /**
    * The group whose other members are pointed out on the canvas while one of them is selected or
    * its linked places are showing. One string, so each Junction's selector is one comparison.
    */
   junctionPeerLink: string | null;
-  /** Where following Junctions has led, for Back and Forward (`junctions/trail.ts`). Session-local:
-   *  never saved, undone or shared, and it never touches the document. */
-  junctionTrail: Trail;
+  /** Where moving through the diagram has led, for Back and Forward and for coming back out of a
+   *  shape to the view it was entered from (`depth/history.ts`). Session-local: never saved, undone,
+   *  shared or exported, and it never touches the document. */
+  places: Places;
   /**
-   * The parts Nodi's reply points at while the person hovers that point, ringed on the canvas like a
-   * jump until they look away. Transient: never saved, undone or exported. A set, so each node's and
-   * edge's selector is one lookup.
+   * The camera the room at `path` is to be arrived in with, in place of Fit to view: the view it
+   * was left with, or the frame of what a jump is going to. Set by the command that changes rooms,
+   * before it does, and taken exactly once by whatever lands the room (`canvas/arrival.ts`), so the
+   * room change and its landing are one move and nothing flies a second one after it. `show` names
+   * a shape the camera must still have on screen to be worth using (the shape come back out of);
+   * without one, any of the room's content will do. `refit` says the camera is a fit, to be worked
+   * out again for the pane the room lands in (`canvas/depthCamera.ts`'s `Refit`). Transient: never
+   * saved, undone, shared or exported.
    */
-  pointedIds: ReadonlySet<string> | null;
+  arrival: { path: DepthPath; camera: DraftViewport; show?: string; refit?: { padding: `${number}%`; closest: number; ids?: readonly string[] } } | null;
   /**
    * The shapes and connectors lit while Shift rests the pointer on a shape: everything its data comes
    * from and everything it feeds (`canvas/useHoverTrace.ts`). Transient: never saved, undone or
@@ -721,6 +943,13 @@ export interface UiStore {
    */
   openFitDocumentId: string | null;
   /**
+   * A diagram on its way to the screen: set as it arrives (`arriveWith`), cleared the moment its
+   * canvas is drawn and fitted (`canvas/OpeningWatch.tsx`). While it is set the opening veil
+   * (`ui/common/OpeningVeil.tsx`) covers the editor being put together underneath, so what is seen
+   * is one picture arriving and never its parts. Transient: never saved, undone, shared or exported.
+   */
+  opening: { id: string; title: string } | null;
+  /**
    * A one-shot request for the Export dialog to open with "Selection only" already checked —
    * how the palette's "Export selection…" reaches a dialog that otherwise owns that toggle
    * locally. Consumed (cleared) by `ExportDialog` the moment it opens.
@@ -745,6 +974,16 @@ export interface UiStore {
   tidyPreview: TidyPreview | null;
   /** What Arrange would change, while the person decides: see `ArrangePreview`. */
   arrangePreview: ArrangePreview | null;
+  /** What adding from a connected source would put in the view on screen, while the person decides — see `SourcePreview`. */
+  sourcePreview: SourcePreview | null;
+  livingReview: LivingReview | null;
+  livingPreview: LivingPreview | null;
+  /**
+   * The Evidence lens: what every drawing cites in its connected sources and how each stands in the
+   * reading in hand (`living/lens.ts`). Transient like the review: never saved, undone, shared or
+   * exported, turned on only by the person, and off when another diagram opens or presenting starts.
+   */
+  sourceLens: SourceLens | null;
   /** Arrange or Tidy up is being worked out, off the page's thread: what `LayoutBusyBar` says, and the
    *  Cancel that stops it. Transient like the previews it leads to. */
   layoutBusy: LayoutBusy | null;
@@ -814,18 +1053,29 @@ export interface UiStore {
     from: { x: number; y: number; width: number; height: number } | null;
   } | null;
 
-  /** The homepage search box's current query — see `LibraryScreen.tsx`. Matches
-   *  against canvas title and project name (see that file's search-filter comment
-   *  for the future, content-indexing extension point this deliberately defers). */
-  librarySearchQuery: string;
   /** The web gallery stays open when returning from a diagram opened there. */
   libraryBrowsing: boolean;
-  /** The homepage's chosen sort for the visible canvas list. */
-  librarySort: 'updatedAt' | 'createdAt' | 'name';
-  /** Which slice of the library the homepage is showing — the sidebar's selection. */
-  libraryView: { kind: 'recent' | 'all' | 'unorganized' | 'project'; projectId?: string };
-  /** The canvas id whose "move to project" popover is open, if any — see `MoveToProjectMenu.tsx`. */
-  moveMenuOpenFor: string | null;
+  /**
+   * Where the Library was left (`ui/Library/workspace/`): what it showed and where, kept across a trip
+   * to the editor and back. Transient; the view mode, sidebar and order are also kept as preferences.
+   */
+  libraryWorkspace: LibraryWorkspaceView;
+  /** Whether the library's search (`ui/Library/search/UniversalSearch.tsx`) is open. Transient. */
+  universalSearchOpen: boolean;
+  /**
+   * Where a diagram opened from search should land: the element a result pointed at, taken once by
+   * the editor when library entry `entryId` has been opened (`opened`, set by `host/library.ts`'s
+   * `openEntry`) and its diagram is on screen (`ui/Editor/usePendingFocus.ts`). Copies share a
+   * document id, so `documentId` is only a check, never what decides. Transient: never saved, undone
+   * or shared, and forgotten after `until`.
+   */
+  pendingFocus: { entryId: string; documentId?: string; opened: boolean; elementId: string; room: readonly string[]; until: number } | null;
+  /**
+   * The diagram a search in the editor jumped away from, offered as the way back while the diagram it
+   * jumped to is on screen (`ui/Editor/CameFrom.tsx`). The way back is the library entry left
+   * (`entryId`, `null` when the library did not list it), with its document id as a check. Transient.
+   */
+  cameFrom: { entryId: string | null; documentId: string; title: string; toDocumentId: string } | null;
   /**
    * A pending "may we read your clipboard?" ask — see `ClipboardPermissionDialog.tsx` and
    * `lib/clipboardPermission.ts`'s `requestClipboardRead`, the only caller. Holds the resolver for
@@ -841,11 +1091,19 @@ export interface UiStore {
   clearFitRequest: (id: number) => void;
   setExportOpen: (open: boolean) => void;
   setReadOnly: (readOnly: UiStore['readOnly']) => void;
+  setWorkspace: (workspace: Workspace) => void;
+  setViewOnlyRequested: (requested: boolean) => void;
+  /** The one write that puts the viewer on screen, or takes it off, for a local reason. Called by `commands/experience.ts` once nothing is in flight. */
+  commitViewer: (reason: UiStore['viewerFor']) => void;
+  setExperiencePending: (pending: UiStore['experiencePending']) => void;
   setHistoryLens: (open: boolean) => void;
-  setAboutOpen: (open: boolean) => void;
+  setAboutOpen: (open: boolean, view?: 'about' | 'whats-new' | 'history') => void;
   setDiagnosticsOpen: (open: boolean) => void;
   setCollabOpen: (open: boolean) => void;
   setJoinInvite: (payload: string | null) => void;
+  setJoinLinkOpen: (open: boolean) => void;
+  setBringToStableOpen: (open: boolean) => void;
+  setCollabSettingsOpen: (open: boolean) => void;
   setQuickConnect: (state: QuickConnectState | null) => void;
   setContextMenu: (state: ContextMenuState | null) => void;
   setAttachArmedTarget: (nodeId: string | null) => void;
@@ -869,6 +1127,9 @@ export interface UiStore {
   setOpenPointPopover: (state: OpenPointPopoverState | null) => void;
   setOpenPointsPanelOpen: (open: boolean) => void;
   setOpenPointsResolvedOpen: (open: boolean) => void;
+  setChecksPanelOpen: (open: boolean) => void;
+  /** Opens the Sources panel, on `focus` when one is said (a source's id, or `'connect'`), or closes it. */
+  setSourcesPanelOpen: (open: boolean, focus?: string | 'connect' | null) => void;
   setFlowPanelOpen: (open: boolean) => void;
   setOutlinePanelOpen: (open: boolean) => void;
   /** Opens it on `tab` (Styles when not said), or closes it. */
@@ -879,7 +1140,6 @@ export interface UiStore {
   requestFlowRename: (flowId: string | null) => void;
   /** Opens the proposal panel (optionally straight to one proposal), or closes it. */
   setProposalPanelOpen: (open: boolean, proposalId?: string | null) => void;
-  setCompanionOpen: (open: boolean) => void;
   setInteractionActive: (active: boolean, movingNodeIds?: Iterable<string>) => void;
   setOutagePointer: (pointer: { ids: readonly string[]; reaches: boolean } | null) => void;
   requestEdit: (id: string | null) => void;
@@ -893,6 +1153,8 @@ export interface UiStore {
   setRecoveryConnect: (gesture: UiStore['recoveryConnect']) => void;
   setEditingText: (id: string | null) => void;
   setQuietEdge: (id: string | null) => void;
+  setConnectorOptions: (options: { edgeId: string; state: 'away' | 'expanded' } | null) => void;
+  setConnectorMoreOpen: (open: boolean) => void;
   notify: (message: string, tone?: Toast['tone'], action?: ToastAction, alternatives?: ToastAction[]) => void;
   dismiss: (id: number) => void;
   /** Holds every toast's auto-dismiss while the pointer or focus is on them, so there's time to
@@ -913,13 +1175,17 @@ export interface UiStore {
   markProductReleaseSeen: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
   openCommandPaletteAt: (query: string) => void;
+  /** Opens the palette on a picker's options rather than its command list (`commandPaletteStage`). */
+  openCommandPaletteOn: (stage: CommandStage) => void;
   requestExportSelection: (requested: boolean) => void;
   setJumpFlashId: (id: string | null) => void;
-  setPointedIds: (ids: ReadonlySet<string> | null) => void;
+  setLockRefused: (ids: ReadonlySet<string> | null) => void;
+  setFramePreview: (preview: UiStore['framePreview']) => void;
   setJunctionPeek: (peek: JunctionPeekState | null) => void;
-  setJunctionPlacing: (placing: { sourceId: string } | null) => void;
+  setJunctionPlacing: (placing: PlacingState | null) => void;
   setJunctionPeerLink: (link: string | null) => void;
-  setJunctionTrail: (trail: Trail) => void;
+  setPlaces: (places: Places) => void;
+  setArrival: (arrival: UiStore['arrival']) => void;
   setTraceIds: (ids: ReadonlySet<string> | null) => void;
   setMakeRoom: (makeRoom: UiStore['makeRoom']) => void;
   setLegendShown: (shown: boolean) => void;
@@ -928,6 +1194,10 @@ export interface UiStore {
   /** Consumes the pending fit for `documentId` — a no-op if a newer request has already replaced
    *  it, so a stale caller can never clear a request that isn't its own. */
   clearOpenFit: (documentId: string) => void;
+  /** A diagram is arriving: the opening veil goes up until `endOpening` says it is drawn. */
+  beginOpening: (documentId: string, title: string) => void;
+  /** Lifts the opening veil. With an id, only that diagram's: a stale caller never lifts another's. */
+  endOpening: (documentId?: string) => void;
   /** Identity-preserving: an offer equal in trigger, rule, anchor and neighborhood keeps the node
    *  and edge ids already held (re-keying the fresh geometry onto them), so unrelated document
    *  changes never re-mint a ghost's React keys. */
@@ -935,6 +1205,10 @@ export interface UiStore {
   setAgentPreview: (preview: AgentPreview | null) => void;
   /** Replaces the whole proposal ghost — a proposalId change never merges onto the previous one. */
   setProposalPreview: (preview: ProposalPreview | null) => void;
+  setSourcePreview: (preview: SourcePreview | null) => void;
+  setLivingReview: (review: LivingReview | null) => void;
+  setLivingPreview: (preview: LivingPreview | null) => void;
+  setSourceLens: (lens: SourceLens | null) => void;
   setTidyPreview: (preview: TidyPreview | null) => void;
   setArrangePreview: (preview: ArrangePreview | null) => void;
   /** Flips the review panel's "Show on canvas" toggle without recomputing or dropping the ghost data. */
@@ -963,11 +1237,11 @@ export interface UiStore {
   setSettleNodeIds: (ids: readonly string[]) => void;
   /** Marks the elements a change brought in, and those an undo or redo changed; both expire together. */
   markCanvasChange: (arriving: readonly string[], changed: readonly string[]) => void;
-  setLibrarySearchQuery: (query: string) => void;
   setLibraryBrowsing: (browsing: boolean) => void;
-  setLibrarySort: (sort: UiStore['librarySort']) => void;
-  setLibraryView: (view: UiStore['libraryView']) => void;
-  setMoveMenuOpenFor: (id: string | null) => void;
+  setUniversalSearchOpen: (open: boolean) => void;
+  setLibraryWorkspace: (patch: Partial<LibraryWorkspaceView>) => void;
+  setPendingFocus: (focus: UiStore['pendingFocus']) => void;
+  setCameFrom: (cameFrom: UiStore['cameFrom']) => void;
   /** Opens the pre-permission dialog and resolves once the user answers — `true` for "Allow
    *  clipboard access", `false` for "Not now" or a dismissal (Escape/outside click). */
   requestClipboardPermission: () => Promise<boolean>;
@@ -988,33 +1262,49 @@ let activateFn: (() => void) | null = null;
 
 /* -------------------------------------------------------- Pencil prefs -- */
 
-const INK_PREFS_KEY = 'ink';
+const INK_PREFS_KEY = 'pencil';
+/**
+ * Where 1.x kept the same settings, behind a first field that said whether Smart Ink was on
+ * (`1|graphite|yellow|m|m`). Read once, when nothing is under the current key yet, so an upgrade
+ * keeps the inks and widths someone chose and drops that field with the feature. A new key rather
+ * than a shorter value under the old one: 1.x reads its key by position, and would take the pen's
+ * ink for the Smart Ink field. `lib/preferences.ts` retires the old key.
+ */
+const LEGACY_INK_PREFS_KEY = 'ink';
 const INK_COLOR_SET = new Set<string>(['graphite', 'red', 'blue', 'green', 'yellow']);
 const INK_SIZE_SET = new Set<string>(['s', 'm', 'l']);
 
-/** `smart|penColor|highlighterColor|penSize|highlighterSize` — a few short words, well inside a preference's cap. */
+/** `penColor|highlighterColor|penSize|highlighterSize` — a few short words, well inside a preference's cap. */
 function encodeInkPrefs(prefs: InkPrefs): string {
-  return [prefs.smart ? '1' : '0', prefs.penColor, prefs.highlighterColor, prefs.penSize, prefs.highlighterSize].join('|');
+  return [prefs.penColor, prefs.highlighterColor, prefs.penSize, prefs.highlighterSize].join('|');
 }
 
-/** Read once at startup. As with `initialContinuationsEnabled`, a preference store not usable at
- *  that moment (blocked storage, a test harness still wiring up) means the defaults. */
-function readInkPrefs(): InkPrefs {
-  let raw: string | null;
-  try {
-    raw = readPreference(INK_PREFS_KEY);
-  } catch {
-    return DEFAULT_INK_PREFS;
-  }
-  if (!raw) return DEFAULT_INK_PREFS;
-  const [smart, penColor, highlighterColor, penSize, highlighterSize] = raw.split('|');
+/** Anything not a known ink or width is the default for that field: a preference is never trusted. */
+function decodeInkPrefs(fields: readonly (string | undefined)[]): InkPrefs {
+  const [penColor, highlighterColor, penSize, highlighterSize] = fields;
   return {
-    smart: smart === '1',
     penColor: INK_COLOR_SET.has(penColor ?? '') ? (penColor as InkColor) : DEFAULT_INK_PREFS.penColor,
     highlighterColor: INK_COLOR_SET.has(highlighterColor ?? '') ? (highlighterColor as InkColor) : DEFAULT_INK_PREFS.highlighterColor,
     penSize: INK_SIZE_SET.has(penSize ?? '') ? (penSize as InkSizeName) : DEFAULT_INK_PREFS.penSize,
     highlighterSize: INK_SIZE_SET.has(highlighterSize ?? '') ? (highlighterSize as InkSizeName) : DEFAULT_INK_PREFS.highlighterSize,
   };
+}
+
+/** Read once at startup. As with `initialContinuationsEnabled`, a preference store not usable at
+ *  that moment (blocked storage, a test harness still wiring up) means the defaults. */
+function readInkPrefs(): InkPrefs {
+  try {
+    const raw = readPreference(INK_PREFS_KEY);
+    if (raw) return decodeInkPrefs(raw.split('|'));
+    const legacy = readPreference(LEGACY_INK_PREFS_KEY);
+    if (!legacy) return DEFAULT_INK_PREFS;
+    // Past the Smart Ink field. Written under the current key now: the old one is about to be retired.
+    const prefs = decodeInkPrefs(legacy.split('|').slice(1));
+    writePreference(INK_PREFS_KEY, encodeInkPrefs(prefs));
+    return prefs;
+  } catch {
+    return DEFAULT_INK_PREFS;
+  }
 }
 
 export const useUiStore = create<UiStore>((set, get) => ({
@@ -1026,10 +1316,13 @@ export const useUiStore = create<UiStore>((set, get) => ({
   exampleDocumentId: null,
   setExampleDocumentId: (exampleDocumentId) => set({ exampleDocumentId }),
   newCanvasRequest: null,
-  requestExample: () => set({ newCanvasRequest: { kind: 'example' } }),
+  requestExample: (options) => set({ newCanvasRequest: options?.walkthrough ? { kind: 'example', walkthrough: true } : { kind: 'example' } }),
+  requestQuickDraft: () => set({ newCanvasRequest: { kind: 'blank' } }),
+  exampleWalkthrough: null,
   requestCanvas: (document) => set({ newCanvasRequest: { kind: 'canvas', document } }),
   flowTrace: null,
-  setFlowTrace: (flowTrace) => set({ flowTrace }),
+  // Tracing takes no edits (`editingLockedIn`): whatever was in hand to be placed is put down.
+  setFlowTrace: (flowTrace) => set(flowTrace ? { flowTrace, junctionPlacing: null } : { flowTrace }),
   armed: null,
   pencil: null,
   setPencil: (pencil) =>
@@ -1049,19 +1342,23 @@ export const useUiStore = create<UiStore>((set, get) => ({
     }),
   inkSelection: [],
   setInkSelection: (ids) => set((state) => (ids.length === 0 && state.inkSelection.length === 0 ? state : { inkSelection: ids })),
-  inkSuggestion: null,
-  setInkSuggestion: (inkSuggestion) => set({ inkSuggestion }),
-  inkResolving: null,
-  setInkResolving: (inkResolving) => set({ inkResolving }),
   shortcutsOpen: false,
   findReplaceOpen: false,
   fitRequestId: 0,
   exportOpen: false,
   aboutOpen: false,
+  aboutView: 'about',
   diagnosticsOpen: false,
   collabOpen: false,
   joinInvite: null,
+  joinLinkOpen: false,
+  bringToStableOpen: false,
+  collabSettingsOpen: false,
   readOnly: null,
+  workspace: 'adequate',
+  viewOnlyRequested: false,
+  viewerFor: null,
+  experiencePending: null,
   historyLens: false,
   toasts: [],
   quickConnect: null,
@@ -1089,6 +1386,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
   openPointPopover: null,
   openPointsPanelOpen: false,
   openPointsResolvedOpen: false,
+  checksPanelOpen: false,
+  sourcesPanelOpen: false,
+  sourcesPanelFocus: null,
   flowPanelOpen: false,
   outlinePanelOpen: false,
   stylePanelOpen: false,
@@ -1096,7 +1396,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
   restyleBeat: null,
   proposalPanelOpen: false,
   proposalPanelId: null,
-  companionOpen: false,
   flowRenameRequestId: null,
   interactionActive: false,
   outagePointer: null,
@@ -1107,26 +1406,36 @@ export const useUiStore = create<UiStore>((set, get) => ({
   recoveryConnect: null,
   editingTextId: null,
   quietEdgeId: null,
+  connectorOptions: null,
+  connectorMoreOpen: false,
   updateReady: false,
   lastSeenProductRelease: readLastSeenRelease(),
   commandPaletteOpen: false,
   commandPaletteQuery: '',
+  commandPaletteStage: null,
   exportSelectionRequested: false,
   jumpFlashId: null,
+  lockRefused: null,
+  framePreview: null,
   junctionPeek: null,
   junctionPlacing: null,
   junctionPeerLink: null,
-  junctionTrail: EMPTY_TRAIL,
-  pointedIds: null,
+  places: EMPTY_PLACES,
+  arrival: null,
   traceIds: null,
   makeRoom: null,
   legendShown: initialLegendShown(),
   openFitDocumentId: null,
+  opening: null,
   continuation: null,
   agentPreview: null,
   proposalPreview: null,
   tidyPreview: null,
   arrangePreview: null,
+  sourcePreview: null,
+  livingReview: null,
+  livingPreview: null,
+  sourceLens: null,
   layoutBusy: null,
   setLayoutBusy: (layoutBusy) => set({ layoutBusy }),
   continuationDismissals: new Set<DismissalKey>(),
@@ -1141,11 +1450,17 @@ export const useUiStore = create<UiStore>((set, get) => ({
   depthPlateFocusId: null,
   depthShapeHoverId: null,
   overviewOfferDismissed: false,
-  librarySearchQuery: '',
   libraryBrowsing: false,
-  librarySort: 'updatedAt',
-  libraryView: { kind: 'recent' },
-  moveMenuOpenFor: null,
+  universalSearchOpen: false,
+  libraryWorkspace: {
+    scope: { kind: 'everything' },
+    filters: { projects: [], range: 'any' },
+    query: '',
+    focused: 0,
+    scrollTop: 0,
+  },
+  pendingFocus: null,
+  cameFrom: null,
   clipboardPermissionRequest: null,
 
   // A connector a placed shape would have gone into is not one any more once the tool changes.
@@ -1163,12 +1478,28 @@ export const useUiStore = create<UiStore>((set, get) => ({
   requestFit: () => set((state) => ({ fitRequestId: state.fitRequestId + 1 })),
   clearFitRequest: (id) => set((state) => (state.fitRequestId === id ? { fitRequestId: 0 } : state)),
   setExportOpen: (exportOpen) => set({ exportOpen, ...(!exportOpen ? { shareFromHere: false } : {}) }),
-  setReadOnly: (readOnly) => set({ readOnly }),
-  setHistoryLens: (historyLens) => set({ historyLens }),
-  setAboutOpen: (aboutOpen) => set({ aboutOpen }),
+  // A diagram that takes no edits has nothing in hand to place: left there, the next click would
+  // try to put a drawing on a diagram that is being read, or on the live one behind the lens.
+  // Access taken away is the viewer, at once: `viewingIn` reads `readOnly` itself, so there is no
+  // second write for the lock to wait on, and a change that was waiting has nothing left to wait for.
+  setReadOnly: (readOnly) => set(readOnly ? { readOnly, junctionPlacing: null, experiencePending: null } : { readOnly }),
+  setWorkspace: (workspace) => set((state) => (state.workspace === workspace ? state : { workspace })),
+  setViewOnlyRequested: (viewOnlyRequested) => set((state) => (state.viewOnlyRequested === viewOnlyRequested ? state : { viewOnlyRequested })),
+  commitViewer: (viewerFor) =>
+    set((state) =>
+      state.viewerFor === viewerFor && state.experiencePending === null
+        ? state
+        : { viewerFor, experiencePending: null, ...(viewerFor ? { junctionPlacing: null } : {}) },
+    ),
+  setExperiencePending: (experiencePending) => set({ experiencePending }),
+  setHistoryLens: (historyLens) => set(historyLens ? { historyLens, junctionPlacing: null } : { historyLens }),
+  setAboutOpen: (aboutOpen, aboutView = 'about') => set({ aboutOpen, aboutView }),
   setDiagnosticsOpen: (diagnosticsOpen) => set({ diagnosticsOpen }),
   setCollabOpen: (collabOpen) => set({ collabOpen }),
   setJoinInvite: (joinInvite) => set({ joinInvite }),
+  setJoinLinkOpen: (joinLinkOpen) => set({ joinLinkOpen }),
+  setBringToStableOpen: (bringToStableOpen) => set({ bringToStableOpen }),
+  setCollabSettingsOpen: (collabSettingsOpen) => set({ collabSettingsOpen }),
   setQuickConnect: (quickConnect) => set({ quickConnect }),
   setContextMenu: (contextMenu) => set({ contextMenu }),
   setAttachArmedTarget: (attachArmedTarget) =>
@@ -1248,16 +1579,22 @@ export const useUiStore = create<UiStore>((set, get) => ({
   resetPresentation: () =>
     set((state) => (state.presentation === PRESENTATION_AT_REST ? state : { presentation: PRESENTATION_AT_REST })),
   setOpenPointPopover: (openPointPopover) => set({ openPointPopover }),
-  setOpenPointsPanelOpen: (openPointsPanelOpen) => set({ openPointsPanelOpen }),
+  // Open points and Checks grow out of the same corner of the status bar: one at a time.
+  // One list in the corner at a time: opening any of the three closes the other two.
+  setOpenPointsPanelOpen: (openPointsPanelOpen) => set(openPointsPanelOpen ? { openPointsPanelOpen, checksPanelOpen: false, sourcesPanelOpen: false } : { openPointsPanelOpen }),
+  setChecksPanelOpen: (checksPanelOpen) => set(checksPanelOpen ? { checksPanelOpen, openPointsPanelOpen: false, sourcesPanelOpen: false } : { checksPanelOpen }),
+  setSourcesPanelOpen: (sourcesPanelOpen, focus = null) =>
+    set(sourcesPanelOpen ? { sourcesPanelOpen, sourcesPanelFocus: focus, openPointsPanelOpen: false, checksPanelOpen: false } : { sourcesPanelOpen, sourcesPanelFocus: null }),
   setOpenPointsResolvedOpen: (openPointsResolvedOpen) => set({ openPointsResolvedOpen }),
-  setFlowPanelOpen: (flowPanelOpen) => set({ flowPanelOpen }),
+  // Closing takes the outline of a step's view with it, in the same update: the rows that would
+  // let go of it are gone, and for a frame the canvas would show an outline belonging to nothing.
+  setFlowPanelOpen: (flowPanelOpen) => set(flowPanelOpen ? { flowPanelOpen } : { flowPanelOpen, framePreview: null }),
   // One panel is docked beside the canvas at a time: two would leave little canvas to look at.
   setOutlinePanelOpen: (outlinePanelOpen) => set(outlinePanelOpen ? { outlinePanelOpen, stylePanelOpen: false } : { outlinePanelOpen }),
   setStylePanelOpen: (stylePanelOpen, stylePanelTab = 'styles') => set(stylePanelOpen ? { stylePanelOpen, stylePanelTab, outlinePanelOpen: false } : { stylePanelOpen }),
   setStylePanelTab: (stylePanelTab) => set({ stylePanelTab }),
   beatRestyle: () => set((state) => ({ restyleBeat: state.restyleBeat === 'a' ? 'b' : 'a' })),
   setProposalPanelOpen: (proposalPanelOpen, proposalId = null) => set({ proposalPanelOpen, proposalPanelId: proposalPanelOpen ? proposalId : null }),
-  setCompanionOpen: (companionOpen) => set({ companionOpen }),
   requestFlowRename: (flowRenameRequestId) => set({ flowRenameRequestId }),
   setInteractionActive: (interactionActive, movingNodeIds) =>
     set((state) => {
@@ -1273,6 +1610,13 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setRecoveryConnect: (recoveryConnect) => set({ recoveryConnect }),
   setEditingText: (editingTextId) => set({ editingTextId }),
   setQuietEdge: (quietEdgeId) => set((state) => (state.quietEdgeId === quietEdgeId ? state : { quietEdgeId })),
+  setConnectorOptions: (connectorOptions) =>
+    set((state) =>
+      state.connectorOptions?.edgeId === connectorOptions?.edgeId && state.connectorOptions?.state === connectorOptions?.state
+        ? state
+        : { connectorOptions },
+    ),
+  setConnectorMoreOpen: (connectorMoreOpen) => set((state) => (state.connectorMoreOpen === connectorMoreOpen ? state : { connectorMoreOpen })),
 
   notify(message, tone = 'info', action, alternatives) {
     // The same message again (a paste refused twice in a row) restarts the one already showing
@@ -1333,19 +1677,22 @@ export const useUiStore = create<UiStore>((set, get) => ({
     markLastSeenRelease();
     set({ lastSeenProductRelease: PRODUCT.version });
   },
-  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen, commandPaletteQuery: '' }),
-  openCommandPaletteAt: (commandPaletteQuery) => set({ commandPaletteOpen: true, commandPaletteQuery }),
+  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen, commandPaletteQuery: '', commandPaletteStage: null }),
+  openCommandPaletteAt: (commandPaletteQuery) => set({ commandPaletteOpen: true, commandPaletteQuery, commandPaletteStage: null }),
+  openCommandPaletteOn: (commandPaletteStage) => set({ commandPaletteOpen: true, commandPaletteQuery: '', commandPaletteStage }),
   requestExportSelection: (exportSelectionRequested) => set({ exportSelectionRequested }),
   setJumpFlashId: (jumpFlashId) =>
     set((state) => (state.jumpFlashId === jumpFlashId ? state : { jumpFlashId })),
-  setPointedIds: (pointedIds) => set((state) => (state.pointedIds === pointedIds ? state : { pointedIds })),
+  setLockRefused: (lockRefused) => set((state) => (state.lockRefused === lockRefused ? state : { lockRefused })),
+  setFramePreview: (framePreview) => set((state) => (state.framePreview === framePreview ? state : { framePreview })),
   setJunctionPeek: (junctionPeek) =>
     set((state) => (state.junctionPeek?.id === junctionPeek?.id && state.junctionPeek?.by === junctionPeek?.by ? state : { junctionPeek })),
   setJunctionPlacing: (junctionPlacing) =>
     // One tool in hand at a time: placing a counterpart puts down the shape tool and the pencil.
     set((state) => (junctionPlacing ? { junctionPlacing, armed: null, pencil: null, junctionPeek: null } : state.junctionPlacing ? { junctionPlacing } : state)),
   setJunctionPeerLink: (junctionPeerLink) => set((state) => (state.junctionPeerLink === junctionPeerLink ? state : { junctionPeerLink })),
-  setJunctionTrail: (junctionTrail) => set({ junctionTrail }),
+  setPlaces: (places) => set({ places }),
+  setArrival: (arrival) => set((state) => (state.arrival === arrival ? state : { arrival })),
   setTraceIds: (traceIds) => set((state) => (state.traceIds === traceIds ? state : { traceIds })),
   setLegendShown: (legendShown) => {
     writePreference(LEGEND_PREFERENCE, legendShown ? 'on' : 'off');
@@ -1356,8 +1703,17 @@ export const useUiStore = create<UiStore>((set, get) => ({
   requestOpenFit: (documentId) => set({ openFitDocumentId: documentId }),
   clearOpenFit: (documentId) =>
     set((state) => (state.openFitDocumentId === documentId ? { openFitDocumentId: null } : state)),
+  // The same diagram raised twice (a door, then `arriveWith`) is one veil, not a second one.
+  beginOpening: (id, title) => set((state) => (state.opening?.id === id && state.opening.title === title ? state : { opening: { id, title } })),
+  endOpening: (documentId) =>
+    set((state) => (state.opening && (documentId === undefined || state.opening.id === documentId) ? { opening: null } : state)),
   setAgentPreview: (agentPreview) => set({ agentPreview }),
   setProposalPreview: (proposalPreview) => set({ proposalPreview }),
+  setSourcePreview: (sourcePreview) => set({ sourcePreview }),
+  // One reading of the sources at a time over the canvas: a review and the lens share the bar's place.
+  setLivingReview: (livingReview) => set(livingReview ? { livingReview, sourceLens: null } : { livingReview: null, livingPreview: null }),
+  setSourceLens: (sourceLens) => set(sourceLens ? { sourceLens, livingReview: null, livingPreview: null } : { sourceLens }),
+  setLivingPreview: (livingPreview) => set({ livingPreview }),
   // One cleanup decided at a time: opening either preview closes the other.
   setTidyPreview: (tidyPreview) => set(tidyPreview ? { tidyPreview, arrangePreview: null } : { tidyPreview }),
   setArrangePreview: (arrangePreview) => set(arrangePreview ? { arrangePreview, tidyPreview: null } : { arrangePreview }),
@@ -1455,11 +1811,11 @@ export const useUiStore = create<UiStore>((set, get) => ({
       if (get().arrivingIds === arrivingIds && get().changedIds === changedIds) set({ arrivingIds: NO_IDS, changedIds: NO_IDS });
     }, CHANGE_MARK_MS);
   },
-  setLibrarySearchQuery: (librarySearchQuery) => set({ librarySearchQuery }),
   setLibraryBrowsing: (libraryBrowsing) => set({ libraryBrowsing }),
-  setLibrarySort: (librarySort) => set({ librarySort }),
-  setLibraryView: (libraryView) => set({ libraryView }),
-  setMoveMenuOpenFor: (moveMenuOpenFor) => set({ moveMenuOpenFor }),
+  setUniversalSearchOpen: (universalSearchOpen) => set({ universalSearchOpen }),
+  setLibraryWorkspace: (patch) => set((state) => ({ libraryWorkspace: { ...state.libraryWorkspace, ...patch } })),
+  setPendingFocus: (pendingFocus) => set({ pendingFocus }),
+  setCameFrom: (cameFrom) => set({ cameFrom }),
   requestClipboardPermission: () =>
     new Promise<boolean>((resolve) => {
       // A second ask while the dialog is already up waits on the same answer — replacing the
@@ -1504,7 +1860,10 @@ function sameOffer(a: ContinuationOffer | null, b: ContinuationOffer | null): bo
     a.trigger === b.trigger &&
     a.id === b.id &&
     a.anchorId === b.anchorId &&
-    a.neighborhoodKey === b.neighborhoodKey
+    a.neighborhoodKey === b.neighborhoodKey &&
+    // A suggestion that took something from the room (`basis`) is a different suggestion once the
+    // room says something else — though nothing at this shape changed.
+    a.basis === b.basis
   );
 }
 
@@ -1537,11 +1896,41 @@ function reidentify(previous: ContinuationOffer, next: ContinuationOffer): Conti
 
 /**
  * Whether the diagram takes no edits just now: opened read-only (a share link, a view-only
- * collaborator), showing a past revision in the history lens, or showing a flow being traced. The one
+ * collaborator), shown in the viewer (a window too small to edit in, or the person's own "View
+ * only"), showing a past revision in the history lens, or showing a flow being traced. The one
  * answer the store refuses edits by (`editorStore`'s `editingLocked`) and chrome offering an edit asks.
  */
-export function editingLockedIn(ui: Pick<UiStore, 'readOnly' | 'flowTrace' | 'historyLens'>): boolean {
-  return Boolean(ui.readOnly || ui.flowTrace || ui.historyLens);
+export function editingLockedIn(ui: Pick<UiStore, 'readOnly' | 'viewerFor' | 'flowTrace' | 'historyLens'>): boolean {
+  return Boolean(ui.readOnly || ui.viewerFor || ui.flowTrace || ui.historyLens);
+}
+
+/**
+ * Whether the viewer is on screen: the diagram is being read, not drawn, through this window.
+ * Read-only access says so by itself; the window and the person's own choice say so once committed
+ * (`viewerFor`). The one question for "which experience is this".
+ */
+export function viewingIn(ui: Pick<UiStore, 'readOnly' | 'viewerFor'>): boolean {
+  // Truthiness, not `!== null`: a state built by hand for a command or a test may leave either out.
+  return Boolean(ui.readOnly) || Boolean(ui.viewerFor);
+}
+
+/**
+ * Why the viewer is on screen, or `null` in the editor. When several reasons hold, the one that
+ * cannot be argued with is named first: access, then the person's own choice, then the window.
+ * Only `'permission'` is authorization.
+ */
+export function viewerReasonIn(ui: Pick<UiStore, 'readOnly' | 'viewerFor'>): ViewerReason | null {
+  return ui.readOnly ? 'permission' : (ui.viewerFor ?? null);
+}
+
+/**
+ * The local reason the window and the person ask for now, whatever is committed. Access is left
+ * out on purpose: it needs no committing. `commands/experience.ts` brings `viewerFor` to this, when
+ * it is safe to.
+ */
+export function desiredViewerIn(ui: Pick<UiStore, 'viewOnlyRequested' | 'workspace'>): UiStore['viewerFor'] {
+  const { reason } = experienceFor({ permission: false, requested: ui.viewOnlyRequested, workspace: ui.workspace });
+  return reason === 'permission' ? null : reason;
 }
 
 /**

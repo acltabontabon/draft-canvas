@@ -1,14 +1,21 @@
+import { presentable } from '../presentation/presentable';
 import { mayTakeDown } from '../traffic';
+import { useLivingStore } from '../store/livingStore';
+import { startReview } from '../store/living/review';
+import { livingOff } from '../store/living/watching';
+import { closeEvidenceLens, openEvidenceLens } from '../store/living/lens';
 import { startOutage } from './outage';
-import { PRODUCT } from '../product';
+import { PREVIEW, PRODUCT } from '../product';
 import { openLink } from '../host/openLink';
 import { fitPadding } from '../lib/fitPadding';
-import { ALL_PRESETS, DEV_PRESETS, PRESET_KEYWORDS, type Preset } from '../lib/presets';
+import { ALL_PRESETS, basePresetFor, DEV_PRESETS, PRESET_KEYWORDS, type Preset } from '../lib/presets';
 import { CONCEPT_PRESETS, conceptKeywords } from '../lib/conceptPresets';
 import { sequenceCommands, sequenceFromSelectionCommands, sequenceQuickCommands } from './sequence';
+import { checksOf } from '../store/checks';
 import { sequenceActions } from '../store/sequenceActions';
 import { bridgeProblems } from '../document/splice';
 import { CONVERTIBLE_TYPES, CONVERTIBLE_TYPE_NAMES, isConvertibleType } from '../document/convert';
+import { proposedStanding } from '../document/proposed';
 import { reconnectProblem } from '../document/reconnect';
 import { baseCategory, capabilityFor, categoryOf, edgeRelationLabel, isServiceInteraction } from '../document/connectorSemantics';
 import { relationLabel } from '../document/edgeSemantics';
@@ -33,25 +40,27 @@ import { effectiveTextRole } from '../nodes/describe';
 import { continuationsFor, materialize } from '../continuation';
 import { ALT_SYMBOL, MOD_SYMBOL } from '../lib/platform';
 import { canCreateInside, hasInside, ownerAt, totals } from '../depth/tree';
-import { backOut, lookInside } from './depthNavigation';
+import { backOut } from './depthNavigation';
 import { inheritedLevel, LEVEL_HINTS, LEVEL_LABELS } from '../depth/level';
+import { buildUpOf, pickable } from '../presentation/buildUp';
 import { WALK_OF_DIAGRAM, walkOfSelection } from '../presentation/walk';
 import { historyCommands } from './evolution';
 import { fileOf, fileWithLiveViewport, outermostSelected, ownsData, useEditorStore, viewLevel } from '../store/editorStore';
 import { pointer, pointerFlow, type UiStore } from '../store/uiStore';
+import { authoringIn } from '../store/authoring';
+import { setViewOnly } from './experience';
 import { hostKind } from '../host/hostInfo';
 import { setFollowing, useCollabStore } from '../store/collabStore';
 import { leaveSessionKeepingView, stopHosting } from '../store/collabBridge';
-import { SOURCE_FORMAT_INFO, SOURCE_FORMATS } from '../export/source/formats';
 import type { CopyResult } from '../export/clipboard';
 // Type-only: `contextMenu.ts` builds its menus from this module, so a value import would be a cycle.
 import type { ContextMenuEntry } from './contextMenu';
 import { inkOf } from '../document/ink';
-import { cancelSmartInk, convertStrokes } from '../canvas/inkSession';
-import { startArrange, startCheckLayout, startTidy } from './arrange';
+import { CAMERA_MS } from '../camera/moves';
+import { ARRANGE_PRESETS, startArrange, startCheckLayout, startTidy } from './arrange';
 import type { PencilTool } from '../store/uiStore';
 
-// The exporters (rasterizer, Structurizr, draw.io, sequence engine) load when a copy command runs, not with the editor.
+// The exporters (the SVG writer and the rasterizer) load when a copy command runs, not with the editor.
 const clipboard = () => import('../export/clipboard');
 
 /**
@@ -70,7 +79,12 @@ import { deviceHand } from '../theme/deviceHand';
 import { deviceStyle, shapeStartFrom, useStyleStore } from '../store/styleStore';
 import { copyText } from '../ui/collab/clipboard';
 import { focusBounds, focusNodes } from './search';
-import { junctionCommands, junctionSelectionCommands, trailCommands } from './junctions';
+import { junctionCommands, junctionSelectionCommands } from './junctions';
+import { trailCommands } from './travel';
+import { detailElsewhere, drawingCommands, lookInsideFrom, WHERE_ELSE } from './appearances';
+import { AROUND, exploreCommands, FLOWS, REACHED_BY, REACHES } from './explore';
+import { lensOption } from './flowLens';
+import { whereOf } from '../appearances/places';
 import type { GalleryCategory } from '../gallery';
 import { useGalleryStore } from '../store/galleryStore';
 import type { Command, CommandContext, CommandGroup, CommandOption, CommandStage } from './types';
@@ -94,11 +108,20 @@ import type { OpenPointTarget } from '../document/types';
  */
 const CONCEPT_HANDICAP = 4;
 
+/** Less than any real difference between two matches: enough only to settle a tie for the family's first command. */
+const ARRANGE_VARIANT_HANDICAP = 0.5;
+
+/**
+ * "Add <shape>", for any preset `createAtPointer` can make: the built-in shapes, the same shapes by
+ * the names people call them, and a shape offered as a technology (`technologyCommand`).
+ */
 function createCommand(preset: Preset): Command {
   return {
     id: `add-${preset.id}`,
     title: `Add ${preset.label}`,
     group: 'create',
+    // The shape it makes, drawn as the toolbar draws it: a Load Balancer leads with a Service.
+    glyph: preset.glyph ?? basePresetFor(preset).id,
     keywords: PRESET_KEYWORDS[preset.id] ?? conceptKeywords(preset),
     hint: preset.hint,
     shortcut: preset.shortcut || undefined,
@@ -110,6 +133,16 @@ function createCommand(preset: Preset): Command {
   };
 }
 
+/**
+ * A shape offered as a technology ("postgres" is a Data Store that is PostgreSQL), as the command
+ * that adds it. Which technologies a query names is the shape picker's own table to say
+ * (`ui/Editor/toolbar/technologyShapes.ts`); the palette lists what it answers after every command
+ * the query matched, so these are never ranked and carry no keywords of their own.
+ */
+export function technologyCommand(preset: Preset): Command {
+  return { ...createCommand(preset), keywords: [] };
+}
+
 /** Same as `createCommand`, but places the new node at an explicit document coordinate instead of
  *  the tracked pointer — for a caller that already knows exactly where (the right-click menu's own
  *  click point), where `createAtPointer`'s tracked position would be stale by the time a menu item
@@ -119,6 +152,7 @@ export function createCommandAt(preset: Preset, position: { x: number; y: number
     id: `add-${preset.id}`,
     title: `Add ${preset.label}`,
     group: 'create',
+    glyph: preset.glyph ?? basePresetFor(preset).id,
     keywords: PRESET_KEYWORDS[preset.id],
     hint: preset.hint,
     shortcut: preset.shortcut,
@@ -339,7 +373,7 @@ function presentModeCommands(ctx: CommandContext): Command[] {
       // next guided move would snap the camera straight back.
       run: (inner) => {
         inner.ui.setPresentation({ framing: 'manual' });
-        void inner.camera.fitView({ padding: fitPadding(0.2), duration: 320 });
+        void inner.camera.fitView({ padding: fitPadding(0.2), duration: CAMERA_MS.nudge });
       },
     },
     {
@@ -391,7 +425,7 @@ export function openPointCommands(ctx: CommandContext): Command[] {
   const { selection, document, mode, focus } = ctx.editor;
   const targets = openPointTargetsOf(selection);
   const anchor = targets[0];
-  if (mode !== 'present' && anchor) {
+  if (authoringIn(ctx.editor, ctx.ui) && anchor) {
     const subject = anchor.kind === 'node' ? document.nodes.find((node) => node.id === anchor.id) : undefined;
     commands.push({
       id: 'open-point-add',
@@ -404,6 +438,65 @@ export function openPointCommands(ctx: CommandContext): Command[] {
       shortcut: 'I',
       run: (inner) => inner.ui.setOpenPointPopover({ anchor, targets, creating: true }),
     });
+  }
+
+  if (mode !== 'present') {
+    const found = checksOf(fileOf(ctx.editor)).findings.length;
+    commands.push({
+      id: 'checks',
+      title: 'Check this diagram',
+      group: 'view',
+      keywords: ['checks', 'findings', 'review', 'problems', 'lint', 'validate', 'loop', 'cycle', 'unfinished'],
+      hint: found > 0 ? count(found, 'finding') : 'Nothing found',
+      run: (inner) => inner.ui.setChecksPanelOpen(true),
+    });
+  }
+
+  // Connected sources. The one entry a diagram with no source ever shows is the way to connect
+  // one, and only while editing; the panel itself is listed once the diagram lists a source.
+  const listed = document.sources?.length ?? 0;
+  if (authoringIn(ctx.editor, ctx.ui)) {
+    commands.push({
+      id: 'sources-connect',
+      title: 'Connect a source…',
+      group: 'canvas',
+      keywords: ['repository', 'repo', 'folder', 'discover', 'snapshot', 'compose'],
+      hint: 'Read a folder of source',
+      run: (inner) => inner.ui.setSourcesPanelOpen(true, 'connect'),
+    });
+  }
+  if (listed > 0 && mode !== 'present') {
+    commands.push({
+      id: 'sources',
+      title: 'Sources',
+      group: 'view',
+      keywords: ['connected', 'repository', 'repo', 'folder', 'found in source', 'references', 'evidence', 'snapshot'],
+      hint: count(listed, 'source'),
+      run: (inner) => inner.ui.setSourcesPanelOpen(true),
+    });
+    // What connected sources read differently, reviewed on the canvas: listed only while something waits.
+    const waiting = useLivingStore.getState().pending;
+    if (waiting > 0) {
+      commands.push({
+        id: 'sources-review',
+        title: 'Review changes from source',
+        group: 'view',
+        keywords: ['living', 'changes', 'source', 'review', 'reconcile', 'since you last looked'],
+        hint: `${waiting} to review`,
+        run: () => void startReview(),
+      });
+    }
+    // What every drawing cites and how it stands in the reading in hand: a view, turned on by the person.
+    if (!livingOff()) {
+      const lensOn = ctx.ui.sourceLens !== null;
+      commands.push({
+        id: 'sources-lens',
+        title: lensOn ? 'Close the Evidence lens' : 'Evidence lens',
+        group: 'view',
+        keywords: ['evidence', 'lens', 'cites', 'references', 'matched', 'kept as drawn', 'left out', 'source', 'living'],
+        run: () => void (lensOn ? closeEvidenceLens() : openEvidenceLens()),
+      });
+    }
   }
 
   const overview = openPointsOverview(fileOf(ctx.editor));
@@ -446,7 +539,10 @@ function flowCommands(ctx: CommandContext): Command[] {
   }))];
   // Present walks a selection that makes a story before anything else (`presentation/walk.ts`).
   const selectionWalk = walkOfSelection(ctx.editor.document, ctx.editor.selection);
-  if (flows.length > 0) {
+  // A room with nothing drawn has nothing to present (`presentation/presentable.ts`), so no Present
+  // is offered; the Flows panel and New flow below still are, since flows are not presentation.
+  const canPresent = presentable(ctx.editor.document);
+  if (canPresent && flows.length > 0) {
     commands.push({
       id: 'present',
       title: selectionWalk ? 'Present selection' : 'Start presentation',
@@ -474,6 +570,19 @@ function flowCommands(ctx: CommandContext): Command[] {
         run: presentFlowStage,
       });
     }
+  } else if (canPresent) {
+    commands.push({
+      id: 'present',
+      title: selectionWalk ? 'Present selection' : 'Start presentation',
+      group: 'flow',
+      keywords: ['present', 'walkthrough', 'play'],
+      shortcut: `${MOD_SYMBOL} Enter`,
+      hint: selectionWalk ? selectionWalk.flow.title : 'Walks the diagram in arrow order',
+      run: startPresentation,
+    });
+  }
+  // Choosing which flow the canvas is lit for is drawing, not presenting: offered whenever there are flows.
+  if (flows.length > 0) {
     commands.push({
       id: 'switch-flow',
       title: 'Switch flow…',
@@ -488,27 +597,9 @@ function flowCommands(ctx: CommandContext): Command[] {
             hint: inner.editor.selectedFlowId === null ? 'Current' : 'No flow lens',
             run: (deep) => deep.editor.setSelectedFlowId(null),
           },
-          ...inner.editor.document.flows.map((flow) => ({
-            id: `switch-flow:${flow.id}`,
-            title: flow.title,
-            hint:
-              inner.editor.selectedFlowId === flow.id
-                ? 'Current'
-                : count(flow.steps.length, 'step'),
-            run: (deep: CommandContext) => deep.editor.setSelectedFlowId(flow.id),
-          })),
+          ...inner.editor.document.flows.map((flow) => lensOption(inner, flow, (deep, flowId) => deep.editor.setSelectedFlowId(flowId))),
         ],
       }),
-    });
-  } else {
-    commands.push({
-      id: 'present',
-      title: selectionWalk ? 'Present selection' : 'Start presentation',
-      group: 'flow',
-      keywords: ['present', 'walkthrough', 'play'],
-      shortcut: `${MOD_SYMBOL} Enter`,
-      hint: selectionWalk ? selectionWalk.flow.title : 'Walks the diagram in arrow order',
-      run: startPresentation,
     });
   }
   // Not offered once the document holds `LIMITS.maxFlows` — `createFlow` would silently refuse.
@@ -576,7 +667,17 @@ export function viewCommands(ctx: CommandContext): Command[] {
       group: 'view',
       keywords: ['zoom', 'center', 'all', 'canvas'],
       shortcut: 'Shift 1',
-      run: (inner) => void inner.camera.fitView({ padding: fitPadding(0.2), duration: 320 }),
+      run: (inner) => void inner.camera.fitView({ padding: fitPadding(0.2), duration: CAMERA_MS.nudge }),
+    },
+    // The person's own choice to look without editing (`commands/experience.ts`): the viewer, in a
+    // window that could edit. Its Edit button is the way back.
+    {
+      id: 'view-only',
+      title: 'View only',
+      group: 'view',
+      keywords: ['read', 'reader', 'viewer', 'look', 'lock', 'browse', 'no editing'],
+      hint: 'Look without editing',
+      run: () => setViewOnly(true),
     },
     ...backOutCommands(ctx),
     {
@@ -584,14 +685,14 @@ export function viewCommands(ctx: CommandContext): Command[] {
       title: 'Zoom in',
       group: 'view',
       shortcut: `${MOD_SYMBOL} +`,
-      run: (inner) => void inner.camera.zoomIn({ duration: 160 }),
+      run: (inner) => void inner.camera.zoomIn({ duration: CAMERA_MS.zoom }),
     },
     {
       id: 'zoom-out',
       title: 'Zoom out',
       group: 'view',
       shortcut: `${MOD_SYMBOL} −`,
-      run: (inner) => void inner.camera.zoomOut({ duration: 160 }),
+      run: (inner) => void inner.camera.zoomOut({ duration: CAMERA_MS.zoom }),
     },
     {
       id: 'zoom-reset',
@@ -599,7 +700,7 @@ export function viewCommands(ctx: CommandContext): Command[] {
       group: 'view',
       keywords: ['actual size', 'reset zoom'],
       shortcut: `${MOD_SYMBOL} 0`,
-      run: (inner) => void inner.camera.zoomTo(1, { duration: 160 }),
+      run: (inner) => void inner.camera.zoomTo(1, { duration: CAMERA_MS.zoom }),
     },
   ];
   if (ctx.editor.selection.nodes.length > 0) {
@@ -694,32 +795,44 @@ function copyExportCommands(): Command[] {
           .catch(fail(inner.ui, 'Copy as SVG'));
       },
     },
-    {
-      id: 'copy-source',
-      title: 'Copy source as…',
-      group: 'canvas',
-      // Not "text": a bare "text" in the palette is the Text shape (`tests/label-text-semantics`).
-      keywords: ['mermaid', 'plantuml', 'c4', 'structurizr', 'drawio', 'draw.io', 'uml', 'sequence diagram', 'flowchart', 'clipboard', 'source code'],
-      hint: 'Mermaid · PlantUML · C4 · Structurizr · draw.io',
-      run: () => ({
-        prompt: 'Copy source as',
-        options: SOURCE_FORMATS.map((format) => {
-          const info = SOURCE_FORMAT_INFO[format];
-          return {
-            id: `copy-source-${format}`,
-            title: info.label,
-            hint: info.family === 'sequence' ? 'Sequence diagram from your Flows' : `Architecture · ${info.extension}`,
-            run: (inner: CommandContext) => {
-              void clipboard()
-                .then(({ copySource }) => copySource(inner.editor.document, format))
-                .then(announce(inner.ui, `${info.label} source`))
-                .catch(fail(inner.ui, 'Copy source'));
-            },
-          };
-        }),
-      }),
-    },
   ];
+}
+
+/**
+ * Lock position and Unlock position (`DraftNode.held`): a locked shape stays exactly where and as
+ * big as it is, and everything else in the editor works around it. Offered by what the selection
+ * is: lock what is free, unlock what is locked, and both when it is mixed, so one command never
+ * flips each shape to the opposite of what it was. In the palette, the shape's menu and a
+ * selection's menu alike (`contextMenu.ts`).
+ */
+export function lockCommands(ctx: CommandContext): Command[] {
+  if (ctx.ui.readOnly || ctx.editor.selection.nodes.length === 0) return [];
+  const chosen = new Set(ctx.editor.selection.nodes);
+  const picked = ctx.editor.document.nodes.filter((node) => chosen.has(node.id));
+  const free = picked.filter((node) => !node.held).length;
+  const locked = picked.length - free;
+  const commands: Command[] = [];
+  if (free > 0) {
+    commands.push({
+      id: 'lock-position',
+      title: free > 1 ? 'Lock positions' : 'Lock position',
+      group: 'selection',
+      keywords: ['pin', 'hold', 'fix', 'keep', 'anchor', 'stay', 'freeze', 'protect', 'arrange', 'layout'],
+      hint: 'Stays where it is and as big as it is; you can still edit and connect it',
+      run: (inner) => void inner.editor.holdSelection(true),
+    });
+  }
+  if (locked > 0) {
+    commands.push({
+      id: 'unlock-position',
+      title: locked > 1 ? 'Unlock positions' : 'Unlock position',
+      group: 'selection',
+      keywords: ['unpin', 'release', 'free', 'let go', 'unhold', 'move', 'arrange', 'layout'],
+      hint: 'Can be moved, resized and arranged again',
+      run: (inner) => void inner.editor.holdSelection(false),
+    });
+  }
+  return commands;
 }
 
 export function canvasCommands(ctx: CommandContext): Command[] {
@@ -754,7 +867,7 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       id: 'tidy',
       title: scoped ? 'Tidy up selection' : 'Tidy up',
       group: 'canvas',
-      keywords: ['tidy', 'clean up', 'cleanup', 'neaten', 'fix layout', 'straighten', 'untangle', 'preview', 'polish'],
+      keywords: ['tidy', 'clean', 'clean up', 'cleanup', 'neaten', 'messy', 'untidy', 'overlap', 'overlapping', 'fix layout', 'straighten', 'untangle', 'preview', 'polish'],
       hint: scoped
         ? 'Preview a gentle cleanup of the selected shapes — nothing else moves'
         : 'Preview a gentle cleanup — shapes stay where you put them',
@@ -797,34 +910,9 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       },
     });
   }
-  // Held shapes are the ones Arrange and Tidy up leave alone. Offered by what the selection is:
-  // hold what is free, let go what is held, both when it is mixed.
-  if (!ctx.ui.readOnly && ctx.editor.selection.nodes.length > 0) {
-    const chosen = new Set(ctx.editor.selection.nodes);
-    const picked = ctx.editor.document.nodes.filter((node) => chosen.has(node.id));
-    if (picked.some((node) => !node.held)) {
-      commands.push({
-        id: 'hold-in-place',
-        title: 'Hold in place',
-        group: 'selection',
-        keywords: ['pin', 'lock', 'fix', 'keep', 'anchor', 'stay', 'freeze', 'arrange', 'layout'],
-        hint: 'Arrange and Tidy up leave it where you put it',
-        run: (inner) => void inner.editor.holdSelection(true),
-      });
-    }
-    if (picked.some((node) => node.held)) {
-      commands.push({
-        id: 'let-go',
-        title: 'Let go',
-        group: 'selection',
-        keywords: ['unpin', 'unlock', 'release', 'free', 'unhold', 'arrange', 'layout'],
-        hint: 'Arrange and Tidy up may move it again',
-        run: (inner) => void inner.editor.holdSelection(false),
-      });
-    }
-  }
+  commands.push(...lockCommands(ctx));
   // A connector that crosses the whole diagram can be drawn as a portal instead: a short labelled
-  // stub at each end. Offered by what the selection is, as holding is.
+  // stub at each end. Offered by what the selection is, as a position lock is.
   if (!ctx.ui.readOnly && ctx.editor.selection.edges.length > 0) {
     const chosen = new Set(ctx.editor.selection.edges);
     const picked = ctx.editor.document.edges.filter((edge) => chosen.has(edge.id));
@@ -872,6 +960,20 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       hint: 'Preview this view laid out again from scratch, and choose which way it reads',
       run: (inner) => void startArrange({}, inner),
     });
+    // Arrange with one thing said: a reading direction kept as asked, or how much room. Each stands
+    // a step behind Arrange diagram, which offers all of them in its preview: "arrange" and "layout"
+    // lead with the one command, and a variant's own words ("top down", "snug") still find it.
+    for (const named of ARRANGE_PRESETS) {
+      commands.push({
+        id: named.id,
+        title: named.title,
+        group: 'canvas',
+        handicap: ARRANGE_VARIANT_HANDICAP,
+        keywords: ['layout', 'auto layout', 'rearrange', ...named.keywords],
+        hint: named.hint,
+        run: (inner) => void startArrange({ preset: named.preset }, inner),
+      });
+    }
     // A flow somebody authored is the path a reader follows: laid out in one straight line, the rest
     // hangs off it. Only flows with a connector to follow — a flow of shapes alone has no line to draw.
     const followable = ctx.editor.document.flows.filter((flow) => flow.steps.some((step) => step.edgeId));
@@ -901,7 +1003,7 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       id: 'check-layout',
       title: 'Check layout',
       group: 'canvas',
-      keywords: ['check', 'review', 'quality', 'readable', 'legible', 'problems', 'issues', 'lint', 'names', 'captions', 'spacing'],
+      keywords: ['check', 'review', 'quality', 'readable', 'legible', 'problems', 'issues', 'lint', 'names', 'captions', 'spacing', 'messy', 'cramped'],
       hint: 'Find names, captions, boundaries and spacing that read badly, and preview the fix',
       run: (inner) => void startCheckLayout(inner),
     });
@@ -936,11 +1038,15 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       title: 'Select all',
       group: 'canvas',
       shortcut: `${MOD_SYMBOL} A`,
+      // "All" is all that is there: following a telling that builds its picture up, what it has
+      // not reached yet is not on screen to be picked (`pickable`).
       run: (inner) =>
-        inner.editor.setSelection({
-          nodes: inner.editor.document.nodes.map((node) => node.id),
-          edges: [],
-        }),
+        inner.editor.setSelection(
+          pickable(buildUpOf(inner.editor), {
+            nodes: inner.editor.document.nodes.map((node) => node.id),
+            edges: [],
+          }),
+        ),
     });
   }
   // Always offered — see `pasteAtCommand`'s doc comment: `editor.clipboard` alone can't tell
@@ -965,7 +1071,7 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       id: 'export',
       title: 'Export…',
       group: 'canvas',
-      keywords: ['png', 'svg', 'download', 'save', 'share', 'image', 'sequence diagram', 'mermaid', 'plantuml', 'uml'],
+      keywords: ['png', 'svg', 'download', 'save', 'share', 'image'],
       // ⌘⇧E leads because it always reaches the page: browser extensions (Claude's, among others)
       // claim a bare ⌘E before Draft Canvas ever sees it. ⌘E still works wherever it gets through.
       shortcut: `${MOD_SYMBOL} Shift E`,
@@ -999,10 +1105,30 @@ export function canvasCommands(ctx: CommandContext): Command[] {
             title: useCollabStore.getState().role === 'off' ? 'Collaborate…' : 'Live session…',
             group: 'canvas' as const,
             keywords: ['collaborate', 'live', 'invite', 'share', 'together', 'real time', 'multiplayer', 'session', 'people'],
-            hint: useCollabStore.getState().role === 'off' ? 'Edit together, live — your diagram never goes through a server' : 'People, invites and roles',
+            hint: useCollabStore.getState().role === 'off' ? 'Edit together, live — peer to peer, or through a relay you choose' : 'People, invites and roles',
             run: (inner: CommandContext) => inner.ui.setCollabOpen(true),
           },
         ]),
+    {
+      id: 'collaboration-settings',
+      title: 'Collaboration settings…',
+      group: 'canvas',
+      keywords: ['relay', 'custom relay', 'byor', 'bring your own relay', 'self-hosted', 'peer to peer', 'collaborate', 'access token'],
+      hint: 'How sessions connect, and your relays',
+      run: (inner) => inner.ui.setCollabSettingsOpen(true),
+    },
+    ...(useCollabStore.getState().role === 'off'
+      ? [
+          {
+            id: 'join-session',
+            title: 'Join a live session…',
+            group: 'canvas' as const,
+            keywords: ['join', 'session', 'link', 'invite', 'collaborate', 'live', 'relay'],
+            hint: 'Paste a session link you were sent',
+            run: (inner: CommandContext) => inner.ui.setJoinLinkOpen(true),
+          },
+        ]
+      : []),
     ...collabCommands(),
     {
       id: 'settings',
@@ -1060,10 +1186,36 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       id: 'about',
       title: 'About Draft Canvas',
       group: 'canvas',
-      keywords: ['version', 'update', 'info'],
+      keywords: ['version', 'update', 'info', 'licence', 'license', 'support'],
       run: (inner) => inner.ui.setAboutOpen(true),
     },
+    // The two other sections of About, each a press away once it is open; here for whoever asks by name.
+    {
+      id: 'whats-new',
+      title: 'What’s new in Draft Canvas',
+      group: 'canvas',
+      keywords: ['release', 'changes', 'changelog', 'new', 'version'],
+      run: (inner) => inner.ui.setAboutOpen(true, 'whats-new'),
+    },
+    {
+      id: 'release-history',
+      title: 'Release history',
+      group: 'canvas',
+      keywords: ['releases', 'changelog', 'versions', 'previous', 'older'],
+      run: (inner) => inner.ui.setAboutOpen(true, 'history'),
+    },
   );
+  // Draft Canvas Preview on the web: copy diagrams to Stable (`ui/Library/BringToStable.tsx`).
+  if (PREVIEW && !__DESKTOP__ && !hostKind()) {
+    commands.push({
+      id: 'bring-to-stable',
+      title: 'Bring diagrams to Stable…',
+      group: 'canvas',
+      keywords: ['preview', 'stable', 'copy', 'transfer', 'move'],
+      hint: 'Copies them to app.draftcanvas.dev',
+      run: (inner) => inner.ui.setBringToStableOpen(true),
+    });
+  }
   return commands;
 }
 
@@ -1110,6 +1262,8 @@ function nodeOptions(nodes: DraftNode[], prefix: string, run: (node: DraftNode, 
     id: `${prefix}:${node.id}`,
     title: displayNameFor(node),
     hint: captionFor(node),
+    // The shape it is, as the toolbar draws it; a Boundary is the one whose glyph is not its type.
+    glyph: node.type === 'group' ? 'boundary' : node.type,
     run: (ctx) => run(node, ctx),
   }));
 }
@@ -1126,6 +1280,7 @@ function connectToStage(ctx: CommandContext, source: DraftNode): CommandStage {
   const fresh: CommandOption[] = DEV_PRESETS.filter((preset) => preset.id !== 'ellipse' && preset.id !== 'sequence' && preset.id !== 'artifact').map((preset) => ({
     id: `connect-new:${preset.id}`,
     title: `New ${preset.label}`,
+    glyph: preset.id,
     keywords: PRESET_KEYWORDS[preset.id],
     hint: 'Create and connect',
     run: (inner) => {
@@ -1487,20 +1642,32 @@ function nameOfOwner(ctx: CommandContext, path: readonly string[]): string {
  */
 /** Whether stepping into `node` from where you stand can succeed — not at the deepest a canvas goes. */
 function canLookInside(ctx: CommandContext, node: DraftNode): boolean {
+  // Detailed in another of its drawings: the way there is open however deep this one sits.
+  if (detailElsewhere(ctx, node)) return true;
   if (ctx.editor.path.length >= LIMITS.maxInsideDepth) return false;
   return hasInside(node) || canCreateInside(node);
 }
 
-function lookInsideCommand(node: DraftNode): Command {
+/**
+ * A part drawn in several views is taken apart in one of them. From a drawing that holds nothing,
+ * the same command goes to the one that does (`editorStore.enterInside`) and says so, rather than
+ * offering to start a second inside for the same thing.
+ */
+function lookInsideCommand(ctx: CommandContext, node: DraftNode): Command {
+  const detail = detailElsewhere(ctx, node);
   return {
     id: 'look-inside',
-    title: 'Look inside',
+    title: detail ? 'Go to where it’s detailed' : 'Look inside',
     group: 'selection',
-    keywords: ['inside', 'internals', 'deeper', 'contains', 'drill down', 'zoom in', 'c4', 'container', 'component'],
-    hint: hasInside(node) ? `What runs inside ${displayNameFor(node)}` : `Draw what runs inside ${displayNameFor(node)}`,
-    primary: hasInside(node),
+    keywords: ['inside', 'internals', 'deeper', 'contains', 'drill down', 'zoom in', 'c4', 'container', 'component', ...(detail ? ['look inside', 'detailed', 'detail'] : [])],
+    hint: detail
+      ? `What runs inside ${displayNameFor(node)}, drawn ${whereOf(detail.owners)}`
+      : hasInside(node)
+        ? `What runs inside ${displayNameFor(node)}`
+        : `Draw what runs inside ${displayNameFor(node)}`,
+    primary: hasInside(node) || detail !== undefined,
     shortcut: `${MOD_SYMBOL} ↓`,
-    run: () => void lookInside(node.id),
+    run: (inner) => void lookInsideFrom(inner, node.id),
   };
 }
 
@@ -1557,15 +1724,49 @@ function boundaryUngroupCommand(): Command {
  *  every render; callers should still memoize on the node fields that can change the result
  *  (`type`, `queueKind`, `deliveryRole`, and whether a `deadLetters` edge exists) rather than on
  *  node position, so dragging a node doesn't recompute this every animation frame. */
+/**
+ * Mark as proposed / Mark as existing, for the shapes and connectors named: each offered while any
+ * of them could take it. Only architecture shapes carry the mark (`document/proposed.ts`); one undo
+ * step through `editorStore.markProposed`.
+ */
+function proposedCommands(ctx: CommandContext, ids: { nodes: readonly string[]; edges: readonly string[] }): Command[] {
+  // A context built for one question (a test, a preview) may carry no UI: then nothing is read-only.
+  if (ctx.ui?.readOnly) return [];
+  const { markable, proposed } = proposedStanding(ctx.editor.document, ids);
+  if (markable === 0) return [];
+  const commands: Command[] = [];
+  if (proposed < markable) {
+    commands.push({
+      id: 'mark-proposed',
+      title: 'Mark as proposed',
+      group: 'selection',
+      keywords: ['proposed', 'proposal', 'planned', 'future', 'to be', 'change', 'sketch', 'new', 'draft', 'not built'],
+      hint: 'A change someone proposes, not part of what exists',
+      run: (inner) => void inner.editor.markProposed(ids, true),
+    });
+  }
+  if (proposed > 0) {
+    commands.push({
+      id: 'mark-existing',
+      title: 'Mark as existing',
+      group: 'selection',
+      keywords: ['existing', 'exists', 'built', 'current', 'as is', 'accept', 'unpropose'],
+      hint: 'Part of what exists',
+      run: (inner) => void inner.editor.markProposed(ids, false),
+    });
+  }
+  return commands;
+}
+
 export function primaryCommandsFor(ctx: CommandContext, node: DraftNode): Command[] {
   // Offered first wherever it applies: once a shape has architecture inside it, going in is the
   // likeliest thing anyone wants from it. A shape that merely *could* hold one still gets the
   // action, just after whatever else it offers — nothing about it says "fill me in".
-  const inside = canLookInside(ctx, node) ? [lookInsideCommand(node)] : [];
+  const inside = canLookInside(ctx, node) ? [lookInsideCommand(ctx, node)] : [];
   if (node.type === 'queue') return [...inside, ...queueQuickCommands(ctx, node)];
   if (node.type === 'service') {
     const quick = serviceQuickCommands(node, viewLevel(ctx.editor));
-    return hasInside(node) ? [...inside, ...quick] : [...quick, ...inside];
+    return inside[0]?.primary ? [...inside, ...quick] : [...quick, ...inside];
   }
   if (node.type === 'group') return [boundaryUngroupCommand()];
   if (node.type === 'sequence') return sequenceQuickCommands(node).filter((command) => command.primary);
@@ -1700,8 +1901,14 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
     });
   }
   if (canLookInside(ctx, node)) {
-    commands.push(lookInsideCommand(node));
+    commands.push(lookInsideCommand(ctx, node));
   }
+  // The same thing drawn in another view. A part that is drawn again leads with where else it is;
+  // for one that is not, the single way to draw it again waits at the end of the list, so the
+  // commands a shape has always had keep the order they had.
+  const drawing = drawingCommands(ctx, node);
+  const drawnAgain = drawing.some((command) => command.id === WHERE_ELSE);
+  if (drawnAgain) commands.push(...drawing);
   const attachmentCount = node.attachments?.length ?? 0;
   if (attachmentCount < LIMITS.maxAttachmentsPerNode) {
     commands.push(
@@ -1737,6 +1944,9 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
           },
         ]
       : []),
+    // What is around a part, by any relation where lineage follows data alone; one way at a time;
+    // and the flows that pass over it. Only for a part, and only where the drawing has an answer.
+    ...exploreCommands(ctx, node),
     {
       id: 'duplicate',
       title: 'Duplicate',
@@ -1778,6 +1988,8 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
   commands.push(deleteCommand('Delete'));
   const keepingLines = deleteKeepingLinesCommand(ctx);
   if (keepingLines) commands.push(keepingLines);
+  if (!drawnAgain) commands.push(...drawing);
+  commands.push(...proposedCommands(ctx, { nodes: [node.id], edges: [] }));
   return commands;
 }
 
@@ -2147,6 +2359,7 @@ export function edgeCommands(ctx: CommandContext, edge: DraftEdge): Command[] {
   commands.push(...cutConnectorCommands(ctx, edge));
   // Nowhere left to add it: every flow already has it or is full, and no room for a new one.
   if (flowsAvailable.length === 0 && !canStartFlow) return commands.filter((command) => command.id !== 'edge-add-to-flow');
+  commands.push(...proposedCommands(ctx, { nodes: [], edges: [edge.id] }));
   return commands;
 }
 
@@ -2266,6 +2479,7 @@ export function multiCommands(ctx: CommandContext): Command[] {
   commands.push(deleteCommand('Delete selection'));
   const keepingLines = deleteKeepingLinesCommand(ctx);
   if (keepingLines) commands.push(keepingLines);
+  commands.push(...proposedCommands(ctx, { nodes: selection.nodes, edges: selection.edges }));
   return commands;
 }
 
@@ -2437,7 +2651,7 @@ function collabCommands(): Command[] {
  * An allowlist rather than a per-command flag, so a command added later is hidden from a shared
  * diagram until someone decides it is safe there: `editorStore.apply` refuses every change while
  * `uiStore.readOnly` is set, so an edit command offered anyway only does nothing, or says why not.
- * Stage options are not listed: a read-safe command's picker (Present flow…, Copy source as…) is
+ * Stage options are not listed: a read-safe command's picker (Present flow…, Switch flow…) is
  * read-safe by construction.
  */
 const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
@@ -2450,6 +2664,10 @@ const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   'seq-present',
   // Open points: the panel and Focus are views; raising or resolving one is not.
   'open-points',
+  // What the diagram is connected to and what was read from it: a view. Connecting one is not.
+  'sources',
+  // A list of what the drawing says, and a way to each part: it changes nothing.
+  'checks',
   'open-points-focus',
   // Camera, depth and spotlight — all transient view state.
   'fit',
@@ -2464,7 +2682,16 @@ const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   'junction-follow',
   'junction-back',
   'junction-forward',
+  // So does going to where else a part is drawn. Drawing it again, or making it its own thing, does not.
+  WHERE_ELSE,
   'spotlight',
+  // Lineage lights where a shape's data comes from and goes: a focus, like the spotlight.
+  'show-lineage',
+  // Questions asked of one part light their answer and change nothing: a focus, or a flow's lens.
+  AROUND,
+  REACHES,
+  REACHED_BY,
+  FLOWS,
   'focus-exit',
   'select-all',
   'select-contents',
@@ -2478,7 +2705,6 @@ const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   'export-selection',
   'copy-image',
   'copy-svg',
-  'copy-source',
   'copy-share-link',
   // The app's own panels and dialogs.
   // Collaborate is how a view-only collaborator sees who is here and leaves; following and leaving
@@ -2493,6 +2719,8 @@ const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   'shortcuts',
   'open-docs',
   'about',
+  'whats-new',
+  'release-history',
 ]);
 
 /** Whether `command` leaves the document as it is — what a shared (read-only) diagram may offer. */
@@ -2559,8 +2787,6 @@ function editCommands(ctx: CommandContext): Command[] {
     ...viewCommands(ctx),
     ...arrangeSelectionCommands(ctx),
     ...canvasCommands(ctx),
-    // The companion runs the person's own coding agent, which only the desktop app can start.
-    ...(__DESKTOP__ && hostKind() === 'desktop' ? [companionCommand(ctx)] : []),
   ];
 }
 
@@ -2574,17 +2800,6 @@ export function inkCommands(ctx: CommandContext): Command[] {
   // `?? []`: the shortcut sheet builds its catalogue from a stand-in context that predates sketches.
   const chosen = ctx.ui.inkSelection ?? [];
   if (chosen.length > 0) {
-    commands.push({
-      id: 'ink-convert',
-      title: 'Convert to shape',
-      group: 'selection',
-      keywords: ['smart ink', 'recognise', 'recognize', 'sketch', 'drawing', 'shape', 'connector', 'clean up'],
-      hint: 'Turn the chosen sketch into a shape or connector',
-      run: (inner) => {
-        const zoom = inner.editor.liveViewport?.zoom ?? inner.editor.document.viewport.zoom;
-        void convertStrokes(inner.ui.inkSelection, zoom);
-      },
-    });
     commands.push({
       id: 'ink-delete',
       title: chosen.length === 1 ? 'Erase stroke' : 'Erase strokes',
@@ -2616,31 +2831,12 @@ export function inkCommands(ctx: CommandContext): Command[] {
 export function pencilCommands(ctx: CommandContext): Command[] {
   if (ctx.ui.readOnly) return [];
   const commands: Command[] = [];
-  const pick = (tool: PencilTool, smart?: boolean) => (inner: CommandContext) => {
-    if (smart !== undefined && smart !== inner.ui.inkPrefs?.smart) {
-      if (!smart) cancelSmartInk();
-      inner.ui.setInkPrefs({ smart });
-    }
-    inner.ui.setPencil(tool);
-  };
+  const pick = (tool: PencilTool) => (inner: CommandContext) => inner.ui.setPencil(tool);
   commands.push(
-    { id: 'pencil-sketch', title: 'Sketch', group: 'create', keywords: ['pencil', 'pen', 'draw', 'freehand', 'annotate', 'ink', 'handwriting'], hint: 'Draw freehand over the diagram', shortcut: 'P', run: pick('pen', false) },
-    { id: 'pencil-smart', title: 'Smart Ink', group: 'create', keywords: ['pencil', 'pen', 'draw', 'recognise', 'recognize', 'shapes', 'sketch to diagram'], hint: 'Draw rough shapes and arrows; they become real ones', run: pick('pen', true) },
-    { id: 'pencil-highlighter', title: 'Highlighter', group: 'create', keywords: ['pencil', 'marker', 'highlight', 'emphasis', 'annotate'], shortcut: 'H', run: pick('highlighter') },
-    { id: 'pencil-eraser', title: 'Eraser', group: 'create', keywords: ['pencil', 'erase', 'rubber', 'remove sketch'], shortcut: 'E', run: pick('eraser') },
+    { id: 'pencil-sketch', title: 'Sketch', group: 'create', glyph: 'pencil', keywords: ['pencil', 'pen', 'draw', 'freehand', 'annotate', 'ink', 'handwriting'], hint: 'Draw freehand over the diagram', shortcut: 'P', run: pick('pen') },
+    { id: 'pencil-highlighter', title: 'Highlighter', group: 'create', glyph: 'highlighter', keywords: ['pencil', 'marker', 'highlight', 'emphasis', 'annotate'], shortcut: 'H', run: pick('highlighter') },
+    { id: 'pencil-eraser', title: 'Eraser', group: 'create', glyph: 'eraser', keywords: ['pencil', 'erase', 'rubber', 'remove sketch'], shortcut: 'E', run: pick('eraser') },
   );
   return commands;
 }
 
-/** Opens Nodi, the agent companion, or puts it back to rest. Desktop only (see `editCommands`). */
-export function companionCommand(ctx: CommandContext): Command {
-  return {
-    id: 'companion',
-    title: 'Nodi',
-    group: 'canvas',
-    keywords: ['ai', 'agent', 'companion', 'claude', 'codex', 'assistant', 'chat', 'prompt', 'ask'],
-    hint: ctx.ui.companionOpen ? 'Showing' : 'Ask your coding agent',
-    shortcut: `${MOD_SYMBOL} J`,
-    run: (inner) => inner.ui.setCompanionOpen(!inner.ui.companionOpen),
-  };
-}

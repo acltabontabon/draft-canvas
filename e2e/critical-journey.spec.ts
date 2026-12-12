@@ -1,6 +1,6 @@
 import { openGallery } from './library';
 import { expect, test, type Page } from '@playwright/test';
-import { armTool, cameraAtRest, newCanvas, nextFrames, reopenAfterReload, toggleFlows, presentButton } from './canvas';
+import { armTool, cameraAtRest, newCanvas, nextFrames, reopenAfterReload, revealedHandle, toggleFlows, presentButton } from './canvas';
 import { readFileSync, existsSync } from 'node:fs';
 
 /**
@@ -73,9 +73,7 @@ async function clickEdgeBetween(page: Page, edgeIndex: number) {
 /** Drags from a node's right-hand handle onto another node. */
 async function connect(page: Page, fromIndex: number, toIndex: number) {
   const source = page.locator('.dc-node').nth(fromIndex);
-  await page.mouse.move(1, 1); // WebKit refreshes hover only on real movement (see e2e/canvas.ts)
-  await source.hover();
-  const handle = (await source.locator('.dc-handle').nth(1).boundingBox())!;
+  const handle = await revealedHandle(page, source);
   const target = (await page.locator('.dc-node').nth(toIndex).boundingBox())!;
 
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
@@ -260,10 +258,12 @@ test.describe('Draft Canvas', () => {
 
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await openGallery(page);
-    await expect(page.getByRole('heading', { name: 'Recently edited' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Everything', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: /^Delete Payment Flow/ }).click();
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.locator('.dc-ws-card', { hasText: 'Payment Flow' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    await expect(page.locator('.dc-ws-card', { hasText: 'Payment Flow' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
     // The last canvas gone returns to the Living Canvas and the project invitation.
     await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
     await expect(page.getByRole('tablist')).toHaveCount(0);

@@ -11,7 +11,7 @@ import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../../lib/isEditableTar
 import { useThemeValue } from '../../theme/useTheme';
 import { Fingerprint } from '../Library/Fingerprint';
 import { useUiStore } from '../../store/uiStore';
-import { backOut, lookInside } from '../../commands/depthNavigation';
+import { backOut, lookBeside, lookInside } from '../../commands/depthNavigation';
 
 /**
  * Where you are in the architecture — as planes.
@@ -271,7 +271,6 @@ function BesideRooms({ tint, go }: { tint: Tint; go: Go }) {
   const here = useEditorStore((state) => state.path[state.path.length - 1]);
   const above = useEditorStore((state) => roomAt(state, state.path.length - 1)?.nodes ?? NO_NODES);
   const beside = useMemo(() => above.filter((node) => node.id !== here && hasInside(node)), [above, here]);
-  const depth = useEditorStore((state) => state.path.length);
   if (beside.length === 0) return null;
   return (
     <Row items={beside} limit={ROW_SHOWN - 1}>
@@ -281,14 +280,9 @@ function BesideRooms({ tint, go }: { tint: Tint; go: Go }) {
           node={node}
           kind="beside"
           tint={tint}
-          onGo={() =>
-            go(async () => {
-              await backOut(depth - 1);
-              // The room above has to be drawn before the shape can be looked into from it.
-              await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-              await lookInside(node.id);
-            })
-          }
+          // One journey, however it is flown: out and in again as two moves left two places on the
+          // history and, while presenting, told the room above for the two frames between.
+          onGo={() => go(() => lookBeside(node.id))}
         />
       )}
     </Row>

@@ -29,6 +29,7 @@ import {
   type PublishPlan,
 } from '../../remoteHistory';
 import { useDesktopState } from '../../useDesktop';
+import { OriginalsRow } from './OriginalsRow';
 
 /**
  * Settings → History on the desktop: the shared page, then its two optional Git features. Each is
@@ -36,7 +37,7 @@ import { useDesktopState } from '../../useDesktop';
  */
 export function DesktopHistorySettings() {
   return (
-    <HistorySettings>
+    <HistorySettings storage={<OriginalsRow />}>
       <GitFeatures />
     </HistorySettings>
   );

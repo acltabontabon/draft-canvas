@@ -7,7 +7,7 @@ descriptions themselves are the contract; this is the working knowledge around t
 
 | Step | Call | Keep |
 | --- | --- | --- |
-| Look up unfamiliar layout guidance | `get_capabilities({topics: ["readability"]})` | — |
+| Look up the types, or layout guidance | `get_capabilities({topics: ["types"]})`, `{topics: ["readability"]}` | — |
 | Find an existing diagram | `list_diagrams({query: "<system name>"})` | `diagramId`, `revision` |
 | Read it | `read_diagram({diagramId, view?: {inside: [...]}})` | ids, `revision` |
 | Draw it | `create_diagram({requestId, title, …, open: true})` | `diagramId`, `revision` |
@@ -41,8 +41,10 @@ A create or update answers with:
   notes and code attached to shapes or connectors throughout the file. A zero `notes` count does
   not mean attached notes were lost; read with `include: ["fullText"]` to inspect them.
 - `revision` — pass it as `expectedRevision` next time.
-- `quality` — `errors` (a create is refused unless `layout.allowDegraded`; an update with errors is
-  refused) and `warnings` such as a connector that jogs sideways. A warning is worth a look, not always a change.
+- `quality` — `errors` (a create with one is refused; an update is refused only for what it brings
+  in or makes worse — what the view already had is a warning, "already there before this change")
+  and `warnings`, such as a connector that jogs sideways or a caption no repair could move clear. A
+  warning is worth a look, not always a change.
 - `legibility` — `crossings` (and `crossed`, the pairs of relationships that cross), plus connectors
   that detour or cut through a boundary they're not in, connectors no clear line could be drawn for
   (`unresolved`) and shape sides too crowded to give each end its own point (`crowded`):
@@ -51,8 +53,22 @@ A create or update answers with:
 - `pinned` (create) — connector ends the layout kept pinned because an automatic end would draw them
   differently. Every other end is automatic: it faces its shape and follows it when the person moves
   shapes, so leave ends alone unless the person wants one fixed.
-- `advisories` — sentences naming what in the request to change, often with the exact ops. At most
-  ten on a create, five on an update; `advisoriesDropped` counts the rest.
+- `legibility` also carries, only when found: `hiddenCaptions` (a connector's words cut short or
+  left out: shorten the label, or arrange for a longer gap), `stackedNames` (a name wrapped into a
+  column: shorten it), `columnCards` (a description held as a column of short lines: shorten it or
+  move it to a note), `largeGlyphs` (a shape drawn clearly larger than its kind), `heavyHeaders`
+  and `smallOverview` (the view fitted to a laptop screen is too small to read: split it, or move
+  detail inside).
+- `quality.warningProblems` on an update — where what you added landed badly: `far-added` (far
+  from everything it connects to), `off-path` (a step put between two shapes with no room between
+  them), `backward` (a connector to it points against the way the view reads), `long-connector`,
+  `disturbed` (a connector that was there now goes round or across another). The receipt's
+  `suggestedOp` is the arrange that fixes them: send it in the next `update_diagram`.
+- `advisories` — sentences naming what in the request to change, often with the exact ops: a plain
+  `service` named for a kind ("Orders API") with the update that gives it that kind; a connector
+  that runs round the view with the pair of linked junctions that replaces it; a boundary of
+  externals to ungroup; detail to move inside. At most ten on a create, five on an update;
+  `advisoriesDropped` counts the rest.
 
 Create and arrange already try bounded routing repairs, then polish avoidable crossings and detours
 without moving shapes again or sacrificing readable neighbours and shared trunks. Manual routes
@@ -64,8 +80,9 @@ polish rounds, tell the person what you would still change.
 
 ## Look before you finish
 
-`render_diagram` returns the PNG the person would export. For a new map, render the top view and
-each inside view that needs a visual check. For edits, render affected regions when placement,
+`create_diagram` returns a PNG of the top view with its receipt, and `render_diagram` returns the
+PNG the person would export of any view. For a new map, look at the picture that came back and
+render each inside view that needs a visual check. For edits, render affected regions when placement,
 routing or legibility needs visual verification. A clean receipt verifies routine text or metadata edits.
 Judge it as a reader:
 
@@ -126,9 +143,12 @@ A route end is a side (pinned at its middle), `{side, offset}` (pinned exactly, 
 face away; `set.route: null` makes both ends automatic and drops the bends. `read_diagram` with
 `include: ["geometry"]` gives each relationship's `pins` (an end missing there is automatic) and a
 `status` when its line couldn't be drawn clear.
-A new element is placed beside what it connects to; existing ones never move unless you arrange
-or `set.place` them. A flow's steps keep their captions and highlights when `set.steps` keeps their
-relationship.
+A new element is placed beside what it connects to; existing ones stay unless you arrange or
+`set.place` them. One exception: a step added between two connected elements (add `gw` with
+`web → gw` and `gw → api`, and remove `web → api`, in one request) opens a gap for itself, and what
+stands past it slides along. The receipt's `madeRoom` lists what slid; `layout: {makeRoom: false}`
+keeps everything where it is. A flow's steps keep their captions and highlights when `set.steps`
+keeps their relationship.
 
 ## Linked junctions
 
@@ -141,7 +161,8 @@ again at another may be sent to each view separately; the link joins them.
   One that joins an existing group (an `add` with `link`, or `set.link`) takes the group's label.
 - `read_diagram` returns each junction's `link`, and `linkedJunctions: [{link, label, places:
   [{id, view}]}]` for every group on the page. `query` finds junctions by their link too.
-- `rename_element` renames a linked group by its label when no other shape carries that label.
+- A rename by label (`update_diagram` with `rename: {from, to}`) renames a linked group by its label
+  when no other shape carries that label.
 - `link` on anything but a junction is refused. A link adds no relationship; draw the lines to and
   from each junction as usual.
 
@@ -156,8 +177,8 @@ Read the message and any `hint` before trying again.
 | `DUPLICATE_ID` | An id is taken (ids are file-wide) | Rename it |
 | `UNSUPPORTED_TYPE` | Unknown element type | Use a listed type, or set `fallbackType` |
 | `DUPLICATE_TITLE` | A diagram with that title exists | Update that one, or ask the person; `allowDuplicateTitle` only on their say-so |
-| `LAYOUT_FAILED` | No readable layout | Fewer elements per view (move detail inside), or send `layout: {allowDegraded: true}` and fix after |
-| `LAYOUT_CONSTRAINED` | A new element didn't fit beside its neighbours. A problem in another view (a linked junction renamed there) names that view and has no `suggestedOp` | Add the `suggestedOp` (an arrange) to the same update. Another view: arrange it in a request with that `view` first, then resend |
+| `LAYOUT_FAILED` | No readable layout. `details.problems` says what (`kind`, `class`, `ids`); `details.recovery` says what to change: most often `move-inside`, a boundary to draw one level down (one element for it here, its members in that element's inside view, the boundary kept) | Change what `recovery` names, then resend; the same request gives the same answer. Never drop boundaries, elements or labels to get through. There is no `allowDegraded`: it was removed |
+| `LAYOUT_CONSTRAINED` | The change brings in, or makes materially worse, a problem with what is drawn (problems the view already had don't count). A problem in another view (a linked junction renamed there) names that view and has no `suggestedOp` | Add the `suggestedOp` (an arrange) to the same update, or what `details.recovery` names. Another view: arrange it in a request with that `view` first, then resend |
 | `REVISION_CONFLICT` | The person edited meanwhile | `read_diagram`, rebuild the change on the new revision; or `onConflict: "rebase"` when your change doesn't touch what they edited |
 | `LIMIT_EXCEEDED` | Too much in one request | Split it into a create plus updates |
 | `OUT_OF_SCOPE` | Folder not enabled; an id outside the `scope` you passed; or something the change would carry past it (a linked junction's group, a connector a retyped shape re-infers), which the message names | Folder: tell the person which one to tick in Settings → AI agents. Scope: pass only ids from `read_selection`; for what a change carries, take those ids into the scope or leave `scope` out |
@@ -173,7 +194,6 @@ Read the message and any `hint` before trying again.
 | `CONTAINMENT_CYCLE` | A boundary would end up inside itself, or an owner inside its own view | Pick another parent or owner |
 | `REQUEST_ID_MISMATCH` | That id belongs to another request | Use the original payload to check its outcome. Use a fresh UUID for a separate change |
 | `CANCELLED` | The person stopped the request | Ask before sending it again |
-| `PROPOSAL_ONLY`, `RUN_LIMIT` | In a Nodi run: changes go through review, and only to the run's diagram | Send the same ops with `submit_proposal`; work only on that diagram |
 | `UNSUPPORTED` | The app doesn't draw it that way: a second ordinary relationship in one direction, a self-loop, a behaviour the pairing doesn't offer, `link` or `replicas` on the wrong shape, a type change across shapes. The message says what to send instead. Rarely, the file itself can't be read as a diagram | Change the request as the message says and resend. A file that can't be read: tell the person, and don't overwrite it |
 
 Never answer a failed update by creating a new diagram.

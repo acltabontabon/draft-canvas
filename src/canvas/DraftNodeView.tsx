@@ -3,7 +3,13 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { NodeResizer, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import { displayNameFor, maxSizeFor } from '../document/factory';
 import { lensNodeTier, nodeTierInPlayback, type ExplainTier } from '../document/flow';
+import { REVEAL_MOST_MS } from '../camera/moves';
+import { motionMs, prefersReducedMotion } from '../lib/motion';
+import { nodeBuildUp, nodeRevealWait, type RevealWait } from '../presentation/buildUp';
 import { stepContextOf } from '../presentation/stepContext';
+import { arrivalFor, waitForArrival } from '../presentation/stepSignal';
+import { useHeldForLanding } from './buildUpArrival';
+import { selectionFlipped } from './bulkSelection';
 import { normalizeNoteText } from '../document/noteText';
 import { anchorBandOf, bandSpan, bandWords } from '../document/queueGeometry';
 import type { DraftNode } from '../document/types';
@@ -12,6 +18,7 @@ import {
   NOTE_ACCENTS,
   NOTE_AUTO_MAX_HEIGHT,
   TEXT_AUTO_MAX_HEIGHT,
+  actorFigureBox,
   boundaryTitleX,
   describeContext,
   describeNode,
@@ -38,7 +45,11 @@ import { isNodeFocused, lensFlow, useEditorStore, type EditorStore } from '../st
 import { accentOf, type Theme } from '../render/theme/tokens';
 import { selectNode } from '../store/selectors';
 import { junctionPeerCount } from '../store/junctions';
+import { drawingPeerCount } from '../store/appearances';
+import { sameMarkPlace } from './sameMark';
+import '../styles/appearances.css';
 import { useUiStore } from '../store/uiStore';
+import { useAuthoring } from '../store/authoring';
 import { useDiagramStyle } from './useDiagramStyle';
 import { useThemeValue } from '../theme/useTheme';
 import { SvgSurface } from './SvgSurface';
@@ -74,9 +85,33 @@ const EMPHASIS_BLEED = 12;
 export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, height }: NodeProps) {
   const node = useEditorStore((state) => selectNode(state.document, id));
   const mode = useEditorStore((state) => state.mode);
+  // Whether the diagram is being drawn (`store/authoring.ts`): two booleans, so a shape re-renders
+  // only when the answer changes. `mode` is asked only by what presenting itself changes.
+  const authoring = useAuthoring();
   // A string, not an object: the selector runs for every node on every store
   // change, and only the nodes whose tier actually flips re-render.
   const explainTier = useEditorStore((state) => explainTierFor(state, id));
+  // A flow built up as it is told: not in the picture yet, or just come into it (`presentation/buildUp.ts`).
+  const toldBuildUp = useEditorStore((state) => nodeBuildUp(state, id));
+  // A shape an arriving connector points at appears as the line reaches it, not ahead of it. Only
+  // on the way in (unseen, then arriving), and let go of once the reveal is over, so nothing the
+  // step does afterwards is held back by it.
+  const revealWait = useEditorStore((state) => nodeRevealWait(state, id));
+  // The step a walkthrough lands on in a new room mounts this shape already arriving. One that
+  // waits for a line is kept out of the picture until the room has landed and then comes in as
+  // below (`buildUpArrival.ts`); one that waits for nothing is simply there with the room.
+  const buildUp = useHeldForLanding('node', id, toldBuildUp === 'arriving' && revealWait !== null) ? 'unseen' : toldBuildUp;
+  const [buildUpBefore, setBuildUpBefore] = useState(buildUp);
+  const [waitingFor, setWaitingFor] = useState<RevealWait | null>(null);
+  if (buildUpBefore !== buildUp) {
+    setBuildUpBefore(buildUp);
+    setWaitingFor(buildUpBefore === 'unseen' && buildUp === 'arriving' && !prefersReducedMotion() ? revealWait : null);
+  }
+  useEffect(() => {
+    if (!waitingFor) return;
+    const timer = window.setTimeout(() => setWaitingFor(null), motionMs(REVEAL_MOST_MS));
+    return () => window.clearTimeout(timer);
+  }, [waitingFor]);
   // Its part in the step being explained (where the signal leaves from, where it arrives, or the
   // boundary it crosses) — a string, for the same reason as the tier; `null` everywhere else.
   const explainRole = useEditorStore((state) => explainRoleFor(state, id));
@@ -89,6 +124,16 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     if (role === 'source') return 'source';
     return null;
   });
+  // How the step's signal lands here (`presentation/interaction.ts`): a string, and `null` for
+  // every shape nothing is on its way to.
+  const arrival = useEditorStore((state) => arrivalFor(state, id));
+  // Where the connector on its way here waits for another of the step to land first, the answer
+  // waits with it: a number, 0 for nearly every shape.
+  const arrivalWait = useEditorStore((state) => waitForArrival(state, id));
+  // A step landed on in another room is told when the room is there (see `DraftEdgeView`): the
+  // arrival is keyed again as the room lands, so it answers the signal that then sets off.
+  // `false` for every shape nothing is on its way to, so a room change re-renders only those.
+  const heldForLanding = useUiStore((state) => emphasisKey !== null && emphasisKey !== 'source' && state.presentation.crossing);
   // During an outage walk: what the outage does to this shape — a string out of the room's one
   // memoized reading (`store/outage.ts`), so only the shapes whose state changes re-render.
   const outageReading = useEditorStore((state) => outageNodeReading(state, id));
@@ -109,7 +154,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   const reconnectHandle = useUiStore((state) => state.reconnectHoverTarget === id ? state.reconnectHoverHandle : null);
   const isReconnectTarget = useUiStore((state) => state.reconnectHoverTarget === id);
   const jumpFlash = useUiStore((state) => state.jumpFlashId === id);
-  const pointed = useUiStore((state) => state.pointedIds?.has(id) ?? false);
+  // A move its position lock just refused. A boolean per shape, from one set lookup.
+  const lockRefused = useUiStore((state) => state.lockRefused?.has(id) ?? false);
   const traced = useUiStore((state) => state.traceIds?.has(id) ?? false);
   const settling = useSettle(id);
   // Just placed, pasted, undone back or added by someone else: settles in once. Changed in place by
@@ -130,6 +176,10 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // (`store/junctions.ts`). Canvas chrome only: an export draws the Junction and its label.
   const linkPeers = useEditorStore((state) => junctionPeerCount(state, node?.link));
   const linkPointed = useUiStore((state) => state.junctionPeerLink !== null && state.junctionPeerLink === node?.link);
+  // A part drawn in more than one view (`DraftNode.same`): how many other drawings it has. One
+  // comparison for a shape that is its own thing, two lookups for one that is not
+  // (`store/appearances.ts`). Canvas chrome only, like the ring: no export draws the mark.
+  const samePeers = useEditorStore((state) => drawingPeerCount(state, node?.same));
 
   const [editing, setEditing] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
@@ -180,16 +230,16 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     [],
   );
 
-  // Handles move with the node's size, so React Flow has to re-measure them — when the size changes,
-  // not when the node mounts: React Flow measures a new node itself, every node that appeared in one
-  // batch. Asking here on mount as well made opening a diagram one store update per node, and every
-  // update re-runs every handle's and connector's selector: a 2.2 s freeze opening 500 shapes, 9 s at 1,000.
-  const measuredSize = useRef<string | null>(null);
-  useEffect(() => {
-    const size = `${node?.width}x${node?.height}`;
-    if (measuredSize.current !== null && measuredSize.current !== size) updateNodeInternals(id);
-    measuredSize.current = size;
-  }, [id, node?.width, node?.height, updateNodeInternals]);
+  // Many shapes selected or cleared at once skip their handles' fade (`bulkSelection.ts`). Said from
+  // a layout effect, so the canvas is marked in the commit that changes the shapes; never on mount,
+  // where nothing fades.
+  const shapeRef = useRef<HTMLDivElement>(null);
+  const wasSelected = useRef(Boolean(selected));
+  useLayoutEffect(() => {
+    if (wasSelected.current === Boolean(selected)) return;
+    wasSelected.current = Boolean(selected);
+    selectionFlipped(shapeRef.current);
+  }, [selected]);
 
   // `Enter` asks a node to start editing — there is no ref-based imperative
   // API into this memoized component, so a transient id in `uiStore` is the
@@ -198,8 +248,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   useEffect(() => {
     if (!editRequested) return;
     useUiStore.getState().requestEdit(null);
-    if (mode !== 'present' && useUiStore.getState().readOnly === null) setEditing(true);
-  }, [editRequested, mode]);
+    if (authoring) setEditing(true);
+  }, [editRequested, authoring]);
 
   useLayoutEffect(() => {
     if (!editing) return;
@@ -320,6 +370,26 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     [bandTop, bandBottom, bandLeft, bandRight, bandGlyphTop, effectiveWidth, acrossStart, acrossLength],
   );
 
+  // Handles move with the node's size, so React Flow has to re-measure them — when the size changes,
+  // not when the node mounts: React Flow measures a new node itself, every node that appeared in one
+  // batch. Asking here on mount as well made opening a diagram one store update per node, and every
+  // update re-runs every handle's and connector's selector: a 2.2 s freeze opening 500 shapes, 9 s at 1,000.
+  //
+  // They also move, or change in number, in a box that stays the same size: a glyph grows into the
+  // room its words leave, a shape becomes another kind. React Flow keeps what it measured while the
+  // box is the same (`projection.ts` carries it along), so it is told of those here too. Not while
+  // the box is being resized by hand: its own observer measures every frame of that.
+  const handleCount = handleAnchorsOf(node?.type).length;
+  const settledSize = node !== undefined && effectiveWidth === node.width && effectiveHeight === node.height;
+  const measuredAs = useRef<{ size: string; styles: unknown; count: number } | null>(null);
+  useEffect(() => {
+    if (!settledSize) return;
+    const size = `${effectiveWidth}x${effectiveHeight}`;
+    const last = measuredAs.current;
+    if (last !== null && (last.size !== size || last.styles !== handleStyles || last.count !== handleCount)) updateNodeInternals(id);
+    measuredAs.current = { size, styles: handleStyles, count: handleCount };
+  }, [id, effectiveWidth, effectiveHeight, handleStyles, handleCount, settledSize, updateNodeInternals]);
+
   /**
    * React Flow passes a fresh `positionAbsoluteX`/`positionAbsoluteY` prop into
    * every node component on every frame of a drag, even though this component
@@ -344,6 +414,15 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     [participants],
   );
   const participantIcons = useTechnologyRevision(participantTechnologies);
+  // Where the mark of a part drawn in more than one view stands on this shape: on what is drawn,
+  // from the geometry its handles use (`sameMark.ts`). Worked out only for a drawing that has
+  // others, and only when the shape itself changes; handed to the stylesheet as two variables.
+  const drawnAgain = samePeers > 0;
+  const sameMark = useMemo(
+    () => (drawnAgain && liveNode ? sameMarkPlace(liveNode, () => actorFigureBox(liveNode, describeContext(theme, diagramStyle))) : null),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- see the comment on `liveNode` above.
+    [drawnAgain, liveNode, theme, diagramStyle],
+  );
   const shapes = useMemo(() => {
     if (!liveNode) return [];
     beginClipScope(liveNode.id);
@@ -404,16 +483,18 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
 
   // Doesn't depend on `node`, so — like `shapes` above — this is computed and its effect run
   // unconditionally, ahead of the `!node` early return below.
-  // A view-only collaborator's copy refuses every change, so it offers no handles to make one.
-  const viewOnly = useUiStore((state) => state.readOnly !== null);
-  const readOnly = mode === 'present' || viewOnly;
+  // A diagram that is being read (the viewer) or presented refuses every change, so it offers no
+  // handles to make one.
+  const readOnly = !authoring;
+  // Position-locked (`DraftNode.held`), where the diagram can be edited: the only place it shows.
+  const held = node?.held === true && !readOnly;
 
   // The same geometry the display list above was drawn from (it is kept by the sequence's identity),
   // so every target sits exactly on what it is for.
   const sequenceLayout = useMemo(
-    () => (isSequence && liveNode && mode !== 'present' && (hovered || selected || sequenceBusy) ? sequenceLayoutFor(liveNode, describeContext(theme, diagramStyle)) : null),
+    () => (isSequence && liveNode && authoring && (hovered || selected || sequenceBusy) ? sequenceLayoutFor(liveNode, describeContext(theme, diagramStyle)) : null),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `participantIcons` is the redraw signal for loaded logos.
-    [isSequence, liveNode, mode, hovered, selected, sequenceBusy, theme, diagramStyle, participantIcons],
+    [isSequence, liveNode, authoring, hovered, selected, sequenceBusy, theme, diagramStyle, participantIcons],
   );
 
   // `NodeResizer` below is only rendered while `!readOnly`, so switching to Presentation Mode
@@ -424,12 +505,13 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // history entry created for any of them, until an unrelated resize happened to close it. This
   // finishes the gesture the same way `onResizeEnd` would.
   useEffect(() => {
-    if (readOnly && resizing) {
+    // A position lock takes the handles away the same way (`node.held`, below).
+    if ((readOnly || held) && resizing) {
       useEditorStore.getState().endInteraction();
       useUiStore.getState().setInteractionActive(false);
       setResizing(false);
     }
-  }, [readOnly, resizing]);
+  }, [readOnly, held, resizing]);
   // Same bracket, closed from the other direction: the node itself unmounting mid-resize (deleted
   // by a key press, or by undo in another path) also skips `onResizeEnd`.
   useEffect(() => {
@@ -509,6 +591,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
 
   return (
     <div
+      ref={shapeRef}
       className="dc-node"
       // Named for assistive tech from what this component already has — React Flow's wrapper carries
       // no role of its own here (nodes are not DOM tab stops; see `Canvas.tsx`'s `nodesFocusable`),
@@ -516,12 +599,17 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       // chip and the text field inside stay reachable.
       role="group"
       aria-label={nodeReading(node)}
+      // Not in a built-up picture yet, so not in the tree either: the stylesheet hides it once its
+      // fade has run (`canvas.css`, "build-up"), and this says so from the first moment.
+      aria-hidden={buildUp === 'unseen' ? true : undefined}
       data-type={node.type}
       data-selected={selected ? 'true' : undefined}
       data-explain-active={explainTier === 'active' ? 'true' : undefined}
       data-explain-shown={explainTier === 'shown' ? 'true' : undefined}
       data-explain-role={explainRole === 'crossed' ? undefined : (explainRole ?? undefined)}
       data-explain-crossed={explainRole === 'crossed' ? 'true' : undefined}
+      data-buildup={buildUp ?? undefined}
+      data-reveal={waitingFor ?? undefined}
       data-focused={focused ? 'true' : undefined}
       data-lens-member={lensMember ? 'true' : undefined}
       data-outage={outageReading ?? undefined}
@@ -530,11 +618,13 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       data-drag-capsule={capsule ? 'true' : undefined}
       data-reconnect-target={isReconnectTarget ? 'true' : undefined}
       data-jump-flash={jumpFlash ? 'true' : undefined}
-      data-pointed={pointed ? 'true' : undefined}
       data-traced={traced ? 'true' : undefined}
-      data-held={node.held ? 'true' : undefined}
+      // Editor chrome: a diagram being read or presented shows nothing of a position lock.
+      data-held={held ? 'true' : undefined}
+      data-lock-refused={lockRefused && held ? 'true' : undefined}
       data-link={node.link ? (linkPeers > 0 ? 'linked' : 'waiting') : undefined}
       data-link-pointed={node.link && linkPointed ? 'true' : undefined}
+      data-same={samePeers > 0 ? 'true' : undefined}
       data-settle={settling ? 'true' : undefined}
       data-arriving={arriving && !settling ? 'true' : undefined}
       data-changed={changed ? 'true' : undefined}
@@ -546,6 +636,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           width: effectiveWidth,
           height: effectiveHeight,
           ...(lensAccent ? { ['--dc-lens-accent']: lensAccent } : {}),
+          ...(sameMark ? { ['--dc-same-x']: `${sameMark.x}px`, ['--dc-same-y']: `${sameMark.y}px` } : {}),
         } as CSSProperties
       }
       onDoubleClick={beginEditing}
@@ -569,6 +660,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           shape's own name rather than a separate thing to find: "has an inside" is a fact about
           this shape, like its kind. */}
       {insideCount > 0 && <span className="dc-sr-only">, has an inside, {count(insideCount, 'shape')}</span>}
+      {held && <span className="dc-sr-only">, position locked</span>}
       {node.link && (
         <>
           <span className="dc-sr-only">{linkPeers > 0 ? `, continues in ${count(linkPeers, 'other place')}` : ', not linked to another junction yet'}</span>
@@ -582,7 +674,16 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           )}
         </>
       )}
-      {!readOnly && (
+      {samePeers > 0 && (
+        <>
+          <span className="dc-sr-only">{`, also drawn in ${count(samePeers, 'other view')}`}</span>
+          {/* The same thing as one drawn in another view: an equals sign in the corner
+              (`styles/appearances.css`). Nothing at all for a thing drawn once. */}
+          <span className="dc-same-mark" aria-hidden="true" />
+        </>
+      )}
+      {/* A position-locked shape has no handles to pull: its size is part of what the lock keeps. */}
+      {!readOnly && !held && (
         <NodeResizer
           isVisible={Boolean(selected) && !sequenceEditing}
           minWidth={min.width}
@@ -665,7 +766,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           aria-label={count(attachmentCount, 'attachment')}
           aria-expanded={popoverOpen}
           // Presenting clears the selection, so the badge is reachable there the way edge chips are.
-          tabIndex={selected || mode === 'present' ? 0 : -1}
+          // Never on a shape a built-up telling has not reached: nothing unseen is a Tab stop.
+          tabIndex={(selected || mode === 'present') && buildUp !== 'unseen' ? 0 : -1}
           onPointerDown={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -696,7 +798,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
             variant="node"
             // Reachable while presenting for the same reason the attachment badge is: nothing is
             // selected then, and the presenter still has to be able to ask what is open here.
-            tabbable={Boolean(selected) || mode === 'present'}
+            tabbable={(Boolean(selected) || mode === 'present') && buildUp !== 'unseen'}
             x={origin.x}
             y={origin.y}
           />
@@ -709,13 +811,19 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           arrival plays once per transition and nothing lingers when the step moves on. */}
       {emphasis && (
         <SvgSurface
-          key={emphasisKey ?? undefined}
+          key={heldForLanding ? 'landing' : (emphasisKey ?? undefined)}
           className="dc-emphasis"
           data-role={explainRole ?? undefined}
+          data-arrival={heldForLanding ? 'none' : (arrival ?? undefined)}
+          data-wait={arrivalWait > 0 ? arrivalWait : undefined}
           width={effectiveWidth}
           height={effectiveHeight}
           bleed={EMPHASIS_BLEED}
-          style={emphasis.color ? ({ ['--dc-emphasis-color']: emphasis.color } as CSSProperties) : undefined}
+          style={
+            emphasis.color || arrivalWait > 0
+              ? ({ ...(emphasis.color ? { ['--dc-emphasis-color']: emphasis.color } : {}), ...(arrivalWait > 0 ? { ['--dc-signal-wait']: arrivalWait } : {}) } as CSSProperties)
+              : undefined
+          }
         >
           {emphasis.markup}
         </SvgSurface>

@@ -11,14 +11,24 @@ are generated from it (`scripts/changelog.mjs`).
 - Group changes under `### Shared`, `### Desktop` or `### Web`, then
   [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories at `####`: Added, Changed,
   Deprecated, Removed, Fixed, Security. Omit empty headings.
-- An optional paragraph under the version heading becomes the What's New summary.
+- The paragraphs under the version heading are how the release introduces itself, on its release
+  page and in the app: the first is its headline, any after it its introduction. Both are optional;
+  a release without them is listed by its first highlight, or by how many changes it has.
 - Highlight a bullet with a bold title and `<!-- highlight -->`.
+- `<!-- illustration: name -->` on a line of its own, after the introduction, gives the release
+  one of the app's own drawings in What's New and on its page in the app. The names are the ones
+  listed in `src/ui/About/sketchNames.ts`, each drawn in `illustrations.tsx`; a name the app does
+  not have fails `tests/changelog.test.ts`. It is never printed in release notes.
 - Minor and major releases get a launch-style page; a patch opts in with `<!-- launch -->` on its own
   line in a platform section.
 - A launch page can include screenshots listed in `docs/media/releases/vX.Y.Z/screenshots.json`: an
-  array of `{ "file": "nodi.png", "alt": "What it shows", "platform": "desktop" }`, where platform is
+  array of `{ "file": "review-panel.png", "alt": "What it shows", "platform": "desktop" }`, where platform is
   `shared`, `desktop` or `web` and `file` is a lowercase kebab-case PNG in the same directory. The
   generator validates the images. Without a manifest there is no gallery.
+- From 2.0 on, a release's page links the command-line file `Draft-Canvas_<version>_cli.mjs` and
+  the GitHub Action under **Command line and CI** (`commandLine` in `scripts/release-notes.mjs`).
+  Nothing is written for it in the changelog. A desktop preview links the file only, and an earlier
+  release has neither.
 
 ```markdown
 ### Shared
@@ -28,6 +38,38 @@ are generated from it (`scripts/changelog.mjs`).
 - **Clearer connectors** — captions stay visible while editing.
   <!-- highlight -->
 ```
+
+### In the app
+
+**About Draft Canvas** has three sections: About, What's New and Release History. All three read
+what ships with the build, so they work offline and nothing is fetched.
+
+- `journal` in `scripts/changelog.mjs` turns the changelog into the release list (version, date,
+  headline, introduction, drawing, highlights and a count of each kind of change) and each
+  release's notes in full, for the platform being built. `vite.config.ts` serves them as
+  `virtual:release-highlights` and `virtual:release-notes`; the notes are a chunk of their own,
+  loaded when a release's page or a search of the history first asks.
+- What's New leads with the installed release. On a patch it leads with the minor release the
+  patch belongs to, with what the patches added above it.
+- A release that opens a major version can be told as an edition: its stories as chapters, each
+  with a picture, a few lines and one thing to try, in place of the list of highlights. The copy
+  is `src/releases/editions.ts`, keyed by major version, and is product copy, not changelog text.
+  Each picture is the bundled example drawn by `renderDocumentSvg`
+  (`src/ui/About/EditionPicture.tsx`), and what each action does, and where it gives way to a link
+  to its guide, is `src/commands/whatsNew.ts`. A release with no edition is told as before.
+- A release can be rehearsed before it is cut. `DC_RELEASE_AS=2.0.0 npm run dev` (or a build)
+  runs this checkout as that release will be: About and What's New say that version, and the
+  changelog's `[Unreleased]` is read as its notes. Use it to read What's New before bumping the
+  version; `npm run e2e:rehearsal` drives the welcome and the edition in such a build. No release
+  build sets it.
+- The installed version is called **Installed**, never the latest. Anything newer is mentioned
+  only where the app already knows: a build the web app has fetched, or what the desktop updater
+  last found on its channel.
+- `ARCHIVED_RELEASES` in `src/releases/productReleases.ts` keeps the headlines of releases from
+  before the changelog carried them; the changelog wins wherever it says something.
+- Support is one optional link in About, to the address in `PRODUCT.support.paypal`
+  (`src/product.ts`). It is shown only for an `https:` PayPal address; set to `null`, or anything
+  else, nothing is shown.
 
 ## Release workflow
 
@@ -49,7 +91,10 @@ are generated from it (`scripts/changelog.mjs`).
 
    Before the dated section exists, add `--draft`, or `--draft X.Y.Z` for What's New.
 
-5. Commit, push, then push the `vX.Y.Z` tag.
+5. For the release that opens a major version, remove the README's note that the version is in
+   development (everything between its `in-development` markers). `npm run check` fails while a
+   stable version still carries it.
+6. Commit, push, then push the `vX.Y.Z` tag.
 
 The tag runs `release.yml`. Its first job classifies the tag with `scripts/release-channel.mjs`, read
 from `main`, never from the tag. Then come full CI, a draft release and the desktop release. After
@@ -58,31 +103,64 @@ updates. Both happen only for a stable release that is the newest of its kind.
 
 ## Release channels
 
-| Tag | Production web | GitHub "Latest" and Homebrew |
-|---|---|---|
-| `vX.Y.Z`, newer than production | deployed | yes, if the newest published stable release |
-| `vX.Y.Z`, older than what production may serve (a 1.x fix after 2.0) | skipped | no |
-| `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N` | never | no |
-| `desktop-vX.Y.Z-alpha.N` / `-beta.N` | never | no |
-| anything else (`-preview.1`, `-beta`, `+build`) | the release stops | — |
+| Channel | Address | Serves | Storage |
+|---|---|---|---|
+| Stable | `app.draftcanvas.dev`, relay `relay.draftcanvas.dev` | the newest stable release | the long-standing origin |
+| Draft Canvas Preview | `preview.draftcanvas.dev`, relay `relay-preview.draftcanvas.dev` | the newest release of any kind | its own origin, so diagrams and settings stay apart |
 
-**The 1.x document format is frozen at v34** (#271). Draft Canvas 2.x saves v35 and up, and this line
-refuses those files as newer. `tests/format-freeze.test.ts` holds it: a fix that needs a new file
-field belongs in 2.x.
+**What each tag does:**
+
+| Tag | Stable web | Preview web | GitHub "Latest" and Homebrew |
+|---|---|---|---|
+| `vX.Y.Z`, newest of its kind | deployed | deployed, if newer than Preview | yes, if the newest published stable release |
+| `vX.Y.Z`, older than what a channel may serve (a 1.x fix after 2.0) | skipped | skipped | no |
+| `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N` | never | deployed, if newest there | no |
+| `desktop-vX.Y.Z-alpha.N` / `-beta.N` | never | never | no |
+| anything else (`-preview.1`, `-beta`, `+build`) | the release stops | the release stops | — |
+
+**Rules:**
+- Neither channel ever moves backwards.
+- Preview never serves the site, and its Workers, Durable Objects and rate limits are its own.
+- Preview may be released from `develop/2.x`; production only from `main`.
+- Preview stays up after a stable release, so people can bring their work across.
+
+**The 1.x document format is frozen at v34.** Draft Canvas 2.x saves v35 and up, which 1.x refuses
+as newer. `main` holds the freeze with `tests/format-freeze.test.ts`.
 
 ## Versions and previews
 
 - A release is tag `vX.Y.Z`, matching `package.json`; web and desktop share it.
+- A prerelease of everything is tag `vX.Y.Z-alpha.N`, `-beta.N` or `-rc.N`, also matching
+  `package.json`. It goes to Preview only, and may be tagged on `develop/2.x`. Its compare link at
+  the end of the changelog names that tag (`compare/vPREVIOUS...vX.Y.Z-rc.N`), which is how What's
+  New and its notes tell it from a desktop preview: without the link they take any prerelease for
+  one. `[Unreleased]` keeps the headline and introduction the release itself will open with, over an
+  empty `### Shared`, so the release folds its prereleases in and can still be rehearsed.
 - A desktop preview is tag `desktop-vX.Y.Z-alpha.N` or `-beta.N`. It runs `desktop-release.yml` on its
   own and creates a prerelease whose notes include Shared and Desktop changes. Its `X.Y.Z` may equal
   or lead `package.json`, never trail it.
 - Every version, previews included, needs a dated `CHANGELOG.md` section.
+- To rebuild an existing release's files, run `desktop-release.yml` by hand with its tag. A run from
+  `main` builds a tag only if it is in `main`'s history, because that run can write `main`'s caches.
+  For a tag that isn't (a preview tagged on another branch), run the workflow from the tag itself:
+  `gh workflow run desktop-release.yml --ref TAG -f tag=TAG`.
+  A tag from before the CLI or the relay existed is rebuilt without them.
 
 ## Release gates
 
 - The desktop release publishes nothing and moves no update channel until the version and updater
   signatures check out, the arm64 macOS app starts, and the Windows app installs and starts. The
   Intel macOS package is cross-compiled and never started in CI.
+- The headless CLI is built in the release's own `cli` job, with read access and no secrets, run
+  once, and published as `Draft-Canvas_<version>_cli.mjs` beside the installers: it is in
+  `SHA256SUMS.txt` and under the same build attestation. The architecture review action
+  (`action.yml`) downloads that file and refuses it unless both check out.
+- The standalone relay (`relay/`) is built in the release's `relay` job, with read access, no
+  secrets and no build cache: static Linux binaries for x64 and arm64, each started where it was
+  built, published as `Draft-Canvas_<version>_relay_linux_<arch>.tar.gz` under the same checksums
+  and attestation. Its container image (`ghcr.io/acltabontabon/draft-canvas-relay`) is made from
+  exactly those archives, scanned before it is pushed, and tagged `X.Y.Z`; a stable release also
+  moves `X.Y` and `latest`. Only a tag run moves an image tag.
 - The web deploy publishes the artifact verified in the same run and checks its recorded commit and
   version. It decides again at its own boundary, from the deployment records and what Cloudflare
   reports as live ([Deploying](website.md#deploying)). A prerelease cannot reach production through
@@ -102,8 +180,23 @@ The installed version picks the channel, and nobody is downgraded:
 
 | Installed | Reads | Is offered |
 | --- | --- | --- |
-| a prerelease (any `-suffix`) | `alpha.json` | the newest newer version, prerelease or release |
+| a 2.x+ prerelease (Preview) | `preview.json` | the newest newer 2.x+ prerelease, or release |
+| a 1.x prerelease | `alpha.json` | the newest newer 1.x prerelease, or release |
 | a release | `stable.json` | newer releases only |
+
+1.x prereleases still read `alpha.json`, because the channel is compiled into each build.
+
+A check ends in one of four states, and Settings → Updates says which:
+
+- **Up to date:** the channel's manifest offers nothing newer.
+- **Channel unavailable:** the manifest is missing (a 404, such as `preview.json` before the first
+  Preview build) or couldn't be reached. This is never shown as up to date. The daily check tries
+  again.
+- **Verification failed:** the download didn't pass the signature check, so it was thrown away.
+- **Update available.**
+
+When the offered version is a new major, the panel opens with a short notice about it. The notes
+carry the same notice in plain text, for copies whose panel predates it.
 
 - The page has no updater permission; it calls the Rust `update_*` commands
   (`src-tauri/src/updater/`). Installing goes through the quit flow (`quit.rs`, `Purpose::Update`).
@@ -114,10 +207,20 @@ The installed version picks the channel, and nobody is downgraded:
 ### Update channels
 
 The release's `channels` job (`desktop-update-pointer.yml`) re-verifies the files from their public
-addresses, then moves the rolling `desktop-updates` release forward: `stable.json` and `alpha.json`
-for a release, `alpha.json` for a prerelease. Until it succeeds, nobody is offered the release. If it
-fails, fix the cause and run **Actions → Desktop update channels** with the tag; there is no need to
-rebuild.
+addresses. Then it moves the rolling `desktop-updates` release forward, as `channelsToWrite` in
+`scripts/update-manifest.mjs` decides:
+
+| Release | `alpha.json` | `preview.json` | `stable.json` |
+| --- | --- | --- | --- |
+| 1.x prerelease | written | — | — |
+| 2.x+ prerelease | — | written | — |
+| release | written | written | written |
+
+- Each file only moves forward, so a 1.x release after 2.0 moves none of them.
+- Each file is checked again just before its own upload. A missing file is created.
+- Until the job succeeds, nobody is offered the release.
+- If it fails, fix the cause and run **Actions → Desktop update channels** with the tag. There is no
+  need to rebuild.
 
 ### Signing
 
@@ -161,8 +264,8 @@ or a real key.
 4. Put the newer `.app.tar.gz` and `.sig` in a folder under their release names, such as
    `Draft-Canvas_<newer>_macOS_arm64.app.tar.gz`. The manifest needs a signature for every platform,
    so also copy the `.sig` as `Draft-Canvas_<newer>_macOS_x64.app.tar.gz.sig` and
-   `Draft-Canvas_<newer>_Windows_x64.exe.sig`. Then serve a manifest, named `alpha.json` instead if
-   the older build is a prerelease:
+   `Draft-Canvas_<newer>_Windows_x64.exe.sig`. Then serve a manifest. Name it `preview.json` instead
+   if the older build is a 2.x+ prerelease, or `alpha.json` if it is a 1.x prerelease:
 
    ```bash
    node scripts/update-manifest.mjs build <newer> <folder> --base-url http://127.0.0.1:8787 > <folder>/stable.json

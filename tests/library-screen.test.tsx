@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDocument, createEdge, createNode } from '../src/document/factory';
+import { createEdge, createNode } from '../src/document/factory';
 import { libraryShapeOf } from '../src/document/shape';
 import type { DraftSummary } from '../src/document/types';
 import { useUiStore } from '../src/store/uiStore';
@@ -70,11 +70,7 @@ const shaped = (): DraftSummary => {
 
 beforeEach(() => {
   useUiStore.setState({
-    librarySearchQuery: '',
     libraryBrowsing: true,
-    libraryView: { kind: 'recent' },
-    librarySort: 'updatedAt',
-    moveMenuOpenFor: null,
   });
 });
 
@@ -87,7 +83,7 @@ describe('LibraryScreen — Home', () => {
     expect(screen.getByRole('button', { name: 'Try an example' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New project' })).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Find a diagram' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Search the library' })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Starters' })).not.toBeInTheDocument();
     expect(container.querySelector('.dc-home-shelf-head')).not.toBeNull();
     expect(container.querySelectorAll('input[type="file"]')).toHaveLength(1);
@@ -117,29 +113,24 @@ describe('LibraryScreen — Home', () => {
     expect(session.newDocument).toHaveBeenCalledWith(undefined, 'example');
   });
 
-  it('shows views and search with the first draft, hides them with the last, and walks the shelf', async () => {
+  it('shows Continue working and search with the first draft, hides them with the last, and walks the rows', async () => {
     const { rerender } = render(<LibraryScreen session={stubSession()} />);
     rerender(<LibraryScreen session={stubSession({ library: [shaped()] })} />);
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Drafts', 'Recent', 'Projects']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(expect.arrayContaining(['Continue working', 'Projects']));
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
     screen.getByRole('button', { name: /^Quick Draft\b/ }).focus();
     await userEvent.keyboard('{ArrowDown}');
-    expect(screen.getByRole('tab', { name: 'Drafts' })).toHaveFocus();
-    await userEvent.keyboard('{ArrowRight}{ArrowDown}');
     expect(screen.getByRole('button', { name: /^Checkout\b/ })).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button', { name: 'New project' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}');
+    expect(screen.getByRole('button', { name: /^Quick Draft\b/ })).toHaveFocus();
     rerender(<LibraryScreen session={stubSession()} />);
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Find a diagram' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Continue working' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Search the library' })).not.toBeInTheDocument();
   });
 
-  it('opens the complete gallery from View all and returns to Home', async () => {
-    render(<LibraryScreen session={stubSession({ library: [shaped()] })} />);
-    await userEvent.click(screen.getByRole('button', { name: /View all/ }));
-    expect(screen.getByRole('searchbox', { name: 'Search diagrams' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Home' }));
-    expect(screen.getByRole('button', { name: /^Checkout\b/ })).toBeInTheDocument();
-  });
-
-  it('creates a browser project from the empty invitation', async () => {
+    it('creates a browser project from the empty invitation', async () => {
     const session = stubSession();
     render(<LibraryScreen session={session} />);
     screen.getByRole('button', { name: /^Quick Draft\b/ }).focus();
@@ -153,108 +144,7 @@ describe('LibraryScreen — Home', () => {
   });
 });
 
-describe('LibraryScreen — gallery', () => {
-  it('draws a topology preview for a summary with a shape, and an empty frame without one', () => {
-    const session = stubSession({ library: [shaped(), summary('Blank')] });
-    const { container } = render(<LibraryScreen session={session} />);
-
-    const rows = container.querySelectorAll('.dc-library-list li');
-    expect(rows).toHaveLength(2);
-    expect(rows[0]!.querySelector('.dc-fingerprint-service')).not.toBeNull();
-    expect(rows[0]!.querySelector('.dc-fingerprint-database')).not.toBeNull();
-    expect(rows[0]!.querySelector('.dc-starter-edge-line')).not.toBeNull();
-    expect(rows[1]!.querySelector('.dc-fingerprint-empty')).not.toBeNull();
-  });
-
-  it('opens a canvas from its row and keeps the per-row action names', async () => {
-    const session = stubSession({ library: [shaped()] });
-    render(<LibraryScreen session={session} />);
-
-    await userEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
-    expect(session.openDocument).toHaveBeenCalledWith('d-Checkout');
-    for (const name of ['Rename Checkout', 'Duplicate Checkout', 'Move Checkout to a project', 'Delete Checkout']) {
-      expect(screen.getByRole('button', { name })).toBeInTheDocument();
-    }
-  });
-
-  it('puts the full title on a long row so a truncated one is still readable', () => {
-    const long = 'A'.repeat(60);
-    render(<LibraryScreen session={stubSession({ library: [summary(long), summary('Short')] })} />);
-    expect(screen.getByRole('button', { name: new RegExp(`^${long}`) })).toHaveAttribute('title', long);
-    expect(screen.getByRole('button', { name: /^Short/ })).not.toHaveAttribute('title');
-  });
-});
-
-describe('LibraryScreen — search', () => {
-  it('counts matches, names a miss, and clears in one click', async () => {
-    const session = stubSession({ library: [shaped(), summary('Ledger')] });
-    render(<LibraryScreen session={session} />);
-
-    const input = screen.getByRole('searchbox', { name: 'Search diagrams' });
-    await userEvent.type(input, 'led');
-    expect(screen.getByRole('heading', { name: 'Search results' })).toBeInTheDocument();
-    expect(screen.getByText('1 of 2')).toBeInTheDocument();
-
-    await userEvent.type(input, 'xx');
-    expect(screen.getByText('No diagrams match “ledxx”.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
-    expect(input).toHaveValue('');
-    expect(screen.getByRole('heading', { name: 'Recently edited' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Ledger/ })).toBeInTheDocument();
-  });
-
-  it('focuses the search box on `/` unless something else is taking keys', async () => {
-    render(<LibraryScreen session={stubSession({ library: [shaped()] })} />);
-    const input = screen.getByRole('searchbox', { name: 'Search diagrams' });
-
-    await userEvent.keyboard('/');
-    expect(input).toHaveFocus();
-    expect(input).toHaveValue('');
-
-    await userEvent.type(input, 'a/b');
-    expect(input).toHaveValue('a/b');
-  });
-
-  it('leaves `/` alone while a Move menu is open, so typing never reaches the menu', async () => {
-    const moveDocumentToProject = vi.fn(async () => {});
-    render(<LibraryScreen session={stubSession({ library: [shaped()], moveDocumentToProject })} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Move Checkout to a project' }));
-    expect(screen.getByRole('menu', { name: 'Move to project' })).toBeInTheDocument();
-
-    await userEvent.keyboard('/');
-    expect(screen.getByRole('searchbox', { name: 'Search diagrams' })).not.toHaveFocus();
-    expect(moveDocumentToProject).not.toHaveBeenCalled();
-  });
-
-  it('closes the Move menu when the Library goes away', async () => {
-    const { unmount } = render(<LibraryScreen session={stubSession({ library: [shaped()] })} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Move Checkout to a project' }));
-    expect(useUiStore.getState().moveMenuOpenFor).toBe('d-Checkout');
-    unmount();
-    expect(useUiStore.getState().moveMenuOpenFor).toBeNull();
-  });
-});
-
 describe('LibraryScreen — dropped files', () => {
-  const dropped = () => {
-    const file = new File([JSON.stringify(createDocument('Dropped'))], 'dropped.draftcanvas', { type: 'application/json' });
-    return { dataTransfer: { types: ['Files'], files: [file] } };
-  };
-
-  it('imports a file dropped on the gallery but not one let go over a dialog', async () => {
-    const adoptDocument = vi.fn(async () => {});
-    render(<LibraryScreen session={stubSession({ library: [shaped()], adoptDocument })} />);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Delete Checkout' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.drop(dialog, dropped());
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(adoptDocument).not.toHaveBeenCalled();
-
-    fireEvent.drop(screen.getByRole('heading', { name: 'Recently edited', hidden: true }), dropped());
-    await vi.waitFor(() => expect(adoptDocument).toHaveBeenCalledTimes(1));
-  });
-
   it('says nothing of bringing an older file up to date: an upgrade is no repair', async () => {
     // Every valid older export said "Imported with repairs: Upgraded document format from v25 to
     // v34." and looked damaged, while the same diagram opened from the Library said nothing.

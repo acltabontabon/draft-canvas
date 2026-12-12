@@ -8,10 +8,15 @@
 import { boxForKind, createNode } from './factory';
 import { clampCoord } from './geometry';
 import { technologyKindPatch } from './technologyKind';
-import type { DraftDocument, DraftNode, DraftNodeType } from './types';
+import type { C4_TEXT_TYPES, DraftDocument, DraftNode, DraftNodeType } from './types';
 
-/** The shapes that can become one another: the ones that stand for a running part of a system. */
-export const CONVERTIBLE_TYPES = ['service', 'database', 'queue', 'actor', 'component'] as const;
+/**
+ * The shapes that can become one another: the ones that stand for a running part of a system.
+ * Every one is an architecture shape (`C4_TEXT_TYPES`), and the list is held to that: a shape that
+ * is one of several drawings of a thing (`DraftNode.same`) stays one whatever it is turned into, so
+ * a type that could not carry `same` must not be offered here without dropping it in `convertedNode`.
+ */
+export const CONVERTIBLE_TYPES = ['service', 'database', 'queue', 'actor', 'component'] as const satisfies readonly (typeof C4_TEXT_TYPES)[number][];
 export type ConvertibleType = (typeof CONVERTIBLE_TYPES)[number];
 
 export function isConvertibleType(type: DraftNodeType): type is ConvertibleType {

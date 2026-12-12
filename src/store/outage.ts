@@ -1,6 +1,10 @@
+import { sameArchitecture } from '../document/fieldClasses';
 import type { DraftEdge, DraftFlow, DraftNode } from '../document/types';
 import { analyzeTraffic, carriesWork, mayHaveTraffic, outageOf, outageReview, type Outage, type OutageEdgeState, type OutageReview, type OutageState, type TrafficAnalysis } from '../traffic';
+import type { DepthPath } from '../depth/tree';
+import type { ProposedSet } from '../document/proposed';
 import type { EditorStore } from './editorStore';
+import { proposedSetOf } from './proposed';
 import { nodeIndex } from './selectors';
 
 /**
@@ -19,33 +23,41 @@ import { nodeIndex } from './selectors';
  * down (`outageIn`), which also depends on the room's flows; the review of everything at once while
  * nothing is (`outageReviewIn`); and the junctions lit along routes that carry on.
  */
-type View = Pick<EditorStore, 'document' | 'outage'>;
+type View = Pick<EditorStore, 'document' | 'outage'> & Partial<Pick<EditorStore, 'path' | 'outer'>>;
 
 interface Memo {
   nodes: readonly DraftNode[];
   edges: readonly DraftEdge[];
+  /** What the walk reads of them: what exists (`document/proposed.ts`), a proposed part and its connectors left out. */
+  read: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] };
+  /** What the whole file leaves out, which other rooms decide too: a new one is a new reading. */
+  proposed: ProposedSet;
   analysis: TrafficAnalysis;
 }
 
+/**
+ * The room as it exists: a walk reads what runs, and a proposed part does not run yet. Whether a
+ * part exists is the file's to say (drawn as existing in another view, it exists here too), so
+ * `set` is the whole file's (`store/proposed.ts`, kept through a drag). The same arrays when the
+ * file proposes nothing.
+ */
+function existingRoom(set: ProposedSet, nodes: readonly DraftNode[], edges: readonly DraftEdge[]): Memo['read'] {
+  if (set.nodes.size === 0 && set.edges.size === 0) return { nodes, edges };
+  return { nodes: nodes.filter((node) => !set.nodes.has(node.id)), edges: edges.filter((edge) => !set.edges.has(edge.id)) };
+}
+
+/** What the file around the room on screen leaves out of what exists. */
+function proposedAround(state: View): ProposedSet {
+  return proposedSetOf({ document: state.document, path: state.path ?? NO_PATH, outer: state.outer ?? null });
+}
+
+const NO_PATH: DepthPath = [];
+
 let memo: Memo | null = null;
 
-/** What an outage reads from a shape. Position, size and styling are deliberately absent. */
+/** What an outage reads from a shape: what it is, never where it sits or how it is drawn. */
 function sameForOutage(a: DraftNode, b: DraftNode): boolean {
-  return (
-    a === b ||
-    (a.id === b.id &&
-      a.type === b.type &&
-      a.text === b.text &&
-      a.parentId === b.parentId &&
-      a.serviceKind === b.serviceKind &&
-      a.databaseKind === b.databaseKind &&
-      a.queueKind === b.queueKind &&
-      a.deliveryRole === b.deliveryRole &&
-      a.componentKind === b.componentKind &&
-      a.actorKind === b.actorKind &&
-      a.technology === b.technology &&
-      a.replicas === b.replicas)
-  );
+  return a === b || (a.id === b.id && sameArchitecture(a, b));
 }
 
 function sameNodes(a: readonly DraftNode[], b: readonly DraftNode[]): boolean {
@@ -59,15 +71,17 @@ function sameNodes(a: readonly DraftNode[], b: readonly DraftNode[]): boolean {
 export function runtimeOf(state: View): TrafficAnalysis | null {
   if (!state.outage.active) return null;
   const { nodes, edges } = state.document;
-  if (memo && memo.edges === edges && sameNodes(memo.nodes, nodes)) {
+  const proposed = proposedAround(state);
+  if (memo && memo.edges === edges && memo.proposed === proposed && sameNodes(memo.nodes, nodes)) {
     // Keep the newest array: after a drag hands over a new one, every per-shape and per-connector
     // reading would otherwise compare all the shapes again on every store update.
     memo.nodes = nodes;
     return memo.analysis;
   }
-  const analysis = analyzeTraffic({ nodes, edges });
+  const read = existingRoom(proposed, nodes, edges);
+  const analysis = analyzeTraffic(read);
   // The nodes the reading was made from are kept with it: names and instance counts come from them.
-  memo = { nodes, edges, analysis };
+  memo = { nodes, edges, read, proposed, analysis };
   return analysis;
 }
 
@@ -87,7 +101,7 @@ export function outageIn(state: View): Outage | null {
   // Flows are read against the outage too, and editing one leaves the graph's reading as it was.
   const { flows } = state.document;
   if (known && known.down === down && known.whole === whole && known.connector === connector && known.flows === flows) return known.outage;
-  const outage = outageOf(analysis, memo.nodes, state.document.edges, connector ? { id: down, connector } : { id: down, whole }, flows);
+  const outage = outageOf(analysis, memo.read.nodes, memo.read.edges, connector ? { id: down, connector } : { id: down, whole }, flows);
   outages.set(analysis, { down, whole, connector, flows, outage });
   return outage;
 }
@@ -106,7 +120,7 @@ export function outageReviewIn(state: View): OutageReview | null {
   const { flows } = state.document;
   const known = reviews.get(analysis);
   if (known && known.flows === flows) return known.review;
-  const review = outageReview(analysis, memo.nodes, state.document.edges, flows);
+  const review = outageReview(analysis, memo.read.nodes, memo.read.edges, flows);
   reviews.set(analysis, { flows, review });
   return review;
 }

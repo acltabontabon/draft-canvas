@@ -239,7 +239,7 @@ describe('style packs', () => {
     const file = await stylePackFile(cute);
     expect(file?.name).toBe('Cute');
     // A drawing for every kind of shape, and the backdrop.
-    expect(file?.style.assets?.length).toBe(35);
+    expect(file?.style.assets?.length).toBe(39);
     // Kept through a reload of the gallery from its cache, with no request made.
     fetch.mockClear();
     expect((await loadGallery())?.styles.map((pack) => pack.id)).toEqual(snapshot.styles.map((pack) => pack.id));

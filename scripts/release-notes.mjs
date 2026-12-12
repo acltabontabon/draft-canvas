@@ -40,12 +40,39 @@ export function changelogSection(changelog, version) {
 const HOMEBREW = '- **macOS with Homebrew:** `brew install --cask acltabontabon/tap/draft-canvas`.';
 
 export function getIt(version) {
+  // A prerelease of everything (vX.Y.Z-rc.N) is served by Draft Canvas Preview and never by the
+  // Stable editor (scripts/release-channel.mjs), so its page must not send anyone to draftcanvas.dev
+  // for it. Homebrew follows stable releases only.
+  const stable = /^\d+\.\d+\.\d+$/.test(version);
   return [
     '### Get it',
     '',
-    '- **On the web:** [draftcanvas.dev](https://draftcanvas.dev/). Open the editor without an account.',
+    stable
+      ? '- **On the web:** [draftcanvas.dev](https://draftcanvas.dev/). Open the editor without an account.'
+      : '- **On the web:** [preview.draftcanvas.dev](https://preview.draftcanvas.dev/), Draft Canvas Preview. It keeps its diagrams apart from the editor at draftcanvas.dev, which stays on the latest release.',
     `- **Desktop (macOS and Windows):** the installers under **Assets** below. Installed copies update themselves.`,
-    ...(/^\d+\.\d+\.\d+$/.test(version) ? [HOMEBREW] : []),
+    ...(stable ? [HOMEBREW] : []),
+  ].join('\n');
+}
+
+/**
+ * The command-line tool and the GitHub Action that runs it, for a release that carries them.
+ * `desktop-release.yml` attaches `Draft-Canvas_<version>_cli.mjs` to every release from 2.0 on,
+ * previews included; an earlier release has no such file, so its page must not link one. The
+ * action (`action.yml`) takes a `vX.Y.Z` tag only, so a desktop preview links the file alone.
+ */
+export function commandLine(tag) {
+  const { version, desktopPreview } = versionFromTag(tag);
+  if (parseVersion(version).major < 2) return '';
+  const file = `Draft-Canvas_${version}_cli.mjs`;
+  const guide = 'https://draftcanvas.dev/docs/checking-a-diagram/';
+  return [
+    '### Command line and CI',
+    '',
+    `- **Command-line tool:** [\`${file}\`](https://github.com/${REPO}/releases/download/${tag}/${file}), one file for Node 20 or later: \`node ${file} --help\`. It reads diagrams, never changes one and has no network code, and is covered by \`SHA256SUMS.txt\` and the release's build attestation. See [Checking a diagram](${guide}#from-the-command-line).`,
+    ...(desktopPreview
+      ? []
+      : [`- **GitHub Action:** \`uses: ${REPO}@${tag}\` reviews what a pull request changes about the architecture and writes the report to the job summary. See [As a GitHub Action](${guide}#as-a-github-action).`]),
   ].join('\n');
 }
 
@@ -103,7 +130,7 @@ export function releaseScreenshots(tag, audience = 'all', mediaDirectory = relea
     }
     const { file, alt, platform } = screenshot;
     // A single lowercase filename, never a directory, URL, traversal or symlink outside the tag.
-    if (typeof file !== 'string' || !/^[a-z0-9][a-z0-9-]*\.png$/.test(file)) throw invalid('file must be a lowercase PNG filename, such as nodi.png.');
+    if (typeof file !== 'string' || !/^[a-z0-9][a-z0-9-]*\.png$/.test(file)) throw invalid('file must be a lowercase PNG filename, such as review-panel.png.');
     if (seen.has(file)) throw invalid(`duplicate image "${file}".`);
     seen.add(file);
     if (typeof alt !== 'string' || !alt.trim() || /[\r\n]/.test(alt)) throw invalid(`"${file}" needs a single-line alt description.`);
@@ -126,7 +153,7 @@ export function releaseScreenshots(tag, audience = 'all', mediaDirectory = relea
 }
 
 /** The marked changelog bullets are both the app's news and the release page's feature cards. */
-function releaseLandingPage(tag, version, changelog, audience, notes, mediaDirectory) {
+function releaseLandingPage(tag, version, changelog, audience, notes, mediaDirectory, tools) {
   const releases = whatsNew(changelog, audience);
   const news = releases.find((entry) => entry.version === version);
   if (!news) return null;
@@ -166,6 +193,7 @@ function releaseLandingPage(tag, version, changelog, audience, notes, mediaDirec
   if (audience !== 'desktop') {
     parts.push('[Self-host the static editor](https://draftcanvas.dev/docs/self-hosting/).');
   }
+  parts.push(...tools);
   const screenshots = releaseScreenshots(tag, audience, mediaDirectory);
   if (screenshots) parts.push(screenshots);
   parts.push(`<details>\n<summary>Everything added, changed and fixed</summary>\n\n${details}\n\n</details>`);
@@ -189,8 +217,11 @@ export function releaseBody(tag, changelog, { platform, mediaDirectory } = {}) {
   const notes = unwrap(releaseNotes(changelog, { version, platform: audience, tag }));
   const parsed = parseVersion(version);
   const launch = changelogSection(changelog, version)?.includes('<!-- launch -->');
+  // On the release's own page, which is where its files are: everyone's notes, or a desktop
+  // preview's. One platform's notes asked for by name are a preview of that platform alone.
+  const tools = audience === 'all' || (desktopPreview && platform === undefined) ? [commandLine(tag)].filter(Boolean) : [];
   if (!desktopPreview && (parsed.patch === 0 || launch) && parsed.pre.length === 0) {
-    const landing = releaseLandingPage(tag, version, changelog, audience, notes, mediaDirectory);
+    const landing = releaseLandingPage(tag, version, changelog, audience, notes, mediaDirectory, tools);
     if (landing) return landing;
   }
   // A patch should explain its fixes first; the product demo belongs to larger releases.
@@ -200,15 +231,15 @@ export function releaseBody(tag, changelog, { platform, mediaDirectory } = {}) {
       ...(audience === 'desktop' ? [HOMEBREW] : []),
       `<details>\n<summary>First-time desktop installation</summary>\n\n${FIRST_LAUNCH}\n\n</details>`,
     ];
-    return `${[notes, ...access, ...installation].join('\n\n')}\n`;
+    return `${[notes, ...access, ...tools, ...installation].join('\n\n')}\n`;
   }
   const parts =
     audience === 'desktop'
-      ? [demo(tag, 'desktop-demo.gif', 'Draft Canvas Desktop demo'), notes, ...(!desktopPreview && parsed.pre.length === 0 ? [HOMEBREW] : []), FIRST_LAUNCH]
+      ? [demo(tag, 'desktop-demo.gif', 'Draft Canvas Desktop demo'), notes, ...(!desktopPreview && parsed.pre.length === 0 ? [HOMEBREW] : []), ...tools, FIRST_LAUNCH]
       : audience === 'web'
         ? // A desktop preview never reaches the web, so there's nothing to "get" there yet.
           [demo(tag, 'demo.gif', 'Draft Canvas demo'), ...(desktopPreview ? [] : [getItOnTheWeb()]), notes]
-        : [demo(tag, 'demo.gif', 'Draft Canvas demo'), getIt(version), notes, FIRST_LAUNCH];
+        : [demo(tag, 'demo.gif', 'Draft Canvas demo'), getIt(version), notes, ...tools, FIRST_LAUNCH];
   return `${parts.join('\n\n')}\n`;
 }
 

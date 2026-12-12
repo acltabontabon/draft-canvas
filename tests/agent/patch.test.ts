@@ -8,6 +8,7 @@ import { LIMITS } from '../../src/document/limits';
 import { viewOf } from '../../src/depth/tree';
 import { deserializeDocument } from '../../src/export/project';
 import type { DraftDocument } from '../../src/document/types';
+import { routeWork } from '../../src/edges/edgeRoutes';
 
 function build(raw: Record<string, unknown>): DraftDocument {
   const parsed = deserializeDocument(compose({ title: 'T', ...raw }, 'd_patchtest00').text);
@@ -434,7 +435,7 @@ describe('semantic review for agents', () => {
   const missing = {
     code: 'no-dead-letter',
     ids: ['q', 'w'],
-    message: 'Queue "Orders" has a consumer ("Billing Worker") but no dead-letter path: a message that keeps failing has nowhere to go.',
+    message: 'Queue "Orders" has a consumer ("Billing Worker") but no dead-letter path is drawn for a message that keeps failing.',
   };
 
   it('read_diagram lists what a pattern in the view is missing, and nothing for a view with no such gap', () => {
@@ -473,4 +474,45 @@ describe('semantic review for agents', () => {
     const consumed = applyUpdate(added.file, [], [{ op: 'add', nodes: [{ id: 'jw', type: 'worker', label: 'Job Runner' }, { id: 'jd', type: 'dead-letter-queue', label: 'Jobs DLQ' }], relationships: [{ id: 'cj', from: 'jobs', to: 'jw', semantic: 'consumes' }, { id: 'dj', from: 'jobs', to: 'jd' }] }], undefined);
     expect(consumed.advisories.filter((a) => a.startsWith('Review'))).toEqual([]);
   });
+});
+
+describe('the routing an agent\u2019s change does', () => {
+  // Ten services, eight of which call one hub and half of those a second: a layout that takes
+  // repairing, as an overview read from a Compose file does.
+  const hub = () => {
+    const nodes = Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, type: 'service', label: `Service ${i}` }));
+    const relationships: { id: string; from: string; to: string }[] = [];
+    for (let i = 2; i < 10; i += 1) {
+      relationships.push({ id: `a${i}`, from: `s${i}`, to: 's0' });
+      if (i % 2 === 0) relationships.push({ id: `b${i}`, from: `s${i}`, to: 's1' });
+      if (i % 3 === 0 && i < 9) relationships.push({ id: `c${i}`, from: `s${i}`, to: `s${i + 1}` });
+    }
+    return { nodes, relationships };
+  };
+
+  // Repairing tries one anchoring after another and draws every connector of the view for each,
+  // almost all of them as the candidate before drew them. Arrange and Tidy up kept those routes
+  // (`withRouteMemo`); an update and a new diagram did not, and worked out every one of the 45,000
+  // routes this asks for. Adding an overview of 50 shapes took a minute, two thirds of it routing
+  // what was already routed.
+  it.each([
+    ['an update', () => void applyUpdate(createDocument('T'), [], [{ op: 'add', ...hub() }], undefined)],
+    ['a new diagram', () => void compose({ title: 'T', ...hub() }, 'd_patchtest01')],
+  ])('works out a route once in %s, however many candidates draw it', (_what, run) => {
+    routeWork.asked = 0;
+    routeWork.computed = 0;
+    run();
+    expect(routeWork.asked).toBeGreaterThan(10_000);
+    expect(routeWork.computed).toBeLessThan(routeWork.asked / 10);
+  }, 30_000);
+
+  it('adds the same thing with the routes kept as it would without them', () => {
+    // Routing is pure in its inputs: twice over, in runs that share nothing, the result is the same.
+    const once = applyUpdate(createDocument('T'), [], [{ op: 'add', ...hub() }], undefined);
+    const again = applyUpdate(createDocument('T'), [], [{ op: 'add', ...hub() }], undefined);
+    const drawn = (file: DraftDocument) => ({ nodes: file.nodes.map((node) => [node.text, node.x, node.y]), edges: file.edges.map((edge) => [edge.source, edge.target, edge.sourceAnchor, edge.targetAnchor]) });
+    expect(once.quality.errors).toEqual([]);
+    expect(drawn(once.file).edges).toHaveLength(14);
+    expect(drawn(again.file)).toEqual(drawn(once.file));
+  }, 30_000);
 });

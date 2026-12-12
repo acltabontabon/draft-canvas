@@ -24,11 +24,12 @@ import { QUEUE_ICON_OPTIONS } from '../../canvas/queueOptions';
 import { SERVICE_ICON_OPTIONS } from '../../canvas/serviceOptions';
 import { LANGUAGE_LABELS } from '../../render/code/highlight';
 import { outermostSelected, useEditorStore } from '../../store/editorStore';
+import { useUiStore } from '../../store/uiStore';
 import { nodeIndex, edgeIndex } from '../../store/selectors';
 import { useThemeValue } from '../../theme/useTheme';
 import { Button } from '../common/Button';
 import { Tooltip } from '../common/Tooltip';
-import { shortcutFor } from '../../commands/shortcutLookup';
+import { keysFor } from '../../commands/keymap';
 import { NOTE_LABELS, BOUNDARY_PRESET_OPTION_LABELS } from '../../lib/nodeKindLabels';
 
 /**
@@ -40,7 +41,11 @@ export function Inspector() {
   const selection = useEditorStore((state) => state.selection);
   // This strip is only for multi- or mixed selections (see the early returns below); for anything
   // else it needn't follow the document, which changes on every drag frame.
-  const shown = selection.nodes.length + selection.edges.length > 1;
+  // A layout preview (Arrange, Tidy up, or the work toward one) holds the canvas's foot and the one
+  // decision there: the strip steps back until it is applied or cancelled. An edit from it would
+  // drop the preview anyway, and drawn under the preview's card it peeked out either side.
+  const previewing = useUiStore((state) => Boolean(state.arrangePreview || state.tidyPreview || state.layoutBusy));
+  const shown = !previewing && selection.nodes.length + selection.edges.length > 1;
   const document = useEditorStore((state) => (shown ? state.document : null));
   const theme = useThemeValue();
   // A toolbar in name and in keys: ←/→ between its controls, Home/End to either end.
@@ -417,7 +422,7 @@ export function Inspector() {
       </Tooltip>
       {/* The key is read from the command, not typed here: Delete is bound to Backspace on a Mac's
           keyboard and to whichever the platform's command table says elsewhere. */}
-      <Tooltip content={{ title: 'Delete selection', shortcut: shortcutFor('delete') }}>
+      <Tooltip content={{ title: 'Delete selection', shortcut: keysFor('delete') }}>
         {(tip) => <Button icon="trash" variant="quiet" aria-label="Delete selection" {...tip} onClick={() => useEditorStore.getState().deleteSelection()} />}
       </Tooltip>
     </div>

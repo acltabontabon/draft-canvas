@@ -18,6 +18,8 @@ import { armTool, clickEdge, connect as connectShapes, create, newCanvas, nextFr
  * there. The layer on its way out has already stopped taking pointer events.
  */
 async function createNode(page: Page, tool: string, at: { x: number; y: number }) {
+  // Nothing selected, so no editor stands over the point the next shape goes.
+  if (await page.locator('.react-flow__node.selected').count()) await page.keyboard.press('Escape');
   await armTool(page, tool);
   const pane = (await page.locator('.react-flow__pane').boundingBox())!;
   const blocked = await page.evaluate(
@@ -71,24 +73,28 @@ test.describe('spatial navigation (Alt+Arrow)', () => {
     await createNode(page, 'Service', { x: 700, y: 100 });
     await labelNode(page, 4, 'North');
 
-    // Re-fit before each re-selection of Center: navigating pans the viewport to reveal whatever
+    // Deselect (so no shape's editor stands over Center) and re-fit before each re-selection of Center: navigating pans the viewport to reveal whatever
     // was just selected (see `selectAndReveal` in `EditorScreen.tsx`), which can otherwise leave
     // Center panned up behind the toolbar by the time the next direction is checked.
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+1');
     await page.locator('.dc-node').filter({ hasText: 'Center' }).click();
     await page.keyboard.press('Alt+ArrowRight');
     await expect.poll(() => selectedText(page)).toBe('East');
 
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+1');
     await page.locator('.dc-node').filter({ hasText: 'Center' }).click();
     await page.keyboard.press('Alt+ArrowLeft');
     await expect.poll(() => selectedText(page)).toBe('West');
 
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+1');
     await page.locator('.dc-node').filter({ hasText: 'Center' }).click();
     await page.keyboard.press('Alt+ArrowDown');
     await expect.poll(() => selectedText(page)).toBe('South');
 
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+1');
     await page.locator('.dc-node').filter({ hasText: 'Center' }).click();
     await page.keyboard.press('Alt+ArrowUp');
@@ -275,9 +281,10 @@ test.describe('keyboard focus around the canvas', () => {
     // a key goes down on it, before the page hears the key. A guard asking then took the button for
     // one reached from the keyboard, and Delete did nothing.
     await nodes.first().click();
-    const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
-    await zoomIn.click();
-    if (browserName === 'chromium') await expect(zoomIn).toBeFocused();
+    // A chrome button that opens nothing: the toolbar's Select tool.
+    const plain = page.locator('.dc-create-rail .dc-tool').first();
+    await plain.click();
+    if (browserName === 'chromium') await expect(plain).toBeFocused();
     await page.keyboard.press('Delete');
     await expect(nodes).toHaveCount(1);
 

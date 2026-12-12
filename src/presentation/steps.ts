@@ -1,5 +1,5 @@
 import { messageOfStep } from '../document/sequenceFlow';
-import type { DraftEdge, DraftFlow, DraftFlowStep, DraftNode, DraftViewport, SeqMessage } from '../document/types';
+import type { DraftEdge, DraftFlow, DraftFlowStep, DraftNode, DraftStepFrame, DraftViewport, SeqMessage, StepShow } from '../document/types';
 
 // What a flow's steps resolve to, apart from the hook that plays them (`useFlowPlayback.ts`): this
 // module imports the document model only, so the sequence builder and the export can number steps
@@ -15,8 +15,25 @@ export interface FlowPlaybackStep {
   index: number;
   step: number;
   caption?: string;
-  /** An explicit viewport this step shows verbatim — `focusOn` skips auto-fit when present. */
+  /** An explicit viewport this step shows verbatim — `focusOn` skips auto-fit when present. Only
+   *  for a step with no `frame`: one that has both shows its frame. */
   viewport?: DraftViewport;
+  /** The part of the room this step shows, fitted to the window (`framing.ts`'s `fitFrame`). */
+  frame?: DraftStepFrame;
+  /**
+   * The step lights nothing: a view of the room and perhaps a caption. The diagram is shown as it
+   * is, undimmed, with no signal and no halo, because nothing in it is being singled out.
+   */
+  scene: boolean;
+  /**
+   * The shape this step goes inside, and the flow of that shape's room to tell there, when the
+   * shape is still in the room. It is lit like any shape the step names (it is in `extraNodes`).
+   */
+  enter?: { node: DraftNode; flowId?: string };
+  /** What the presenter wants to remember to say here — never shown to an audience. */
+  note?: string;
+  /** What of a proposed change this step shows (`DraftFlowStep.show`); absent shows everything as drawn. */
+  show?: StepShow;
   /**
    * The message this step is about, when the flow is a sequence telling itself
    * (`document/sequenceFlow.ts`): the step lights that one message inside the sequence, not the
@@ -47,7 +64,12 @@ export function resolveFlowStep(
   const extraNodes = (stepEntry.extraNodeIds ?? [])
     .map((id) => nodesById.get(id))
     .filter((n): n is DraftNode => Boolean(n));
-  if (edges.length === 0 && extraNodes.length === 0 && !stepEntry.viewport) return null;
+  // The shape a step goes inside is what the step is about, so it is lit with the rest.
+  const entered = stepEntry.enter ? nodesById.get(stepEntry.enter.nodeId) : undefined;
+  if (entered && !extraNodes.includes(entered)) extraNodes.push(entered);
+  const frame = stepEntry.frame;
+  const viewport = frame ? undefined : stepEntry.viewport;
+  if (edges.length === 0 && extraNodes.length === 0 && !viewport && !frame) return null;
   // A sequence's own step is named after its message, and shows nothing but that sequence.
   const host = edges.length === 0 && extraNodes.length === 1 ? extraNodes[0] : undefined;
   const message = messageOfStep(host, stepEntry.id);
@@ -58,7 +80,12 @@ export function resolveFlowStep(
     index,
     step,
     caption: stepEntry.caption,
-    viewport: stepEntry.viewport,
+    ...(viewport ? { viewport } : {}),
+    ...(frame ? { frame } : {}),
+    scene: edges.length === 0 && extraNodes.length === 0,
+    ...(entered ? { enter: { node: entered, ...(stepEntry.enter?.flowId ? { flowId: stepEntry.enter.flowId } : {}) } } : {}),
+    ...(stepEntry.note ? { note: stepEntry.note } : {}),
+    ...(stepEntry.show ? { show: stepEntry.show } : {}),
     ...(host && message ? { part: { nodeId: host.id, message } } : {}),
   };
 }

@@ -19,10 +19,14 @@ export function compactShareSnapshot(json: string): { document: DraftDocument; s
   // surviving one bound the orphaned lifeline to it, so renaming either changed the other.
   const present = new Set<string>();
   const referred = new Set<string>();
+  // The flows of each shape's inside view, as the author named them: what a step that goes inside
+  // the shape may ask to be played there.
+  const flowsInside = new Map<string, Set<string>>();
   walkGraphs(document, (graph) => {
     for (const node of graph.nodes) {
       present.add(node.id);
       for (const participant of node.sequence?.participants ?? []) if (participant.ref) referred.add(participant.ref);
+      if (node.inside) flowsInside.set(node.id, new Set(node.inside.flows.map((flow) => flow.id)));
     }
   });
   let minted = 0;
@@ -41,6 +45,8 @@ export function compactShareSnapshot(json: string): { document: DraftDocument; s
   let attachment = 0;
   let step = 0;
   walkGraphs(document, (graph) => {
+    // Read before the shapes below are renamed: a step goes inside a shape of its own room.
+    const here = new Set(graph.nodes.map((node) => node.id));
     for (const node of graph.nodes) {
       node.id = remap(nodes, node.id);
       if (node.parentId) node.parentId = remap(nodes, node.parentId);
@@ -66,6 +72,16 @@ export function compactShareSnapshot(json: string): { document: DraftDocument; s
         if (entry.edgeId) entry.edgeId = remap(edges, entry.edgeId);
         if (entry.extraNodeIds) entry.extraNodeIds = entry.extraNodeIds.map((id) => remap(nodes, id));
         if (entry.extraEdgeIds) entry.extraEdgeIds = entry.extraEdgeIds.map((id) => remap(edges, id));
+        // The shape a step goes inside, and the flow told in there. Left as they were, every such
+        // step in a shared copy went inside nothing (the walkthrough lost each way in, with no
+        // repair to say so), and in a copy shared again it went inside whichever shape had since
+        // been handed that id. A name that answers to nothing is never carried, for the same
+        // reason: the ids given out here are of the form a shared copy already holds.
+        if (entry.enter) {
+          const { nodeId, flowId } = entry.enter;
+          if (!here.has(nodeId)) delete entry.enter;
+          else entry.enter = { nodeId: remap(nodes, nodeId), ...(flowId !== undefined && flowsInside.get(nodeId)?.has(flowId) ? { flowId: remap(flows, flowId) } : {}) };
+        }
       }
     }
   });

@@ -1,0 +1,233 @@
+/*
+ * The Evidence lens: in the page only while the lens is on (`ui/Editor/living/EvidenceLens.tsx`),
+ * never in an always-loaded sheet. A mark is told by its glyph and its words, never by colour
+ * alone, and nothing here is the red of something being deleted: what is not found is a question.
+ */
+
+/* The lens's own landmark: it covers the editor and takes no pointer, so only the bar and the card do. */
+.dc-lens {
+  position: absolute;
+  inset: 0;
+  z-index: var(--dc-z-bar);
+  outline: none;
+  pointer-events: none;
+}
+
+.dc-lens > * {
+  pointer-events: auto;
+}
+
+.dc-lens-bar {
+  gap: 14px;
+  padding: 5px 6px 5px 16px;
+}
+
+.dc-lens-bar .dc-tidy-bar-summary {
+  max-width: 62ch;
+}
+
+.dc-lens-close {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--dc-radius-pill);
+  background: transparent;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--dc-dur-fast) var(--dc-ease-out), color var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-lens-close:hover {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+/* What one drawing cites, or what was left out: in the page and never on the canvas, docked in a
+   corner so the drawing it is about stays in view. */
+.dc-lens-card {
+  position: absolute;
+  bottom: calc(var(--dc-status-height) + 8px);
+  left: 16px;
+  display: grid;
+  gap: 6px;
+  width: min(400px, calc(100% - 32px));
+  max-height: min(52vh, 420px);
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: var(--dc-radius-lg);
+  background: var(--dc-surface-raised);
+  box-shadow: var(--dc-shadow-panel);
+  font-size: 12.5px;
+}
+
+/* In a narrow window the bar is as wide as the page: the card sits above it. */
+@media (max-width: 1100px) {
+  .dc-lens-card {
+    bottom: calc(var(--dc-status-height) + 54px);
+    max-height: min(40vh, 320px);
+  }
+}
+
+.dc-lens-card p {
+  margin: 0;
+}
+
+.dc-lens-card-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.dc-lens-card-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-lens-card-reading {
+  flex: none;
+  color: var(--dc-text-muted);
+  font-weight: 400;
+}
+
+.dc-lens-card-says {
+  color: var(--dc-text);
+}
+
+.dc-lens-card-note {
+  color: var(--dc-text-muted);
+}
+
+.dc-lens-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-lens-list li {
+  display: grid;
+  gap: 1px;
+  padding: 5px 8px;
+  border-radius: var(--dc-radius-sm);
+  background: var(--dc-surface-hover);
+  overflow-wrap: anywhere;
+}
+
+.dc-lens-from {
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+}
+
+/* The marks: under a shape's bottom-left corner and on the middle of a connector. */
+.dc-lens-marks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.dc-lens-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px 0 6px;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-surface-raised);
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.dc-lens-mark[data-compact] {
+  gap: 0;
+  padding: 0 4px;
+}
+
+.dc-lens-mark:hover,
+.dc-lens-mark[aria-pressed='true'] {
+  border-color: var(--dc-selection);
+  color: var(--dc-text);
+}
+
+.dc-lens-mark:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 2px;
+}
+
+.dc-lens-glyph::before {
+  display: inline-block;
+  width: 1em;
+  font-weight: 700;
+  text-align: center;
+  content: '✓';
+}
+
+.dc-lens-mark[data-reading='differs'] {
+  border-color: var(--dc-selection);
+  color: var(--dc-text);
+}
+
+.dc-lens-mark[data-reading='differs'] .dc-lens-glyph::before {
+  color: var(--dc-selection);
+  content: '≠';
+}
+
+.dc-lens-mark[data-reading='not-found'] {
+  border-style: dotted;
+  border-color: var(--dc-caution);
+  color: var(--dc-text);
+}
+
+.dc-lens-mark[data-reading='not-found'] .dc-lens-glyph::before {
+  color: var(--dc-caution);
+  content: '?';
+}
+
+.dc-lens-mark[data-reading='uncompared'],
+.dc-lens-mark[data-reading='unread'] {
+  border-style: dashed;
+}
+
+.dc-lens-mark[data-reading='uncompared'] .dc-lens-glyph::before {
+  content: '–';
+}
+
+.dc-lens-mark[data-reading='unread'] .dc-lens-glyph::before {
+  content: '…';
+}
+
+.dc-lens-kept {
+  padding-left: 6px;
+  border-left: 1px solid var(--dc-border-strong);
+}
+
+/* Appearance's studio shows the diagram alone: the lens steps back with the rest of the chrome. */
+.dc-editor[data-studio] .dc-lens,
+.dc-editor[data-studio] .dc-lens-marks {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-lens-close {
+    transition: none;
+  }
+}

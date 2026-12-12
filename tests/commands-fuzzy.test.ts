@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fuzzyMatch, rank } from '../src/commands/fuzzy';
+import { fold, fuzzyMatch, rank, rankLoose } from '../src/commands/fuzzy';
 import type { CommandOption } from '../src/commands/types';
 
 const noop = () => {};
@@ -87,5 +87,107 @@ describe('rank — the roadmap abbreviations', () => {
   it('applies a caller-supplied bonus without reordering a clearly better text match', () => {
     const rows = rank('spot', CATALOG, (candidate) => (candidate.title === 'Add Note' ? 1 : 0));
     expect(rows[0]!.entry.title).toBe('Spotlight selection');
+  });
+});
+
+describe('fuzzyMatch — how a name is spelled', () => {
+  it('ignores case and accents, and still highlights the right letters', () => {
+    expect(fuzzyMatch('CAFE', 'Café orders')?.indices).toEqual([0, 1, 2, 3]);
+    expect(fuzzyMatch('café', 'Cafe orders')?.indices).toEqual([0, 1, 2, 3]);
+    expect(fuzzyMatch('zurich', 'Zürich region')).not.toBeNull();
+    // One character out for each one in: an index into the folded text is an index into the name.
+    for (const text of ['Zürich', 'Ærø', 'İstanbul', 'naïve façade', 'plain', '결제 서비스', 'ガス']) expect(fold(text)).toHaveLength(text.length);
+    // An accent typed as its own mark is the same letter.
+    expect(fuzzyMatch('cafe\u0301', 'Café orders')?.indices).toEqual([0, 1, 2, 3]);
+    expect(fuzzyMatch('Tiền', 'Thanh toán tien')).not.toBeNull();
+  });
+
+  it('folds accents only: other scripts are matched as they are written', () => {
+    // Taken apart, a Korean syllable is its sounds and a voiced kana its unvoiced one: other words.
+    expect(fold('결제')).toBe('결제');
+    expect(fuzzyMatch('결제', '결제 서비스')?.indices).toEqual([0, 1]);
+    expect(fuzzyMatch('ガス', 'ガス料金')?.indices).toEqual([0, 1]);
+    expect(fuzzyMatch('カス', 'ガス料金')).toBeNull();
+    expect(fuzzyMatch('ΑΘΗΝΑ', 'Αθηνα')).not.toBeNull();
+  });
+
+  it('reads a separator in the query as spelling, not as a letter the name has to have', () => {
+    const spaced = fuzzyMatch('load balancer', 'Add Load Balancer');
+    expect(spaced).not.toBeNull();
+    for (const typed of ['load-balancer', 'load_balancer', 'loadbalancer', '  load   balancer ']) {
+      expect(fuzzyMatch(typed, 'Add Load Balancer'), typed).not.toBeNull();
+    }
+    // A separator the name does have is still matched where it stands, so its run is kept.
+    expect(fuzzyMatch('node.js', 'Node.js')!.score).toBeGreaterThan(fuzzyMatch('node.js', 'Node jobs')!.score);
+    expect(fuzzyMatch('.net', '.NET')).not.toBeNull();
+  });
+
+  it('says which keyword answered when the title could not have', () => {
+    const queue = rank('topic', CATALOG)[0]!;
+    expect(queue.entry.title).toBe('Add Queue');
+    expect(queue.via).toBe('topic');
+    // "Add Data Store" has the typed letters in its own name: nothing to explain.
+    const store = rank('data', CATALOG)[0]!;
+    expect(store.entry.title).toBe('Add Data Store');
+    expect(store.via).toBeUndefined();
+  });
+});
+
+describe('rankLoose — one slip forgiven, when nothing else matched', () => {
+  const loose = (query: string) => rankLoose(query, CATALOG).map((row) => row.entry.title);
+
+  it('finds a name typed with two letters swapped, one extra or one wrong', () => {
+    // None of these is found by `rank`: the letters are not all there in order.
+    for (const typed of ['sevrice', 'servvice', 'serbice']) {
+      expect(rank(typed, CATALOG), typed).toEqual([]);
+      expect(loose(typed), typed).toEqual(['Add Service']);
+    }
+    // A letter left out needs no forgiving: what is there is still in order, and `rank` finds it.
+    expect(top('servce')).toEqual(['Add Service']);
+    expect(loose('servce')).toEqual(['Add Service']);
+    expect(loose('spotlihgt')).toEqual(['Spotlight selection']);
+    expect(loose('keybaord short')).toEqual(['Keyboard shortcuts']);
+  });
+
+  it('forgives the slip in a word still being typed', () => {
+    expect(loose('presnet')).toEqual(['Start presentation']);
+  });
+
+  it('reaches a keyword too, and says which', () => {
+    const rows = rankLoose('databsae', CATALOG);
+    expect(rows.map((row) => row.entry.title)).toEqual(['Add Data Store']);
+    expect(rows[0]!.via).toBe('database');
+  });
+
+  it('guesses nothing from a short word, a wrong first letter or two slips', () => {
+    expect(loose('quue')).toEqual([]);
+    expect(loose('zervice')).toEqual([]);
+    expect(loose('sevrcie')).toEqual([]);
+    expect(loose('zzzzqq')).toEqual([]);
+    expect(loose('')).toEqual([]);
+  });
+
+  it('asks every typed word to be in the same name', () => {
+    expect(loose('sevrice canvas')).toEqual([]);
+  });
+
+  it('is deterministic, and keeps a handicap and a bonus in the order', () => {
+    const entries: CommandOption[] = [
+      { ...entry('Arrange snug'), handicap: 0.5 },
+      entry('Arrange diagram'),
+      entry('Add Range'),
+    ];
+    const first = rankLoose('arrnage', entries).map((row) => row.entry.title);
+    expect(first).toEqual(['Arrange diagram', 'Arrange snug']);
+    expect(rankLoose('arrnage', entries).map((row) => row.entry.title)).toEqual(first);
+    expect(rankLoose('arrnage', entries, (candidate) => (candidate.title === 'Arrange snug' ? 2 : 0))[0]!.entry.title).toBe('Arrange snug');
+  });
+
+  it('stays bounded on a large catalogue', () => {
+    const many: CommandOption[] = Array.from({ length: 5000 }, (_, i) => entry(`Service number ${i} in the payments platform`, ['orders', 'ledger']));
+    const started = performance.now();
+    expect(rankLoose('paymnets', many)).toHaveLength(5000);
+    // Generous: this is a guard against something quadratic, not a benchmark.
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

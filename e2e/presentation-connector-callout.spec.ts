@@ -141,7 +141,7 @@ for (const size of [
       expect(card.y).toBeGreaterThanOrEqual(0);
       expect(card.x + card.width).toBeLessThanOrEqual(size.width);
       expect(card.y + card.height).toBeLessThanOrEqual(size.height);
-      for (const chrome of ['.dc-explain', '.dc-present-exit', '.dc-present-caption']) {
+      for (const chrome of ['.dc-explain', '.dc-present-caption']) {
         expect(overlaps(card, (await page.locator(chrome).boundingBox())!)).toBe(false);
       }
     });

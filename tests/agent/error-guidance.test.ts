@@ -11,7 +11,7 @@ import { deserializeDocument } from '../../src/export/project';
 import type { DraftDocument } from '../../src/document/types';
 
 /**
- * Refusals an agent has to act on, from real Codex runs through Nodi whose `submit_proposal` calls
+ * Refusals an agent has to act on, from real Codex runs whose `submit_proposal` calls
  * failed four to seven times before landing: each message must name the field that is wrong and what
  * to send instead, so one retry fixes it. Payloads are the recorded ones, trimmed.
  */
@@ -97,8 +97,8 @@ describe('schema refusals are reported against the op that was meant', () => {
   it('lists the forms a step takes when it fits none of them', () => {
     const problems = schemaProblems(proposal, submit([{ op: 'update', id: 'place-order', set: { steps: [{ relationship: 'submit', text: 'Validate the order' }] } }]));
     expect(problems).toEqual([
-      '/ops/0/set/steps/0: must be string, or {relationship, caption?, highlight?, pinnedView?}, or {spotlight, caption?}, or {frame, spotlight?, caption?, pinnedView?}',
-      '/ops/0/set/steps/0/text: unknown field; use caption (takes relationship, caption, highlight, pinnedView)',
+      '/ops/0/set/steps/0: must be string, or {relationship, caption?, note?, highlight?, inside?, show?, …}, or {spotlight, caption?, note?, inside?, show?}, or {frame, spotlight?, caption?, note?, inside?, show?, …}',
+      '/ops/0/set/steps/0/text: unknown field; use caption (takes relationship, caption, note, highlight, inside, show, pinnedView)',
     ]);
   });
 

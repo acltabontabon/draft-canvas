@@ -9,6 +9,7 @@
  * can join while sharing is on; turning it off, or on again, makes every earlier link useless. The
  * traffic itself is unencrypted on the local network (plain HTTP and sockets) — the owner is told so.
  */
+import { assertPeerToPeerAllowed } from './relayPolicy';
 import { LanHostRelay, type LanRelayEvent, type LanRelayLink } from './transport/lanHost';
 import { lanSocketUrl, openSocketTransport, type SocketTransportOptions } from './transport/socket';
 import type { CollabTransport } from './transport/types';
@@ -109,6 +110,8 @@ export interface LanSharing {
  * who already had the link) are routed too: the subscription comes first.
  */
 export async function startLanSharing(relay: LanRelay, options: LanSharingOptions): Promise<LanSharing> {
+  // Asked now, not when the button was drawn: the policy may have changed since.
+  assertPeerToPeerAllowed();
   const token = options.token ?? newLanToken();
   if (!isLanToken(token)) throw new Error('A LAN session token is 32 lowercase hex characters.');
   let stopped = false;

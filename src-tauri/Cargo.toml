@@ -50,12 +50,16 @@ subtle = "2.6.1"
 serde = { version = "1", features = ["derive"] }
 # `raw_value` keeps the servers Draft Canvas leaves alone in Junie's mcp.json exactly as written (`agent/clients.rs`).
 serde_json = { version = "1", features = ["raw_value"] }
+# Relay endpoints read the way the page's `URL` reads them (`relay.rs`); already in the tree through Tauri.
+url = "2.5"
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
 dunce = "1"
-ts-rs = "12"
-notify = "8"
+# `no-serde-warnings`: the library's patches deny unknown fields on an enum and tell a field left out
+# from one set to `null` (`library/`), which serde does and ts-rs need not know about.
+ts-rs = { version = "12", features = ["no-serde-warnings"] }
+notify = "9"
 # Edits Codex's config.toml keeping its comments and order (`agent/clients.rs`).
 toml_edit = "0.25"
 # Canvas Evolution's desktop history (`history/`): bare repositories in the app's own data folder,
@@ -70,14 +74,28 @@ gix-pack = { version = "0.78", default-features = false, features = ["streaming-
 # Deflate for the packs history exports and the bounded pre-scan of imported ones (`history/pack.rs`);
 # already in the tree through Tauri.
 flate2 = "1.1"
+# Deleting a project's diagram moves it to the system's Trash or Recycle Bin (`project_trash_file`), so
+# it can be put back from there. On macOS it is asked of NSFileManager, never Finder through a script.
+trash = "5.4"
+
+# A connected source's folder (`sources/fsys.rs`): each folder and file is opened by name from its
+# parent's descriptor without following a link, and the real path of what was opened is read back.
+# Safe wrappers over `openat`, `fstatat` and `F_GETPATH`; already in the tree, under tempfile.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_Security_Credentials"] }
 
 # Same major versions Tauri already resolves, for the "edited" dot and proxy icon on the window.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3"
 objc2-foundation = "0.3"
+# The runtime itself, already in the tree under the two above: gives the application's delegate the
+# method that lets a Dock Quit or a logout start the quit conversation (`terminate.rs`).
+objc2 = "0.6"
+# Relay access tokens in the login keychain (`relay.rs`); already in the tree, under rustls.
+security-framework = "3"
 # Whether the folder holding the app can be written to before an update tries (`updater/backend.rs`).
 libc = "0.2"
 
@@ -85,7 +103,7 @@ libc = "0.2"
 tempfile = "3"
 # Tauri's own menu library: used only to check that every shortcut string in menu.rs actually parses.
 # Tauri drops an unparseable shortcut without a word.
-muda = { version = "0.20", default-features = false }
+muda = { version = "0.22", default-features = false }
 proptest = "1"
 # A real WebSocket client for the relay's tests (the version axum's `ws` already uses).
 tokio-tungstenite = "0.29"

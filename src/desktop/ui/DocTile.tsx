@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
+import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useLibraryHost } from '../../host/library';
+import { useDiagramPreview, useSeen } from '../../ui/Library/useDiagramPreview';
+import { DesktopLibrary } from '../libraryHost';
 import { Icon } from '../../ui/common/Icon';
 import { SelectionChrome } from '../../ui/Library/SelectionChrome';
 import { StarterGlyph } from '../../ui/Library/StarterGlyph';
@@ -29,8 +32,11 @@ export interface DocTileProps {
   missing?: boolean;
   /** A drawing already in hand (a starter's), instead of one read from the file. */
   glyph?: StarterShape;
-  /** What the thumbnail is read with, and what says it has changed since it was last read. */
-  thumbnail?: { key: string; load: () => Promise<string | null> };
+  /**
+   * What the thumbnail is read with, and what says it has changed since it was last read. `place`
+   * is the file's or draft's place in the library, whose drawn preview replaces the silhouette.
+   */
+  thumbnail?: { key: string; load: () => Promise<string | null>; place?: { root: string; relPath?: string; draft?: string } };
   onOpen: () => void;
   /** The one thing a tile can have done to it besides opening it: discard a draft, forget a recent. */
   action?: { label: string; icon: 'trash' | 'close'; run: () => void };
@@ -38,6 +44,8 @@ export interface DocTileProps {
   fileActions?: { label: string; icon: 'pencil' | 'move'; run: () => void }[];
   /** Holds work that isn't in a file yet: marked the way macOS marks a window with unsaved changes. */
   edited?: boolean;
+  /** Its connected sources read differently since it was last reviewed: the meta line says how. */
+  living?: boolean;
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
@@ -46,13 +54,20 @@ export interface DocTileProps {
  * its name under it. The drawing is the diagram's — read once the tile is shown, reduced to a
  * silhouette with no words in it — so "the checkout one" is recognisable before it is opened.
  */
-export function DocTile({ entryKey, name, meta, label, index, gallery = false, shelf = false, description, kind, stack = 0, missing, glyph, thumbnail, onOpen, action, fileActions, edited, onKeyDown }: DocTileProps) {
+export function DocTile({ entryKey, name, meta, label, index, gallery = false, shelf = false, description, kind, stack = 0, missing, glyph, thumbnail, onOpen, action, fileActions, edited, living, onKeyDown }: DocTileProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   // A drawing is read once its tile is on screen or nearly: a project of five hundred reads the few
   // in view, not five hundred.
   const seen = useSeen(buttonRef);
   const read = useThumbnail(thumbnail?.key ?? `none:${entryKey}`, thumbnail?.load ?? (async () => null), Boolean(thumbnail) && seen);
   const drawn = glyph ?? (read.state === 'drawn' ? read.shape : null);
+  // The library's drawing of it, when the library has read it: shown over the silhouette.
+  const library = useLibraryHost();
+  const place = thumbnail?.place;
+  const entryId = kind === 'document' && place && library instanceof DesktopLibrary ? library.entryAt(place.root, place)?.id : undefined;
+  const image = useDiagramPreview(entryId, seen);
+  const [shown, setShown] = useState<string | null>(null);
+  const painted = image !== null && shown === image.url;
   const drawsItself = kind === 'document' || kind === 'project';
   const state = glyph ? 'drawn' : drawsItself ? (thumbnail ? read.state : 'blank') : kind;
 
@@ -71,6 +86,7 @@ export function DocTile({ entryKey, name, meta, label, index, gallery = false, s
       >
         <span
           className={`dc-starter-swatch${gallery ? ' dc-gallery-preview' : ''}`}
+          data-painted={painted ? '' : undefined}
           style={
             kind === 'project'
               ? // The frame hugs the stack of sheets, whatever is drawn on the front one.
@@ -90,13 +106,18 @@ export function DocTile({ entryKey, name, meta, label, index, gallery = false, s
           {drawn ? <StarterGlyph starter={drawn} /> : shelf && kind === 'document' && state === 'blank' ? (
             <span className="dc-desk-blank-page" aria-hidden="true"><span />Still a blank page</span>
           ) : kind === 'folder' ? <FolderGlyph /> : kind === 'more' ? <MoreGlyph /> : kind === 'project' ? null : <SheetGlyph />}
+          {image && <img className="dc-desk-tile-image" src={image.url} alt="" decoding="async" draggable={false} onLoad={() => setShown(image.url)} style={painted && image.background ? { backgroundColor: image.background } : undefined} />}
           <SelectionChrome />
         </span>
         <span className="dc-starter-name">
           {edited && <span className="dc-desk-edited" aria-hidden="true" />}
           {name}
         </span>
-        {meta && <span className="dc-desk-tile-meta">{meta}</span>}
+        {meta && (
+          <span className="dc-desk-tile-meta" data-living={living ? 'true' : undefined}>
+            {meta}
+          </span>
+        )}
       </button>
       {(action || fileActions?.length) && (
         <span className="dc-desk-tile-actions">
@@ -114,27 +135,6 @@ export function DocTile({ entryKey, name, meta, label, index, gallery = false, s
       )}
     </div>
   );
-}
-
-/** Whether the element has come within reach of the screen: once it has, it stays seen. */
-function useSeen(ref: RefObject<HTMLElement | null>): boolean {
-  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined');
-  useEffect(() => {
-    const element = ref.current;
-    if (seen || !element) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        setSeen(true);
-        observer.disconnect();
-      },
-      // A screen's height ahead, so a drawing is ready by the time it scrolls in.
-      { rootMargin: '100% 0px' },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref, seen]);
-  return seen;
 }
 
 /**

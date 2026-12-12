@@ -28,6 +28,22 @@
   --dc-edge-label-bg: #12151a;
   --dc-code-bg: #12151a;
   --dc-shadow: rgba(0, 0, 0, 0.45);
+  /* The overlays' own surfaces (`overlayTokens` in `render/theme/tokens.ts`, written beside the rest
+     by ThemeProvider and by a dressed editor, by tone alone). */
+  --dc-overlay-surface: #232832;
+  --dc-overlay-well: #1a1e25;
+  --dc-overlay-surface-hover: #2c323e;
+  --dc-overlay-border: #353c49;
+  --dc-overlay-border-strong: #47505f;
+  --dc-overlay-text: #eceef2;
+  --dc-overlay-text-muted: #a3acba;
+  --dc-overlay-text-faint: #949dab;
+  --dc-overlay-accent: #6cb3aa;
+  --dc-overlay-accent-soft: rgba(108, 179, 170, 0.16);
+  --dc-overlay-danger: #ef8296;
+  --dc-overlay-caution: #e9ae4f;
+  --dc-overlay-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 14px 36px -12px rgba(0, 0, 0, 0.7), 0 3px 8px -3px rgba(0, 0, 0, 0.45);
+  --dc-overlay-radius: 12px;
 
   /* Both themes' danger text holds 4.5:1 on its own hover tint (`.dc-button-danger:hover` mixes 16% of it
      into the surface): #e2687f was 4.34:1 there in dark and #c2455f 3.89:1 in light. */
@@ -51,6 +67,7 @@
   --dc-z-bar: 8; /* focus indicator, presentation bar, quick connect */
   --dc-z-menu: 9; /* context and move menus */
   --dc-z-drawer: 30; /* a sheet over a narrow canvas — under any dialog opened from it */
+  --dc-z-veil: 35; /* a diagram on its way in: over the screens and their sheets, under any dialog */
   --dc-z-modal: 40; /* modal and command-palette backdrops */
   --dc-z-toast: 60;
   --dc-z-prompt: 65; /* clipboard permission card */
@@ -61,19 +78,37 @@
   --dc-scrim-light: rgba(0, 0, 0, 0.35);
 
   --dc-bar-height: 46px;
-  --dc-status-height: 32px;
+  /* The band the canvas's two status corners take at its foot (`ambient.css`): their 34px and the
+     12px they float above the edge. What sits above them clears this; the canvas runs on beneath. */
+  --dc-status-height: 46px;
 
   --dc-shadow-panel: 0 8px 30px -8px var(--dc-shadow), 0 1px 2px rgba(0, 0, 0, 0.2);
   /* A banner lying on the sheet, over the drawing: barely lifted, the way paper rests on a drafting
      table. The header's own pieces sit on bare ground and take a hairline alone. */
   --dc-island-shadow: 0 1px 2px rgba(0, 0, 0, 0.07), 0 8px 22px -12px var(--dc-shadow);
 
-  /* Decelerating, never springy: things arrive and settle, nothing bounces. */
+  /* Decelerating, never springy: whatever a person is reaching for (a handle, a popover, a bar, a
+     button, a card that holds one, the selection, the camera) arrives and settles, and none of it
+     bounces. The curves that do end past their mark are in the collaboration pictures (`collab.css`:
+     the faces popping into a scene, the tie parting, the postmark), on things that are looked at
+     and hold nothing to click. `tests/motion-tokens.test.ts` traces each one to what it styles. */
   --dc-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* Accelerate, then settle — for something that travels, not something arriving. */
   --dc-ease-in-out: cubic-bezier(0.45, 0.05, 0.2, 1);
-  /* How long the chrome takes to arrive, by size of surface: a menu or toast is quick, a dialog a
-     touch slower, so the same kind of thing always moves at the same pace. */
+  /*
+   * How long things take, by what the move is for: the same tiers as `camera/moves.ts`, which holds
+   * the ones JavaScript times.
+   *
+   *   feedback      up to --dc-dur-fast: the immediate answer to an edit, a press, a hover.
+   *   contextual    --dc-dur to --dc-dur-slow: something arriving beside what was touched. By size
+   *                 of surface: a menu or toast is quick, a dialog a touch slower, so the same kind
+   *                 of thing always moves at the same pace.
+   *   camera        nudge 320, cut 440, overview 520, resize 240; a glide 180 to 300 and a flight
+   *                 300 to 850, by how far. Never CSS: React Flow moves the camera.
+   *   scope         640: into a shape's inside, or back out of it. Never CSS either.
+   *   choreography  presentation only: a step's signal, its request and its reply, each timed with
+   *                 the picture it plays over (`canvas.css`).
+   */
   --dc-dur-fast: 120ms;
   --dc-dur: 160ms;
   --dc-dur-slow: 220ms;
@@ -133,8 +168,57 @@
     --dc-danger: #b0334d;
     --dc-caution: #9a6412;
     --dc-shadow-panel: 0 8px 28px -10px rgba(19, 24, 32, 0.22), 0 1px 2px rgba(19, 24, 32, 0.08);
+    --dc-overlay-surface: #ffffff;
+    --dc-overlay-well: #f4f5f7;
+    --dc-overlay-surface-hover: #eef0f3;
+    --dc-overlay-border: #e1e4e9;
+    --dc-overlay-border-strong: #bfc5ce;
+    --dc-overlay-text: #1a1d23;
+    --dc-overlay-text-muted: #555c69;
+    --dc-overlay-text-faint: #626a78;
+    --dc-overlay-accent: #2c6f68;
+    --dc-overlay-accent-soft: rgba(44, 111, 104, 0.12);
+    --dc-overlay-danger: #b0334d;
+    --dc-overlay-caution: #9a6412;
+    --dc-overlay-shadow: 0 0 0 1px rgba(19, 24, 32, 0.07), 0 14px 36px -14px rgba(19, 24, 32, 0.3), 0 3px 8px -3px rgba(19, 24, 32, 0.12);
     color-scheme: light;
   }
+}
+
+/*
+ * Everything that floats over the canvas to edit it — the selected element's popovers and their
+ * companion, menus, flyouts, suggestions, tooltips — is the app's, never the diagram's: it reads its
+ * colours from the overlay set (above, by tone), whatever a diagram's style did to the canvas and the
+ * editor around it. Re-mapping the generic tokens here means every control inside — buttons, segmented
+ * controls, selects — takes the overlay's look with no rule of its own. `tests/overlay-tokens.test.ts`
+ * keeps this list of tokens complete.
+ */
+.dc-overlay,
+.dc-popover,
+.dc-context-menu,
+.dc-quick-connect,
+.dc-palette,
+.dc-inspector-select-menu,
+.dc-technology-suggestions,
+.dc-recovery-connect-prompt,
+.dc-tooltip {
+  --dc-canvas: var(--dc-overlay-well);
+  --dc-surface: var(--dc-overlay-surface);
+  --dc-surface-raised: var(--dc-overlay-surface);
+  --dc-surface-hover: var(--dc-overlay-surface-hover);
+  --dc-border: var(--dc-overlay-border);
+  --dc-border-strong: var(--dc-overlay-border-strong);
+  --dc-text: var(--dc-overlay-text);
+  --dc-text-muted: var(--dc-overlay-text-muted);
+  --dc-text-faint: var(--dc-overlay-text-faint);
+  --dc-selection: var(--dc-overlay-accent);
+  --dc-selection-soft: var(--dc-overlay-accent-soft);
+  --dc-selection-mark: var(--dc-overlay-accent);
+  --dc-danger: var(--dc-overlay-danger);
+  --dc-caution: var(--dc-overlay-caution);
+  --dc-shadow-panel: var(--dc-overlay-shadow);
+  color: var(--dc-text);
+  font-family: var(--dc-font);
 }
 
 * {

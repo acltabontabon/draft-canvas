@@ -25,8 +25,8 @@ const ICON: &[u8] = include_bytes!("../icons/tray-color.png");
 /// mouse-down, which is exactly the behaviour wanted now that there is no panel to open instead.
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(Image::from_bytes(ICON)?)
-        .icon_as_template(cfg!(target_os = "macos"))
+        // A template on macOS; the other platforms draw it as it is.
+        .icon_templated(Image::from_bytes(ICON)?)
         .tooltip("Draft Canvas")
         .menu(&realize(app, &tray_menu(agent_status(app)))?)
         .show_menu_on_left_click(true)

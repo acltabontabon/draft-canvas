@@ -51,6 +51,7 @@ async function main() {
       const load = (path: string) => import(/* @vite-ignore */ path) as Promise<any>;
       const { GALLERY } = await load('/tests/fixtures/agent/gallery.ts');
       const { compose } = await load('/src/agent/compile.ts');
+      const { allowDegraded } = await load('/src/agent/input.ts');
       const { applyUpdate } = await load('/src/agent/patch.ts');
       const { measureContext } = await load('/src/agent/place.ts');
       const { checkQuality } = await load('/src/agent/quality.ts');
@@ -66,9 +67,9 @@ async function main() {
             text = compose({ requestId: 'g', ...request }, `d_${entry.id.slice(0, 2)}gallery0`).text;
           } catch (error) {
             // Refused as unreadable: recorded, then drawn anyway so the refusal can be looked at.
-            const problems = (error as { details?: { problems?: string[] } }).details?.problems ?? [];
-            refusals.push(`REFUSED: ${(error as { message?: string }).message ?? error} ${problems.join(' ')}`);
-            const layout = { ...((request.layout as Record<string, unknown>) ?? {}), allowDegraded: true };
+            const problems = (error as { details?: { problems?: { message: string }[] } }).details?.problems ?? [];
+            refusals.push(`REFUSED: ${(error as { message?: string }).message ?? error} ${problems.map((p) => p.message).join(' ')}`);
+            const layout = allowDegraded((request.layout as Record<string, unknown>) ?? {});
             text = compose({ requestId: 'g', ...request, layout }, `d_${entry.id.slice(0, 2)}gallery0`).text;
           }
           const parsed = deserializeDocument(text);

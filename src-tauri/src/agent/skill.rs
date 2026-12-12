@@ -732,6 +732,47 @@ mod tests {
             "35",
             "d20ef8732e53d452b6115c264b676287f507d6444532a4956c933e294897a5ef",
         ),
+        // The 2.x line starts at 100, so it never meets a version the 1.x line publishes later.
+        (
+            "100",
+            "ffaf9f8a56c9b6d19e706528ce3f6cd1715ccd81eebe73fe3218879d53af2af0",
+        ),
+        (
+            "101",
+            "711108f5f1de68ed2c23d013a49ad805ea27bb59594c6605d8528ae20fac3383",
+        ),
+        (
+            "102",
+            "26cd0101559793e2caff81067eece4b1ea4e5a75b3b2f9ce473dbea3105cff4c",
+        ),
+        (
+            "103",
+            "0a0cda7097586b9988cb510c0e8d4f66a7288d5e1ee3fc784f6a3d298aaedb7a",
+        ),
+        (
+            "104",
+            "84e977c1925b3d11f4162a6dfe7a47dc70ab75374232b3eec25b55e79257e36a",
+        ),
+        (
+            "105",
+            "188cffdaa9ea40604e13c4997bdfd1515e0a7756f78a2c09d689382af5dcb9ba",
+        ),
+        (
+            "106",
+            "e9619b19387d2acade7612eec86ec7e2e0ca9da37a97a4ed7a6f2edf0a858317",
+        ),
+        (
+            "107",
+            "670f81623d3358e996edee08313043a928577463b89ed414e613af75d2367a46",
+        ),
+        (
+            "108",
+            "f2bd98228b6db370757496bc35e004536b8b28377610c3e4d3fc82b1b6ddbbaf",
+        ),
+        (
+            "109",
+            "8c104f8cb0e04836b0878c59145ba5db4d6e6a43c65bed96f9473cde20afc15a",
+        ),
     ];
 
     #[test]

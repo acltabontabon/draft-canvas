@@ -127,8 +127,9 @@
 /* ------------------------------------------------ a counterpart in hand -- */
 
 .dc-canvas[data-junction-placing='true'] .react-flow__pane,
+.dc-canvas[data-junction-placing='true'] .react-flow__pane::before,
 .dc-canvas[data-junction-placing='true'] .react-flow__node {
-  cursor: crosshair;
+  cursor: var(--dc-cursor-create, crosshair);
 }
 
 .dc-junction-ghost {
@@ -247,7 +248,7 @@
 
 .dc-junction-picture-art {
   display: block;
-  animation: dc-junction-picture-in 160ms ease;
+  animation: dc-junction-picture-in var(--dc-dur) ease;
 }
 
 .dc-junction-picture-art svg {
@@ -537,4 +538,10 @@
   .dc-junction-place {
     min-height: 44px;
   }
+}
+
+/* The way back to the diagram a search jumped from (`CameFrom.tsx`): the trail's own pill, above
+   the trail when both are there. */
+.dc-junction-trail:not(.dc-came-from) ~ .dc-came-from {
+  bottom: 56px;
 }

@@ -1,13 +1,24 @@
 import { SourceEvidenceDetails } from './SourceEvidenceDetails';
+import { LinkHost } from './LinkHost';
+import { useFocusStays } from '../ui/common/useFocusStays';
 import { TechnologyInput } from './TechnologyInput';
 import { useTechnologyIcon } from './useTechnologyIcon';
 import { GENERIC_TECHNOLOGY_ICON } from '../nodes/technology';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { LIMITS } from '../document/limits';
+import { cleanOwner, linkLabel, webAddress } from '../document/partContext';
+import { openLink } from '../host/openLink';
 import { createPortal } from 'react-dom';
 import { useInternalNode, useNodesStore, useReactFlow } from '@xyflow/react';
 import { nodeCommands, primaryCommandsFor } from '../commands/registry';
 import { junctionPeerCount } from '../store/junctions';
+import { drawingPeerCount, drawingReading } from '../store/appearances';
+import { whereElse } from '../commands/appearances';
+import { ask, QUESTIONS, showFlows } from '../commands/explore';
+import { useExplore, type Explore } from '../store/explore';
+import type { ReachWay } from '../checks/impact';
+import { count } from '../lib/plural';
+import type { SharedField } from '../appearances/groups';
 import { menuLabelOf } from '../commands/contextMenu';
 import { DepthGlyph } from './DepthGlyph';
 import { useDiagramStyle } from './useDiagramStyle';
@@ -30,9 +41,11 @@ import {
   type ComponentKind,
   type DatabaseKind,
   type DraftNode,
+  type NodeLink,
   type NoteKind,
   type QueueKind,
   type ServiceKind,
+  type SourceEvidence,
   type TextAlign,
   type TextBackground,
   type TextFont,
@@ -47,7 +60,8 @@ import { familyOf } from '../render/text/fonts';
 import { useEditorStore } from '../store/editorStore';
 import { sequenceActions } from '../store/sequenceActions';
 import { replicasField } from '../document/replicas';
-import { useUiStore } from '../store/uiStore';
+import { editingLockedIn, useUiStore } from '../store/uiStore';
+import { useAuthoring } from '../store/authoring';
 import { nodeIndex } from '../store/selectors';
 import { useThemeValue } from '../theme/useTheme';
 import { Button } from '../ui/common/Button';
@@ -55,6 +69,7 @@ import { Tooltip, TooltipGroup } from '../ui/common/Tooltip';
 import {
   BOUNDARY_PRESET_DESCRIPTIONS,
   BOUNDARY_PRESET_OPTION_LABELS,
+  NODE_TYPE_LABELS,
   NOTE_LABELS,
   TEXT_ROLE_OPTION_LABELS,
 } from '../lib/nodeKindLabels';
@@ -66,7 +81,11 @@ import { DATABASE_ICON_OPTIONS } from './dataStoreOptions';
 import { rightClearance } from './canvasFrame';
 import { rectOfInternal } from './edgeGeometry';
 import { useToolbarHeight } from './useToolbarHeight';
-import { useOverlayPosition } from './useOverlayPosition';
+import { useCanvasChrome } from './useCanvasChrome';
+import { OverlayHeader } from './OverlayHeader';
+import { SHAPE_GLYPH } from './overlayGlyphs';
+import { useOverlayPosition, type OverlayFrame } from './useOverlayPosition';
+import { useFocusPill } from './useFocusPill';
 import { usePopoverDrag } from './usePopoverDrag';
 import { useLastPresent, usePopoverPresence } from './usePopoverPresence';
 import { InspectorSelect, type InspectorSelectOption } from './InspectorSelect';
@@ -83,6 +102,7 @@ import {
   type Placement,
   type PlacementClearances,
 } from './popoverPlacement';
+import { shownShortcut } from '../commands/keymap';
 
 const NOTE_OPTIONS: InspectorSelectOption[] = NOTE_KINDS.map((kind) => ({
   value: kind,
@@ -144,6 +164,175 @@ const QUICK_ACTION_HINTS: Record<string, string> = {
   'junction-add-counterpart': 'Add a linked junction: click where this one continues',
 };
 
+/** How many views the "Also drawn" line names before it says "and N more". */
+const VIEWS_NAMED = 3;
+
+/** What a shared field is called where the popover says drawings differ on it. */
+const SHARED_FIELD_WORDS: Partial<Record<SharedField, string>> = {
+  type: 'shape',
+  technology: 'technology',
+  serviceKind: 'kind',
+  databaseKind: 'kind',
+  queueKind: 'kind',
+  actorKind: 'kind',
+  componentKind: 'kind',
+  artifactKind: 'kind',
+  deliveryRole: 'delivery',
+  replicas: 'instances',
+  owner: 'who looks after it',
+  links: 'links',
+};
+
+const NAME_FIELDS: readonly SharedField[] = ['text', 'textOrigin'];
+const NO_FALLBACK = { current: null };
+
+/**
+ * What a drawing's popover says about the thing's other drawings: the views they are in, each a
+ * way there, and, only when the drawings have come to disagree, what about and the one thing to do
+ * with it. A line or two of secondary text and nothing more: the thing itself is edited with the
+ * controls above, on whichever drawing is in front of you.
+ */
+function DrawnElsewhere({ nodeId, same, buildCommandContext }: { nodeId: string; same: string; buildCommandContext: () => CommandContext }) {
+  const reading = useEditorStore((state) => drawingReading(state, nodeId, same));
+  const locked = useUiStore((state) => editingLockedIn(state));
+  // Settling a difference takes its line away, and the button pressed with it: the keyboard stays
+  // in these lines, on what is now where it was.
+  const { ref: sameRef, onClickCapture } = useFocusStays<HTMLDivElement>(NO_FALLBACK);
+  if (!reading) return null;
+  const named = reading.places.slice(0, VIEWS_NAMED);
+  const more = reading.places.length - named.length;
+  const words = [...new Set(reading.differs.map((field) => SHARED_FIELD_WORDS[field]).filter((word): word is string => word !== undefined))];
+  const editor = () => useEditorStore.getState();
+  return (
+    <div ref={sameRef} className="dc-element-same" onClickCapture={onClickCapture}>
+      <p>
+        Also drawn{' '}
+        {named.map((place, index) => (
+          <Fragment key={place.id}>
+            {/* Joined as a sentence is: "A", "A and B", "A, B and C", and "A, B, C and 2 more". */}
+            {index > 0 && (index === named.length - 1 && more === 0 ? ' and ' : ', ')}
+            <button type="button" className="dc-element-same-link" data-view="true" onClick={() => whereElse(buildCommandContext(), nodeId, place.id)}>
+              {place.where}
+            </button>
+          </Fragment>
+        ))}
+        {more > 0 && (
+          <>
+            {' and '}
+            <button type="button" className="dc-element-same-link" onClick={() => whereElse(buildCommandContext(), nodeId)}>
+              {more} more
+            </button>
+          </>
+        )}
+      </p>
+      {reading.ownName ? (
+        <p className="dc-element-same-differs">
+          <span>Keeps its own name here</span>
+          {!locked && (
+            <button type="button" className="dc-element-same-link" onClick={() => editor().shareNameHere(nodeId)}>
+              Use the shared name
+            </button>
+          )}
+        </p>
+      ) : (
+        reading.calledElsewhere !== null && (
+          <p className="dc-element-same-differs">
+            <span>{reading.calledElsewhere.trim() ? `Called “${reading.calledElsewhere.trim()}” elsewhere` : 'Unnamed elsewhere'}</span>
+            {!locked && (
+              <span className="dc-element-same-actions">
+                <button type="button" className="dc-element-same-link" onClick={() => editor().applySharedEverywhere(nodeId, NAME_FIELDS)}>
+                  Use this name everywhere
+                </button>
+                <button type="button" className="dc-element-same-link" onClick={() => editor().keepNameHere(nodeId)}>
+                  Keep this name here
+                </button>
+              </span>
+            )}
+          </p>
+        )
+      )}
+      {reading.existingAt !== null && (
+        <p className="dc-element-same-differs" data-exists-elsewhere="true">
+          <span>Exists elsewhere: drawn as existing {reading.existingAt}</span>
+        </p>
+      )}
+      {words.length > 0 && (
+        <p className="dc-element-same-differs">
+          <span>Differs elsewhere: {words.join(' / ')}</span>
+          {!locked && (
+            <button type="button" className="dc-element-same-link" onClick={() => editor().applySharedEverywhere(nodeId, reading.differs)}>
+              Use this everywhere
+            </button>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What there is to explore about a part, as one quiet line under the popover's buttons: what is
+ * inside it, what it reaches, what reaches it, the flows it is in and what it cites. Each is there
+ * only when it is true, and each is a way to its answer: the view inside it, a focus on the canvas
+ * that says what it is showing, a flow's lens, or the references in Details.
+ *
+ * A direction is said only when its answer is more than the shape's own arrows already show
+ * (`Reached.beyond`), and its number is the parts the focus will count. So two boxes and an arrow,
+ * or a hub and its neighbours, have nothing here that a glance at the canvas does not give. A
+ * Boundary an arrow reaches is no part: it can be what lies beyond, and is never in the number.
+ *
+ * The words are what the arrows show ("reaches"), never what runs or what depends on what. While
+ * one of the two directions is the focus on screen its item is pressed, and pressing it again
+ * leaves the focus, so the two can be flipped between without going anywhere else.
+ */
+export function ExploreLine({
+  nodeId,
+  reading,
+  inside,
+  onSources,
+  buildCommandContext,
+}: {
+  nodeId: string;
+  reading: Explore;
+  /** "Look inside", as this shape offers it: the same command, so a drawing whose detail is elsewhere leads there. */
+  inside: { title: string; run: () => void } | null;
+  onSources: () => void;
+  buildCommandContext: () => CommandContext;
+}) {
+  // Which question about this shape the canvas is answering now, if one is.
+  const asked = useEditorStore((state) => (state.focus.active && state.focus.question?.nodeId === nodeId ? state.focus.question.ask : null));
+  const toggle = (way: ReachWay) => {
+    if (asked === way) useEditorStore.getState().exitFocus();
+    else ask(buildCommandContext(), nodeId, way);
+  };
+  // An item's title is the question it answers, in the words the palette asks it in. A plain title,
+  // as the indicator's own buttons have, and not the toolbar's rich tooltip: that one can stay open
+  // over the shape after a click, which is exactly where the answer is about to be read.
+  const items: { key: string; label: string; title: string; pressed?: boolean; run: () => void }[] = [];
+  if (reading.inside > 0 && inside) items.push({ key: 'inside', label: `${count(reading.inside, 'part')} inside`, title: inside.title, run: inside.run });
+  if (reading.reaches.beyond && reading.reaches.parts > 0) items.push({ key: 'reaches', label: `Reaches ${reading.reaches.parts}`, title: QUESTIONS.reaches, pressed: asked === 'reaches', run: () => toggle('reaches') });
+  if (reading.reachedBy.beyond && reading.reachedBy.parts > 0) items.push({ key: 'reached-by', label: `Reached by ${reading.reachedBy.parts}`, title: QUESTIONS.reachedBy, pressed: asked === 'reachedBy', run: () => toggle('reachedBy') });
+  if (reading.flows.length > 0) items.push({ key: 'flows', label: `In ${count(reading.flows.length, 'flow')}`, title: QUESTIONS.flows, run: () => showFlows(buildCommandContext(), nodeId) });
+  // "References", not "sources": beside "Reaches", a source reads as where data comes from.
+  if (reading.sources.length > 0) items.push({ key: 'references', label: count(reading.sources.length, 'reference'), title: 'Show what it cites, in Details', run: onSources });
+  // Connected, but with nothing a glance at the canvas does not already give: no line.
+  if (items.length === 0) return null;
+  return (
+    <div className="dc-element-explore">
+      <p>
+        {items.map((item, index) => (
+          <Fragment key={item.key}>
+            {index > 0 && <span aria-hidden="true"> · </span>}
+            <button type="button" className="dc-element-same-link dc-element-explore-item" data-explore={item.key} title={item.title} aria-pressed={item.pressed} onClick={item.run}>
+              {item.label}
+            </button>
+          </Fragment>
+        ))}
+      </p>
+    </div>
+  );
+}
+
 /** Must match this component's own `dc-element-inspector-*` CSS animation duration. */
 const POPOVER_EXIT_MS = 120;
 
@@ -155,8 +344,9 @@ const GAP = 14;
  *  Kept as an independent constant rather than imported, so this file can never regress the
  *  connector popover and vice versa. */
 const TOP_CLEARANCE = 56;
-/** `--dc-status-height: 32px` + margin — the status bar shows whenever this popover can. */
-const BOTTOM_CLEARANCE = 44;
+/** `--dc-status-height: 46px` (the status corners floating over the canvas's foot) + margin — the
+ *  corners show whenever this popover can. */
+const BOTTOM_CLEARANCE = 54;
 /** No left rail exists; just a small screen-edge margin. */
 const LEFT_CLEARANCE = 12;
 
@@ -176,8 +366,9 @@ const LEFT_CLEARANCE = 12;
 export function ElementInspectorPopover({ buildCommandContext }: { buildCommandContext: () => CommandContext }) {
   // The shell subscribes to nothing but "which single element, if any" — the body below, with its
   // whole-document subscription, is mounted only while there's a popover to show (or fade out).
+  const authoring = useAuthoring();
   const selectedNodeId = useEditorStore((state) =>
-    state.mode !== 'present' && state.selection.nodes.length === 1 && state.selection.edges.length === 0
+    authoring && state.selection.nodes.length === 1 && state.selection.edges.length === 0
       ? state.selection.nodes[0]!
       : null,
   );
@@ -348,10 +539,33 @@ function ElementInspectorBody({
     return out;
   };
 
-  // Measured, not guessed: the toolbar wraps to two rows below 720px (the later `@media (max-width: 720px)`
-  // block in app.css, the one with `.dc-toolbar`'s grid areas — not the Library's), and a long diagram title can force that wrap even above
-  // it — a static constant can't account for either. `TOP_CLEARANCE` stays as the fallback for
-  // the (rare) frame where `.dc-toolbar` isn't in the DOM yet.
+  // The pill that says what a focus is showing sits at the top of the canvas, where the popover of
+  // a shape near the top would cover part of it: one more thing not to sit on, in the same list.
+  // The popover is placed again as the pill arrives or changes (`useFocusPill` re-renders this for
+  // it), against a box measured then and not on every pan and zoom, with a little room around it
+  // (it arrives 4px above where it rests).
+  const focusPill = useFocusPill();
+  // The editor's own chrome over the canvas (the Flows and Checks panels, the Depth chip…), watched
+  // while this is open, so the popover never opens under any of it.
+  const chrome = useCanvasChrome();
+  const chromeSources = useMemo(() => [chrome.subscribe], [chrome]);
+  const chromeRects = (frame: OverlayFrame) => {
+    const origin = frame.flowToScreenPosition({ x: 0, y: 0 });
+    const zoom = frame.flowToScreenPosition({ x: 1, y: 0 }).x - origin.x;
+    return chrome.rects().map((box) => ({ x: (box.x - origin.x) / zoom, y: (box.y - origin.y) / zoom, width: box.width / zoom, height: box.height / zoom }));
+  };
+  const indicatorRects = (frame: OverlayFrame) => {
+    const pill = focusPill.current;
+    if (!pill) return [];
+    const origin = frame.flowToScreenPosition({ x: 0, y: 0 });
+    const zoom = frame.flowToScreenPosition({ x: 1, y: 0 }).x - origin.x;
+    const room = 6;
+    return [{ x: (pill.left - room - origin.x) / zoom, y: (pill.top - room - origin.y) / zoom, width: (pill.width + room * 2) / zoom, height: (pill.height + room * 2) / zoom }];
+  };
+
+  // Measured, not guessed: a long diagram title can wrap the toolbar onto a second line, which a
+  // static constant can't account for. `TOP_CLEARANCE` stays as the fallback for the (rare) frame
+  // where `.dc-toolbar` isn't in the DOM yet.
   const measuredToolbarHeight = useToolbarHeight(true);
   const toolbarClearance = measuredToolbarHeight ? measuredToolbarHeight + 10 : TOP_CLEARANCE;
 
@@ -385,7 +599,7 @@ function ElementInspectorBody({
     const clearances = { ...baseClearances, right: rightClearance(flowPanelOpen, LEFT_CLEARANCE, frame.root.right) };
     const next = interactionActive
       ? current
-      : resolvePlacement(current, anchors, frame.flowToScreenPosition, frame.size, clearances, connectedRects());
+      : resolvePlacement(current, anchors, frame.flowToScreenPosition, frame.size, clearances, [...connectedRects(), ...indicatorRects(frame), ...chromeRects(frame)]);
     // Clamped on screen, a popover whose shape is wholly out of view (the window was made smaller, or
     // the camera panned away) floats over empty canvas pointing at nothing. Hidden then, in place —
     // it returns, state and all, when the shape does.
@@ -397,7 +611,7 @@ function ElementInspectorBody({
       hidden,
       transform: placementTransform(next, anchors, frame.size, clearances, frame.flowToScreenPosition, frame.screenToOverlay),
     };
-  }, interactionActive || dragControl.moved);
+  }, { frozen: interactionActive || dragControl.moved, sources: chromeSources });
 
   if (!displayNode || !displayInternal || !rect || !anchors || !target) return null;
 
@@ -437,7 +651,18 @@ function ElementInspectorBody({
       >
         {/* The caret ties the popover to the element it belongs to — see `.dc-popover-caret`. */}
         <span className="dc-popover-caret" aria-hidden="true" />
-        <button type="button" className="dc-popover-drag-zone" aria-label="Move element popup" tabIndex={-1} data-pointer-only {...dragControl.handle} />
+        {/* The header every canvas editor wears: what it edits, a grip, and × — the same on a
+            connector's editor. Left out while text is being written, when the format bar stands alone. */}
+        {!editingText && (
+          <OverlayHeader
+            icon={SHAPE_GLYPH}
+            title={NODE_TYPE_LABELS[displayNode.type]}
+            meta={displayNode.text?.trim() || undefined}
+            closeLabel="Close element options"
+            onClose={() => useEditorStore.getState().setSelection({ nodes: [], edges: [] })}
+            drag={dragControl.handle}
+          />
+        )}
         <div className="dc-popover-inner">
           {insideSequence && displayNode.sequence ? (
             <SequenceInspectorRow
@@ -482,8 +707,9 @@ const C4_TYPES: ReadonlySet<string> = new Set(C4_TEXT_TYPES);
  * technology input synchronizes its draft, so an undo shows through. Without that the field kept
  * the undone text, and the next blur committed it again, silently reversing the undo.
  */
-function C4DetailsPanel({ node }: { node: DraftNode }) {
+function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; sources: readonly SourceEvidence[] | undefined; forSources: boolean }) {
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const locked = useUiStore((state) => editingLockedIn(state));
   const commit = (patch: { technology?: string; description?: string }) => useEditorStore.getState().setNodeC4Text(node.id, patch);
   const stop = (event: ReactKeyboardEvent<HTMLElement>) => event.stopPropagation();
   return (
@@ -492,10 +718,12 @@ function C4DetailsPanel({ node }: { node: DraftNode }) {
         value={node.technology ?? ''}
         onCommit={(technology) => commit({ technology })}
         onConfirm={() => descriptionRef.current?.focus()}
-        autoFocus
+        // Opened for the sources, the typing field is not what was asked for: focus stays where it was.
+        autoFocus={!forSources}
       />
+      {/* Why it exists is what the part is responsible for: the C4 description, drawn small under its name. */}
       <label className="dc-c4-field">
-        <span>Description</span>
+        <span>Why it exists</span>
         <textarea
           ref={descriptionRef}
           dir="auto"
@@ -511,7 +739,178 @@ function C4DetailsPanel({ node }: { node: DraftNode }) {
           onKeyDown={stop}
         />
       </label>
-      <SourceEvidenceDetails sources={node.evidence} />
+      <OwnerField node={node} />
+      <LinksField node={node} readOnly={locked} />
+      <ProposedToggle node={node} readOnly={locked} />
+      <SourceEvidenceDetails sources={sources} open={forSources} />
+    </div>
+  );
+}
+
+/**
+ * Who looks after the part, in a few words. Shared by every drawing of one thing, so a change here
+ * is the thing's (`appearances/groups.ts`). Keyed by its own value, so an undo shows through.
+ */
+function OwnerField({ node }: { node: DraftNode }) {
+  const save = (raw: string) => {
+    const owner = cleanOwner(raw);
+    if (owner === node.owner) return;
+    useEditorStore.getState().updateNodeById(node.id, { owner }, owner ? 'Set who looks after it' : 'Clear who looks after it');
+  };
+  return (
+    <label className="dc-c4-field">
+      <span>Looked after by</span>
+      <input
+        key={node.owner ?? ''}
+        dir="auto"
+        className="dc-inspector-control"
+        defaultValue={node.owner ?? ''}
+        maxLength={LIMITS.maxOwnerLength}
+        placeholder="A team or a person"
+        spellCheck={false}
+        onBlur={(event) => save(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (isImeKeyEvent(event)) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+/**
+ * Where to read more about the part: at most a few web addresses, each opened only when clicked,
+ * never fetched or previewed. Only `http:` and `https:` are taken (`partContext.ts`).
+ */
+/**
+ * The shape's position lock (`DraftNode.held`), with the other things done to the whole shape: one
+ * press locks it where it is, the same press unlocks it, and the closed padlock stays pressed while
+ * it is locked. Nothing moves either way.
+ */
+function PositionLockButton({ node }: { node: DraftNode }) {
+  const reading = useUiStore((state) => editingLockedIn(state));
+  if (reading) return null;
+  const held = node.held === true;
+  const label = held ? 'Unlock position' : 'Lock position';
+  return (
+    <Tooltip content={{ title: label, description: held ? 'It can be moved, resized and arranged again.' : 'It stays where it is and as big as it is. You can still edit and connect it.' }}>
+      {(tip) => (
+        <Button
+          icon={held ? 'lock' : 'unlock'}
+          variant="quiet"
+          active={held}
+          className="dc-popover-direct-action dc-position-lock"
+          aria-label={label}
+          {...tip}
+          onClick={() => void useEditorStore.getState().holdNodes([node.id], !held)}
+        />
+      )}
+    </Tooltip>
+  );
+}
+
+function LinksField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) {
+  const links = node.links ?? [];
+  const [problem, setProblem] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const labelId = useId();
+  const problemId = useId();
+  const write = (next: NodeLink[], label: string) => useEditorStore.getState().updateNodeById(node.id, { links: next.length > 0 ? next : undefined }, label);
+  const add = (input: HTMLInputElement) => {
+    const raw = input.value.trim();
+    if (!raw) return;
+    // An address typed without its scheme is read as https; one with any other scheme is refused.
+    const url = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? webAddress(raw) : webAddress(`https://${raw}`);
+    if (!url) {
+      setProblem('Only web addresses (http or https) can be kept.');
+      return;
+    }
+    setProblem(null);
+    if (links.some((link) => link.url === url)) {
+      input.value = '';
+      return;
+    }
+    write([...links, { url }], 'Add link');
+    input.value = '';
+  };
+  if (readOnly && links.length === 0) return null;
+  return (
+    <div className="dc-c4-field dc-part-links">
+      <span id={labelId}>Links</span>
+      {links.length > 0 && (
+        <ul className="dc-part-links-list" aria-labelledby={labelId}>
+          {links.map((link) => (
+            <li key={link.url}>
+              <button
+                type="button"
+                className="dc-part-link"
+                title={link.url}
+                onClick={() => {
+                  const url = webAddress(link.url);
+                  if (url) openLink(url);
+                }}
+              >
+                <span className="dc-part-link-title">{linkLabel(link)}</span>
+                <LinkHost link={link} />
+              </button>
+              {!readOnly && (
+                <Button
+                  variant="quiet"
+                  icon="close"
+                  className="dc-part-link-remove"
+                  aria-label={`Remove link ${linkLabel(link)}`}
+                  onClick={() => {
+                    write(links.filter((other) => other.url !== link.url), 'Remove link');
+                    // The button pressed is gone with its link: the keyboard goes on to the field, not the page.
+                    requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
+                  }}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!readOnly && links.length < LIMITS.maxNodeLinks && (
+        <input
+          ref={field}
+          className="dc-inspector-control"
+          aria-label="Add a link"
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? problemId : undefined}
+          placeholder="Add a link: https://…"
+          inputMode="url"
+          spellCheck={false}
+          maxLength={LIMITS.maxLinkUrlLength}
+          onBlur={(event) => add(event.currentTarget)}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (isImeKeyEvent(event)) return;
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              add(event.currentTarget);
+            }
+          }}
+        />
+      )}
+      {/* An alert, read as it appears: a status line that appears with its words is often not read at all. */}
+      {problem && <p id={problemId} className="dc-part-links-problem" role="alert">{problem}</p>}
+    </div>
+  );
+}
+
+/** Whether this drawing shows what exists or a proposed change. One undo step; the drawing's own. */
+function ProposedToggle({ node, readOnly }: { node: DraftNode; readOnly: boolean }) {
+  if (readOnly) return node.proposed ? <p className="dc-part-proposed-note">Drawn as proposed</p> : null;
+  return (
+    <div className="dc-part-proposed">
+      {/* Its words name what it does, so it is no toggle: a pressed "Mark as existing" read as both. */}
+      <Button variant="quiet" className="dc-part-proposed-toggle" onClick={() => useEditorStore.getState().markProposed({ nodes: [node.id] }, !node.proposed)}>
+        {node.proposed ? 'Mark as existing' : 'Mark as proposed'}
+      </Button>
     </div>
   );
 }
@@ -546,11 +945,23 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
   // just because the node moved.
   // A Junction's own actions follow its group: one place to go, several to choose from, or none yet.
   const linkPeers = useEditorStore((state) => junctionPeerCount(state, node.link));
+  // "Look inside" on a part drawn again leads to the drawing that holds its detail, which follows
+  // how many drawings there are. Constant for a shape that is its own thing.
+  const samePeers = useEditorStore((state) => drawingPeerCount(state, node.same));
+  // What there is to explore about a part. Asked for a part alone: any other shape reads nothing.
+  const explore = useExplore(C4_TYPES.has(node.type) ? node.id : null);
+  // Details opened from the line's "references" shows them, open, rather than waiting on a second click.
+  const [detailsForSources, setDetailsForSources] = useState(false);
+  // What the shape is called is among them: "Look inside" says whose inside it is ("Draw what runs
+  // inside Orders"), by its name or, unnamed, its kind. Without those a shape named a moment ago
+  // was still called "Service" in the tooltip.
   const primaryCommands = useMemo(
     () => primaryCommandsFor(buildCommandContext(), node),
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [node.id, node.type, node.queueKind, node.deliveryRole, hasDlqEdge, node.inside, node.link, linkPeers],
+    [node.id, node.type, node.text, node.queueKind, node.serviceKind, node.databaseKind, node.actorKind, node.componentKind, node.artifactKind, node.deliveryRole, hasDlqEdge, node.inside, node.link, linkPeers, node.same, samePeers],
   );
+  // "Look inside" as the explore line offers it: the very command the button above runs.
+  const lookInside = primaryCommands.find((command) => command.id === 'look-inside');
 
   const typeControl = ((): {
     options: InspectorSelectOption[];
@@ -740,7 +1151,10 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
                 aria-label={node.technology ? `Technology: ${node.technology}, edit` : 'Details'}
                 aria-expanded={openPanel === 'details'}
                 {...tip}
-                onClick={() => setOpenPanel(openPanel === 'details' ? null : 'details')}
+                onClick={() => {
+                  setDetailsForSources(false);
+                  setOpenPanel(openPanel === 'details' ? null : 'details');
+                }}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                   <path d={technologyIcon.path} fill="currentColor" />
@@ -757,7 +1171,10 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
               ? { icon: 'pencil' as const, label: node.type === 'group' ? 'Edit caption' : 'Edit text', description: 'Change the name shown on the canvas.' }
               : { icon: 'trash' as const, label: 'Delete', description: 'Remove this shape and its connectors.' };
             return (
-              <Tooltip key={command.id} content={{ title: action.label, description: action.description }}>
+              <Fragment key={command.id}>
+              {/* Before Delete, which stays last: the lock is something done to the shape, not its end. */}
+              {command.id === 'delete' && <PositionLockButton node={node} />}
+              <Tooltip content={{ title: action.label, description: action.description }}>
                 {(tip) => (
                   <Button
                     icon={action.icon}
@@ -769,6 +1186,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
                   />
                 )}
               </Tooltip>
+              </Fragment>
             );
           })}
         </TooltipGroup>
@@ -785,7 +1203,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
                   content={{
                     title: menuLabelOf(command),
                     ...(description ? { description } : {}),
-                    ...(command.shortcut ? { shortcut: command.shortcut } : {}),
+                    ...(shownShortcut(command.id, command.shortcut) ? { shortcut: shownShortcut(command.id, command.shortcut) } : {}),
                   }}
                 >
                   {(tip) => (
@@ -807,6 +1225,23 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
         </div>
       )}
 
+      {/* Only for a part with something to explore: a lone shape, and anything that is not a part, shows nothing. */}
+      {explore && (
+        <ExploreLine
+          nodeId={node.id}
+          reading={explore}
+          inside={lookInside ? { title: menuLabelOf(lookInside), run: () => void lookInside.run(buildCommandContext()) } : null}
+          onSources={() => {
+            setDetailsForSources(true);
+            setOpenPanel('details');
+          }}
+          buildCommandContext={buildCommandContext}
+        />
+      )}
+
+      {/* Only for a part drawn in another view too: nothing is mounted, or asked, for any other shape. */}
+      {node.same && samePeers > 0 && <DrawnElsewhere nodeId={node.id} same={node.same} buildCommandContext={buildCommandContext} />}
+
       {openPanel === 'color' && (
         <InspectorColourPalette accent={node.accent} onChange={(accent) => {
           useEditorStore.getState().updateNodeById(node.id, { accent }, 'Recolour');
@@ -814,7 +1249,8 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
         }} />
       )}
 
-      {openPanel === 'details' && C4_TYPES.has(node.type) && <C4DetailsPanel key={node.id} node={node} />}
+      {/* The sources are the part's, over all of its drawings: what the line above counted. */}
+      {openPanel === 'details' && C4_TYPES.has(node.type) && <C4DetailsPanel key={node.id} node={node} sources={explore?.sources ?? node.evidence} forSources={detailsForSources} />}
 
       {openPanel === 'typography' && node.type === 'text' && (
         <div className="dc-popover-panel dc-typography-panel">

@@ -7,12 +7,13 @@ import {
 } from '../../../canvas/popoverPlacement';
 import { DEV_PRESETS, PRESETS, searchPresets, type Preset } from '../../../lib/presets';
 import { isEditableTarget, isImeKeyEvent } from '../../../lib/isEditableTarget';
-import { MOD_SYMBOL } from '../../../lib/platform';
+import { MOD_SYMBOL, plainShortcut } from '../../../lib/platform';
 import { useTechnologyIcon } from '../../../canvas/useTechnologyIcon';
 import { GENERIC_TECHNOLOGY_ICON } from '../../../nodes/technology';
 import { conceptShapes } from '../../../lib/conceptPresets';
 import { technologyShapes } from './technologyShapes';
 import { ToolGlyph } from './ToolGlyph';
+import { shownShortcut } from '../../../commands/keymap';
 
 interface ShapePickerProps {
   /** The trigger's own rect, so the panel hangs off the button rather than off a bare point. */
@@ -221,9 +222,9 @@ export function ShapePicker({ anchorRect, trigger, armedId, onPick, onDismiss }:
                     <span className="dc-context-menu-title">{preset.label}</span>
                     <span className="dc-toolbar-menu-detail">{preset.hint}</span>
                   </span>
-                  {preset.shortcut && (
+                  {shownShortcut(`add-${preset.id}`, preset.shortcut || undefined) && (
                     <span className="dc-context-menu-kbd" aria-hidden="true">
-                      <kbd>{preset.shortcut}</kbd>
+                      <kbd>{plainShortcut(shownShortcut(`add-${preset.id}`, preset.shortcut || undefined)!)}</kbd>
                     </span>
                   )}
                 </div>

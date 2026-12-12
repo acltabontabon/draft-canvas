@@ -431,7 +431,9 @@ test.describe('context menu — multi-selection contents and commands', () => {
     await expect(menuItem(page, 'Delete')).toBeVisible();
     // …plus one shared open point about both connectors, which any selection may raise.
     await expect(menuItem(page, 'Add open point…')).toBeVisible();
-    await expect(menu(page).getByRole('menuitem')).toHaveCount(3);
+    // Those three, and the row every menu ends with for what it leaves out.
+    await expect(menu(page).getByRole('menuitem', { name: /^More…/ })).toBeVisible();
+    await expect(menu(page).getByRole('menuitem')).toHaveCount(4);
   });
 
   test('Group into boundary, then Ungroup, both from the menu', async ({ page }) => {
@@ -517,6 +519,23 @@ test.describe('context menu — keyboard-only operation', () => {
     await expect(menu(page)).toBeVisible();
   });
 
+  test('More… opens the palette on the shape, and closing it gives focus back to where the menu was opened', async ({ page }) => {
+    await newCanvas(page, 'Context menu more focus');
+    await create(page, 'Service', { x: 400, y: 300 });
+    await page.locator('.dc-node').first().click();
+    const opener = await page.evaluateHandle(() => document.activeElement);
+    await page.keyboard.press('Shift+F10');
+    await menu(page).getByRole('menuitem', { name: /^More…/ }).click();
+    await expect(page.locator('.dc-palette-stage')).toBeVisible();
+    // Out of the shape's commands to the whole palette, then closed.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-palette-stage')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-palette')).toHaveCount(0);
+    // The menu and the palette closed in one render once, and focus fell to the page body.
+    expect(await opener.evaluate((element) => element === document.activeElement && element !== document.body)).toBe(true);
+  });
+
   test('Escape closes the keyboard-opened menu with no change', async ({ page }) => {
     await newCanvas(page, 'Context menu keyboard escape');
     await create(page, 'Service', { x: 400, y: 300 });
@@ -562,12 +581,13 @@ test.describe('context menu — cross-cutting hardening', () => {
   test('flips away from the bottom-right corner to stay fully inside the viewport', async ({ page }) => {
     await newCanvas(page, 'Context menu edge flip');
     const viewport = page.viewportSize()!;
-    // Near the pane's own bottom-right corner, not the raw viewport's — a status bar (or other
-    // chrome) below the pane would otherwise intercept a click aimed at the literal viewport corner.
+    // Near the pane's own bottom-right corner, just above the canvas utilities that float in it:
+    // a click aimed at the literal corner lands on those, not on the canvas.
     const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    const utilities = (await page.locator('.dc-status-right').boundingBox())!;
     await page.locator('.react-flow__pane').click({
       button: 'right',
-      position: { x: pane.width - 20, y: pane.height - 20 },
+      position: { x: pane.width - 20, y: utilities.y - pane.y - 16 },
     });
     const box = (await menu(page).boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);

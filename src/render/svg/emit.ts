@@ -15,6 +15,7 @@ import { familyOf } from '../text/fonts';
 import { baselineOf } from '../text/layout';
 import { el, n, type SvgEl } from './element';
 import { scopedId } from './ids';
+import { hatchRef } from './markers';
 
 const SHADOW_FILTER_ID = 'dc-shadow';
 
@@ -40,7 +41,7 @@ export function beginClipScope(scope: string): void {
 function strokeAttrs(stroke: Stroke | undefined): Record<string, string | number | undefined> {
   if (!stroke) return { stroke: 'none' };
   return {
-    stroke: stroke.color,
+    stroke: stroke.pattern === 'hatch' ? hatchRef(stroke.color) : stroke.color,
     'stroke-width': n(stroke.width),
     'stroke-dasharray': stroke.dash?.map(n).join(' '),
     'stroke-linecap': stroke.linecap,
@@ -242,17 +243,23 @@ export function emitShape(shape: Shape): SvgEl[] {
 
       clipCounter += 1;
       const clipId = scopedId(`dc-${clipScope}-clip-${clipCounter}`);
-      const { x, y, w, h, r } = shape.clip;
+      const clip = shape.clip;
       return [
-        el('clipPath', { id: clipId }, [
-          el('rect', {
-            x: n(x),
-            y: n(y),
-            width: n(w),
-            height: n(h),
-            rx: r === undefined ? undefined : n(r),
-          }),
-        ]),
+        el(
+          'clipPath',
+          { id: clipId },
+          'paths' in clip
+            ? clip.paths.map((d) => el('path', { d }))
+            : [
+                el('rect', {
+                  x: n(clip.x),
+                  y: n(clip.y),
+                  width: n(clip.w),
+                  height: n(clip.h),
+                  rx: clip.r === undefined ? undefined : n(clip.r),
+                }),
+              ],
+        ),
         el('g', { ...attrs, 'clip-path': `url(#${clipId})` }, children),
       ];
     }

@@ -68,6 +68,8 @@ export interface EdgeRouteInputs {
   spread?: EdgeSpread;
   /** Runs moved onto their own tracks by `separation.ts`, per line (`RouteOptions.tracks`). */
   tracks?: { request?: readonly Track[]; response?: readonly Track[] };
+  /** Where along its line the words would rather sit (`DraftEdge.captionAt`). */
+  captionAt?: number;
 }
 
 export interface EdgeRoutes {
@@ -99,6 +101,7 @@ function keyOf(inputs: EdgeRouteInputs): string {
     inputs.fallback ?? true,
     inputs.spread ?? null,
     inputs.tracks ?? null,
+    inputs.captionAt ?? null,
   ])}\u0000${obstacleKey(inputs.obstacles)}`;
 }
 
@@ -129,9 +132,10 @@ export function routedCaption(
 /** The caption key only when there is one, so inputs without stay byte-identical. */
 const withCaption = (caption: string | undefined) => (caption ? { caption } : {});
 
-/** How many routes have been worked out from scratch — counted, so a test can hold a layout job to
- *  working each out once (`withRouteMemo`) on any machine. */
-export const routeWork = { computed: 0 };
+/** How many routes have been worked out from scratch, and how many were asked for through the cache
+ *  (`edgeRoutes`) — counted, so a test can hold a layout job to working each out once
+ *  (`withRouteMemo`) on any machine. */
+export const routeWork = { computed: 0, asked: 0 };
 
 /** Routes a connector from scratch, exactly as both renderers draw it. Uncached: for a gesture's
  *  frames, whose inputs no later frame repeats. */
@@ -154,6 +158,7 @@ export function computeEdgeRoutes(inputs: EdgeRouteInputs): EdgeRoutes {
     fallback,
     spread: inputs.spread,
     tracks: inputs.tracks?.request,
+    captionAt: inputs.captionAt,
   };
   const placed = routeBetween(source, target, routing, requestOptions);
   if (!inputs.hasResponse) return { request: placed, response: null, responseLabel: null };
@@ -206,6 +211,7 @@ export function withRouteMemo<T>(work: () => T): T {
 
 /** A connector's routes, from the shared cache when anything has already worked them out. */
 export function edgeRoutes(inputs: EdgeRouteInputs, scope: PlanScope = 'canvas'): EdgeRoutes {
+  routeWork.asked += 1;
   const key = keyOf(inputs);
   const known = SHARED.get(key) ?? (scope === 'transient' ? jobRoutes?.get(key) : undefined);
   if (known) return known;
@@ -272,8 +278,12 @@ function connectorInputsWithin(
     obstacles: overrides.obstacles ?? obstaclesForEdge(obstacleNodes, edge.source, edge.target, scope),
     waypoints: edge.waypoints,
     ...withSpread(endpointPlan(doc.nodes, doc.edges, scope).spreadFor(edge.id)),
+    ...withCaptionAt(edge.captionAt),
   };
 }
+
+/** The preference only when there is one, so inputs without stay byte-identical. */
+export const withCaptionAt = (captionAt: number | undefined) => (captionAt !== undefined ? { captionAt } : {});
 
 const withSpread = (spread: EdgeSpread | undefined) => (spread ? { spread } : {});
 

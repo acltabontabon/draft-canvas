@@ -3,11 +3,11 @@ import { createServer } from 'node:net';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import type { RunEvent } from '../../src/desktop/api';
 import { McpSession } from '../agent-conversations';
 import type {} from './mockShell';
+
+/** How long the page may take to answer one tool call before the journey gives the call up. */
+const ANSWER_WAIT_MS = 30_000;
 
 /** A real stdio MCP client and sidecar joined to the real browser editor. Only the OS broker/disk
  *  are faked here; native admission, journaling and access checks have their Rust integration tests. */
@@ -43,13 +43,21 @@ export async function connect(page: Page, handle: string) {
             }
             const id = nextId++;
             await page.evaluate(({ id, tool, args, handle, session }) => window.__shell.emit({ type: 'agent-request', id, tool, args, context: tool === 'get_capabilities' ? {} : { handle, open: true, diagramId: 'd_mcp00000001', session } }), { id, tool, args, handle, session });
-            await expect.poll(() => page.evaluate((id) => !!window.__shell.agentResponse(id), id)).toBe(true);
+            // The page's answer, waited for as long as the work may take. `expect.poll` gives up after
+            // five seconds by itself, and the journey's first call boots the agent worker and has
+            // `create_diagram` lay a whole architecture out: on CI's macOS runner in WebKit that
+            // wait ran out once, the connection was dropped, and the journey passed when tried
+            // again, which `--fail-on-flaky-tests` fails. A call that is never answered still fails here.
+            await expect.poll(() => page.evaluate((id) => !!window.__shell.agentResponse(id), id), { timeout: ANSWER_WAIT_MS }).toBe(true);
             const outcome = await page.evaluate((id) => window.__shell.agentResponse(id), id) as { ok: boolean; value?: Record<string, unknown>; error?: unknown };
             let value = outcome.value;
             if (tool === 'create_diagram' && outcome.ok) {
               // The real worker composes the file; only native disk persistence is mocked.
               handle = await page.evaluate(value => window.__shell.addFile(String(value.title), String(value.text)), value!);
-              value = { ...(value!.receipt as Record<string, unknown>), diagramId: 'd_mcp00000001', revision: 'f:1' };
+              // As the shell does (`attach_picture` in broker.rs): the page's picture on the receipt,
+              // where the sidecar reads one.
+              const picture = value!.picture as { mimeType: string; data: string; width: number; height: number } | undefined;
+              value = { ...(value!.receipt as Record<string, unknown>), diagramId: 'd_mcp00000001', revision: 'f:1', ...(picture ? { mimeType: picture.mimeType, data: picture.data, picture: { width: picture.width, height: picture.height } } : {}) };
             }
             if (tool === 'submit_proposal' && outcome.ok) {
               const proposalId = `p_${id}`;
@@ -69,19 +77,7 @@ export async function connect(page: Page, handle: string) {
   const binary = process.env.DRAFT_CANVAS_MCP_BINARY ?? join(process.cwd(), 'src-tauri/target/debug/draft-canvas-mcp');
   const client = new McpSession('browser-mcp', binary, dir);
   await client.start();
-  const localRename = (args: Record<string, unknown>) => new Promise<RunEvent[]>((resolve, reject) => {
-    const child = execFile(binary, ['--apply-edit'], {
-      env: { ...process.env, DRAFT_CANVAS_AGENT_DIR: dir, DRAFT_CANVAS_RUN: randomUUID() },
-      timeout: 20_000,
-    }, (error, stdout) => {
-      if (error) { reject(error); return; }
-      try { resolve(stdout.trim().split('\n').map(line => JSON.parse(line) as RunEvent)); }
-      catch (error) { reject(error); }
-    });
-    const { from, to, ...rest } = args;
-    child.stdin!.end(JSON.stringify({ tool: 'update_diagram', args: { ...rest, rename: { from, to } }, text: '' }));
-  });
-  return { client, localRename, file: () => page.evaluate((handle) => window.__shell.file(handle), handle), close: async () => {
+  return { client, file: () => page.evaluate((handle) => window.__shell.file(handle), handle), close: async () => {
     client.stop();
     sockets.forEach((socket) => socket.destroy());
     await new Promise<void>((resolve) => server.close(() => resolve()));

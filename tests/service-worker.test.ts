@@ -9,7 +9,7 @@ const { initServiceWorker } = await import('../src/lib/serviceWorker');
  * Phase 6.2 — registration must never block, and must never activate an
  * update on its own: `immediate: false` and the returned `activate` function
  * are the only path to `updateSW(true)` (skipWaiting + reload), and that
- * function only ever runs on an explicit user action (see `AboutDialog.tsx`).
+ * function only ever runs on an explicit user action (see `ui/About/parts.tsx`).
  */
 describe('initServiceWorker', () => {
   const hadServiceWorker = 'serviceWorker' in navigator;

@@ -11,8 +11,23 @@ declare module '/src/*' {
   /** The whole file, with the room being edited folded back into it. */
   // oxlint-disable-next-line typescript/no-explicit-any
   export const fileOf: (state: any) => any;
+  /** Whether a gesture is in hand, and whether and why the viewer is on screen (`viewer.spec.ts`). */
+  export const isInteracting: () => boolean;
+  export const viewingIn: (ui: unknown) => boolean;
+  export const viewerReasonIn: (ui: unknown) => 'permission' | 'requested' | 'workspace' | null;
+  /** The person's own choice to read their diagram without editing it (`commands/experience.ts`). */
+  export const setViewOnly: (requested: boolean) => void;
+  /** What assigning a technology puts on a shape: its kind among them (`document/technologyKind.ts`). */
+  export const technologyStart: (type: string, technology: string) => Record<string, unknown>;
   /* Enough of the document factory and operations to build a diagram a spec needs to assert on,
      rather than drawing it by hand through the UI when the drawing is not what is under test. */
+  /** Where a view lands by itself (`canvas/depthCamera.ts`), for a spec to hold the camera on screen against. */
+  export const landingCamera: (
+    nodes: unknown[],
+    pane: { width: number; height: number },
+    asked?: null,
+    room?: boolean,
+  ) => { x: number; y: number; zoom: number } | null;
   // oxlint-disable-next-line typescript/no-explicit-any
   export const createDocument: (title: string) => any;
   // oxlint-disable-next-line typescript/no-explicit-any
@@ -42,5 +57,10 @@ declare module '/src/*' {
   /** A shape's box with its anchor band, and how far a connector between two is from straight. */
   export const rectOf: (node: unknown) => unknown;
   export const straightOffset: (edge: unknown, source: unknown, target: unknown) => { axis: 'x' | 'y'; delta: number } | null;
+  /**
+   * The library this app runs (`host/library.ts`), for a spec to wait until it has read what it
+   * lists, or until its worker answers at all (a search).
+   */
+  export const libraryHost: () => { snapshot(): { coverage: { listed: number; read: number }[] }; search(query: string): Promise<unknown> } | null;
   export function encodeShareLink(document: unknown, base?: string, start?: { path: string[]; flowId?: string }): Promise<{ url: string } | { tooLarge: true; bytes: number }>;
 }

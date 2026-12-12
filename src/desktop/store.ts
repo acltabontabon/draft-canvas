@@ -1,4 +1,5 @@
 import type { ExplorerSaveRequest } from './saveExplorer';
+import type { Awareness } from '../living/contract';
 import type { AgentSettings, DesktopSettings, Handle, ProjectFile, ProjectInfo, RecentItem, RecoveryEntry, UpdateSnapshot } from './api';
 
 /**
@@ -20,12 +21,12 @@ export interface MoveTarget {
 }
 
 /** The pages of Settings, in rail order (see `settings/SettingsDialog.tsx`). */
-export type SettingsCategory = 'general' | 'appearance' | 'canvas' | 'history' | 'agents' | 'updates' | 'support';
+export type SettingsCategory = 'general' | 'appearance' | 'canvas' | 'history' | 'collaboration' | 'agents' | 'updates' | 'support';
 
 /** What the open document is, for the status bar, the window title and Home. */
 export type DesktopDoc =
   | { kind: 'none' }
-  | { kind: 'quick'; dirty: boolean }
+  | { kind: 'quick'; dirty: boolean; recovery?: RecoveryState }
   | {
       kind: 'file';
       name: string;
@@ -34,7 +35,15 @@ export type DesktopDoc =
       readOnly: boolean;
       /** The file was changed or removed outside the app while it was open. */
       outside?: 'changed' | 'missing';
+      recovery?: RecoveryState;
     };
+
+/**
+ * The recovery copy of unsaved work couldn't be written (a full disk, a folder that can't be written
+ * to), and is being tried again. Absent while copies are landing or nothing is unsaved. For a Quick
+ * Draft this is the only place the work is kept.
+ */
+export type RecoveryState = 'failing';
 
 /**
  * One project folder: its name and place, and — once something has shown it — the diagrams in it, by
@@ -80,6 +89,12 @@ export interface DesktopState {
   updateOpen: boolean;
   /** Agent access as the shell last described it; null until Settings has asked. */
   agent: AgentSettings | null;
+  /**
+   * What each working copy's connected sources said when last read on this device, by the key its
+   * sources are kept under (`sourceKeyOf`): the line a draft's or a recent file's tile says. Project
+   * files carry theirs from the shell (`ProjectFile.living`).
+   */
+  awareness: ReadonlyMap<string, Awareness>;
 }
 
 const INITIAL: DesktopState = {
@@ -92,7 +107,7 @@ const INITIAL: DesktopState = {
   projects: [],
   recents: [],
   recovery: [],
-  settings: { closeBehavior: 'ask', autoCheckUpdates: true },
+  settings: { closeBehavior: 'ask', autoCheckUpdates: true, sourceEditor: 'none' },
   settingsOpen: false,
   explorerMode: null,
   explorerSave: null,
@@ -102,6 +117,7 @@ const INITIAL: DesktopState = {
   update: null,
   updateOpen: false,
   agent: null,
+  awareness: new Map(),
 };
 
 /**

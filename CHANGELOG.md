@@ -6,6 +6,622 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 ## [Unreleased]
 
+Beyond boxes and arrows.
+
+Draw freely, the way you would on a whiteboard. Then, when you choose, hold the drawing to the code
+it describes: connect a folder of source on your own computer, and the diagram says when the two
+no longer match.
+
+Go inside any shape without losing the big picture, and present the result one step at a time. No
+account, no server that sees a diagram, and no method you have to follow.
+
+<!-- illustration: grounded -->
+
+### Shared
+
+#### Added
+
+- **Packages, schemas, policies and models** — An Artifact can now be a **Package** (a library, an
+  SDK, a container image), a **Schema** (an OpenAPI description, a protobuf file, an event's
+  shape), a **Policy** (an IAM role, an RBAC rule, a network policy) or a **Model** (a classifier,
+  an embedding model, model weights). A Package is drawn as a parcel, and each says what it is to
+  its neighbours: a service is *built with* a package, *conforms to* a schema, is *governed by* a
+  policy and *loads* a model. Find them by name in **Shapes** and `⌘K`: `sdk`, `openapi`,
+  `protobuf`, `iam role`, `embeddings` and more. See
+  [Shapes](docs/guides/shapes-and-connectors.md#shapes-and-kinds).
+- **Source changes in the architecture review** — The GitHub Action now also says what a pull
+  request makes the source read differently for every diagram connected to it, in the same job
+  summary as the review. It never fails a build, and is one line when there is nothing to look
+  at. `source-changes: false` leaves it out. See
+  [As a GitHub Action](docs/guides/checking-a-diagram.md#as-a-github-action).
+- **Source changes before a diagram exists** — In a repository where no diagram is connected to a
+  source, `draftcanvas changes` and the GitHub Action now read the source on its own and say, in
+  a few lines, what a pull request adds or takes away between the parts of the system. It ends by
+  saying how to draw what was read. See
+  [With no diagram](docs/reference/command-line.md#with-no-diagram).
+
+#### Changed
+
+- **An AsyncAPI document joins its application to its channels** — The application an AsyncAPI
+  document describes is now linked to each channel it sends to or receives from, where only its
+  operations were. A pull request that adds or takes away one is told so, with or without a
+  diagram. The first read of such a source after updating says the reader changed.
+- **A shorter source report** — `draftcanvas changes` says a sentence once when two readers found
+  the same thing, and names a connector by its two ends. Something drawn from a file that is not
+  read to its end is listed only when the change touches that file, and counted otherwise.
+  `--brief` writes one line when nothing is to be looked at.
+- **Spring Boot applications are read more as they are** — An application behind a config server
+  is called by the name its own configuration gives it, and one that keeps its name in
+  `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
+  a Feign client under its older name, are now found. The first read of a source after updating
+  says the reader changed.
+- **An agent sees what it drew** — A new diagram from an agent comes back to it with a picture of
+  the result, where it used to get numbers and had to ask for a picture in a second call, which
+  most did not. It is told to look before reporting.
+- **Fewer connector labels cut short** — When the arrangement chosen for an agent's new diagram
+  leaves a connector too short for its words, the same arrangement with more room is tried and
+  kept where it shows them, hides nothing more and crosses nothing more.
+- **A long fan stands in two lines** — One shape calling six or more that call nothing else used
+  to be drawn as a single file, a strip down a diagram taller than the screen. A new diagram from
+  an agent now staggers them in two lines where that fits the screen clearly better and crosses
+  nothing more: about half as deep.
+- **Shapes in a row sit level** — In a diagram that reads down the page, a Data Store or another
+  shape drawn as a glyph stood a little above the cards beside it, its box centred on theirs. Its
+  drawing is centred on them now. Arrange and agents' diagrams both. A view is also turned the
+  other way when that reads better and fits the screen better, each by a little, where it used to
+  need one of them by a lot.
+- **A step an agent adds to a path goes into the path** — When an agent puts a new shape between
+  two that were connected (a gateway between an app and its API), what stands past it slides along
+  to make room, as **Make room** does, and the new shape sits on the line. It used to be set down
+  beside the path with the path doubling back through it. Nothing is laid out again, a shape whose
+  position you locked stays, and the agent is told what moved.
+- **A technology with no logo is written on its shape** — "Kotlin + Ktor", "Go, gRPC" or
+  "In-house rules engine" used to show as the same plain mark, with the words only in Details. They
+  are now written under the shape's name wherever it has a line for them, and a shape sized by an
+  agent or by Arrange is given that line. A product with a logo is still its logo, and a name
+  that already says the technology ("SendGrid") does not repeat it.
+- **An agent knows how to draw before its first call** — A connected agent is now shown every
+  operation with its arguments, each shape type by name, and how long a name and a description
+  read well, where it was shown one tool and had to ask twice. The Draft Canvas skill says what it
+  is for, so an agent reaches for it when you ask for a diagram without naming it, and it opens
+  with the handful of rules that decide how a diagram comes out, and how to draw one from a
+  description. Agents you have already connected pick both up when the app updates.
+- **An agent is steered to the shapes that say more** — A request that sends everything as a plain
+  service is answered with the kinds its own names point to (an API, a gateway, a worker, a cache,
+  a queue), each with the change to make. A connector that runs round the whole diagram comes with
+  the pair of linked junctions that would replace it. And a type written as the thing is called
+  ("mobile-app", "orders-db", "payments-api") is drawn as what it ends in, where it was refused.
+- **A shape keeps its size under its words** — A Data Store or an Artifact with a description is
+  drawn at the size of one without, with the description under it at a readable width. It used to
+  grow with its caption, to twice the size of the store beside it. A Service with a long
+  description gets a wider box before a taller one, and of two shapes of a kind side by side the
+  one with fewer words is no longer drawn the larger. This is for shapes sized from now on, by an
+  agent or by Arrange: a diagram you already have is drawn as it was.
+- **What an agent adds lands beside what it belongs with** — Each shape an agent adds to a diagram
+  is placed beside the shape it connects to, on the end of the row that shape's other targets
+  stand in when there is one, and the way the diagram already reads. Several added at once used to
+  be set down together in one row, often far from all of them. When there is no good place for
+  one, the agent is told so with the arrange that makes room, where it was told nothing was wrong.
+
+#### Fixed
+
+- **A new shape no longer lands on another** — A shape added from `⌘K`, the toolbar or its key,
+  before the mouse had moved over the canvas and with nothing selected, went to the exact middle
+  of the view even when a shape was already there, which is where a diagram just opened usually
+  has one. It now goes beside it.
+- **`⌘K` leads with the shape you named** — Typing a shape's name now finds that shape first:
+  `tls` is Add TLS Certificate, not Add Reverse Proxy, and `firewall` is Add Firewall, not Add
+  WAF. A shape that had the word as one of its other names used to come out ahead.
+- **A build file that does not parse is no longer read as a removal** — A `pom.xml` whose tags
+  stop matching is read up to there and said to be not read to its end. What it declares after
+  that is not compared, where it used to read as no longer found.
+- **Large changes are arranged in about half the time** — An agent's change, a new diagram from an
+  agent and what you add from the Sources panel routed every connector again for each arrangement
+  they tried. A change of fifty shapes now gets twice as far in the time it has, and comes out
+  with fewer connectors left crossing a shape.
+
+## [2.0.0-rc.1] - 2026-12-11
+
+Beyond boxes and arrows.
+
+Draw freely, the way you would on a whiteboard. Then, when you choose, hold the drawing to the code
+it describes: connect a folder of source on your own computer, and the diagram says when the two
+no longer match.
+
+Go inside any shape without losing the big picture, and present the result one step at a time. No
+account, no server that sees a diagram, and no method you have to follow.
+
+<!-- illustration: grounded -->
+
+### Shared
+
+#### Added
+
+- **A viewer for reading diagrams** — Where a window is too small to draw in, and wherever a
+  diagram is read-only, it opens in the viewer: pan and zoom, tap a shape for its details and
+  links, what it reaches and the flows it is in, go between levels with Back and Forward, and
+  follow a walkthrough. Share links, your own diagrams and a view-only place in a live session all
+  read the same way. Choose **View only** from `⌘K` to look without editing in any window; **Edit**
+  brings you back. See [Where you can edit](docs/guides/viewing.md). <!-- highlight -->
+- **Keys of your own** — Give any command a key you choose. In `⌘K`, press `Tab` on a command (or
+  click its keys) and press the keys you want; `?` lists yours first, each with **Reset**. If
+  another command has the key, you are asked before it is taken. Kept on this device. See
+  [Keys of your own](docs/guides/keyboard-and-commands.md#keys-of-your-own).
+- **An Evidence lens** — **Evidence lens**, in the Sources panel and `⌘K`, marks every shape and
+  connector with how what it cites stands in what was last read: matched, reads differently, not
+  found, or not compared. Click a mark for its references. What you kept as drawn or left out is
+  still read and compared, and shows there without being offered. See
+  [The Evidence lens](docs/guides/connected-sources.md#the-evidence-lens).
+- **Source changes for a pull request** — `draftcanvas changes --base origin/main` says what a
+  change to the source means for every diagram connected to it, in the same words the review uses,
+  as Markdown or JSON. It reads the repository's history itself, runs no `git` and changes no
+  diagram. See [Changes for a pull request](docs/guides/connected-sources.md#changes-for-a-pull-request).
+- **The editor and the viewer are one canvas** — Making a window smaller while you work finishes
+  what you were doing first, then shows the viewer; growing it brings the editor back. The camera,
+  the level you are in, what is selected and your undo history are exactly as they were, and
+  nothing is reloaded or saved by the change.
+- **Search the library** — `⌘K` on Home finds diagrams by name and the shapes, flows and words
+  inside them, with projects and a few commands. Each result says why it is there, and choosing a
+  shape opens its diagram on it, in the view it is drawn in; a flow opens in the **Flows** panel.
+  In a diagram, `⌘K` reaches **Other
+  diagrams** too, with a way back. See
+  [Search the library](docs/guides/keyboard-and-commands.md#search-the-library).
+- **Related diagrams** — Quick Look lists other diagrams that name the same parts or are
+  connected to the same source, each saying which, and lets you dismiss one. **Connections** shows
+  one diagram with what relates to it, grouped by why, one step out at a time.
+- **Versions in Quick Look** — Quick Look lists a diagram's saved versions, shows one as it was,
+  and opens it as a copy, without opening or changing the diagram. See
+  [From the Library](docs/guides/history.md#from-the-library).
+- **Projects as folios** — A project opens on the diagram you choose with **Start here**, shows
+  the cover you pick on Home, says what it holds and what it is connected to, and can be pinned.
+  Nothing on disk moves. See [Projects](docs/guides/library.md#projects).
+- **Home, at a glance** — Home shows **Continue working** and **Projects** together, no tabs to
+  switch: pinned diagrams first, then what you worked on last, each called by its name or by what
+  it draws. Draft Canvas can also open on the diagram you had open last.
+- **A library that keeps itself in order** — An unnamed diagram is called by what it draws, with a
+  name to keep or dismiss in Quick Look. **Smart** places list unfinished thoughts, architectures,
+  interactions, diagrams connected to code, ones with changes to review, older ones and duplicates,
+  each by a stated rule. A search can be saved as a collection. See
+  [Names, smart places and duplicates](docs/guides/library.md#names-smart-places-and-duplicates).
+- **Recently deleted** — Deleting a diagram, or a Quick Draft in the desktop app, moves it to
+  **Recently deleted** for 30 days, with **Undo**; **Restore** puts it back with its pins and
+  collections. A project's file in the desktop app goes to the system's Trash, after asking. See
+  [Delete and restore](docs/guides/library.md#delete-and-restore).
+- **One Library** — The web and desktop apps share one Library. Find a diagram by its name or the
+  shapes inside it, **Browse** projects, folders and your own collections, **Filter** by project
+  and date, and switch between a gallery and a list. Pin what you use most, archive what you're
+  done with (nothing is deleted), and press `Space` for **Quick Look** at a diagram without opening
+  it. Select several to pin, archive or collect them at once; every change can be undone. See
+  [The Library](docs/guides/library.md).
+- **Your diagrams as they look** — Home and the Library show each diagram in its own style, with
+  its shapes, words and connectors, instead of an outline. A large diagram is framed on its
+  architecture; nothing in it is hidden. Previews are drawn in the background, kept on this device,
+  and follow light and dark.
+- **Draft Canvas Preview** — Try what's next at `preview.draftcanvas.dev`, before it reaches
+  Stable. Preview says so beside its name and in About, keeps its diagrams apart from your
+  everyday ones, and has a relay of its own. **Bring to Stable** copies the diagrams you want to
+  keep, and optionally their history and your styles, tab to tab, after you confirm in Stable.
+  Nothing is replaced, and trying again never brings anything twice. See
+  [Draft Canvas Preview](docs/guides/preview.md).
+- **A welcome to 2.0** — The first time an existing workspace opens in 2.0, Home says so once:
+  your workspace is ready, and your diagrams are upgraded as you work with them. Each copy
+  of a 1.x diagram is kept as it was. It's put away for good with one click, and **Explore what's
+  new** opens What's New.
+- **Bring your own relay** — Run a live session through a relay you, your organization or someone
+  you trust runs: paste its address in **Collaborate**, connect, start. The whole session goes
+  through it, encrypted end to end, and never through Draft Canvas. The relay is one small program
+  to deploy with Docker, Kubernetes or as a binary, no account needed. See
+  [Run your own relay](docs/guides/relay.md). <!-- highlight -->
+- **Your relays** — **Settings → Collaboration** keeps the relays you use, tests them, and imports or
+  exports a `.draftrelay` file to hand one to your team. Access tokens never leave the keychain or
+  the tab they were entered in.
+- **Keep a diagram matched to its source** — A diagram connected to a source is looked at again
+  by itself, and the Sources chip says when something you drew reads differently there: **3 to
+  review**. Review each change on the canvas, drawn over the diagram, and **Apply** it, **Keep as
+  drawn**, mark it **Not relevant here**, or put it off for **Later**. Formatting and comments say
+  nothing, a file that moved keeps its reference, nothing unread is ever called gone, and switching
+  branches is never taken for a change. See
+  [Keep a diagram matched to its source](docs/guides/connected-sources.md#keep-a-diagram-matched-to-its-source). <!-- highlight -->
+- **One thing in more than one view** — **Draw this in another view…** puts the same Service, Data
+  Store or other part in a second view. Rename it or change its kind or technology in one place and
+  every drawing follows; each keeps its own position, colour and notes, and one can keep a name of
+  its own. `G` goes to where else it is. See
+  [Explain a system at different levels](docs/guides/depth.md#draw-one-thing-in-more-than-one-view). <!-- highlight -->
+- **Walkthroughs across views** — A step of a flow can go inside a shape, play that shape's own
+  flow, and come back out to the next step, so one presentation explains a system at more than one
+  level. In **Flows**, choose **⋯ → Go inside here** on a step. See
+  [Go inside a shape](docs/guides/flows-and-presentation.md#go-inside-a-shape). <!-- highlight -->
+- **Write a flow in the Flows panel** — Click a step's caption to write it. **Add this view** adds
+  a step that shows what is on screen with nothing singled out, and **Add selection** one that
+  lights the shapes and connectors you have selected.
+- **Build up** — Turn it on for a flow and its picture arrives as you tell it: each step brings in
+  its own shapes, and its connector draws itself once.
+- **Presenter notes** — **⋯ → Note…** keeps what you want to remember to say at a step. Press `N`
+  while presenting to show your notes in the bar. They are part of the diagram and show on the
+  screen you present from, so anyone who can see it can read them.
+- **What a shape reaches** — When there is more to a shape than the canvas already shows, its
+  toolbar says so in one quiet line: the parts inside it, how far its arrows reach, what reaches
+  it, the flows it is in and its references. Click one to see the answer lit on the canvas; `Esc`
+  leaves it, with the selection, the camera and the drawing untouched. See
+  [Ask about one shape](docs/guides/checking-a-diagram.md#ask-about-one-shape).
+- **What's around this?** — Select a shape and choose it in `⌘K` or the right-click menu to light
+  everything it reaches and everything that reaches it, by any relation.
+- **A fuller example** — **Try an example** now opens a small online store that shows what a
+  diagram can hold: a view inside one of its applications and another inside that, one part drawn
+  in two views, and a walkthrough that goes inside and comes back out.
+- **Proposed changes** — Mark shapes and connectors as proposed to sketch a change in the diagram
+  it would change: a proposed shape is drawn hatched with the word **PROPOSED**, a proposed
+  connector over a faint band of the same hatching. Checks, impact, outage walks, the command line
+  and agents read what exists and list what is proposed on its own; **Include proposed** in **Checks**,
+  `--with-proposed` and `include: ["proposed"]` read the design as it would be. A step can
+  **Show as it is** or **Show as proposed** while presenting. See
+  [Proposed changes](docs/guides/shapes-and-connectors.md#proposed-changes).
+- **Context on a part** — **Details** holds why a part exists, who looks after it and up to five
+  links, all optional. See [Context](docs/guides/shapes-and-connectors.md#context).
+- **Replies on open points** — Reply under an open point to discuss it; two people replying at
+  once both keep their reply. See [Replies](docs/guides/collaborating.md#replies).
+- **Checks** — The status bar counts what the drawing itself says is unfinished or loops back on
+  itself: a queue nothing consumes, services that call each other in a loop, connectors that lead
+  nowhere, each said as a fact about what is drawn. Open the list to go to each one, in any view.
+  <!-- highlight -->
+- **Check a diagram from the command line** — `draftcanvas` reads a diagram with the editor's own
+  code and reports what it finds: `inspect`, `check`, `impact`, `diff`, `review`, `render` and
+  `discover`. It never changes a diagram and has no network code. See
+  [Checking a diagram](docs/guides/checking-a-diagram.md).
+- **Rules of your own** — Declare what must hold in a `draftcanvas.json` (a client goes through
+  the gateway, one writer per data store, nothing outside a boundary reaches its database) and
+  `draftcanvas check` reports what breaks them. A waiver needs a reason and can expire.
+- **Evidence that is checked** — `draftcanvas check --repo` holds the files and names a diagram
+  cites against the repository, and says which are gone, moved or no longer there. A Docker Compose
+  file the diagram refers to is compared with it too.
+- **What a change would touch** — `draftcanvas impact` lists what a part reaches and is reached by,
+  what it shares and crosses, and what the outage walk says fails if it stops.
+- **Architecture review for pull requests** — `draftcanvas review --base main` writes what each
+  diagram changes about the architecture since the base revision, and the findings that came with
+  it, as Markdown for a job summary.
+- **A GitHub Action, and a download** — Each release attaches the command-line tool as one file,
+  with a checksum and a build attestation. `uses: acltabontabon/draft-canvas@<release>` reviews a
+  pull request with it and writes the report to the job summary.
+- **Linked Junctions count** — A connector drawn in two halves that meet at a linked Junction is
+  read as one relation by checks, impact, rules and the architecture diff, in one view or across
+  views.
+- **Checks and impact for agents** — An agent can ask `read_diagram` for what the checks find
+  (`include: ["checks"]`) and for what a change to one element touches (`impact: {element}`).
+- **Connected sources** — Connect a diagram to a folder of source on your own computer and see
+  what it holds: applications, stores, brokers and project folders, with what was inferred said to
+  be inferred. Nothing is run or sent anywhere. Run **Connect a source…** in `⌘K`. See
+  [Connected sources](docs/guides/connected-sources.md#connect-a-source). <!-- highlight -->
+- **Add what a source holds** — Tick what you want from the list and see it on the canvas before
+  it is added, as one undo step. Shapes you already drew do not move, and **This is…** attaches a
+  reference to one of them.
+- **Read again** — A second read says what is new, changed, no longer found or not compared.
+- **Read a Spring Boot project** — A connected source that holds Spring Boot applications is read
+  as an outline: its applications and how each is organised, where requests come in, what it
+  talks to, what it stores and what it publishes and consumes, each with the file and line it
+  was read from. It is read as text and no build is run; what the source does not say is listed
+  as not resolved, never guessed. See [Spring Boot](docs/reference/source-readers.md#spring-boot).
+- **Across sources** — With two sources or more connected, the Sources panel lists what in one may
+  talk to what in another, but only where both declare the same host, service name or channel on
+  the same brokers, and that key points at one thing only, and says why. Confirm one to see it
+  drawn as a connector carrying both sides' references, set it aside, or pick the other end
+  yourself; nothing is joined until you do. OpenAPI and AsyncAPI documents are read too. See
+  [Across sources](docs/guides/connected-sources.md#across-sources).
+- **Read a repository from the command line** — `draftcanvas discover` lists what a folder holds
+  (the applications, stores and brokers a Compose file declares, a Spring Boot application's
+  outline, and the kinds of project there are) as a snapshot of names and locations, never file
+  contents. `--compare` says what two snapshots hold differently, and `--across` lists the
+  candidates between sources. Nothing is run or sent anywhere.
+- **References you can check** — A shape's Details shows where each reference was read, from which
+  source and at what commit. With the folder connected, **Check now** says whether each is still
+  there.
+- **Source references stay on your device** — A live session, a read-only link, an editable PNG or
+  SVG and the download for Use in docs leave out the files and lines your shapes cite unless you
+  tick **Include source references**. The `.draftcanvas` file, backups and history keep them, and
+  a collaborator's change to one is dropped unless you share them. See
+  [Privacy and security](docs/reference/privacy.md#connected-sources).
+- **Arrange your way** — The Arrange preview has **Spacing** (Snug, Standard or Roomy) and always
+  offers both reading directions. `⌘K` has **Arrange left to right**, **Arrange top down**,
+  **Arrange with more room** and **Arrange snug**.
+- **Suggestions that follow your drawing** — The next-shape suggestion goes the way the work
+  through a shape already runs, left or up as well as right or down, and takes the next clear spot
+  in a row or column of branches you already drew. Nothing you drew moves. See
+  [Connect shapes](docs/guides/shapes-and-connectors.md#connect-shapes). <!-- highlight -->
+- **Queue → Worker** — From a Service, `]` and the connector picker offer a Queue and the Worker that
+  processes it. When the Service already sends work to a Queue nothing processes yet, it offers a
+  **Worker for** that Queue instead.
+- **Data Stores that match** — A suggested Data Store is SQL or NoSQL when most of the view's Data
+  Stores already are, and its tooltip says so. Setting a technology later can still change it.
+- **Tidy up clears crowded captions** — A caption a shape, another caption, a line or an arrowhead
+  crowds is moved along its own line, or, if that can't help, its connector is re-routed or a shape
+  nudged a little. Pinned ends, bends you drew and locked shapes stay as they are. A caption it can't
+  clear is named, and **Check layout** counts crowded captions too. See
+  [Tidy up](docs/guides/layout.md#tidy-up).
+- **Lock position** — Once a shape is where it belongs, lock it with the padlock in its options, on
+  right-click or in `⌘K`. It stays exactly where it is and as big as it is: dragging, resizing, the
+  arrow keys, Align, Make room, Arrange, Tidy up, a collaborator and your agent all work around it.
+  You can still rename it, restyle it and connect to it. Align lines the other shapes up on a
+  locked one, and dragging a selection moves only its free shapes. See
+  [Lock position](docs/guides/layout.md#lock-position).
+- **File format 41** — Every 1.x diagram opens with its meaning unchanged. Diagrams saved by this
+  version do not open in 1.x. Before its first save here, each 1.x diagram is kept exactly as it
+  was.
+- **Pointers of its own on the canvas** — With a mouse or a trackpad, the pointer over a diagram
+  is now Draft Canvas's: an arrowhead with a curved back that says what a press would do there. It
+  gains a dot over what can be moved, becomes a ring with a wire where a connector can start and a
+  filled ring where one would land, shows which way an edge resizes, and is a pencil, an eraser or
+  a frame for panning when those are in hand. It is light on a dark canvas and dark on a light
+  one, and never moves by itself. Text, menus, panels and buttons keep your system's pointer, and
+  **Draft Canvas pointers on the canvas** in **Appearance → Canvas** turns it off everywhere. See
+  [Pointers](docs/guides/accessibility.md#pointers).
+- **More… in every right-click menu** — The last row of a shape's, a connector's or a selection's
+  menu opens `⌘K` on everything that applies to it, including what the menu leaves out, such as
+  **Connect to…**. On the empty canvas it opens `⌘K` itself. See
+  [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
+- **Connect a source from the canvas** — **Connect a source…** is on the canvas's right-click
+  menu, and in a browser that can read folders, a folder of source or a snapshot file dropped on
+  the canvas connects it. See [Connect a source](docs/guides/connected-sources.md#connect-a-source).
+
+#### Changed
+
+- **Hold in place is now Lock position** — A shape you held in place for Arrange and Tidy up is
+  now locked: it also stays put when dragged, nudged or resized. **Unlock position** frees it, and
+  **Let go** is gone from `⌘K`.
+- **A quieter `⌘K`** — The command palette opens on a few things to do next from where you are:
+  the shapes to start with on an empty view, what a selected shape or connector can do, and the
+  commands you ran last, with **Show all commands** for everything else. Search answers to the
+  words you would say (`kafka`, `postgres`, `cleanup`, `layout`), forgives a slip in a longer word,
+  and lists what it finds under **Commands**, **In this view**, **In other views**, **Flows** and
+  **Other diagrams**, best match first. Each row leads with the shape it is about, and the canvas
+  stays readable behind the palette. See
+  [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
+- **Diagrams open in one piece** — Opening a diagram no longer cuts to a canvas still putting
+  itself together, shapes first and connectors a moment after. The screen you are leaving fades
+  out, the canvas stays covered while it is drawn, with a small diagram drawing itself and the
+  name of what is opening if the wait is long enough to read, and then the whole picture fades
+  in. The same sign now shows wherever something is on its way: the Library, a folder being
+  opened, history, proposals and style packs.
+- **A Library that knows where it is** — The Library's page is named for what you are looking at
+  (a project, a collection, **Recent**) and says that place's own numbers. One row finds, filters,
+  orders and switches between gallery and list; one **New diagram** makes a diagram where you are;
+  and what is done to a place is in its **⋯** menu. The sidebar starts open as an index of your
+  places, and **Browse** puts it away. The list shows a small drawing, where each diagram is and
+  when it was edited, and a blank diagram says **Still a blank page** instead of showing an empty
+  frame. A diagram found by something drawn in it opens there. See
+  [The Library](docs/guides/library.md).
+- **A canvas to the edge** — The status bar is gone. Two small groups float in the canvas's bottom
+  corners: the diagram's state on the left, the canvas's own controls on the right. At rest the left
+  shows only the history clock; a dot while a change is being stored, **Saved** for a moment after,
+  and a failed save, a live session, a connected source or agent access only while each is true.
+  The zoom is one percentage that opens a slider, presets and **Fit to view**; `⌘+`, `⌘−` and the
+  wheel work as before.
+- **Arrange's preview, as one card** — What the arrangement does sits beside **Result**, **Before**,
+  **Moves**, **Cancel** and **Apply**. Under them are the reading direction, the flow to follow and
+  the spacing. What it could not finish is said inside the card, and the result is framed above it.
+- **History, as a journal** — The history clock opens a short journal: the current version, what is
+  kept from before, **Explore timeline** and **History settings…**, and where the diagram is kept.
+- **Present appears when there is something to present** — On an empty canvas **Share** stands
+  alone; **Present** arrives beside it with the first thing drawn. **Flows** (`F`) is always there.
+- **Presenting puts the diagram first** — **Present** opens on the whole view as it is drawn, with
+  nothing dimmed and no column kept aside for words, tells each step with its words set on the
+  picture where the step leaves room, and gives the whole view back at the end. The stroke along a
+  step's connector follows what the connector says it is (a call, a reply, an event, a write), once;
+  a step through a linked junction names the shapes it joins, not the junction's letter twice. The
+  strip at the bottom holds every control, with one **Exit**, and steps back while you talk.
+  **Focus** (`M`) chooses how much stays in the picture: Spotlight, Isolation or Unfold. `F` makes
+  the window full screen and `⇧R` plays a step again. Nothing new is written into a diagram. See
+  [Present](docs/guides/flows-and-presentation.md#present).
+- **What a step is tied to** — Under a step's words, labels say the technology of a data store or
+  messaging shape at either end of its connector, **read in source** or **inferred from source**
+  where the connector cites a connected source (with a small mark on the connector), and
+  **proposed** where it is. An event taken from a stream is drawn apart from one handed over by a
+  queue or a topic, and a step that publishes and delivers through one shape plays them in that
+  order. Code on a step's connector is under the words when you ask for it (`D`), where it used to
+  show in the strip with every such step. In a sequence, the point that crosses follows the message's kind.
+- **Reading a flow in the viewer** — A walkthrough read in the viewer, from a share link too, draws
+  each step's connector by what it is, as **Present** does, and can be read full screen (`F`).
+- **Editing a connector** — The connector's panel opens clear of its ends, bends and label, in open
+  canvas near it, so you can drag them without closing or moving it. Drag toward the panel and it
+  folds to its header until you let go. Shape and connector panels share one header: drag it to move
+  the panel, and **×** or `Esc` closes it. A recovery action opens beside the panel from its row, and
+  less-used options, including **Existing** or **Proposed**, are under **Details**.
+- **Panels and menus over the canvas** — They keep the app's own colours and look over any diagram
+  style, so they never read as part of the drawing.
+- **Finding your way back** — Coming back out of a shape returns you to the view you left, panned
+  and zoomed as it was, where it used to refit the whole view. `⇧G` and `⌥G` now go back and forward
+  through every room you stepped into and every place you jumped to, and going to a search result,
+  a Checks row or a linked junction in another view is one move, where it used to land and then
+  move again. A view you arrive in is never shown larger than it is drawn.
+- **Pinned views fit the window** — A view pinned on a step is now a part of the diagram and not a
+  zoom level, so it shows the same thing on a laptop and on a projector. The part taken is outlined
+  on the canvas when you take it and when you point at its step.
+- **Presenting** — Looking inside a shape no longer ends the story: come back out and it carries on
+  from the same step.
+- **Comparing versions** — Changing what kind of boundary a group is now counts as a change of
+  meaning, not of style.
+- **Editing together** — Two people can change the same shape or connector at the same moment and
+  both keep their change when they changed different things about it: one renames it while the
+  other moves it. Undo takes back only the detail you changed. Everyone in a session needs this
+  version: copies on different file formats are told so, in either direction, and don't join.
+- **Accepting a suggestion** — What you accept is what the suggestion showed. If the diagram changed
+  under it, such as someone else giving that Queue its Worker, it shows again as it is now, ready
+  for `Tab`.
+- **About, What's New and Release History, as one place** — **About Draft Canvas** now has three
+  sections a press apart, in a panel that keeps its size. What's New leads with the release you
+  have installed, and tells 2.0 in five chapters, each with a picture drawn from the **Online
+  store** example and one thing to try; every release has a page of its own with its full notes,
+  read inside the app and offline; and Release History lists them all by month and can be
+  searched, notes included.
+  Going back from a release returns to the line, and the search, you left. About itself says what
+  Draft Canvas is and which version and channel you have installed, and holds the one link for
+  supporting its development, which nothing else in the app brings up. `⌘K` reaches **What's new
+  in Draft Canvas** and **Release history** directly, on Home and in a diagram. See
+  [Command palette](docs/guides/keyboard-and-commands.md#command-palette).
+
+#### Fixed
+
+- **The canvas's foot** — The Tidy up, Arrange and source review bars, the selection strip, a
+  playing flow's bar, the bar for following someone in a session and the Evidence lens's card sit
+  above the status corners, not over them. The selection strip steps aside while a layout preview
+  is up.
+- **Dragging** — A shape let go of quickly, or while the app was busy, is saved where you let go
+  of it. It could be drawn there while the diagram kept it short of that place, or where it
+  started, and it jumped back at the next change.
+- **Hints** — A hint waits for you to move the pointer when a click moves a button under it, so
+  opening a shape's colours no longer brings up the hint of the button that slid into place, over
+  the colours you were about to pick.
+- **Arrange around a flow** — Following a flow lays its steps out in one straight line again, and
+  finishes on a small diagram. Following Order dinner on the Microservices starter said "Stopped
+  early on a large diagram" at every spacing, with one of its steps out of line.
+- **Gateway** — A Gateway no longer draws a small arrow of its own leading in, which read as a
+  second arrowhead on the end of any connector into it. The gate now stands on the shape's edge,
+  so a connector arrives at it. Its connection points have not moved.
+- **Connection points** — A shape's connection points answer where a connector's words lie across
+  them. On a short connector the caption fills the gap between its two shapes, and reaching for a
+  point there did nothing or selected the connector: most often between shapes packed close
+  together inside boundaries, and not in a diagram just opened and still zoomed out, which made it
+  look as if restarting had fixed it. The words still select their connector everywhere else.
+  Connection points also answer straight after a shape is selected, nudged or moved by Undo.
+- **Find and replace** — Replacing part of a connector's label leaves no stray space behind, and
+  replacing all of it removes the label.
+- **A release that goes missing** — A shape being dragged, a connector being drawn, a Make room
+  drag or a Pencil stroke ends when its release never arrives, as when you let go over another
+  window or a system dialog takes the pointer. The shape or line followed the pointer with no
+  button held until the next click, and the keyboard did nothing meanwhile. Now the drag is given
+  up at the next move, with nothing changed; a stroke is kept as far as it got.
+- **A save that failed, in a browser** — Closing the tab asks first while a save has failed. The
+  edits since the last good save were dropped without a word.
+- **The viewer on a phone** — A walkthrough's start button fits a phone's width. On a screen
+  narrower than about 400 points it ran past the right edge and was cut.
+- **An empty canvas, previewing** — "Start drawing." steps aside while a change is shown
+  before it is written: rows ticked in a connected source, an agent's work, a proposal under
+  review. It used to show through the shapes that would be added until you chose **Add**.
+- **A change from source, applied** — The view stays where it was when you apply the last change
+  under review. It slid sideways by about a shape's width as the review closed, leaving the
+  leftmost shapes half out of the window.
+- **Collaborate in a small window** — **Start session** stays in view. With a relay's address open
+  in a window about 720 points tall it was scrolled out of the dialog, with nothing to say so. The
+  note for a relay on this device now says what it means: the connection to it has no TLS.
+- **Select all on a large diagram** — Selecting everything on a diagram of hundreds of shapes, and
+  clearing that selection, no longer freezes the canvas for seconds. The connection points of many
+  shapes selected together appear and go at once; one shape's still fade.
+- **Live sessions** — A collaborator who joined by session link is brought back, or told within
+  two minutes that the session was lost, when the connection that was bringing them back drops
+  too. They could stay on "Reconnecting…" for good. A slow connection that is still sending is
+  kept, not replaced part-way, and collaborators keep their credit in History when a session ends
+  because its owner opened another canvas.
+
+#### Removed
+
+- **Smart Ink** — The Pencil no longer turns a rough box, cylinder or arrow into a shape or a
+  connector, and **Convert to shape** is gone from the right-click menu and `⌘K`. The Pencil keeps
+  **Sketch**, **Highlight** and **Erase**; `P` picks up the pencil and no longer switches modes.
+  Your diagrams are unchanged: shapes and connectors Smart Ink made stay ordinary shapes and
+  connectors, and every sketch and highlight stays as drawn, including a drawing it never
+  converted. The inks and widths you chose are kept. To add a shape or a connector, use the shape
+  tools and a shape's handles. See [Sketching](docs/guides/sketching.md).
+- **Editing on phones and in small windows** — The editor is shown in a window of at least
+  713 × 500 (733 × 546 on a touch screen); a smaller one shows the viewer instead of a squeezed
+  editor. Tablets and touch-screen laptops with that much room edit as before, with a finger, a pen
+  or a mouse. Your diagrams are unchanged: open them in a larger window to edit. A new diagram is
+  offered on Home only where there is room to draw one. See
+  [Where you can edit](docs/guides/viewing.md#what-the-editor-needs).
+- **Export to other tools' formats** — Draft Canvas no longer writes Mermaid sequence diagrams,
+  Mermaid flowcharts, PlantUML, C4-PlantUML, Structurizr DSL or draw.io, and **Other formats** and
+  **Copy source as…** are gone. The `.draftcanvas` file is the open format for an architecture;
+  pictures export as PNG and SVG. Importing Mermaid still works. See
+  [What 2.0 no longer has](docs/guides/saving-and-sharing.md#what-20-no-longer-has).
+- **Agents** — `read_diagram` no longer returns the diagram as Mermaid, PlantUML or C4-PlantUML
+  text: its `mermaid`, `plantuml` and `c4` formats are refused, with a hint naming the formats that
+  remain. Ask for `draft` (the default), `edit` or `outline` instead, and `render_diagram` for a
+  picture. The tool contract is now 4. Sequences are still sent and read as Mermaid text.
+
+### Desktop
+
+#### Added
+
+- **A thought for the day** — Home's headline changes from day to day: forty of them, each set by
+  hand with its own emphasis and pencil mark, one a day and none twice until all have had a turn.
+  It begins with *It starts with a thought.* and stays the same all day. Kept on this computer
+  only; nothing to set.
+- **Changes waiting, on Home** — When the folder of a closed diagram's source has changed, Home
+  reads it again and the diagram's tile says **3 changes to review** without the diagram being
+  opened. Nothing is changed or kept but that line, and a branch you have not reviewed in that
+  diagram is left for you to compare. See
+  [When it looks](docs/guides/connected-sources.md#when-it-looks).
+- **Join live sessions** — **Join a live session…** opens a session link on a custom relay right in
+  the app. The diagram you had open is closed first, as opening any other is, and nothing of the
+  owner's diagram is saved on your computer unless you keep a copy.
+- **Organization policy** — Administrators can limit live sessions to their own relays and turn
+  peer-to-peer off with a policy on the machine. See
+  [Organization policy](docs/guides/relay.md#organization-policy).
+
+#### Changed
+
+- **Projects keep themselves in step** — **Scan again** is gone: a project's folder is followed
+  without being asked, and a diagram added, renamed, moved or deleted by something else shows in
+  the Library shortly after. Only the project that changed is looked at again. When a folder can't
+  be reached the Library says so and keeps what it last knew; **Refresh** in the project's **⋯**
+  menu looks at once. **Remove from Home** is now **Disconnect project…**, which asks first and
+  says the files stay. **New canvas here** is the same **New diagram** as everywhere else, and
+  **Add project…** is the **+** beside **Projects**. See
+  [Folders keep themselves in step](docs/guides/library.md#folders-keep-themselves-in-step).
+- **Home, a studio** — Home is the headline with **Quick Draft**, and under it one small shelf:
+  the diagrams you were working on and your projects, each group as wide as what is in it and
+  centred together. It fits one screen in an ordinary window, shrinking the picture before the
+  previews, and scrolls only in a very small or zoomed one. With nothing to come back to, the
+  headline stands alone. **Library**, beside the search, is the way to everything else: all
+  diagrams and projects, **Add project…**, **Clear recent** (in **Recent**) and Recently deleted;
+  the same are in `⌘K`. Diagrams you have drawn on come before blank Quick Drafts (nothing is
+  deleted) and a long title keeps to one line. The connectors draw themselves in as Home opens,
+  **Quick Draft** straightens when you reach for it and a project's sheets fan out; none of it
+  moves when motion is reduced.
+- **Connect your agent** — Settings → AI agents opens on whether an agent is connected, with
+  one-click setup for an agent found on your computer.
+
+#### Fixed
+
+- **A file changed while it is being saved** — A save asks before replacing a file that Git, a sync
+  client or another program changed while the save was being written. The file was checked only
+  before the write began, so a change that landed during it, most likely on a slow or network
+  disk, was replaced without a question.
+- **Quit from the Dock, and logging out** — On a Mac, **Quit** in the Dock's menu, logging out and
+  shutting down ask about unsaved changes first, as **Quit** in the menu does. They closed Draft
+  Canvas at once: nothing was asked, and edits from the last few seconds were not in the recovery
+  copy.
+- **A recovery copy that can't be written** — When the copy kept of unsaved work can't be written
+  (a full disk, for one), the corner of the canvas says so until one is, and Draft Canvas keeps
+  trying. It failed silently, which for a Quick Draft meant nothing was kept at all.
+- **Connected sources of a file that is away** — A diagram that is not in its folder when Draft
+  Canvas starts, as on a Git branch that is not checked out, keeps the folders connected to it.
+  They were forgotten, to be picked again one by one when the file came back.
+- **AI agents and a busy canvas** — Home, Open and New answer at once while an agent's change is
+  waiting for you to finish a drag or a word; they did nothing for up to 8 seconds. An agent is
+  told at once that a diagram being presented is busy, and no longer writes over a file that
+  would be repaired on opening before you have seen what the repair is.
+- **No browser menu on right-click** — Right-clicking where Draft Canvas has no menu of its own
+  (Home, the toolbar, the empty part of a panel) showed the webview's: Back, Refresh, Save as and
+  Print. It no longer appears. Text fields keep the system's menu for cut, copy, paste and spelling.
+- **Recovery** — A copy you keep of a live session's diagram can be recovered from the moment you
+  keep it, and unsaved changes stay recoverable when **Don't Save** is followed by **Cancel** at
+  the next file's recovery question.
+
+#### Removed
+
+- **Nodi** — The built-in companion is gone, and `⌘J` with it. Your own coding agent does the same
+  work once connected in **Settings → AI agents**: it reads your diagrams, and you review what it
+  proposes on the canvas. Nodi's layout skills are now Arrange's own choices; **Straighten
+  connectors** and **Present** are in `⌘K` as before. Earlier conversations stay in your agent's
+  own history.
+
+### Web
+
+#### Fixed
+
+- **A first visit** — Home appears at once the first time Draft Canvas opens in a browser. It used
+  to show "Opening local storage…" until the whole app had been saved for offline use: about a
+  second on a fast connection, up to six on a slow one. Upgrading from 1.x still waits for that, as
+  it must.
+
 ## [1.22.1] - 2026-11-27
 
 ### Shared
@@ -83,6 +699,8 @@ Every version of your diagram, in a style of your own.
 Each diagram now keeps its history in standard Git on your own device: scrub back, compare,
 restore and try alternatives. A style gives a diagram its own hand, colours and shapes, saved with
 it, and linked junctions carry a line on wherever it continues.
+
+<!-- illustration: history -->
 
 ### Shared
 
@@ -258,6 +876,8 @@ Outage replaces Traffic: take a shape down and read what fails, what absorbs it 
 on. Present walks a diagram that has no flows, more shapes are drawn as what they do, and Arrange
 works around the shapes you hold in place.
 
+<!-- illustration: outage -->
+
 ### Shared
 
 #### Added
@@ -355,6 +975,8 @@ Draw sequences. Sketch over any diagram.
 
 Sequence diagrams and a Pencil join the canvas, Arrange and Tidy up show a preview before anything
 moves, and starters now come from a public gallery you load when you want them.
+
+<!-- illustration: sequence -->
 
 ### Shared
 
@@ -640,6 +1262,8 @@ Connectors find their own way. Traffic shows what a diagram carries.
 Arrows route around shapes and attach to the nearest clear side, and Traffic explains how requests
 cross boundaries and what recovery work each replay adds. Agents can set connector ends too.
 
+<!-- illustration: routing -->
+
 ### Shared
 
 #### Added
@@ -785,6 +1409,8 @@ Draw together. Think with your own agent.
 
 Nodi brings Claude Code and Codex onto the canvas, live collaboration connects your team directly,
 and a calmer editor makes room for the architecture.
+
+<!-- illustration: together -->
 
 ### Shared
 
@@ -3057,6 +3683,7 @@ pre-release milestone; this is the one meant for real use.
   your device. Documents are encrypted at rest in your browser.
 
 [Unreleased]: https://github.com/acltabontabon/draft-canvas/compare/v1.22.1...main
+[2.0.0-rc.1]: https://github.com/acltabontabon/draft-canvas/compare/v1.22.1...v2.0.0-rc.1
 [1.22.1]: https://github.com/acltabontabon/draft-canvas/compare/v1.22.0...v1.22.1
 [1.22.0]: https://github.com/acltabontabon/draft-canvas/compare/v1.21.1...v1.22.0
 [1.21.1]: https://github.com/acltabontabon/draft-canvas/compare/v1.21.0...v1.21.1

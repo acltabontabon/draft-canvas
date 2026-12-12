@@ -15,19 +15,19 @@ export interface DiagnosticContext {
 const OPERATIONS = new Set([
   'about-panel', 'adopt-document', 'app-shell', 'autosave', 'canvas-render', 'collab-invite', 'collab-knock',
   'collab-open', 'collab-panel', 'collab-relay', 'collab-session', 'create-project',
-  'delete-document', 'delete-project', 'delete-project-refresh', 'duplicate-document', 'export-panel', 'export-unsaved',
-  'file-explorer', 'library-backfill', 'library-dialog', 'library-startup', 'library-visibility-refresh',
+  'delete-document', 'delete-document-sources', 'desktop-sources-follow', 'delete-project', 'delete-project-refresh', 'duplicate-document', 'export-panel', 'export-unsaved',
+  'file-explorer', 'keep-both', 'library-backfill', 'library-dialog', 'library-startup', 'library-visibility-refresh',
+  'originals-download', 'originals-remove', 'originals-summary',
   'import-mermaid', 'load-editor', 'load-starters', 'load-technology-icon', 'load-technology-icons', 'move-document-to-project',
-  'open-document', 'open-document-refresh', 'open-document-stash', 'open-share-link', 'refresh-library',
+  'open-document', 'open-document-refresh', 'open-document-stash', 'open-share-link', 'refresh-library', 'sources-panel',
   'release-notes', 'rename-document', 'rename-project', 'shortcuts-panel',
   'host-agent', 'host-change', 'host-flush-ack', 'host-forget', 'host-load', 'host-save-request',
   'desktop-action', 'desktop-agent-activate', 'desktop-agent-clients', 'desktop-agent-configure', 'desktop-agent-connect-client',
   'desktop-agent-install-skill', 'desktop-agent-proposal-get', 'desktop-agent-proposal-list', 'desktop-agent-save',
-  'desktop-companion-agents', 'desktop-companion-allow-code', 'desktop-companion-cancel', 'desktop-companion-choose-code', 'desktop-companion-code', 'desktop-companion-continue', 'desktop-companion-forget', 'desktop-companion-runs', 'desktop-companion-send',
   'desktop-agent-remove-skill', 'desktop-agent-skills', 'desktop-agent-status',
-  'desktop-boot', 'desktop-check-stamp', 'desktop-docs', 'desktop-open-external',
+  'desktop-boot', 'desktop-check-stamp', 'desktop-install-evidence', 'desktop-originals-summary', 'desktop-source-open-in-editor', 'desktop-docs', 'desktop-open-external',
   'desktop-project-scan', 'desktop-quit', 'desktop-recents', 'desktop-recovery', 'desktop-recovery-discard',
-  'desktop-report-state', 'desktop-snapshot', 'desktop-update',
+  'desktop-report-state', 'desktop-relay-policy', 'desktop-snapshot', 'desktop-update',
 ]);
 const ERROR_NAMES = new Set(['Error', 'TypeError', 'RangeError', 'AbortError', 'QuotaExceededError', 'SecurityError', 'InvalidStateError']);
 const MAX_EVENTS = 20;

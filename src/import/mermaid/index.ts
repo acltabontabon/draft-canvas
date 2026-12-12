@@ -38,10 +38,12 @@ export async function importMermaid(text: string, title?: string): Promise<Impor
   const parsed = parseMermaidFlowchart(text);
   if (!parsed.ok) return parsed;
   const create = title && parsed.create.title === DEFAULT_IMPORT_TITLE ? { ...parsed.create, title: cleanTitle(title, DEFAULT_IMPORT_TITLE) } : parsed.create;
-  const { compose } = await import('../../agent/compile');
+  const [{ compose }, { allowDegraded }] = await Promise.all([import('../../agent/compile'), import('../../agent/input')]);
   let composed: { text: string; receipt: Record<string, unknown> };
   try {
-    composed = compose(create, createId('d'), { deadline: performance.now() + IMPORT_DEADLINE_MS });
+    // A flowchart is drawn as it was written, readable or not: the importer, not an agent, may keep
+    // a layout the check refuses (`allowDegraded`).
+    composed = compose({ ...create, layout: allowDegraded(create.layout) }, createId('d'), { deadline: performance.now() + IMPORT_DEADLINE_MS });
   } catch (error) {
     logDiagnostic(error, { operation: 'import-mermaid' });
     return { ok: false, error: plainImportError(error) };

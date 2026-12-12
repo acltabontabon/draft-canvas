@@ -76,6 +76,7 @@ export function describe(diff: SemanticDiff): Description {
     if (change.kind === 'title') body.push('~ Changed the diagram’s title or details');
     if (change.kind === 'style') body.push('~ Changed how the diagram is drawn');
     if (change.kind === 'settings') body.push('~ Changed canvas settings');
+    if (change.kind === 'sources') body.push('~ Changed the connected sources');
   }
   return { summary: summarize(diff), body, categories: diff.categories };
 }
@@ -91,6 +92,7 @@ function summarize(diff: SemanticDiff): string {
     if (kinds.size === 1 && kinds.has('title')) return 'Rename the diagram';
     if (kinds.size === 1 && kinds.has('style')) return 'Change how the diagram is drawn';
     if (kinds.size === 1 && kinds.has('settings')) return 'Change canvas settings';
+    if (kinds.size === 1 && kinds.has('sources')) return 'Change the connected sources';
     if (kinds.size === 1 && kinds.has('order')) return 'Reorder elements';
     if (kinds.size === 1 && kinds.has('level')) return 'Change a view’s level';
     return diff.file.length > 0 ? 'Update the diagram’s settings' : 'Record the diagram';

@@ -6,10 +6,9 @@
  * from a diagram someone drew and arranged by hand.
  */
 
-import { familyKindOf } from '../document/dataStoreGeometry';
+import { dataStoreScale, familyKindOf, isGlyphShape } from '../document/dataStoreGeometry';
 import { technologyKindPatch } from '../document/technologyKind';
 import { capabilityFor, categoryOf, inferRelationship, isSyncPairing } from '../document/connectorSemantics';
-import { relationshipCaptionLabel } from '../document/edgeSemantics';
 import { createAttachment, createDocument, createEdge, createNode, defaultSizeFor } from '../document/factory';
 import { createFlow, setFlowVariantOf } from '../document/flow';
 import { DEFAULTS } from '../document/limits';
@@ -20,10 +19,10 @@ import { roomOf } from '../depth/tree';
 import { layoutGraph, LayoutError, type Direction, type LayoutEdge } from '../layout/layered';
 import { assignAnchors, MIN_LABELLED_FAN, type AnchorRect, type TitleSpan } from '../layout/anchors';
 import { compatibilityKey } from '../edges/bundles';
-import { routedLabel } from '../edges/edgeRoutes';
+import { routedCaption, routedLabel } from '../edges/edgeRoutes';
+import { connectorWordsSize } from '../edges/labelLayout';
 import { boundaryHeaderTextBox, nameLineCount, naturalArchitectureSize, naturalCodeSize, naturalNoteHeight, naturalTextSize, type DescribeContext, sizingContext } from '../nodes/describe';
-import { FONTS, LINE_HEIGHTS } from '../render/text/fonts';
-import { layoutText } from '../render/text/layout';
+import { FONTS } from '../render/text/fonts';
 import { getMeasurer } from '../render/text/measure';
 import { BAND, BOUNDARY_HEADER, INNER_BAND, BOUNDARY_HEADER_TITLE_ONLY, BOUNDARY_PAD, GUTTER } from './compose';
 import { AgentError } from './errors';
@@ -35,8 +34,6 @@ import { applyRoutes } from './placement';
 import { applyPlaces } from './placeExplicit';
 
 const SPACING_FACTOR = { compact: 0.8, comfortable: 1, spacious: 1.3 } as const;
-/** How wide a connector's caption may grow before it wraps — the canvas's own chip limit. */
-const EDGE_LABEL_MAX = 220;
 
 export interface PlacedRoom {
   nodes: DraftNode[];
@@ -129,6 +126,9 @@ function elementFor(spec: NodeSpec, ctx: DescribeContext, parentId?: string): Dr
   });
   if (spec.evidence?.length) node.evidence = spec.evidence;
   if (spec.replicas && node.type === 'service') node.replicas = spec.replicas;
+  if (spec.proposed) node.proposed = true;
+  if (spec.owner) node.owner = spec.owner;
+  if (spec.links?.length) node.links = spec.links;
   const attachments = attachmentsOf(spec.attachments);
   if (attachments.length) node.attachments = attachments;
   return sizeToFit(node, ctx);
@@ -144,6 +144,11 @@ const PEER_SUBKIND_FIELD: Partial<Record<DraftNodeType, keyof DraftNode>> = {
   component: 'componentKind',
   artifact: 'artifactKind',
 };
+
+/** The shapes drawn as a glyph with their words beneath it, whose box nobody sees. */
+const isGlyphForm = (node: DraftNode) => node.type === 'database' || node.type === 'artifact' || isGlyphShape(node);
+/** How far a glyph's scale may move when its box is made a peer's size and still be the same glyph. */
+const GLYPH_STEADY = 0.05;
 
 /** How much larger than its group's typical size a shape may be before it is left as its own case
  *  instead of being folded into (or stretching) the shared size — one long description must not
@@ -230,12 +235,22 @@ export function peerNormalize(elements: Map<string, DraftNode>, edges: readonly 
       const width = Math.max(node.width, sharedWidth);
       const height = Math.max(node.height, sharedHeight);
       if (width === node.width && height === node.height) continue;
-      // Growing can only help text fit, but verified rather than assumed: a member that somehow
-      // still wouldn't fit at the shared size is left at its own size instead of clipping.
-      const check = naturalArchitectureSize({ ...node, width, height }, ctx, { maxWidth: width, maxHeight: height });
-      if (!check.fits) continue;
-      node.width = width;
-      node.height = height;
+      // A glyph is what a glyph shape is seen as, not its box, and a glyph grows into a box with
+      // room to spare (`dataStoreScale`): given the box of a peer with a sentence under it, the
+      // one with no sentence was drawn the larger of the two. It takes as much of the shared size
+      // as leaves its glyph the size it is: all of it, its width alone, or none.
+      const sizes = isGlyphForm(node) ? [{ width, height }, { width, height: node.height }] : [{ width, height }];
+      for (const size of sizes) {
+        if (size.width === node.width && size.height === node.height) continue;
+        if (isGlyphForm(node) && Math.abs(dataStoreScale({ ...node, ...size }) - dataStoreScale(node)) > GLYPH_STEADY) continue;
+        // Growing can only help text fit, but verified rather than assumed: a member that somehow
+        // still wouldn't fit at the shared size is left at its own size instead of clipping.
+        const check = naturalArchitectureSize({ ...node, ...size }, ctx, { maxWidth: size.width, maxHeight: size.height });
+        if (!check.fits) continue;
+        node.width = size.width;
+        node.height = size.height;
+        break;
+      }
     }
   }
 }
@@ -270,10 +285,13 @@ const NAME_HEIGHT = 320;
  * as a name. `undefined` when nothing in reach shows everything.
  */
 export function balancedSize(node: DraftNode, ctx: DescribeContext): { width: number; height: number } | undefined {
+  // With a line for a technology that is written on the shape (`technologyWritten`): a box made
+  // for a shape's words is made for all of them. Unless the view has no room for it (`leanWords`).
+  const technologyLine = !ctx.leanWords;
   for (const bounds of [
-    { maxWidth: NAME_WIDTH, maxHeight: NAME_HEIGHT },
-    { maxWidth: LONG_NAME_WIDTH, maxHeight: NAME_HEIGHT },
-    { maxWidth: LONG_NAME_WIDTH, maxHeight: NAME_HEIGHT, maxNameLines: 3 },
+    { maxWidth: NAME_WIDTH, maxHeight: NAME_HEIGHT, technologyLine },
+    { maxWidth: LONG_NAME_WIDTH, maxHeight: NAME_HEIGHT, technologyLine },
+    { maxWidth: LONG_NAME_WIDTH, maxHeight: NAME_HEIGHT, maxNameLines: 3, technologyLine },
   ]) {
     const natural = naturalArchitectureSize(node, ctx, bounds);
     if (natural.fits) return { width: natural.width, height: natural.height };
@@ -373,6 +391,7 @@ export function connectorFor(spec: RelationshipSpec, source: DraftNode, target: 
   const attachments = attachmentsOf(spec.attachments);
   if (attachments.length) edge.attachments = attachments;
   if (spec.evidence?.length) edge.evidence = spec.evidence;
+  if (spec.proposed) edge.proposed = true;
   return edge;
 }
 
@@ -382,15 +401,9 @@ export function connectorFor(spec: RelationshipSpec, source: DraftNode, target: 
  * alone, a named action with none was judged as its caption, a box no renderer draws.
  */
 export function edgeLabelSize(edge: DraftEdge, source: DraftNode, target: DraftNode, ctx: DescribeContext): { width: number; height: number } {
-  const text = routedLabel(edge) ?? (edge.semantic ? relationshipCaptionLabel(edge.semantic, { source: categoryOf(source), target: categoryOf(target) }) : '');
-  if (!text) return { width: 0, height: 0 };
-  const layout = layoutText(text, {
-    font: FONTS.edgeLabel,
-    maxWidth: EDGE_LABEL_MAX,
-    lineHeight: FONTS.edgeLabel.size * LINE_HEIGHTS.label,
-    measurer: ctx.measurer,
-  });
-  return { width: Math.ceil(layout.width) + 12, height: Math.ceil(layout.height) + 6 };
+  // Exactly the words the canvas draws, measured as it measures them (`connectorWordsSize`).
+  const size = connectorWordsSize(routedLabel(edge)?.trim() || undefined, routedCaption(edge, categoryOf(source), categoryOf(target)), ctx.measurer);
+  return { width: Math.ceil(size.width), height: Math.ceil(size.height) };
 }
 
 /** Where a connector meets a shape along one side: the side's axis coordinate (y for left/right). */
@@ -402,6 +415,9 @@ function anchorCoordinate(node: DraftNode, side: 'left' | 'right' | 'top' | 'bot
 /** Past this, two ends are meant to be at different heights; under it, the difference is a jog. A
  *  balanced arrangement (the repair fallback) snaps only the last few pixels, as it always did. */
 const JOG = { align: 72, balance: 10 } as const;
+
+/** Ends this close are level: what is left of a difference worked out in floating point. */
+const LEVEL = 1e-6;
 
 /**
  * The last straightening, after anchors are known: a connector whose two ends are nearly level (or
@@ -446,25 +462,34 @@ export function snapLevelJogs(edges: DraftEdge[], elements: Map<string, DraftNod
     if (!horizontal && !vertical) return undefined;
     return { delta: anchorCoordinate(source, s.side, s.offset) - anchorCoordinate(target, t.side, t.offset), horizontal };
   };
-  const straightAt = (id: string) => edges.filter((e) => (e.source === id || e.target === id) && skew(e)?.delta === 0).length;
+  const level = (delta: number) => Math.abs(delta) <= LEVEL;
+  const straightAt = (id: string) => edges.filter((e) => {
+    if (e.source !== id && e.target !== id) return false;
+    const off = skew(e);
+    return off !== undefined && level(off.delta);
+  }).length;
   const tryMove = (node: DraftNode, dx: number, dy: number) => {
     if (!free(node, dx, dy)) return false;
     const before = straightAt(node.id);
-    const shift = (sign: number) => {
-      for (const part of unit(node)) {
-        part.x += dx * sign;
-        part.y += dy * sign;
-      }
-    };
-    shift(1);
+    const parts = unit(node);
+    // Put back exactly where it was. Moved back by the difference, a shape kept the round-off (3e-14
+    // px), and its straight connectors stopped counting as straight: following the Microservices
+    // starter's Order dinner, the second pass then moved the API Gateway 67 px off the flow's line to
+    // straighten a side branch, every candidate stepped sideways on the flow, none came out clean,
+    // and Arrange ran out of its budget trying every spacing.
+    const was = parts.map((part) => ({ x: part.x, y: part.y }));
+    for (const part of parts) {
+      part.x += dx;
+      part.y += dy;
+    }
     if (straightAt(node.id) > before) return true;
-    shift(-1);
+    parts.forEach((part, k) => Object.assign(part, was[k]));
     return false;
   };
   for (let pass = 0; pass < 2; pass += 1) {
     for (const edge of edges) {
       const off = skew(edge);
-      if (!off || off.delta === 0 || Math.abs(off.delta) > limit) continue;
+      if (!off || level(off.delta) || Math.abs(off.delta) > limit) continue;
       const [dx, dy] = off.horizontal ? [0, off.delta] : [off.delta, 0];
       const source = elements.get(edge.source) as DraftNode;
       const target = elements.get(edge.target) as DraftNode;
@@ -645,7 +670,9 @@ export function arrangeParts(parts: RoomParts, layout: LayoutSpec, ctx: Describe
               ? { id: n.id, width: Math.max(n.width, along), height: before + n.height, lead: before + lineAcross(n), ...parent }
               : { id: n.id, width: before + n.width, height: Math.max(n.height, along), lead: before + lineAcross(n), ...parent };
           }
-          return { id: n.id, width: n.width, height: n.height, ...parent, ...(band ? { band: (band.top + band.bottom) / 2 } : {}), ...(memberNotes.has(n.id) ? { first: true } : {}) };
+          // Reading down, a glyph's middle is what lines up with its row, not the middle of the box
+          // that holds it and its words.
+          return { id: n.id, width: n.width, height: n.height, ...parent, ...(band ? { band: (band.top + band.bottom) / 2 } : {}), ...(band && !right ? { alongLead: (band.top + band.bottom) / 2 } : {}), ...(memberNotes.has(n.id) ? { first: true } : {}) };
         }),
       groups: [...groups.values()].map((g) => ({
         id: g.id,
@@ -658,6 +685,7 @@ export function arrangeParts(parts: RoomParts, layout: LayoutSpec, ctx: Describe
       spacing: spacingOf(layout),
       ...(layout.ties ? { ties: layout.ties } : {}),
       ...(layout.peers ? { peers: layout.peers } : {}),
+      ...(layout.wrap ? { wrap: true } : {}),
     });
   } catch (error) {
     if (error instanceof LayoutError) throw new AgentError('LAYOUT_FAILED', error.message);
@@ -832,12 +860,16 @@ export function placeRoom(room: RoomSpec, layout: LayoutSpec, ctx: DescribeConte
 export function flowFromSpec(spec: FlowSpec): DraftFlow {
   const flow = createFlow({ id: spec.id, title: spec.title });
   if (spec.color) flow.accent = spec.color;
+  if (spec.buildUp) flow.buildUp = true;
   flow.steps = spec.steps.map((s, i): DraftFlowStep => ({
     id: `${spec.id}.s${i + 1}`,
     ...(s.relationship ? { edgeId: s.relationship } : {}),
     ...(s.extraNodeIds ? { extraNodeIds: [...s.extraNodeIds] } : {}),
     ...(s.extraEdgeIds ? { extraEdgeIds: [...s.extraEdgeIds] } : {}),
+    ...(s.inside ? { enter: { nodeId: s.inside.shape, ...(s.inside.flow ? { flowId: s.inside.flow } : {}) } } : {}),
     ...(s.caption ? { caption: s.caption } : {}),
+    ...(s.note ? { note: s.note } : {}),
+    ...(s.show ? { show: s.show } : {}),
   }));
   return flow;
 }
@@ -882,6 +914,13 @@ export function placeBlock(
   /** Where, from the block's top-left, the connector to the host meets it: set on the host's own
    *  line, so the connector between them runs straight. The block's middle when not given. */
   lead?: { x: number; y: number },
+  /**
+   * Which spots, in what order. `slide` (as it always was): along the side ahead before any other
+   * side. `square`: the side ahead and the two across it squarely first, then slid, and the side
+   * behind the host last. `ahead`: only straight ahead of the host on its own line, right beside
+   * it, the one spot that needs no bend, and `undefined` when that is taken.
+   */
+  order: 'slide' | 'square' | 'ahead' = 'slide',
 ): { x: number; y: number } | undefined {
   const allowed = new Set<string>();
   let at = intoGroup;
@@ -915,12 +954,26 @@ export function placeBlock(
   // A new part keeps the reading direction first (sliding along that side before trying another);
   // an annotation is about its host, so every side squarely beside it comes before any slid spot —
   // slid far enough along, a note sits beside the neighbour instead and reads as that one's.
-  const order = lines.length
-    ? [0, 1, -1, 2, -2].flatMap((slide) => sides.map((side) => ({ side, slide })))
-    : sides.flatMap((side) => [0, 1, -1, 2, -2].map((slide) => ({ side, slide })));
-  for (let ring = 0; ring < 8; ring += 1) {
+  //
+  // `square` is that rule for a part too, as an addition asks for it (`patch.ts`'s `addBlock`):
+  // beside a host with a neighbour already ahead of it, the first free spot slid along the side
+  // ahead is diagonally off the host and squarely under the neighbour, and a cache added for the app
+  // was drawn as the API's. The side behind the host comes last of all.
+  const [ahead, ...rest] = sides;
+  const behind = rest.pop() as string;
+  const slides = [0, 1, -1, 2, -2];
+  const spots =
+    order === 'ahead'
+      ? [{ side: ahead as string, slide: 0 }]
+      : lines.length
+        ? slides.flatMap((slide) => sides.map((side) => ({ side, slide })))
+        : order === 'square'
+          ? [...slides.flatMap((slide) => [ahead as string, ...rest].map((side) => ({ side, slide }))), ...slides.map((slide) => ({ side: behind, slide }))]
+          : sides.flatMap((side) => slides.map((slide) => ({ side, slide })));
+  // `ahead` is the first ring only: a ring further out is the far side of whatever took the first.
+  for (let ring = 0; ring < (order === 'ahead' ? 1 : 8); ring += 1) {
     const gap = firstGap + ring * 48;
-    for (const { side, slide } of order) {
+    for (const { side, slide } of spots) {
       // Along the side, centred on the host first, then sliding either way.
       const step = slide * (side === 'right' || side === 'left' ? size.height / 2 + 24 : size.width / 2 + 24);
       const x = side === 'right' ? host.x + host.width + gap : side === 'left' ? host.x - gap - size.width : cx - size.width / 2 + step;

@@ -1,4 +1,5 @@
 import type { Handle } from '../api';
+import { projectFilePath } from '../paths';
 import type { DesktopController } from '../controller';
 import type { DesktopState, FileTarget, ProjectState } from '../store';
 
@@ -28,7 +29,7 @@ export function resolveFileTarget(
   const source = state.projects.find((project) => project.info.handle === file.project);
   return {
     name: file.name,
-    fromPath: `${source?.info.displayPath ?? ''}/${file.relPath}`,
+    fromPath: projectFilePath(source?.info.displayPath ?? '', file.relPath),
     move: (project, keepBoth) => controller.moveProjectFile(file.project, file.relPath, project, { keepBoth }),
   };
 }

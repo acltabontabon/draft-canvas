@@ -28,8 +28,15 @@ carry no agent data. Setup and everyday use:
 
 ## Tools
 
-Discovery advertises one dispatcher, `diagram_tool({tool, args})`: send an operation from the tool
-table as `tool`, with its arguments in `args`.
+Discovery advertises every operation in the tool table as a tool of its own, with its common
+arguments: about 19 KB, which carries each element type by name, the lengths a name and a
+description read well at, and what a receipt is for. The server's `instructions` say the same in a
+paragraph, for an agent that connects without the skill. `get_capabilities({tool})` returns an
+operation's complete schema.
+
+Started with `--entry-tool`, the sidecar advertises one dispatcher instead,
+`diagram_tool({tool, args})` (under 700 bytes): send an operation as `tool`, with its arguments in
+`args`. The dispatcher answers by name in every session.
 
 | Dispatcher call | Returns |
 | --- | --- |
@@ -37,22 +44,22 @@ table as `tool`, with its arguments in `args`.
 | `{tool: "help", args: {tool: "update_diagram"}}` | The operation's common arguments; for `update_diagram`, every op and the fields `set` takes for each kind of target |
 | `{tool: "get_capabilities", args: {tool: "update_diagram"}}` | The operation's complete schema |
 
-- Every request is validated against the full contract (`contract: 3`).
+- Every request is validated against the full contract (`contract: 4`).
 - The sidecar refuses a malformed dispatcher call, naming the argument at fault: arguments beside
   `tool` instead of inside `args`, `args` as a string, or an unknown operation (listing the known
   ones).
 - The dispatcher is annotated as mutating; the broker checks permissions, review-only restrictions
   and idempotency against the resolved operation.
-- `--full-tools` advertises each operation as its own tool with read/write annotations, for clients
-  that need them or tool allowlists. Operation names work directly without it too.
-- Schemas live in `src/agent/schema.ts`; `npm run agent:schemas` regenerates `tools.json`,
-  `entry-tools.json`, `planning-entry-tools.json` and `run-tools.json` in `src-tauri/mcp/`.
+- Each operation carries its own read/write annotations, for clients that use them or tool
+  allowlists. `--full-tools` is accepted and means the default.
+- Schemas live in `src/agent/schema.ts`; `npm run agent:schemas` regenerates `tools.json` and
+  `entry-tools.json` in `src-tauri/mcp/`.
 
 | Tool | Kind | Purpose |
 | --- | --- | --- |
 | `get_capabilities({tool?, topics?, starter?})` | read | With `tool`, that tool's complete input schema; with `starter`, one starter's element keys and flows. Otherwise an index of topics and common word lists, plus each of `topics` in full (`types`, `relationships`, `c4`, `flows`, `notes`, `sequences`, `starters`, `limits`, `layout`, `readability`). Starters are only those the person downloaded from the [starters gallery](../guides/getting-started.md#start-from-a-starter). |
 | `list_diagrams({query?, project?, cursor?, limit?})` | read | Diagrams in allowed folders, plus `active` (the open one) and `thisSession` (ones this session changed). |
-| `read_diagram({diagramId, query?, view?, focus?, include?, outage?, cursor?, format?})` | read | One view, semantically ([Reading](#reading)). |
+| `read_diagram({diagramId, query?, view?, focus?, include?, outage?, impact?, cursor?, format?})` | read | One view, semantically ([Reading](#reading)). |
 | `read_attachment({diagramId, expectedRevision, attachmentId, offset?, view?})` | read | Full note or code text in 8,192-character chunks: repeat with `offset: nextOffset` until `nextOffset` is `null`. A changed revision is refused. |
 | `read_selection({diagramId})` | read | The current selection ([Selection-aware editing](#selection-aware-editing)). |
 | `diagram_history({diagramId, action, revision?, against?, alternative?, name?, query?, limit?})` | read | The open diagram's history. `action`: `summary`, `list`, `compare`, `read` (only when the person allows it), `preview_restore`, `preview_merge` or `suggest_milestone` ([ADR-13](evolution.md#adr-13-diagram_history-a-reviewed-view-for-agents)). |
@@ -92,8 +99,10 @@ pointer.
 | Boundaries nested in one view | 32 |
 | Bridge frame | 4 MiB, at most 4 calls in flight per connection (the sidecar holds a fifth until one ends) |
 
-Text is never truncated: a shape grows to 280 × 320 px, and a name that still does not fit is
-`LIMIT_EXCEEDED`. Other bounds are in each tool's schema (`get_capabilities({tool})`), read page
+A shape's own text is never truncated: it grows to 360 × 320 px, wider before taller, and a name
+that still does not fit is `LIMIT_EXCEEDED`. A shape drawn as a glyph keeps its kind's size however
+long the words under it. A connector's label or caption can be cut short on a short line; a receipt
+lists those as `hiddenCaptions`. Other bounds are in each tool's schema (`get_capabilities({tool})`), read page
 sizes under [Reading](#reading) and deadlines under [Retries](#retries-and-the-request-ledger).
 
 ## Errors
@@ -117,7 +126,6 @@ problems. Messages can name diagram items but never carry stack traces.
 | Retries | `REQUEST_ID_MISMATCH`, `OUTCOME_UNKNOWN` (the change might have landed: check the diagram before another edit) |
 | Scope | `NOT_ENABLED`, `OUT_OF_SCOPE` (a folder agents may not use, or an op outside `scope`), `SCOPE_TARGET_MISSING`, `UNAUTHORIZED` |
 | Proposals | `PROPOSAL_CLOSED`, `PROPOSAL_CHANGED` |
-| Nodi runs | `RUN_LIMIT`, `PROPOSAL_ONLY`, `DEFERRED_EDIT`, `RUN_ENDED`, `NOT_ALLOWED`; reading code: `OUTSIDE_FOLDER`, `EXCLUDED_PATH`, `SECRET_FILE`, `BINARY_FILE`, `UNREADABLE_PATH` |
 | Connection | `APP_UNAVAILABLE` (Draft Canvas is not running), `APP_STARTING`, `APP_UNRESPONSIVE`, `CONNECTION_LOST`, `VERSION_MISMATCH`, `TIMEOUT`, `CANCELLED` |
 | Other | `INTERNAL` |
 
@@ -155,15 +163,22 @@ is bound to the revision and read options; a change answers `CURSOR_STALE`.
 | `include: ["views"]` | An outline of every inside view. |
 | `outage: {element, allInstances?}` / `{connector}` | What the drawing says follows if that element or group goes down, or that relationship while both its ends stay up: `headline`, `affected` (id and state), `unaffected`, `notes` (an open question carrying `open`, a quoted product behaviour its `sources`) and `flows` (each flow's `state`, and the `step` it breaks at). First page only. |
 | `outage: {}` | Every element, group and relationship whose loss changes something drawn: `review` and `connectors` (each with `reaches`, `flows`, `affected`, `open` and a sentence), `oneInstanceOfSeveral` and `nothingElseChanges`. An order, not a severity. |
+| `impact: {element}` | What a change to that element or group touches, anywhere in the file: `reaches` and `reachedBy` (ids nearest first, with a `total`), `contains`, `crossings` (the boundaries its relationships cross), `shares`, `flows` and `openPoints`. Follows the relationships as drawn, through junctions and linked junctions into other views. Read from the drawing, never measured. |
+| `include: ["checks"]` | What the drawing itself says is unfinished or loops back on itself, across every view: `counts` by severity and `findings` (each with a stable `id`, `rule`, `class`, `severity`, `ids`, `view` and a sentence). The same findings `draftcanvas check` reports without a repository; evidence is not held against files here. |
+| `include: ["proposed"]` | Reads the design as it would be: proposed elements and relationships are in `elements` and `relationships`, each with `proposed: true`, and the review, `checks`, `outage` and `impact` read them. Without it they read what exists ([Proposed changes](#proposed-changes)). |
 
 | `format` | Returns |
 | --- | --- |
 | `"draft"` (default) | The semantic view, with the options above. |
 | `"edit"` | An editing index: ids, types, labels and `view.inside` paths, relationships with both ends, 20 a page, plus patch syntax. Takes `query` (one name or up to 8) across every room, or `view`, and `cursor`; not `focus` or `include`. No review. |
 | `"outline"` | File title and revision, plus paths, owners, levels and counts for up to 100 inside views (`viewsTruncated` marks a longer outline). |
-| `"mermaid"` / `"plantuml"` / `"c4"` | Flows as sequence-diagram source, or the architecture as C4-PlantUML, as Export writes them. |
 
-`outline` and the source formats cover the file and ignore `view`, `focus`, `include` and `cursor`.
+`outline` covers the file and ignores `view`, `focus`, `include` and `cursor`.
+
+Contract 4 removed the `"mermaid"`, `"plantuml"` and `"c4"` formats, which wrote the diagram as
+another tool's text. Asking for one is refused as `INVALID_INPUT`, with a hint naming the formats
+above. A native sequence still reads as Mermaid text inside a `draft` read, and `render_diagram`
+gives a picture.
 
 **Search.** `read_diagram({diagramId, query})` matches ids, labels and Junctions' `link`
 (case-insensitive substring) in every room: shapes, free notes, groups, relationships and flows, not
@@ -208,6 +223,13 @@ raise with the person, not a change to make. A focused read keeps the findings a
 `create_diagram` writes a new file.
 
 - A title in use is `DUPLICATE_TITLE` unless `allowDuplicateTitle` is set.
+- A create answers with its receipt and a PNG of the top view, light theme at scale 1, as MCP
+  image content; the receipt keeps only its size, under `picture: {width, height}`.
+  `picture: false` leaves it out. A view too big for the canvas, or a PNG over 1 MB, comes back
+  without one: use `render_diagram`. A replayed receipt carries none.
+- A type may be written as the thing is called: `mobile-app`, `orders-db` and `payments-api` are
+  read by the type they end in (`external-…` is an external system). A word that ends in no type
+  is `UNSUPPORTED_TYPE`.
 - `fallbackType` draws unknown types as that type instead of refusing them.
 - `starter` begins from a gallery starter the person downloaded. Its elements keep the file's ids
   under `starter.prefix`, in every view; an id in the request that one of them has is
@@ -241,12 +263,29 @@ Ops run in order:
 | `{op:"moveInside", owner, ids}` / `{op:"moveOutside", ids}` | One C4 level down or up ([C4 support](#c4-support)). |
 
 - `view.inside` names the view to change.
-- Existing elements never move except by `arrange` or `set.place`. Boundaries grow to hold new
-  members.
+- Existing elements stay where they are except by `arrange` or `set.place`, with one exception:
+  a step added between two connected elements (one calls it, it calls the other) opens a gap for
+  itself. What stands past it slides along the reading direction, as **Make room** does in the
+  editor: nothing is laid out again, a boundary the gap passes through stretches, and a
+  position-locked shape stays (the step is then placed beside the path, and an advisory says
+  which shape held). The receipt lists what slid as `madeRoom: [{axis, delta, moved}]`.
+  `layout: {makeRoom: false}` turns it off; it is off under a `scope` and for what is read from a
+  source. Boundaries grow to hold new members.
+- New elements go beside what they connect to, each connected set of them on its own: straight
+  ahead of the element it connects to most, else on the end of the row that element's other
+  targets stand in, else the nearest free spot beside it. They follow the way the view already
+  reads when `layout.direction` is left out. One `add` may put elements into several existing
+  boundaries, as long as the ones joined to each other name the same one.
 - As in the editor, one ordinary relationship runs each way between two elements. A second, added
   or re-pointed, is `UNSUPPORTED` (a `compensates` action may sit beside its step).
 - A `set.kind` the pairing doesn't offer is `UNSUPPORTED`; on a new relationship it is left out with
   an advisory.
+- If new content fits but badly, the change is applied and its receipt says so, as warnings under
+  `quality.warningProblems` with a `suggestedOp` (an `arrange`) to send next: `far-added` (set down
+  far from everything it connects to), `off-path` (a step added between two elements that stands
+  beside them), `backward` (a connector to it points against the way the view reads),
+  `long-connector`, and `disturbed` (a connector that was there now goes round or across another,
+  because something was set down where it ran).
 - If new content cannot fit, `LAYOUT_CONSTRAINED` carries `suggestedOp`, an `arrange` to add to the
   request. A problem in another view (a linked junction renamed there) names that view and carries
   none: arrange that view in a request of its own first.
@@ -259,7 +298,13 @@ agent session refuses the candidate; panning and zooming are not changes.
 **Source evidence.** Elements and relationships take up to 8 `evidence` entries:
 `{path, basis: "observed" | "inferred", symbol?, commit?, line?, explanation?}`, with a
 repository-relative `path`. They show under **Source evidence** in Details and are never fetched or
-checked.
+checked. An entry Draft Canvas read from a [connected source](../guides/connected-sources.md) also
+carries `source`, `dirty` and `via`. Send such an entry back exactly as it was read and they are
+kept; on a new entry, or one changed in any field, they are left off and the receipt's advisories
+say so. `read_diagram` lists the diagram's connected sources as `sources`, an `id` and a `name`
+each, when it has any. A relationship whose references a person joined across two sources says
+`confirmed: true`: their reading of the two references, never stronger evidence than the references
+themselves. No tool can set it.
 
 ### Exact-label rename
 
@@ -310,8 +355,63 @@ and people travel between them.
   changed, and a review or proposal lists each with its view.
 - A junction joining a group (`add` with `link`, or `set.link` alone) takes the group's label, with
   an advisory when that replaced its own.
-- A link adds no relationship: flows, semantics and outage reads follow drawn relationships only.
+- A link adds no relationship for flows, semantics and outage reads, which follow drawn relationships only. An `impact` read and the `checks` do follow it: two halves that meet at linked junctions are one relationship there.
 - `link` on any other element type is `UNSUPPORTED`.
+
+### Parts drawn in more than one view
+
+A person can draw the same part in several views. Its drawings share `same`, an id the app
+chooses; an agent reads it and cannot set it.
+
+- `read_diagram` returns `same` on each element that is such a drawing, and `appearances: [{same,
+  label, places: [{id, view}]}]` for every such part with a drawing on the page. `label` is the
+  name the drawings share. A drawing that keeps its own words has `ownLabel: true`: its label is
+  not the part's. `query` finds every drawing of a part by its `same`.
+- `set.label`, `set.technology`, `set.type`, `set.replicas`, `set.owner` and `set.links` on one
+  drawing change every drawing, in every view. The receipt names each one that changed with its
+  view, a review or proposal lists each as its own row, and a `scope` that does not hold them
+  refuses the change. A drawing with
+  `ownLabel` neither sends its label nor takes one. Relationships drawn at the other drawings
+  whose meaning was inferred are inferred again, as they are at the one that was edited; one with
+  a meaning somebody chose stays.
+- Everything else stays the one drawing's: where it is, its description, colour, notes, evidence
+  and inside view.
+- An `impact` read and the `checks` count the part once. `impact` takes any of its drawings, and
+  answers with `same` and `appearances: [{id, view}]`; every id in it is an element's, a part drawn
+  more than once named by the drawing that stands for it.
+- Flows, semantics and outage reads follow one view's drawing, as they always have.
+
+### Proposed changes
+
+A person can mark a part or a relationship as proposed: a change sketched in the diagram it would
+change, not what exists. An agent may mark one too, when the person asks for a change to be
+sketched; its proposal is reviewed like any other change.
+
+- By default `read_diagram` reads what exists. Proposed elements, and every relationship that is
+  marked or reaches a proposed element, are left out of `elements` and `relationships` and listed
+  in the same shape under `proposed: {basis, elements, relationships}`, so they can still be edited
+  by id. The review, `checks`, `outage` and `impact` leave them out too; `impact` on a proposed
+  element answers `INVALID_INPUT` with a hint to read with `include: ["proposed"]`.
+- An element that is a drawing of a part drawn as existing in another view stays in `elements`,
+  with `proposed: true` and `existsElsewhere: true`: the part exists.
+- `set.proposed: true` marks an element or relationship; `false` or `null` marks it as existing
+  again. `add` takes `proposed: true` on new elements and relationships. Only architecture elements
+  (services, data stores, queues, actors, components, artifacts) and relationships take it.
+- A step's `show` (`"existing"` or `"proposed"`, `null` to clear) says what of a proposed change it
+  presents: the design as it is, with proposed drawings unseen, or as proposed. Steps read back with
+  it, and the review lists it.
+
+### Context and replies
+
+- Architecture elements read back with `owner` (who looks after it, as the person wrote it) and `links`
+  (`[{title?, url}]`, at most 5). `set.owner` (text, `null` clears) and `set.links` (a list, `null`
+  or `[]` clears) change them, on every drawing of a part; `add` takes both. A link must be an
+  `http` or `https` address with no user name or password, or the update is refused. Links are
+  never fetched. On any other element `set.owner` and `set.links` are `UNSUPPORTED`. Why an
+  element exists is its `description`. None of these is inferred from code.
+- Open points read back with `replies: [{id, by?, text, at}]`, oldest first. `{op: "update", id:
+  "<open point id>", set: {reply: "…"}}` adds a reply after the others, unsigned (no `by`): the
+  proposal review says whose change it is. An agent cannot edit or delete a reply.
 
 ## Selection-aware editing
 
@@ -403,7 +503,11 @@ Receipts also carry the `revision`, counts, `where` (`editor` or `file`), `undo`
 
 - **Closed diagrams** are changed in their file only if it is unchanged since read
   (`REVISION_CONFLICT` otherwise); a pending recovery copy is `DOCUMENT_BUSY`. The person gets a
-  notice with **Show**.
+  notice with **Show**. A file that reading has to repair (a merge, a hand edit) is read as it
+  would open, and not changed: `UNSUPPORTED`, with the repairs in `details.repairs`, until the
+  person has opened it and seen them. A file in an older format is brought up to date and changed.
+  A save checks the file against the revision again right before it replaces it, so a checkout or
+  a sync that lands while the save is being written is `REVISION_CONFLICT`, not replaced.
 - **`activate: true`** opens the diagram once the change is written, unless the person is typing or
   has edited what is open by then; the notice offers it instead. It is refused (`DOCUMENT_BUSY`,
   nothing changed) when what is open has unsaved changes or is in a live session. A rejected or
@@ -411,8 +515,10 @@ Receipts also carry the `revision`, counts, `where` (`editor` or `file`), `undo`
 - **Undo.** For a closed file, the previous content is kept in memory (8 changes, 16 M characters)
   and becomes undoable if the file is opened unchanged this session. `create_diagram` has no undo
   step.
-- **Busy editor.** A change waits up to 8 s for a drag, typing or presentation to end, then answers
-  `BUSY` (retryable). Agents never steal focus.
+- **Busy editor.** A change waits up to 8 s for a drag or typing to end, then answers `BUSY`
+  (retryable). A presentation, a flow being traced and a collaborator's copy are answered `BUSY`
+  at once: a moment does not end them. The wait never holds up the person's own Home, Open or
+  New, and agents never steal focus.
 
 ## Retries and the request ledger
 
@@ -454,25 +560,51 @@ retry and dead-letter paths step off them.
 | `direction` | `right` or `down` |
 | `spacing` | `compact`, `comfortable` or `spacious` |
 | `primaryFlow` | Lay out one flow as the main path |
-| `allowDegraded` | Keep a layout that fails the gate, with `degraded: true` |
 | `normalizePeerSizes` | One size for peer shapes; on for new content, off for `arrange` |
+| `makeRoom` | On an update: `false` keeps every existing element where it is when a step is added to a path |
 | `viewport: [width, height]` | Prefer layouts readable at that size; refuse if none is |
 
 `update_diagram`, `preview_diagram` and `submit_proposal` take only `direction`, `spacing`,
-`normalizePeerSizes` and `viewport`; their `arrange` op takes `primaryFlow`.
+`normalizePeerSizes`, `viewport` and `makeRoom`; their `arrange` op takes `primaryFlow`.
 
-**Quality gate** (`src/agent/quality.ts`), checked on connectors as drawn:
+No request can keep a layout that fails the gate: `allowDegraded` was removed, and sending it is
+`INVALID_INPUT`. Only Draft Canvas's own Mermaid importer keeps one, with `degraded: true`.
+
+**Quality gate** (`src/agent/quality.ts`), checked on connectors as drawn. Every error is
+**structural** (about what is drawn) or **cosmetic** (only where a connector's words sit):
 
 | Class | Checks | On create | On update |
 | --- | --- | --- | --- |
-| Error | Overlapping shapes; a member outside its boundary; clipped text; a connector through a shape; a caption over a shape or another caption; a line through a caption; connectors overlapping for over 30 px; invalid geometry | Repaired, else `LAYOUT_FAILED` (or kept under `allowDegraded`) | Only touched content is judged. An error is `LAYOUT_CONSTRAINED`. |
+| Structural error | Overlapping shapes; a member outside its boundary; clipped text; a connector through a shape or a boundary's title; connectors overlapping for over 30 px; invalid geometry; more crossings than the view can be read through (`dense-crossings`) | Repaired, else `LAYOUT_FAILED` | Refused only if the change brings it in or makes it materially worse: `LAYOUT_CONSTRAINED` |
+| Cosmetic error | A caption over a shape, another caption or a boundary's header row; a line through a caption | The caption repair moves the words along their line; what is left is a warning | The same repair, on the change's own connectors; what is left is a warning |
 | Warning | A lone connector between facing sides that still steps sideways | Reported | Reported |
+| Warning | A new element set down far from what it connects to, beside the path it is a step of, or with a connector that runs long or against the reading direction (`src/agent/metrics.ts`) | Does not apply | Reported, with `suggestedOp` |
 
 - Repair tries re-anchoring, roomier spacing, then the other direction. It stops at a 6 s soft
   budget; a worker still busy at 20 s is ended. Either way nothing changes.
+- The caption repair is Tidy up's (`src/agent/captions.ts`), run on a fixed work budget so the same
+  request places the same words the same way on any machine. On a create it may move words, re-attach
+  a connector or nudge a shape the request did not place; on an update it moves only the words of the
+  change's own connectors, never words already placed (`captionAt`) and never a shape. A repair that
+  would leave more wrong with what is drawn is not kept. Labels are never shortened or dropped.
+- `dense-crossings`: a view whose connectors cross more than `max(12, 0.5 × connectors)` times. No
+  gallery view comes near it (at most 4 crossings, 0.21 per connector); a 40-connector online-store
+  view with 92 crossings was accepted before it existed.
+- An update is judged against the same part of the view as it was: a problem the view already had,
+  no worse, is a warning ("already there before this change"). A new or materially worse problem
+  (over 25% more, plus 4 px: the area two shapes share, how far one spills, the length two lines
+  share or a line runs through a shape, the crossings) is refused. One with a shape — overlap,
+  spilling out, clipped text, invalid geometry — is always refused; a new line problem is let through
+  only when the change leaves less wrong there than it found. A room whose path changed is found by
+  its owner; a new room, or shapes moved into one, have nothing to compare with.
+- A refusal's `details.problems` lists `{kind, class, ids, message, view?, extent?}`, and
+  `details.recovery` what to change: `move-inside` (a boundary drawn one level down, kept, with its
+  members), `arrange` (with the op, on an update), `route` (connectors to give sides) or
+  `shorten-text`. It never suggests removing an element or a boundary. The same request gives the
+  same answer.
 - An add into an empty view (a new inside view) is laid out like a new diagram's room, around its
   first flow.
-- Large one-shot requests (about 50+ elements) are often degraded or refused: build in steps or use
+- Large one-shot requests (about 50+ elements) are often refused: build in steps or use
   inside views.
 
 **Legibility** (`src/agent/legibility.ts`) ranks equal candidates and is reported per view:
@@ -495,6 +627,9 @@ found; an update's advisories name those the edit touched, each with the op that
 | `stackedNames` | Shapes whose name wraps into more than two lines where a wider box takes fewer |
 | `hiddenCaptions` | Connectors whose label or caption is cut short or left out for lack of room |
 | `heavyHeaders` | Boundaries whose header band is 45% or more of their height |
+| `largeGlyphs` | Shapes drawn as a glyph more than 1.35× the size of their kind in a default box |
+| `columnCards` | Cards taller than 85% of their width: a description held as a column of short lines |
+| `deepFans` | Shapes with six or more of their targets standing in a single file |
 | `smallOverview` | The view fitted to a 1440×900 screen draws its smallest text under 8 px; `scale` says how small |
 
 **Advisories** (`src/agent/advice.ts`) name what to change, with ops where possible:
@@ -505,6 +640,11 @@ found; an update's advisories name those the edit touched, each with the op that
 - Set a `primaryFlow` when there are many crossings or detours.
 - Name a technology as its product ("Spring Boot 3", not "Spring Boot modular monolith") so its logo
   shows.
+- Give a plain `service` named for a kind ("Orders API", "API Gateway", "Email worker") that kind,
+  with the update; one named for another shape ("Session cache", "Orders DB") is named with the
+  type to add it again as.
+- Replace a connector that goes round the view, or across three or more others, with a pair of
+  linked junctions, with the ops whole. Never a flow's step.
 - An `arrange` that names a direction keeps it, and says so when the other direction reads clearly
   better.
 
@@ -522,8 +662,8 @@ found; an update's advisories name those the edit touched, each with the op that
 
 - Ids, labels, attachments, note text and flows never change. To keep a shape fixed, leave it out of
   `scope`.
-- A shape the person holds in place (`held: true` in reads) stays where it is, with the boundary it
-  is in or what it holds. An advisory says so, also when that leaves nothing to arrange.
+- A shape whose position the person locked (`held: true` in reads) stays where it is, with the
+  boundary it is in or what it holds. An advisory says so, also when that leaves nothing to arrange.
 
 ### Exact placement and routing
 
@@ -544,6 +684,11 @@ Coordinates are view px, as `include: ["geometry"]` reports them.
   several nodes in a layer.
 - Overlaps, clipped text and shapes outside their boundary are still refused. Line and caption
   problems the request caused itself are warnings.
+- A shape whose position the person locked (`held: true` in reads) is never placed, resized or
+  moved to another view: `set.place`, `moveInside` and `moveOutside` on it are refused with
+  `LAYOUT_CONSTRAINED`. Its label, kind, technology and connectors change as usual, and its box
+  does not grow for them. A locked group does not grow to hold what is added to it; an advisory
+  says so. Only the person unlocks a shape (**Unlock position**).
 
 ## Notes and flows
 
@@ -560,15 +705,34 @@ bold, italic, colour).
 
 `set.attach` converts between attachment and free card, keeping the id.
 
-**Flows** are named, ordered walks over existing relationships (the Flows panel, presentation and
-sequence export use them). There is no stored "main" flow: agents build flows only from an order
+**Flows** are named, ordered walks over existing relationships (the Flows panel and presentation
+use them). There is no stored "main" flow: agents build flows only from an order
 the person or code gives.
 
-- A step is a relationship id, `{relationship, caption?, highlight?}`, or
-  `{spotlight: [ids], caption?}`.
-- Updating `set.steps` keeps each surviving step's id, caption, highlights and camera. Reads return
-  steps in the form an update takes.
-- `pinnedView: false` drops a pinned camera; agents cannot pin one.
+- A step is a relationship id, `{relationship, caption?, note?, highlight?, inside?}`, or
+  `{spotlight: [ids], caption?, note?, inside?}`.
+- Updating `set.steps` keeps each surviving step's id, caption, note, highlights, the element it
+  goes inside and its pinned view. Reads return steps in the form an update takes, so a step sent
+  back unchanged keeps all of them.
+- `note` is what the presenter wants to remember to say at the step; `null` clears it. It is part
+  of the diagram: anyone who has the file or a link to it and opens the Flows panel can read it.
+  While presenting it shows only when the presenter turns notes on, on the presenter's screen.
+- `inside: {shape, flow?}` sends the step inside an element of the view: presenting steps on from
+  it into that element's inside view, plays the named flow of that view (or shows the view as a
+  whole), and comes back out to the next step. `shape` must be a service or a component of the
+  view, and `flow` a flow of its inside view, or the update is `INVALID_REFERENCE`. A step read
+  with a flow that has since been deleted is kept as read. `null` clears it. On a new flow, a shape
+  that cannot hold an inside keeps the step and drops `inside`, with an advisory; a `flow` that is
+  not there yet is kept as named (at most 128 characters, as long as an id may be) and said too.
+- `buildUp: true` on a flow (`set.buildUp` on an update) keeps what each step names unseen while
+  presenting until the telling reaches it; `false` clears it.
+- `pinnedView: true` reads for a step a person pinned a view on, whichever way the file holds it;
+  `pinnedView: false` drops it. Agents cannot pin one.
+- A review or proposal lists a flow, new or changed, with each step on a line (what it tells and
+  lights, the shape it goes inside and the flow played there, a pinned view) and every note in
+  full, so nothing an agent writes into a walkthrough lands unread.
+- These came without a contract change: every one is an optional addition, and requests written
+  before them mean what they did.
 - Duplicate titles are `DUPLICATE_FLOW`. A relationship appears once per flow.
 - `variantOf` links a variant to a base flow; a variant of a variant is `INVALID_REFERENCE`.
 
@@ -621,7 +785,8 @@ attachments and flow steps stay.
   with `inside: {…}`, or the first `add` with `view.inside`.
 - **`moveInside` / `moveOutside`** keep ids, attachments, evidence and internal connectors.
   Connectors across levels meet the owner. A flow moves only whole; a split flow, self-loop or
-  merging connectors is refused.
+  merging connectors is refused. A step that goes inside a shape is told with that shape: its
+  flow moves with it or the move is refused. A view pinned on a moved step shifts with the shapes.
 - **Text.** Services, data stores, queues, actors and components take `description` and
   `technology`.
 - **Boundaries** are groups of kind `system`, `domain`, `network`, `deployment`, `group` or
@@ -656,81 +821,6 @@ or exported.
 - **Cancel** before the commit answers `CANCELLED`. After it, the line says *Applying…*; use Undo.
 - With a `progressToken`, each stage goes to the agent as an MCP progress notification.
 
-## Nodi, the desktop companion
-
-Nodi (`src/desktop/ui/Companion.tsx`, `src-tauri/src/companion/`) runs the person's own agent CLI in
-the background, one turn at a time. What the person sees is in
-[Connect an AI agent](../guides/connect-an-ai-agent.md#ask-nodi-on-the-canvas).
-
-| Agent | Command (prompt on stdin) | Kept to Draft Canvas by |
-| --- | --- | --- |
-| Claude Code 2.1.295+ | `claude -p --output-format stream-json`, `--resume` for later turns | `--tools ""`, `--strict-mcp-config` with only Draft Canvas, `--allowedTools mcp__draft-canvas__*`, hooks off |
-| Codex 0.163.0+ | `codex exec --json`, `codex exec resume <thread>` for later turns | `--ignore-user-config`, tool-providing features off, read-only sandbox, approvals off, only the run's Draft Canvas server configured |
-
-- Codex starts only once `codex features list` can be read; an unreadable listing refuses the run.
-  The listed features that bring their own tools are off (browser, computer use, image generation,
-  sub-agents, plugins, apps, skill search, `unified_exec`), as is web search; skill instructions are
-  omitted, multi-agent tools removed, and planning mode and the structured-question tool disabled
-  (`src-tauri/src/companion/codex.rs`).
-- Codex keeps only the person's `CODEX_HOME`, for authentication and sessions: custom models,
-  providers and credential-store settings do not carry into Nodi.
-- Claude Code keeps its own session transcripts. The person's own plugins still run inside the
-  agent; that is documented, not prevented.
-- The brief (`BRIEF`) is the agent's whole system prompt, replacing its coding one
-  (`--system-prompt`; Codex's `model_instructions_file`). Each turn starts with a
-  `<draft-canvas-context>` block; no diagram snapshot is attached.
-- A run is killed as a whole process tree (a process group on Unix, a Job Object on Windows) on
-  Stop, when the app exits, and past its output limit, which also fails the run and closes its tool
-  access.
-
-**Tools.** A run can use `get_capabilities`, `read_diagram`, `read_attachment`,
-`get_implementation_context`, `preview_diagram`, `update_diagram`, `submit_proposal`,
-`get_proposal`, `list_proposals` and the run-only tools below, but not `render_diagram` or
-`read_selection`. The run-only tools (`RUN_TOOLS` in `src/agent/schema.ts`, generated into
-`run-tools.json`) are never offered to a connected agent (`UNKNOWN_TOOL`).
-
-| Run-only tool | Offered | Returns |
-| --- | --- | --- |
-| `read_conversation({query?, offset?})` | Always | Earlier chat and outcomes for this diagram and agent, newest first |
-| `ask_to_read_code({reason})` | Without code access | An answer from the app itself ("end your turn"); Nodi then asks the person in chat |
-| `list_code({path?, depth?})` | With code access | Files and folders in the allowed folder; `depth` 1–4 |
-| `search_code({query, path?, glob?})` | With code access | Lines containing `query` (literal, ignoring case), at most 60 |
-| `read_code({path, startLine?, endLine?})` | With code access | A text file, numbered, up to 400 lines a call |
-
-**Run policy** (`agent/runs.rs`):
-
-- **One diagram.** `list_diagrams`, `create_diagram` and any other diagram id are `RUN_LIMIT`.
-- **The host makes the edit.** During the turn the agent may read, ask for help and preview; a
-  mutation, also through a legacy tool name, is `DEFERRED_EDIT`. After a successful turn and a clean
-  process exit, the host runs the turn's one structured decision (a chat answer, an exact-label
-  rename, an ordinary update or a proposal) through the normal broker, pinned to the diagram id,
-  request id and submitted selection scope. No model confirms it afterwards.
-- **Review mode.** Unless Nodi is set to **Apply changes directly**, `update_diagram` is
-  `PROPOSAL_ONLY` and the change is submitted as a proposal tagged with its `run` (a rename with a
-  bounded generated summary).
-- **Replies come from the receipt:** saved, unchanged, applied-but-unsaved, save-failed or awaiting
-  review. A malformed decision, failed or cancelled run, denied edit or unknown receipt never
-  produces a success message; errors are not retried automatically.
-- **Stop.** Stopping the run or turning agent access off ends it, and calls not yet committed fail
-  with `CANCELLED`. The agent's terminal event closes the same authority at once, even before its
-  process exits; a Stop during process startup applies when the process appears. A connection
-  naming an ended run is `RUN_ENDED`.
-- **Code only when allowed** (`DRAFT_CANVAS_CODE=1`). Otherwise the run gets `ask_to_read_code` and
-  a code read is `NOT_ALLOWED`. **Always for this folder** is kept in settings (`codeFolders`);
-  **Just for now** lasts until the app quits.
-
-**Code access** (`agent/code.rs`) is answered from one folder: the one chosen for the diagram, else
-the repository it is saved in, else its own folder.
-
-- Canonical paths inside it only, and no symlinks out (`OUTSIDE_FOLDER`).
-- No `.git`, dependency or build folders, and nothing the root `.gitignore` ignores
-  (`EXCLUDED_PATH`). Patterns follow Git's syntax (`*`, `**`, `?`, `[…]` classes with ranges, `!`
-  or `^` negation and POSIX names such as `[:digit:]`, `\` escapes), ignoring case on Windows and
-  macOS as Git does there. A `!pattern` line is skipped, so it can only hide more than Git would,
-  never less.
-- No secrets (`.env`, keys, credentials, Terraform state, kubeconfig, registry logins:
-  `SECRET_FILE`), no binaries (`BINARY_FILE`), bounded results.
-
 ## Security
 
 Threat model: another local program, or a web page, trying to drive the bridge.
@@ -753,6 +843,16 @@ Threat model: another local program, or a web page, trying to drive the bridge.
   owner builds on it.
 - **Privacy.** Draft Canvas sends nothing anywhere. The agent's model provider sees what the agent
   reads and writes. See [Privacy](privacy.md).
+- **Source references.** The agent is the person's own, and a diagram in an allowed folder is the
+  person's own file, so `read_diagram` returns it whole: each element's `evidence` (path, line,
+  symbol, commit, and for a reference read from a
+  [connected source](../guides/connected-sources.md) its `source`, `dirty` and `via`) and the
+  diagram's `sources` (an id and a name each). That is file paths and names from the person's
+  repositories, and the agent may be a cloud model that sends all of it to its provider. Nothing
+  else about a source reaches an agent: not where it is on the machine, and no file of it; no tool
+  reaches a connected folder. To hand an agent a diagram without them, export a copy with
+  **Include source references** off ([Sharing them](../guides/connected-sources.md#sharing-them))
+  and put that copy in the agent's folder.
 
 ## Running while the window is hidden
 
@@ -764,12 +864,13 @@ Threat model: another local program, or a web page, trying to drive the bridge.
 ## Not supported
 
 - Accepting part of a proposal.
-- Pinning shapes: updates never move one, and `arrange` moves only its scope.
+- Pinning shapes: updates move one only to make room for a step put into a path, never a
+  position-locked one, and `arrange` moves only its scope.
 - Some graph shapes: one hub shared by four or more boundaries, or six or more labelled routes from
   one gateway, is refused or tangled. Split it into views.
 - Starting a presentation.
 - Reordering attachments.
-- Writing export files: agents can render a view or read source formats; the person exports.
+- Writing export files: agents can render a view; the person exports.
 - Linux (not a desktop target) and launching the app (a stopped app answers `APP_UNAVAILABLE`).
 - Fetching a PR or repository, or editing code. Draft Canvas only changes diagrams.
 

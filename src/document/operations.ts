@@ -6,12 +6,15 @@
  */
 import { reconnectProblem } from './reconnect';
 import { repairCompensationLinks } from './compensation';
+import { withoutJoin } from './evidence';
+import { normalizeCaptionAt } from './captionAt';
 import { createId } from './ids';
 import { addInk, reissueInk } from './ink';
 import { OPEN_POINT_ID_PREFIX, pruneOpenPoints } from './openPoints';
+import { citingKnownSources } from './sources';
 import { defaultSizeFor, maxSizeFor } from './factory';
 import { anchorBandOf, bandWords } from './queueGeometry';
-import { pruneFlowSteps } from './flow';
+import { cleanStepFrame, pruneFlowSteps, stepShowsSomething } from './flow';
 import { LIMITS } from './limits';
 import { cleanDescription, cleanEdgeLabel, cleanText, cleanTextFields, cleanTitle, cleanTechnology } from './sanitize';
 import { replicasField } from './replicas';
@@ -19,6 +22,7 @@ import { finite, oneOf } from './validationValues';
 import { dropParticipantLinks, mapSequenceText, repointParticipantLinks } from './sequenceOps';
 import { centerOf, clamp, pointInBox } from '../lib/math';
 import { boundsOf, clampCoord, type Bounds } from './geometry';
+import { isHeld } from './held';
 import { GRID_MODES } from './types';
 import { canonicalStyle, type DocumentStyle } from './style';
 import type {
@@ -28,6 +32,7 @@ import type {
   DraftEdge,
   DraftFlow,
   DraftFlowStep,
+  DraftStepEnter,
   DraftInside,
   DraftNode,
   DraftPoint,
@@ -136,7 +141,26 @@ function heldToWhatALoadKeeps(patch: Partial<Omit<DraftNode, 'id'>>): Partial<Om
     const replicas = replicasField(patch.replicas);
     if (replicas !== patch.replicas) set('replicas', replicas);
   }
+  // A load keeps these only while they are true. Every "Toggle bold" writes `!node.textBold`, and
+  // the `false` that left behind was a field one copy of a shared diagram had and another did not.
+  if (patch.textBold === false) set('textBold', undefined);
+  if (patch.textItalic === false) set('textItalic', undefined);
   return next;
+}
+
+/**
+ * A patch to a position-locked shape, less where it is and how big (`DraftNode.held`): the words,
+ * the kind and the look still change, and whatever would have grown the box to fit them (a longer
+ * name, a bolder face) leaves it as the person sized it. A patch that itself unlocks the shape is
+ * taken whole. A sequence keeps its place and is still sized by what it holds.
+ */
+function withoutLockedBox(node: DraftNode, patch: Partial<Omit<DraftNode, 'id'>>): Partial<Omit<DraftNode, 'id'>> {
+  if (!isHeld(node) || ('held' in patch && patch.held !== true)) return patch;
+  if (patch.x === undefined && patch.y === undefined && patch.width === undefined && patch.height === undefined) return patch;
+  const { x: _x, y: _y, ...rest } = patch;
+  if (node.type === 'sequence') return rest;
+  const { width: _width, height: _height, ...words } = rest;
+  return words;
 }
 
 export function updateNode(
@@ -145,9 +169,10 @@ export function updateNode(
   patch: Partial<Omit<DraftNode, 'id'>>,
 ): DraftDocument {
   let changed = false;
-  patch = heldToWhatALoadKeeps(cleanTextFields(patch).patch);
+  const asked = heldToWhatALoadKeeps(cleanTextFields(patch).patch);
   const nodes = doc.nodes.map((node) => {
     if (node.id !== id) return node;
+    const patch = withoutLockedBox(node, asked);
     const next: DraftNode = applyPatch<DraftNode>(node, patch);
     if (patch.x !== undefined) next.x = clampCoord(patch.x);
     if (patch.y !== undefined) next.y = clampCoord(patch.y);
@@ -177,12 +202,17 @@ export function updateEdge(
   patch = trimmedLabel(cleanTextFields(patch).patch);
   const edges = doc.edges.map((edge) => {
     if (edge.id !== id) return edge;
-    const next = applyPatch<DraftEdge>(edge, patch);
+    const next = rejoined(edge, applyPatch<DraftEdge>(edge, patch), patch);
     if (sameFields(edge, next)) return edge;
     changed = true;
     return next;
   });
   return changed ? withEdges(doc, repairCompensationLinks(edges)) : doc;
+}
+
+/** A connector after a patch: what a person joined goes when the references it joined are changed. */
+function rejoined(edge: DraftEdge, next: DraftEdge, patch: object): DraftEdge {
+  return edge.confirmed && 'evidence' in patch && !('confirmed' in patch) ? withoutJoin(next) : next;
 }
 
 /** `updateEdge` with one patch for several connectors, in one pass over the edges. */
@@ -196,7 +226,7 @@ export function updateEdges(
   patch = trimmedLabel(cleanTextFields(patch).patch);
   const edges = doc.edges.map((edge) => {
     if (!ids.has(edge.id)) return edge;
-    const next = applyPatch<DraftEdge>(edge, patch);
+    const next = rejoined(edge, applyPatch<DraftEdge>(edge, patch), patch);
     if (sameFields(edge, next)) return edge;
     changed = true;
     return next;
@@ -259,10 +289,12 @@ export function reconnectEdge(
     const sameNode = (endpoint === 'source' ? edge.source : edge.target) === newNodeId;
     if (sameNode && !previousAnchor?.participantId && previousAnchor?.side === anchor?.side && previousAnchor?.offset === anchor?.offset) return edge;
     changed = true;
-    const next: DraftEdge =
-      endpoint === 'source' ? { ...edge, source: newNodeId } : { ...edge, target: newNodeId };
+    // Re-pointed, it joins something else than the person confirmed it joins.
+    const next: DraftEdge = withoutJoin(endpoint === 'source' ? { ...edge, source: newNodeId } : { ...edge, target: newNodeId });
     if (anchor) next[anchorKey] = anchor;
     else delete next[anchorKey];
+    // A spot chosen on the old line says nothing about the new one.
+    if (!sameNode) delete next.captionAt;
     return next;
   });
   return changed ? withEdges(doc, edges) : doc;
@@ -328,9 +360,12 @@ export function reverseEdge(doc: DraftDocument, id: string): DraftDocument {
       return edge;
     }
     changed = true;
-    const next: DraftEdge = { ...edge, source: edge.target, target: edge.source };
+    // Turned round, it says the other end calls, or sends: not what was confirmed.
+    const next: DraftEdge = withoutJoin({ ...edge, source: edge.target, target: edge.source });
     // The line keeps its shape; only the direction it is read in turns round.
     if (edge.waypoints) next.waypoints = [...edge.waypoints].reverse();
+    // So do its words: the same spot on the line, measured from the other end now.
+    if (edge.captionAt !== undefined) next.captionAt = normalizeCaptionAt(1 - edge.captionAt);
     // Absent stays absent — never write an `undefined` own-property a serializer would emit.
     if (edge.targetAnchor) next.sourceAnchor = edge.targetAnchor;
     else delete next.sourceAnchor;
@@ -341,7 +376,11 @@ export function reverseEdge(doc: DraftDocument, id: string): DraftDocument {
   return changed ? withEdges(doc, edges) : doc;
 }
 
-/** Applies a batch of positions in one pass — used to commit a drag gesture. */
+/**
+ * Applies a batch of positions in one pass — used to commit a drag gesture. A position-locked shape
+ * (`DraftNode.held`) is never moved, whoever asked: everything that repositions shapes comes through
+ * here, so this is where a lock holds for a drag, a nudge, Align and Distribute alike.
+ */
 export function moveNodes(
   doc: DraftDocument,
   positions: Map<string, { x: number; y: number }>,
@@ -351,7 +390,7 @@ export function moveNodes(
   const moved = new Map<string, { dx: number; dy: number }>();
   const nodes = doc.nodes.map((node) => {
     const pos = positions.get(node.id);
-    if (!pos) return node;
+    if (!pos || isHeld(node)) return node;
     const x = clampCoord(pos.x);
     const y = clampCoord(pos.y);
     if (x === node.x && y === node.y) return node;
@@ -501,7 +540,7 @@ export function extractFragment(doc: DraftDocument, nodeIds: Iterable<string>): 
  * membership, flows and their steps. Positions are untouched: an inside has its own space, and a
  * copy of it opens looking exactly like the original did.
  */
-function reidentifyInside(inside: DraftInside, renamed?: IdRenames): DraftInside {
+function reidentifyInside(inside: DraftInside, renamed?: IdRenames, flowRenames: Map<string, string> = new Map()): DraftInside {
   const nodeIds = new Map(inside.nodes.map((node) => [node.id, createId('n')]));
   const edgeIds = new Map(inside.edges.map((edge) => [edge.id, createId('e')]));
   if (renamed) {
@@ -517,17 +556,18 @@ function reidentifyInside(inside: DraftInside, renamed?: IdRenames): DraftInside
       else delete next.parentId;
     }
     if (node.attachments) next.attachments = node.attachments.map((a) => ({ ...a, id: createId('a') }));
-    if (node.inside) next.inside = reidentifyInside(node.inside, renamed);
+    if (node.inside) next.inside = reidentifyInside(node.inside, renamed, flowRenames);
     return repointParticipantLinks(next, nodeIds);
   });
 
   const edges = inside.edges.map((edge) => {
-    const next: DraftEdge = {
+    // A copy joins other shapes: what a person confirmed was the original.
+    const next: DraftEdge = withoutJoin({
       ...edge,
       id: edgeIds.get(edge.id)!,
       source: nodeIds.get(edge.source)!,
       target: nodeIds.get(edge.target)!,
-    };
+    });
     if (edge.attachments) next.attachments = edge.attachments.map((a) => ({ ...a, id: createId('a') }));
     if (edge.compensationFor) {
       const parentId = edgeIds.get(edge.compensationFor);
@@ -543,6 +583,8 @@ function reidentifyInside(inside: DraftInside, renamed?: IdRenames): DraftInside
   // Every flow's new id first, so a variant points at the copy of the flow it varies. Carried over
   // as it was, it named the original room's flow, which validation then dropped on the next open.
   const flowIds = new Map(inside.flows.map((flow) => [flow.id, createId('f')]));
+  // For the room above: a step there that goes inside one of its shapes names a flow of this room.
+  for (const [from, to] of flowIds) flowRenames.set(from, to);
   const flows = inside.flows.map((flow) => {
     const next: DraftFlow = {
       ...flow,
@@ -552,6 +594,9 @@ function reidentifyInside(inside: DraftInside, renamed?: IdRenames): DraftInside
         if (step.edgeId) next.edgeId = edgeIds.get(step.edgeId) ?? step.edgeId;
         if (step.extraEdgeIds) next.extraEdgeIds = step.extraEdgeIds.map((id) => edgeIds.get(id) ?? id);
         if (step.extraNodeIds) next.extraNodeIds = step.extraNodeIds.map((id) => nodeIds.get(id) ?? id);
+        // The shape it goes inside is a copy now, and so is the flow told in there (the rooms
+        // below were copied first, above, and said what each of their flows became).
+        if (step.enter) next.enter = copiedEnter(step.enter, nodeIds.get(step.enter.nodeId) ?? step.enter.nodeId, flowRenames);
         return next;
       }),
     };
@@ -571,6 +616,13 @@ function reidentifyInside(inside: DraftInside, renamed?: IdRenames): DraftInside
   // as just a drawing would quietly stop being one.
   if (inside.level !== undefined) next.level = inside.level;
   return next;
+}
+
+/** A step's `enter`, re-pointed at the copy of its shape and of the flow told inside it. A flow
+ *  that was not copied (it was never there) is left named as it was: nothing resolves it either way. */
+function copiedEnter(enter: DraftStepEnter, nodeId: string, flowRenames: ReadonlyMap<string, string>): DraftStepEnter {
+  const flowId = enter.flowId === undefined ? undefined : (flowRenames.get(enter.flowId) ?? enter.flowId);
+  return flowId === undefined ? { nodeId } : { nodeId, flowId };
 }
 
 interface ContentCount {
@@ -632,6 +684,9 @@ function pasteUsage(doc: DraftDocument, used: PasteUsage | undefined): ContentCo
 export interface IdRenames {
   nodes: Map<string, string>;
   edges: Map<string, string>;
+  /** The flows of every room that was copied along, inside the shapes: what a step that goes
+   *  inside one of those shapes is re-pointed by. Absent where no caller reads it. */
+  flows?: Map<string, string>;
 }
 
 /**
@@ -665,19 +720,75 @@ function regroupCopiedJunctions(nodes: DraftNode[]): DraftNode[] {
   return relink(nodes);
 }
 
+/** What a paste may be told about the fragment it is handed. */
+export interface PasteOptions {
+  /**
+   * The things (`DraftNode.same`) whose drawings keep their group through this paste: what was cut
+   * and is being put down again is the same drawing moved, not a new thing. Absent, every pasted
+   * shape is a copy.
+   */
+  keepSame?: ReadonlySet<string>;
+}
+
+const KEEP_NONE: ReadonlySet<string> = new Set();
+
+/**
+ * What a copy does to the drawings of one thing (`DraftNode.same`), in every room of what was copied.
+ *
+ * A copy is a new thing. A shape copied alone drops `same` and `ownName`: duplicating a Service
+ * never ties the two together, where a Junction copied alone stays in its group. Drawings of one
+ * thing copied together (two or more of them in the one fragment) are one new thing between
+ * themselves, each keeping whether its name is its own, and never the thing they were copied from.
+ * Only a group named in `keep` is carried over as it was: that paste is a move.
+ */
+function regroupCopiedParts(nodes: DraftNode[], keep: ReadonlySet<string>): DraftNode[] {
+  const copies = new Map<string, number>();
+  const count = (list: readonly DraftNode[]) => {
+    for (const node of list) {
+      if (node.same && !keep.has(node.same)) copies.set(node.same, (copies.get(node.same) ?? 0) + 1);
+      if (node.inside) count(node.inside.nodes);
+    }
+  };
+  count(nodes);
+  if (copies.size === 0) return nodes;
+  const fresh = new Map<string, string>();
+  for (const [same, seen] of copies) if (seen > 1) fresh.set(same, createId('s'));
+  const regroup = (list: DraftNode[]): DraftNode[] =>
+    list.map((node) => {
+      const copied = node.same !== undefined && copies.has(node.same);
+      const inner = node.inside ? regroup(node.inside.nodes) : undefined;
+      if (!copied && !inner) return node;
+      const next: DraftNode = { ...node, ...(inner ? { inside: { ...node.inside!, nodes: inner } } : {}) };
+      if (copied) {
+        const same = fresh.get(node.same!);
+        if (same) next.same = same;
+        else {
+          delete next.same;
+          delete next.ownName;
+        }
+      }
+      return next;
+    });
+  return regroup(nodes);
+}
+
 /** Re-identifies a fragment and offsets it, so paste never collides with the original. */
 function instantiateFragment(
   fragment: Clipboard,
   offset: { x: number; y: number },
+  options: PasteOptions = {},
 ): Clipboard & { renamed: IdRenames } {
   const idMap = new Map<string, string>();
   for (const node of fragment.nodes) idMap.set(node.id, createId('n'));
   // Only collected when a point could need it: most fragments carry none.
   const inner: IdRenames | undefined = fragment.openPoints?.length ? { nodes: new Map(), edges: new Map() } : undefined;
+  const innerFlows = new Map<string, string>();
 
   const copied = fragment.nodes.map((node) => {
+    // A copy is a new shape to place: it starts free, whatever the original's position lock says.
+    const { held: _held, ...free } = node;
     const next: DraftNode = {
-      ...node,
+      ...free,
       id: idMap.get(node.id)!,
       x: clampCoord(node.x + offset.x),
       y: clampCoord(node.y + offset.y),
@@ -698,22 +809,22 @@ function instantiateFragment(
     // And so does everything inside it, all the way down: a copy that kept the original's inner
     // ids would give two shapes rooms full of the same nodes, and the second copy of a copy would
     // then be ambiguous to every id-keyed thing in the app.
-    if (node.inside) next.inside = reidentifyInside(node.inside, inner);
+    if (node.inside) next.inside = reidentifyInside(node.inside, inner, innerFlows);
     // A sequence copied with the shapes its participants stand for follows the copies; one copied
     // alone goes on standing for the originals.
     return repointParticipantLinks(next, idMap);
   });
-  const nodes = regroupCopiedJunctions(copied);
+  const nodes = regroupCopiedParts(regroupCopiedJunctions(copied), options.keepSame ?? KEEP_NONE);
 
   const edgeIdMap = new Map(fragment.edges.map((edge) => [edge.id, createId('e')]));
   const edges = fragment.edges.map((edge) => {
     const id = edgeIdMap.get(edge.id)!;
-    const next: DraftEdge = {
+    const next: DraftEdge = withoutJoin({
       ...edge,
       id,
       source: idMap.get(edge.source)!,
       target: idMap.get(edge.target)!,
-    };
+    });
     if (edge.attachments) {
       next.attachments = edge.attachments.map((a) => ({ ...a, id: createId('a') }));
     }
@@ -745,7 +856,7 @@ function instantiateFragment(
     if (targets.length > 0) openPoints.push({ ...point, id: createId(OPEN_POINT_ID_PREFIX), targets });
   }
 
-  const renamed: IdRenames = { nodes: idMap, edges: edgeIdMap };
+  const renamed: IdRenames = { nodes: idMap, edges: edgeIdMap, flows: innerFlows };
   return openPoints.length > 0 ? { nodes, edges, openPoints, renamed } : { nodes, edges, renamed };
 }
 
@@ -756,8 +867,11 @@ export function pasteFragment(
   /** What the whole file already holds, rooms included, and how deep `doc` sits. Defaults to this
    *  document it was handed, at the top. */
   used?: PasteUsage,
+  options?: PasteOptions,
 ): { doc: DraftDocument; nodeIds: string[]; edgeIds: string[]; inkIds: string[]; nestedFlows: number; truncated: boolean; tooDeep: boolean; renamed: IdRenames } {
-  const instantiated = instantiateFragment(fragment, offset);
+  // A reference copied from another diagram keeps where it points and loses the source it names:
+  // that id is the other diagram's (`citingKnownSources`). Within one diagram nothing changes.
+  const instantiated = instantiateFragment(citingKnownSources(fragment, doc.sources), offset, options);
   const current = pasteUsage(doc, used);
   // `LIMITS.maxNodes`/`maxEdges` are otherwise only enforced on a document taken as a whole (file
   // import, clipboard decode) — pasting/duplicating repeatedly into an already-open document has
@@ -847,6 +961,7 @@ export function pasteFragment(
     renamed: {
       nodes: new Map([...instantiated.renamed.nodes].filter(([, id]) => landedNodes.has(id))),
       edges: new Map([...instantiated.renamed.edges].filter(([, id]) => landedEdges.has(id))),
+      flows: instantiated.renamed.flows,
     },
   };
 }
@@ -881,7 +996,20 @@ export function pasteDocument(
       if (edgeId) next.edgeId = edgeId;
       if (step.extraEdgeIds) next.extraEdgeIds = step.extraEdgeIds.flatMap((id) => edges.get(id) ?? []);
       if (step.extraNodeIds) next.extraNodeIds = step.extraNodeIds.flatMap((id) => nodes.get(id) ?? []);
-      if (!edgeId && !next.extraEdgeIds?.length && !next.extraNodeIds?.length && !next.viewport) continue;
+      // The shape it goes inside, where that landed; and the flow told in there, which was copied
+      // with the shape under a new id.
+      if (step.enter) {
+        const entered = nodes.get(step.enter.nodeId);
+        if (entered) next.enter = copiedEnter(step.enter, entered, pasted.renamed.flows ?? new Map());
+        else delete next.enter;
+      }
+      // The picture it shows is of the same shapes, now `offset` away.
+      if (step.frame) {
+        const frame = cleanStepFrame({ ...step.frame, x: step.frame.x + offset.x, y: step.frame.y + offset.y });
+        if (frame) next.frame = frame;
+        else delete next.frame;
+      }
+      if (!stepShowsSomething(next)) continue;
       // A step's camera looks at the same shapes, now `offset` away, and stays within the coordinate
       // limit as a load keeps it (unclamped, one beside the edge was moved by the next open).
       if (step.viewport) {
@@ -978,6 +1106,40 @@ export function sendToBack(doc: DraftDocument, ids: Iterable<string>): DraftDocu
 
 export type AlignEdge = 'left' | 'right' | 'top' | 'bottom' | 'centerX' | 'centerY';
 
+/** Where a shape sits on the line an alignment is made along. */
+function alignLine(node: DraftNode, edge: AlignEdge): number {
+  switch (edge) {
+    case 'left':
+      return node.x;
+    case 'right':
+      return node.x + node.width;
+    case 'top':
+      return node.y;
+    case 'bottom':
+      return node.y + node.height;
+    case 'centerX':
+      return node.x + node.width / 2;
+    case 'centerY':
+      return node.y + node.height / 2;
+  }
+}
+
+/**
+ * Whether the position-locked shapes among `nodes` sit on different lines for this alignment: two
+ * locked shapes with different left edges cannot both be the left edge to align to, and neither may
+ * move. Half a unit apart still counts as one line.
+ */
+export function alignConflict(nodes: readonly DraftNode[], edge: AlignEdge): boolean {
+  let line: number | undefined;
+  for (const node of nodes) {
+    if (!isHeld(node)) continue;
+    const at = alignLine(node, edge);
+    if (line === undefined) line = at;
+    else if (Math.abs(at - line) > 0.5) return true;
+  }
+  return false;
+}
+
 export function alignNodes(
   doc: DraftDocument,
   ids: Iterable<string>,
@@ -987,10 +1149,17 @@ export function alignNodes(
   const targets = doc.nodes.filter((n) => set.has(n.id));
   if (targets.length < 2) return doc;
 
-  const lefts = targets.map((n) => n.x);
-  const rights = targets.map((n) => n.x + n.width);
-  const tops = targets.map((n) => n.y);
-  const bottoms = targets.map((n) => n.y + n.height);
+  // Position-locked shapes are what the rest line up against: they cannot move to meet a line
+  // worked out from everything, so the line is theirs. Locked shapes on different lines leave no
+  // line to move to, and nothing moves (`alignConflict`).
+  const locked = targets.filter(isHeld);
+  if (locked.length === targets.length || alignConflict(targets, edge)) return doc;
+  const references = locked.length > 0 ? locked : targets;
+
+  const lefts = references.map((n) => n.x);
+  const rights = references.map((n) => n.x + n.width);
+  const tops = references.map((n) => n.y);
+  const bottoms = references.map((n) => n.y + n.height);
 
   const positions = new Map<string, { x: number; y: number }>();
   for (const node of targets) {
@@ -1033,19 +1202,70 @@ export function distributeNodes(
   const start = (n: DraftNode) => (axis === 'x' ? n.x : n.y);
   const sorted = [...targets].sort((a, b) => start(a) - start(b));
 
+  const positions = new Map<string, { x: number; y: number }>();
+  const place = (node: DraftNode, at: number) => positions.set(node.id, axis === 'x' ? { x: at, y: node.y } : { x: node.x, y: at });
+
+  if (sorted.some(isHeld)) {
+    // Position-locked shapes stay, so they are anchors the way the two ends always were: the free
+    // shapes between each pair of anchors are spaced evenly in the room that pair leaves. Order is
+    // kept. A stretch too small for what lies in it would have to overlap a locked shape or pass
+    // it, and then nothing moves at all (`distributeBlocked`).
+    if (distributeBlocked(sorted, axis)) return doc;
+    let from = 0;
+    for (let to = 1; to < sorted.length; to += 1) {
+      if (to !== sorted.length - 1 && !isHeld(sorted[to]!)) continue;
+      const between = sorted.slice(from + 1, to);
+      if (between.length > 0) {
+        const open = start(sorted[to]!) - (start(sorted[from]!) + size(sorted[from]!));
+        const gap = (open - between.reduce((sum, n) => sum + size(n), 0)) / (between.length + 1);
+        let cursor = start(sorted[from]!) + size(sorted[from]!) + gap;
+        for (const node of between) {
+          place(node, cursor);
+          cursor += size(node) + gap;
+        }
+      }
+      from = to;
+    }
+    return moveNodes(doc, positions);
+  }
+
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
   const span = start(last) + size(last) - start(first);
   const occupied = sorted.reduce((sum, n) => sum + size(n), 0);
   const gap = (span - occupied) / (sorted.length - 1);
 
-  const positions = new Map<string, { x: number; y: number }>();
   let cursor = start(first);
   for (const node of sorted) {
-    positions.set(node.id, axis === 'x' ? { x: cursor, y: node.y } : { x: node.x, y: cursor });
+    place(node, cursor);
     cursor += size(node) + gap;
   }
   return moveNodes(doc, positions);
+}
+
+/**
+ * Whether spacing `nodes` evenly along `axis` cannot be done around the position-locked ones: some
+ * stretch between two anchors (a locked shape, or either end) is too small for the free shapes in
+ * it. `false` with no locked shape among them, where the ends are the only anchors and Distribute
+ * spaces as it always has.
+ */
+export function distributeBlocked(nodes: readonly DraftNode[], axis: 'x' | 'y'): boolean {
+  if (nodes.length < 3 || !nodes.some(isHeld)) return false;
+  const size = (n: DraftNode) => (axis === 'x' ? n.width : n.height);
+  const start = (n: DraftNode) => (axis === 'x' ? n.x : n.y);
+  const sorted = [...nodes].sort((a, b) => start(a) - start(b));
+  let from = 0;
+  let free = 0;
+  for (let to = 1; to < sorted.length; to += 1) {
+    if (to !== sorted.length - 1 && !isHeld(sorted[to]!)) {
+      free += size(sorted[to]!);
+      continue;
+    }
+    if (free > 0 && start(sorted[to]!) - (start(sorted[from]!) + size(sorted[from]!)) < free) return true;
+    from = to;
+    free = 0;
+  }
+  return false;
 }
 
 /**
@@ -1078,7 +1298,8 @@ export function matchNodeSizes(
   const size = Math.max(...targets.map((n) => n[dimension]));
   let changed = false;
   const nodes = doc.nodes.map((node) => {
-    if (!resized.has(node.id) || node[dimension] === size) return node;
+    // A position-locked shape still counts toward the size the rest take; it keeps its own.
+    if (!resized.has(node.id) || node[dimension] === size || isHeld(node)) return node;
     const max = maxSizeFor(node.type)?.[dimension] ?? Infinity;
     const next = Math.min(size, max);
     if (next === node[dimension]) return node;
@@ -1340,14 +1561,14 @@ export function detachFromEdge(
  *  independently-drifting magic number. */
 export const COMPANION_GAP = 32;
 
-function rectsOverlap(a: Bounds, b: Bounds): boolean {
+export function rectsOverlap(a: Bounds, b: Bounds): boolean {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
 /** Whether `inner` fits entirely within `outer` — a companion that fits inside its host's own
  *  boundary stays there rather than implying it left. Shared by placement (which boundary-contained
  *  candidates to prefer) and by whoever assigns the resulting node's `parentId`. */
-function containsRect(
+export function containsRect(
   outer: Pick<DraftNode, 'x' | 'y' | 'width' | 'height'>,
   inner: Bounds,
 ): boolean {
@@ -1371,9 +1592,14 @@ export function enclosingParentId(doc: DraftDocument, parentId: string | undefin
   return parent?.type === 'group' && containsRect(parent, rect) ? parent.id : undefined;
 }
 
-/** Which of the two "primary" companion candidates — directly right, or directly below — a search
- *  should try first. The rest of the fixed candidate list stays in its existing order regardless. */
-export type CompanionDirection = 'right' | 'below';
+/**
+ * Which way a search for a companion's spot looks first. `'right'` and `'below'` are the two
+ * directions every command has always used, and their candidate lists are unchanged; `'left'` and
+ * `'above'` mirror them, for a continuation that follows a flow already running that way
+ * (`continuation/composition.ts`). Both of those fall back to the `'right'` list, in order, when
+ * everything their way is taken — a fixed alternative, not a search for the nearest free spot.
+ */
+export type CompanionDirection = 'right' | 'below' | 'left' | 'above';
 
 export interface PlaceNearOptions {
   /** Try this primary direction's candidate first (default `'right'`, today's only behaviour). */
@@ -1447,16 +1673,38 @@ export function tryPlaceNear(
   const foreignBoundaries = doc.nodes.filter(
     (n) => n.type === 'group' && n.id !== host.id && n !== options.parent && !containsRect(n, host),
   );
-  const candidates = orderCandidates(
-    companionCandidates(host, size, gap, options.direction, options.align),
-    options.parent,
-    options.avoid,
-  );
+  const candidates = candidatesFor(host, size, gap, options);
   const chosen = candidates.find(
     (rect) => !obstacles.some((n) => rectsOverlap(rect, n)) && !foreignBoundaries.some((n) => rectsOverlap(rect, n)),
   );
   if (!chosen) return undefined;
   return clampCompanion(chosen, host, size);
+}
+
+/**
+ * Where a shape made without a gesture goes: by its key, from the palette, from the toolbar. The
+ * top-left of a shape of `size`.
+ *
+ * Under the pointer when it is over the canvas, near the one selected shape (`host`) when it is not,
+ * and in the middle of the view otherwise. Wherever that is, a shape already there is not covered:
+ * the new one goes beside it (`placeNear`).
+ *
+ * Under the pointer, pressing a shape's key again without moving the mouse once put each new shape
+ * exactly on the one before. The middle used to be taken as it was, too: a diagram is opened with
+ * its content fitted to the view, so the middle is where a shape most likely already is, and the
+ * first "Add" from the palette, before the mouse had moved over the canvas, landed on top of it.
+ */
+export function placeNewShape(
+  doc: DraftDocument,
+  size: { width: number; height: number },
+  where: { pointer?: { x: number; y: number }; host?: DraftNode; middle: { x: number; y: number } },
+): { x: number; y: number } {
+  if (!where.pointer && where.host) return placeNear(doc, where.host, size);
+  const centre = where.pointer ?? where.middle;
+  const spot = { x: centre.x - size.width / 2, y: centre.y - size.height / 2 };
+  // A Boundary is not in the way: a shape put down inside one is the usual thing to do.
+  const covered = doc.nodes.find((node) => node.type !== 'group' && rectsOverlap(node, { ...spot, ...size }));
+  return covered ? placeNear(doc, covered, size) : spot;
 }
 
 /**
@@ -1475,6 +1723,25 @@ export function placeNear(
     tryPlaceNear(doc, host, size, gap, options) ??
     clampCompanion(companionCandidates(host, size, gap, options.direction, options.align)[0]!, host, size)
   );
+}
+
+/**
+ * Every candidate a search tries, best first: the requested direction's list, ordered by
+ * `orderCandidates`, then — for `'left'` and `'above'` only — the ordinary `'right'` list, ordered
+ * the same way, as a fixed alternative when everything the flow's way is taken. Each list is ordered
+ * on its own, so a right-hand spot is never preferred to a left-hand one merely for being off a line.
+ */
+function candidatesFor(
+  host: Pick<DraftNode, 'x' | 'y' | 'width' | 'height'>,
+  size: { width: number; height: number },
+  gap: number,
+  options: PlaceNearOptions,
+): Bounds[] {
+  const own = orderCandidates(companionCandidates(host, size, gap, options.direction, options.align), options.parent, options.avoid);
+  if (options.direction !== 'left' && options.direction !== 'above') return own;
+  const seen = new Set(own.map((c) => `${c.x},${c.y}`));
+  const ordinary = companionCandidates(host, size, gap, 'right', options.align).filter((c) => !seen.has(`${c.x},${c.y}`));
+  return [...own, ...orderCandidates(ordinary, options.parent, options.avoid)];
 }
 
 /**
@@ -1518,7 +1785,7 @@ export function companionRegion(
   direction: CompanionDirection = 'right',
   align?: PlaceAlignment,
 ): Bounds {
-  return boundsOf(companionCandidates(host, size, gap, direction, align))!;
+  return boundsOf(candidatesFor(host, size, gap, { direction, align }))!;
 }
 
 function companionCandidates(
@@ -1538,9 +1805,19 @@ function companionCandidates(
   const belowRight = { x: host.x + host.width + gap, y: host.y + host.height + COMPANION_GAP, ...size };
   const aboveRight = { x: host.x + host.width + gap, y: host.y - size.height - COMPANION_GAP, ...size };
   const furtherBelow = { x: columnX, y: host.y + host.height + COMPANION_GAP * 2 + size.height, ...size };
-  return direction === 'below'
-    ? [below, right, belowRight, aboveRight, furtherBelow]
-    : [right, below, belowRight, aboveRight, furtherBelow];
+  if (direction === 'below') return [below, right, belowRight, aboveRight, furtherBelow];
+  if (direction === 'right') return [right, below, belowRight, aboveRight, furtherBelow];
+  // The mirrored lists, for a flow already running left or up: the same five shapes of search,
+  // turned to face the way the diagram reads.
+  const leftX = host.x - gap - size.width;
+  const left = { x: leftX, y: rightY, ...size };
+  const above = { x: columnX, y: host.y - COMPANION_GAP - size.height, ...size };
+  const belowLeft = { x: leftX, y: host.y + host.height + COMPANION_GAP, ...size };
+  const aboveLeft = { x: leftX, y: host.y - size.height - COMPANION_GAP, ...size };
+  const furtherAbove = { x: columnX, y: host.y - COMPANION_GAP * 2 - size.height * 2, ...size };
+  return direction === 'left'
+    ? [left, below, belowLeft, aboveLeft, furtherBelow]
+    : [above, right, aboveRight, aboveLeft, furtherAbove];
 }
 
 /** Room left between a shape moved off a neighbour it was dropped on and that neighbour: enough to
@@ -1639,6 +1916,27 @@ export function descendantsOf(doc: DraftDocument, id: string): string[] {
 }
 
 /**
+ * `descendantsOf`, less what a moving boundary leaves behind: a position-locked shape
+ * (`DraftNode.held`), and everything inside a locked boundary, which stays with its own frame.
+ */
+export function freeDescendants(doc: DraftDocument, id: string): string[] {
+  if (!doc.nodes.some(isHeld)) return descendantsOf(doc, id);
+  const result = new Set<string>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const node of doc.nodes) {
+      if (isHeld(node) || !node.parentId || result.has(node.id)) continue;
+      if (node.parentId === id || result.has(node.parentId)) {
+        result.add(node.id);
+        grew = true;
+      }
+    }
+  }
+  return [...result];
+}
+
+/**
  * Coordinates are absolute, so an op that repositions only the ids it was given (nudge, align,
  * distribute) leaves a boundary's contents behind. This moves every other node by whatever its
  * nearest repositioned ancestor moved between `before` and `after` — the same thing a canvas
@@ -1656,9 +1954,12 @@ export function carryDescendants(
   const positions = new Map<string, { x: number; y: number }>();
   for (const node of after.nodes) {
     if (positioned.has(node.id) || !node.parentId) continue;
+    // A position-locked shape stays, and so does what is inside a locked boundary that stayed: it
+    // travels with the frame it sits in, never with one further out.
+    if (isHeld(node)) continue;
     const seen = new Set<string>();
     let ancestor = afterById.get(node.parentId);
-    while (ancestor && !positioned.has(ancestor.id) && !seen.has(ancestor.id)) {
+    while (ancestor && !positioned.has(ancestor.id) && !seen.has(ancestor.id) && !isHeld(ancestor)) {
       seen.add(ancestor.id);
       ancestor = ancestor.parentId ? afterById.get(ancestor.parentId) : undefined;
     }
@@ -1766,6 +2067,27 @@ export function reconcileMembership(doc: DraftDocument, movedIds: Iterable<strin
     return { ...node, parentId };
   });
   return changed ? withNodes(doc, nodes) : doc;
+}
+
+/**
+ * `reconcileMembership` for a move that position-locked shapes sat out. A boundary dragged away
+ * leaves a locked member where it was, still parented to a frame that is now somewhere else: one
+ * Delete of that boundary would take a shape lying nowhere near it. So each locked shape whose
+ * boundary moved between `before` and `after` is re-homed by where it sits, as a moved shape is.
+ */
+export function settleMove(before: DraftDocument, after: DraftDocument, movedIds: Iterable<string>): DraftDocument {
+  const settled = reconcileMembership(after, movedIds);
+  if (before === after || !after.nodes.some((node) => isHeld(node) && node.parentId)) return settled;
+  const was = new Map(before.nodes.map((node) => [node.id, node]));
+  const now = new Map(after.nodes.map((node) => [node.id, node]));
+  const left: string[] = [];
+  for (const node of after.nodes) {
+    if (!isHeld(node) || !node.parentId) continue;
+    const parent = now.get(node.parentId);
+    const old = was.get(node.parentId);
+    if (parent && old && (parent.x !== old.x || parent.y !== old.y)) left.push(node.id);
+  }
+  return left.length > 0 ? reconcileMembership(settled, left) : settled;
 }
 
 /**
@@ -2016,11 +2338,17 @@ export function replaceLabels<T extends Labelled>(doc: T, find: string, replace:
     };
   });
   const edges = doc.edges.map((edge) => {
-    const label = swap(edge.label, LIMITS.maxLabelLength);
+    // Kept as a load keeps a label (`cleanEdgeLabel`), which is what `updateEdge` stores: trimmed,
+    // and no label at all once nothing is left of it. Stored as replaced, "Orders written" with
+    // "Orders" taken out was " written" until the file was next opened, and an emptied label was
+    // a field one copy of a shared diagram had and another did not.
+    const swapped = swap(edge.label, LIMITS.maxLabelLength);
+    const label = swapped === edge.label || swapped === undefined ? swapped : cleanEdgeLabel(swapped);
     const list = attachments(edge.attachments);
     if (label === edge.label && list === edge.attachments) return edge;
     changed = true;
-    return { ...edge, ...(label === edge.label ? {} : { label }), ...(list === edge.attachments ? {} : { attachments: list }) };
+    const { label: _was, ...unlabelled } = edge;
+    return { ...(label === undefined ? unlabelled : { ...edge, label }), ...(list === edge.attachments ? {} : { attachments: list }) };
   });
   const flows = doc.flows.map((flow) => {
     const title = swap(flow.title, LIMITS.maxFlowTitleLength)?.trim() || 'Untitled flow';

@@ -6,20 +6,22 @@ what absorbs the failure, and what the diagram leaves open.
 An outage is read from the drawing alone: shapes, kinds, technology, instance counts, what each
 connector means and the order of your flows. It assumes no load, timing or likelihood, so it can't
 tell you capacity, latency or how long an outage lasts. Where the drawing is silent, it asks rather
-than guesses.
+than guesses. It changes nothing by itself, and nothing about it is saved, shared or exported.
 
 ## Take something down
 
-Outage needs a runtime connector on the canvas: a service calling a service, reading or writing a
-data store, or publishing to or consuming from a queue. Then:
+**Outage** appears in the canvas's bottom-right corner once the view has a runtime connector: a
+service calling a service, reading or writing a data store, or publishing to or consuming from a
+queue. Then:
 
 - Right-click a Service, Queue or Data Store → **Take down**, a Boundary → **Take everything inside
   down**, or a connector → **Take this connection down**.
-- Or select one and click **Outage** in the status bar, or run **Take down** from `⌘K`.
+- Or select one and click **Outage**, or run **Take down** from `⌘K`.
 - Click **Outage** with nothing selected to [see every outage at once](#see-every-outage-at-once).
 
 While it is open, click another shape or connector to take that down instead. The card at the
-bottom left says what the outage does to your flows and what the colours mean.
+bottom left says what the outage does to [your flows](#what-it-does-to-your-flows) and what the
+colours mean.
 
 To end it, press `Esc`, click **Outage** again or choose **Bring it back up**. Presenting, opening
 another diagram or turning on a spotlight also ends it.
@@ -83,6 +85,10 @@ Neither is offered where the diagram can't be edited: a read-only copy, a past r
 | A Data Store nothing writes to any more | Goes stale for whoever still reads it |
 | An External system | Its callers fail, and recovery isn't yours to speed up |
 
+A walk reads what exists. A part [marked as proposed](shapes-and-connectors.md#proposed-changes),
+and every connector to or from it, is left out, unless the part is drawn as existing in another
+view.
+
 ### A connection down
 
 Take a connector down and both shapes stay up but can't reach each other. The same rules apply to
@@ -143,7 +149,9 @@ A connected agent can ask the same questions through `read_diagram`:
 
 - `outage: { element: "<id>" }` takes a shape or Boundary down and returns what the canvas shows,
   including the open questions, where each flow breaks and the vendor sources behind any note.
+  Add `allInstances: true` to lose every instance of a Service drawn with several.
 - `outage: { connector: "<id>" }` does the same for a connection.
 - `outage: {}` returns the list of everything whose loss changes something drawn.
 
-You still review every change it proposes. See [Connect an AI agent](connect-an-ai-agent.md).
+Reading an outage changes nothing, and you still review every change the agent proposes. See
+[connecting your agent](connect-an-ai-agent.md).

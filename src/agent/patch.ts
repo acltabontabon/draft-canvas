@@ -16,7 +16,9 @@
 
 import {
   addOpenPoint,
+  addOpenPointReply,
   createOpenPoint,
+  createReply,
   findOpenPoint,
   removeOpenPoint,
   reopenOpenPoint,
@@ -27,6 +29,8 @@ import {
 } from '../document/openPoints';
 import { OPEN_POINT_KINDS } from '../document/types';
 import { capabilityFor, categoryOf, inferRelationship, isEligibleForReinference, isSyncPairing, resolveTransparentCategory } from '../document/connectorSemantics';
+import { withoutJoin } from '../document/evidence';
+import { normalizeCaptionAt } from '../document/captionAt';
 import { createAttachment } from '../document/factory';
 import { deleteFlow, setFlowVariantOf } from '../document/flow';
 import {
@@ -49,7 +53,7 @@ import {
 import { reinferIfEligible } from '../document/reinfer';
 import { technologyKindPatch } from '../document/technologyKind';
 import { freeOriginFor } from '../document/geometry';
-import { fixedIds } from '../document/held';
+import { fixedIds, keepHeld } from '../document/held';
 import { syncLinks } from '../document/sequenceLinks';
 import { messagesOf, sequenceOf } from '../document/sequenceModel';
 import { editMessageAttachments } from '../document/sequenceOps';
@@ -60,8 +64,8 @@ import { sameValue } from '../collab/equal';
 import { classOfField } from '../document/fieldClasses';
 import { DEFAULTS, LIMITS } from '../document/limits';
 import type { Accent, AttachableType, Attachment, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftInside, DraftNode, DraftSequence } from '../document/types';
-import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS } from '../document/types';
-import { embed, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
+import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, STEP_SHOWS } from '../document/types';
+import { canCreateInside, embed, hasInside, roomsOf, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
 import { effectiveLevel, inheritedLevel } from '../depth/level';
 import { assignAnchors } from '../layout/anchors';
 import { naturalCodeSize, naturalTextSize } from '../nodes/describe';
@@ -72,7 +76,12 @@ import {
   extrasOf,
   readDeliveryAttempts,
   readLink, readReplicas,
+  readLinks,
+  readOwner,
+  readProposed,
   readEvidence,
+  evidenceTrusted,
+  EVIDENCE_ORIGIN_DROPPED,
   readHighlight,
   readLabelStyle,
   readLayout,
@@ -85,15 +94,22 @@ import {
   type RoomContext,
   type RoomSpec,
 } from './input';
-import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, measureContext, noteNode, placeBlock, placeRoom, sizeToFit } from './place';
-import { pastDeadline, relaxLayoutAnchors, repairAnchors } from './route';
-import { arrangeView, fitGroups, placeBeside, placeInGroup, readArrange, scopeOf } from './arrange';
+import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, measureContext, noteNode, placeBlock, placeRoom, sizeToFit, spacingOf, type PlacedRoom } from './place';
+import { pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget } from './route';
+import { arrangeView, fitGroups, placeBeside, placeInGroup, readArrange, readingDirectionOf, scopeOf } from './arrange';
+import { makeRoom } from '../document/makeRoom';
+import { legibilityOf, type Legibility } from './legibility';
+import { disturbedBy, updateMetrics, usualLength } from './metrics';
 import { arrangeFreshRoom } from './compile';
-import { asDrawn, checkQuality, isBetterReport, isClean, type QualityIssue, type QualityReport } from './quality';
+import { withRouteMemo } from '../edges/edgeRoutes';
+import { asDrawn, boundaryHeaderRows, checkQuality, denseCrossings, isBetterReport, isClean, isStructural, newProblems, settleCosmetic, weightOf, type QualityIssue, type QualityReport } from './quality';
+import { repairCaptions } from './captions';
+import { visibleEdges } from '../document/compensation';
 import { moveInside, moveOutside } from './restructure';
 import { newFindings, REVIEW_LIMIT, reviewView } from './review';
 import { technologyAdvice } from './advice';
 import { OP_FIELDS, SET_FIELDS, suggestedField } from './fields';
+import { settleSame } from '../appearances/groups';
 import { settleJunctionLabels } from '../junctions/groups';
 import { isRecord } from '../lib/isRecord';
 
@@ -115,6 +131,15 @@ export interface PatchResult {
   /** Errors and warnings among `touched` and whatever it touches — a partial check, never the whole
    *  file (see `qualityReceipt`'s `'touched'` scope). */
   quality: QualityReport;
+  /** Where an add opened a gap for a step put into a path: what slid, how far and which way. */
+  madeRoom?: MadeRoom[];
+}
+
+/** One gap an add opened (`addBlock`'s `roomFor`): everything in `moved` slid `delta` along `axis`. */
+export interface MadeRoom {
+  axis: 'x' | 'y';
+  delta: number;
+  moved: string[];
 }
 
 type Json = Record<string, unknown>;
@@ -256,9 +281,30 @@ function laterAdd(ops: readonly unknown[]): (problem: { path: string; message: s
   };
 }
 
+/** What an agent is told to do about a position lock: it is the person's, and so is undoing it. */
+const UNLOCK_ADVICE = 'Only they can unlock it (Unlock position, in ⌘K).';
+
+/**
+ * Applies an `update_diagram` request to `file`, in the view at `path`.
+ *
+ * It keeps the routes it works out for as long as it runs (`withRouteMemo`), as the editor's Arrange
+ * and Tidy up do. Repairing a layout tries one anchoring after another and draws every connector of
+ * the view for each, almost all of them exactly as the candidate before drew them; without this
+ * every one was routed again. Adding an overview of 50 shapes and 63 connectors spent two thirds of
+ * its time routing connectors it had already routed, and inside the time an agent's change is
+ * given it got through less than half the repairs it now does. Routing is pure in its inputs, so
+ * the result is the one it would have been; only how far a deadline lets it get differs.
+ */
 export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknown, rawLayout: unknown, rawScope: unknown = undefined): PatchResult {
+  return withRouteMemo(() => applyUpdateWithin(file, path, rawOps, rawLayout, rawScope));
+}
+
+function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown, rawLayout: unknown, rawScope: unknown): PatchResult {
   const problems = new Problems();
   const r = new Reader(problems);
+  // Only a list of operations Draft Canvas made itself, from its own reading of a connected source,
+  // may say where a reference was read from. Tool input is never such a list.
+  r.trustedEvidence = evidenceTrusted(rawOps);
   const ops = r.array(rawOps, '/ops', AGENT_LIMITS.opsPerRequest);
   if (!Array.isArray(rawOps) || ops.length === 0) {
     problems.add('INVALID_INPUT', '/ops', 'is required: a list of changes');
@@ -296,6 +342,7 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
   const explicit = new Set<string>();
   const counts: PatchResult['counts'] = { added: 0, updated: 0, removed: 0 };
   const advisories: string[] = [];
+  const madeRoom: MadeRoom[] = [];
   // One request, one label per new group, whichever of its adds a junction comes in: read per add,
   // a group split over two adds was made reading two ways, which one add is refused for.
   const junctionLabels: NonNullable<RoomContext['junctionLabels']> = new Map();
@@ -308,6 +355,15 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
     if (!kind) { problems.add('INVALID_INPUT', `${at}/op`, 'is required'); return; }
     r.fields(op, at, OP_FIELDS[kind]!);
     if (!problems.empty) return;
+    if (kind === 'moveInside' || kind === 'moveOutside') {
+      // A shape the person locked where it is does not leave its view either: its place there is
+      // what the lock keeps.
+      const locked = (Array.isArray(op.ids) ? op.ids : []).filter((id) => view!.nodes.some((n) => n.id === id && n.held));
+      if (locked.length > 0) {
+        problems.add('LAYOUT_CONSTRAINED', `${at}/ids`, `${locked.map((id) => `"${id}"`).join(', ')} ${locked.length === 1 ? 'is' : 'are'} position-locked by the person and ${locked.length === 1 ? 'stays' : 'stay'} in this view. ${UNLOCK_ADVICE}`);
+        return;
+      }
+    }
     if (kind === 'moveInside') {
       if (scope) { problems.add('OUT_OF_SCOPE', at, 'Restructuring changes two views; make an explicit unscoped request.'); return; }
       const current = path.length ? embed(base, path, view) : view;
@@ -334,7 +390,7 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
     if (kind === 'arrange') {
       let request = readArrange(r, op, at, view, layout);
       if (!request || !problems.empty) return;
-      // Shapes the person holds in place stay where they are for an agent too, as they do for
+      // Shapes the person locked where they are stay there for an agent too, as they do for
       // Arrange in the editor (`layoutPlan.ts`): the rest is arranged around them.
       const fixed = fixedIds(view.nodes);
       if (fixed.size > 0) {
@@ -343,7 +399,7 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
         const holding = view.nodes.filter((n) => n.held).map((n) => `"${n.id}"`);
         const names = `${holding.slice(0, 6).join(', ')}${holding.length > 6 ? ` and ${holding.length - 6} more` : ''}`;
         const one = holding.length === 1;
-        const still = `Nothing was arranged: ${names} ${one ? 'is' : 'are'} held in place by the person, which keeps the boundary a held shape is in, and what a held boundary holds, where it is. Ask them to let go of ${one ? 'it' : 'them'} (Let go, in ⌘K) to arrange ${one ? 'it' : 'them'}.`;
+        const still = `Nothing was arranged: ${names} ${one ? 'is' : 'are'} position-locked by the person, which keeps the boundary a locked shape is in, and what a locked boundary holds, where it is. Ask them to unlock ${one ? 'it' : 'them'} (Unlock position, in ⌘K) to arrange ${one ? 'it' : 'them'}.`;
         if (request.scope?.group !== undefined) {
           if (fixed.has(request.scope.group)) {
             advisories.push(still);
@@ -356,7 +412,7 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
             return;
           }
           if (moving.length < (request.scope?.nodes ?? view.nodes).length) {
-            advisories.push(`Arranged around ${names}, which the person holds in place with what ${one ? 'it keeps' : 'they keep'} where it is; Let go, in ⌘K, frees ${one ? 'it' : 'them'}.`);
+            advisories.push(`Arranged around ${names}, which the person position-locked, with what ${one ? 'it keeps' : 'they keep'} where it is; Unlock position, in ⌘K, frees ${one ? 'it' : 'them'}.`);
           }
           request = { ...request, scope: { nodes: moving }, keepOutsideFixed: true, bothDirections: false };
         }
@@ -402,8 +458,12 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
       // A newly-added block has nothing manual to preserve, so peer sizing defaults on for it even
       // when the request's own top-level layout (also `arrange`'s base, which defaults it off) left
       // the field unset.
-      const blockLayout: LayoutSpec = { ...layout, normalizePeerSizes: layout.normalizePeerSizes ?? true };
-      view = addToView(view, room, blockLayout, ctx, touched, advisories);
+      // And it reads the way the view already does, when the request names no direction: a new
+      // target in a view that reads down the page went to its caller's right, across the flow.
+      const reads = layout.directionChosen || !view.edges.length ? layout.direction : readingDirectionOf(view);
+      // No room is made under a captured selection: what would slide is outside it.
+      const blockLayout: LayoutSpec = { ...layout, direction: reads, normalizePeerSizes: layout.normalizePeerSizes ?? true, ...(scope ? { makeRoom: false } : {}) };
+      view = addToView(view, room, blockLayout, ctx, touched, advisories, madeRoom);
       // The per-request caps bound one batch; the document's own limits are file-wide, across every
       // room. Validation would otherwise drop what is over them on the next open, silently — so an
       // add that would pass one is refused here instead.
@@ -627,6 +687,10 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
       if (!result) return;
       view = result.view;
     }
+    if (place && node?.held) {
+      problems.add('LAYOUT_CONSTRAINED', `${at}/set/place`, `"${id}" is position-locked by the person, so it stays where it is and as big as it is. Leave out its place. ${UNLOCK_ADVICE}`);
+      return;
+    }
     if (place) {
       view = touchedBy(view, applyPlaces(view, new Map<string, PlaceSpec>([[id, place]]), ctx, `${at}/set/place`, layout), touched);
       explicit.add(id);
@@ -673,10 +737,75 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
       advisories.push(`Junction "${id}" joined group "${link}" and reads "${label}", the group's label, not "${was}". To rename the group, update any of its junctions with set.label.`);
     }
   }
+  // A part drawn in more than one view is one part (`appearances/groups.ts`): what an op changed
+  // about what one drawing is (its name, kind, technology) is written on the others, in every view,
+  // as it is when a person edits one. Settled once, after every op, like the junction labels above.
+  const same = settleSame(file, nextFile);
+  if (same.file !== nextFile) {
+    nextFile = same.file;
+    // A drawing given a longer name grows to show it, as the one that was renamed did: never smaller,
+    // and nothing else in its view moves.
+    for (const { id, path: at } of same.changed) {
+      const room = viewOf(nextFile, at);
+      const node = room?.nodes.find((candidate) => candidate.id === id);
+      if (!room || !node) continue;
+      const sized = sizeToFit(node, ctx);
+      if (sized.width > node.width || sized.height > node.height) {
+        nextFile = embed(nextFile, at, updateNode(room, id, grownInPlace(room, node, Math.max(sized.width, node.width), Math.max(sized.height, node.height))));
+      }
+      touched.add(id);
+    }
+    view = viewOf(nextFile, path) ?? view;
+    // Said by part, each drawing with its view, so the agent and the person reviewing it see what
+    // changed where they were not looking. A group the settling renamed is said as that.
+    const was = new Map<string, DraftNode>();
+    walkGraphs(file, (graph) => {
+      for (const node of graph.nodes) if (node.same) was.set(node.id, node);
+    });
+    const parts = new Map<string, { places: string[]; renamed: boolean }>();
+    for (const { id, path: at } of same.changed) {
+      const node = viewOf(nextFile, at)?.nodes.find((candidate) => candidate.id === id);
+      if (!node?.same) continue;
+      const part = parts.get(node.same) ?? { places: [], renamed: false };
+      parts.set(node.same, part);
+      if (was.get(id)?.same !== node.same) part.renamed = true;
+      part.places.push(`"${id}" (${samePath(at, path) ? 'in this view' : at.length ? `inside ${at.join(' ▸ ')}` : 'in the top view'})`);
+    }
+    for (const [part, { places, renamed }] of parts) {
+      advisories.push(
+        renamed
+          ? `The drawings ${places.join(', ')} were left naming a part by the id of a shape that is no longer one of them; they are known as "${part}" from here on.`
+          : `Part "${part}" is drawn in more than one view and says the same in each: ${places.length} other drawing${places.length === 1 ? '' : 's'} changed with it: ${places.join(', ')}.`,
+      );
+    }
+  }
+  // A position-locked shape is where, and as big as, the person left it (`document/held.ts`): asked
+  // of every room once every op and cascade has run, so whatever carried one along (a longer name
+  // that grew it, a boundary fitted round a new member, a card moved with its shape) is put back
+  // before the result is judged, previewed or applied. Said, since its words may no longer fit.
+  const relocked: { path: DepthPath; view: DraftDocument; ids: string[] }[] = [];
+  walkGraphs(nextFile, (graph, graphPath) => {
+    const original = viewOf(file, graphPath);
+    if (!original || original.nodes === graph.nodes) return;
+    const kept = keepHeld(original, graph);
+    if (kept === graph) return;
+    const room = viewOf(nextFile, graphPath);
+    if (room) relocked.push({ path: graphPath, view: { ...room, nodes: kept.nodes }, ids: kept.nodes.filter((n, i) => n !== graph.nodes[i]).map((n) => n.id) });
+  });
+  if (relocked.length > 0) {
+    // Outermost first: a room embedded after one inside it would put the inner one back as it was.
+    relocked.sort((a, b) => a.path.length - b.path.length);
+    for (const room of relocked) nextFile = embed(nextFile, room.path, room.view);
+    view = viewOf(nextFile, path) ?? view;
+    const ids = relocked.flatMap((room) => room.ids);
+    for (const id of ids) touched.add(id);
+    advisories.push(`${ids.slice(0, 6).map((id) => `"${id}"`).join(', ')}${ids.length > 6 ? ` and ${ids.length - 6} more` : ''} kept ${ids.length === 1 ? 'its' : 'their'} position and size: position-locked by the person, so nothing here moved or resized ${ids.length === 1 ? 'it' : 'them'}, and words given to ${ids.length === 1 ? 'it' : 'them'} may not fit as drawn. ${UNLOCK_ADVICE}`);
+  }
   // Checked once every cascade has run, in every room: each op was checked on the ids it names, but
   // what it carries along (a connector re-inferred for a retyped shape, a linked junction renamed with
-  // its group, a sequence participant with its shape, connectors and flow steps of a removed shape)
-  // reached past the scope unchecked when it was settled after the op's own check.
+  // its group, a drawing of a part with the one that was edited, a sequence participant with its
+  // shape, connectors and flow steps of a removed shape) reached past the scope unchecked when it
+  // was settled after the op's own check.
   if (scope) {
     const reached = reachedOutside(file, nextFile, scope);
     if (reached.shapes.length) {
@@ -689,9 +818,20 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
     }
     problems.throwIfAny();
   }
+  // The words of what this request changed, moved clear where they can be before anything is judged
+  // (`repairCaptions`): along their own line, or a connector of its own re-attached — never a shape
+  // moved, and never words a person (or an earlier repair) already placed.
+  const worded = repairEditedCaptions(file, nextFile, touched, explicit, ctx);
+  if (worded.file !== nextFile) {
+    nextFile = worded.file;
+    view = viewOf(nextFile, path) ?? view;
+    if (worded.moved) advisories.push(`Moved the words of ${worded.moved === 1 ? 'one connector' : `${worded.moved} connectors`} along ${worded.moved === 1 ? 'its' : 'their'} own line, clear of what covered them.`);
+  }
   // Only what this request could plausibly have broken — `touched` plus, through `checkQuality`'s
-  // pairwise checks, anything untouched it collides with — never a claim the whole file is clean.
+  // pairwise checks, anything untouched it collides with — never a claim the whole file is clean;
+  // and only what it broke: measured against the same part of the view as it was (`judgedAgainst`).
   const quality: QualityReport = { errors: [], warnings: [] };
+  const tight = new Set<string>();
   walkGraphs(nextFile, (graph, graphPath) => {
     const original = viewOf(file, graphPath);
     if (original?.nodes === graph.nodes && original?.edges === graph.edges) return;
@@ -700,14 +840,25 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
     // nothing this request touched has nothing for a focused check to judge — skip its whole pass.
     if (!inTouchedRoom && !graph.nodes.some((n) => touched.has(n.id)) && !graph.edges.some((e) => touched.has(e.id))) return;
     // Judged as the canvas will draw it (`asDrawn`): this request's repairs re-anchored connectors in place.
-    const report = checkQuality(graph.nodes, asDrawn(graph.edges), ctx, inTouchedRoom ? undefined : touched, explicit);
+    const report = judgedAgainst(file, graph, graphPath, inTouchedRoom ? undefined : touched, explicit, ctx);
     // A problem in another view (a linked junction renamed there) says which, as a create's do: an
     // arrange of this view, the op it was otherwise answered with, can't reach it.
     const elsewhere = !samePath(graphPath, path);
     const where = (issue: QualityIssue): QualityIssue => (elsewhere ? { ...issue, view: graphPath, message: `${graphPath.length ? `inside ${graphPath.join(' ▸ ')}` : 'in the top view'}: ${issue.message}` } : issue);
     quality.errors.push(...report.errors.map(where));
     quality.warnings.push(...report.warnings.map(where));
+    // A boundary the person locked does not grow round what was added to it, so its new members
+    // spill: said as that, since the arrange that would otherwise fix it leaves a locked boundary be.
+    for (const issue of report.errors) {
+      if (issue.kind !== 'outside-group') continue;
+      const frame = graph.nodes.find((n) => n.type === 'group' && n.held && issue.ids?.includes(n.id));
+      if (frame) tight.add(frame.id);
+    }
   });
+  if (tight.size > 0) {
+    const names = [...tight].map((id) => `"${id}"`).join(', ');
+    advisories.push(`${names} ${tight.size === 1 ? 'is' : 'are'} position-locked by the person and did not grow to hold what this change put inside ${tight.size === 1 ? 'it' : 'them'}. Put less inside, add it outside, or leave the boundary as it is. ${UNLOCK_ADVICE}`);
+  }
   // What this change left a pattern missing (`review.ts`): only the findings it brought in, never the
   // view's standing ones — read_diagram's `review` lists those.
   const original = viewOf(file, path);
@@ -720,7 +871,100 @@ export function applyUpdate(file: DraftDocument, path: DepthPath, rawOps: unknow
     const was = new Map(original.nodes.map((n) => [n.id, n.technology]));
     advisories.push(...technologyAdvice(view.nodes.filter((n) => touched.has(n.id) && n.technology && n.technology !== was.get(n.id))));
   }
-  return { file: nextFile, touched, counts, advisories, quality };
+  if (r.evidenceDropped) advisories.push(EVIDENCE_ORIGIN_DROPPED);
+  return { file: nextFile, touched, counts, advisories, quality, ...(madeRoom.length ? { madeRoom } : {}) };
+}
+
+/** Problems with shapes themselves: never let through when an update brings them in or makes them
+ *  worse, whatever else it clears. */
+const CRITICAL: ReadonlySet<QualityIssue['kind']> = new Set(['invalid-geometry', 'overlap', 'outside-group', 'clipped-text']);
+
+/**
+ * The room `graph` (at `graphPath` of the edited file) judged as an update is: on `focus` (or whole),
+ * after the caption repair (cosmetic problems are warnings, `settleCosmetic`), with its crossings
+ * counted (`denseCrossings`), and against the same part of the room as it was in `file`:
+ *
+ * - a problem the room already had, no worse, is a warning ("already there");
+ * - a problem with a shape (`CRITICAL`) that is new, or materially worse (`newProblems`), is an error;
+ * - any other new or worse problem with what is drawn is an error unless the change leaves less wrong
+ *   with what is drawn there than there was — an arrange that clears nine problems may move a tenth —
+ *   in which case it is a warning.
+ *
+ * The room as it was is found by its path, or by its owner when the owner moved (a room's id path
+ * changes with it); a room that did not exist has nothing to compare with, so all of it is new. Shapes
+ * moved into the room from elsewhere are not in the room as it was, so what they bring is new there.
+ */
+function judgedAgainst(file: DraftDocument, graph: Graph, graphPath: DepthPath, focus: ReadonlySet<string> | undefined, explicit: ReadonlySet<string>, ctx: ReturnType<typeof measureContext>): QualityReport {
+  const after = settleCosmetic(checkQuality(graph.nodes, asDrawn(graph.edges), ctx, focus, explicit));
+  const crowding = denseCrossings(legibilityOf(graph.nodes, graph.edges), visibleEdges(graph.edges).length);
+  const errors = crowding ? [...after.errors, crowding] : after.errors;
+  if (!errors.length) return after;
+  const was = viewOf(file, graphPath) ?? roomOwnedBy(file, graphPath[graphPath.length - 1]);
+  if (!was) return { errors, warnings: after.warnings };
+  const existed = new Set([...was.nodes.map((n) => n.id), ...was.edges.map((e) => e.id)]);
+  const wasFocus = focus && new Set([...focus].filter((id) => existed.has(id)));
+  const before = settleCosmetic(checkQuality(was.nodes, asDrawn(was.edges), ctx, wasFocus, explicit)).errors;
+  const crowdedBefore = crowding && denseCrossings(legibilityOf(was.nodes, was.edges), visibleEdges(was.edges).length);
+  const baseline = crowdedBefore ? [...before, crowdedBefore] : before;
+  const { added, worse, kept } = newProblems(baseline, errors);
+  const brought = [...added, ...worse];
+  const critical = brought.filter((issue) => CRITICAL.has(issue.kind));
+  const lighter = weightOf(errors) < weightOf(baseline);
+  const refused = lighter ? critical : brought;
+  const excused = lighter ? brought.filter((issue) => !CRITICAL.has(issue.kind)) : [];
+  return {
+    errors: refused,
+    warnings: [
+      ...after.warnings,
+      ...kept.map((issue) => ({ ...issue, message: `${issue.message.replace(/\.$/, '')} (already there before this change).` })),
+      ...excused.map((issue) => ({ ...issue, message: `${issue.message.replace(/\.$/, '')} (left by this change, which cleared more than it left).` })),
+    ],
+  };
+}
+
+/** The inside view owned by `owner` in `file`, wherever it is: a room keeps its owner when its path changes. */
+function roomOwnedBy(file: DraftDocument, owner: string | undefined): Graph | undefined {
+  if (owner === undefined) return undefined;
+  const rooms = roomsOf(file).filter((room) => room.path[room.path.length - 1] === owner);
+  return rooms.length === 1 ? rooms[0]!.graph : undefined;
+}
+
+/** Work the caption repair of an edit may spend: a budget, not a clock (`withBudget`). */
+const EDIT_CAPTION_WORK = 3_000;
+
+/**
+ * The edited rooms of `nextFile` with the words of what the request touched moved clear where they
+ * can be: connectors it touched, or that meet a shape it touched. Words placed before the request
+ * (`captionAt` in `file`) are the person's, or an earlier repair's, and stay. No shape is nudged. A
+ * room whose repair would leave more wrong with what is drawn than it found is kept as it was.
+ */
+function repairEditedCaptions(file: DraftDocument, nextFile: DraftDocument, touched: ReadonlySet<string>, explicit: ReadonlySet<string>, ctx: ReturnType<typeof measureContext>): { file: DraftDocument; moved: number } {
+  const placedBefore = new Set<string>();
+  walkGraphs(file, (graph) => {
+    for (const edge of graph.edges) if (edge.captionAt !== undefined) placedBefore.add(edge.id);
+  });
+  const rooms: { path: DepthPath; edges: Set<string> }[] = [];
+  walkGraphs(nextFile, (graph, graphPath) => {
+    const original = viewOf(file, graphPath);
+    if (original?.nodes === graph.nodes && original?.edges === graph.edges) return;
+    const edges = new Set(graph.edges.filter((e) => touched.has(e.id) || touched.has(e.source) || touched.has(e.target)).map((e) => e.id));
+    if (edges.size) rooms.push({ path: graphPath, edges });
+  });
+  if (!rooms.length) return { file: nextFile, moved: 0 };
+  const structural = (g: Graph) => weightOf(checkQuality(g.nodes, asDrawn(g.edges), ctx, undefined, explicit).errors.filter(isStructural));
+  return withBudget({ work: EDIT_CAPTION_WORK }, () => {
+    let out = nextFile;
+    let moved = 0;
+    for (const { path: at, edges } of rooms) {
+      const room = viewOf(out, at);
+      if (!room) continue;
+      const repair = repairCaptions(room, undefined, { edges, frozen: placedBefore, nudge: false, titles: boundaryHeaderRows(room.nodes, ctx) });
+      if (repair.view === room || structural(repair.view) > structural(room)) continue;
+      out = embed(out, at, { ...room, nodes: repair.view.nodes, edges: repair.view.edges });
+      moved += repair.captions.length + repair.reattached.length;
+    }
+    return { file: out, moved };
+  }).value;
 }
 
 /**
@@ -794,7 +1038,7 @@ function readEnds(r: Reader, view: DraftDocument, edge: DraftEdge, set: Json, at
   }
   const same = view.edges.filter((e) => e.id !== edge.id && e.source === source && e.target === target);
   if (semantic !== 'compensates' && same.some((candidate) => candidate.semantic !== 'compensates')) {
-    r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${source}" to "${target}"; merge the labels or draw the reverse direction`);
+    r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${source}" to "${target}"; draw it once and tell each exchange in a flow step's caption, or draw the reverse direction`);
     return undefined;
   }
   return { source, target };
@@ -807,16 +1051,19 @@ function readEnds(r: Reader, view: DraftDocument, edge: DraftEdge, set: Json, at
  */
 function repoint(view: DraftDocument, edge: DraftEdge, ends: { source: string; target: string }, direction: LayoutSpec['direction'], ctx: ReturnType<typeof measureContext>): DraftDocument {
   const reversed = ends.source === edge.target && ends.target === edge.source;
-  const moved: DraftEdge = { ...edge, source: ends.source, target: ends.target };
+  const moved: DraftEdge = withoutJoin({ ...edge, source: ends.source, target: ends.target });
   delete moved.sourceAnchor;
   delete moved.targetAnchor;
   delete moved.waypoints;
+  delete moved.captionAt;
   if (reversed) {
     // Reversing swaps the anchors with the ends, exactly as `reverseEdge` does — and keeps the line.
     if (edge.targetAnchor) moved.sourceAnchor = edge.targetAnchor;
     if (edge.sourceAnchor) moved.targetAnchor = edge.sourceAnchor;
     if (edge.waypoints) moved.waypoints = [...edge.waypoints].reverse();
+    if (edge.captionAt !== undefined) moved.captionAt = normalizeCaptionAt(1 - edge.captionAt);
   } else {
+    if (ends.source === edge.source && ends.target === edge.target && edge.captionAt !== undefined) moved.captionAt = edge.captionAt;
     // A bent line drawn to the old end would lead the new one the long way round; it routes afresh.
     if (ends.source === edge.source && ends.target === edge.target && edge.waypoints) moved.waypoints = edge.waypoints;
     if (ends.source === edge.source && edge.sourceAnchor) moved.sourceAnchor = edge.sourceAnchor;
@@ -1002,7 +1249,7 @@ function updateOne(
     if (!r.problems.empty) return undefined;
     const card = isCard(node);
     const patch: Partial<DraftNode> = {};
-    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`);
+    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`, node.evidence);
     const clear = (field: string) => set[field] === null;
     // A note's or a label's words come as text (or label); an element's or a boundary's name as label.
     const textField = set.text !== undefined ? 'text' : set.label !== undefined ? 'label' : undefined;
@@ -1037,6 +1284,21 @@ function updateOne(
       const link = readLink(r, set.link, `${at}/link`, node.type);
       if (link === null) patch.link = undefined;
       else if (link !== undefined) patch.link = link;
+    }
+    if (set.proposed !== undefined) {
+      const proposed = readProposed(r, set.proposed, `${at}/proposed`, node.type);
+      if (proposed === null) patch.proposed = undefined;
+      else if (proposed) patch.proposed = proposed;
+    }
+    if (set.owner !== undefined) {
+      const owner = readOwner(r, set.owner, `${at}/owner`, node.type);
+      if (owner === null) patch.owner = undefined;
+      else if (owner !== undefined) patch.owner = owner;
+    }
+    if (set.links !== undefined) {
+      const links = readLinks(r, set.links, `${at}/links`, node.type);
+      if (links === null) patch.links = undefined;
+      else if (links !== undefined) patch.links = links;
     }
     if (clear('color')) patch.accent = undefined;
     else if (set.color !== undefined) {
@@ -1171,7 +1433,12 @@ function updateOne(
     refuseOutOfScope(r, at, outOfScope(scope, [id], 'edges'));
     if (!r.problems.empty) return undefined;
     const patch: Partial<DraftEdge> = {};
-    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`);
+    if (set.evidence !== undefined) patch.evidence = set.evidence === null ? undefined : readEvidence(r, set.evidence, `${at}/evidence`, edge.evidence);
+    if (set.proposed !== undefined) {
+      const proposed = readProposed(r, set.proposed, `${at}/proposed`);
+      if (proposed === null) patch.proposed = undefined;
+      else if (proposed) patch.proposed = proposed;
+    }
     if (set.label === null) patch.label = undefined;
     else if (set.label !== undefined) patch.label = r.text(set.label, `${at}/label`, AGENT_LIMITS.relationshipLabelLength, { singleLine: true });
     if (set.semantic !== undefined) {
@@ -1292,8 +1559,13 @@ function updateOne(
     }
     // Steps are only rebuilt when given — and even then each keeps its id, its extra highlights and
     // its camera when its relationship is still there, so a small edit never resets a flow's details.
+    if (set.buildUp !== undefined) {
+      const buildUp = r.bool(set.buildUp, `${at}/buildUp`);
+      if (buildUp) flow.buildUp = true;
+      else if (buildUp === false) delete flow.buildUp;
+    }
     if (set.steps !== undefined) {
-      const steps = flowStepsFor(r, set.steps, `${at}/steps`, existing, lightableIn(view));
+      const steps = flowStepsFor(r, set.steps, `${at}/steps`, existing, lightableIn(view), view.nodes);
       if (steps) flow.steps = steps;
     }
     if (set.variantOf === null) delete flow.variantOf;
@@ -1353,9 +1625,87 @@ function grownInPlace(view: DraftDocument, node: DraftNode, width: number, heigh
 }
 
 /**
- * Adds new elements without moving existing ones: the new part is laid out on its own, then placed
- * as one block beside the existing element it connects to most — inside that element's boundary
- * when the new elements belong there, which grows to hold them.
+ * The parts one add's new elements are placed as: each set of new elements that are connected to one
+ * another, in the order the existing elements they hang off stand along the reading direction.
+ *
+ * An add was placed as one block beside the one element it connected to most. Three new shapes for
+ * three different elements (a cache for the app, a provider and a queue for the API) were laid out
+ * as a row of strangers and set down wherever a row that long was free, a screen away from all
+ * three, with a connector trailing back to each.
+ */
+function partsOf(view: DraftDocument, room: RoomSpec, direction: LayoutSpec['direction']): RoomSpec[] {
+  const fresh = [...room.nodes.map((n) => n.id), ...room.groups.map((g) => g.id)];
+  if (fresh.length < 2 || view.nodes.length === 0) return [room];
+  const existing = new Map(view.nodes.map((n) => [n.id, n]));
+  const leader = new Map(fresh.map((id) => [id, id]));
+  const find = (id: string): string => {
+    let at = id;
+    while (leader.get(at) !== at) at = leader.get(at) as string;
+    return at;
+  };
+  const join = (a: string, b: string | undefined) => {
+    if (b !== undefined && leader.has(a) && leader.has(b)) leader.set(find(a), find(b));
+  };
+  for (const e of room.relationships) join(e.from, e.to);
+  for (const n of room.nodes) join(n.id, n.group);
+  for (const g of room.groups) join(g.id, g.parent);
+
+  // Each connected set's host: the existing element most of its connectors run to. Between equals,
+  // the one that feeds it (the set goes downstream of what calls it), then by id.
+  const reach = new Map<string, Map<string, { count: number; feeds: number }>>();
+  const loose: RoomSpec['relationships'] = [];
+  for (const e of room.relationships) {
+    const inside = leader.has(e.from) ? e.from : leader.has(e.to) ? e.to : undefined;
+    if (inside === undefined) {
+      loose.push(e);
+      continue;
+    }
+    const outside = inside === e.from ? e.to : e.from;
+    if (leader.has(outside) || !existing.has(outside)) continue;
+    const hosts = reach.get(find(inside)) ?? new Map<string, { count: number; feeds: number }>();
+    const host = hosts.get(outside) ?? { count: 0, feeds: 0 };
+    hosts.set(outside, { count: host.count + 1, feeds: host.feeds + (outside === e.from ? 1 : 0) });
+    reach.set(find(inside), hosts);
+  }
+  const hostOf = (set: string) =>
+    [...(reach.get(set) ?? [])].sort((a, b) => b[1].count - a[1].count || b[1].feeds - a[1].feeds || (a[0] < b[0] ? -1 : 1))[0]?.[0];
+
+  // One part per connected set, each placed in turn: a second new target of one service finds the
+  // first already there and joins it (`addBlock`'s line), as a row of that service's targets. Laid
+  // out together they were two strangers side by side along the flow, one reading as the other's.
+  const blocks = new Map<string, { host?: string; ids: Set<string> }>();
+  for (const id of fresh) {
+    const set = find(id);
+    const host = hostOf(set);
+    const block = blocks.get(set) ?? { ...(host ? { host } : {}), ids: new Set<string>() };
+    block.ids.add(id);
+    blocks.set(set, block);
+  }
+  if (blocks.size < 2 && !loose.length) return [room];
+  const along = (block: { host?: string }) => {
+    const host = block.host ? existing.get(block.host) : undefined;
+    return host ? (direction === 'right' ? host.x : host.y) : Number.POSITIVE_INFINITY;
+  };
+  const ordered = [...blocks.values()].sort((a, b) => along(a) - along(b));
+  const empty = { flows: [], notes: [], sequences: [] };
+  const parts: RoomSpec[] = ordered.map((block) => ({
+    ...room,
+    ...empty,
+    nodes: room.nodes.filter((n) => block.ids.has(n.id)),
+    groups: room.groups.filter((g) => block.ids.has(g.id)),
+    relationships: room.relationships.filter((e) => block.ids.has(e.from) || block.ids.has(e.to)),
+  }));
+  // Connectors between elements that were both there already belong to no block.
+  if (loose.length) parts.push({ ...room, ...empty, nodes: [], groups: [], relationships: loose });
+  // Flows, notes and sequences may be about anything this add brought: they go in once it is all there.
+  const last = parts[parts.length - 1] as RoomSpec;
+  parts[parts.length - 1] = { ...last, flows: room.flows, notes: room.notes, sequences: room.sequences };
+  return parts;
+}
+
+/**
+ * Adds new elements without moving existing ones, each part of them (`partsOf`) beside the existing
+ * element it belongs with.
  */
 function addToView(
   view: DraftDocument,
@@ -1364,6 +1714,44 @@ function addToView(
   ctx: ReturnType<typeof measureContext>,
   touched: Set<string>,
   advisories: string[],
+  madeRoom: MadeRoom[] = [],
+): DraftDocument {
+  let next = view;
+  for (const part of partsOf(view, room, layout.direction)) next = addBlock(next, part, layout, ctx, touched, advisories, madeRoom);
+  return next;
+}
+
+/** One place to try a new part: beside `host`, reading `direction`. */
+interface Attempt {
+  host?: string;
+  direction: LayoutSpec['direction'];
+  /** Only straight ahead of the host, on its line (`placeBlock`'s `ahead`). */
+  squarely?: boolean;
+  /** Only on the end of the line the host's other targets stand in: past `node`, or before it. */
+  beside?: { node: DraftNode; before: boolean; gap: number };
+  /** The view with a gap opened for the part (`roomFor`): it is placed in this, not in the view as it was. */
+  room?: DraftDocument;
+  /** The part is laid out across the reading direction though it is placed along it: a step with
+   *  something hanging off it goes into a path with the step on the line and the rest beside it. */
+  turned?: boolean;
+}
+
+/** How far an add may slide what is past a new step to make room for it: further is an arrange. */
+const MOST_ROOM = 480;
+
+/**
+ * Adds one part of an add: laid out on its own, then placed as one block beside the existing
+ * element it connects to most — inside that element's boundary when the new elements belong there,
+ * which grows to hold them.
+ */
+function addBlock(
+  view: DraftDocument,
+  room: RoomSpec,
+  layout: LayoutSpec,
+  ctx: ReturnType<typeof measureContext>,
+  touched: Set<string>,
+  advisories: string[],
+  madeRoom: MadeRoom[],
 ): DraftDocument {
   const existingIds = new Set(view.nodes.map((n) => n.id));
   const newIds = new Set([...room.nodes.map((n) => n.id), ...room.groups.map((g) => g.id), ...room.notes.map((n) => n.id), ...room.sequences.map((s) => s.id)]);
@@ -1396,26 +1784,147 @@ function addToView(
   };
   // Into an empty view, the flows that come with it say what the main path is (see `arrangeFreshRoom`).
   const fresh = view.nodes.length === 0 && bridging.length === 0;
-  const block = spec.nodes.length || spec.groups.length ? (fresh ? arrangeFreshRoom({ ...spec, flows: room.flows }, layout, ctx) : placeRoom(spec, layout, ctx)) : undefined;
-  if (block) advisories.push(...block.advisories);
+  // Laid out along the direction it is placed in: tried across the flow, a part of two is turned
+  // too, where it used to be set down across the flow still standing along it.
+  const hasBlock = spec.nodes.length > 0 || spec.groups.length > 0;
+  const blocks = new Map<LayoutSpec['direction'], PlacedRoom>();
+  const blockFor = (direction: LayoutSpec['direction']): PlacedRoom | undefined => {
+    if (!hasBlock) return undefined;
+    let made = blocks.get(direction);
+    if (!made) {
+      const turned = { ...layout, direction };
+      made = fresh ? arrangeFreshRoom({ ...spec, flows: room.flows }, turned, ctx) : placeRoom(spec, turned, ctx);
+      blocks.set(direction, made);
+    }
+    return made;
+  };
   // The existing elements the new part connects to, most connections first: where it may go.
   const weight = new Map<string, number>();
+  const feeds = new Map<string, number>();
   for (const e of bridging) {
     const outside = existingIds.has(e.from) ? e.from : e.to;
     weight.set(outside, (weight.get(outside) ?? 0) + 1);
+    if (outside === e.from && newIds.has(e.to)) feeds.set(outside, (feeds.get(outside) ?? 0) + 1);
   }
-  const hosts = [...weight.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([id]) => id);
+  // Between equals, the one that feeds the new part: it goes downstream of what calls it. By id
+  // alone, a gateway added between an app and its API was hosted by the API (a before w) and set
+  // down upstream of it, behind the app that calls it.
+  const hosts = [...weight.entries()].sort((a, b) => b[1] - a[1] || (feeds.get(b[0]) ?? 0) - (feeds.get(a[0]) ?? 0) || (a[0] < b[0] ? -1 : 1)).map(([id]) => id);
 
-  /** The new part set beside `host` (reading `direction`), and every connector to it anchored. */
-  const placeWith = (host: string | undefined, direction: LayoutSpec['direction'], notes: string[]): DraftDocument => {
+  /** Whether the new part feeds `host` more than it is fed by it: it then goes upstream of it. */
+  const feedsHost = (host: string | undefined) => bridging.filter((e) => e.to === host).length > bridging.filter((e) => e.from === host).length;
+
+  /**
+   * The ends of the line `host`'s other targets stand in (its callers, for a part that feeds it):
+   * the nearest ones ahead of it that share a stretch of the reading direction. The end the host
+   * stands nearer comes first, so the line stays under it.
+   */
+  const lineEnds = (host: string): NonNullable<Attempt['beside']>[] => {
+    const hostNode = view.nodes.find((n) => n.id === host);
+    if (!hostNode) return [];
+    const upstream = feedsHost(host);
+    const right = layout.direction === 'right';
+    const start = (n: DraftNode) => (right ? n.x : n.y);
+    const end = (n: DraftNode) => (right ? n.x + n.width : n.y + n.height);
+    const across = (n: DraftNode) => (right ? n.y + n.height / 2 : n.x + n.width / 2);
+    const byId = new Map(view.nodes.map((n) => [n.id, n]));
+    const ahead = [
+      ...new Set(
+        view.edges
+          .filter((e) => (upstream ? e.target : e.source) === host)
+          .map((e) => byId.get(upstream ? e.source : e.target))
+          .filter((n): n is DraftNode => !!n && n.id !== host && n.type !== 'group' && (upstream ? end(n) <= start(hostNode) : start(n) >= end(hostNode))),
+      ),
+    ];
+    if (!ahead.length) return [];
+    const nearest = ahead.reduce((a, b) => (Math.abs(start(b) - start(hostNode)) < Math.abs(start(a) - start(hostNode)) ? b : a));
+    const line = ahead.filter((n) => start(n) < end(nearest) && end(n) > start(nearest)).sort((a, b) => across(a) - across(b));
+    const first = line[0] as DraftNode;
+    const last = line[line.length - 1] as DraftNode;
+    // As far apart as the line's own shapes stand, within reason; a line of one is given the usual gap.
+    const second = line[line.length - 2];
+    const between = second ? (right ? last.y - second.y - second.height : last.x - second.x - second.width) : spacingOf(layout).sibling;
+    const gap = Math.max(32, Math.min(120, Math.round(between)));
+    const ends = [{ node: last, before: false, gap }, { node: first, before: true, gap }];
+    return across(hostNode) < (across(first) + across(last)) / 2 ? ends.reverse() : ends;
+  };
+
+  /**
+   * The view with a gap opened for a step put into a path, or nothing when the part is not one.
+   *
+   * A part is a step when `host` calls it and it calls an element that was already there, ahead of
+   * the host along the reading direction and on its line. Between two shapes a caption apart there
+   * is no room for it, and since nothing that exists moves for an add, it was set down beside the
+   * path with the path doubling back through it: a gateway added between an app and its API stood
+   * above the API. Everything from the element ahead onward slides along by what the step needs
+   * (`makeRoom`: the editor's own Make room, which stretches a boundary the line passes through
+   * and stops at a position-locked shape), and the step goes in the gap, on the host's line.
+   * Nothing is laid out again.
+   */
+  const roomFor = (host: string): { room: DraftDocument; turned: boolean } | undefined => {
+    const from = view.nodes.find((n) => n.id === host);
+    if (!hasBlock || !from || feedsHost(host)) return undefined;
+    const right = layout.direction === 'right';
+    const start = (n: DraftNode) => (right ? n.x : n.y);
+    const end = (n: DraftNode) => (right ? n.x + n.width : n.y + n.height);
+    const level = (n: DraftNode) => (right ? lineOf(n).y : lineOf(n).x);
+    const deep = (n: DraftNode) => (right ? n.height : n.width);
+    const byId = new Map(view.nodes.map((n) => [n.id, n]));
+    // What the part goes on to call, among what was there: the nearest ahead of the host, on its line.
+    const ahead = bridging
+      .filter((e) => newIds.has(e.from) && existingIds.has(e.to) && e.to !== host)
+      .map((e) => byId.get(e.to))
+      .filter((n): n is DraftNode => !!n && n.type !== 'group' && start(n) >= end(from) && Math.abs(level(n) - level(from)) <= Math.max(deep(n), deep(from)) / 2)
+      .sort((a, b) => start(a) - start(b))[0];
+    if (!ahead) return undefined;
+    // The step itself is what stands between the two: every new shape on the way from the host to
+    // the element ahead. Anything else the part brings (what the step calls on the side) hangs
+    // across the flow, so the part is laid out across it and only the step is on the line.
+    const onward = new Map<string, string[]>();
+    for (const e of room.relationships) onward.set(e.from, [...(onward.get(e.from) ?? []), e.to]);
+    const reaches = (id: string, seen = new Set<string>()): boolean =>
+      id === ahead.id || (!seen.has(id) && newIds.has(id) && (seen.add(id), (onward.get(id) ?? []).some((next) => reaches(next, seen))));
+    const turned = spec.nodes.some((n) => !reaches(n.id));
+    const block = blockFor(turned ? (right ? 'down' : 'right') : layout.direction) as PlacedRoom;
+    const along = right ? Math.max(...block.nodes.map((n) => n.x + n.width)) - Math.min(...block.nodes.map((n) => n.x)) : Math.max(...block.nodes.map((n) => n.y + n.height)) - Math.min(...block.nodes.map((n) => n.y));
+    // A caption's gap before the step and one after, as an arrangement leaves between two shapes.
+    const lookup = new Map([...view.nodes, ...block.nodes].map((node) => [node.id, node]));
+    const captionRoom = Math.max(0, ...bridging.map((e) => {
+      const s = lookup.get(e.from);
+      const t = lookup.get(e.to);
+      return s && t ? edgeLabelSize(connectorFor(e, s, t, []), s, t, ctx).width : 0;
+    }));
+    const gap = Math.max(72, captionRoom + 40);
+    const delta = Math.round(along + gap * 2 - (start(ahead) - end(from)));
+    if (delta <= 0 || delta > MOST_ROOM) return undefined;
+    const axis = right ? 'x' : 'y';
+    const next = makeRoom(view, { axis, at: start(ahead), delta });
+    const moved = next.nodes.find((n) => n.id === ahead.id);
+    // Cut short by a locked shape: half a gap is no gap, and the part goes beside as it used to.
+    if (!moved || start(moved) - start(ahead) < delta) {
+      const held = view.nodes.filter((n) => n.held === true).map((n) => `"${n.text?.trim() || n.id}"`);
+      if (held.length) advisories.push(`No room was made for the new step between "${from.text?.trim() || from.id}" and "${ahead.text?.trim() || ahead.id}": ${held.slice(0, 3).join(', ')} ${held.length > 1 ? 'are' : 'is'} position-locked and would not move. It was placed beside the path; Unlock position, in ⌘K, frees ${held.length > 1 ? 'them' : 'it'}.`);
+      return undefined;
+    }
+    return { room: next, turned };
+  };
+
+  /**
+   * The new part set beside its host (reading `direction`), and every connector to it anchored.
+   * `undefined` when the attempt names one spot (`squarely`, `beside`) and it is taken.
+   */
+  const placeWith = (attempt: Attempt, notes: string[]): DraftDocument | undefined => {
+    const { host, direction } = attempt;
+    const base = attempt.room ?? view;
+    const block = blockFor(attempt.turned ? (direction === 'right' ? 'down' : 'right') : direction);
     const placedNodes: DraftNode[] = [];
     if (block) {
-      const hostNode = host ? view.nodes.find((n) => n.id === host) : undefined;
+      const hostNode = host ? base.nodes.find((n) => n.id === host) : undefined;
       const minX = Math.min(...block.nodes.map((n) => n.x));
       const minY = Math.min(...block.nodes.map((n) => n.y));
       const size = { width: Math.max(...block.nodes.map((n) => n.x + n.width)) - minX, height: Math.max(...block.nodes.map((n) => n.y + n.height)) - minY };
       // Far enough from the host for the widest caption on a connector into the block to sit clear.
-      const lookup = new Map([...view.nodes, ...block.nodes].map((node) => [node.id, node]));
+      const lookup = new Map([...base.nodes, ...block.nodes].map((node) => [node.id, node]));
       const captionRoom = Math.max(
         0,
         ...bridging.map((e) => {
@@ -1425,18 +1934,24 @@ function addToView(
         }),
       );
       const gap = Math.max(72, captionRoom + 40);
-      const feedsHost = bridging.filter((e) => e.to === host).length > bridging.filter((e) => e.from === host).length;
       const touching = bridging.filter((e) => e.from === host || e.to === host).map((e) => block.nodes.find((n) => n.id === (e.from === host ? e.to : e.from)))[0];
       const meets = touching ? lineOf(touching) : undefined;
-      const origin =
-        (hostNode ? placeBlock(view, hostNode, size, direction, hostGroup, gap, feedsHost, [], meets && { x: meets.x - minX, y: meets.y - minY }) : undefined) ?? freeOriginFor(view, size);
+      const lead = meets && { x: meets.x - minX, y: meets.y - minY };
+      const spot = attempt.beside
+        ? // On the end of the line its host's other targets stand in, across the flow, level with them.
+          placeBlock(base, attempt.beside.node, size, direction === 'right' ? 'down' : 'right', hostGroup, attempt.beside.gap, attempt.beside.before, [], lead, 'ahead')
+        : hostNode
+          ? placeBlock(base, hostNode, size, direction, hostGroup, gap, feedsHost(host), [], lead, attempt.squarely ? 'ahead' : 'square')
+          : undefined;
+      if (!spot && (attempt.beside || attempt.squarely)) return undefined;
+      const origin = spot ?? freeOriginFor(base, size);
       for (const n of block.nodes) {
         const moved = { ...n, x: Math.round(n.x - minX + origin.x), y: Math.round(n.y - minY + origin.y) };
         if (!moved.parentId && hostGroup && intoExisting.some((s) => s.id === n.id)) moved.parentId = hostGroup;
         placedNodes.push(moved);
       }
     }
-    let candidate: DraftDocument = { ...view, nodes: [...view.nodes, ...placedNodes], edges: [...view.edges, ...(block?.edges.map((e) => ({ ...e })) ?? [])] };
+    let candidate: DraftDocument = { ...base, nodes: [...base.nodes, ...placedNodes], edges: [...base.edges, ...(block?.edges.map((e) => ({ ...e })) ?? [])] };
     if (hostGroup) candidate = fitGroups(candidate, intoExisting[0]?.id as string);
     // Connectors between new and existing elements, anchored from where both ended up.
     const byId = new Map(candidate.nodes.map((n) => [n.id, n]));
@@ -1448,26 +1963,76 @@ function addToView(
     return { ...candidate, edges: [...candidate.edges, ...cross] };
   };
 
-  // Local repair before any refusal: beside the best-connected element in the reading direction,
-  // then across it, then beside the next ones. Only the new part ever moves; the most readable
-  // candidate is kept (the first clean one ends the search).
+  // Where the new part may go, best first. Straight ahead of the element it connects to most, on
+  // its line. Failing that, on the end of the line that element's other targets already stand in:
+  // a third subscriber goes beside the two that are there, not round the back of the topic. Then
+  // anywhere beside it (`placeBlock`), across the reading direction, and beside the next elements.
+  // Only the new part ever moves; the most readable candidate is kept (the first clean one that
+  // keeps it close ends the search).
   const other = layout.direction === 'right' ? 'down' : 'right';
-  const tries: { host?: string; direction: LayoutSpec['direction'] }[] = hosts.length
-    ? [{ host: hosts[0], direction: layout.direction }, ...(block ? [{ host: hosts[0], direction: other as LayoutSpec['direction'] }] : []), ...hosts.slice(1, 3).map((host) => ({ host, direction: layout.direction }))]
+  const main = hosts[0];
+  const opened = hasBlock && main && layout.makeRoom !== false ? roomFor(main) : undefined;
+  const tries: Attempt[] = main
+    ? [
+        ...(opened ? [{ host: main, direction: layout.direction, squarely: true, room: opened.room, turned: opened.turned }] : []),
+        ...(hasBlock ? [{ host: main, direction: layout.direction, squarely: true }, ...lineEnds(main).map((beside) => ({ host: main, direction: layout.direction, beside }))] : []),
+        { host: main, direction: layout.direction },
+        ...(hasBlock ? [{ host: main, direction: other as LayoutSpec['direction'] }] : []),
+        ...hosts.slice(1, 3).map((host) => ({ host, direction: layout.direction })),
+      ]
     : [{ direction: layout.direction }];
   const judged = new Set([...newIds, ...room.relationships.map((e) => e.id)]);
-  let best: { view: DraftDocument; report: QualityReport; notes: string[] } | undefined;
+  // How far a candidate leaves the new part from what it connects to (`metrics.ts`): a spot that is
+  // free but a screen away, or behind the shape that calls it, is passed over for a nearer one.
+  //
+  // And what it does to the lines that were already there. A spot is free when no shape stands in
+  // it, but a connector may run through it, and that connector is then drawn another way: set down
+  // in the space a line ran over, a new shape sent that line the long way round the whole diagram
+  // and across another. Nothing judged it, since only what the edit adds is checked.
+  let usual: number | undefined;
+  let was: Legibility | undefined;
+  const wasEdges = new Set(view.edges.map((e) => e.id));
+  const strainOf = (candidate: DraftDocument) => {
+    usual ??= usualLength(view);
+    was ??= legibilityOf(view.nodes, view.edges);
+    const change = updateMetrics(view, candidate, layout.direction, usual);
+    const now = legibilityOf(candidate.nodes, candidate.edges);
+    // A new connector across an old one counts here too: a spot without the crossing is better.
+    const crossings = Math.max(0, now.crossings - was.crossings);
+    return change.farAdded.length + change.longConnectors.length + change.backward.length + change.offPath.length + disturbedBy(was, now, wasEdges).length + crossings;
+  };
+  let best: { view: DraftDocument; report: QualityReport; strain: number; notes: string[]; direction: LayoutSpec['direction']; room?: boolean } | undefined;
   for (const attempt of tries) {
     if (best && pastDeadline()) break;
     const notes: string[] = [];
-    const candidate = placeWith(attempt.host, attempt.direction, notes);
+    const candidate = placeWith(attempt, notes);
+    if (!candidate) continue;
     if (tries.length === 1) {
-      best = { view: candidate, report: { errors: [], warnings: [] }, notes };
+      best = { view: candidate, report: { errors: [], warnings: [] }, strain: 0, notes, direction: attempt.direction };
       break;
     }
     const report = checkQuality(candidate.nodes, candidate.edges, ctx, judged);
-    if (!best || isBetterReport(report, best.report)) best = { view: candidate, report, notes };
-    if (isClean(report)) break;
+    const strain = strainOf(candidate);
+    // Readable first, as ever; between two as readable, the one that keeps the new part close.
+    if (!best || isBetterReport(report, best.report) || (!isBetterReport(best.report, report) && strain < best.strain)) best = { view: candidate, report, strain, notes, direction: attempt.turned ? other : attempt.direction, ...(attempt.room ? { room: true } : {}) };
+    if (isClean(report) && strain === 0) break;
+  }
+  const block = blockFor(best!.direction);
+  if (block) advisories.push(...block.advisories);
+  // Room was made: what slid is part of this change, judged with it and listed in its receipt.
+  if (best!.room) {
+    const was = new Map(view.nodes.map((n) => [n.id, n]));
+    const slid = best!.view.nodes.filter((n) => {
+      const before = was.get(n.id);
+      return before && (before.x !== n.x || before.y !== n.y || before.width !== n.width || before.height !== n.height);
+    });
+    for (const n of slid) touched.add(n.id);
+    const first = slid.find((n) => n.type !== 'group');
+    const before = first ? was.get(first.id) : undefined;
+    if (first && before) {
+      const right = layout.direction === 'right';
+      madeRoom.push({ axis: right ? 'x' : 'y', delta: right ? first.x - before.x : first.y - before.y, moved: slid.map((n) => n.id) });
+    }
   }
   advisories.push(...best!.notes);
   let next = best!.view;
@@ -1520,7 +2085,7 @@ function addToView(
 
   // Flows (they may use new and existing connectors alike). variantOf is linked in a second pass,
   // once every flow in this batch has been added — its target may be another flow added right here.
-  next = { ...next, flows: [...next.flows, ...room.flows.map(flowFromSpec)] };
+  next = { ...next, flows: [...next.flows, ...room.flows.map((spec) => settleInside(flowFromSpec(spec), next.nodes, advisories))] };
   for (const f of room.flows) {
     if (!f.variantOf) continue;
     next = setFlowVariantOf(next, f.id, f.variantOf);
@@ -1555,6 +2120,20 @@ function updateOpenPointOp(r: Reader, view: DraftDocument, id: string, set: Json
   if (set.resolution !== undefined) {
     const resolution = set.resolution === null ? '' : r.text(set.resolution, `${at}/resolution`, AGENT_LIMITS.openPointContextLength);
     if (resolution !== undefined) next = setOpenPointResolution(next, id, resolution);
+  }
+  if (set.reply !== undefined) {
+    // A reply goes after the others, unsigned: the agent is not a person in the discussion, and the
+    // proposal's review is where it is said whose change it is. Its id marks it as written by no
+    // device, so no device offers to edit it as its own.
+    const text = r.text(set.reply, `${at}/reply`, LIMITS.maxOpenPointReplyLength, { required: true });
+    const point = next.openPoints.find((p) => p.id === id);
+    if (text !== undefined && point) {
+      if ((point.replies?.length ?? 0) >= LIMITS.maxOpenPointReplies) r.problems.add('LIMIT_EXCEEDED', `${at}/reply`, `an open point holds at most ${LIMITS.maxOpenPointReplies} replies`);
+      else {
+        const reply = createReply(text, { tag: 'agent' });
+        if (reply) next = addOpenPointReply(next, id, reply);
+      }
+    }
   }
   if (set.about !== undefined) {
     const raw = typeof set.about === 'string' ? [set.about] : r.array(set.about, `${at}/about`, AGENT_LIMITS.openPointTargets);
@@ -1699,6 +2278,31 @@ function updateAttachmentOp(
 }
 
 /**
+ * A new flow's steps that go inside an element, held to what the view is now that it is placed: an
+ * element that cannot hold an inside keeps the step and loses the way in, said as an advisory (the
+ * rest of the flow is good); a flow named that its inside view has not got is kept and said too,
+ * since the presentation shows the whole inside view until there is one.
+ */
+function settleInside(flow: DraftFlow, nodes: readonly DraftNode[], advisories: string[]): DraftFlow {
+  if (!flow.steps.some((step) => step.enter)) return flow;
+  const steps = flow.steps.map((step, index) => {
+    if (!step.enter) return step;
+    const node = nodes.find((candidate) => candidate.id === step.enter!.nodeId);
+    if (!node || !(hasInside(node) || canCreateInside(node))) {
+      advisories.push(`Step ${index + 1} of flow "${flow.id}" does not go inside "${step.enter.nodeId}": only a service or a component has an inside view.`);
+      const { enter: _dropped, ...rest } = step;
+      return rest;
+    }
+    const flowId = step.enter.flowId;
+    if (flowId && !node.inside?.flows.some((inner) => inner.id === flowId)) {
+      advisories.push(`Step ${index + 1} of flow "${flow.id}" names flow "${flowId}", which is not inside "${node.id}" yet: presenting shows that inside view as a whole until it is.`);
+    }
+    return step;
+  });
+  return { ...flow, steps };
+}
+
+/**
  * A flow's new step list, read against the steps it has, in the forms `read_diagram` writes:
  *
  * - a relationship id, or `{relationship, caption?, highlight?, pinnedView?}`: a step whose
@@ -1709,10 +2313,18 @@ function updateAttachmentOp(
  *   the same field rules (`spotlight` is that step's extras);
  * - `{spotlight: [ids], caption?}`: a new step with no relationship, lighting just those.
  *
- * `pinnedView: false` drops a camera a person pinned on the step (the Flows panel's Pin view), so the
- * presentation frames what it lights again; `true` only keeps one — a view is pinned in the app.
+ * `pinnedView: false` drops a view a person pinned on the step (the Flows panel's Pin this view,
+ * held as a `frame`, or as a `viewport` by an older build), so the presentation frames what it
+ * lights again; `true` only keeps one — a view is pinned in the app.
+ *
+ * `note` is what the presenter wants to remember to say (`null` clears it): part of the diagram,
+ * read by anyone who has it, and listed in full in the review. `inside: {shape, flow?}` sends the
+ * step inside an element of this view (`null` keeps it outside): the element must be able to hold
+ * an inside, and a flow named must be one of its inside view's — except sent back as it was read,
+ * which is kept as it is: a flow deleted since is the app's to show for what it is, not an agent's
+ * to repair.
  */
-function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, known: Lightable): DraftFlowStep[] | undefined {
+function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, known: Lightable, nodes: readonly DraftNode[]): DraftFlowStep[] | undefined {
   const items = r.array(raw, at, AGENT_LIMITS.stepsPerFlow);
   if (!Array.isArray(raw)) return undefined;
   const unused = [...flow.steps];
@@ -1744,10 +2356,50 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       delete base.extraEdgeIds;
       Object.assign(base, extrasOf(lit));
     }
+    if (step.note === null) delete base.note;
+    else if (step.note !== undefined) {
+      const note = r.text(step.note, `${stepAt}/note`, AGENT_LIMITS.stepNoteLength);
+      if (note) base.note = note;
+    }
+    if (step.inside === null) delete base.enter;
+    else if (step.inside !== undefined) {
+      const inside = r.object(step.inside, `${stepAt}/inside`, ['shape', 'flow']);
+      if (!inside) return false;
+      const shape = typeof inside.shape === 'string' ? inside.shape : undefined;
+      const flowId = typeof inside.flow === 'string' ? inside.flow : undefined;
+      if (inside.flow !== undefined && flowId === undefined) {
+        r.problems.add('INVALID_INPUT', `${stepAt}/inside/flow`, 'must be the id of a flow of that element\'s inside view');
+        return false;
+      }
+      // As it was read: kept as it is, whatever has become of the flow it names.
+      const unchanged = base.enter !== undefined && base.enter.nodeId === shape && base.enter.flowId === flowId;
+      if (!unchanged) {
+        const node = shape ? nodes.find((candidate) => candidate.id === shape) : undefined;
+        if (!node || !(hasInside(node) || canCreateInside(node))) {
+          r.problems.add('INVALID_REFERENCE', `${stepAt}/inside/shape`, node ? `"${shape}" has no inside view: only a service or a component does` : shape ? `no element "${shape}" in this view` : 'must be an element id');
+          return false;
+        }
+        const flows = node.inside?.flows ?? [];
+        if (flowId !== undefined && !flows.some((inner) => inner.id === flowId)) {
+          const has = flows.length ? `its flows are ${flows.slice(0, 6).map((inner) => `"${inner.id}"`).join(', ')}${flows.length > 6 ? ', …' : ''}` : 'it has no flows yet';
+          r.problems.add('INVALID_REFERENCE', `${stepAt}/inside/flow`, `no flow "${flowId}" inside "${shape}" (${has}); leave flow out to show the inside view as a whole`);
+          return false;
+        }
+        base.enter = { nodeId: node.id, ...(flowId ? { flowId } : {}) };
+      }
+    }
+    if (step.show === null) delete base.show;
+    else if (step.show !== undefined) {
+      const show = r.oneOf(step.show, `${stepAt}/show`, STEP_SHOWS);
+      if (!show) return false;
+      base.show = show;
+    }
     if (step.pinnedView !== undefined) {
       const pinned = r.bool(step.pinnedView, `${stepAt}/pinnedView`);
-      if (pinned === false) delete base.viewport;
-      else if (pinned && !base.viewport) {
+      if (pinned === false) {
+        delete base.viewport;
+        delete base.frame;
+      } else if (pinned && !base.viewport && !base.frame) {
         r.problems.add('INVALID_INPUT', `${stepAt}/pinnedView`, 'only a person pins a camera view, in the app; leave pinnedView out (the presentation frames what the step lights)');
         return false;
       }
@@ -1759,7 +2411,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
     const step = typeof item === 'string' ? { relationship: item } : r.object(item, stepAt);
     if (!step) return;
     if (step.frame !== undefined || step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'pinnedView']);
+      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'show', 'pinnedView']);
       let base: DraftFlowStep;
       if (step.frame !== undefined) {
         const frame = typeof step.frame === 'string' ? unused.find((s) => s.id === step.frame && !s.edgeId) : undefined;
@@ -1785,14 +2437,14 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       }
       if (!details(step, stepAt, base, 'spotlight')) return;
       // A step that lights nothing is skipped by the presentation; refuse it rather than store it.
-      if (!base.extraNodeIds?.length && !base.extraEdgeIds?.length && !base.viewport) {
+      if (!base.extraNodeIds?.length && !base.extraEdgeIds?.length && !base.viewport && !base.frame && !base.enter) {
         r.problems.add('INVALID_INPUT', `${stepAt}/spotlight`, 'a step without a relationship needs at least one id to light');
         return;
       }
       out.push(base);
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'pinnedView']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'show', 'pinnedView']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');
@@ -1836,6 +2488,7 @@ function automaticRoute(view: DraftDocument, id: string): DraftDocument {
   delete fresh.sourceAnchor;
   delete fresh.targetAnchor;
   delete fresh.routeMode;
+  delete fresh.captionAt;
   return { ...view, edges: view.edges.map((e) => (e.id === id ? fresh : e)) };
 }
 

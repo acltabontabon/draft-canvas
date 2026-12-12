@@ -5,8 +5,8 @@
  * changes, bump `CURRENT_VERSION` in `types.ts` and add one entry here that
  * takes a v(n) shaped object and returns a v(n+1) shaped one.
  *
- * On this line (1.x) the format is frozen at v34: versions 35 and up belong to Draft Canvas 2.x,
- * whose files this build refuses rather than misreads (#271).
+ * Format numbers mean one thing across both release lines (#271): 1.x is frozen at v34
+ * (`LAST_V1_FORMAT`), and 2.x continues from v35, so a number above 34 is always a 2.x file.
  */
 import { createId } from './ids';
 import { LIMITS } from './limits';
@@ -951,7 +951,66 @@ const MIGRATIONS: Record<number, Migration> = {
   // (`migrateApiToGlyph`), and the pins on the top and bottom of every shape that is one stay where
   // they were drawn (`keepGlyphPins`).
   33: everyRoom((graph) => keepGlyphPins(migrateApiToGlyph(migrateExternalToCard(graph)))),
+  // Optional `same` and `ownName` on architecture shapes: the thing a shape is a drawing of, when
+  // one thing is drawn in more than one place. A diagram without them means what it always did, and
+  // shapes that merely share a name are never made one thing by a guess. The version moves so an
+  // older build refuses the file rather than making every drawing a thing of its own on save.
+  34: (document) => document,
+  // Optional `note`, `frame` and `enter` on a flow's steps, and `buildUp` on a flow: what the
+  // presenter means to say, the part of the room a step shows, the shape it goes inside, and a
+  // picture built up as it is told. A flow without them plays as it always did. The version moves
+  // so an older build refuses the file rather than playing a walkthrough with its scenes, its
+  // steps inside and its build-up missing, and dropping them on save.
+  35: (document) => document,
+  // Optional `sources` at the root (the sources a diagram is connected to: an id and a name each),
+  // and `source`, `dirty` and `via` on an evidence entry: which source a reference was read from,
+  // whether its tree was clean, and what read it. A diagram without them means what it always did.
+  // The version moves so an older build refuses the file: it would drop every reference that names
+  // its source, and the list of sources with them, on save.
+  36: (document) => document,
+  // Optional `confirmed` on connectors: a person joined two references read from two connected
+  // sources. A diagram without it means what it always did. The version moves so an older build
+  // refuses the file rather than dropping what the person confirmed on save.
+  37: (document) => document,
+  // Optional `proposed` on shapes and connectors (a change someone sketched, not what exists),
+  // `owner` and `links` on architecture shapes, `show` on a flow's steps and `replies` on open
+  // points. A diagram without them means what it always did. The version moves so an older build
+  // refuses the file rather than reading a proposed part as one that exists and dropping the
+  // replies on save.
+  38: (document) => document,
+  // Optional `kept` on shapes and connectors (what the person keeps as drawn against the source
+  // they cite) and `leftOut` on a connected source's entry (facts of it that do not belong on this
+  // diagram). A diagram without them means what it always did. The version moves so an older build
+  // refuses the file rather than dropping what the person decided on save, and offering again every
+  // change they had already declined.
+  39: (document) => document,
+  // Optional `captionAt` on connectors (where along its line Tidy up moved a crowded caption) and
+  // `kindOrigin: 'inferred'` on shapes (a kind a suggestion took from the view around it). A diagram
+  // without them means what it always did. The version moves so an older build refuses the file
+  // rather than dropping both on save: the words falling back onto what they crowded, and an inferred
+  // kind turning into one the person picked.
+  40: (document) => document,
 };
+
+/**
+ * The last document format a 1.x build writes. 1.x is frozen there; every format after it is 2.x's.
+ * Data in this format or older is "from before 2.0": nothing replaces it without keeping its exact
+ * bytes first (see `putBody` in `storage/IndexedDbRepository.ts`).
+ */
+export const LAST_V1_FORMAT = 34;
+
+/**
+ * Whether a raw, unmigrated document is in a 1.x format: its version is absent (the oldest files
+ * carry none) or a whole number no higher than `LAST_V1_FORMAT`. Read straight off the value, with
+ * no parsing or migration, so a storage transaction can ask it synchronously. A version that is
+ * present but unreadable is not called v1: such a row cannot be opened, so nothing replaces it.
+ */
+export function isV1Format(raw: unknown): boolean {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const version: unknown = (raw as Record<string, unknown>).version;
+  if (version === undefined) return true;
+  return typeof version === 'number' && Number.isInteger(version) && version >= 1 && version <= LAST_V1_FORMAT;
+}
 
 export class UnsupportedVersionError extends Error {
   readonly version: number;

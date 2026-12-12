@@ -7,6 +7,10 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Read by the deploy to learn what is live; a cached copy would be a stale answer.
+/version.json
+  Cache-Control: no-store
+
 # frame-ancestors is ignored in the editor's CSP meta tag; enforce it at the HTTP layer.
 /*
   X-Content-Type-Options: nosniff

@@ -142,7 +142,91 @@ pub async fn recovery_read(app: AppHandle, id: String) -> Result<RecoveryText, A
 
 #[tauri::command]
 pub async fn recovery_discard(app: AppHandle, id: String) -> Result<(), AppError> {
-    run_blocking(&app, move |_, state| state.recovery.discard(&id)).await
+    run_blocking(&app, move |_, state| {
+        state.recovery.discard(&id)?;
+        // A draft that is gone is connected to nothing. One saved to a file was moved there first
+        // (`source_follow`), so there is nothing left under the draft to lose.
+        crate::sources::draft_gone(state, &id);
+        // Its library entry has nowhere to be; what was decided about it stays.
+        let _ = state.library.draft_discarded(&id);
+        Ok(())
+    })
+    .await
+}
+
+/// A quick draft in Recently deleted, as the page sees it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedDraft {
+    pub id: String,
+    pub title: String,
+    pub deleted_at_ms: u64,
+    pub expires_at_ms: u64,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct RestoredDraft {
+    pub id: String,
+}
+
+fn trash_draft(state: &AppState, id: &str) -> Result<(), AppError> {
+    state.recovery.trash(id, now_ms())?;
+    // Its library entry is unavailable and keeps what was decided, for a restore to bind again. Its
+    // connections stay: the draft may come back (`purge` is what lets them go).
+    let _ = state.library.draft_discarded(id);
+    Ok(())
+}
+
+fn deleted_drafts(state: &AppState) -> Result<Vec<DeletedDraft>, AppError> {
+    let (entries, expired) = state.recovery.deleted_list_expiring(now_ms())?;
+    // Gone for good after 30 days: connected to nothing, as after `purge`.
+    for id in &expired {
+        crate::sources::draft_gone(state, id);
+    }
+    Ok(entries
+        .into_iter()
+        .map(|e| DeletedDraft {
+            id: e.id,
+            title: e.title,
+            deleted_at_ms: e.deleted_at_ms,
+            expires_at_ms: e.expires_at_ms,
+        })
+        .collect())
+}
+
+fn restore_draft(state: &AppState, id: &str) -> Result<RestoredDraft, AppError> {
+    let to = state.recovery.restore(id)?;
+    // Best effort: the draft is back either way, and a scan finds it if this could not.
+    let _ = state.library.draft_restored(id, &to);
+    Ok(RestoredDraft { id: to })
+}
+
+fn purge_draft(state: &AppState, id: &str) -> Result<bool, AppError> {
+    let purged = state.recovery.purge(id)?;
+    if purged {
+        crate::sources::draft_gone(state, id);
+    }
+    Ok(purged)
+}
+
+#[tauri::command]
+pub async fn recovery_trash(app: AppHandle, id: String) -> Result<(), AppError> {
+    run_blocking(&app, move |_, state| trash_draft(state, &id)).await
+}
+
+#[tauri::command]
+pub async fn recovery_deleted(app: AppHandle) -> Result<Vec<DeletedDraft>, AppError> {
+    run_blocking(&app, |_, state| deleted_drafts(state)).await
+}
+
+#[tauri::command]
+pub async fn recovery_restore(app: AppHandle, id: String) -> Result<RestoredDraft, AppError> {
+    run_blocking(&app, move |_, state| restore_draft(state, &id)).await
+}
+
+#[tauri::command]
+pub async fn recovery_purge(app: AppHandle, id: String) -> Result<bool, AppError> {
+    run_blocking(&app, move |_, state| purge_draft(state, &id)).await
 }
 
 #[cfg(test)]
@@ -309,6 +393,55 @@ mod tests {
         assert_eq!(
             state.recovery.discard("../x").err().unwrap().kind,
             ErrorKind::InvalidHandle
+        );
+    }
+
+    #[test]
+    fn a_deleted_draft_is_listed_restored_and_purged_through_the_commands() {
+        let (_dir, state) = test_state();
+        write_recovery(&state, meta(Q, json!({"kind": "quick"})), b"{\"a\":1}").unwrap();
+        trash_draft(&state, Q).unwrap();
+        assert!(recovery_entries(&state).unwrap().is_empty());
+        let deleted = deleted_drafts(&state).unwrap();
+        assert_eq!(deleted.len(), 1);
+        assert_eq!(
+            (deleted[0].id.as_str(), deleted[0].title.as_str()),
+            (Q, "Sketch")
+        );
+        assert_eq!(
+            deleted[0].expires_at_ms - deleted[0].deleted_at_ms,
+            crate::recovery::RETENTION_MS
+        );
+        assert_eq!(
+            restore_draft(&state, Q).unwrap(),
+            RestoredDraft { id: Q.into() }
+        );
+        assert!(
+            !purge_draft(&state, Q).unwrap(),
+            "restored: nothing to purge"
+        );
+        assert_eq!(state.recovery.read(Q).unwrap(), "{\"a\":1}");
+        trash_draft(&state, Q).unwrap();
+        assert!(purge_draft(&state, Q).unwrap());
+        assert!(deleted_drafts(&state).unwrap().is_empty());
+        assert_eq!(
+            trash_draft(&state, F).err().unwrap().kind,
+            ErrorKind::InvalidHandle,
+            "a named file's copy is not a quick draft"
+        );
+        assert_eq!(
+            serde_json::to_value(DeletedDraft {
+                id: Q.into(),
+                title: "t".into(),
+                deleted_at_ms: 1,
+                expires_at_ms: 2,
+            })
+            .unwrap(),
+            json!({"id": Q, "title": "t", "deletedAtMs": 1, "expiresAtMs": 2})
+        );
+        assert_eq!(
+            serde_json::to_value(RestoredDraft { id: Q.into() }).unwrap(),
+            json!({"id": Q})
         );
     }
 

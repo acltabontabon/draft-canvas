@@ -9,13 +9,13 @@
  */
 import type { Snapshot as UpdateSnapshot, HostEvent as WireHostEvent } from './wire';
 export type { UpdateInfo, Phase as UpdatePhase, Snapshot as UpdateSnapshot } from './wire';
-import type { AgentInfo, AgentKind, CodeFolder, CodeGrant, PromptRequest, RunSnapshot } from './wire';
-export type { AgentInfo, AgentKind, ApplyMode, CodeFolder, CodeGrant, PromptRequest, RunEvent, RunSnapshot, StopReason, ToolStatus, Usage } from './wire';
 /** The agent context is refined by the bridge protocol beyond Rust's JSON value envelope. */
 export type HostEvent = Exclude<WireHostEvent, { type: 'agent-request' }> | (Omit<Extract<WireHostEvent, { type: 'agent-request' }>, 'args' | 'context'> & { args: Record<string, unknown>; context: AgentContext });
-import type { CollabLanStarted, DocsPublished, DocsStatus, MarkdownFile, MarkdownSaveResult, ExplorerStart, ExplorerDirectory, ExplorerLocation, ExplorerSaveResult, MovedFile, OpenedDoc, SavedAs, SaveResult, ProjectInfo, Scan as ProjectScan } from './wire';
+import type { CollabLanStarted, RelayShellState, DocsPublished, DocsStatus, MarkdownFile, MarkdownSaveResult, ExplorerStart, ExplorerDirectory, ExplorerLocation, ExplorerSaveResult, MovedFile, OpenedDoc, SavedAs, SaveResult, ProjectInfo, Scan as ProjectScan } from './wire';
 export type { DocsImage, DocsPublished, DocsStatus, MarkdownFile, MarkdownSaveResult } from './wire';
-export type { CollabLanStarted, ExplorerSaveResult, ExplorerStart, ExplorerDirectory, ExplorerEntry, ExplorerLocation, MovedFile, OpenedDoc, SavedAs, SaveResult, ProjectInfo, ProjectFile, Scan as ProjectScan } from './wire';
+export type { CollabLanStarted, RelayShellState, ExplorerSaveResult, ExplorerStart, ExplorerDirectory, ExplorerEntry, ExplorerLocation, MovedFile, OpenedDoc, SavedAs, SaveResult, ProjectInfo, ProjectFile, Scan as ProjectScan } from './wire';
+import type { LibraryCachePut, LibraryCacheRecord, LibraryCleared, LibraryListing, LibraryMetaUpdated, LibraryPatch, LibraryPolicy, LibraryReadItem, LibraryRootState, ScanDelta as LibraryScanDelta } from './wire';
+export type { DeskEntry, LibraryCacheRecord, LibraryCachePut, LibraryCleared, LibraryCollection, LibraryCoverage, LibraryCoverageState, LibraryDerived, LibraryFolio, LibraryListing, LibraryLocation, LibraryMetaUpdated, LibraryPatch, LibraryPolicy, LibraryReadItem, LibraryReadOutcome, LibraryRootState, ScanDelta as LibraryScanDelta, UserMeta as LibraryUserMeta } from './wire';
 
 import type {
   Binding,
@@ -33,6 +33,7 @@ import type {
   TagRecord,
   TagWrite,
 } from '../evolution/contracts';
+import type { ReadResult, RepoListing } from '../discovery/reader';
 
 export type Handle = string;
 
@@ -202,12 +203,156 @@ export interface RecoveryEntry {
   bytes: number;
 }
 
+/** A Quick Draft in Recently deleted (`recovery/deleted/`): kept until `expiresAtMs`, 30 days after it went. */
+export interface DeletedDraft {
+  id: string;
+  title: string;
+  deletedAtMs: number;
+  expiresAtMs: number;
+}
+
+/**
+ * What `install_evidence` found of a workspace an earlier build left (`src-tauri/src/evidence.rs`).
+ * Looked at only: nothing is opened, pruned or rewritten to answer.
+ */
+export interface InstallEvidence {
+  /** `recents.json` lists at least one file or project. */
+  recents: boolean;
+  /** At least one recovery copy is waiting. */
+  recovery: boolean;
+  /** At least one diagram history exists. */
+  history: boolean;
+  /** `settings.json` was written by an earlier build. */
+  earlierSettings: boolean;
+}
+
+/** The copies of 1.x documents kept before 2.x replaced them (`src-tauri/src/originals.rs`). */
+export interface OriginalsSummary {
+  /** Distinct documents kept. */
+  count: number;
+  /** Their size on disk. */
+  bytes: number;
+}
+
 export type CloseBehavior = 'ask' | 'tray' | 'quit';
+
+/**
+ * The editors a connected source's file can be opened in: a fixed list the shell keeps
+ * (`src-tauri/src/sources/editor.rs`), which also builds the address. `none` until one is chosen.
+ */
+export type SourceEditor = 'none' | 'vscode' | 'cursor' | 'idea' | 'zed';
 
 export interface DesktopSettings {
   closeBehavior: CloseBehavior;
   /** Look for a newer version shortly after launch and once a day. Only ever looks. */
   autoCheckUpdates: boolean;
+  /**
+   * Read-only as far as the page goes: `settingsSet({ sourceEditor })` is a request. The shell asks
+   * the person, in a dialog of its own, before a program is named, and what comes back says what
+   * the setting is now: the editor asked for, or the one it was.
+   */
+  sourceEditor: SourceEditor;
+}
+
+/**
+ * Which document a connected source belongs to, said with what the page already holds for that
+ * document and nothing it could make up: the handle the shell gave it for the diagram's file, or,
+ * for a diagram with no file yet, its recovery entry's id. Never a `metadata.id`: a copy of a file
+ * carries the same one, and is another document.
+ */
+export type SourceDocument = { handle: Handle } | { draft: string };
+
+/** A folder the person just picked for a source: a handle, and the folder's own name as a suggestion. Never where it is. */
+export interface SourceConnected {
+  handle: Handle;
+  name: string;
+}
+
+export interface SourceReconnected extends SourceConnected {
+  /** Whether the folder holds the commit the last snapshot was read at. A hint only. */
+  commit: 'contains' | 'absent' | 'unknown';
+}
+
+/** A connection this device already has for a diagram's source. */
+export interface SourceResolved {
+  handle: Handle;
+  /** The folder of the source it is kept to; `''` for all of it. */
+  scope: string;
+  /** False when the folder is not where it was: nothing can be read until it is connected again. */
+  reachable: boolean;
+}
+
+/** What the shell knows of a source's revision. Whether the tree is clean is never said: nothing runs Git. */
+export interface SourceRevision {
+  commit?: string;
+}
+
+/**
+ * Whether the shell is watching a source's folder. `partial`: only part of it (a platform whose
+ * watches are per folder ran out of them), so changes elsewhere are found only when the folder is
+ * looked at again. `off`: not watched; `unreachable`: the folder is not where it was.
+ */
+export type SourceWatchState = 'watching' | 'partial' | 'off' | 'unreachable';
+
+/**
+ * Which line of work a source's folder is on, as far as its `.git` says, and never its name: a
+ * token of the ref `HEAD` names (`branch`), of the commit it is detached at (`detached`), of no
+ * repository (`none`), or `busy` while a checkout, merge, rebase or similar is part way through.
+ * The same branch gives the same token for as long as the folder is connected.
+ */
+export interface SourceContext {
+  kind: 'branch' | 'detached' | 'none' | 'busy';
+  /** 32 lowercase hex characters; `''` when `busy`. */
+  token: string;
+}
+
+/**
+ * What the shell observed of a source: the same listing `sourceList` gives, with a token per file
+ * that is the same while the file's bytes are, worked out only for files whose size or time
+ * changed. An observation is a listing in the sense of `sourceList`: reads are counted from it.
+ */
+export interface SourceObservation {
+  state: SourceWatchState;
+  /**
+   * The folder and scope, as a token salted for this run of the app: two connections with the same
+   * `root` read the same files. Means nothing to anyone else, and nothing after a restart.
+   */
+  root: string;
+  /** A token of every listed path and its file token: equal trees are equal files with equal bytes. */
+  tree: string;
+  context: SourceContext;
+  commit?: string;
+  /** `tree` is the one the page said it knew: no listing follows. */
+  unchanged: boolean;
+  /** Absent when `unchanged`. `tokens` is parallel to `paths`, `''` for a file over the size cap. */
+  listing?: { paths: string[]; tokens: string[]; truncated: boolean };
+}
+
+/** What the page worked out for a source, kept by the shell beside its observation for the library. */
+export interface SourceNote {
+  /** The observation it was worked out from. */
+  tree: string;
+  pending: number;
+  uncertain: number;
+}
+
+/**
+ * What a library tile says of a diagram's connected sources together, from what the page last
+ * noted (`sourceNote`): `stale` when something under a folder changed since.
+ */
+export interface SourceLiving {
+  pending: number;
+  uncertain: number;
+  stale: boolean;
+  unreachable: boolean;
+}
+
+/** A closed diagram whose sources changed since the page last noted them: the next to look at. */
+export interface PendingSourceDocument {
+  /** A handle for the diagram's file, as `projectGrantFile` gives. */
+  doc: Handle;
+  displayPath: string;
+  sources: { id: string; handle: Handle; scope: string; tree: string }[];
 }
 
 export interface HostBoot {
@@ -229,8 +374,6 @@ export type DocState =
 /** What the shell tells the page about the diagram an agent's request names. */
 export interface AgentContext {
   session?: string;
-  /** The companion run whose agent sent the request; absent for an agent the person connected. */
-  run?: string;
   diagramId?: string;
   project?: string;
   path?: string;
@@ -256,17 +399,6 @@ export interface AgentSettings {
    *  `unverified`: this system offers no supported way to keep a hidden window running. */
   background: 'ready' | 'restart-needed' | 'unverified';
   projects: AgentProject[];
-  /** Project folders Nodi may always read, as the person allowed them in its chat. Absent from a
-   *  shell older than the field. */
-  codeFolders?: AgentCodeFolder[];
-}
-
-/** A project folder Nodi may always read (read-only), as Settings → AI agents lists it. */
-export interface AgentCodeFolder {
-  /** What `forgetCode` names to stop letting it. */
-  path: string;
-  name: string;
-  displayPath: string;
 }
 
 /** A listed folder, as Settings → AI agents shows it. */
@@ -320,8 +452,6 @@ export interface AgentPatch {
   enabled?: boolean;
   project?: { handle: Handle; agent: boolean };
   rotate?: boolean;
-  /** A folder Nodi may read, by its `AgentCodeFolder.path`, to stop letting it. */
-  forgetCode?: string;
 }
 
 /** A batch of changes a coding agent submitted for a person to explicitly accept or reject — never
@@ -345,8 +475,6 @@ export interface Proposal {
   assumptions: string[];
   openQuestions: string[];
   sourceRef: { url?: string; title?: string; baseCommit?: string; headCommit?: string } | null;
-  /** The companion run that submitted it, if the companion started the agent. */
-  run?: string | null;
   /** What it said before each revise-in-place, oldest first. */
   history?: { version: number; summary: string; updatedAt: number }[];
   createdAt: number;
@@ -378,6 +506,12 @@ export interface DesktopApi {
   hostReady(onEvent: (event: HostEvent) => void): Promise<HostBoot>;
   reportState(state: DocState): Promise<void>;
   quitAck(decision: QuitDecision): Promise<void>;
+  /**
+   * The window made the whole screen (`true`) or given back (`false`); with nothing, only asked
+   * how it is. Answers with how the window is afterwards. A presentation's Full screen goes
+   * through here (`lib/fullscreen.ts`), because the page's own Fullscreen API is not the window's.
+   */
+  windowFullscreen(on?: boolean): Promise<boolean>;
 
   // Documents. `null` is the user cancelling a dialog, never an error.
   openHandle(handle: Handle): Promise<OpenedDoc>;
@@ -387,7 +521,12 @@ export interface DesktopApi {
    * gone); `undefined` writes whatever is there.
    */
   saveDocument(handle: Handle, bytes: Uint8Array, expectedStamp: string | null | undefined): Promise<SaveResult>;
-  saveAs(suggestedName: string, bytes: Uint8Array, startIn?: StartLocation): Promise<SavedAs | null>;
+  /**
+   * `draft`: the id of the draft this save is of, when it is one. The shell then gives the new
+   * file what the draft was connected to (`sources::draft_saved`): the one way a draft's connected
+   * sources reach a file, and only ever the file this very save makes.
+   */
+  saveAs(suggestedName: string, bytes: Uint8Array, startIn?: StartLocation, draft?: string): Promise<SavedAs | null>;
   /** "Rename file…": changes the file's name in place. Never touches the document's own title. */
   renameFile(handle: Handle, newStem: string): Promise<RenamedFile>;
   checkStamp(handle: Handle, stamp: string): Promise<StampCheck>;
@@ -436,15 +575,19 @@ export interface DesktopApi {
   /** A handle for a file in a project's scan, without opening it — what renaming a file Find a Diagram
    * has only ever listed (never opened) needs. */
   projectGrantFile(projectHandle: Handle, relPath: string): Promise<Handle>;
-  projectSaveNew(projectHandle: Handle, name: string, bytes: Uint8Array): Promise<SavedAs>;
+  /** `draft`: as for `saveAs`. */
+  projectSaveNew(projectHandle: Handle, name: string, bytes: Uint8Array, draft?: string): Promise<SavedAs>;
   /** "Move to Project…": moves a file into a project's top folder under its own name. A name already
    * taken there is `AlreadyExists`; `keepBoth` takes the next free one ("Checkout 2") instead. */
   projectMoveFile(handle: Handle, projectHandle: Handle, keepBoth: boolean): Promise<MovedFile>;
+  /** Moves a project's diagram file to the system's Trash. */
+  projectTrashFile(project: Handle, relPath: string): Promise<void>;
 
   // Temporary explorer sessions. Browsing never adds a project or recent file.
   explorerOpen(startIn?: StartLocation): Promise<ExplorerStart>;
   explorerList(session: string, handle: Handle, showHidden: boolean, query: string, offset: number): Promise<ExplorerDirectory>;
-  explorerSaveFile(session: string, handle: Handle, name: string, bytes: Uint8Array, expectedStamp?: string): Promise<ExplorerSaveResult>;
+  /** `draft`: as for `saveAs`. */
+  explorerSaveFile(session: string, handle: Handle, name: string, bytes: Uint8Array, expectedStamp?: string, draft?: string): Promise<ExplorerSaveResult>;
   explorerCreateFolder(session: string, handle: Handle, name: string): Promise<ExplorerLocation>;
   explorerPeek(session: string, handle: Handle): Promise<string | null>;
   explorerAddProject(session: string, handle: Handle): Promise<ProjectInfo>;
@@ -466,6 +609,24 @@ export interface DesktopApi {
   recoveryList(): Promise<RecoveryEntry[]>;
   recoveryRead(id: string): Promise<string>;
   recoveryDiscard(id: string): Promise<void>;
+  /** Moves a Quick Draft to Recently deleted (`recovery/deleted/`), kept 30 days. */
+  recoveryTrash(id: string): Promise<void>;
+  /** Quick Drafts in Recently deleted, newest first; those past 30 days are deleted on the way. */
+  recoveryDeleted(): Promise<DeletedDraft[]>;
+  /** Puts a deleted Quick Draft back on Home; the id it has now (a new one if its old id was taken). */
+  recoveryRestore(id: string): Promise<{ id: string }>;
+  /** Deletes a draft in Recently deleted for good; false when it was no longer there (restored meanwhile). */
+  recoveryPurge(id: string): Promise<boolean>;
+
+  /** Whether this install already holds a workspace from an earlier build (the 2.0 welcome). */
+  installEvidence(): Promise<InstallEvidence>;
+  // Copies from before 2.0: every 1.x document the app replaced, kept as it was in the app's data
+  // folder. Never removed except by `originalsRemove`, after the person confirms it in Settings.
+  originalsSummary(): Promise<OriginalsSummary>;
+  /** Shows the folder in the file manager. */
+  originalsReveal(): Promise<void>;
+  /** Removes every kept copy; resolves to what is left (nothing, unless something failed). */
+  originalsRemove(): Promise<OriginalsSummary>;
 
   // Canvas Evolution's diagram histories (`src-tauri/src/history/`): bare Git repositories in the
   // app's own data folder, named by id only. `historyStore.ts` wraps these as a `VersionStore`.
@@ -568,27 +729,6 @@ export interface DesktopApi {
   agentProposalBeginAccept(id: string, version: number, diagramId: string, path: string[]): Promise<ProposalAction>;
   agentProposalResolve(id: string, status: 'accepted' | 'rejected' | 'dismissed'): Promise<ProposalAction>;
 
-  // The agent companion (`src-tauri/src/companion/`): the person's own coding agent, run in the
-  // background for one prompt typed on the canvas. A run's progress arrives as `companion` events.
-  /** Which agents it can run, their versions and what they say about sign-in. May start a login shell. */
-  companionAgents(): Promise<AgentInfo[]>;
-  /** Starts one turn; its events arrive under `request.runId`, the last always `stopped`. */
-  companionSend(request: PromptRequest): Promise<void>;
-  /** Stops a run. False when it had already ended. */
-  companionCancel(runId: string): Promise<boolean>;
-  /** Active and recently finished runs, with their events, for a page that has just loaded. */
-  companionRuns(): Promise<RunSnapshot[]>;
-  /** The next prompt on this diagram starts a new conversation. */
-  companionForget(diagramId: string, agent?: AgentKind): Promise<void>;
-  /** The shell line that carries the diagram's conversation on in the agent's own terminal UI. */
-  companionContinue(diagramId: string, agent: AgentKind): Promise<string | null>;
-  /** The project folder Nodi would read for this diagram, and whether it may. */
-  companionCode(diagramId: string): Promise<CodeFolder>;
-  /** The person's answer to Nodi asking to read the project: until the app quits, or always. */
-  companionAllowCode(diagramId: string, grant: CodeGrant): Promise<CodeFolder>;
-  /** Another folder for this diagram's code, picked in the system's dialog; null when cancelled. */
-  companionChooseCode(diagramId: string): Promise<CodeFolder | null>;
-
   // Collaboration on the local network (`src-tauri/src/collab/`). The shell serves this app at
   // http://<address>:<port>/ and relays text on `/collab` between guests and the page; guests are
   // heard as `collab-lan-*` events. It listens only between start and stop, and stops by itself
@@ -607,4 +747,66 @@ export interface DesktopApi {
   collabLanSend(connId: string, text: string, options?: { presence?: boolean }): Promise<void>;
   /** Closes one guest once everything already sent to it has gone. */
   collabLanClose(connId: string, reason: string): Promise<void>;
+  /** The access token kept in the platform keychain for exactly this canonical relay endpoint, if any. */
+  relaySecretGet(endpoint: string): Promise<string | null>;
+  relaySecretSet(endpoint: string, token: string): Promise<void>;
+  relaySecretDelete(endpoint: string): Promise<void>;
+  /** The organization's collaboration policy as configured on this machine, and whether tokens can be kept. */
+  relayPolicyRead(): Promise<RelayShellState>;
+
+  // --- Connected sources (`src-tauri/src/sources/`) ---
+  // A source is a folder the person picked, held by the shell under the document (`SourceDocument`)
+  // and the source's id together. The page gets a handle, good until the app is closed or the
+  // source is forgotten, and names files by their path inside the source: it never sees or sends
+  // where the folder is. Every call says which document it is for, and a handle shown with another
+  // document stands for nothing. Every limit and refusal is the shell's.
+  /** The person picks the folder, in the system's dialog. `null` when they close it. */
+  sourceConnect(doc: SourceDocument, sourceId: string): Promise<SourceConnected | null>;
+  /** The person picks a folder again for a source the diagram lists. `commit`: the one its last snapshot was read at. */
+  sourceReconnect(doc: SourceDocument, sourceId: string, commit?: string): Promise<SourceReconnected | null>;
+  /** A handle for a connection this device already has. No dialog; `null` when there is none. */
+  sourceResolve(doc: SourceDocument, sourceId: string): Promise<SourceResolved | null>;
+  /** Keeps the source to one folder of what was picked, `''` for all of it. */
+  sourceSetScope(doc: SourceDocument, handle: Handle, scope: string): Promise<void>;
+  /** `RepoListing`. A listing begins a run: reads are counted from it. */
+  sourceList(doc: SourceDocument, handle: Handle, scope: string): Promise<RepoListing>;
+  /** `ReadResult`. Always a status; never a path, and never the shell's own error. */
+  sourceRead(doc: SourceDocument, handle: Handle, path: string): Promise<ReadResult>;
+  sourceRevision(doc: SourceDocument, handle: Handle): Promise<SourceRevision>;
+  /** Forgets the connection. The folder is untouched; every handle for it stops working. */
+  sourceForget(doc: SourceDocument, handle: Handle): Promise<void>;
+  /** Opens a file of the source in the editor chosen in Settings (`DesktopSettings.sourceEditor`). */
+  sourceOpenInEditor(doc: SourceDocument, handle: Handle, path: string, line?: number): Promise<void>;
+
+  // Living Architecture: the shell watches connected folders and says when one may read
+  // differently (`sources-changed`, a hint with no paths). What changed is the page's to work out.
+  /** Starts or stops watching a source's folder for this document. Watches are shared by folder. */
+  sourceWatch(doc: SourceDocument, handle: Handle, on: boolean): Promise<SourceWatchState>;
+  /**
+   * Observes the folder. `known`: the tree the page holds, answered with `unchanged` when it still
+   * is. `fresh`: paths whose token is worked out from their bytes whatever their size and time say.
+   */
+  sourceObserve(doc: SourceDocument, handle: Handle, known?: string, fresh?: string[]): Promise<SourceObservation>;
+  /** Keeps what the page worked out of an observation, for the library. */
+  sourceNote(doc: SourceDocument, handle: Handle, note: SourceNote): Promise<void>;
+  /** Closed diagrams whose sources changed since they were last noted, most recently used first. */
+  sourcePending(limit: number): Promise<PendingSourceDocument[]>;
+
+  // The library (`src-tauri/src/library/`): which diagrams there are in the linked projects and among
+  // the drafts, and what the person decided about each. A root is a project's handle or `'drafts'`;
+  // entries are `e_…` ids the shell mints. Nothing here takes a path.
+  /** Everything the shell keeps, from its own files: nothing is walked or read. */
+  libraryList(): Promise<LibraryListing>;
+  /** Lists a root and says what was added, changed or proven gone since the last scan. */
+  libraryScan(root: Handle): Promise<LibraryScanDelta>;
+  /** The text of up to 64 entries (8 MiB in all); ids past that are left out of the answer. */
+  libraryReadBatch(root: Handle, generation: number, ids: string[]): Promise<LibraryReadItem[]>;
+  /** Keeps derived records, unless the root's generation or the cache's epoch moved on (`stale`). */
+  libraryCachePut(root: Handle, generation: number, epoch: number, records: LibraryCacheRecord[]): Promise<LibraryCachePut>;
+  /** Applies the person's changes together, in one write, or none of them. */
+  libraryMetaUpdate(patches: LibraryPatch[]): Promise<LibraryMetaUpdated>;
+  /** Reads a project in full or by names only; either way what was derived from it is dropped. */
+  librarySetPolicy(root: Handle, policy: LibraryPolicy): Promise<LibraryRootState>;
+  /** Drops every derived record; what the person decided stays. */
+  libraryClearCache(): Promise<LibraryCleared>;
 }

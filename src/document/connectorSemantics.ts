@@ -64,6 +64,10 @@ export type NodeCategory =
   | 'config'
   | 'secret'
   | 'certificate'
+  | 'package'
+  | 'schema'
+  | 'policy'
+  | 'model'
   | 'generic';
 
 type CategorizableNode = Pick<DraftNode, 'type'> &
@@ -137,7 +141,8 @@ export function categoryOf(node: CategorizableNode): NodeCategory {
     // Every Artifact kind takes part in the same relationships: something reads it, writes it or
     // watches it for change (`baseCategory` gives them all the `artifact` rows). Never folded to a
     // data store: nothing queries a certificate. The kinds are told apart for captions alone: a
-    // service is configured by a config, authenticates with a secret, presents a certificate.
+    // service is configured by a config, authenticates with a secret, presents a certificate, is
+    // built with a package, conforms to a schema, is governed by a policy and loads a model.
     case 'artifact':
       switch (node.artifactKind) {
         case 'config':
@@ -146,6 +151,14 @@ export function categoryOf(node: CategorizableNode): NodeCategory {
           return 'secret';
         case 'certificate':
           return 'certificate';
+        case 'package':
+          return 'package';
+        case 'schema':
+          return 'schema';
+        case 'policy':
+          return 'policy';
+        case 'model':
+          return 'model';
         default:
           return 'artifact';
       }
@@ -286,8 +299,9 @@ export const MATRIX: Record<string, ConnectionCapability> = {
   // already apply — a file system doesn't initiate an ordinary service call.
   'service>fileSystem': capability(['reads', 'writes', 'readsWrites', 'watches', 'dependsOn'], 'writes', []),
   'fileSystem>service': capability(['reads'], 'reads', []),
-  // An Artifact (a file, a config, a secret, a certificate) is read far more often than written:
-  // a service loads its config, mounts its secret, presents its certificate. `watches` is a config
+  // An Artifact (a file, a config, a secret, a certificate, a package, a schema, a policy) is read
+  // far more often than written: a service loads its config, mounts its secret, presents its
+  // certificate, is built with its packages. `watches` is a config
   // reloaded on change. Drawn the other way round, the arrow is still that read. A person or a
   // pipeline producing one is left without a default: an operator editing a config and a CA
   // issuing a certificate are not the same act, and no opinion beats a wrong one.
@@ -545,13 +559,16 @@ export const MATRIX: Record<string, ConnectionCapability> = {
  *  above instead, checked first by `capabilityFor` before this fallback is ever reached. */
 /**
  * The category whose rules a caption-only category follows. A Load Balancer and a Proxy are
- * gateways to every rule in this file and to everything that asks "does this route?"; a Config, a
- * Secret and a Certificate are artifacts. Anything that branches on what a shape *does* asks about
- * this; only wording (`edgeSemantics.ts`'s `relationLabel`) reads the finer category.
+ * gateways to every rule in this file and to everything that asks "does this route?"; every kind of
+ * Artifact but the plain File (`ARTIFACT_KIND_CATEGORIES`) is an artifact. Anything that branches
+ * on what a shape *does* asks about this; only wording (`edgeSemantics.ts`'s `relationLabel`) reads
+ * the finer category.
  */
+const ARTIFACT_KIND_CATEGORIES: ReadonlySet<NodeCategory> = new Set(['config', 'secret', 'certificate', 'package', 'schema', 'policy', 'model']);
+
 export function baseCategory(category: NodeCategory): NodeCategory {
   if (category === 'loadBalancer' || category === 'proxy') return 'gateway';
-  if (category === 'config' || category === 'secret' || category === 'certificate') return 'artifact';
+  if (ARTIFACT_KIND_CATEGORIES.has(category)) return 'artifact';
   return category;
 }
 

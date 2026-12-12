@@ -3,6 +3,7 @@ import { ownerAt } from '../depth/tree';
 import { displayNameFor } from '../document/factory';
 import { boundsOf } from '../document/operations';
 import { fileOf, useEditorStore } from '../store/editorStore';
+import { sheetOf } from './roomSheet';
 
 /**
  * The sheet a room is drawn on.
@@ -22,9 +23,6 @@ import { fileOf, useEditorStore } from '../store/editorStore';
  * Derived on every render from what the room holds and never stored, never interactive, never
  * exported as geometry — the same discipline as the alignment guides it is drawn beside.
  */
-const PAD = 56;
-/** So a room holding one small shape still reads as a sheet rather than a box around a box. */
-const MIN = 420;
 
 export const RoomFrame = memo(function RoomFrame() {
   const path = useEditorStore((state) => state.path);
@@ -41,15 +39,8 @@ export const RoomFrame = memo(function RoomFrame() {
   const rect = useMemo(() => {
     if (!inside) return null;
     const bounds = boundsOf(nodes);
-    if (!bounds) return null;
-    const width = Math.max(bounds.width + PAD * 2, MIN);
-    const height = Math.max(bounds.height + PAD * 2, MIN);
-    return {
-      x: bounds.x + bounds.width / 2 - width / 2,
-      y: bounds.y + bounds.height / 2 - height / 2,
-      width,
-      height,
-    };
+    // The sheet's own arithmetic (`roomSheet.ts`), which where a room lands reads too.
+    return bounds ? sheetOf(bounds) : null;
   }, [inside, nodes]);
 
   if (!rect) return null;

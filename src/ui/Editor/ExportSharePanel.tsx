@@ -3,11 +3,12 @@ import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import type { ShareStart } from '../../share/link';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
+import { ShareSourcesOption } from '../common/ShareSourcesOption';
 
 export interface ShareChoice { key: string; label: string; start?: ShareStart }
 
 export function ExportSharePanel({
-  choices, choice, onChoice, protectedLink, onProtectedLink, passphrase, onPassphrase, confirmation, onConfirmation, busy, onSubmit,
+  choices, choice, onChoice, protectedLink, onProtectedLink, passphrase, onPassphrase, confirmation, onConfirmation, busy, onSubmit, sources,
 }: {
   choices: ShareChoice[]; choice: string; onChoice: (key: string) => void;
   protectedLink: boolean; onProtectedLink: (value: boolean) => void;
@@ -15,6 +16,8 @@ export function ExportSharePanel({
   confirmation: string; onConfirmation: (value: string) => void; busy: boolean;
   /** Enter in a passphrase field: the dialog's own button, as every other passphrase prompt does. */
   onSubmit?: () => void;
+  /** Present only for a diagram that cites or lists a source: whether the link carries those references. */
+  sources?: { checked: boolean; onChange: (checked: boolean) => void };
 }) {
   const [show, setShow] = useState(false);
   const id = useId();
@@ -52,6 +55,13 @@ export function ExportSharePanel({
           <label className="dc-export-label" htmlFor={`${id}-confirm`}>Confirm</label>
           <div className="dc-share-password"><input id={`${id}-confirm`} aria-label="Confirm passphrase" type={show ? 'text' : 'password'} autoComplete="new-password" value={confirmation} disabled={busy} aria-invalid={mismatch} onChange={(event) => onConfirmation(event.target.value)} onKeyDown={submitOnEnter} /></div>
         </>}
+
+        {sources && (
+          <>
+            <span className="dc-export-label dc-export-label-top" aria-hidden="true">Sources</span>
+            <ShareSourcesOption checked={sources.checked} disabled={busy} onChange={sources.onChange} />
+          </>
+        )}
 
         <span aria-hidden="true" />
         <div className="dc-share-hints">

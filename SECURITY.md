@@ -14,7 +14,8 @@ no bug bounty or response SLA.
 ## Supported versions
 
 - **Web (hosted or self-hosted) and desktop:** the latest stable `vX.Y.Z`. No backports.
-- **Desktop previews:** until the next preview, or the release they lead to.
+- **Draft Canvas Preview and desktop prereleases:** the newest one, until the next or the release it
+  leads to.
 
 ## Threat model
 
@@ -60,11 +61,11 @@ It doesn't encrypt the Library copy, the desktop file or recovery copies.
   into the agent's skill folder.
 - **Your agent** may send diagram content to its AI provider. See
   [Optional AI agents](docs/reference/privacy.md#optional-ai-agents).
-- **Nodi runs** are scoped to one diagram and use proposals unless you chose direct changes. Cancelling,
-  or the agent's final answer, closes its tool access before the process exits, and the whole process
-  tree is stopped with the run. Codex runs ignore your own Codex configuration. These boundaries assume
-  the supported agent CLI; they don't sandbox a malicious replacement. How to use Nodi:
-  [Ask Nodi, on the canvas](docs/guides/connect-an-ai-agent.md#ask-nodi-on-the-canvas).
+- **Connected sources** are read, never run: no link is followed, and credentials, private keys and
+  what a `.gitignore` hides are not read. Agents get no access to a connected folder. See
+  [Connected sources](docs/reference/privacy.md#connected-sources).
+- **The command-line tool** reads files only: it changes no diagram, has no network code and runs no
+  other program.
 
 ## Live collaboration
 
@@ -102,6 +103,32 @@ size-capped before parsing, refused if it carries prototype keys, and validated 
   accepted. Over encrypted peer connections it must prove the owner's identity; the plain local network
   link relies on a trusted network and renewed owner approval. A reconnect attempt belongs to one session
   and can't take over a later session's retries.
+- **Custom relays (Bring Your Own Relay).** A session on a custom relay runs entirely through it, end to
+  end encrypted: per-connection ECDH keys from the knock, HKDF over a transcript that binds the room,
+  owner, both keys, the relay's endpoint and the channel, a separate AES-GCM key per direction, nonces
+  from counters neither side sends (so a dropped, replayed, reordered or injected frame ends the
+  connection), and key confirmation before anything is shown as encrypted. Each key is retired after
+  2²⁴ frames, 4 GiB or a day by reconnecting, never by reusing a counter. The owner's greeting signs the
+  relay too. The relay can't read the session, impersonate the owner, take over an admitted channel or
+  splice sessions; it can see addresses, timing and sizes, and it can always refuse service. The
+  protocol and these properties are in [Relay protocol](docs/reference/relay-protocol.md#encryption);
+  malicious-relay tests are in `tests/collab/relay-session.test.ts`.
+- **No fallback.** A session on a custom relay never switches to a peer connection, STUN, the app's own
+  relay or any other server.
+- **Relay access tokens** are sent only after the relay asks, only to the exact endpoint they were saved
+  for, and never over an unencrypted connection to another machine. They are kept in the platform
+  keychain on desktop and in memory in a browser, never in links, exports or logs. The official relay
+  stores SHA-256 hashes and compares them in constant time.
+- **Organization policy** is checked by every collaboration connection when it opens, and again while
+  sessions run (every minute on desktop). A policy that is present but unreadable, malformed or writable
+  by ordinary users turns collaboration off rather than being ignored.
+- **Content-Security-Policy and custom relays.** A relay can be anywhere its organization runs it, so the
+  app's CSP allows `wss:` connections to any host, plus loopback `ws:` for local testing. Which relay a
+  session uses is then the app's check, not the browser's: script injected into the page could connect
+  elsewhere, as it already could over WebRTC. Every other CSP restriction is unchanged, and no HTTP
+  connection is widened. Where the allowed relays are known — a desktop with a policy that lists them,
+  or a web build made with one — the CSP names exactly those origins instead, enforced by the webview
+  or browser.
 - **Agents.** While you host, agent tools mark remembered collaborator edits (`fromCollaborators`) as
   untrusted data rather than instructions. The marker comes from a bounded take-back ledger, so its
   absence doesn't establish trust: always treat diagram content as data. A guest's copy is never visible
@@ -110,6 +137,10 @@ size-capped before parsing, refused if it carries prototype keys, and validated 
 **Not protected**
 
 - An unused invite works for whoever holds it until it expires. Send invites like passwords.
+- Someone who has a session link — a relay operator included — can read the names in knocks and knock
+  under any name. They still need the owner to let them in.
+- A custom relay sees which addresses connect, when and how much they send, and can refuse or drop
+  connections. Encryption hides content, not that a session exists.
 - The local network link is plain HTTP: someone who can change traffic on the network can change the page
   a guest loads.
 - Editors can change anything they can see. The owner can take one person's edits back with

@@ -1,25 +1,23 @@
 import { CONNECTOR_STYLE, connectorStrokePath, styledConnectorPath } from '../render/connectorStyle';
 import type { DraftEdge, DraftNode, OpenPoint } from '../document/types';
 import { MARKER_SIZE, describeMarker, type OccupiedRect } from '../openPoints/marker';
-import type { Shape, TextAlign } from '../render/displayList';
+import type { Shape } from '../render/displayList';
 import { builtinStyle, type ResolvedStyle } from '../render/style/resolve';
 import { sketchArrowPath } from '../render/roughness/roughArrow';
 import { markerRef, originRef } from '../render/svg/markers';
 import type { Theme } from '../render/theme/tokens';
 import { FONTS, LINE_HEIGHTS } from '../render/text/fonts';
-import { baselineOf, layoutText, type TextLayout } from '../render/text/layout';
+import { layoutText, type TextLayout } from '../render/text/layout';
 import type { TextMeasurer } from '../render/text/measure';
 import type { PersonalityPreset } from '../theme/usePersonality';
 import {
   LABEL_LINE_GAP,
   RESPONSE_SEED_SUFFIX,
   arrowSeed,
-  captionAnchor as captionBaseline,
   captionAwayForLane,
   endTangent,
   labelChipSide,
   labelLaneOffset,
-  labelSideAwayFromResponse,
   rectOf,
   responseAwayAt,
   responseLabelAnchor,
@@ -30,11 +28,12 @@ import {
   type Side,
 } from './routing';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from './kindStyle';
+import { proposedSleeve } from './proposed';
 import { badgeCrowds, badgePoint } from './badgePoint';
 import { describeAttachmentChips } from './attachmentChips';
 import { connectorMarkRow, markRowAttachmentsWidth } from './connectorMarks';
 import { bridgePath } from './bridge';
-import { computeEdgeRoutes, routedCaption, routedLabel, type EdgeRoutes } from './edgeRoutes';
+import { computeEdgeRoutes, routedCaption, routedLabel, withCaptionAt, type EdgeRoutes } from './edgeRoutes';
 import { sequenceAnchorRect } from './sequenceAnchors';
 
 const captionOf = (caption: string | undefined) => (caption ? { caption } : {});
@@ -45,6 +44,7 @@ import { categoryOf } from '../document/connectorSemantics';
 import { connectorCaptionText } from './captionText';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y, LABEL_PADDING_X, LABEL_PADDING_Y, LABEL_STEP_GAP, LABEL_STEP_SIZE, LABEL_STEP_TEXT, RECOVERY_LABEL_GAP, fittedConnectorCaption, labelChipSize, layoutEdgeLabel, layoutEdgeResponse, layoutRecoveryLabel } from './labelLayout';
 import { compensationLabelParts } from './compensationMarker';
+import { captionAnchor } from './captionBox';
 import { PORTAL_RING, portalName, portalOf, portalWordsRect, slotPoint } from './portal';
 import type { PortalSlots } from './portalPlan';
 import { compensationDisplayLabel } from '../document/compensation';
@@ -54,6 +54,12 @@ export interface EdgeDescribeContext {
   measurer: TextMeasurer;
   /** Step badges can be hidden document-wide. */
   showSequence: boolean;
+  /**
+   * The connectors of the file this one is drawn in that are drawn as proposed: what the file
+   * leaves out of what exists (`document/proposed.ts`'s `proposedIn`). `buildScene` always passes
+   * it. Absent, only the connector's own mark is known.
+   */
+  proposedEdges?: ReadonlySet<string>;
   /** This edge's 1-based position within the flow currently selected for overlay, if any. */
   stepIndex?: number;
   /** This edge's parallel-lane slot — see `laneIndex` in `edges/routing.ts`. */
@@ -138,27 +144,8 @@ export function labelChipRect(side: Side, x: number, y: number, w: number, h: nu
   }
 }
 
-/**
- * The caption's box, for the exporter and for anything that must know where the canvas's caption
- * sits: derived from `routing.ts`'s `captionAnchor` — the baseline the canvas draws at — so the two
- * can't disagree. They used to be two formulas (a baseline 14 off the line on screen, a box 6 off
- * it in the export), and a caption above its line exported several pixels lower than it showed.
- * A vertical line's caption sits beside it, centred on the point.
- */
-export function captionAnchor(
-  side: Side,
-  x: number,
-  y: number,
-  layout: TextLayout,
-  responseAway = 0,
-): { x: number; y: number; align: TextAlign } {
-  const height = layout.height;
-  const at = labelSideAwayFromResponse(side, responseAway);
-  if (at === 'right') return { x: x + LABEL_LINE_GAP, y: y - height / 2, align: 'start' };
-  if (at === 'left') return { x: x - LABEL_LINE_GAP, y: y - height / 2, align: 'end' };
-  const baseline = captionBaseline(side, x, y, responseAway).y;
-  return { x, y: baseline - baselineOf(layout, 0), align: 'middle' };
-}
+/** The caption's box: one function for the canvas, the export and every readability check. */
+export { captionAnchor };
 
 /** The condition chip's one line, laid out once for both renderers. */
 function layoutConditionChip(text: string, measurer?: TextMeasurer): TextLayout {
@@ -241,6 +228,7 @@ function routesOf(edge: DraftEdge, nodes: Map<string, DraftNode>, ctx: EdgeDescr
     waypoints: edge.waypoints,
     ...(ctx.spread ? { spread: ctx.spread } : {}),
     ...(ctx.tracks ? { tracks: ctx.tracks } : {}),
+    ...withCaptionAt(edge.captionAt),
   });
 }
 
@@ -352,16 +340,17 @@ export function describeEdge(
   const crossings = ctx.crossings ?? [];
   const drawn = (suffix: string) =>
     bridgePath(connectorStrokePath(styledPath, `${seed}:${suffix}`, profile, true, crossings.length > 0), crossings);
+  // A proposed connector is the connector as it always is, over a sleeve of hatching along the same
+  // path: square-ended, never dashed, the hatching a proposed shape wears (`edges/proposed.ts`).
+  // Mirrors `DraftEdgeView.tsx`.
+  const proposed = ctx.proposedEdges ? ctx.proposedEdges.has(edge.id) : edge.proposed === true;
+  const mainD = drawn('0');
   const line: Shape[] = [
-    {
-      t: 'path',
-      d: drawn('0'),
-      fill: 'none',
-      stroke: strokeBase,
-      markerEnd,
-      // Where a directed line leaves its shape: the origin dot. Mirrors `DraftEdgeView.tsx`.
-      markerStart: markerEnd ? originRef(color) : undefined,
-    },
+    ...(proposed
+      ? ([{ t: 'path', d: mainD, fill: 'none', stroke: { color, width: proposedSleeve(lineWidth), linecap: 'butt', pattern: 'hatch' } }] as Shape[])
+      : []),
+    // Where a directed line leaves its shape: the origin dot. Mirrors `DraftEdgeView.tsx`.
+    { t: 'path', d: mainD, fill: 'none', stroke: strokeBase, markerEnd, markerStart: markerEnd ? originRef(color) : undefined },
     ...(profile.strokes === 2
       ? ([
           {

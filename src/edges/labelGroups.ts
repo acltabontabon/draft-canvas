@@ -183,8 +183,9 @@ function lookOf(edge: DraftEdge): string {
  * response pair all hang off the label's point too, and moving the label would strand them.
  */
 function eligible(edge: DraftEdge): boolean {
-  // (A portal's label rides with its own stub: there is no shared run for it to sit on.)
-  return Boolean(edge.label?.trim()) && !edge.portal && !edge.condition && !edge.cadence && !edge.hasResponse && !edge.response && !edge.attachments?.length;
+  // (A portal's label rides with its own stub: there is no shared run for it to sit on.) A label
+  // moved to its own spot along its line (`captionAt`) sits there, not with the group's.
+  return Boolean(edge.label?.trim()) && !edge.portal && !edge.condition && !edge.cadence && !edge.hasResponse && !edge.response && !edge.attachments?.length && edge.captionAt === undefined;
 }
 
 interface Routed {
@@ -453,6 +454,15 @@ export function labelLeader(
     if (active) return active;
   }
   return group.members[0]!;
+}
+
+/**
+ * A point `back` from the far end of a route's `d`, along it, and never nearer its start than its
+ * middle: where something sits just short of the arrowhead on a line of any length.
+ */
+export function pointFromEnd(d: string, back: number): Point | null {
+  const poly = polyOf(d);
+  return poly ? pointAt(poly, Math.max(poly.length / 2, poly.length - back)) : null;
 }
 
 /** A point `distance` along a route's `d` — where a group's label sits on a member's live line. */

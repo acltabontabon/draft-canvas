@@ -1,12 +1,17 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useReactFlow, type Viewport } from '@xyflow/react';
-import { cameraEntering, cameraLeaving, DEPTH_MOVE_MS, depthEase, fitCamera, type PaneRect } from '../../canvas/depthCamera';
+import { takeArrival } from '../../canvas/arrival';
+import { settle as cameraSettled } from '../../canvas/liveCamera';
+import { cameraEntering, cameraLeaving, DEPTH_MOVE_MS, depthEase, landingCamera, type PaneRect } from '../../canvas/depthCamera';
 import { boundsOf, type Bounds } from '../../document/geometry';
 import { motionMs } from '../../lib/motion';
+import { SCOPE_HANG_MS } from '../../camera/moves';
 import { useEditorStore } from '../../store/editorStore';
+import { proposedSetOf } from '../../store/proposed';
 import { useUiStore } from '../../store/uiStore';
 import { takePicture, type RoomPicture } from '../../commands/depthRects';
 import { clearRoomImages, createRoomImage } from '../../commands/depthImage';
+import { roomShown } from '../../presentation/shown';
 
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 /** 0 before `from`, 1 after `to`, smoothly between: when each room is seen, over the move. */
@@ -36,7 +41,8 @@ const FRAMES = 32;
  *
  * It is the picture of a move that has already happened: the editor is in the new room before this
  * runs, nothing waits on it, a second move replaces it mid-flight, and reaching for the canvas
- * mid-move ends it at once. It always ends where Fit to view would. Under reduced
+ * mid-move ends it at once. It ends where Fit to view would, or at the landing asked for
+ * (`uiStore.arrival`), which is where the canvas lands without it too. Under reduced
  * motion no move is ever played, and the canvas lands at once (`Canvas`'s room camera).
  */
 export function DepthTransition() {
@@ -58,8 +64,15 @@ export function DepthTransition() {
     const box = root?.getBoundingClientRect();
     const state = useEditorStore.getState();
     const room = state.document;
-    const landing = box ? fitCamera(room.nodes, box) : null;
+    const shown = roomShown(state);
+    // Where the person will be when the flight ends: Fit to view, or the landing a command asked
+    // for on the way here (the view this room was left with, the frame of what a jump is going to).
+    // Taken here, once, so nothing flies a second move to it after this one has landed.
+    const landing = box ? landingCamera(room.nodes, box, takeArrival(state.path), state.path.length > 0) : null;
     const duration = motionMs(DEPTH_MOVE_MS);
+    // The camera is set at once below, whichever way this goes: no move of the app's is in flight
+    // after it, so where the camera is, is where it stands (`liveCamera.ts`).
+    cameraSettled();
     if (!root || !live || !box || box.width === 0 || duration === 0) {
       if (landing) void setViewport(landing);
       done();
@@ -113,7 +126,9 @@ export function DepthTransition() {
     let arrival: HTMLDivElement | null = null;
     const images = Promise.all([
       picture?.image ?? Promise.resolve(null),
-      createRoomImage(room, to, box, { selectedFlowId: state.selectedFlowId ?? undefined }).catch(() => null),
+      // The room arrived in, as the step it lands on shows it: dimmed and lit as that step is, with
+      // what a built-up telling has not reached left out. Plain, it landed lit whole and then dimmed.
+      createRoomImage(shown.room, to, box, { selectedFlowId: state.selectedFlowId ?? undefined, shown, proposedEdges: proposedSetOf(state).edges }).catch(() => null),
     ]);
     const changedRoom = () => {
       const current = useEditorStore.getState();
@@ -177,9 +192,14 @@ export function DepthTransition() {
     });
 
     let over = false;
+    // A flight that never reports its end (pictures that never decode, a shape never measured, an
+    // animation that never finishes) is ended where it lands: the camera is there already, and the
+    // room left must not stay over the canvas. Found as a second viewport left on WebKit's canvas.
+    let hang: ReturnType<typeof globalThis.setTimeout> | undefined;
     const settle = () => {
       if (over) return;
       over = true;
+      globalThis.clearTimeout(hang);
       cancelAnimationFrame(readyFrame);
       for (const animation of animations) animation.cancel();
       arrival?.remove();
@@ -201,6 +221,7 @@ export function DepthTransition() {
     const interrupted = () => finish();
     root.addEventListener('wheel', interrupted, { capture: true, passive: true });
     root.addEventListener('pointerdown', interrupted, true);
+    hang = globalThis.setTimeout(finish, SCOPE_HANG_MS);
     return settle;
   }, [transition, setViewport, getInternalNode]);
 

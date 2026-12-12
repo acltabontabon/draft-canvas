@@ -8,8 +8,6 @@ import type { CommandMessage, ToHostMessage } from '../../src/host/embeddedHost'
 import {
   DesktopError,
   type AgentClient,
-  type AgentInfo,
-  type CodeFolder,
   type AgentClientSetup,
   type AgentSkillSetup,
   type AgentSkillTarget,
@@ -20,16 +18,16 @@ import {
   type HostEvent,
   type OpenedDoc,
   type Proposal,
-  type PromptRequest,
   type ProjectInfo,
   type QuitDecision,
   type RecentItem,
+  type DeletedDraft,
   type RecoveryEntry,
-  type RunSnapshot,
   type SavedAs,
   type SaveResult,
   type StartLocation,
   type UpdateSnapshot,
+  type SourceDocument,
 } from '../../src/desktop/api';
 import type { HostLink } from '../../src/desktop/channel';
 import { DesktopController, type DesktopUi } from '../../src/desktop/controller';
@@ -73,18 +71,6 @@ export function createHarness() {
     /** In-memory stand-in for `proposals.rs`: enough of its rules (idempotent resolve, wrong-stage,
      *  version/identity check at accept) to drive `ProposalPanel` through a real round trip in tests. */
     proposals: new Map<string, Proposal>(),
-    /** The companion: what the page asked to run and stop, and the runs a reloaded page finds. */
-    companion: {
-      sent: [] as PromptRequest[],
-      cancelled: [] as string[],
-      forgotten: [] as string[],
-      runs: [] as RunSnapshot[],
-      agents: [{ agent: 'claude-code', name: 'Claude Code', availability: 'installed', version: '2.1.295', signIn: { loggedIn: true, method: 'claude.ai', transcripts: '~/.claude/projects' } }] as AgentInfo[],
-      /** The next send fails with this message, as the shell would refuse it. */
-      refuse: null as string | null,
-      /** The project folder Nodi would read for the diagram. */
-      code: { name: 'library', displayPath: '~/Work/library' } as CodeFolder,
-    },
     settings: {
       enabled: false,
       listening: false,
@@ -97,6 +83,7 @@ export function createHarness() {
   };
   const files = new Map<string, FakeFile>();
   const recovery = new Map<string, { entry: RecoveryEntry; text: string }>();
+  const deleted = new Map<string, { entry: RecoveryEntry; text: string; deletedAtMs: number }>();
   /**
    * The docs pictures in the (one, shared) folder, by file name: `payments.svg`, `payments.ledger.svg`.
    * A diagram's are those named after it, as the shell lists them.
@@ -183,13 +170,14 @@ export function createHarness() {
       return {
         version: '1.9.4',
         platform: 'macos' as const,
-        settings: { closeBehavior: 'ask' as const, autoCheckUpdates: true },
+        settings: { closeBehavior: 'ask' as const, autoCheckUpdates: true, sourceEditor: 'none' as const },
         projects: listed.filter((handle) => !folders.get(handle)!.missing).map((handle) => folders.get(handle)!.info),
         tray: true,
       };
     }),
     reportState: vi.fn(async (_state: DocState) => {}),
     quitAck: vi.fn(async (_decision: QuitDecision) => {}),
+    windowFullscreen: vi.fn(async (on?: boolean) => on ?? false),
     openHandle: vi.fn(async (handle: string) => {
       const file = files.get(handle);
       if (!file) throw new DesktopError('InvalidHandle', 'That file is no longer available.');
@@ -207,7 +195,7 @@ export function createHarness() {
       file.version += 1;
       return { outcome: 'saved' as const, stamp: stampOf(file) };
     }),
-    saveAs: vi.fn(async (_suggested: string, bytes: Uint8Array, startIn?: StartLocation): Promise<SavedAs | null> => {
+    saveAs: vi.fn(async (_suggested: string, bytes: Uint8Array, startIn?: StartLocation, _draft?: string): Promise<SavedAs | null> => {
       lastSaveAsStartIn = startIn ?? null;
       if (!saveAsPath) return null;
       const handle = addFile(saveAsPath.name, decoder.decode(bytes));
@@ -350,6 +338,9 @@ export function createHarness() {
       files.set(newHandle, { ...file, name, displayPath });
       return { handle: newHandle, name, displayPath };
     }),
+    projectTrashFile: vi.fn(async (project: string, relPath: string) => {
+      if (!folder(project).files.delete(relPath)) throw new DesktopError('NotFound', `${relPath} isn't there any more.`);
+    }),
     recentsList: vi.fn(async (): Promise<RecentItem[]> => []),
     recentsRemove: vi.fn(async () => {}),
     recentsClear: vi.fn(async () => {}),
@@ -374,9 +365,34 @@ export function createHarness() {
     recoveryList: vi.fn(async () => [...recovery.values()].map((held) => held.entry)),
     recoveryRead: vi.fn(async (id: string) => recovery.get(id)!.text),
     recoveryDiscard: vi.fn(async (id: string) => void recovery.delete(id)),
-    settingsSet: vi.fn(async (patch: { closeBehavior?: 'ask' | 'tray' | 'quit'; autoCheckUpdates?: boolean }) => ({
+    // Recently deleted: what the shell keeps of a trashed Quick Draft, with when it went.
+    recoveryTrash: vi.fn(async (id: string) => {
+      const held = recovery.get(id);
+      if (!held) throw new DesktopError('NotFound', 'That draft no longer exists.');
+      recovery.delete(id);
+      deleted.set(id, { ...held, deletedAtMs: Date.now() });
+    }),
+    recoveryDeleted: vi.fn(async (): Promise<DeletedDraft[]> =>
+      [...deleted.entries()]
+        .map(([id, held]) => ({ id, title: held.entry.title, deletedAtMs: held.deletedAtMs, expiresAtMs: held.deletedAtMs + 30 * 24 * 60 * 60 * 1000 }))
+        .sort((a, b) => b.deletedAtMs - a.deletedAtMs)),
+    recoveryRestore: vi.fn(async (id: string) => {
+      const held = deleted.get(id);
+      if (!held) throw new DesktopError('NotFound', 'That draft no longer exists.');
+      deleted.delete(id);
+      const to = recovery.has(id) ? `q_${crypto.randomUUID()}` : id;
+      recovery.set(to, { entry: { ...held.entry, id: to }, text: held.text });
+      return { id: to };
+    }),
+    recoveryPurge: vi.fn(async (id: string) => deleted.delete(id)),
+    installEvidence: vi.fn(async () => ({ recents: false, recovery: recovery.size > 0, history: false, earlierSettings: false })),
+    originalsSummary: vi.fn(async () => ({ count: 0, bytes: 0 })),
+    originalsReveal: vi.fn(async () => {}),
+    originalsRemove: vi.fn(async () => ({ count: 0, bytes: 0 })),
+    settingsSet: vi.fn(async (patch: { closeBehavior?: 'ask' | 'tray' | 'quit'; autoCheckUpdates?: boolean; sourceEditor?: 'none' | 'vscode' | 'cursor' | 'idea' | 'zed' }) => ({
       closeBehavior: patch.closeBehavior ?? ('ask' as const),
       autoCheckUpdates: patch.autoCheckUpdates ?? true,
+      sourceEditor: patch.sourceEditor ?? ('none' as const),
     })),
     ask: vi.fn(async (title: string, message: string, buttons: string[]) => {
       asked.push({ title, message, buttons });
@@ -439,30 +455,34 @@ export function createHarness() {
       agent.proposals.set(id, next);
       return { ok: true, proposal: next } as const;
     }),
-    companionAgents: vi.fn(async () => agent.companion.agents),
-    companionSend: vi.fn(async (request: PromptRequest) => {
-      const refusal = agent.companion.refuse;
-      agent.companion.refuse = null;
-      if (refusal) throw new DesktopError('PermissionDenied', refusal);
-      agent.companion.sent.push(request);
-    }),
-    companionCancel: vi.fn(async (runId: string) => {
-      agent.companion.cancelled.push(runId);
-      return true;
-    }),
-    companionRuns: vi.fn(async () => agent.companion.runs),
-    companionForget: vi.fn(async (diagramId: string) => void agent.companion.forgotten.push(diagramId)),
-    companionContinue: vi.fn(async () => null),
-    companionCode: vi.fn(async () => agent.companion.code),
-    companionAllowCode: vi.fn(async (_diagramId: string, grant: 'now' | 'always') => {
-      agent.companion.code = { ...agent.companion.code, allowed: grant };
-      return agent.companion.code;
-    }),
-    companionChooseCode: vi.fn(async () => null),
     collabLanStart: vi.fn(async (_options: { token: string }) => ({ port: 49152, addresses: ['192.168.1.20'] })),
     collabLanStop: vi.fn(async () => {}),
     collabLanSend: vi.fn(async (_connId: string, _text: string) => {}),
     collabLanClose: vi.fn(async (_connId: string, _reason: string) => {}),
+    relaySecretGet: vi.fn(async (_endpoint: string): Promise<string | null> => null),
+    relaySecretSet: vi.fn(async (_endpoint: string, _token: string) => {}),
+    relaySecretDelete: vi.fn(async (_endpoint: string) => {}),
+    relayPolicyRead: vi.fn(async () => ({ policy: { state: 'none' as const }, secrets: true })),
+    // No connected sources in this harness: `tests/sources/` has a shell of its own for them.
+    sourceConnect: vi.fn(async (_doc: SourceDocument, _sourceId: string) => null),
+    sourceReconnect: vi.fn(async (_doc: SourceDocument, _sourceId: string, _commit?: string) => null),
+    sourceResolve: vi.fn(async (_doc: SourceDocument, _sourceId: string) => null),
+    sourceSetScope: vi.fn(async (_doc: SourceDocument, _handle: string, _scope: string) => {}),
+    sourceList: vi.fn(async (_doc: SourceDocument, _handle: string, _scope: string) => ({ paths: [], truncated: true })),
+    sourceRead: vi.fn(async (_doc: SourceDocument, _handle: string, _path: string) => ({ status: 'unreadable' as const })),
+    sourceRevision: vi.fn(async (_doc: SourceDocument, _handle: string) => ({})),
+    sourceForget: vi.fn(async (_doc: SourceDocument, _handle: string) => {}),
+    sourceOpenInEditor: vi.fn(async (_doc: SourceDocument, _handle: string, _path: string, _line?: number) => {}),
+    sourceWatch: vi.fn(async (_doc: SourceDocument, _handle: string, _on: boolean) => 'off' as const),
+    sourceObserve: vi.fn(async (_doc: SourceDocument, _handle: string, _known?: string, _fresh?: string[]) => ({
+      state: 'unreachable' as const,
+      root: '',
+      tree: '',
+      context: { kind: 'none' as const, token: '' },
+      unchanged: false,
+    })),
+    sourceNote: vi.fn(async (_doc: SourceDocument, _handle: string, _note: { tree: string; pending: number; uncertain: number }) => {}),
+    sourcePending: vi.fn(async (_limit: number) => []),
     // No diagram history in this harness: Canvas Evolution's desktop backend has its own Rust tests.
     historyList: vi.fn(async () => []),
     historyCreate: vi.fn(noHistory),
@@ -504,6 +524,27 @@ export function createHarness() {
     historyProjectCommitCurrent: vi.fn(noHistory),
     historyProjectPushPreview: vi.fn(noHistory),
     historyProjectPush: vi.fn(noHistory),
+    // An empty library: the library's own tests (`tests/library/`) drive it with a shell of their own.
+    libraryList: vi.fn(async () => ({ readOnly: false, epoch: 0, seq: 0, roots: [], entries: [], collections: [], folios: [] })),
+    libraryScan: vi.fn(async (root: string) => ({
+      root,
+      generation: 0,
+      coverage: { state: 'complete' as const, listed: 0, truncatedDirs: [] },
+      added: [],
+      changed: [],
+      unavailable: [],
+    })),
+    libraryReadBatch: vi.fn(async (_root: string, _generation: number, ids: string[]) => ids.map((id) => ({ id, outcome: 'gone' as const }))),
+    libraryCachePut: vi.fn(async () => ({ stored: 0, stale: false })),
+    libraryMetaUpdate: vi.fn(async () => ({ seq: 1, readOnly: false })),
+    librarySetPolicy: vi.fn(async (root: string, policy: 'full' | 'namesOnly') => ({
+      root,
+      name: root,
+      generation: 1,
+      policy,
+      coverage: { state: 'complete' as const, listed: 0, truncatedDirs: [] },
+    })),
+    libraryClearCache: vi.fn(async () => ({ epoch: 1 })),
   } satisfies DesktopApi;
 
   // The load the stand-in app last showed, which its `closed` names, as the app's does.

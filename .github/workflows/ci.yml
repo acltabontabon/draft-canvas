@@ -41,6 +41,7 @@ jobs:
       revision: ${{ steps.source.outputs.revision }}
       full: ${{ steps.plan.outputs.full }}
       desktop: ${{ steps.plan.outputs.desktop }}
+      relay: ${{ steps.plan.outputs.relay }}
       reused: ${{ steps.reuse.outputs.reused }}
       performance: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
     steps:
@@ -117,7 +118,7 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.revision }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22.22.2
           cache: npm
@@ -130,6 +131,13 @@ jobs:
         working-directory: www
       # Builds the editor, the site, and the assembled dist-web/ the deploy publishes.
       - run: npm run build:web
+      # The headless CLI is one bundled file a release attaches. Built and run here so a break in
+      # the bundle shows on the pull request, not at release time.
+      - name: Build and try the headless CLI
+        run: |
+          npm run cli:build
+          node dist-cli/draftcanvas.mjs --version
+          node dist-cli/draftcanvas.mjs check tests/fixtures/starters/starters/architectures/bff/bff.draftcanvas
       - run: npm run licenses:check
       - name: Record the source and preserve the built artifact
         env:
@@ -145,6 +153,17 @@ jobs:
           path: verified-web.tar
           if-no-files-found: error
           retention-days: 7
+
+  # The collaboration relay. Mandatory on every full run: its binary (artifact relay-linux-x64) is
+  # what the browser suites test collaboration against, so it is built even when only the app
+  # changed; its own checks (Rust, image, charts) run when the plan's relay scope says so.
+  relay:
+    needs: source
+    if: needs.source.outputs.full == 'true' && needs.source.outputs.reused != 'true'
+    uses: ./.github/workflows/relay-ci.yml
+    with:
+      ref: ${{ needs.source.outputs.revision }}
+      checks: ${{ needs.source.outputs.relay == 'true' }}
 
   shared:
     needs: source
@@ -163,7 +182,7 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.revision }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22.22.2
           cache: npm
@@ -176,13 +195,20 @@ jobs:
       # Published guides are part of the site; validate rendering without rebuilding the editor.
       - run: npm run site:build
 
-  # Split individual tests across four runners per engine, six for the slower WebKit suite.
+  # Split individual tests across five runners for Chromium, seven for Firefox and ten for WebKit.
   # Keep one worker per runner: parallel browsers on one CPU compete for frames and make
-  # interaction tests less stable. These 14 shards leave room for desktop and shared checks.
+  # interaction tests less stable. Firefox uses seven shards to fit the journey timeout: with six,
+  # a WebKit shard took 14 of its 15 minutes and the library's journeys pushed it over. WebKit
+  # uses ten: with seven, the shard holding the sequence and presentation journeys took 12 to 14
+  # and a half of its 15 minutes, and the story's journeys pushed it over; with eight, that shard
+  # still held all of them, took 12 and a half minutes on one run and all 15 on the next (76 tests
+  # passed, and the step was ended as it finished). Tests are split by count in file order, and
+  # these files sit together, so the count a shard is the only thing that spreads them. Chromium
+  # uses five for the same files: its fourth of four held every one of them and took 14 and a half.
   # Retries stay on so a flaky test is *identified*: `--fail-on-flaky-tests` fails when a test only
   # passed on its retry, so a flake is fixed, not tolerated.
   e2e:
-    needs: [source, build]
+    needs: [source, build, relay]
     if: needs.source.outputs.full == 'true' && needs.source.outputs.reused != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -192,8 +218,16 @@ jobs:
         browser: [chromium, firefox, webkit]
         shard: [1, 2, 3, 4]
         include:
+          - { browser: chromium, shard: 5 }
+          - { browser: firefox, shard: 5 }
+          - { browser: firefox, shard: 6 }
+          - { browser: firefox, shard: 7 }
           - { browser: webkit, shard: 5 }
           - { browser: webkit, shard: 6 }
+          - { browser: webkit, shard: 7 }
+          - { browser: webkit, shard: 8 }
+          - { browser: webkit, shard: 9 }
+          - { browser: webkit, shard: 10 }
     env:
       PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
       DC_TEST_BUILT: '1'
@@ -202,7 +236,7 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.revision }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22.22.2
           cache: npm
@@ -220,20 +254,38 @@ jobs:
       # stalled download times out and retries instead of holding the step until its limit.
       # The image's Microsoft package source, which nothing here installs from, sometimes answers
       # 403; `apt-get update` then failed the step (exit 100) before a test ran. It is dropped first.
+      # A runner on AWS is pointed at its own region's mirror as it starts. One reached this step
+      # with no package source at all: `apt-get update` fetched nothing and every package was
+      # "Unable to locate", while runners of the same image in the same run installed as usual.
+      # Why that one had none is not known, so the install is tried again after a wait, and each
+      # failure prints the sources it found.
       - name: Install the selected browser and system dependencies
         run: |
           sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
           sudo grep -rlE 'packages\.microsoft\.com' /etc/apt/sources.list.d/ | xargs -r sudo rm -f
           printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/99ci-network > /dev/null
-          npx playwright install --with-deps "$PLAYWRIGHT_BROWSER"
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps "$PLAYWRIGHT_BROWSER"; then exit 0; fi
+            echo "::warning::Installing $PLAYWRIGHT_BROWSER failed (attempt $attempt of 3). The package sources as they are:"
+            ls -l /etc/apt/sources.list.d/ || true
+            cat /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/*.sources || true
+            if [[ $attempt != 3 ]]; then sleep 20; fi
+          done
+          exit 1
         timeout-minutes: 10
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ${{ needs.build.outputs.artifact-name }}
       - run: tar -xf verified-web.tar
+      # Where the relay suites look for it. A missing artifact fails here; nothing is skipped.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: relay-linux-x64
+          path: relay/target/release
+      - run: chmod +x relay/target/release/draft-canvas-relay && relay/target/release/draft-canvas-relay --version
       - id: journeys
         timeout-minutes: 15
-        run: npm run e2e -- --fully-parallel --shard=${{ matrix.shard }}/${{ matrix.browser == 'webkit' && 6 || 4 }} --fail-on-flaky-tests
+        run: npm run e2e -- --fully-parallel --shard=${{ matrix.shard }}/${{ matrix.browser == 'chromium' && 5 || matrix.browser == 'webkit' && 10 || 7 }} --fail-on-flaky-tests
       # These small artifact suites run once per engine, not once per journey shard. They consume
       # the verified build above; neither needs the site's dependencies or a rebuild.
       - if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' && matrix.shard == 1 && matrix.browser == 'chromium' }}
@@ -242,6 +294,11 @@ jobs:
       - if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' && matrix.shard == 1 }}
         timeout-minutes: 3
         run: npm run e2e:web -- --fail-on-flaky-tests
+      # What only the next release shows (a major release's welcome, its What's New edition), in this
+      # checkout built as that release: a build of its own, made here, and never the verified artifact.
+      - if: ${{ !cancelled() && steps.journeys.outcome != 'skipped' && matrix.shard == 1 }}
+        timeout-minutes: 6
+        run: npm run e2e:rehearsal -- --fail-on-flaky-tests
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
@@ -250,6 +307,7 @@ jobs:
             playwright-report/
             playwright-report-offline/
             playwright-report-web/
+            playwright-report-rehearsal/
           retention-days: 7
 
   desktop:
@@ -278,7 +336,7 @@ jobs:
 
   # Keep verify as the final gate for shared checks, desktop acceptance and every browser shard.
   verify:
-    needs: [source, workflows, build, shared, docs, e2e, desktop, security, performance]
+    needs: [source, workflows, build, relay, shared, docs, e2e, desktop, security, performance]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -287,6 +345,7 @@ jobs:
         env:
           FULL: ${{ needs.source.outputs.full }}
           DESKTOP: ${{ needs.source.outputs.desktop }}
+          RELAY: ${{ needs.source.outputs.relay }}
           REUSED: ${{ needs.source.outputs.reused }}
           PERFORMANCE: ${{ needs.source.outputs.performance }}
           RESULTS: ${{ toJSON(needs) }}
@@ -298,6 +357,9 @@ jobs:
           const desktop = process.env.DESKTOP;
           if (desktop !== 'true' && desktop !== 'false') throw new Error('Missing desktop scope');
           if (desktop === 'true' && full !== 'true') throw new Error('Desktop checks require full CI');
+          const relay = process.env.RELAY;
+          if (relay !== 'true' && relay !== 'false') throw new Error('Missing relay scope');
+          if (relay === 'true' && full !== 'true') throw new Error('Relay checks require full CI');
           const reused = process.env.REUSED;
           if (reused !== 'true' && reused !== 'false') throw new Error('Missing CI reuse decision');
           const performance = process.env.PERFORMANCE;
@@ -308,7 +370,7 @@ jobs:
           const required = new Set(['source', 'workflows', ...(full === 'true' ? ['security'] : []),
             ...(performance === 'true' ? ['performance'] : []),
             ...(reused === 'true' ? [] : full === 'true'
-              ? ['build', 'shared', 'e2e', ...(desktop === 'true' ? ['desktop'] : [])] : ['docs'])]);
+              ? ['build', 'relay', 'shared', 'e2e', ...(desktop === 'true' ? ['desktop'] : [])] : ['docs'])]);
           for (const [job, { result }] of Object.entries(results)) {
             const expected = required.has(job) ? 'success' : 'skipped';
             if (result !== expected) throw new Error(`${job}: expected ${expected}, got ${result}`);

@@ -1,0 +1,29 @@
+# TLS in front of the Draft Canvas relay (compose.tls.yaml). Caddy obtains and renews the
+# certificate for RELAY_DOMAIN on its own.
+{
+	servers {
+		timeouts {
+			# Request headers must arrive promptly; this doesn't limit an upgraded WebSocket.
+			read_header 10s
+			# Idle keep-alive HTTP connections only; WebSockets are not cut by it.
+			idle 2m
+		}
+	}
+}
+
+{$RELAY_DOMAIN} {
+	reverse_proxy relay:8080 {
+		# Caddy sets no idle timeout on a proxied WebSocket, so the relay's own 25 s pings and
+		# 60 s silence rule decide when a quiet socket is dead. A connection is still ended after
+		# a day, and on a config reload WebSockets get 5 minutes before they are closed.
+		stream_timeout 24h
+		stream_close_delay 5m
+		# The client's address, for the relay's per-client limits (it trusts this network).
+		header_up X-Forwarded-For {remote_host}
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+	}
+}

@@ -193,9 +193,9 @@ export const DEV_PRESETS: Preset[] = [
     label: 'Artifact',
     type: 'artifact',
     shortcut: '',
-    hint: 'A file, config, secret or certificate',
-    description: 'Something a system reads, mounts or presents rather than runs.',
-    usageHint: 'Use for config files, secrets and keys, certificates, images, or any file that matters to the story.',
+    hint: 'A file, config, secret, certificate, package, schema, policy or model',
+    description: 'Something a system reads, mounts, presents or is built from rather than runs.',
+    usageHint: 'Use for config files, secrets and keys, certificates, libraries and images, schemas, policies, or any file that matters to the story.',
   },
   {
     id: 'sequence',
@@ -238,7 +238,7 @@ export const PRESET_KEYWORDS: Record<string, string[]> = {
   // node type. A user reaches Module/Adapter by adding a Component, then picking its kind in the
   // inspector, same as every other kind-bearing shape.
   component: ['building block', 'internal', 'logical component'],
-  artifact: ['file', 'document', 'config', 'secret', 'key', 'certificate'],
+  artifact: ['file', 'document', 'config', 'secret', 'key', 'certificate', 'package', 'library', 'schema', 'contract', 'policy', 'model'],
   sequence: ['sequence diagram', 'lifeline', 'participant', 'message', 'interaction', 'uml', 'call flow', 'timeline'],
 };
 

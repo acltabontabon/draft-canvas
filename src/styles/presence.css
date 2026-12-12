@@ -177,9 +177,10 @@
 /* ---------------------------------------------------------------- follow -- */
 
 /* Bottom centre: the top of the canvas carries its own notices (the example banner, room levels). */
+/* Clear of the status corners' band, as everything docked at the canvas's foot is. */
 .dc-follow {
   position: absolute;
-  bottom: 18px;
+  bottom: calc(var(--dc-status-height) + 8px);
   left: 50%;
   z-index: 6;
   display: flex;
@@ -195,7 +196,9 @@
   font-family: var(--dc-font, system-ui, sans-serif);
   font-size: 12.5px;
   transform: translateX(-50%);
-  animation: dc-follow-in 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  /* The house deceleration: the pill is something to click, and it used to overshoot its place
+     (a curve ending above 1) before settling under the pointer reaching for it. */
+  animation: dc-follow-in 260ms var(--dc-ease-out);
 }
 
 .dc-follow-text {
@@ -254,7 +257,7 @@
   font: inherit;
   font-weight: 600;
   cursor: pointer;
-  transition: filter 120ms ease;
+  transition: filter var(--dc-dur-fast) ease;
 }
 
 .dc-follow-primary:hover {

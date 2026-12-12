@@ -1,6 +1,7 @@
 import { openGallery } from './library';
 import { expect, test, type Page } from '@playwright/test';
 import { cameraAtRest, newCanvas, connect, create, reopenAfterReload, toggleFlows, presentButton } from './canvas';
+import { walkthroughStore } from './fixtures/twoViews';
 
 /**
  * Flows: build one from existing connectors, present it, and reuse the same
@@ -380,7 +381,9 @@ test.describe('Flows', () => {
     await expect(picker).toHaveCount(0);
     await expect(page.locator('.dc-explain-bar')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Previous flow' }).click();
+    // Off the strip, with the other things reached for once a talk; Shift and an arrow go there too.
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Previous flow' }).click();
     await expect(page.locator('.dc-explain-flow-title')).toContainText('Happy path');
 
     // Nothing about walking the flows was an edit.
@@ -504,5 +507,170 @@ test.describe('Flows', () => {
     await menu.getByRole('menuitem', { name: /^Whole diagram/ }).click();
     await expect(page.locator('.dc-present-card[data-kind="opening"]')).toContainText('Whole diagram');
     await expect(page.locator('.dc-explain-count')).toHaveText('3 steps');
+  });
+
+  test('a walkthrough is written by hand in the Flows panel, each part of it one undo step', async ({ page }) => {
+    // The online store: its Storefront has a flow of its own inside, and one step is told at the top.
+    const store = walkthroughStore();
+    store.flows = [{ id: 'visit', title: 'A visit', steps: [{ id: 'v1', edgeId: 'shopper-storefront' }] }];
+    await page.goto('/');
+    await page.setInputFiles('input[type="file"]', { name: 'store.draftcanvas', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(store)) });
+    await expect(page.locator('.dc-editor')).toBeVisible();
+    await openFlowPanel(page);
+    const panel = page.locator('.dc-flow-panel');
+    await panel.getByLabel('Expand').click();
+    const rows = panel.locator('.dc-flow-step-row-group');
+    const names = panel.locator('.dc-flow-step-row');
+    const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+    const undo = () => page.keyboard.press(`${MOD}+z`);
+    const redo = () => page.keyboard.press(`${MOD}+Shift+z`);
+
+    // A caption is written where it is read. Until there is one the connector's own words stand in.
+    const first = rows.nth(0);
+    await expect(first.locator('.dc-flow-step-caption')).toHaveText('calls over HTTP');
+    await first.locator('.dc-flow-step-caption').click();
+    const caption = panel.getByRole('textbox', { name: 'Caption for step 1' });
+    await expect(caption).toBeFocused();
+    await caption.fill('A shopper opens the store');
+    await caption.press('Enter');
+    await expect(names.nth(0)).toHaveAccessibleName('Step 1: Shopper → Storefront, A shopper opens the store');
+    // Escape keeps what was there, and closes the field rather than the panel.
+    await first.locator('.dc-flow-step-caption').click();
+    await caption.fill('Never mind');
+    await caption.press('Escape');
+    await expect(panel).toBeVisible();
+    await expect(first.locator('.dc-flow-step-caption')).toHaveText('A shopper opens the store');
+    await undo();
+    await expect(first.locator('.dc-flow-step-caption')).toHaveText('calls over HTTP');
+    await redo();
+    await expect(first.locator('.dc-flow-step-caption')).toHaveText('A shopper opens the store');
+
+    // A step that is a view of the diagram: what is on screen now, with nothing singled out.
+    await panel.getByRole('button', { name: 'Add this view' }).click();
+    await expect(rows).toHaveCount(2);
+    await expect(names.nth(1)).toHaveAccessibleName('Step 2: This view');
+    // It shows what it took: the part of the canvas the panel leaves, outlined for a moment.
+    const outline = page.locator('.dc-frame-preview');
+    const taken = async () => {
+      const [frame, cover, pane] = await Promise.all([outline.boundingBox(), panel.boundingBox(), page.locator('.react-flow').boundingBox()]);
+      expect(frame!.x + frame!.width).toBeLessThanOrEqual(cover!.x + 1);
+      // To the pixel or so: a frame is kept in whole units of the diagram.
+      expect(Math.abs(frame!.x - pane!.x)).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(frame!.y - pane!.y)).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(frame!.height - pane!.height)).toBeLessThanOrEqual(2.5);
+    };
+    await expect(outline).toHaveCount(1);
+    await taken();
+    await page.mouse.move(200, 600);
+    await expect(outline).toHaveCount(0);
+    // And again whenever the step's row is looked at, for as long as it is.
+    await rows.nth(1).hover();
+    await expect(outline).toBeVisible();
+    await taken();
+    await page.mouse.move(200, 600);
+    await expect(outline).toHaveCount(0);
+    // The same at a narrower window: what is taken is what that window shows beside the panel.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await panel.getByRole('button', { name: 'Add this view' }).click();
+    await expect(rows).toHaveCount(3);
+    await taken();
+    await page.mouse.move(200, 600);
+    await page.keyboard.press(`${MOD}+z`);
+    await expect(rows).toHaveCount(2);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    // With nothing to say yet, the invitation shows only while the row is being looked at.
+    await page.mouse.move(200, 600);
+    await page.locator('.react-flow__pane').focus();
+    await expect(rows.nth(1).locator('.dc-flow-step-caption')).toHaveCSS('opacity', '0');
+    await rows.nth(1).hover();
+    await expect(rows.nth(1).locator('.dc-flow-step-caption')).toHaveCSS('opacity', '1');
+    await expect(rows.nth(1).locator('.dc-flow-step-caption')).toHaveText('Add a caption');
+    await undo();
+    await expect(rows).toHaveCount(1);
+    await redo();
+    await expect(rows).toHaveCount(2);
+
+    // A step that lights what is selected, with no connector leading it. Offered only with a selection.
+    await expect(panel.getByRole('button', { name: 'Add selection' })).toBeDisabled();
+    await page.locator('.react-flow__node[data-id="storefront"]').click();
+    await panel.getByRole('button', { name: 'Add selection' }).click();
+    await expect(rows).toHaveCount(3);
+    await expect(names.nth(2)).toHaveAccessibleName('Step 3: Storefront');
+    await undo();
+    await expect(rows).toHaveCount(2);
+    await redo();
+    await expect(rows).toHaveCount(3);
+
+    // A note for the presenter: a quiet mark on the row, not the words.
+    await rows.nth(2).hover();
+    await panel.getByRole('button', { name: 'More for step 3' }).click();
+    await panel.getByRole('button', { name: 'Note…' }).click();
+    const note = panel.getByRole('textbox', { name: 'Note for step 3' });
+    await note.fill('Say what a storefront is.\nThen go inside.');
+    await note.press(`${MOD}+Enter`);
+    await expect(rows.nth(2).getByRole('img', { name: 'Has a note' })).toBeVisible();
+    await expect(rows.nth(2)).not.toContainText('Say what a storefront is.');
+    await undo();
+    await expect(rows.nth(2).getByRole('img', { name: 'Has a note' })).toHaveCount(0);
+    await redo();
+    await expect(rows.nth(2).getByRole('img', { name: 'Has a note' })).toBeVisible();
+
+    // Going inside: offered for a step that lights one shape that can hold an inside, and the
+    // room's own flows are what it can play there. The whole view unless one is chosen.
+    await panel.getByRole('button', { name: 'Go inside here' }).click();
+    await expect(rows.nth(2)).toContainText('Goes inside Storefront');
+    const inner = panel.getByRole('combobox', { name: 'What to show inside Storefront' });
+    await expect(inner).toHaveValue('');
+    await inner.selectOption({ label: 'Play “Into the basket”' });
+    await expect(inner).toHaveValue('in-the-basket');
+    await undo();
+    await expect(inner).toHaveValue('');
+    await undo();
+    await expect(rows.nth(2)).not.toContainText('Goes inside Storefront');
+    await expect(panel.getByRole('button', { name: 'Go inside here' })).toBeVisible();
+    await redo();
+    await redo();
+    await expect(inner).toHaveValue('in-the-basket');
+    // Not offered where it would mean nothing: a connector's two shapes are not one shape to go inside.
+    await rows.nth(0).hover();
+    await panel.getByRole('button', { name: 'More for step 1' }).click();
+    await expect(panel.getByRole('button', { name: 'Go inside here' })).toHaveCount(0);
+    // Staying outside leaves the step, and the shape it lights.
+    await rows.nth(2).hover();
+    await panel.getByRole('button', { name: 'More for step 3' }).click();
+    await panel.getByRole('button', { name: 'Stay outside', exact: true }).click();
+    await expect(rows.nth(2)).not.toContainText('Goes inside Storefront');
+    await expect(names.nth(2)).toHaveAccessibleName('Step 3: Storefront');
+    await undo();
+    await expect(rows.nth(2)).toContainText('Goes inside Storefront');
+
+    // Pinning a view keeps the picture, and unpinning is the same undo away.
+    await rows.nth(0).hover();
+    await panel.getByRole('button', { name: 'More for step 1' }).click();
+    await panel.getByRole('button', { name: 'Pin this view' }).click();
+    await expect(rows.nth(0)).toContainText('Pinned view');
+    await expect(panel.getByRole('button', { name: 'Update pinned view' })).toBeVisible();
+    await undo();
+    await expect(rows.nth(0)).not.toContainText('Pinned view');
+
+    // Build-up is the flow's, a check that is on or off.
+    const buildUp = panel.getByRole('button', { name: 'Build up' });
+    await expect(buildUp).toHaveAttribute('aria-pressed', 'false');
+    await buildUp.click();
+    await expect(buildUp).toHaveAttribute('aria-pressed', 'true');
+    await undo();
+    await expect(buildUp).toHaveAttribute('aria-pressed', 'false');
+    await redo();
+    await expect(buildUp).toHaveAttribute('aria-pressed', 'true');
+
+    // All of it is the file's: it is there again after a reload.
+    await reopenAfterReload(page, 'Online store');
+    await openFlowPanel(page);
+    await page.locator('.dc-flow-panel').getByLabel('Expand').click();
+    await expect(page.locator('.dc-flow-step-row')).toHaveCount(3);
+    await expect(page.locator('.dc-flow-step-row').nth(0)).toHaveAccessibleName('Step 1: Shopper → Storefront, A shopper opens the store');
+    await expect(page.locator('.dc-flow-step-row-group').nth(2)).toContainText('Goes inside Storefront');
+    await expect(page.locator('.dc-flow-step-row-group').nth(2).getByRole('img', { name: 'Has a note' })).toBeVisible();
+    await expect(page.locator('.dc-flow-panel').getByRole('button', { name: 'Build up' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

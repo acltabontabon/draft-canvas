@@ -11,6 +11,12 @@
  * Someone coming back after a dropped connection knocks as "returning": if the place they name is
  * waiting for them, they are let back in without asking — and the session still makes them prove
  * the place is theirs with its private key before giving it back (`HostSession.attach`'s `requireKey`).
+ *
+ * A session a custom relay carries (Bring Your Own Relay) knocks the same way on that relay. Letting
+ * someone in then opens a carry channel instead of a WebRTC offer: the owner opens its side, hands the
+ * person the channel and a one-time ticket sealed under their pair key, and the session runs over the
+ * channel once both sides are there, under keys only those two hold (`Exchange.carry`). Nothing in a
+ * carried session ever falls back to peer-to-peer, the app's own relay or any other server.
  */
 import { REAL_CLOCK } from './clock';
 import { followOwner, iceConfig, type ConnectionPreferences } from './connect';
@@ -31,12 +37,41 @@ import {
   type OwnerIdentity,
   type SessionLink,
 } from './rendezvous';
+import { readCarryInvite } from './rendezvous';
+import type { VettedEndpoint } from './relayPolicy';
+import { carryTransport } from './transport/carry';
 import { openRelay, type RelayChannel } from './transport/relay';
+import { openCarrySocket, openRelayV2, RelayError, type RelayFailure } from './transport/relayV2';
 import type { CollabTransport } from './transport/types';
 import { CONNECT_TIMEOUT_MS, createHostOffer, joinFromInvite, type HostOffer } from './transport/webrtc';
 
 /** Waits between attempts to get the waiting room back on the relay after its connection drops. */
 const RECONNECT_MS = [1_000, 2_000, 5_000, 10_000, 20_000, 30_000];
+
+/** `ms`, give or take a fifth: owners and guests who lost a relay together don't all come back at once. */
+export function jittered(ms: number, random: () => number = Math.random): number {
+  return Math.round(ms * (0.8 + random() * 0.4));
+}
+
+/** A custom relay this session runs through, and the access token saved for that exact relay, if any. */
+export interface RelayAccess {
+  endpoint: VettedEndpoint;
+  token?: string;
+}
+
+/**
+ * A relay's answers that no retry will change: the owner hears why, and the waiting room stops trying.
+ * The rest (unreachable, busy, restarting, a timeout) are tried again.
+ */
+const FINAL_FAILURES = new Set<string>(['not-owner', 'unauthorized', 'token-expired', 'needs-token', 'origin', 'no-carry', 'not-a-relay', 'incompatible', 'not-allowed']);
+
+function randomId(bytes: number): string {
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(bytes)));
+}
+
+async function ticketHash(ticket: string): Promise<string> {
+  return toBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ticket))));
+}
 
 /** Knocks waiting at once; more are told the door is full until some are answered. */
 export const MAX_KNOCKS = 12;
@@ -75,7 +110,8 @@ export interface Knocking {
 export type LobbyStatus = 'connecting' | 'open' | 'unavailable';
 
 export interface HostLobbyEvents {
-  status(status: LobbyStatus): void;
+  /** `problem`, with `unavailable`, is why a custom relay refused for good (`RelayFailure`, or `not-owner`). */
+  status(status: LobbyStatus, problem?: string): void;
   knocks(knocks: readonly Knocking[]): void;
   /** A knocker the owner let in is connected: attach them to the session. */
   admitted(transport: CollabTransport, role: Role, reuse?: string): void;
@@ -89,6 +125,8 @@ interface KnockState extends Knocking {
   exchange?: Exchange;
   pair?: CryptoKey;
   offer?: HostOffer;
+  /** A carried session's channel being opened for them: cancelled if they go first. */
+  carrying?: AbortController;
   timer?: ReturnType<typeof setTimeout>;
   returning?: string;
 }
@@ -125,15 +163,18 @@ export class HostLobby {
   private ended = false;
   private readonly link: SessionLink;
   private readonly identity: OwnerIdentity;
-  private readonly relayUrl: string;
+  /** The app's relay that introduces people (peer-to-peer), or the custom relay that carries the session. */
+  private readonly relayUrl: string | RelayAccess;
   private readonly owner: string;
   private readonly network: ConnectionPreferences;
   private readonly events: HostLobbyEvents;
 
-  constructor(link: SessionLink, identity: OwnerIdentity, relayUrl: string, owner: string, network: ConnectionPreferences, events: HostLobbyEvents) {
+  constructor(link: SessionLink, identity: OwnerIdentity, relay: string | RelayAccess, owner: string, network: ConnectionPreferences, events: HostLobbyEvents) {
+    if (typeof relay !== 'string' && link.relay !== relay.endpoint) throw new Error('A carried session’s link must name its relay.');
+    if (typeof relay === 'string' && link.relay !== undefined) throw new Error('A carried session needs its relay.');
     this.link = link;
     this.identity = identity;
-    this.relayUrl = relayUrl;
+    this.relayUrl = relay;
     // Signed and sent as every knocker reads it back (`readName`), or the greeting never verifies.
     this.owner = readName(owner) ?? owner;
     this.network = network;
@@ -159,9 +200,12 @@ export class HostLobby {
     if (this.ended) return;
     let relay: RelayChannel;
     try {
-      relay = openRelay(this.relayUrl, this.link.room, 'host', this.hostSecret);
-    } catch {
-      return this.events.status('unavailable');
+      relay =
+        typeof this.relayUrl === 'string'
+          ? openRelay(this.relayUrl, this.link.room, 'host', this.hostSecret)
+          : openRelayV2(this.relayUrl.endpoint, this.link.room, 'host', { host: this.hostSecret, token: this.relayUrl.token }, { carry: true });
+    } catch (error) {
+      return this.events.status('unavailable', error instanceof RelayError ? error.failure : undefined);
     }
     this.relay = relay;
     relay.onState((state, reason) => {
@@ -179,12 +223,16 @@ export class HostLobby {
       this.outgoing = [];
       this.turnedAway.clear();
       for (const id of [...this.knocks.keys()]) this.forget(id);
-      // Refused as not the owner: someone else's room, and nothing to retry.
-      if (reason === 'not-owner') return this.events.status('unavailable');
+      // Refused as not the owner (someone else's room), or by a custom relay for a reason no retry
+      // changes (a token it won't take, an app it doesn't allow): said, and nothing more is tried.
+      if (reason && FINAL_FAILURES.has(reason)) return this.events.status('unavailable', reason);
       // Never reached yet: direct invites are the way in for now, while it keeps trying. Reached before:
       // it is only reconnecting, and the session link still works once it's back.
-      this.events.status(this.everOpen ? 'connecting' : 'unavailable');
-      const wait = RECONNECT_MS[Math.min(this.attempts, RECONNECT_MS.length - 1)]!;
+      this.events.status(this.everOpen ? 'connecting' : 'unavailable', this.everOpen ? undefined : reason);
+      // Spread out on a custom relay, where a restart sends every owner back at the same moment; the
+      // app's own relay keeps its schedule.
+      const step = RECONNECT_MS[Math.min(this.attempts, RECONNECT_MS.length - 1)]!;
+      const wait = typeof this.relayUrl === 'string' ? step : jittered(step);
       this.attempts += 1;
       this.retry = setTimeout(() => {
         this.retry = null;
@@ -195,8 +243,20 @@ export class HostLobby {
       if (this.ended || this.relay !== relay) return;
       // Whatever a malformed message makes fail stays here, never an unhandled rejection.
       if (event.kind === 'message') void this.receive(event.from, event.data).catch(() => this.forget(event.from));
-      else if (event.kind === 'left') this.forget(event.from);
+      else if (event.kind === 'left') this.left(event.from);
     });
+  }
+
+  /**
+   * A knocker's door socket closed. Gone, unless they were let in to a carried session: then closing
+   * the door is how they go to the channel, and it can reach this side before the channel says they
+   * are paired — the two arrive on different sockets. Cancelling then dropped the guest from the
+   * channel they had just joined, before the welcome, and they knocked again as someone new. The
+   * channel's own timer (`carry`) still turns away a knocker who never arrives.
+   */
+  private left(id: string): void {
+    if (this.knocks.get(id)?.carrying) return;
+    this.forget(id);
   }
 
   /**
@@ -329,6 +389,7 @@ export class HostLobby {
     if (!knock?.pair || knock.admitting) return;
     knock.admitting = role;
     this.changed();
+    if (typeof this.relayUrl !== 'string') return this.carry(id, knock, role, this.relayUrl);
     try {
       const offer = await createHostOffer(iceConfig(this.network), { maxMessageBytes: MAX_GUEST_MESSAGE_BYTES });
       if (this.ended || this.knocks.get(id) !== knock) return offer.cancel();
@@ -345,6 +406,51 @@ export class HostLobby {
     } catch {
       this.events.failed(knock.name, 'offer');
       this.forget(id);
+    }
+  }
+
+  /**
+   * Lets a knocker in to a session the relay carries: opens the owner's side of a fresh channel, and
+   * once the relay holds it, tells them where it is and gives them its one-time ticket — sealed under
+   * their pair key, so the relay can neither read nor swap either. The session is theirs once the relay
+   * pairs the two sides; it is open once both have confirmed their keys (`transport/carry.ts`).
+   */
+  private async carry(id: string, knock: KnockState, role: Role, relay: RelayAccess): Promise<void> {
+    const channel = randomId(16);
+    const ticket = randomId(32);
+    const cancel = new AbortController();
+    knock.carrying = cancel;
+    const fail = (reason: string) => {
+      if (this.knocks.get(id) !== knock) return;
+      this.events.failed(knock.name, reason);
+      this.forget(id);
+      if (knock.pair) void this.closed(knock.pair, 'timeout').then((data) => this.toGuest(id, data), () => {});
+    };
+    knock.timer = setTimeout(() => fail('timeout'), ANSWER_TIMEOUT_MS);
+    try {
+      const keys = await knock.exchange!.carry(knock.publicKey, this.link, 'owner', channel);
+      const hash = await ticketHash(ticket);
+      if (this.ended || this.knocks.get(id) !== knock) return;
+      const paired = await openCarrySocket(relay.endpoint, this.link.room, channel, 'host', { host: this.hostSecret, ticketHash: hash, token: relay.token }, {
+        signal: cancel.signal,
+        onWaiting: () => {
+          if (this.knocks.get(id) !== knock || !knock.pair) return;
+          void seal(knock.pair, 'to-guest', { channel, ticket })
+            .then((box) => seal(this.key!, 'to-guest', { t: 'carry', box }))
+            .then((data) => this.toGuest(id, data), () => fail('offer'));
+        },
+      });
+      if (this.ended || this.knocks.get(id) !== knock) return paired.socket.close(1000);
+      const reuse = knock.returning;
+      // Off the door: they are joining now, not waiting.
+      this.drop(id);
+      this.changed();
+      this.events.admitted(carryTransport(paired.socket, keys, { maxMessageBytes: MAX_GUEST_MESSAGE_BYTES }), role, reuse);
+    } catch (error) {
+      if (cancel.signal.aborted) return;
+      const failure: RelayFailure | 'connect' = error instanceof RelayError ? error.failure : 'connect';
+      // One person's connection failing is theirs: the room stays open for everyone else.
+      fail(failure === 'timeout' ? 'timeout' : 'connect');
     }
   }
 
@@ -373,7 +479,12 @@ export class HostLobby {
     // "ended" sealed for the pair its greeting sets up, and would wait for an owner who has gone.
     for (const item of this.outgoing) if (!item.busy) relay?.send(item.id, item.data);
     this.outgoing = [];
-    for (const knock of waiting) this.drop(knock.id);
+    for (const knock of waiting) {
+      // Someone let in who hasn't answered yet: nobody will take their answer now, and the peer
+      // connection made for them stayed open after the session, one for each of them.
+      knock.offer?.cancel();
+      this.drop(knock.id);
+    }
     if (this.key && relay) {
       await Promise.all(waiting.map(async (knock) => (knock.pair ? relay.send(knock.id, await this.closed(knock.pair, 'ended')) : false)));
     }
@@ -384,6 +495,7 @@ export class HostLobby {
     const knock = this.knocks.get(id);
     if (!knock) return;
     if (knock.timer) clearTimeout(knock.timer);
+    knock.carrying?.abort();
     this.knocks.delete(id);
   }
 
@@ -410,7 +522,8 @@ export type KnockStatus =
   | { kind: 'ended' }
   /** The owner's door is full: too many people waiting at once. */
   | { kind: 'busy' }
-  | { kind: 'unavailable' };
+  /** `problem`: why a custom relay refused for good (`RelayFailure`), when it said. */
+  | { kind: 'unavailable'; problem?: string };
 
 /**
  * Knocks once and waits. Resolves with the connection when the owner lets this person in; the status
@@ -418,7 +531,8 @@ export type KnockStatus =
  */
 export async function knock(
   link: SessionLink,
-  relayUrl: string,
+  /** The app's introducing relay for a peer-to-peer link; the link's own custom relay for a carried one. */
+  relayUrl: string | RelayAccess,
   person: { name: string; returning?: { peer: string; key: string } },
   /** The collaborator's own STUN server, if they set one; whether to ask one at all is the owner's call. */
   stunServer: string,
@@ -426,10 +540,15 @@ export async function knock(
 ): Promise<{ transport: Promise<CollabTransport | null>; cancel(): void }> {
   const name = readName(person.name);
   if (!name) throw new Error('A name is needed to knock.');
+  const carried = typeof relayUrl !== 'string';
+  if (carried !== (link.relay !== undefined) || (carried && relayUrl.endpoint !== link.relay)) throw new Error('This link and this relay don’t belong together.');
   const key = await roomKey(link);
   const exchange = await newExchange();
-  const relay = openRelay(relayUrl, link.room, 'guest');
+  const relay =
+    typeof relayUrl === 'string' ? openRelay(relayUrl, link.room, 'guest') : openRelayV2(relayUrl.endpoint, link.room, 'guest', { token: relayUrl.token }, { carry: true });
   let pair: CryptoKey | null = null;
+  /** The owner's half of this knock's exchange, from its signed greeting: what a carried channel's keys pair with. */
+  let ownerExchange = '';
   let owner = '';
   let knocked = false;
   let settled = false;
@@ -472,8 +591,8 @@ export async function knock(
   };
 
   onStatus({ kind: 'connecting' });
-  relay.onState((state) => {
-    if (state === 'closed' && !settled && !joining) finish({ kind: 'unavailable' }, null);
+  relay.onState((state, reason) => {
+    if (state === 'closed' && !settled && !joining) finish(carried && reason ? { kind: 'unavailable', problem: reason } : { kind: 'unavailable' }, null);
   });
   relay.onEvent((event) => {
     if (settled) return;
@@ -504,6 +623,7 @@ export async function knock(
       // Only the owner the link names may greet: anyone else holding the link is ignored.
       if (!(await verifyOwner(link, message.ownerKey, greetingStatement(link, exchange.publicKey, message.publicKey, message.owner), message.signature))) return;
       owner = message.owner;
+      ownerExchange = message.publicKey;
       pair = await exchange.pairWith(message.publicKey, link);
       onStatus({ kind: 'waiting', owner });
     } else if (message.t === 'busy') {
@@ -514,7 +634,12 @@ export async function knock(
       if (reason === 'denied') finish({ kind: 'denied' }, null);
       else if (reason === 'ended') finish({ kind: 'ended' }, null);
       else if (reason === 'timeout') finish({ kind: 'unavailable' }, null);
-    } else if (message.t === 'offer' && pair) {
+    } else if (message.t === 'carry' && pair && carried) {
+      const invite = readCarryInvite(await unseal(pair, 'to-guest', message.box));
+      // The same greeting's invitation again is the join already under way.
+      if (!invite || joiningWith === pair) return;
+      void joinCarried(invite, pair, ownerExchange, relayUrl);
+    } else if (message.t === 'offer' && pair && !carried) {
       const opened = await unseal(pair, 'to-guest', message.box);
       const invite = typeof opened === 'object' && opened !== null ? (opened as { invite?: unknown }).invite : undefined;
       // The same greeting's offer again (the relay can repeat a frame) is the join already under way.
@@ -554,6 +679,32 @@ export async function knock(
       else finish(null, connected);
     } catch {
       if (current()) finish({ kind: 'unavailable' }, null);
+    }
+  };
+
+  /**
+   * Joins the channel the owner opened for this knock. As with `join`, a later greeting's invitation
+   * replaces one still under way: the owner's relay dropped and it let them in anew.
+   */
+  const joinCarried = async (invite: { channel: string; ticket: string }, sealedWith: CryptoKey, ownerKey: string, access: RelayAccess) => {
+    const mine = (attempt += 1);
+    const current = () => mine === attempt && !settled;
+    cancelJoin?.();
+    const abort = new AbortController();
+    cancelJoin = () => abort.abort();
+    joining = true;
+    joiningWith = sealedWith;
+    onStatus({ kind: 'joining', owner });
+    if (joinTimer !== null) clearTimeout(joinTimer);
+    joinTimer = setTimeout(() => finish({ kind: 'unavailable' }, null), JOIN_TIMEOUT_MS);
+    try {
+      const keys = await exchange.carry(ownerKey, link, 'guest', invite.channel);
+      if (!current()) return;
+      const paired = await openCarrySocket(access.endpoint, link.room, invite.channel, 'guest', { ticket: invite.ticket, token: access.token }, { signal: abort.signal });
+      if (!current()) return paired.socket.close(1000);
+      finish(null, carryTransport(paired.socket, keys));
+    } catch (error) {
+      if (current()) finish(error instanceof RelayError ? { kind: 'unavailable', problem: error.failure } : { kind: 'unavailable' }, null);
     }
   };
 

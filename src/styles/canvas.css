@@ -19,12 +19,59 @@
   background: transparent;
 }
 
+/*
+ * The canvas's own pointers (`styles/cursors.css`, drawn in `scripts/cursors.mjs`). A rule asks for
+ * one by custom property with the system's keyword after it: `var(--dc-cursor-connect, crosshair)`.
+ * The properties are set only where the family is on, so for a finger, under forced colours and for
+ * someone who chose the system's pointer the keyword is what shows, as it was before the family.
+ * Only what is drawn on gets one: text, buttons and every panel keep the system's.
+ *
+ * React Flow puts the pane's cursor on a `::before` that covers it, so its own grab and pointer are
+ * not inherited by the whole flow. A rule for the pane that does not also name the `::before` is
+ * never seen: every one below names both.
+ */
+
 /* Empty canvas is not a target: a click on it only clears the selection, and a drag is a marquee.
    React Flow gives the pane a pointing hand while a marquee can start from it (`selectionOnDrag`),
-   which read as "click here" over nothing, against the grab on shapes and the crosshair of an armed
-   tool. The armed tool, the Pencil, Present and a recovery arrow set their own, further down. */
-.dc-canvas .react-flow__pane.selection {
-  cursor: default;
+   which read as "click here" over nothing, against the pointer on shapes and the crosshair of an
+   armed tool. The armed tool, the Pencil, Present and a recovery arrow set their own, further down. */
+.dc-canvas .react-flow__pane.selection,
+.dc-canvas .react-flow__pane.selection::before {
+  cursor: var(--dc-cursor-default, default);
+}
+
+/* A shape: the pointer with its dot over one that can be picked up, the card while it is held. The
+   hand is left to mean one thing, the view. `:where` keeps these under every rule further down
+   that a tool or a mode sets on a shape, whichever sheet it is in. */
+:where(.dc-canvas) .react-flow__node {
+  cursor: var(--dc-cursor-default, default);
+}
+
+:where(.dc-canvas) .react-flow__node.draggable,
+:where(.dc-canvas) .react-flow__nodesselection-rect {
+  cursor: var(--dc-cursor-hover, grab);
+}
+
+:where(.dc-canvas) .react-flow__node.draggable.dragging,
+:where(.dc-canvas) .react-flow__nodesselection-rect:active {
+  cursor: var(--dc-cursor-move, grabbing);
+}
+
+/* A resize handle: one drawing, turned. */
+:where(.dc-canvas) .react-flow__resize-control:is(.left, .right) {
+  cursor: var(--dc-cursor-ew, ew-resize);
+}
+
+:where(.dc-canvas) .react-flow__resize-control:is(.top, .bottom) {
+  cursor: var(--dc-cursor-ns, ns-resize);
+}
+
+:where(.dc-canvas) .react-flow__resize-control:is(.top.left, .bottom.right) {
+  cursor: var(--dc-cursor-nwse, nwse-resize);
+}
+
+:where(.dc-canvas) .react-flow__resize-control:is(.bottom.left, .top.right) {
+  cursor: var(--dc-cursor-nesw, nesw-resize);
 }
 
 /* The whole diagram on its own compositor layer. Without it a pan moved an uncomposited transform,
@@ -263,33 +310,20 @@
   transition: opacity 90ms ease, visibility 90ms, width 90ms ease, height 90ms ease;
 }
 
-/* What the hit rings of handles and bends are built from. A ring is drawn inside the zoomed layer,
-   so a size on screen is divided by `--dc-zoom` (published by `Canvas.tsx`) into the flow units it
-   is drawn in. */
+/* Hit rings are sized in `canvas/hitRings.ts`, the one definition the canvas and the popover
+   placement share: it publishes `--dc-hit-*` (flow units, for the published zoom) beside `--dc-zoom`
+   on React Flow's root. The fallbacks are the values at 100%. */
 .dc-canvas {
   /* The 9px dot a handle is drawn as, in flow units: no ring is smaller than it. */
   --dc-handle-dot: 9px;
-  /* How big a ring is on screen, while the canvas is zoomed out as far as the cap allows. */
-  --dc-ring: 18px;
-  /* The most flow units a ring grows to while zooming out, so neighbouring anchors (44 units apart on
-     an ordinary shape) never swallow one another. Past it a ring shrinks with the zoom... */
-  --dc-ring-cap: 36px;
-  /* ...but only to this on screen. Capped alone, the ring was 3.6px at the furthest zoom out
-     (`minZoom` 0.1 in `Canvas.tsx`): a target nobody could hit. A connector end's ring
-     (`.dc-edge-endpoint`) holds its size on screen the same way. */
-  --dc-ring-floor: 9px;
 }
 
 /* An invisible hit ring that stays a comfortable size on screen as the canvas zooms out — the
    9px dot itself is drawn in flow units and shrinks to a 2px target at 25%. The extra reach is
-   pushed outward, off the node, so it never covers the body a node drag starts from; capped so
-   neighbouring anchors never overlap, and never below the floor on screen. */
+   pushed outward, off the node, so it never covers the body a node drag starts from. */
 .dc-handle,
 .dc-resize-handle {
-  --dc-hit: max(
-    clamp(var(--dc-handle-dot), calc(var(--dc-ring) / var(--dc-zoom, 1)), var(--dc-ring-cap)),
-    calc(var(--dc-ring-floor) / var(--dc-zoom, 1))
-  );
+  --dc-hit: var(--dc-hit-handle, 18px);
 }
 
 .dc-handle::before,
@@ -342,10 +376,9 @@
   translate: calc(-50% + var(--dc-out)) calc(-50% + var(--dc-out));
 }
 
-/* A repoint endpoint stays centred. Keep its hit ring in screen pixels even at minimum zoom;
-   a cap in flow units made it smaller than 8px when viewing a whole diagram. */
+/* A repoint endpoint stays centred, its ring held in screen pixels even at minimum zoom. */
 .dc-edge-endpoint {
-  --dc-hit: max(9px, calc(20px / var(--dc-zoom, 1)));
+  --dc-hit: var(--dc-hit-endpoint, 20px);
 }
 
 /* A finger is wider than a pointer: on a touch screen every hit ring is at least 32 screen pixels
@@ -355,13 +388,12 @@
    nearest-handle pick decides between them, as it already does mid-connection. */
 @media (pointer: coarse) {
   .dc-handle,
-  .dc-resize-handle,
-  .dc-edge-endpoint {
-    --dc-hit: clamp(32px, calc(32px / var(--dc-zoom, 1)), 64px);
+  .dc-resize-handle {
+    --dc-hit: var(--dc-hit-coarse, 32px);
   }
 
   .dc-edge-endpoint {
-    --dc-hit: max(32px, calc(32px / var(--dc-zoom, 1)));
+    --dc-hit: var(--dc-hit-endpoint-coarse, 32px);
   }
 }
 
@@ -371,6 +403,24 @@
 .dc-node[data-selected='true'] .dc-handle {
   opacity: 1;
   visibility: visible;
+}
+
+/* Many shapes selected or cleared in one go (`canvas/bulkSelection.ts` marks the frame it lands in):
+   their handles appear and go at once, as the selection ring does. An `opacity` transition runs on a
+   compositor layer of the element's own, and twelve handles on each of 500 shapes were 6,000 layers
+   for 90 ms: over a second for Select all and 1.6 s for Escape, spent managing tiles. */
+.dc-canvas[data-bulk-change] .dc-handle {
+  transition: none;
+}
+
+/* While that many are selected, a resize handle is caught by its square alone. The rings of 4,000
+   handles overlap one another and the shapes beside them, and whatever overlaps a composited layer
+   gets a layer of its own: 11,631 of them at 1,000 shapes, and two seconds of Select all waiting.
+   A finger still gets its ring. */
+@media (pointer: fine) {
+  .dc-canvas[data-bulk-selection] .dc-resize-handle::before {
+    content: none;
+  }
 }
 
 .dc-handle:hover {
@@ -408,8 +458,8 @@
   visibility: hidden;
 }
 
-/* Present mode keeps the handles in the DOM but out of sight. */
-.dc-editor[data-mode='present'] .dc-handle {
+/* Where the diagram is not being drawn (presenting, or the viewer) the handles stay in the DOM but out of sight. */
+.dc-editor:not([data-authoring]) .dc-handle {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none;
@@ -457,7 +507,7 @@
 /* ---------------------------------------------------------------- edges -- */
 
 .react-flow__edge-interaction {
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 /* The click band around a connector: 12px on screen at every zoom (the 12-unit attribute is the
@@ -473,8 +523,8 @@
 }
 
 /* Present keeps its own reveals on hover but has nothing to select. */
-.dc-editor[data-mode='present'] .react-flow__edge-interaction {
-  cursor: default;
+.dc-editor:not([data-authoring]) .react-flow__edge-interaction {
+  cursor: var(--dc-cursor-default, default);
 }
 
 /* A connector's relationship caption belongs to it: clicking the words selects it, like its label.
@@ -490,10 +540,42 @@
   text-shadow: 0 0 3px var(--dc-canvas);
   white-space: pre;
   pointer-events: all;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
   -webkit-user-select: none;
   user-select: none;
   transition: opacity 180ms ease;
+}
+
+/* Words that lie within a handle's reach of a shape their connector joins give way there
+   (`canvas/wordsYield.ts`): the chip itself lets the pointer through, and only the part of its box
+   past that reach still answers, as the chip would (a pseudo-element's events are its element's).
+   `--dc-yield-*` is the gap from that side of the box to the shape facing it; a handle reaches its
+   hit ring past the shape's edge, less the half of the dot that is inside it. A label being typed
+   in is never one of these. */
+.dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label)[data-yields] {
+  --dc-yield-reach: calc(var(--dc-hit-handle, 18px) - var(--dc-handle-dot, 9px) / 2);
+  pointer-events: none;
+}
+
+.dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label)[data-yields]::after {
+  content: '';
+  position: absolute;
+  top: max(0px, calc(var(--dc-yield-reach) - var(--dc-yield-top, 999) * 1px));
+  right: max(0px, calc(var(--dc-yield-reach) - var(--dc-yield-right, 999) * 1px));
+  bottom: max(0px, calc(var(--dc-yield-reach) - var(--dc-yield-bottom, 999) * 1px));
+  left: max(0px, calc(var(--dc-yield-reach) - var(--dc-yield-left, 999) * 1px));
+  pointer-events: all;
+}
+
+@media (pointer: coarse) {
+  .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label)[data-yields] {
+    --dc-yield-reach: calc(var(--dc-hit-coarse, 32px) - var(--dc-handle-dot, 9px) / 2);
+  }
+}
+
+/* A connection point: the start of a connector, drawn as one. */
+.dc-canvas .react-flow__handle.connectionindicator {
+  cursor: var(--dc-cursor-connect, crosshair);
 }
 
 /* A node's connection handle sits over the last stretch of every arrow; while the pointer is really
@@ -501,7 +583,31 @@
    attribute sits on that one handle (`Canvas.tsx`'s `setHover`), never on the canvas: every handle in
    the diagram would be restyled each time it came or went. */
 .dc-canvas .react-flow__handle[data-edge-hover] {
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
+}
+
+/* While a connector is being drawn (marks written by `Canvas` for the length of the drag and never
+   rendered): the line itself ends at the pointer, so the pointer is only a ring to aim with, and
+   it fills over what will take the connector. That is any shape but the one the line left (a drop
+   anywhere on a shape connects to it) and the point React Flow marks. Before, the cursor was
+   whatever lay underneath, by turns.
+
+   Each rule hangs from a mark on the element it styles or on the one shape or connector the
+   pointer is over (`data-connect-over`), and from the shape the line left (`data-connect-from`).
+   None hangs from the canvas: a rule under `.dc-canvas[data-connecting]` has every shape, handle
+   and connector in the diagram restyled when the drag starts and again when it ends, in the frame
+   the connector lands (`tests/performance.test.ts` holds that no rule does). */
+.dc-canvas .react-flow__pane[data-connecting],
+.dc-canvas .react-flow__pane[data-connecting]::before,
+.dc-canvas .react-flow__node:is([data-connect-over], [data-connect-from]),
+.dc-canvas .react-flow__edge[data-connect-over] .react-flow__edge-interaction,
+.dc-canvas .react-flow__node:is([data-connect-over], [data-connect-from]) .react-flow__handle {
+  cursor: var(--dc-cursor-connecting, crosshair);
+}
+
+.dc-canvas .react-flow__node[data-connect-over]:not([data-connect-from]) .dc-node:not([data-type='group']),
+.dc-canvas .react-flow__node[data-connect-over] .react-flow__handle.connectingto.valid {
+  cursor: var(--dc-cursor-land, crosshair);
 }
 
 /* The chips of one connector: no box of their own, only a name `edgePick.ts` can find. */
@@ -511,16 +617,24 @@
 
 /* Semantic zoom (`canvas/zoomBand.ts`): far out, the small print beside a line is too small to read
    and only fogs the structure, so it steps back and the shapes and lines carry the picture; further
-   out still, so do the labels. Never while presenting, where the camera is the presenter's and the
-   words are the point, and never a chip someone is typing in. Canvas only: an export draws it all. */
-.dc-canvas:not([data-explain='on']) .react-flow[data-zoom-band] .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-meta, .dc-edge-response-label, .dc-attachment-chip-row, .dc-edge-endpoint-hint):not(:focus-within),
-.dc-canvas:not([data-explain='on']) .react-flow[data-zoom-band='overview'] .dc-edge-overlay :is(.dc-edge-label, .dc-edge-step):not(:focus-within) {
+   out still, so do the labels. Never while a flow is told, where the camera is the presenter's and
+   the words are the point: at a step (`data-explain`), and at the opening and the closing
+   (`data-explain-stage`), which dim nothing but still tell the path, numbered. Never a chip
+   someone is typing in. Canvas only: an export draws it all. */
+.dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band] .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-meta, .dc-edge-response-label, .dc-attachment-chip-row, .dc-edge-endpoint-hint):not(:focus-within),
+.dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band='overview'] .dc-edge-overlay :is(.dc-edge-label, .dc-edge-step):not(:focus-within) {
   opacity: 0;
   pointer-events: none;
 }
 
+/* And what is left of a chip that gives way to a handle (`[data-yields]`, above) steps back with it. */
+.dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band] .dc-edge-overlay .dc-edge-caption[data-yields]::after,
+.dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band='overview'] .dc-edge-overlay .dc-edge-label[data-yields]::after {
+  pointer-events: none;
+}
+
 .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-meta, .dc-edge-response-label, .dc-attachment-chip-row, .dc-edge-label, .dc-edge-step) {
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 /* A route easing into place (`canvas/routeMorph.ts`): the stand-in for the line while it moves. */
@@ -658,7 +772,7 @@
   border-radius: 50%;
   background: var(--dc-canvas);
   border: 1.5px solid var(--dc-selection);
-  cursor: move;
+  cursor: var(--dc-cursor-hover, move);
   touch-action: none;
   /* The label-renderer portal that hosts this sets `pointer-events: none` on
   itself so it never blocks the pane underneath — opt back in explicitly,
@@ -680,7 +794,7 @@
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--dc-selection) 25%, transparent);
 }
 
-.dc-editor[data-mode='present'] .dc-edge-endpoint {
+.dc-editor:not([data-authoring]) .dc-edge-endpoint {
   display: none;
 }
 
@@ -691,10 +805,7 @@
  * points adds a bend. All of them keep a hit ring wider than they are drawn.
  */
 .dc-edge-bend {
-  --dc-hit: max(
-    clamp(12px, calc(var(--dc-ring) / var(--dc-zoom, 1)), 28px),
-    calc(var(--dc-ring-floor) / var(--dc-zoom, 1))
-  );
+  --dc-hit: var(--dc-hit-bend, 18px);
   position: absolute;
   width: 8px;
   height: 8px;
@@ -703,7 +814,12 @@
   border: 1.5px solid var(--dc-selection);
   touch-action: none;
   pointer-events: all;
-  cursor: move;
+  cursor: var(--dc-cursor-hover, move);
+}
+
+.dc-edge-endpoint:active,
+.dc-edge-bend:active {
+  cursor: var(--dc-cursor-move, move);
 }
 
 .dc-edge-bend::before {
@@ -732,13 +848,13 @@
 .dc-edge-bend[data-kind='run'][data-level='true'] {
   width: var(--dc-bar-long);
   height: var(--dc-bar-short);
-  cursor: row-resize;
+  cursor: var(--dc-cursor-ns, row-resize);
 }
 
 .dc-edge-bend[data-kind='run'][data-level='false'] {
   width: var(--dc-bar-short);
   height: var(--dc-bar-long);
-  cursor: col-resize;
+  cursor: var(--dc-cursor-ew, col-resize);
 }
 
 .dc-edge-bend[data-kind='add'] {
@@ -746,7 +862,7 @@
   height: 7px;
   border-radius: 50%;
   border-color: color-mix(in srgb, var(--dc-selection) 55%, transparent);
-  cursor: copy;
+  cursor: var(--dc-cursor-hover, copy);
 }
 
 .dc-edge-bend:hover {
@@ -759,11 +875,11 @@
 
 @media (pointer: coarse) {
   .dc-edge-bend {
-    --dc-hit: clamp(32px, calc(32px / var(--dc-zoom, 1)), 64px);
+    --dc-hit: var(--dc-hit-coarse, 32px);
   }
 }
 
-.dc-editor[data-mode='present'] .dc-edge-bend {
+.dc-editor:not([data-authoring]) .dc-edge-bend {
   display: none;
 }
 
@@ -807,7 +923,7 @@
   translucent chip behind the text already does most of the separating. */
   text-shadow: 0 0 3px var(--dc-canvas);
   transition:
-  background 120ms ease,
+  background var(--dc-dur-fast) ease,
   opacity 180ms ease;
   /* Same Safari flicker note as `.dc-edge` above — `.dc-edge-label-input` (the actual editable
   text once double-clicked open) opts back in. */
@@ -993,7 +1109,7 @@
   -webkit-user-select: none;
   user-select: none;
   transition:
-  border-color 120ms ease,
+  border-color var(--dc-dur-fast) ease,
   opacity 180ms ease;
 }
 
@@ -1032,7 +1148,7 @@
   clearly softer than the 0.85 revealed state while staying perceptible
   against either theme's background. */
   opacity: 0.5;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 .dc-edge-response-label {
@@ -1046,7 +1162,7 @@
   white-space: nowrap;
   pointer-events: none;
   opacity: 0.5;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
   text-shadow:
     0 0 3px var(--dc-canvas),
     0 0 3px var(--dc-canvas),
@@ -1249,7 +1365,7 @@
   background: var(--dc-chip-fill);
   box-shadow: var(--dc-shadow-panel);
   overflow: hidden;
-  animation: dc-attachment-card-in 120ms ease;
+  animation: dc-attachment-card-in var(--dc-dur-fast) ease;
 }
 
 /* The note card's own left colour bar, shown at full size once the chip expands into its card. */
@@ -1260,7 +1376,7 @@
 /* Mirrors `dc-attachment-card-in` for hiding — `data-closing` is set by `DraftEdgeView.tsx`,
    which keeps the card mounted for the animation's duration instead of unmounting it instantly. */
 .dc-attachment-card[data-closing='true'] .dc-attachment-card-inner {
-  animation: dc-attachment-card-out 120ms ease forwards;
+  animation: dc-attachment-card-out var(--dc-dur-fast) ease forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1291,7 +1407,7 @@
   background: var(--dc-surface-raised);
   box-shadow: var(--dc-shadow-panel);
   pointer-events: none;
-  animation: dc-attachment-card-in 120ms ease;
+  animation: dc-attachment-card-in var(--dc-dur-fast) ease;
 }
 
 /* A description is worth reading with the pointer on it; a one-line name isn't, and stays out of
@@ -1449,7 +1565,12 @@
  * plays nothing: the static emphasis (below, and `.dc-emphasis` on the step's shapes) carries the step alone.
  */
 .dc-canvas {
+  /* `SIGNAL_MS` and `ARRIVAL_MS` (`camera/moves.ts`): the same numbers, held equal by a test. */
   --dc-signal-ms: 760ms;
+  --dc-arrival-ms: 520ms;
+  /* `SIGNAL_HOLD_MS`: what landed on a queue, a topic or a stream rests this long before a
+     connector of the same step takes it on (`styles/story.css`). */
+  --dc-signal-hold-ms: 260ms;
   --dc-signal-dash: 0.26;
 }
 
@@ -1651,7 +1772,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .dc-edge-landing {
-  animation: dc-landing-in 120ms var(--dc-ease-out) 1;
+  animation: dc-landing-in var(--dc-dur-fast) var(--dc-ease-out) 1;
   }
 }
 
@@ -1758,7 +1879,7 @@
   transform: translate(5px, 5px);
   transition:
   transform 200ms var(--dc-ease-out),
-  opacity 160ms var(--dc-ease-out);
+  opacity var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-node:hover .dc-inside-mark,
@@ -1808,11 +1929,11 @@
    `.dc-attachment-card-inner`, and for the same reason: a CSS `animation` touching `transform`
    would otherwise clobber the outer div's own inline positioning `transform`. */
 .dc-attachment-popover-inner {
-  animation: dc-attachment-card-in 120ms ease;
+  animation: dc-attachment-card-in var(--dc-dur-fast) ease;
 }
 
 .dc-attachment-popover[data-closing='true'] .dc-attachment-popover-inner {
-  animation: dc-attachment-card-out 120ms ease forwards;
+  animation: dc-attachment-card-out var(--dc-dur-fast) ease forwards;
 }
 
 .dc-attachment-editor {
@@ -1863,7 +1984,8 @@
   width: max-content;
   max-width: 320px;
   border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
+  /* Rounder than any shape's corner (8): one of the things that says "the app's", not "the drawing's". */
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
   font-size: var(--dc-popover-font);
@@ -1873,7 +1995,7 @@
 .dc-popover-inner {
   display: flex;
   flex-direction: column;
-  animation: dc-popover-in 120ms ease;
+  animation: dc-popover-in var(--dc-dur-fast) ease;
   transform-origin: 50% 100%;
 }
 
@@ -1890,7 +2012,7 @@
 }
 
 .dc-popover[data-closing='true'] .dc-popover-inner {
-  animation: dc-popover-out 120ms ease forwards;
+  animation: dc-popover-out var(--dc-dur-fast) ease forwards;
 }
 
 /* While fading out, this is a ghost of the previous selection — never clickable, and hidden from
@@ -1900,30 +2022,236 @@
   pointer-events: none;
 }
 
-.dc-popover-drag-zone {
-  position: absolute;
-  z-index: 3;
-  top: -5px;
-  left: 8px;
-  width: calc(100% - 16px);
-  height: 12px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: grab;
+.dc-popover[data-moved='true'] .dc-popover-caret { display: none; }
+
+/*
+ * The connector editor is placed by `overlayPlacement.ts` clear of the connector's own controls, and
+ * tells the panel how through data attributes: which edge its caret sits on and how far along
+ * (`data-caret`, `--dc-caret-offset`), how tall its body may be (`--dc-overlay-max-height`), and
+ * which of its presentations is showing (`data-presentation`).
+ */
+.dc-popover.dc-edge-inspector .dc-popover-caret {
+  display: none;
+}
+
+.dc-popover.dc-edge-inspector[data-caret] .dc-popover-caret {
+  display: block;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='bottom'] .dc-popover-caret,
+.dc-popover.dc-edge-inspector[data-caret='top'] .dc-popover-caret {
+  left: var(--dc-caret-offset);
+  right: auto;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='bottom'] .dc-popover-caret {
+  top: auto;
+  bottom: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateX(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-top-color: transparent;
+  border-left-color: transparent;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='top'] .dc-popover-caret {
+  bottom: auto;
+  top: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateX(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-bottom-color: transparent;
+  border-right-color: transparent;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='left'] .dc-popover-caret,
+.dc-popover.dc-edge-inspector[data-caret='right'] .dc-popover-caret {
+  top: var(--dc-caret-offset);
+  bottom: auto;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='left'] .dc-popover-caret {
+  right: auto;
+  left: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateY(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-top-color: transparent;
+  border-right-color: transparent;
+}
+
+.dc-popover.dc-edge-inspector[data-caret='right'] .dc-popover-caret {
+  left: auto;
+  right: calc(var(--dc-popover-caret) / -2 - 1px);
+  transform: translateY(-50%) rotate(45deg);
+  border-color: var(--dc-border);
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+}
+
+/*
+ * The header every contextual editor wears (`OverlayHeader`): what it edits, a grip, and a way to put
+ * it away. A shape never has one: it is the plainest sign that this is the app's, not the drawing's.
+ * The whole strip moves the panel; its buttons stay buttons.
+ */
+.dc-overlay-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 6px 0 9px;
+  border-bottom: 1px solid var(--dc-border);
+  color: var(--dc-text);
+  user-select: none;
+  -webkit-user-select: none;
   touch-action: none;
 }
 
-.dc-popover-drag-zone:active { cursor: grabbing; }
-.dc-popover-drag-zone:focus-visible { outline: 2px solid var(--dc-selection); outline-offset: -1px; }
+.dc-overlay-head[data-draggable='true'] {
+  cursor: grab;
+}
 
-.dc-popover[data-moved='true'] .dc-popover-caret { display: none; }
+.dc-overlay-head[data-draggable='true']:active {
+  cursor: grabbing;
+}
 
-/* Keep a selected recovery route exposed while its bend or endpoint is being dragged. The
- * inspector stays mounted so the captured handle is never lost midway through the gesture. */
-.dc-edge-inspector[data-reshaping='true'] {
+.dc-overlay-head-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--dc-overlay-well);
+  color: var(--dc-text-muted);
+}
+
+.dc-overlay-head-title {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.dc-overlay-head-meta {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--dc-text-faint);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dc-overlay-head-grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 26px;
+  margin-left: auto;
+  color: var(--dc-text-faint);
+  opacity: 0.55;
+  transition: opacity var(--dc-dur-fast) ease;
+}
+
+.dc-overlay-head:hover .dc-overlay-head-grip {
+  opacity: 1;
+}
+
+.dc-overlay-head-close,
+.dc-overlay-head-expand {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: var(--dc-text-muted);
+  cursor: pointer;
+}
+
+.dc-overlay-head-close:hover,
+.dc-overlay-head-close:focus-visible,
+.dc-overlay-head-expand:hover,
+.dc-overlay-head-expand:focus-visible {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-overlay-head-expand {
+  display: none;
+}
+
+/* A header with no grip still keeps its close button at the far end. */
+.dc-overlay-head-meta + .dc-overlay-head-close,
+.dc-overlay-head-title + .dc-overlay-head-close {
+  margin-left: auto;
+}
+
+/* What is left of the editor while a drag has the canvas or the canvas has no room clear of the
+   connector's controls: its header, then just a tab. The rest of the panel keeps its size and its
+   state, unseen, unfocusable (`inert`, set with the placement) and passed through by the pointer. */
+.dc-edge-inspector[data-presentation='retracted'],
+.dc-edge-inspector[data-presentation='tucked'] {
   visibility: hidden;
   pointer-events: none;
+}
+
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head,
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-head {
+  position: relative;
+  z-index: 4;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-overlay-radius);
+  background: var(--dc-surface);
+  box-shadow: var(--dc-shadow-panel);
+  cursor: pointer;
+  visibility: visible;
+  pointer-events: all;
+  animation: dc-popover-fade-in var(--dc-dur-fast) ease;
+}
+
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-expand {
+  display: grid;
+}
+
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-grip {
+  display: none;
+}
+
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-expand {
+  margin-left: auto;
+}
+
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-head {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+.dc-edge-inspector[data-presentation='tucked'] .dc-overlay-head > :not(.dc-overlay-head-icon) {
+  display: none;
+}
+
+.dc-edge-inspector[data-hidden='true'] .dc-overlay-head {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-overlay-head,
+  .dc-overlay-head-grip {
+    animation: none !important;
+    transition: none;
+  }
+}
+
+/* Opened by hand over the connector's controls: it says so, so covering them reads as chosen. */
+.dc-edge-inspector[data-overriding='true'] {
+  outline: 1px dashed var(--dc-border-strong);
+  outline-offset: 3px;
 }
 
 /*
@@ -1940,11 +2268,11 @@
   border: 1px solid var(--dc-border);
   background: var(--dc-surface);
   pointer-events: none;
-  animation: dc-popover-fade-in 120ms ease;
+  animation: dc-popover-fade-in var(--dc-dur-fast) ease;
 }
 
 .dc-popover[data-closing='true'] .dc-popover-caret {
-  animation: dc-popover-fade-out 120ms ease forwards;
+  animation: dc-popover-fade-out var(--dc-dur-fast) ease forwards;
 }
 
 .dc-popover[data-placement='above'] .dc-popover-caret {
@@ -2146,9 +2474,9 @@
   min-height: 32px;
   justify-content: flex-start;
   padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 21%, var(--dc-border));
+  border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius-sm);
-  background: color-mix(in srgb, var(--dc-selection) 7%, var(--dc-surface-raised));
+  background: var(--dc-overlay-well);
   color: var(--dc-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2157,8 +2485,8 @@
 
 .dc-element-action-tile:hover,
 .dc-element-action-tile:focus-visible {
-  border-color: var(--dc-selection);
-  background: color-mix(in srgb, var(--dc-selection) 14%, var(--dc-surface-raised));
+  border-color: color-mix(in srgb, var(--dc-selection) 55%, var(--dc-border));
+  background: color-mix(in srgb, var(--dc-selection) 10%, var(--dc-overlay-well));
 }
 
 .dc-popover-panel {
@@ -2194,6 +2522,79 @@
   min-height: 52px;
   font: inherit;
   color: var(--dc-text);
+}
+
+.dc-c4-field input {
+  flex: none;
+  font: inherit;
+  color: var(--dc-text);
+}
+
+/* A part's links: each opened only when clicked, never previewed. */
+.dc-part-links-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-part-links-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dc-part-link {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--dc-accent-text, var(--dc-text));
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dc-part-link-title {
+  min-width: 0;
+  overflow: hidden;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-overflow: ellipsis;
+}
+
+/* The host beside a titled link, quieter than the title and never cut short by it, so a title
+   written to look like an address cannot pass for the one it opens. */
+.dc-part-link-host {
+  flex: none;
+  margin-inline-start: 6px;
+  color: var(--dc-text-muted);
+  font-size: 0.92em;
+}
+
+.dc-part-link-remove {
+  flex: none;
+}
+
+.dc-part-links-problem,
+.dc-part-proposed-note {
+  margin: 0;
+  font-size: var(--dc-popover-font);
+  color: var(--dc-text-muted);
+}
+
+.dc-part-proposed {
+  display: flex;
+  border-top: 1px solid var(--dc-border);
+  padding-top: 6px;
 }
 
 .dc-technology-input {
@@ -2483,25 +2884,26 @@
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: stretch;
-  gap: 9px;
-  padding: 11px 12px;
+  gap: 12px;
+  padding: 12px 12px 6px;
   width: 310px;
 }
 
 .dc-edge-inspector .dc-popover-inner {
-  max-height: var(--dc-edge-popover-max-height, calc(100vh - 116px));
+  /* `none` (a body that fits whole) makes this invalid at computed time, which leaves it unset: no cap. */
+  max-height: calc(var(--dc-overlay-max-height, calc(100vh - 116px)) - 2px);
   overflow-y: auto;
 }
 
-/* Recovery is a companion sketch beside the connector, so opening it does not turn the
- * inspector into a tall form or make the person scroll past the operation they are editing. An
- * open dropdown is the same: it hangs past the panel's edge rather than growing a scroll area. */
-.dc-edge-inspector:has(.dc-recovery-action[data-open='true'], .dc-connector-flyout, .dc-inspector-select-menu) .dc-popover-inner {
+/* An open dropdown hangs past the panel's edge rather than growing a scroll area. */
+.dc-edge-inspector:has(.dc-connector-flyout, .dc-inspector-select-menu) .dc-popover-inner {
   max-height: none;
   overflow: visible;
 }
 
-.dc-popover-inner > .dc-edge-inspector-expanded:first-child {
+.dc-popover-inner > .dc-edge-inspector-expanded:first-child,
+.dc-overlay-content > .dc-edge-inspector-expanded:first-child,
+.dc-overlay-content > .dc-popover-row:first-child {
   border-top: 0;
 }
 
@@ -2562,7 +2964,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--dc-border);
 }
 
@@ -2578,29 +2980,90 @@
   gap: 6px;
 }
 
+/* One label column down the whole editor: sentence case, comfortably sized, never wrapped. */
 .dc-connector-drawing-row > .dc-inspector-section-label,
 .dc-connector-attachment-mode > .dc-inspector-section-label,
 .dc-inspector-operation-row > .dc-inspector-section-label,
 .dc-inspector-reply-line > .dc-inspector-reply-label,
 .dc-recovery-section-heading > .dc-inspector-section-label {
-  flex: 0 0 70px;
+  flex: 0 0 76px;
   margin: 0;
   color: var(--dc-text-muted);
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 450;
   letter-spacing: 0;
   text-transform: none;
+  white-space: nowrap;
 }
 
 .dc-connector-route-picker {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  height: 25px;
+  height: 26px;
   padding: 2px;
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius-sm);
-  background: var(--dc-surface-raised);
+  background: var(--dc-overlay-well);
+}
+
+/* Details: what is wanted less often, one quiet row until asked for. */
+.dc-connector-details {
+  margin: 0 -12px;
+  padding: 2px 6px 0;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-connector-details-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dc-connector-details-toggle:hover {
+  color: var(--dc-text);
+}
+
+.dc-connector-details-toggle .dc-inspector-disclosure-chevron {
+  margin: -3px 4px 0 auto;
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-connector-details-toggle[aria-expanded='true'] .dc-inspector-disclosure-chevron {
+  margin-top: 3px;
+  transform: rotate(-135deg);
+}
+
+.dc-connector-details-count {
+  color: var(--dc-text-faint);
+  font-size: 11px;
+}
+
+.dc-connector-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 6px 8px;
+}
+
+.dc-connector-details-body .dc-part-proposed {
+  padding-top: 0;
+  border-top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-connector-details-toggle .dc-inspector-disclosure-chevron {
+    transition: none;
+  }
 }
 
 .dc-connector-route-option {
@@ -2691,7 +3154,7 @@
   border: 1px solid var(--dc-border-strong);
   border-radius: var(--dc-radius);
   background: var(--dc-surface-raised);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+  box-shadow: var(--dc-shadow-panel);
 }
 
 .dc-connector-condition-flyout {
@@ -2730,7 +3193,7 @@
 }
 
 .dc-recovery-section {
-  padding-top: 9px;
+  padding-top: 12px;
   border-top: 1px solid var(--dc-border);
 }
 
@@ -2746,35 +3209,82 @@
   min-height: 25px;
 }
 
-.dc-recovery-section > .dc-inspector-help {
-  margin-left: 76px;
-  font-size: 11px;
+.dc-recovery-section[data-single-action='true'] .dc-recovery-section-heading > .dc-inspector-section-label {
+  flex: 1 1 auto;
 }
 
 .dc-recovery-action {
   position: relative;
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius);
-  background: var(--dc-surface-raised);
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  background: var(--dc-overlay-well);
+  transition: border-color var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease;
+}
+
+/* The row whose fields the companion holds: selected — tinted, with a bar on the edge facing the
+   companion and a chevron pointing at it — so the two read as one thing opened from the other. */
+.dc-recovery-action:hover {
+  border-color: var(--dc-border-strong);
 }
 
 .dc-recovery-action[data-open='true'] {
-  position: static;
-  border-color: color-mix(in srgb, var(--dc-selection) 38%, var(--dc-border));
-  box-shadow: inset 2px 0 color-mix(in srgb, var(--dc-selection) 55%, transparent);
+  border-color: color-mix(in srgb, var(--dc-selection) 45%, var(--dc-border));
+  background: color-mix(in srgb, var(--dc-selection) 9%, var(--dc-overlay-well));
+}
+
+.dc-recovery-action[data-open='true']::after {
+  position: absolute;
+  top: 9px;
+  right: 4px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-selection);
+  content: '';
+}
+
+.dc-edge-inspector[data-companion='left'] .dc-recovery-action[data-open='true']::after {
+  right: auto;
+  left: 4px;
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-recovery-action[data-open='true']::after {
+  top: auto;
+  right: 12px;
+  bottom: 3px;
+  left: 12px;
+  width: auto;
+  height: 3px;
+}
+
+.dc-recovery-action-chevron {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 8px 0 4px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  color: var(--dc-text-faint);
+  transform: rotate(45deg);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out), color var(--dc-dur-fast) ease;
+}
+
+.dc-recovery-action[data-open='true'] .dc-recovery-action-chevron {
+  color: var(--dc-selection);
+}
+
+.dc-edge-inspector[data-companion='left'] .dc-recovery-action-chevron {
+  transform: rotate(-135deg);
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-recovery-action[data-open='true'] .dc-recovery-action-chevron {
+  transform: rotate(135deg);
 }
 
 .dc-recovery-action-heading {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 42px;
-  padding: 5px 7px 5px 9px;
-}
-
-.dc-recovery-action[data-open='true'] .dc-recovery-action-heading {
-  border-bottom: 1px solid var(--dc-border);
 }
 
 .dc-recovery-action-symbol {
@@ -2782,20 +3292,21 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 38%, var(--dc-border));
-  border-radius: 50%;
-  background: var(--dc-selection-soft);
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--dc-surface);
+  color: var(--dc-text-muted);
+}
+
+.dc-recovery-action[data-open='true'] .dc-recovery-action-symbol {
   color: var(--dc-selection);
-  font-size: 16px;
-  line-height: 1;
 }
 
 .dc-recovery-action-symbol small {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
+  right: -4px;
+  bottom: -4px;
   min-width: 11px;
   border-radius: var(--dc-radius-pill);
   background: var(--dc-surface-raised);
@@ -2806,37 +3317,20 @@
 }
 
 .dc-recovery-action-name {
-  flex: 1;
+  width: 100%;
   min-width: 0;
-  padding: 4px 0;
-  border: 0;
-  border-bottom: 1px solid transparent;
-  background: transparent;
-  color: var(--dc-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  outline: none;
-}
-
-.dc-recovery-action-name::placeholder {
-  color: var(--dc-text-muted);
-}
-
-.dc-recovery-action-name:hover,
-.dc-recovery-action-name:focus-visible {
-  border-bottom-color: var(--dc-selection);
 }
 
 .dc-recovery-action-title {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
   min-width: 0;
-  min-height: 30px;
-  padding: 1px 0;
+  min-height: 46px;
+  padding: 6px 6px 6px 9px;
   border: 0;
+  border-radius: inherit;
   background: transparent;
   color: var(--dc-text);
   font: inherit;
@@ -2852,6 +3346,11 @@
   min-width: 0;
 }
 
+.dc-recovery-action-summary > span:first-child {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 .dc-recovery-action-summary > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2864,34 +3363,10 @@
 }
 
 .dc-recovery-action-operation {
-  font-size: 10px;
+  font-size: 11px;
 }
 
-.dc-recovery-collapse {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 25px;
-  height: 25px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--dc-radius-sm);
-  background: transparent;
-  color: var(--dc-text-muted);
-  cursor: pointer;
-}
-
-.dc-recovery-collapse .dc-inspector-disclosure-chevron {
-  transform: rotate(225deg);
-}
-
-.dc-recovery-collapse:hover,
-.dc-recovery-collapse:focus-visible {
-  background: var(--dc-selection-soft);
-  color: var(--dc-selection);
-}
-
-.dc-recovery-collapse:focus-visible {
+.dc-recovery-action-title:focus-visible {
   outline: 2px solid var(--dc-selection);
   outline-offset: -2px;
 }
@@ -2907,86 +3382,156 @@
 }
 
 .dc-recovery-action-fields {
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * The editor's companion: the open recovery action's fields, beside the panel (or folded under it
+ * when the canvas has no room beside) — placed with the panel by `overlayPlacement.ts`, top-aligned
+ * to the row it belongs to. The same surface as the panel, a hand's width away: one editor in two
+ * parts, not a second card. No line joins them; the open row says which one it belongs to.
+ */
+.dc-overlay-companion {
   position: absolute;
   z-index: 2;
-  top: 0;
-  left: var(--dc-recovery-sidecar-left, calc(100% + 56px));
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  width: 310px;
-  padding: 9px 10px 8px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 38%, var(--dc-border));
-  border-radius: var(--dc-radius);
+  top: var(--dc-companion-top, 0);
+  left: calc(100% + 10px);
+  width: 300px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-overlay-radius, var(--dc-radius-lg));
   background: var(--dc-surface);
-  box-shadow: var(--dc-shadow-panel);
+  box-shadow: var(--dc-overlay-elevation, var(--dc-shadow-panel));
+  animation: dc-companion-in var(--dc-dur-fast) var(--dc-ease-out);
 }
 
-.dc-recovery-thread {
+.dc-overlay-companion[hidden] {
+  display: none;
+}
+
+.dc-overlay-companion-content {
+  max-height: var(--dc-companion-max-height, none);
+  overflow-y: auto;
+  border-radius: inherit;
+}
+
+/* The companion's pointer, level with the row it opened from: across the narrow gap, the one line
+   between the two is the app's own caret, never a drawn connector. */
+.dc-overlay-companion::before {
   position: absolute;
   z-index: 1;
-  overflow: visible;
-  pointer-events: none;
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--dc-selection) 22%, transparent));
+  top: var(--dc-companion-caret, 22px);
+  left: -6px;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--dc-border);
+  border-top-color: transparent;
+  border-right-color: transparent;
+  background: var(--dc-surface);
+  content: '';
+  transform: translateY(-50%) rotate(45deg);
 }
 
-.dc-recovery-thread-path {
-  fill: none;
-  stroke: var(--dc-selection);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.86;
+.dc-edge-inspector[data-companion='left'] .dc-overlay-companion::before {
+  right: -6px;
+  left: auto;
+  border: 1px solid var(--dc-border);
+  border-bottom-color: transparent;
+  border-left-color: transparent;
 }
 
-.dc-recovery-thread-end {
-  fill: var(--dc-selection);
-  opacity: 0.78;
+.dc-edge-inspector[data-companion='inline'] .dc-overlay-companion::before {
+  display: none;
 }
 
-.dc-recovery-operation-header,
-.dc-recovery-action-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.dc-edge-inspector[data-companion='left'] .dc-overlay-companion {
+  left: auto;
+  right: calc(100% + 10px);
+  --dc-companion-from: 4px;
 }
 
-.dc-recovery-operation-title {
+/* Folded under the panel, the companion is the panel's own lower part — one surface, the panel's
+   bottom edge its divider, one shadow — not a second card stacked under the first. */
+.dc-edge-inspector[data-companion='inline'] .dc-overlay-companion {
+  top: 100%;
+  left: -1px;
+  width: calc(100% + 2px);
+  border-radius: 0 0 var(--dc-overlay-radius) var(--dc-overlay-radius);
+  box-shadow: 0 18px 32px -18px rgba(0, 0, 0, 0.55);
+  --dc-companion-from: 0;
+}
+
+.dc-edge-inspector[data-companion='inline']:has(> .dc-overlay-companion:not([hidden])) {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.dc-edge-inspector[data-companion='inline'] .dc-overlay-companion .dc-overlay-head {
+  height: 34px;
+}
+
+@keyframes dc-companion-in {
+  from {
+    opacity: 0;
+    translate: var(--dc-companion-from, -4px) 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-overlay-companion {
+    animation: none;
+  }
+}
+
+.dc-recovery-companion-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+  gap: 12px;
+  padding: 12px 12px 8px;
 }
 
-.dc-recovery-operation-name {
-  max-width: 135px;
-  overflow: hidden;
-  color: var(--dc-text);
-  font-size: 12px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dc-recovery-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* A selected recovery arrow: its fields are the panel's own body, laid out like the companion's. */
+.dc-recovery-single .dc-recovery-companion-body {
+  padding: 0;
+}
+
+.dc-recovery-field > .dc-inspector-control {
+  flex: none;
+}
+
+.dc-recovery-field-label {
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+}
+
+.dc-recovery-companion-body .dc-recovery-operation-input {
+  margin-top: -6px;
 }
 
 .dc-recovery-protocols {
-  display: inline-flex;
-  flex: none;
+  display: flex;
   gap: 2px;
+  height: 28px;
   padding: 2px;
   border: 1px solid var(--dc-border);
-  border-radius: 8px;
-  background: var(--dc-surface-raised);
+  border-radius: var(--dc-radius-sm);
+  background: var(--dc-overlay-well);
 }
 
 .dc-recovery-protocol-button {
-  min-height: 22px;
-  padding: 2px 7px;
+  flex: 1 1 0;
+  padding: 0 7px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   color: var(--dc-text-muted);
-  font: 600 10px/1 var(--dc-font);
+  font: 500 11.5px/1 var(--dc-font);
   cursor: pointer;
 }
 
@@ -3049,23 +3594,10 @@
 }
 
 .dc-recovery-route {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr) 28px;
   align-items: center;
   gap: 4px;
-  padding: 7px 0 1px;
-  border-top: 1px dashed color-mix(in srgb, var(--dc-selection) 40%, var(--dc-border));
-}
-
-.dc-recovery-route::before {
-  position: absolute;
-  top: calc(50% + 3px);
-  right: 16%;
-  left: 16%;
-  border-top: 1px dashed color-mix(in srgb, var(--dc-selection) 55%, transparent);
-  content: '';
-  pointer-events: none;
 }
 
 .dc-recovery-route .dc-inspector-select {
@@ -3079,35 +3611,26 @@
 }
 
 .dc-recovery-route-arrow {
-  position: relative;
-  z-index: 1;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  margin: auto;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 45%, var(--dc-border));
-  border-radius: 50%;
-  background: var(--dc-surface-raised);
-  color: var(--dc-selection);
+  color: var(--dc-text-faint);
   font-size: 13px;
 }
 
-.dc-recovery-action-footer {
-  justify-content: flex-end;
-  padding-top: 2px;
-}
-
 .dc-recovery-add {
-  min-height: 22px;
-  padding: 2px 4px;
+  min-height: 26px;
+  padding: 2px 8px;
+  margin-left: auto;
   color: var(--dc-selection);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .dc-recovery-remove {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
   color: var(--dc-text-muted);
-  font-size: 11px;
 }
 
 .dc-recovery-remove:hover {
@@ -3115,8 +3638,9 @@
 }
 
 .dc-canvas[data-recovery-connecting='true'] .react-flow__pane,
+.dc-canvas[data-recovery-connecting='true'] .react-flow__pane::before,
 .dc-canvas[data-recovery-connecting='true'] .react-flow__node {
-  cursor: crosshair;
+  cursor: var(--dc-cursor-connecting, crosshair);
 }
 
 .dc-recovery-connect-ghost {
@@ -3155,7 +3679,7 @@
   width: max-content;
   max-width: 230px;
   padding: 5px 9px;
-  border: 1px solid color-mix(in srgb, var(--dc-selection) 48%, var(--dc-border));
+  border: 1px solid var(--dc-border-strong);
   border-radius: var(--dc-radius-pill);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
@@ -3682,7 +4206,7 @@
   overscroll-behavior: contain;
   padding: 6px;
   border: 1px solid var(--dc-border);
-  border-radius: 12px;
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface-raised);
   box-shadow: var(--dc-shadow-panel);
 }
@@ -3755,7 +4279,7 @@
   overscroll-behavior: contain;
   padding: 4px;
   border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
+  border-radius: var(--dc-overlay-radius);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
   outline: none;
@@ -4110,17 +4634,20 @@
 /* Make room (`canvas/useMakeRoom.ts`): the tool in hand shows as its cursor; its drag as the band of
    room being opened, edged by the line everything past it is pushed from. */
 .dc-canvas[data-make-room] .react-flow__pane,
+.dc-canvas[data-make-room] .react-flow__pane::before,
 .dc-canvas[data-make-room] .react-flow__node,
 .dc-canvas[data-make-room] .react-flow__edge {
-  cursor: crosshair;
+  cursor: var(--dc-cursor-precision, crosshair);
 }
 
-.dc-canvas[data-make-room='x'] :is(.react-flow__pane, .react-flow__node, .react-flow__edge) {
-  cursor: col-resize;
+.dc-canvas[data-make-room='x'] :is(.react-flow__pane, .react-flow__node, .react-flow__edge),
+.dc-canvas[data-make-room='x'] .react-flow__pane::before {
+  cursor: var(--dc-cursor-ew, col-resize);
 }
 
-.dc-canvas[data-make-room='y'] :is(.react-flow__pane, .react-flow__node, .react-flow__edge) {
-  cursor: row-resize;
+.dc-canvas[data-make-room='y'] :is(.react-flow__pane, .react-flow__node, .react-flow__edge),
+.dc-canvas[data-make-room='y'] .react-flow__pane::before {
+  cursor: var(--dc-cursor-ns, row-resize);
 }
 
 .dc-make-room-band {
@@ -4229,7 +4756,7 @@
    by the time anyone is two rooms deep they have already used. */
 .dc-empty-room-note {
   text-align: center;
-  animation: dc-empty-note-in 220ms var(--dc-ease-out) both;
+  animation: dc-empty-note-in var(--dc-dur-slow) var(--dc-ease-out) both;
 }
 
 @keyframes dc-empty-note-in {
@@ -4408,13 +4935,13 @@
   border-radius: 9px;
   background: transparent;
   pointer-events: auto;
-  transition: background 160ms ease, border-color 160ms ease, transform 200ms var(--dc-ease-out);
+  transition: background var(--dc-dur) ease, border-color var(--dc-dur) ease, transform 200ms var(--dc-ease-out);
 }
 
 .dc-empty .dc-starter-swatch,
 .dc-empty .dc-starter-name {
   opacity: 0.62;
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 .dc-empty .dc-starter:hover,
@@ -4524,7 +5051,7 @@
   border: 1px solid currentColor;
   border-radius: 2px;
   background: var(--dc-canvas);
-  transition: transform 220ms var(--dc-ease-out);
+  transition: transform var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 .dc-empty-gallery-art span:nth-child(1) {
@@ -4560,63 +5087,6 @@
   line-height: 20px;
 }
 
-.dc-starter-picker-section + .dc-starter-picker-section {
-  margin-top: 24px;
-}
-
-.dc-starter-picker-section h3 {
-  margin: 0 0 12px;
-  color: var(--dc-text-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.dc-starter-picker-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
-  gap: 12px;
-}
-
-.dc-starter-picker .dc-starter {
-  width: 100%;
-  min-width: 0;
-  padding: 10px 8px;
-  border: 1px solid var(--dc-border);
-  border-radius: 8px;
-  background: var(--dc-canvas);
-}
-
-.dc-starter-picker .dc-starter:focus-visible {
-  outline: 2px solid var(--dc-selection);
-  outline-offset: 2px;
-}
-
-.dc-starter-picker .dc-starter:hover {
-  border-color: var(--dc-selection);
-}
-
-.dc-starter-picker .dc-starter-swatch,
-.dc-starter-picker .dc-starter-glyph {
-  width: 100%;
-  max-width: 144px;
-}
-
-.dc-starter-picker .dc-starter-swatch {
-  margin: 0 auto;
-}
-
-.dc-starter-picker .dc-starter-swatch::before,
-.dc-starter-picker .dc-chrome {
-  display: none;
-}
-
-.dc-starter-picker .dc-starter-description {
-  margin-top: 5px;
-  opacity: 1;
-  transform: none;
-  font-size: 11px;
-}
-
 /* ---- arrival and exit -------------------------------------------------- */
 
 /*
@@ -4627,7 +5097,7 @@
  */
 .dc-empty[data-leaving='true'] {
   opacity: 0;
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 .dc-empty[data-leaving='true'],
@@ -4652,54 +5122,6 @@
 
   .dc-empty[data-leaving='true'] {
   transition: none;
-  }
-}
-
-/* Keep the five choices together on small screens, in two balanced rows. */
-@media (max-width: 639px) {
-  .dc-empty-stage {
-  width: calc(100% - 40px);
-  margin-bottom: 0;
-  }
-
-  .dc-empty-rows {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
-  }
-
-  .dc-empty .dc-starter {
-  grid-column: span 2;
-  padding: 8px 4px;
-  }
-
-  .dc-empty .dc-starter:nth-child(4) {
-  grid-column: 2 / span 2;
-  }
-
-  .dc-empty .dc-starter:nth-child(5) {
-  grid-column: 4 / span 2;
-  }
-
-  .dc-empty .dc-starter-swatch {
-  height: 62px;
-  }
-
-  .dc-empty .dc-starter-name {
-  font-size: 11px;
-  line-height: 16px;
-  }
-
-  .dc-empty-pick {
-  margin-top: 24px;
-  }
-
-  .dc-empty-crops {
-  display: none;
-  }
-
-  /* A phone has no keyboard to search with. */
-  .dc-empty-search {
-  display: none;
   }
 }
 
@@ -4799,17 +5221,19 @@
   transition: opacity 180ms ease, filter 180ms ease;
 }
 
-/* Three tiers, and the surrounding architecture stays readable at the quietest of them: the
-   audience keeps its bearings by seeing where the rest of the system is, at lower emphasis, not
-   by having it taken away. */
+/* Three tiers. The quietest is still there to be seen: the audience keeps its bearings by seeing
+   where the rest of the system is, as shapes in their places, not by having it taken away (that
+   is Isolation, and the presenter's to ask for). It used to stand at 0.38, near enough to what
+   has been told (0.72) that a step on a busy diagram did not come forward; at 0.24, with most of
+   its colour let go, the rest reads as the room the step happens in. */
 .dc-canvas[data-explain='on'] .react-flow__node {
-  opacity: 0.38;
-  filter: grayscale(0.45);
+  opacity: 0.24;
+  filter: grayscale(0.7);
   transition: opacity 180ms ease, filter 180ms ease;
 }
 
 .dc-canvas[data-explain='on'] .dc-edge[data-dimmed='true'] {
-  opacity: 0.3;
+  opacity: 0.18;
   transition: opacity 180ms ease;
 }
 
@@ -4843,6 +5267,12 @@
   transition: opacity 180ms ease;
 }
 
+/* While a step is told they give way as far as their connectors do. Not for a flow's lens or
+   Focus, which read the rules above: there the rest of the diagram is still being worked on. */
+.dc-canvas[data-explain='on'] :is(.dc-edge-label, .dc-edge-caption, .dc-edge-step, .dc-edge-meta, .dc-edge-portal-label)[data-dimmed='true'] {
+  opacity: 0.18;
+}
+
 .dc-edge-label[data-shown='true'],
 .dc-edge-caption[data-shown='true'],
 .dc-edge-step[data-shown='true'],
@@ -4870,7 +5300,7 @@
 /* A connector's attachment chips are portalled like its label — they recede with their step too,
    so a quiet step's chip never competes with the one the story is on. */
 .dc-canvas[data-explain='on'] .dc-attachment-chip-row[data-explain-tier='hidden'] {
-  opacity: 0.3;
+  opacity: 0.18;
   transition: opacity 180ms ease;
 }
 
@@ -4879,15 +5309,11 @@
   transition: opacity 180ms ease;
 }
 
-/* The opening and the closing: the whole path at full strength, nothing singled out. Every member
-   is `shown` there (`edgeTierInPlayback`), so the overview is the shown tier lifted to full — the
-   rest of the diagram keeps its quiet place around it. */
-.dc-canvas[data-explain-stage='overview'] .react-flow__node:has(.dc-node[data-explain-shown='true']) {
-  opacity: 1;
-  filter: none;
-}
-
-.dc-canvas[data-explain-stage='overview'] .dc-edge[data-shown='true'],
+/* The opening and the closing: the room at full strength, nothing singled out and nothing quietened
+   (`presentation/scene.ts`: only a step dims). Shapes and lines need no rule for that, since the
+   tiers above ask for `data-explain`, which is off here. A connector's words are portalled and
+   read their own tier wherever they are, and every member is `shown` at an overview
+   (`edgeTierInPlayback`), so theirs is lifted to full. */
 .dc-canvas[data-explain-stage='overview'] .dc-edge-label[data-shown='true'],
 .dc-canvas[data-explain-stage='overview'] .dc-edge-caption[data-shown='true'],
 .dc-canvas[data-explain-stage='overview'] .dc-edge-step[data-shown='true'],
@@ -4934,14 +5360,14 @@
    Reduced motion holds the steady state from the first frame. */
 @media (prefers-reduced-motion: no-preference) {
   .dc-emphasis {
-  animation: dc-emphasis-in 220ms var(--dc-ease-out) both;
+  animation: dc-emphasis-in var(--dc-dur-slow) var(--dc-ease-out) both;
   }
 
   .dc-emphasis[data-role='target'],
   .dc-emphasis[data-role='both'] {
   animation:
-  dc-emphasis-in 220ms var(--dc-ease-out) both,
-  dc-emphasis-arrive 520ms var(--dc-ease-out) calc(var(--dc-signal-ms) * 0.82) both;
+  dc-emphasis-in var(--dc-dur-slow) var(--dc-ease-out) both,
+  dc-emphasis-arrive var(--dc-arrival-ms) var(--dc-ease-out) calc(var(--dc-signal-ms) * 0.82) both;
   }
 
   @keyframes dc-emphasis-in {
@@ -4980,6 +5406,48 @@
 @media (prefers-reduced-motion: no-preference) {
   .dc-node[data-explain-crossed='true']::before {
   animation: dc-fade-in 420ms var(--dc-ease-out) both;
+  }
+}
+
+/* ---------------------------------------------------------- build-up --- */
+
+/* A flow built up as it is told has its rules in `buildUp.css`, which is in the page only while one
+   is being presented (`canvas/BuildUpStyles.tsx`): they are `:has` rules over every shape and
+   connector, and here they slowed ordinary editing with nothing presented. Do not add a rule that
+   names `data-buildup`, `data-reveal` or `data-drawing` to this file. */
+
+/* The part of the room a flow's step shows (`canvas/FramePreview.tsx`), outlined while its row in
+   Flows is looked at: one thin line in the flow's accent, the same weight on screen at any zoom.
+   Just taken by `Add this view`, it shows itself and goes (900ms, as long as the eye needs to find
+   it and no longer). Canvas chrome: never part of the picture. */
+.dc-frame-preview {
+  position: absolute;
+  box-sizing: border-box;
+  border: calc(1.5px / var(--dc-zoom, 1)) solid var(--dc-frame-accent, var(--dc-selection));
+  border-radius: calc(4px / var(--dc-zoom, 1));
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dc-frame-preview {
+    animation: dc-fade-in var(--dc-dur) var(--dc-ease-out) both;
+  }
+
+  .dc-frame-preview[data-flash='true'] {
+    animation: dc-frame-flash 900ms var(--dc-ease-out) both;
+  }
+
+  @keyframes dc-frame-flash {
+    0% {
+      opacity: 0;
+    }
+    15%,
+    75% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
   }
 }
 
@@ -5039,6 +5507,30 @@
   box-shadow:
     0 0 0 4px color-mix(in srgb, var(--dc-callout-accent) 6%, transparent),
   var(--dc-shadow-panel);
+}
+
+/* Who looks after the part and where to read more, under what it says: quieter than the thread. */
+.dc-callout-context {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 16px 10px 13px;
+  border-top: 1px solid color-mix(in srgb, var(--dc-callout-line) 50%, var(--dc-border));
+  font-size: 12px;
+  color: var(--dc-text-muted);
+}
+
+.dc-callout-owner {
+  margin: 0;
+}
+
+.dc-callout-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* The thread: one hairline runs down the leaves, each attachment knotted onto it in its own accent —
@@ -5231,7 +5723,7 @@
   }
 
   .dc-callout-leaf {
-  animation: dc-callout-leaf-in 220ms var(--dc-ease-out) calc(170ms + var(--i, 0) * 45ms) both;
+  animation: dc-callout-leaf-in var(--dc-dur-slow) var(--dc-ease-out) calc(170ms + var(--i, 0) * 45ms) both;
   }
 
   .dc-callout[data-leaving='true'] {
@@ -5326,8 +5818,8 @@
    bar, quiet enough to be ignored and near enough to be found. Never in the way of a drag. */
 .dc-canvas-legend {
   position: absolute;
-  left: 14px;
-  bottom: 52px;
+  left: 12px;
+  bottom: calc(var(--dc-status-height) + 8px);
   z-index: 5;
   max-width: calc(100% - 28px);
   padding: 6px 10px;
@@ -5363,7 +5855,7 @@
   white-space: nowrap;
   pointer-events: all;
   cursor: pointer;
-  transition: color 120ms ease, opacity 160ms ease;
+  transition: color var(--dc-dur-fast) ease, opacity var(--dc-dur) ease;
 }
 
 .dc-edge-portal-label:hover,
@@ -5378,37 +5870,82 @@
   opacity: 0.3;
 }
 
-/* ---------------------------------------------------------------- held --- */
+/* ------------------------------------------------------- position lock --- */
 
 /*
- * A shape held in place (`DraftNode.held`): a small pin at its top-left corner, so what Arrange and
- * Tidy up will leave alone can be seen before running either. Editor chrome, never exported — being
- * held is a note to the layout, not part of the diagram. Quiet until the shape is hovered or selected.
+ * A position-locked shape (`DraftNode.held`) looks exactly like any other until it is hovered or
+ * selected: then a small padlock sits on its top-left corner, so what will stay put can be seen
+ * before moving anything. Editor chrome, never exported, and never shown where the diagram is only
+ * read or presented (`DraftNodeView` leaves `data-held` off there).
  */
 .dc-node[data-held='true']::before {
   content: '';
   position: absolute;
-  top: -7px;
-  left: -7px;
+  top: -9px;
+  left: -9px;
   z-index: 2;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background:
-    radial-gradient(circle at 50% 50%, var(--dc-canvas, var(--dc-bg)) 0 2px, transparent 2.5px),
-    var(--dc-text-muted);
+  background-color: var(--dc-selection);
+  /* The padlock from `Icon.tsx` (`lock`), drawn in the canvas colour on the selection's. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 11h10v8H7z M9.5 11V8.5a2.5 2.5 0 0 1 5 0V11'/%3E%3C/svg%3E");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 13px 13px;
   box-shadow: 0 0 0 2px var(--dc-canvas, var(--dc-bg));
-  opacity: 0.7;
+  opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease, background-color 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 .react-flow__node:hover .dc-node[data-held='true']::before,
-.react-flow__node.selected .dc-node[data-held='true']::before {
-  background:
-    radial-gradient(circle at 50% 50%, var(--dc-canvas, var(--dc-bg)) 0 2px, transparent 2.5px),
-    var(--dc-selection);
+.react-flow__node.selected .dc-node[data-held='true']::before,
+.dc-node[data-held='true'][data-lock-refused='true']::before {
   opacity: 1;
+}
+
+/*
+ * A move its lock just refused (`uiStore.lockRefused`): the padlock shows and a dashed outline
+ * closes in around the shape once, so it is plain why nothing moved. The shape itself never moves,
+ * not even to shake. Dashed as well as coloured, so the outline does not rest on colour alone.
+ */
+.dc-node[data-lock-refused='true'] {
+  outline: 2px dashed var(--dc-selection);
+  outline-offset: 5px;
+  animation: dc-lock-refused 0.9s ease-out both;
+}
+
+@keyframes dc-lock-refused {
+  0% {
+    outline-offset: 11px;
+    outline-color: transparent;
+  }
+
+  25% {
+    outline-offset: 5px;
+    outline-color: var(--dc-selection);
+  }
+
+  70% {
+    outline-color: var(--dc-selection);
+  }
+
+  100% {
+    outline-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-node[data-lock-refused='true'] {
+    animation: none;
+  }
+}
+
+/* The lock among a shape editor's own actions: pressed, and the selection's colour, while locked. */
+.dc-position-lock[data-active='true'] {
+  background: color-mix(in srgb, var(--dc-selection) 14%, transparent);
+  color: var(--dc-selection);
 }
 
 /* --------------------------------------------------------------- trace --- */
@@ -5421,13 +5958,13 @@
 .dc-canvas[data-trace='on'] .react-flow__node:not(:has(.dc-node[data-traced='true'])) {
   opacity: 0.28;
   filter: grayscale(0.5);
-  transition: opacity 160ms ease, filter 160ms ease;
+  transition: opacity var(--dc-dur) ease, filter var(--dc-dur) ease;
 }
 
 .dc-canvas[data-trace='on'] .dc-edge:not([data-traced='true']),
 .dc-canvas[data-trace='on'] .dc-edge-overlay:not([data-traced='true']) > * {
   opacity: 0.18;
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 /* ---------------------------------------------------------------- lens --- */
@@ -5557,7 +6094,7 @@
 
 /* While a shape is still to be picked, what can be taken down says so under the pointer. */
 .dc-canvas[data-outage='on'] .react-flow__node {
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 /*
@@ -5669,7 +6206,7 @@
 .dc-outage-sketches[data-moving],
 .dc-outage-notes[data-moving] {
   opacity: 0.15;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 .dc-outage-notes {
@@ -5905,10 +6442,11 @@
 }
 
 /* The walk's own strip stays at the canvas edge, outside the zooming drawing, so it reads at any zoom. */
+/* Above the status corner in the canvas's lower left (`ambient.css`), never over it. */
 .dc-outage-dock {
   max-width: calc(100% - 32px);
-  max-height: calc(100% - 96px);
-  margin: 16px;
+  max-height: calc(100% - 96px - var(--dc-status-height));
+  margin: 16px 16px calc(var(--dc-status-height) + 8px) 12px;
 }
 
 /* The walk's one card. Its title is in the walk's own hand; everything under it is the quiet type
@@ -6172,12 +6710,24 @@
   --dc-sketch-ink: var(--dc-danger);
 }
 
-.dc-editor[data-armed='true'] .react-flow__pane {
-  cursor: crosshair;
+.dc-editor[data-armed='true'] .react-flow__pane,
+.dc-editor[data-armed='true'] .react-flow__pane::before {
+  cursor: var(--dc-cursor-create, crosshair);
 }
 
-.dc-editor[data-mode='present'] .react-flow__pane {
-  cursor: grab;
+/* Reading and presenting, a drag on the canvas moves the view: four corners frame it, and close
+   on it while it is held. The middle button pans the same way while drawing. Tracing a flow is
+   still authoring, but a drag there pans too, and React Flow's own `grab` would show through. */
+.dc-editor:not([data-authoring]) .react-flow__pane,
+.dc-editor:not([data-authoring]) .react-flow__pane::before,
+.dc-editor[data-tracing] .react-flow__pane,
+.dc-editor[data-tracing] .react-flow__pane::before {
+  cursor: var(--dc-cursor-pan, grab);
+}
+
+.dc-canvas .react-flow__pane.dragging,
+.dc-canvas .react-flow__pane.dragging::before {
+  cursor: var(--dc-cursor-panning, grabbing);
 }
 
 /* The presenter's pointer (`PresentationPointer.tsx`): a soft ring in the accent, positioned by a
@@ -6195,7 +6745,7 @@
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--dc-explain-accent, var(--dc-selection)) 10%, transparent);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
   will-change: transform;
 }
 
@@ -6246,27 +6796,6 @@
 }
 
 .dc-edge[data-jump-flash='true'] .dc-edge-line {
-  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--dc-selection) 90%, transparent));
-}
-
-/* What the point of Nodi's reply under the pointer is about: the jump's ring, held steady for as long
-   as the person looks at the point, so reading the reply and finding its parts are one gesture. */
-.dc-node[data-pointed='true']::after {
-  content: '';
-  position: absolute;
-  inset: -5px;
-  border: 2px solid var(--dc-selection);
-  border-radius: calc(var(--dc-radius) + 4px);
-  box-shadow: 0 0 0 7px color-mix(in srgb, var(--dc-selection) 22%, transparent);
-  pointer-events: none;
-}
-
-.dc-node[data-type='ellipse'][data-pointed='true']::after {
-  border-radius: 50%;
-}
-
-.dc-edge[data-pointed='true'] .dc-edge-line {
-  stroke: var(--dc-selection);
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--dc-selection) 90%, transparent));
 }
 
@@ -6359,7 +6888,7 @@
 .react-flow:has(.dc-agent-preview[data-source='proposal']:not([data-mode='sheet'])) .react-flow__edges,
 .react-flow:has(.dc-agent-preview[data-source='proposal']:not([data-mode='sheet'])) .react-flow__edgelabel-renderer {
   opacity: 0.4;
-  transition: opacity 220ms var(--dc-ease-out);
+  transition: opacity var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 .dc-agent-preview[data-source='proposal']:not([data-mode='sheet']) .dc-ghost-node-body {
@@ -6403,7 +6932,7 @@
 .react-flow:has(.dc-agent-preview[data-mode='sheet']) .react-flow__edges,
 .react-flow:has(.dc-agent-preview[data-mode='sheet']) .react-flow__edgelabel-renderer {
   opacity: 0;
-  transition: opacity 220ms var(--dc-ease-out);
+  transition: opacity var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 .dc-preview-sheet {
@@ -6517,7 +7046,7 @@
    pane still pans from it), and the one whose trail is kept up wears the selection ring. */
 .dc-agent-preview[data-pick='true'] .dc-preview-ink[data-moved='true'] .dc-ghost-node {
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 .dc-agent-preview[data-pick='true'] .dc-preview-ink[data-moved='true'] .dc-ghost-node:hover .dc-ghost-node-body::after,
@@ -6557,7 +7086,7 @@
   width: 100%;
   height: 100%;
   opacity: 0.42;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 .dc-ghost-node-body::after {
@@ -6582,7 +7111,7 @@
 /* A selection-driven ghost is itself the click target; a drop-menu preview is the menu's. */
 .dc-ghost[data-trigger='select'] .dc-ghost-node-body {
   pointer-events: all;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 .dc-ghost[data-trigger='select'] .dc-ghost-node-body:hover {
@@ -6753,20 +7282,20 @@
    ghost is simply replaced by the node, which is already the right end state. */
 @media (prefers-reduced-motion: no-preference) {
   .dc-ghost-node-body {
-  animation: dc-attachment-card-in 120ms ease;
+  animation: dc-attachment-card-in var(--dc-dur-fast) ease;
   }
 
   /* Opacity only: `dc-attachment-card-in` animates `transform` too, and a running animation replaces
      the pill's inline `transform` (its position and its zoom scale) — it sat at the layer's origin for
      the 120 ms of the fade, then jumped. A cycle moves the pill by gliding, as a same-identity ghost does. */
   .dc-ghost-pill {
-  animation: dc-ghost-pill-in 120ms ease;
+  animation: dc-ghost-pill-in var(--dc-dur-fast) ease;
   transition: transform 140ms ease;
   }
 
   /* A cycle swaps the words under the pill's key hint; they fade in as the ghost they name does. */
   .dc-ghost-pill-main {
-  animation: dc-ghost-pill-in 120ms ease;
+  animation: dc-ghost-pill-in var(--dc-dur-fast) ease;
   }
 
   .dc-node[data-settle='true'] {
@@ -7001,7 +7530,7 @@
 .dc-open-point-glyph {
   display: block;
   overflow: visible;
-  transition: transform 120ms var(--dc-ease-out);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 .dc-open-point-marker:hover .dc-open-point-glyph,
@@ -7026,7 +7555,7 @@
 }
 
 .dc-canvas[data-explain='on'] .dc-open-point-marker[data-explain-tier='hidden'] {
-  opacity: 0.3;
+  opacity: 0.18;
 }
 
 /*
@@ -7060,8 +7589,8 @@
   visibility: hidden;
   opacity: 0;
   transition:
-  opacity 120ms ease,
-  visibility 0s linear 120ms;
+  opacity var(--dc-dur-fast) ease,
+  visibility 0s linear var(--dc-dur-fast);
 }
 
 .dc-open-point-marker[data-variant='edge'] .dc-open-point-preview {
@@ -7075,7 +7604,7 @@
   visibility: visible;
   opacity: 1;
   transition:
-  opacity 120ms ease 260ms,
+  opacity var(--dc-dur-fast) ease 260ms,
   visibility 0s linear 260ms;
 }
 
@@ -7328,6 +7857,67 @@
   margin-top: 2px;
 }
 
+/* What was said about a point since, under it: a thread, set in from the point by a hairline. */
+.dc-open-point-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dc-open-point-reply-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0 0 0 9px;
+  border-left: 2px solid var(--dc-border);
+  list-style: none;
+}
+
+.dc-open-point-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dc-open-point-reply-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--dc-text-faint);
+  font-size: 10.5px;
+}
+
+.dc-open-point-reply-by {
+  color: var(--dc-text-muted);
+  font-weight: 600;
+}
+
+.dc-open-point-reply-own {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.dc-open-point-reply-own .dc-open-point-link {
+  font-size: 10.5px;
+}
+
+.dc-open-point-reply-field {
+  min-height: 28px;
+  resize: none;
+  overflow-y: auto;
+}
+
+.dc-open-point-reply-ask {
+  align-self: flex-start;
+}
+
+.dc-open-points-row .dc-open-point-replies {
+  margin: 4px 0 2px 22px;
+}
+
 .dc-open-point-kind-chip {
   display: inline-flex;
   align-items: center;
@@ -7423,11 +8013,11 @@
 .dc-editor[data-tracing] :is(.dc-flow-panel, .dc-inspector, .dc-edge-inspector, .dc-element-inspector, .react-flow__resize-control) { display: none; }
 
 /* Tracing keeps connector hit bands active while editing gestures are suspended. */
-.dc-editor[data-tracing] .dc-edge-hit { pointer-events: stroke; cursor: pointer; }
+.dc-editor[data-tracing] .dc-edge-hit { pointer-events: stroke; cursor: var(--dc-cursor-hover, pointer); }
 
 /* Presenting a walk: a connector clicked is told next (`Canvas`'s click capture), so the hit bands
    that presentation otherwise leaves inert are live, and say so with the pointer. */
-.dc-editor[data-walk] .dc-edge-hit { pointer-events: stroke; cursor: pointer; }
+.dc-editor[data-walk] .dc-edge-hit { pointer-events: stroke; cursor: var(--dc-cursor-hover, pointer); }
 
 
 .dc-source-evidence { max-width: 320px; font-size: 11px; line-height: 1.5; }
@@ -7436,6 +8026,42 @@
 .dc-source-evidence li { margin-bottom: 8px; }
 .dc-source-evidence li > * { display: block; overflow-wrap: anywhere; }
 .dc-source-evidence p { opacity: 0.7; margin: 8px 0 0; }
+/* One reference: where, then which source and how it is known, each on its own quiet line. */
+.dc-source-evidence .dc-source-evidence-place,
+.dc-source-evidence .dc-source-evidence-about,
+.dc-source-evidence .dc-source-evidence-standing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+.dc-source-evidence .dc-source-evidence-about > * + *::before {
+  content: '·';
+  margin-right: 8px;
+  opacity: 0.6;
+}
+.dc-source-evidence .dc-source-evidence-about,
+.dc-source-evidence .dc-source-evidence-via { opacity: 0.75; }
+.dc-source-evidence .dc-source-evidence-via { font-size: 10.5px; }
+.dc-source-evidence .dc-source-evidence-result { font-weight: 600; }
+.dc-source-evidence .dc-source-evidence-standing { opacity: 1; }
+.dc-source-evidence .dc-source-evidence-when { opacity: 0.7; }
+.dc-source-evidence-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.dc-source-evidence-action:hover,
+.dc-source-evidence-action:focus-visible { text-decoration-color: currentColor; }
+.dc-source-evidence-action:disabled { opacity: 0.55; cursor: default; }
+/* A collaborator, where references would be: the owner keeps them, said once and quietly. */
+.dc-source-evidence-note { max-width: 320px; margin: 0; font-size: 11px; line-height: 1.5; opacity: 0.7; }
 
 .dc-proposal-diff-before, .dc-proposal-diff-after { white-space: pre-wrap; }
 
@@ -7485,6 +8111,7 @@
   .dc-edge[data-arriving='true'] .dc-edge-line,
   .dc-edge[data-arriving='true'] .dc-edge-response-line,
   .dc-edge[data-arriving='true'] .dc-edge-arrow,
+  .dc-edge[data-arriving='true'] .dc-edge-proposed,
   .dc-edge[data-arriving='true'] .dc-edge-async-marker,
   .dc-edge-caption[data-arriving='true'],
   .dc-edge-label[data-arriving='true'] {
@@ -7583,11 +8210,11 @@
 
 .dc-ink-layer[data-selectable='true'] .dc-ink-hit {
   pointer-events: stroke;
-  cursor: pointer;
+  cursor: var(--dc-cursor-hover, pointer);
 }
 
 .dc-ink-layer[data-selectable='true'] g[data-selected='true'] .dc-ink-hit {
-  cursor: move;
+  cursor: var(--dc-cursor-hover, move);
 }
 
 /* A chosen stroke wears a soft halo in the selection colour, under the ink. */
@@ -7607,37 +8234,15 @@ g[data-ink-erasing='true'] .dc-ink-stroke {
   pointer-events: none;
 }
 
-/* A drawing resolving into the shape it became: the ink lets go as the shape arrives. */
-.dc-ink-resolving {
-  pointer-events: none;
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .dc-ink-resolving {
-    animation: dc-ink-resolve 260ms var(--dc-ease-out) both;
-  }
-}
-
-@keyframes dc-ink-resolve {
-  from {
-    opacity: 0.85;
-    filter: blur(0);
-  }
-  to {
-    opacity: 0;
-    filter: blur(1.5px);
-  }
-}
-
-/* With the Pencil in hand, the canvas is paper: a fine crosshair to draw with, a ring to erase with,
-   and no browser gesture (scroll, text selection) stealing a stroke. Panning stays on the wheel,
-   the middle button and a pinch. */
+/* With the Pencil in hand, the canvas is paper: a pencil whose lead is the point that draws (a fine
+   crosshair where the family is off), a ring to erase with, and no browser gesture (scroll, text
+   selection) stealing a stroke. Panning stays on the wheel, the middle button and a pinch. */
 .dc-canvas[data-pencil] .react-flow__pane,
+.dc-canvas[data-pencil] .react-flow__pane::before,
 .dc-canvas[data-pencil] .react-flow__node,
 .dc-canvas[data-pencil] .react-flow__edge,
 .dc-canvas[data-pencil] .dc-ink-layer {
-  cursor: crosshair;
+  cursor: var(--dc-cursor-pencil, crosshair);
 }
 
 .dc-canvas[data-pencil] {
@@ -7646,10 +8251,13 @@ g[data-ink-erasing='true'] .dc-ink-stroke {
   user-select: none;
 }
 
+/* The ring is the size of what it erases in either form; the family's has a second tone, so it
+   does not fade on a dark canvas as this one does. */
 .dc-canvas[data-pencil='eraser'] .react-flow__pane,
+.dc-canvas[data-pencil='eraser'] .react-flow__pane::before,
 .dc-canvas[data-pencil='eraser'] .react-flow__node,
 .dc-canvas[data-pencil='eraser'] .react-flow__edge {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='8.5' fill='rgba(255,255,255,0.35)' stroke='%23596170' stroke-width='1.5'/%3E%3C/svg%3E") 11 11, cell;
+  cursor: var(--dc-cursor-eraser, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='8.5' fill='rgba(255,255,255,0.35)' stroke='%23596170' stroke-width='1.5'/%3E%3C/svg%3E") 11 11, cell);
 }
 
 /* Hover chrome — handles, connector traces — would only flicker under a pen. */

@@ -6,13 +6,18 @@ import { LIMITS } from '../document/limits';
 import { reconnectProblem } from '../document/reconnect';
 import { anchorOnShape } from '../document/queueGeometry';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
-import { useInternalNode, useReactFlow, type EdgeProps } from '@xyflow/react';
+import { useInternalNode, useReactFlow, useReactFlowStoreApi, type EdgeProps } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
-import type { DraftEdge, DraftNode, DraftPoint } from '../document/types';
+import type { DraftEdge, DraftNode, DraftPoint, EdgeRouting } from '../document/types';
 import { capabilityFor, categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { edgeTierInPlayback, findFlow, lensEdgeTier, stepIndexOf, type ExplainTier } from '../document/flow';
-import { stepContextOf } from '../presentation/stepContext';
-import { markerRef, originRef } from '../render/svg/markers';
+import { dimming } from '../presentation/scene';
+import { explaining, stepContextOf } from '../presentation/stepContext';
+import { junctionEndOf, messagingForEdge, signalForEdge, waitForEdge } from '../presentation/stepSignal';
+import { citedOf } from '../presentation/evidence';
+import { EdgeSignal } from './presentation/EdgeSignal';
+import { EvidenceMark } from './presentation/EvidenceMark';
+import { hatchRef, markerRef, originRef } from '../render/svg/markers';
 import {
   rectOf,
   snappedAnchorForDrop,
@@ -32,10 +37,13 @@ import {
   type Side,
 } from '../edges/routing';
 import { routingPlan } from '../edges/bundles';
-import { labelGroupPlan, labelLeader, pointAlong } from '../edges/labelGroups';
+import { labelGroupPlan, labelLeader, pointAlong, pointFromEnd } from '../edges/labelGroups';
 import { replyLabelPlan } from '../edges/replyLabels';
+import { wordsYield, wordsYieldStyle } from './wordsYield';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y, LABEL_PADDING_X, LABEL_PADDING_Y, fittedConnectorCaption, labelChipSize, layoutEdgeLabel, layoutEdgeResponse, layoutRecoveryLabel } from '../edges/labelLayout';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from '../edges/kindStyle';
+import { proposedSleeve } from '../edges/proposed';
+import { drawnAsProposed } from '../store/proposed';
 import { compensationLabelParts } from '../edges/compensationMarker';
 import { compensationDisplayLabel } from '../document/compensation';
 import { EdgeLabels } from './EdgeLabels';
@@ -58,16 +66,22 @@ import { isEdgeFocused, lensFlow, useEditorStore, type EditorStore } from '../st
 import { outageEdgeOf } from '../store/outage';
 import { selectEdge, selectNode } from '../store/selectors';
 import { useUiStore } from '../store/uiStore';
+import { useAuthoring } from '../store/authoring';
 import { useDiagramStyle } from './useDiagramStyle';
 import { useThemeValue } from '../theme/useTheme';
 import { FONTS, cssFont } from '../render/text/fonts';
 import { Lru } from '../lib/lru';
-import { motionMs } from '../lib/motion';
+import { CAMERA_MS, REVEAL_SOURCE_MS, drawInMs } from '../camera/moves';
+import { motionMs, prefersReducedMotion } from '../lib/motion';
+import { buildUpOf, edgeBuildUp, edgeRevealLate } from '../presentation/buildUp';
+import { seenCrossings } from '../presentation/visibleEdges';
+import { useHeldForLanding } from './buildUpArrival';
 import { pointInBox } from '../lib/math';
 import { isImeKeyEvent } from '../lib/isEditableTarget';
 import { EdgeBendHandles, type BendPreview } from './EdgeBendHandles';
-import { translateWaypoints } from '../edges/waypoints';
-import { computeEdgeRoutes, edgeRoutes, routedCaption, routedLabel, searchAllowed, type EdgeRouteInputs, type EdgeRoutes } from '../edges/edgeRoutes';
+import { stepPolyline, translateWaypoints } from '../edges/waypoints';
+import { connectorOverlayOf, type LabelSide } from './connectorOverlay';
+import { computeEdgeRoutes, edgeRoutes, routedCaption, routedLabel, searchAllowed, withCaptionAt, type EdgeRouteInputs, type EdgeRoutes } from '../edges/edgeRoutes';
 import { endpointPlan } from '../edges/endpoints';
 import { sequenceAnchorRect } from '../edges/sequenceAnchors';
 import { separationPlan } from '../edges/separation';
@@ -189,7 +203,7 @@ function PortalWords({ end, jumpTo, about, dimmed }: { end: PortalEnd; jumpTo: {
       style={{ transform: `${shift} translate(${anchor.left}px, ${anchor.top}px)` }}
       onClick={(event) => {
         event.stopPropagation();
-        void setCenter(jumpTo.x + jumpTo.width / 2, jumpTo.y + jumpTo.height / 2, { zoom: getZoom(), duration: motionMs(420) });
+        void setCenter(jumpTo.x + jumpTo.width / 2, jumpTo.y + jumpTo.height / 2, { zoom: getZoom(), duration: motionMs(CAMERA_MS.seek) });
       }}
     >
       {end.text}
@@ -227,6 +241,9 @@ function attachmentRowTransform(anchor: 'start' | 'middle' | 'end', x: number, t
  * than from the document, which is what lets a connector follow a node smoothly
  * while it is being dragged, before anything has been committed.
  */
+/** How far short of a connector's far end its source mark sits: past the arrowhead and the shape's halo. */
+const EVIDENCE_BACK = 40;
+
 export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeProps) {
   const edge = useEditorStore((state) => selectEdge(state.document, id));
   // A primitive (an accent, or undefined), not the node object — so this
@@ -255,7 +272,33 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // `flows`/`flowPlayback`/`focus` objects: a step change then re-renders only the connectors whose
   // own tier actually flipped, instead of every connector on the canvas (same as `DraftNodeView`).
   const tier = useEditorStore((state) => explainTierForEdge(state, id));
-  const playbackActive = useEditorStore((state) => state.flowPlayback.active);
+  // Not merely "presenting": a scene (a step that lights nothing) shows the diagram as it is, so
+  // nothing here is dimmed or shown-as-told for it (`explaining`).
+  const playbackActive = useEditorStore(explaining);
+  // …and whether the rest is quietened for what is told: at a step, never at the opening or the
+  // closing, which tell the whole path with the room at full strength round it (`dimming`).
+  const playbackDimming = useEditorStore(dimming);
+  // A flow that is built up as it is told: this connector is not in the picture yet, or has just
+  // come into it (`presentation/buildUp.ts`). Derived from the flow and the step, never stored.
+  const toldBuildUp = useEditorStore((state) => edgeBuildUp(state, id));
+  // The step a walkthrough lands on in a new room mounts this connector already arriving. It is
+  // kept out of the picture until the room has landed, and then comes in like any other
+  // (`buildUpArrival.ts`): to everything below, one more connector that was unseen a moment ago.
+  const buildUp = useHeldForLanding('edge', id, toldBuildUp === 'arriving') ? 'unseen' : toldBuildUp;
+  // Coming into the picture going forward, the connector draws itself once, from where it leaves
+  // to where it arrives. Only on the way in (unseen, then arriving): stepping back onto the step
+  // that brought it finds it already drawn, and it does not perform again. The previous value is
+  // kept in state and compared during render, which is how React asks for "what changed" without
+  // an effect a frame late.
+  // Leaving from a shape that is arriving with it, the line waits a beat for that shape.
+  const drawsLate = useEditorStore((state) => edgeRevealLate(state, id));
+  const [buildUpBefore, setBuildUpBefore] = useState(buildUp);
+  const [drawingIn, setDrawingIn] = useState(false);
+  if (buildUpBefore !== buildUp) {
+    setBuildUpBefore(buildUp);
+    setDrawingIn(buildUpBefore === 'unseen' && buildUp === 'arriving' && !prefersReducedMotion());
+  }
+  const groupRef = useRef<SVGGElement>(null);
   // The opening and closing overviews draw the whole path with a little more presence than an
   // already-told step has mid-story — the width is inline, so it has to be decided here.
   const overview = useEditorStore((state) => state.flowPlayback.active && state.flowPlayback.stage !== undefined);
@@ -269,6 +312,20 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const transitionKey = useEditorStore((state) =>
     explainTierForEdge(state, id) === 'active' ? (stepContextOf(state)?.transitionKey ?? null) : null,
   );
+  // What kind of interaction the step tells this connector as, and which of its ends is a Junction:
+  // strings out of the step's one reading, and `null` for every connector but the step's own.
+  const signal = useEditorStore((state) => (explainTierForEdge(state, id) === 'active' ? signalForEdge(state, id) : null));
+  const signalVia = useEditorStore((state) => (explainTierForEdge(state, id) === 'active' ? junctionEndOf(state, id) : null));
+  // The messaging shape an event goes into or comes from, and whether this connector waits for
+  // another of the same step to land first: a string and a number, constant for every connector
+  // but the step's own.
+  const signalThrough = useEditorStore((state) => (explainTierForEdge(state, id) === 'active' ? messagingForEdge(state, id) : null));
+  const signalWait = useEditorStore((state) => (explainTierForEdge(state, id) === 'active' ? waitForEdge(state, id) : 0));
+  // A step a walkthrough lands on in another room is told when the room is there: while the room
+  // is still flying in (`presentation.crossing`) its signal waits, where it used to play out under
+  // the picture of the flight and be over by the time anyone could see it. `false` for every
+  // connector but the step's own, so a room change re-renders only that one.
+  const heldForLanding = useUiStore((state) => tier === 'active' && state.presentation.crossing);
   const stepNumber = useEditorStore((state) =>
     state.selectedFlowId ? stepIndexOf(findFlow(state.document, state.selectedFlowId), id) : undefined,
   );
@@ -283,6 +340,9 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // During an outage walk: a string out of the room's one memoized reading — see `store/outage.ts`.
   const outageReading = useEditorStore((state) => outageEdgeOf(state, id));
   const mode = useEditorStore((state) => state.mode);
+  // Whether the diagram is being drawn (`store/authoring.ts`): what every editing affordance here
+  // asks. `mode` is asked only by what presenting itself changes.
+  const authoring = useAuthoring();
   // Identity-stable out of a per-document index — see `DraftNodeView`'s matching subscription.
   const openPoints = useEditorStore((state) => unresolvedOpenPointsFor(state.document.openPoints, { kind: 'edge', id }));
   // Bound to this edge's own id here, since `AttachmentActions` takes only an attachment id — the
@@ -351,7 +411,12 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // as an array for the same reason `spine` is safe as an object: the plan is memoized on the
   // (nodes, edges) pair and hands back a frozen, identity-stable list — the very same empty one
   // for every connector that crosses nothing, which is most of them.
-  const planned = useEditorStore((state) => crossingPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).crossingsFor(id));
+  // A connector a built-up telling has not reached is not there to step over: its arcs are left
+  // out of what is drawn, never out of the plan, so no route, lane or label moves as the picture
+  // fills in (`seenCrossings`, which keeps the list's identity: the plan's own, or one per step).
+  const planned = useEditorStore((state) =>
+    seenCrossings(crossingPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).crossingsFor(id), buildUpOf(state)),
+  );
   // A gesture makes three kinds of crossing unreliable, and all three are dropped for its duration
   // rather than recomputed per frame: this connector's own endpoint moving, the crossed
   // connector's endpoint moving, and — the quiet one — this connector merely detouring around a
@@ -417,6 +482,9 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const targetDatabaseKind = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.databaseKind);
   const sourceArtifactKind = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.artifactKind);
   const targetArtifactKind = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.artifactKind);
+  // Whether this connector is drawn as proposed: what the file leaves out of what exists, the
+  // analyses' own rule (`store/proposed.ts`). One set for every connector, kept between updates.
+  const drawnProposed = useEditorStore((state) => drawnAsProposed(state, id));
   const attachTarget = useUiStore((state) => state.attachArmedEdgeTarget === id);
   /** A dragged, unconnected shape would go into the middle of this connector on drop. Tinted like
    *  an attach target, with no landing dot: the shape lands where it is, not at the label point. */
@@ -453,10 +521,23 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const compensating = Boolean(edge?.compensationFor);
   const isPortal = Boolean(edge?.portal);
   const jumpFlash = useUiStore((state) => state.jumpFlashId === id);
-  const pointed = useUiStore((state) => state.pointedIds?.has(id) ?? false);
   const traced = useUiStore((state) => state.traceIds?.has(id) ?? false);
   // The drawn line, for `RouteMorph` below. Declared here, before this component's early returns.
   const lineRef = useRef<SVGPathElement>(null);
+  // How long the draw takes is the line's own to say (`drawInMs`: one length, eased a little for a
+  // very short or very long one), read once as it begins and handed to the CSS that plays it. When
+  // it is over the connector is itself again, dashes, arrowhead and all, and its signal plays.
+  useLayoutEffect(() => {
+    if (!drawingIn) return;
+    const length = typeof lineRef.current?.getTotalLength === 'function' ? lineRef.current.getTotalLength() : 0;
+    const ms = motionMs(drawInMs(length));
+    const wait = drawsLate ? motionMs(REVEAL_SOURCE_MS) : 0;
+    groupRef.current?.style.setProperty('--dc-draw-ms', `${ms}ms`);
+    groupRef.current?.style.setProperty('--dc-draw-wait', `${wait}ms`);
+    const timer = window.setTimeout(() => setDrawingIn(false), wait + ms);
+    return () => window.clearTimeout(timer);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- read as the draw begins; a draw under way keeps its timing.
+  }, [drawingIn]);
   // Stable per plan: the plan interns nothing, but its slot objects live as long as it does, and it
   // is rebuilt only when the document's shapes or connectors change.
   const portalSlots = useEditorStore((state) => (edge?.portal ? portalPlan(state.document.nodes, state.document.edges).slotsFor(id) : undefined));
@@ -500,8 +581,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     // double-click refuses it too, and the inspector's name field is where it is renamed.
     // A portal draws no label, so there would be no field to type in or leave.
     // oxlint-disable-next-line react/set-state-in-effect -- one-shot external command, see comment above.
-    if (mode !== 'present' && !compensating && !isPortal && useUiStore.getState().readOnly === null) setEditing(true);
-  }, [editRequested, mode, compensating, isPortal]);
+    if (authoring && !compensating && !isPortal) setEditing(true);
+  }, [editRequested, authoring, compensating, isPortal]);
 
   // Computed here, ahead of the early returns below, purely so the hooks
   // that follow (`lensPulsing`'s state/ref/effect) never run conditionally —
@@ -511,7 +592,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // undefined at this point, hence the optional-chained guards throughout.
   const isActiveStep = playbackActive && tier === 'active';
   const isShownStep = playbackActive && tier === 'shown';
-  const dimmed = playbackActive && tier === 'hidden';
+  const dimmed = playbackDimming && tier === 'hidden';
   // Which of a request/response connector's two lines the active step's pulse animates — see
   // `FlowPlaybackState.phase`. Irrelevant, and always `'request'`, for a plain edge (no
   // `hasResponse`) or one not the active step, so existing single-line playback is entirely
@@ -676,6 +757,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     ...(spread ? { spread: dragOverride ? { [dragOverride.endpoint === 'source' ? 'target' : 'source']: spread[dragOverride.endpoint === 'source' ? 'target' : 'source'] } : spread } : {}),
     // Tracks were planned for the shapes at rest; a gesture's frames go without them.
     ...(tracks && !transient ? { tracks } : {}),
+    // Where Tidy up moved its words along the line, if it did — as every renderer routes it.
+    ...withCaptionAt(edge.captionAt),
   };
   const routes = unmoved ? known.routes : transient ? computeEdgeRoutes(routeRequest) : edgeRoutes(routeRequest);
   if (!unmoved) LAST_ROUTES.set(id, { inputs: routeInputs, routes });
@@ -775,6 +858,22 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     if (captionBox && !captionCollapsed) return captionBox;
     return undefined;
   })();
+  // Where its words give way to the handles of the two shapes it joins (`wordsYield.ts`): a short
+  // connector's caption or label fills the gap between them, across the handles that face each other.
+  const captionYield = captionBox
+    ? wordsYieldStyle(
+        wordsYield(
+          { x: captionBox.left - CAPTION_PADDING_X, y: captionBox.top - CAPTION_PADDING_Y, width: captionBox.width + CAPTION_PADDING_X * 2, height: captionBox.height + CAPTION_PADDING_Y * 2 },
+          [sourceRect, targetRect],
+        ),
+      )
+    : undefined;
+  const labelYield = (() => {
+    if (!hasLabel || hidesOwnLabel || editing || !labelLayout) return undefined;
+    const size = labelChipSize({ width: recoveryLayout?.width ?? labelLayout.width, height: recoveryLayout?.height ?? labelLayout.height }, hasStep);
+    const at = labelChipRect(chipSide, chipX, chipY, size.width, size.height);
+    return wordsYieldStyle(wordsYield({ x: at.left, y: at.top, width: size.width, height: size.height }, [sourceRect, targetRect]));
+  })();
   // The condition chip, stacked under the words when they already hang where it would go.
   const conditionBox = (() => {
     if (!conditionText) return undefined;
@@ -818,6 +917,10 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const keepWobble = !transient;
   // A portal's stubs are drawn as they are: two short straight lines have nothing to wobble or bridge.
   const drawnPath = portal ? portal.d : bridgePath(connectorStrokePath(styledPath, `${seed}:0`, profile, keepWobble, crossings.length > 0), crossings);
+  // The step's own connector, when it cites source: where on its drawn line the mark for that
+  // sits, clear of the arrowhead. Worked out for that one connector and no other.
+  const cited = isActiveStep ? citedOf(edge) : null;
+  const evidenceAt = cited ? pointFromEnd(drawnPath, EVIDENCE_BACK) : null;
   const secondStrokePath =
     profile.strokes === 2 && !portal
       ? bridgePath(connectorStrokePath(styledPath, `${seed}:1`, profile, keepWobble, crossings.length > 0), crossings)
@@ -872,11 +975,24 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const responseRevealed = selected || hovering || pulseTarget === 'response';
   // The hover emphasis itself is an editing affordance — "click to select this" — so Present, where
   // nothing is selected, keeps only the reveals above.
-  const hoverShown = hovering && !selected && mode === 'edit';
+  const hoverShown = hovering && !selected && authoring;
+  const lineWidthNow = Math.max(diagramStyle.connector.lineWidth,
+    isActiveStep
+      ? 2.6
+      : selected || attachTarget || spliceTarget
+        ? 2.4
+        : lensMember || (overview && isShownStep) || hoverShown || outageReading === 'recovery'
+          ? 2.0
+          : diagramStyle.connector.lineWidth);
+  // A proposed connector's sleeve: the hatching along its drawn path (`edges/proposed.ts`).
+  const proposedSleeveWidth = !portal && drawnProposed ? proposedSleeve(lineWidthNow) : null;
 
   return (
     <g
+      ref={groupRef}
       className="dc-edge"
+      data-buildup={buildUp ?? undefined}
+      data-drawing={drawingIn ? 'true' : undefined}
       data-selected={selected ? 'true' : undefined}
       data-active={isActiveStep ? 'true' : undefined}
       data-shown={isShownStep ? 'true' : undefined}
@@ -887,7 +1003,6 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
       data-splice-target={spliceTarget ? 'true' : undefined}
       data-lens-member={lensMember ? 'true' : undefined}
       data-jump-flash={jumpFlash ? 'true' : undefined}
-      data-pointed={pointed ? 'true' : undefined}
       data-traced={traced ? 'true' : undefined}
       data-portal={portal ? 'true' : undefined}
       data-arriving={arriving ? 'true' : undefined}
@@ -936,7 +1051,24 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
       {hoverShown && (
         <path className="dc-edge-hover" d={drawnPath} fill="none" pointerEvents="none" stroke={theme.selectionMark} strokeLinecap="round" />
       )}
-      <RouteMorph id={id} line={lineRef} styledPath={styledPath} still={transient || usesHandDrawnArrow || arriving || Boolean(portal)} />
+      <RouteMorph id={id} line={lineRef} styledPath={styledPath} still={transient || usesHandDrawnArrow || arriving || Boolean(portal) || proposedSleeveWidth !== null} />
+      {/* A proposed connector is the line as it always is, over a sleeve of hatching along the very
+          path drawn: square-ended so it stops at the shapes, never dashed, and never hit, so the
+          connector's own hit path above stays its whole interactive area (`edges/proposed.ts`).
+          Under the line, so a selected line's glow and every line-only state stay the line's.
+          Mirrors `edges/describe.ts`. */}
+      {proposedSleeveWidth !== null && (
+        <path
+          className="dc-edge-proposed"
+          d={drawnPath}
+          fill="none"
+          pointerEvents="none"
+          stroke={hatchRef(strokeColor)}
+          strokeWidth={proposedSleeveWidth}
+          strokeLinecap="butt"
+          strokeLinejoin="round"
+        />
+      )}
       <path
         ref={lineRef}
         className="react-flow__edge-path dc-edge-line"
@@ -948,14 +1080,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
         markerStart={edge.directed && !usesHandDrawnArrow ? originRef(strokeColor) : undefined}
         style={{
           stroke: strokeColor,
-          strokeWidth: Math.max(diagramStyle.connector.lineWidth,
-            isActiveStep
-              ? 2.6
-              : selected || attachTarget || spliceTarget
-                ? 2.4
-                : lensMember || (overview && isShownStep) || hoverShown || outageReading === 'recovery'
-                  ? 2.0
-                  : diagramStyle.connector.lineWidth),
+          strokeWidth: lineWidthNow,
           strokeLinecap: 'round',
           strokeDasharray: dashForEdge(edge)?.join(' '),
         }}
@@ -1060,34 +1185,47 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
         </>
       )}
 
-      {/* Presentation's signal: one stroke that travels this connector's own drawn path, source to
-          target (or back along the reply line in the response phase), once per step transition —
-          keyed on the transition so a repeat of the same connector at a later step plays again,
-          and unmounted the moment the step moves on so nothing stale finishes afterwards. Drawn
-          with `pathLength="1"` so the CSS keyframes are the same for a short bend and a long
-          sweep; the dash is the signal, the gap hides everything else. Canvas-only chrome, never
-          exported (`edges/describe.ts` keeps its own pulse for a decorated export instead). */}
-      {isActiveStep && transitionKey !== null && (
-        <g key={transitionKey} className="dc-signal" data-async={asyncSignal ? 'true' : undefined} aria-hidden="true">
-          <path
-            className="dc-signal-glow"
-            d={pulseTarget === 'response' && responseDrawnPath ? responseDrawnPath : drawnPath}
-            pathLength={1}
-            fill="none"
-            pointerEvents="none"
-            stroke={strokeColor}
-            strokeLinecap="round"
-          />
-          <path
-            className="dc-signal-stroke"
-            d={pulseTarget === 'response' && responseDrawnPath ? responseDrawnPath : drawnPath}
-            pathLength={1}
-            fill="none"
-            pointerEvents="none"
-            stroke={strokeColor}
-            strokeLinecap="round"
-          />
-        </g>
+      {/* Presentation's signal (`EdgeSignal`): once per step transition, keyed on it so a repeat of
+          the same connector at a later step plays again, and unmounted the moment the step moves on.
+          A connector coming into a built-up picture draws itself first (below), and is then told. */}
+      {isActiveStep && transitionKey !== null && !drawingIn && !heldForLanding && (
+        <EdgeSignal
+          key={transitionKey}
+          path={pulseTarget === 'response' && responseDrawnPath ? responseDrawnPath : drawnPath}
+          color={strokeColor}
+          signal={signal}
+          via={signalVia}
+          through={signalThrough}
+          wait={signalWait}
+          asynchronous={asyncSignal}
+        />
+      )}
+
+      {/* The step's connector cites source: said on the line, just short of where it lands
+          (`EvidenceMark`). Only for the step being told, so a diagram at rest carries nothing. It
+          comes in as the signal lands, so it is held with the signal while a room is landed, and
+          waits its turn with it where the step's connectors go one after another. */}
+      {isActiveStep && evidenceAt && cited && !drawingIn && !heldForLanding && (
+        <EvidenceMark x={evidenceAt.x} y={evidenceAt.y} cited={cited} color={strokeColor} canvas={theme.canvas} wait={signalWait} />
+      )}
+
+      {/* Build-up's draw: one plain stroke along the connector's own path, source to target, once,
+          while everything else of the connector waits underneath. A stroke of its own rather than
+          the line's dashes animated, so a dashed connector keeps its pattern and the arrowhead
+          lands when the line does. `pathLength="1"` as the signal uses it: one keyframe for a short
+          bend and a long sweep. Canvas-only chrome, never exported. */}
+      {drawingIn && (
+        <path
+          className="dc-edge-draw"
+          d={drawnPath}
+          pathLength={1}
+          fill="none"
+          pointerEvents="none"
+          stroke={strokeColor}
+          strokeWidth={Math.max(diagramStyle.connector.lineWidth, 2.6)}
+          strokeLinecap="butt"
+          aria-hidden="true"
+        />
       )}
 
       {/* Where a dropped Note/Code will actually land: this connector's own label point, the
@@ -1169,7 +1307,15 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
       <EdgeLabels>
         {/* `display: contents` — no box of its own, so every chip below still positions against the
             label layer. It only tells `edgePick.ts` whose chip the pointer is on. */}
-        <div className="dc-edge-overlay" data-edge-overlay={edge.id} data-traced={traced ? 'true' : undefined}>
+        <div
+          className="dc-edge-overlay"
+          data-edge-overlay={edge.id}
+          data-traced={traced ? 'true' : undefined}
+          // Its words and chips come into a built-up picture with the line, not ahead of it.
+          data-buildup={drawingIn ? 'unseen' : (buildUp ?? undefined)}
+          // Not in the picture, so not in the tree: the fade that hides them takes a moment to run.
+          aria-hidden={buildUp === 'unseen' ? true : undefined}
+        >
           {hovering && edge.compensationFor && (
             <RecoveryHoverTooltip parentId={edge.compensationFor} x={labelX} y={labelY} side={route.labelSide} />
           )}
@@ -1193,7 +1339,24 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           reason: those key off React Flow's own handle-position lookup,
           which has no notion of this app's per-side offsets or custom routing.
         */}
-        {selected && mode !== 'present' && (
+        {selected && authoring && (
+          <ConnectorOverlayPublisher
+            edgeId={edge.id}
+            routing={edge.routing}
+            route={route}
+            still={!reshaping}
+            anchor={ownWords ? { x: ownWords.left, y: ownWords.top, width: ownWords.width, height: ownWords.height } : { x: labelX - 4, y: labelY - 4, width: 8, height: 8 }}
+            labelSide={chipSide}
+            condition={conditionBox}
+            marks={markRow?.box}
+            reply={responseLabel && responseLayout && !portal ? replyBox(responseLabel, responseLayout) : undefined}
+            bends={soleSelection && !edge.portal}
+            source={sourceRect}
+            target={targetRect}
+            nearby={routeObstacles}
+          />
+        )}
+        {selected && authoring && (
           <EdgeEditHandles
             edge={edge}
             route={route}
@@ -1226,12 +1389,14 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             data-focus-dimmed={focusDimmed ? 'true' : undefined}
             data-shown={isShownStep ? 'true' : undefined}
             data-lens-dimmed={lensDimmed ? 'true' : undefined}
+            data-yields={captionYield ? '' : undefined}
             title={captionLayout.truncated ? (captionText ?? undefined) : undefined}
             style={{
               transform: `translate(${captionBox.left - CAPTION_PADDING_X}px, ${captionBox.top - CAPTION_PADDING_Y}px)`,
               color: captionIsUnusual ? theme.accents.amber.text : theme.edgeText,
               font: cssFont(FONTS.connectorCaption),
               lineHeight: `${captionLayout.lineHeight}px`,
+              ...captionYield,
             }}
           >
             {captionLayout.lines[0]?.text ?? captionText}
@@ -1251,8 +1416,9 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             data-shown={isShownStep ? 'true' : undefined}
             data-active={isActiveStep ? 'true' : undefined}
             data-lens-dimmed={lensDimmed ? 'true' : undefined}
-            style={{ transform: labelChipTransform(chipSide, chipX, chipY) }}
-            onDoubleClick={() => mode === 'edit' && !edge.compensationFor && useUiStore.getState().readOnly === null && setEditing(true)}
+            data-yields={labelYield ? '' : undefined}
+            style={{ transform: labelChipTransform(chipSide, chipX, chipY), ...labelYield }}
+            onDoubleClick={() => authoring && !edge.compensationFor && setEditing(true)}
           >
             {hasStep && (
               <span className="dc-edge-label-step" style={{ color }}>
@@ -1292,7 +1458,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
                 title={
                   recoveryLayout && (recoveryLayout.primary.truncated || recoveryLayout.secondary.truncated)
                     ? `${recoveryParts!.name} · ${recoveryParts!.operation}`
-                    : drawsSharedLabel && mode === 'edit'
+                    : drawsSharedLabel && authoring
                     ? `${labelLayout?.truncated ? `${displayLabel} — ` : ''}Shared by ${sharedLabel!.members.length} connectors. Click again for the next one.`
                     : labelLayout?.truncated
                       ? displayLabel
@@ -1355,8 +1521,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
               className="dc-edge-condition"
               data-editing={editingCondition ? 'true' : undefined}
               style={{ color }}
-              title={mode === 'edit' && !editingCondition ? 'Double-click to edit' : undefined}
-              onDoubleClick={() => mode === 'edit' && useUiStore.getState().readOnly === null && edge.condition && setEditingCondition(true)}
+              title={authoring && !editingCondition ? 'Double-click to edit' : undefined}
+              onDoubleClick={() => authoring && edge.condition && setEditingCondition(true)}
             >
               {editingCondition ? (
                 <input
@@ -1411,14 +1577,15 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
 
         {/* Mounted only when there is something to reveal — no cost, no listeners, when an
             edge has no attachment. Stays mounted in presentation mode (click-to-reveal still
-            works there); only pinning into edit mode is gated to edit mode, below. */}
+            works there); only pinning and editing are kept to authoring (`useAuthoring`), below:
+            not in a presentation, and not in the viewer either. */}
         {!portal && edge.attachments?.length && markRow?.attachments ? (
           <AttachmentChipRow
             hostKind="edge"
             hostId={edge.id}
             attachments={edge.attachments}
             cardSide={markRow?.below ? 'below' : 'above'}
-            editable={mode !== 'present'}
+            editable={authoring}
             actions={attachmentActions}
             dimmed={lensDimmed}
             explainTier={playbackActive ? tier : undefined}
@@ -1448,6 +1615,83 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     </g>
   );
 });
+
+type BoxLike = { x: number; y: number; width: number; height: number };
+
+/** The reply's words as drawn — the box `edges/describe.ts` measures for the export. */
+function replyBox(at: { x: number; y: number; side: Side }, layout: { width: number; height: number }): BoxLike {
+  const width = layout.width + LABEL_PADDING_X * 2;
+  const height = layout.height + LABEL_PADDING_Y * 2;
+  const { left, top } = labelChipRect(at.side, at.x, at.y, width, height);
+  return { x: left, y: top, width, height };
+}
+const boxKey = (box: BoxLike | undefined) => (box ? `${Math.round(box.x)},${Math.round(box.y)},${Math.round(box.width)},${Math.round(box.height)}` : '');
+
+/**
+ * Hands the selected connector's geometry, as this view just drew it, to the canvas editor that has
+ * to keep clear of it (`connectorOverlay.ts`). Mounted only for a selected connector, so no other
+ * connector pays for it; it publishes once per real change — never mid-drag, when the drawn line is a
+ * preview and the drag itself says where the pointer is — and forgets on unmount, which covers a
+ * deselect, a delete, an undo, a remote change and leaving the room alike.
+ */
+function ConnectorOverlayPublisher({
+  edgeId,
+  routing,
+  route,
+  still,
+  anchor,
+  labelSide,
+  condition,
+  marks,
+  reply,
+  bends,
+  source,
+  target,
+  nearby,
+}: {
+  edgeId: string;
+  routing: EdgeRouting;
+  route: RoutedEdge;
+  still: boolean;
+  anchor: BoxLike;
+  labelSide: LabelSide;
+  condition: BoxLike | undefined;
+  marks: BoxLike | undefined;
+  reply: BoxLike | undefined;
+  bends: boolean;
+  source: BoxLike;
+  target: BoxLike;
+  nearby: readonly BoxLike[];
+}) {
+  const { optionsStore } = useReactFlowStoreApi();
+  const store = connectorOverlayOf(optionsStore);
+  const document = useEditorStore((state) => state.document);
+  // Every render of the selected connector offers its geometry; the store keeps it only when
+  // something it says changed (`key`), so an unchanged connector re-places nothing.
+  useLayoutEffect(() => {
+    if (!still) return;
+    const stepped = routing !== 'straight' && routing !== 'bezier';
+    store.publish({
+      key: [route.d, labelSide, bends ? 1 : 0, route.status ?? '', boxKey(anchor), boxKey(condition), boxKey(marks), boxKey(reply), boxKey(source), boxKey(target), nearby.length].join('|'),
+      edgeId,
+      doc: document,
+      routing,
+      source: route.source,
+      target: route.target,
+      polyline: route.points ?? (stepped ? stepPolyline(route.d) : [route.source, route.target]),
+      d: route.d,
+      anchor,
+      labelSide,
+      chips: [condition, marks, reply].filter((box): box is BoxLike => box !== undefined),
+      bends,
+      ends: [source, target],
+      nearby: nearby.slice(0, 24),
+      ...(route.status ? { status: route.status } : {}),
+    });
+  });
+  useEffect(() => () => store.clear(edgeId), [store, edgeId]);
+  return null;
+}
 
 /**
  * A selected connector's handles: one at each end, to re-point it, and — beside them, for the same
@@ -1538,6 +1782,7 @@ export function EdgeEndpointHandle({
   onDrag: (override: DragOverride | null) => void;
 }) {
   const { screenToFlowPosition } = useReactFlow();
+  const overlay = connectorOverlayOf(useReactFlowStoreApi().optionsStore);
   // Only a selected connector mounts these handles, so this whole-array subscription is paid by
   // at most two components — never by every connector on the canvas.
   const nodes = useEditorStore((state) => state.document.nodes);
@@ -1595,8 +1840,9 @@ export function EdgeEndpointHandle({
     dragStarted.current = false;
     startClient.current = null;
     activePointer.current = null;
+    overlay.endGesture(edgeId);
     onDrag(null);
-  }, [onDrag]);
+  }, [onDrag, overlay, edgeId]);
 
   // `endDrag` already runs on a normal pointer-up/Escape, but if the component unmounts mid-drag
   // — this edge is deleted while its endpoint is being dragged, or `mode` flips to `'present'`
@@ -1663,8 +1909,10 @@ export function EdgeEndpointHandle({
         lastHover.current = hoverKey;
         useUiStore.getState().setReconnectHoverTarget(hoverId, handleId);
       }
+      // Where the drag is, for the editor beside the connector to keep out of its way.
+      overlay.setGesture({ edgeId, kind: 'endpoint', endpoint, point, drop: node ? rectOf(node) : null });
     },
-    [edgeId, endpoint, findDropNode, onDrag, screenToFlowPosition],
+    [edgeId, endpoint, findDropNode, onDrag, screenToFlowPosition, overlay],
   );
 
   const onPointerUp = useCallback(

@@ -1,31 +1,44 @@
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
+import { useLibraryHost } from '../../host/library';
+import { launchChoice, setLaunchChoice, type LaunchChoice } from '../../lib/launch';
+import type { Awareness } from '../../living/contract';
+import { awarenessWords } from '../../living/review';
+import { reviewWhenRead } from '../../store/living/review';
 import { readSecureProjectFile } from '../../export/secureProject';
 import { IMPORT_ACCEPT, routeImportFile, unsupportedNotice } from '../../import/route';
-import type { DraftSummary } from '../../document/types';
+import type { DraftSummary, Project } from '../../document/types';
+import { cloneDocumentAsNew } from '../../document/factory';
+import type { LibraryEntry } from '../../library/types';
 import type { NormalizeResult } from '../../document/validate';
-import { isEditableTarget, isImeKeyEvent } from '../../lib/isEditableTarget';
+import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { useUiStore } from '../../store/uiStore';
 import type { DocumentSession } from '../../store/useDocumentSession';
 import { Button } from '../common/Button';
-import { Icon } from '../common/Icon';
+import { LoadingMark } from '../common/DrawingLoader';
 import { Modal } from '../common/LazyModal';
 import { notifyLoadFailure } from '../common/notifyLoadFailure';
 import { FirstRunHome } from './FirstRunHome';
-import { relativeTime } from '../../lib/relativeTime';
-import { DeleteDialog, RenameDialog } from './DiagramDialogs';
-import { DocumentPreview } from './DocumentPreview';
-import { GalleryHeading } from './GalleryHeading';
+import { RenameDialog } from './DiagramDialogs';
 import { LibraryBrand } from './LibraryBrand';
 import { LocalNote } from './LocalNote';
 import { backUpLibrary, looksLikeBackup, restoreLibrary } from './backupActions';
 import { importRepairsNotice } from '../common/importRepairs';
-import { MoveToProjectMenu } from './MoveToProjectMenu';
 import { MovedHouseNotice } from './MovedHouseNotice';
+import { PreviewIntro } from './PreviewIntro';
+import { WebMajorWelcome } from './MajorWelcome';
+import { PREVIEW } from '../../product';
 import { hostKind } from '../../host/hostInfo';
 import { worthBackingUp } from '../../storage/backupStatus';
 import { offersHandoff } from '../../storage/handoff';
-import { ProjectSidebar } from './ProjectSidebar';
-import { headingFor, visibleCanvases, type LibrarySort } from './libraryFilter';
+import { BLOCKED_BY_OLDER_TAB, onStorageBlocked } from '../../storage/upgradeFence';
+import { DeleteProjectDialog, ProjectNameDialog } from './ProjectDialogs';
+import { LibraryWorkspace } from './workspace/LibraryWorkspace';
+import { compareText, fold } from '../../library/tokens';
+import type { WorkspaceActions } from './workspace/actions';
+import { UniversalSearch } from './search/UniversalSearch';
+import { aboutSearchCommands } from './search/aboutCommands';
+import type { SearchCommand } from './search/results';
+import { useSearchShortcut } from './search/useSearchShortcut';
 
 /**
  * The web Home and Canvas Gallery: local diagrams, optionally grouped into projects.
@@ -44,82 +57,45 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   const browsing = useUiStore((state) => state.libraryBrowsing);
   const setBrowsing = useUiStore((state) => state.setLibraryBrowsing);
   const notify = useUiStore((state) => state.notify);
-  const searchQuery = useUiStore((state) => state.librarySearchQuery);
-  const setSearchQuery = useUiStore((state) => state.setLibrarySearchQuery);
-  const sort = useUiStore((state) => state.librarySort);
-  const setSort = useUiStore((state) => state.setLibrarySort);
-  const view = useUiStore((state) => state.libraryView);
+  const scope = useUiStore((state) => state.libraryWorkspace.scope);
+  const setWorkspace = useUiStore((state) => state.setLibraryWorkspace);
   /** New and imported canvases land in the project being looked at — on the shelf you'll go back to. */
-  const viewProject = view.kind === 'project' ? view.projectId : undefined;
-  const setView = useUiStore((state) => state.setLibraryView);
-  const moveMenuOpenFor = useUiStore((state) => state.moveMenuOpenFor);
-  const setMoveMenuOpenFor = useUiStore((state) => state.setMoveMenuOpenFor);
+  const viewProject = scope.kind === 'project' ? scope.id : undefined;
   const fileInput = useRef<HTMLInputElement>(null);
   const restoreInput = useRef<HTMLInputElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLElement>(null);
-  const [confirmDelete, setConfirmDelete] = useState<DraftSummary | null>(null);
+  /** A browser project being made, renamed or deleted from the Library. */
+  const [projectAsk, setProjectAsk] = useState<{ kind: 'new' } | { kind: 'rename' | 'delete'; project: Project } | null>(null);
   const [renaming, setRenaming] = useState<DraftSummary | null>(null);
   const [securePendingFile, setSecurePendingFile] = useState<File | null>(null);
-
-  // A project can vanish out from under the current view (deleted from
-  // another tab, or a stale selection after this session's own delete
-  // already redirects) — fall back to the default view rather than showing
-  // an empty list under a project name that no longer exists.
+  // What each diagram's connected sources said when last read on this device: one pass over what is kept.
+  const [awareness, setAwareness] = useState<ReadonlyMap<string, Awareness>>(() => new Map());
+  // Needs attention: changes from its sources wait to be reviewed. Kept stable while they don't change.
+  const needsAttention = useMemo(() => (entry: LibraryEntry) => (awareness.get(entry.id)?.pending ?? 0) > 0, [awareness]);
   useEffect(() => {
-    if (view.kind === 'project' && !session.projects.some((project) => project.id === view.projectId)) {
-      setView({ kind: 'recent' });
-    }
-  }, [session.projects, setView, view]);
-
-  // `/` reaches the search box from anywhere on the page that isn't already
-  // taking keys — the one shortcut this screen has, and the one every
-  // developer tool teaches. Never while a dialog is up, nor while a row's Move menu is open: its
-  // window-level listener keeps taking Space, Enter and arrows, so typing into search moved the diagram.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!browsing || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (!searchInput.current) return;
-      if (isEditableTarget(event.target)) return;
-      if (document.querySelector('[role="dialog"]')) return;
-      if (useUiStore.getState().moveMenuOpenFor !== null) return;
-      event.preventDefault();
-      searchInput.current?.focus();
+    let live = true;
+    // Loaded with the read: what the device keeps of sources is no part of the library's own code.
+    void import('../../sources/storage').then((storage) => storage.listAwareness()).then((read) => live && setAwareness(read));
+    return () => {
+      live = false;
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [browsing]);
+  }, [session.library]);
 
+  // A project can vanish out from under the Library (deleted from another tab): show Everything
+  // rather than an empty list under a name that no longer exists.
   useEffect(() => {
-    if (!browsing) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || isImeKeyEvent(event) || document.querySelector('[role="dialog"]')) return;
-      if (searchQuery) setSearchQuery(''); else setBrowsing(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [browsing, searchQuery, setSearchQuery, setBrowsing]);
-
-  // The open Move menu is store state, so it would outlive this screen — and reopen on the same row
-  // the next time the Library mounts.
-  useEffect(() => () => useUiStore.getState().setMoveMenuOpenFor(null), []);
+    if (scope.kind === 'project' && !session.projects.some((project) => project.id === scope.id)) setWorkspace({ scope: { kind: 'everything' } });
+  }, [session.projects, scope, setWorkspace]);
 
   useRelativeTimeTick();
 
-  const searching = searchQuery.trim().length > 0;
-  // Filtering and sorting the whole library is otherwise real work to redo every render —
-  // `useRelativeTimeTick` alone forces one every 60 seconds, with nothing about the library,
-  // search, or sort actually changing.
-  const canvases = useMemo(
-    () => visibleCanvases(session.library, session.projects, view, searchQuery, sort),
-    [session.library, session.projects, view, searchQuery, sort],
-  );
-  const heading = headingFor(view, session.projects, searching);
   // Nothing stored at all: not an empty library but a first run, which gets its own screen.
-  const firstRun = session.library.length === 0 && session.projects.length === 0;
-  // A nav with nothing to navigate: no canvases and no projects means the
-  // sidebar would be three views of the same empty list.
-  const showSidebar = !firstRun;
+  // Something in Recently deleted keeps the Library reachable, even with nothing else left; and the
+  // library's own list counts too, which hears of a restore before the session's list does.
+  const libraryHostNow = useLibraryHost();
+  const subscribe = (listener: () => void) => libraryHostNow?.subscribe(listener) ?? (() => {});
+  const deletedCount = useSyncExternalStore(subscribe, () => libraryHostNow?.snapshot().entries.filter((entry) => entry.meta.deleted !== undefined).length ?? 0);
+  const listedCount = useSyncExternalStore(subscribe, () => libraryHostNow?.snapshot().entries.length ?? 0);
+  const firstRun = session.library.length === 0 && session.projects.length === 0 && listedCount === 0;
   useEffect(() => {
     if (firstRun && browsing) setBrowsing(false);
   }, [firstRun, browsing, setBrowsing]);
@@ -127,7 +103,14 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   // The editor's old address: Draft Canvas lives elsewhere now, and this Library can be sent there.
   const movedNotice = !__DESKTOP__ && hostKind() === null && offersHandoff() && session.repository ? (
     <MovedHouseNotice repository={session.repository} hasDocuments={session.library.length > 0} />
-  ) : null;
+  ) : // Draft Canvas Preview on the web, once: its storage is its own origin's, apart from Stable's. A
+    // desktop prerelease shares the installed app's data, so it gets no such introduction.
+    PREVIEW && !__DESKTOP__ && hostKind() === null ? (
+      <PreviewIntro hasDiagrams={session.library.length > 0} />
+    ) : // Stable after a new major version, once (`MajorWelcome.tsx`).
+    !__DESKTOP__ && hostKind() === null && session.repository ? (
+      <WebMajorWelcome repository={session.repository} />
+    ) : null;
 
   const finishImport = async (result: NormalizeResult) => {
     if (!result.ok) {
@@ -198,6 +181,39 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     },
   };
 
+  const [launch, setLaunch] = useState<LaunchChoice>(launchChoice);
+  const chooseLaunch = (choice: LaunchChoice) => {
+    setLaunchChoice(choice);
+    setLaunch(choice);
+    useUiStore.getState().notify(choice === 'last' ? 'Draft Canvas will open the diagram you had open last.' : 'Draft Canvas will open on Home.');
+  };
+  // The library's search (⌘K): the same on Home and in the gallery, with the few commands Home has.
+  const drawable = useUiStore((state) => state.workspace === 'adequate');
+  const searchCommands = useMemo<SearchCommand[]>(
+    () => [
+      // Offered where there is room to draw: a blank diagram in the viewer is nothing to read.
+      ...(drawable ? [{ id: 'quick-draft', title: 'New Quick Draft', keywords: 'new canvas diagram blank', run: () => void session.newDocument() }] : []),
+      { id: 'example', title: 'Try an example', keywords: 'starter sample', run: () => void session.newDocument(undefined, 'example') },
+      { id: 'import', title: 'Import a file…', keywords: 'open upload mermaid', run: () => fileInput.current?.click() },
+      // What this browser opens on (`lib/launch.ts`): said as what choosing it will do.
+      launch === 'last'
+        ? { id: 'launch-home', title: 'Open on Home when Draft Canvas starts', keywords: 'startup launch restore last diagram home', run: () => chooseLaunch('home') }
+        : { id: 'launch-last', title: 'Open the last diagram when Draft Canvas starts', keywords: 'startup launch restore continue where left off', run: () => chooseLaunch('last') },
+      ...aboutSearchCommands(),
+    ],
+    [session, launch, drawable],
+  );
+  useSearchShortcut();
+  const search = (
+    <UniversalSearch
+      commands={searchCommands}
+      onOpenProject={(projectId) => {
+        setWorkspace({ scope: { kind: 'project', id: projectId }, query: '', focused: 0, scrollTop: 0 });
+        setBrowsing(true);
+      }}
+    />
+  );
+
   const fileInputElement = (
     <input
       ref={fileInput}
@@ -260,211 +276,113 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   if (!browsing || firstRun) {
     return (
       <div style={{ display: 'contents' }} {...dropProps}>
-        <FirstRunHome session={session} notice={movedNotice} onImport={() => fileInput.current?.click()} onBrowse={(next, search) => {
-          setView(next);
-          setSearchQuery('');
+        <FirstRunHome session={session} notice={movedNotice} deletedCount={deletedCount} onImport={() => fileInput.current?.click()} onBrowse={(next, search) => {
+          setWorkspace({
+            scope: next.kind === 'project' && next.projectId ? { kind: 'project', id: next.projectId } : { kind: next.kind === 'recent' ? 'recent' : next.kind === 'unorganized' ? 'drafts' : next.kind === 'deleted' ? 'deleted' : 'everything' },
+            query: '',
+            focused: 0,
+            scrollTop: 0,
+          });
           setBrowsing(true);
-          if (search) requestAnimationFrame(() => searchInput.current?.focus());
+          if (search) requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.dc-ws-search input')?.focus());
         }} />
         {fileInputElement}
         {secureImport}
+        {search}
       </div>
     );
   }
 
+  const summaryOf = (id: string) => session.library.find((summary) => summary.id === id) ?? null;
+  const actions: WorkspaceActions = {
+    // A browser's project is a grouping, with no folders: a new diagram is in it or in none.
+    newDiagram: (place) => void session.newDocument(undefined, undefined, place?.project),
+    rename: (entry) => setRenaming(summaryOf(entry.id)),
+    duplicate: (entry) => void session.duplicateDocument(entry.id),
+    moveTargets: (entry) => [
+      { label: 'No project', checked: !entry.project, run: () => void session.moveDocumentToProject(entry.id, undefined) },
+      ...[...session.projects]
+        .sort((a, b) => compareText(fold(a.name), fold(b.name)))
+        .map((project) => ({ label: project.name, checked: entry.project === project.id, run: () => void session.moveDocumentToProject(entry.id, project.id) })),
+    ],
+    addProject: { label: 'New project', run: () => setProjectAsk({ kind: 'new' }) },
+    noteOf: (entry) => awarenessWords(awareness.get(entry.id)) || null,
+    needsAttention,
+    // A copy with an id of its own: the diagram it came from is untouched.
+    openVersionCopy: (_entry, document, title) => void session.adoptDocument(cloneDocumentAsNew(document, title)),
+    // Changes waiting from its sources: it opens on reviewing them, as the card said.
+    beforeOpen: (entry) => {
+      if ((awareness.get(entry.id)?.pending ?? 0) > 0) reviewWhenRead();
+    },
+    notice: movedNotice,
+    projectMenu: (id) => {
+      const project = session.projects.find((candidate) => candidate.id === id);
+      return project
+        ? [
+            { label: 'Rename project…', run: () => setProjectAsk({ kind: 'rename', project }) },
+            { label: 'Delete project…', careful: true, run: () => setProjectAsk({ kind: 'delete', project }) },
+          ]
+        : [];
+    },
+    // What is done to the whole library, in every view's menu rather than always on screen.
+    libraryMenu: [
+      { label: 'Import…', run: () => fileInput.current?.click() },
+      // The whole Library in one file and back: only where a repository stands behind it.
+      ...(session.repository
+        ? [
+            { label: 'Back up all diagrams', run: () => void backUpLibrary(session.repository!, notify) },
+            { label: 'Restore from backup…', run: () => restoreInput.current?.click() },
+          ]
+        : []),
+      // Draft Canvas Preview's way to copy diagrams to Stable (`BringToStable.tsx`).
+      ...(PREVIEW && !__DESKTOP__ && hostKind() === null && session.repository && session.library.length > 0 ? [{ label: 'Bring to Stable…', run: () => useUiStore.getState().setBringToStableOpen(true) }] : []),
+    ],
+    footer: <LocalNote durable={session.durable} repository={session.repository} backupWorthwhile={worthBackingUp(session.library)} />,
+  };
+
   return (
-    <div className="dc-library" {...dropProps}>
-      <main className="dc-library-inner">
-        <header className="dc-library-header">
-          <LibraryBrand />
-          <Button variant="quiet" icon="back" onClick={() => { setBrowsing(false); setSearchQuery(''); }}>Home</Button>
-        </header>
+    <div className="dc-library-workspace" {...dropProps}>
+      <LibraryWorkspace actions={actions} brand={<LibraryBrand />} onClose={() => setBrowsing(false)} />
+      {fileInputElement}
+      {restoreInputElement}
+      {search}
 
-        {movedNotice}
-
-        <GalleryHeading action={
-          <Button variant="solid" icon="plus" onClick={() => void session.newDocument(undefined, undefined, viewProject)}>
-            New canvas
-          </Button>
-        } />
-
-        {showSidebar && (
-          <ProjectSidebar session={session} library={session.library} view={view} onViewChange={setView} />
-        )}
-
-        <div className="dc-library-toolbar">
-          {session.library.length > 0 && <label className="dc-library-search">
-            <Icon name="search" size={14} />
-            <input
-              ref={searchInput}
-              type="search"
-              placeholder="Search diagrams…"
-              aria-label="Search diagrams"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-            />
-            {!searching && <kbd aria-hidden="true">/</kbd>}
-          </label>}
-          <div className="dc-library-actions">
-            {/* The whole Library in one file and back — only where a repository stands behind it. */}
-            {session.repository && (
-              <>
-                <Button
-                  variant="quiet"
-                  icon="export"
-                  aria-label="Back up all diagrams"
-                  onClick={() => void backUpLibrary(session.repository!, notify)}
-                >
-                  Back up
-                </Button>
-                <Button variant="quiet" icon="file" aria-label="Restore from backup…" onClick={() => restoreInput.current?.click()}>
-                  Restore…
-                </Button>
-              </>
-            )}
-            <Button variant="quiet" icon="upload" onClick={() => fileInput.current?.click()}>
-              Import
-            </Button>
-          </div>
-        </div>
-
-        {fileInputElement}
-        {restoreInputElement}
-
-        <div className="dc-library-body">
-          <section className="dc-library-list" ref={listRef}>
-            <div className="dc-library-list-head">
-              <div className="dc-library-list-head-left">
-                <h2>{heading}</h2>
-                <span className="dc-library-count" aria-live="polite">
-                  {searching ? `${canvases.length} of ${session.library.length}` : `${canvases.length} ${canvases.length === 1 ? 'diagram' : 'diagrams'}`}
-                </span>
-              </div>
-              {!(view.kind === 'recent' && !searching) && (
-                <select
-                  className="dc-select dc-library-sort"
-                  aria-label="Sort diagrams"
-                  value={sort}
-                  onChange={(event) => setSort(event.target.value as LibrarySort)}
-                >
-                  <option value="updatedAt">Last edited</option>
-                  <option value="createdAt">Created</option>
-                  <option value="name">Name</option>
-                </select>
-              )}
-            </div>
-
-            {session.library.length === 0 && <div className="dc-library-empty"><p>Nothing here yet.</p><Button variant="quiet" onClick={() => void session.newDocument()}>Start drawing</Button></div>}
-
-            {session.library.length > 0 && canvases.length === 0 && (
-              <div className="dc-library-empty">
-                {searching ? (
-                  <>
-                    <p>No diagrams match &ldquo;{searchQuery.trim()}&rdquo;.</p>
-                    <Button variant="quiet" icon="close" onClick={() => setSearchQuery('')}>
-                      Clear search
-                    </Button>
-                  </>
-                ) : (
-                  <p>Nothing here yet.</p>
-                )}
-              </div>
-            )}
-
-            <ul className="dc-gallery-grid">
-              {canvases.map((entry) => (
-                <li key={entry.id} className="dc-gallery-card">
-                  <button
-                    type="button"
-                    className="dc-library-item dc-gallery-open"
-                    title={entry.title.length > 40 ? entry.title : undefined}
-                    // How much of a title gets cut off depends on the viewport, not only its length:
-                    // a shorter one that still ellipsizes gets its tooltip the moment it's hovered.
-                    onPointerEnter={(event) => {
-                      // Always assigned: set once and never cleared, it outlived a resize that stopped the cut.
-                      const title = event.currentTarget.querySelector('.dc-library-item-title');
-                      event.currentTarget.title = title && title.scrollWidth > title.clientWidth ? entry.title : '';
-                    }}
-                    onClick={() => void session.openDocument(entry.id)}
-                  >
-                    <DocumentPreview shape={entry.shape} />
-                    <span className="dc-library-item-text">
-                      <span className="dc-library-item-title">{entry.title}</span>
-                      {/* Element and connector counts used to live here. They said nothing anyone
-                          was deciding between two rows on — the fingerprint already shows how big
-                          and how tangled a canvas is, and shows it faster. */}
-                      <span className="dc-library-item-meta">{relativeTime(entry.updatedAt)}</span>
-                    </span>
-                  </button>
-                  <div className="dc-library-item-actions">
-                    <Button
-                      icon="pencil"
-                      variant="quiet"
-                      aria-label={`Rename ${entry.title}`}
-                      title="Rename"
-                      onClick={() => setRenaming(entry)}
-                    />
-                    <Button
-                      icon="copy"
-                      variant="quiet"
-                      aria-label={`Duplicate ${entry.title}`}
-                      title="Duplicate"
-                      onClick={() => void session.duplicateDocument(entry.id)}
-                    />
-                    <span className="dc-move-menu-anchor">
-                      <Button
-                        icon="folder"
-                        variant="quiet"
-                        aria-label={`Move ${entry.title} to a project`}
-                        title="Move to a project"
-                        aria-haspopup="menu"
-                        aria-expanded={moveMenuOpenFor === entry.id}
-                        onClick={() => setMoveMenuOpenFor(moveMenuOpenFor === entry.id ? null : entry.id)}
-                      />
-                      {moveMenuOpenFor === entry.id && (
-                        <MoveToProjectMenu
-                          currentProjectId={entry.projectId}
-                          projects={session.projects}
-                          onMove={(projectId) => void session.moveDocumentToProject(entry.id, projectId)}
-                          onClose={() => setMoveMenuOpenFor(null)}
-                        />
-                      )}
-                    </span>
-                    <Button
-                      icon="trash"
-                      variant="quiet"
-                      aria-label={`Delete ${entry.title}`}
-                      title="Delete"
-                      onClick={() => setConfirmDelete(entry)}
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-
-        <footer className="dc-library-foot">
-          <LocalNote durable={session.durable} repository={session.repository} backupWorthwhile={worthBackingUp(session.library)} />
-        </footer>
-      </main>
-
-      {confirmDelete && (
-        <DeleteDialog
-          entry={confirmDelete}
-          onClose={() => setConfirmDelete(null)}
-          onConfirm={() => {
-            const index = canvases.findIndex((entry) => entry.id === confirmDelete.id);
-            setConfirmDelete(null);
-            // The dialog hands focus back to the row's trash button, which the delete then
-            // removes — so once the list has re-rendered, land on the row that took its place.
-            void session.deleteDocument(confirmDelete.id).then(() =>
-              requestAnimationFrame(() => {
-                const rows = listRef.current?.querySelectorAll<HTMLElement>('.dc-library-item') ?? [];
-                const next = rows[Math.min(index, rows.length - 1)] ?? searchInput.current;
-                if (next && window.document.activeElement === window.document.body) next.focus();
-              }),
-            );
+      {projectAsk?.kind === 'new' && (
+        <ProjectNameDialog
+          title="New project"
+          submitLabel="Create"
+          submitIcon="plus"
+          initialValue=""
+          onClose={() => setProjectAsk(null)}
+          onSubmit={(name) => {
+            setProjectAsk(null);
+            void session.createProject(name).then((project) => {
+              if (project) setWorkspace({ scope: { kind: 'project', id: project.id }, focused: 0, scrollTop: 0 });
+            });
+          }}
+        />
+      )}
+      {projectAsk?.kind === 'rename' && (
+        <ProjectNameDialog
+          title="Rename project"
+          submitLabel="Rename"
+          submitIcon="check"
+          initialValue={projectAsk.project.name}
+          onClose={() => setProjectAsk(null)}
+          onSubmit={(name) => {
+            void session.renameProject(projectAsk.project.id, name);
+            setProjectAsk(null);
+          }}
+        />
+      )}
+      {projectAsk?.kind === 'delete' && (
+        <DeleteProjectDialog
+          project={projectAsk.project}
+          onClose={() => setProjectAsk(null)}
+          onDelete={() => {
+            void session.deleteProject(projectAsk.project.id);
+            setWorkspace({ scope: { kind: 'everything' } });
+            setProjectAsk(null);
           }}
         />
       )}
@@ -529,15 +447,25 @@ const SLOW_STORAGE_MS = 4000;
  */
 function StorageOpening() {
   const [slow, setSlow] = useState(false);
+  // Known for certain, not guessed from the time: a tab older than 1.10 is holding storage open.
+  const [blocked, setBlocked] = useState(false);
   useEffect(() => {
     const id = window.setTimeout(() => setSlow(true), SLOW_STORAGE_MS);
-    return () => window.clearTimeout(id);
+    const stop = onStorageBlocked(setBlocked);
+    return () => {
+      window.clearTimeout(id);
+      stop();
+    };
   }, []);
   return (
     <p className="dc-muted dc-library-empty" role="status">
-      {slow
-        ? 'Still opening local storage… If Draft Canvas is open in another tab, close or reload that tab.'
-        : 'Opening local storage…'}
+      {/* Waiting, not stuck: once an older tab is known to hold storage, nothing here is on its way. */}
+      {!blocked && <LoadingMark size="line" />}
+      {blocked
+        ? BLOCKED_BY_OLDER_TAB
+        : slow
+          ? 'Still opening local storage… If Draft Canvas is open in another tab, close or reload that tab.'
+          : 'Opening local storage…'}
     </p>
   );
 }

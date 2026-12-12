@@ -1,23 +1,9 @@
-/* The timeline (`Timeline.tsx`): history's one surface on the canvas. It docks where the status bar
-   is — the bar sinks away as the strip rises into its place, and comes back when the strip leaves —
+/* The timeline (`Timeline.tsx`): history's one surface on the canvas. It rises into the foot of the
+   canvas as the status corners step back (`ambient.css`), and they return when the strip leaves —
    so opening history adds nothing to the screen, it changes what the foot of the editor shows.
    One compact row; a second, slimmer line only when a revision is chosen or something is compared. */
 
 /* ── The choreography ─────────────────────────────────────────────────────────────────────── */
-
-.dc-status {
-  transition:
-    margin-bottom 300ms var(--dc-ease-in-out),
-    opacity 200ms var(--dc-ease-out),
-    transform 300ms var(--dc-ease-in-out);
-}
-
-.dc-editor[data-timeline] .dc-status {
-  margin-bottom: calc(-1 * var(--dc-status-height) - 1px);
-  opacity: 0;
-  transform: translateY(10px);
-  pointer-events: none;
-}
 
 /*
  * Centred by margins, with no transform or backdrop-filter of its own once it has risen: either
@@ -63,9 +49,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dc-status {
-    transition: none;
-  }
   .dc-timeline {
     animation: none;
   }
@@ -368,7 +351,7 @@ button.dc-timeline-session-label:disabled {
   margin: 4px 0 0;
   padding: 6px 2px 2px;
   border-top: 1px solid var(--dc-border);
-  animation: dc-timeline-unfold 220ms var(--dc-ease-out);
+  animation: dc-timeline-unfold var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 @keyframes dc-timeline-unfold {
@@ -758,14 +741,6 @@ button.dc-timeline-session-label:disabled {
 .dc-editor[data-studio] .dc-timeline,
 .dc-editor[data-studio] .dc-history-status {
   display: none;
-}
-
-/* Narrow canvases: the session words give way first, then the title's name. */
-@media (max-width: 720px) {
-  .dc-timeline-session-summary,
-  .dc-timeline-title-name {
-    display: none;
-  }
 }
 
 /* Merging: one row per difference, its choice beside it. */

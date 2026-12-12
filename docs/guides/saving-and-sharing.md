@@ -4,27 +4,65 @@ Where your diagrams are kept, and how to back them up, export, import and share 
 
 ## Save your work
 
-- **Web:** diagrams save automatically in this browser profile. Wait for **Saved locally** before
-  closing.
+- **Web:** diagrams save automatically in this browser profile. While a change is on its way to
+  storage, a small dot shows beside the history clock in the canvas's bottom-left corner; **Saved**
+  shows for a moment once it is stored. Wait for the dot to clear before closing.
 - **Desktop:** `⌘S` saves to a file; see [desktop files](desktop.md#files).
 
 Browser diagrams don't sync between devices, browsers or sites, and clearing site data deletes them.
-If the status bar says **In memory only**, nothing is stored: export before closing. If another tab
-changed the same diagram, choose **Keep mine** or **Load the other tab's**.
+If the bottom-left corner says **In memory only**, nothing is stored: export before closing. If another tab
+changed the same diagram, choose **Keep both** (your changes become a copy beside it), **Keep mine**
+or **Load the other tab's**.
 
-If a save fails, the status bar says why and offers **Retry**, **Export** and **Leave without
+If a save fails, the bottom-left corner says why and offers **Retry**, **Export** and **Leave without
 saving**. **Export** downloads the diagram as it is on screen. To free space, export first, then
-delete diagrams you no longer need from the Library.
+delete diagrams you no longer need from the Library and delete them for good from **Recently
+deleted** ([The Library](library.md#delete-and-restore)).
 
 ## Back up the browser library
 
 1. On Home, choose **View all** to open the Library.
-2. Choose **Back up** to download a ZIP of every diagram and project.
-3. To bring it back, choose **Restore…**. In a browser with no diagrams yet, choose **Import a file**
-   on Home instead, or drop the ZIP onto Home.
+2. Choose **⋯** beside **New diagram**, then **Back up all diagrams**, to download a ZIP of every
+   diagram and project.
+3. To bring it back, choose **Restore from backup…** in the same menu. In a browser with no
+   diagrams yet, choose **Import a file** on Home instead, or drop the ZIP onto Home.
 
 Restoring never overwrites a diagram: matches come back as copies. The Library reminds you when the
 last backup is missing or over a week old.
+
+## Diagrams from before 2.0
+
+Draft Canvas 2.0 opens diagrams saved by 1.x as they are, and changes nothing until you edit one.
+The first change keeps a copy of the diagram exactly as 1.x saved it. To download or remove those
+copies, open a diagram, press `⌘K`, choose **History settings…**, then go to **Storage → Copies from
+before 2.0**:
+
+- **Download…** offers **Protected** (one protected file per diagram, under one passphrase) or
+  **Plain backup** (a ZIP Draft Canvas 1.x can restore). Protected comes first when any copy was
+  stored encrypted by 1.11 or earlier.
+- **Remove…** deletes the copies after asking. Your diagrams stay as they are.
+
+![History settings, Storage: Copies from before 2.0, two diagrams, with Protected chosen and a passphrase asked for.](../media/guides/copies-before-2.png)
+
+![The same row with Plain backup chosen, saying one of the two copies was stored encrypted and this backup is not.](../media/guides/copies-before-2-plain.png)
+
+A Draft Canvas 1.x tab left open can't save once 2.0 has opened: export from it, then reload it. If
+2.0 says a tab running an older version is open, switch to that tab, export or save your work, and
+close it; 2.0 then continues on its own.
+
+![Draft Canvas waiting on a tab running an older version, saying what to do there.](../media/guides/older-tab-waiting.png)
+
+### What 2.0 no longer has
+
+None of these changes a diagram: everything a 1.x diagram holds opens in 2.0 as it was drawn.
+
+| Gone in 2.0 | Use instead |
+| --- | --- |
+| **Nodi**, the desktop app's built-in companion, and `⌘J` | Your own coding agent, [connected in **Settings → AI agents**](connect-an-ai-agent.md). Nodi's layout skills are [Arrange](layout.md#arrange)'s own choices. |
+| Export to Mermaid, PlantUML, C4-PlantUML, Structurizr DSL and draw.io, with **Other formats** and **Copy source as…** | The `.draftcanvas` file for the architecture, and PNG or SVG for a picture ([Export a file](#export-a-file)). Mermaid is still [imported](#importing-a-mermaid-flowchart). |
+| `read_diagram`'s `mermaid`, `plantuml` and `c4` formats, for agents | `draft` (the default), `edit` or `outline`, and `render_diagram` for a picture. An agent that asks for a removed format is refused with a hint naming these ([Agent integration](../reference/agent-integration.md)). |
+| **Smart Ink** and **Convert to shape** | The shape tools and a shape's handles. [Sketches](sketching.md) stay as drawn. |
+| Editing on a phone or in a very small window | The [viewer](viewing.md) there, and the editor in a larger window. |
 
 ## Export a file
 
@@ -37,16 +75,23 @@ Open **Share → Export…** (`⌘⇧E`).
 | **Save an editable file → Encrypted** | A passphrase-protected `.dcenc` file |
 | **Save an image** | PNG or SVG |
 | **Use in a README** | An SVG for a Markdown page, linked to its `.draftcanvas`; see [Diagrams in your docs](diagrams-in-docs.md) |
-| **Other formats → Sequences** | Mermaid or PlantUML sequence diagrams of your flows and [sequences](sequence-diagrams.md) |
-| **Other formats → Architecture** | Mermaid flowchart, C4-PlantUML, Structurizr DSL or draw.io |
 
 ![Export with Save an editable file selected.](../media/guides/export-document.png)
 
-- Files include every level.
+- A file includes every level.
 - An encrypted file needs a passphrase of at least 8 characters. Send it separately; it can't be
   recovered. `.dcenc` files open in the web app only.
-- **Copy** puts an image or source on the clipboard; `⌘K` has **Copy as image**, **Copy as SVG** and
-  **Copy source as…**. If the clipboard refuses, the file downloads instead.
+- **Copy** puts an image on the clipboard; `⌘K` has **Copy as image** and **Copy as SVG**. If the
+  clipboard refuses, the file downloads instead.
+- Draft Canvas does not write other tools' formats. Send the `.draftcanvas` file when someone needs
+  the architecture, and a PNG or SVG when they need a picture.
+
+**Source references** are the files and lines a diagram's shapes cite, and its
+[connected sources](connected-sources.md). A `.draftcanvas` file keeps them: for a diagram that has
+any, **Include source references** is ticked, and you untick it to leave them out of a file you are
+sending to someone. Everything else that leaves your device (an editable image, a link, a live
+session, a docs download) leaves them out unless you tick it. The diagram you exported from is
+unchanged either way. See [Sharing them](connected-sources.md#sharing-them).
 
 Image options:
 
@@ -55,12 +100,13 @@ Image options:
 - Open-point markers are included unless you untick them. [Sketches](sketching.md) are drawn too,
   except in a **Selection only** image.
 - **Editable** embeds the whole diagram so the image can be imported and edited again. It is on by
-  default for SVG, off for PNG.
+  default for SVG, off for PNG. The diagram inside leaves out its source references unless you tick
+  **Include source references** under it.
 
 ## Import a file
 
-In the web app, choose **Import a file** on Home or **Import** in the Library, or drop the file onto
-Home, the Library or the canvas. In the desktop app, use **Open file…** on Home.
+In the web app, choose **Import a file** on Home or **Import…** in the Library's **⋯** menu, or drop
+the file onto Home, the Library or the canvas. In the desktop app, use **Open file…** on Home.
 
 - `.draftcanvas` or `.json` opens as a diagram.
 - `.dcenc` asks for the passphrase (web only).
@@ -83,7 +129,10 @@ Canvas lays it out itself and skips styling. A `sequenceDiagram` becomes an edit
 ## Share a diagram
 
 Send a read-only link, an [exported file or image](#export-a-file), or invite people to
-[edit live](collaborating.md). A link opens as a view-only snapshot.
+[edit live](collaborating.md). A link opens as a view-only snapshot in the
+[viewer](viewing.md). It leaves out the diagram's source references unless you tick **Include source
+references** for that link. The option is shown only for a diagram that has any, and is off every
+time.
 
 ### Create a protected link
 
@@ -105,7 +154,8 @@ Before you send a link:
   stores or recovers the passphrase.
 - Links have no expiry and can't be revoked. Someone who unlocks a diagram can save or capture it,
   and browsers and messages may keep the link.
-- A link holds up to 32 KB, compressed. Export a file if the diagram is too large.
+- A link holds up to 32 KB, compressed. If a diagram's own drawings (from its style) don't fit, the
+  link carries the built-in drawings instead. Export a file if the diagram is still too large.
 
 ### Read a shared diagram
 
@@ -132,6 +182,7 @@ code and pending items; click one to open its card.
 | Empty Library | Use the same browser profile and site, outside a private window. |
 | Storage full or unavailable | Export now, then free space or use another browser. |
 | Saving stopped after an update | Export recent changes, then reload. |
+| Couldn't keep the 1.x copy | Nothing was saved and your changes are still on screen. Free space, then **Retry**. |
 | A diagram cannot be read | Restore from a backup. |
 
 For a bug report, choose **Diagnostic report…** in the **?** help menu (desktop: **Settings →

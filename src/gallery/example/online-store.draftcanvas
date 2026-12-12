@@ -1,0 +1,451 @@
+{
+  "format": "draft-canvas",
+  "version": 41,
+  "metadata": {
+    "id": "example-online-store",
+    "title": "Online store",
+    "createdAt": 1794441600000,
+    "updatedAt": 1794441600000
+  },
+  "nodes": [
+    {
+      "id": "shopper",
+      "type": "actor",
+      "x": -60,
+      "y": -46,
+      "width": 120,
+      "height": 92,
+      "z": 0,
+      "text": "Shopper",
+      "textOrigin": "explicit",
+      "actorKind": "human",
+      "actorFrame": "framed"
+    },
+    {
+      "id": "storefront",
+      "type": "service",
+      "x": 232,
+      "y": -34,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Storefront",
+      "textOrigin": "explicit",
+      "serviceKind": "generic",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Illustrative: this example has no repository behind it.",
+          "path": "apps/storefront/src/pages/checkout.tsx"
+        }
+      ]
+    },
+    {
+      "id": "orders",
+      "type": "service",
+      "x": 552,
+      "y": -34,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Orders",
+      "textOrigin": "explicit",
+      "serviceKind": "generic",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Illustrative: this example has no repository behind it.",
+          "path": "services/orders/src/checkout.ts",
+          "symbol": "placeOrder"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Illustrative: this example has no repository behind it.",
+          "path": "services/orders/src/events.ts"
+        }
+      ],
+      "inside": {
+        "nodes": [
+          {
+            "id": "checkout",
+            "type": "component",
+            "x": -76,
+            "y": -28,
+            "width": 152,
+            "height": 56,
+            "z": 0,
+            "text": "Checkout",
+            "textOrigin": "explicit",
+            "componentKind": "generic",
+            "inside": {
+              "nodes": [
+                {
+                  "id": "basket-check",
+                  "type": "component",
+                  "x": -76,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "Basket check",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic"
+                },
+                {
+                  "id": "price-rules",
+                  "type": "component",
+                  "x": 244,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "Price rules",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic"
+                },
+                {
+                  "id": "order-writer",
+                  "type": "component",
+                  "x": 564,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "Order writer",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic"
+                }
+              ],
+              "edges": [
+                {
+                  "id": "prices",
+                  "source": "basket-check",
+                  "target": "price-rules",
+                  "directed": true,
+                  "routing": "smoothstep",
+                  "semantic": "calls",
+                  "semanticsOrigin": "explicit"
+                },
+                {
+                  "id": "hands-on",
+                  "source": "price-rules",
+                  "target": "order-writer",
+                  "directed": true,
+                  "routing": "smoothstep",
+                  "semantic": "calls",
+                  "semanticsOrigin": "explicit"
+                }
+              ],
+              "flows": [
+                {
+                  "id": "inside-checkout",
+                  "title": "Inside Checkout",
+                  "steps": [
+                    {
+                      "id": "inside-checkout.s1",
+                      "edgeId": "prices",
+                      "caption": "The basket is checked, then priced."
+                    },
+                    {
+                      "id": "inside-checkout.s2",
+                      "edgeId": "hands-on",
+                      "caption": "Only then is there an order to write."
+                    }
+                  ],
+                  "buildUp": true
+                }
+              ],
+              "viewport": {
+                "x": 320,
+                "y": 400,
+                "zoom": 1
+              }
+            }
+          },
+          {
+            "id": "payments-client",
+            "type": "component",
+            "x": 244,
+            "y": -28,
+            "width": 152,
+            "height": 56,
+            "z": 0,
+            "text": "Payments client",
+            "textOrigin": "explicit",
+            "componentKind": "generic"
+          },
+          {
+            "id": "orders-db",
+            "type": "database",
+            "x": -60,
+            "y": 173,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "Orders database",
+            "textOrigin": "explicit",
+            "databaseKind": "generic"
+          },
+          {
+            "id": "payments-again",
+            "type": "service",
+            "x": 552,
+            "y": -34,
+            "width": 176,
+            "height": 68,
+            "z": 0,
+            "text": "Payment provider",
+            "textOrigin": "explicit",
+            "serviceKind": "external",
+            "same": "payments"
+          }
+        ],
+        "edges": [
+          {
+            "id": "pays",
+            "source": "checkout",
+            "target": "payments-client",
+            "directed": true,
+            "routing": "smoothstep",
+            "semantic": "calls",
+            "semanticsOrigin": "explicit"
+          },
+          {
+            "id": "asks",
+            "source": "payments-client",
+            "target": "payments-again",
+            "directed": true,
+            "routing": "smoothstep",
+            "semantic": "calls",
+            "semanticsOrigin": "explicit"
+          },
+          {
+            "id": "writes",
+            "source": "checkout",
+            "target": "orders-db",
+            "directed": true,
+            "routing": "smoothstep",
+            "semantic": "writes",
+            "sourceAnchor": {
+              "side": "bottom",
+              "offset": 0.5
+            },
+            "targetAnchor": {
+              "side": "top",
+              "offset": 0.5
+            },
+            "semanticsOrigin": "explicit"
+          }
+        ],
+        "flows": [
+          {
+            "id": "inside-orders",
+            "title": "Inside Orders",
+            "steps": [
+              {
+                "id": "inside-orders.s1",
+                "extraNodeIds": [
+                  "checkout"
+                ],
+                "enter": {
+                  "nodeId": "checkout",
+                  "flowId": "inside-checkout"
+                },
+                "caption": "Checkout is where a basket becomes an order."
+              },
+              {
+                "id": "inside-orders.s2",
+                "edgeId": "pays",
+                "extraEdgeIds": [
+                  "writes"
+                ],
+                "caption": "It takes the money through the payments client, then writes the order down."
+              }
+            ],
+            "buildUp": true
+          }
+        ],
+        "viewport": {
+          "x": 314,
+          "y": 274,
+          "zoom": 1
+        }
+      }
+    },
+    {
+      "id": "payments",
+      "type": "service",
+      "x": 872,
+      "y": -34,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Payment provider",
+      "textOrigin": "explicit",
+      "serviceKind": "external",
+      "same": "payments"
+    },
+    {
+      "id": "events",
+      "type": "queue",
+      "x": 570,
+      "y": 213,
+      "width": 140,
+      "height": 72,
+      "z": 0,
+      "text": "order-events",
+      "textOrigin": "explicit",
+      "queueKind": "queue",
+      "attachments": [
+        {
+          "id": "queue-note",
+          "type": "note",
+          "text": "The queue holds paid orders, so Shipping can work through them in its own time.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "shipping",
+      "type": "service",
+      "x": 872,
+      "y": 196,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Shipping",
+      "textOrigin": "explicit",
+      "serviceKind": "generic"
+    }
+  ],
+  "edges": [
+    {
+      "id": "browses",
+      "source": "shopper",
+      "target": "storefront",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "http",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "places",
+      "source": "storefront",
+      "target": "orders",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "calls",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "charges",
+      "source": "orders",
+      "target": "payments",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "calls",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "announces",
+      "source": "orders",
+      "target": "events",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "publishes",
+      "kind": "async",
+      "async": true,
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "packs",
+      "source": "events",
+      "target": "shipping",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "consumes",
+      "kind": "async",
+      "async": true,
+      "semanticsOrigin": "explicit"
+    }
+  ],
+  "viewport": {
+    "x": 164,
+    "y": 285,
+    "zoom": 0.96
+  },
+  "settings": {
+    "showSequence": true,
+    "grid": "dots"
+  },
+  "flows": [
+    {
+      "id": "an-order",
+      "title": "An order, start to finish",
+      "steps": [
+        {
+          "id": "an-order.s1",
+          "frame": {
+            "x": -150,
+            "y": -136,
+            "width": 1288,
+            "height": 511
+          },
+          "caption": "A small online store sits between a shopper and the company that takes their money.",
+          "note": "Ask who has bought something online this week. Everyone has: that is the whole domain."
+        },
+        {
+          "id": "an-order.s2",
+          "edgeId": "places",
+          "caption": "The shopper presses Buy. The Storefront hands the order to Orders, which takes the money and owns the order from here."
+        },
+        {
+          "id": "an-order.s3",
+          "extraNodeIds": [
+            "orders"
+          ],
+          "enter": {
+            "nodeId": "orders",
+            "flowId": "inside-orders"
+          },
+          "caption": "Orders is not one thing. Here is what it does with one order."
+        },
+        {
+          "id": "an-order.s4",
+          "edgeId": "packs",
+          "caption": "Shipping hears of the order on the queue and packs the parcel. Orders never waits for it.",
+          "note": "This is the point of the queue. Say it slowly: Orders is done before Shipping starts."
+        },
+        {
+          "id": "an-order.s5",
+          "frame": {
+            "x": -150,
+            "y": -136,
+            "width": 1288,
+            "height": 511
+          },
+          "caption": "The whole store: two things outside it, three applications and one queue."
+        }
+      ],
+      "buildUp": true
+    }
+  ]
+}

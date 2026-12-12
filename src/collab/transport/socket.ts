@@ -1,6 +1,7 @@
 import { MAX_MESSAGE_BYTES } from './chunk';
 import { utf8Bytes } from '../bytes';
-import { hmacSha256Hex } from './sha256';
+import { hmacSha256Hex } from '../../lib/sha256';
+import { assertPeerToPeerAllowed } from '../relayPolicy';
 import type { CollabTransport, SendPriority, TransportState } from './types';
 
 /**
@@ -330,5 +331,6 @@ class SocketTransport implements CollabTransport {
 
 /** Connects to the LAN relay at `url` with the session's `token`. The transport starts 'connecting'. */
 export function openSocketTransport(url: string, token: string, options: SocketTransportOptions = {}): CollabTransport {
+  assertPeerToPeerAllowed();
   return new SocketTransport(url, token, options);
 }

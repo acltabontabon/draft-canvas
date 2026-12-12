@@ -86,6 +86,28 @@ describe('the Make room tool', () => {
     expect(isInteracting()).toBe(false);
   });
 
+  it('gives the drag up when its release never comes: the pointer lost, or the window left', () => {
+    const { canvas } = mount();
+    for (const lose of [
+      () => fireEvent.lostPointerCapture(canvas, { pointerId: 1 }),
+      () => fireEvent.blur(window),
+    ]) {
+      act(() => useUiStore.getState().setMakeRoom({ line: null }));
+      fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+      fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 160, clientY: 102 });
+      expect(useUiStore.getState().interactionActive).toBe(true);
+      lose();
+      // Nobody chose where the room ends: nothing moved, nothing to undo, and nothing left open.
+      expect(useUiStore.getState().interactionActive).toBe(false);
+      expect(isInteracting()).toBe(false);
+      expect(x()).toBe(400);
+      expect(useEditorStore.getState().history.past).toEqual([]);
+      // And a mouse moved afterwards, no button down, pushes nothing.
+      fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 300, clientY: 102 });
+      expect(x()).toBe(400);
+    }
+  });
+
   it('leaves another gesture’s lock alone after a press that never became a drag', () => {
     const { canvas, unmount } = mount();
     fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });

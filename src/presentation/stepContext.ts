@@ -11,6 +11,7 @@ import type { DraftDocument } from '../document/types';
 import type { FlowPlaybackState } from '../store/editorStore';
 import { edgeIndex, nodeIndex } from '../store/selectors';
 import { ancestorsOf, crossedBoundaries } from './composition';
+import { junctionEnd, messagingOf, signalFor, waitsOf, type Messaging, type Signal } from './interaction';
 import { resolveFlowStep } from './steps';
 
 export interface StepContext {
@@ -22,9 +23,28 @@ export interface StepContext {
   crossed: ReadonlySet<string>;
   /** Enclosing boundaries of every active endpoint and explicitly highlighted shape. */
   containing: ReadonlySet<string>;
+  /** The step lights nothing (a view and perhaps a caption): the diagram is shown undimmed. */
+  scene: boolean;
+  /**
+   * By connector: the signal each of the step's connectors is told with (`interaction.ts`), read
+   * from the connector and its two ends, in this half of the step. Whether one is drawn as proposed
+   * is not known here; `stepSignal.ts` asks that of the room.
+   */
+  signals: ReadonlyMap<string, Signal>;
+  /** By connector: which of its ends is a Junction, for the ones that have one. */
+  via: ReadonlyMap<string, 'source' | 'target' | 'both'>;
+  /** By shape: the signal on its way there, and the connector it travels. */
+  landing: ReadonlyMap<string, { signal: Signal; edgeId: string }>;
+  /** By connector: the messaging shape an event is let go of into or taken from, where there is one. */
+  messaging: ReadonlyMap<string, Messaging>;
+  /** By connector: how many of the step's other connectors it waits for (`waitsOf`). Only those that wait. */
+  waits: ReadonlyMap<string, number>;
 }
 
 const NONE: ReadonlySet<string> = new Set();
+const NO_VIA: ReadonlyMap<string, 'source' | 'target' | 'both'> = new Map();
+const NO_MESSAGING: ReadonlyMap<string, Messaging> = new Map();
+const NO_WAITS: ReadonlyMap<string, number> = new Map();
 
 const cache = new WeakMap<FlowPlaybackState, WeakMap<DraftDocument, StepContext | null>>();
 
@@ -59,9 +79,28 @@ function compute(document: DraftDocument, playback: FlowPlaybackState): StepCont
     // In the reply half of a request/response step the signal runs back along the connector, so
     // the caller is where it arrives: the two ends swap parts, and the emphasis follows the reply.
     const replying = playback.phase === 'response';
+    const signals = new Map<string, Signal>();
+    const landing = new Map<string, { signal: Signal; edgeId: string }>();
+    let via: Map<string, 'source' | 'target' | 'both'> | null = null;
+    let messaging: Map<string, Messaging> | null = null;
+    // Nothing waits in the reply half: an answer comes back along one connector.
+    const waits = replying ? null : waitsOf(resolved.edges, nodesById);
     for (const edge of resolved.edges) {
       sources.add(replying ? edge.target : edge.source);
       targets.add(replying ? edge.source : edge.target);
+      const from = nodesById.get(edge.source);
+      const to = nodesById.get(edge.target);
+      const signal = signalFor(edge, from, to, { replying });
+      signals.set(edge.id, signal);
+      if (signal === 'event') {
+        const through = messagingOf(edge, from, to);
+        if (through) (messaging ??= new Map()).set(edge.id, through);
+      }
+      // The first connector to reach a shape says how the step lands on it.
+      const lands = replying ? edge.source : edge.target;
+      if (!landing.has(lands)) landing.set(lands, { signal, edgeId: edge.id });
+      const end = junctionEnd(from, to);
+      if (end) (via ??= new Map()).set(edge.id, end);
       for (const boundary of crossedBoundaries(nodesById, edge.source, edge.target)) crossed.add(boundary.id);
     }
     const containing = new Set<string>();
@@ -71,12 +110,35 @@ function compute(document: DraftDocument, playback: FlowPlaybackState): StepCont
       }
     }
     return {
-      transitionKey: `${playback.flowId}:${playback.step}:${playback.phase ?? 'request'}`,
+      // `again` is the presenter asking for the same step's motion once more: a new key, the same step.
+      transitionKey: `${playback.flowId}:${playback.step}:${playback.phase ?? 'request'}${playback.again ? `:${playback.again}` : ''}`,
       sources,
       targets: targets.size > 0 ? targets : NONE,
       crossed: crossed.size > 0 ? crossed : NONE,
       containing: containing.size > 0 ? containing : NONE,
+      scene: resolved.scene,
+      signals,
+      via: via ?? NO_VIA,
+      landing,
+      messaging: messaging ?? NO_MESSAGING,
+      waits: waits ?? NO_WAITS,
     };
   }
   return null;
+}
+
+/**
+ * Whether a flow is being told: something in the diagram is the story, and reads as told, being
+ * told or not reached. Not at a scene (a step that lights nothing shows the diagram as it is), and
+ * not with no flow chosen: a room shown as a whole from a step that went inside it, or the picker,
+ * which is asked over the diagram as it stands. The picker used to count, and every shape faded
+ * the moment Present was pressed, before there was a story for any of them to be outside of.
+ *
+ * Whether the rest of the diagram is quietened for it is `dimming` (`scene.ts`), which is this
+ * and a step: the opening and the closing tell the whole path and dim nothing.
+ */
+export function explaining(state: { document: DraftDocument; flowPlayback: FlowPlaybackState }): boolean {
+  const { flowPlayback } = state;
+  if (!flowPlayback.active || flowPlayback.flowId === null) return false;
+  return !stepContextOf(state)?.scene;
 }

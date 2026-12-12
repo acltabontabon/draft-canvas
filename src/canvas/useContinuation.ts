@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { continuationSets, materialize, type MaterializedContinuation } from '../continuation';
+import { continuationSets, materialize, previewSignature, type MaterializedContinuation } from '../continuation';
 import { lensFlow, spareRoom, useEditorStore, viewLevel } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 
@@ -121,7 +121,7 @@ export function useContinuation(interactive: boolean): void {
     if (cycle && !chosen) ui.setContinuationCycle(null);
     // The best suggestion that has somewhere to go — the one a crowded canvas can't fit is skipped.
     const offer = chosen ?? suggested.map((candidate) => placed.get(candidate.id)).find((m) => m !== undefined);
-    ui.setContinuation(offer ? { ...offer, trigger: 'select', alternatives: [...placed.keys()] } : null);
+    ui.setContinuation(offer ? { ...offer, trigger: 'select', alternatives: [...placed.keys()], signature: previewSignature(doc, offer) } : null);
   }, [
     nodes,
     edges,

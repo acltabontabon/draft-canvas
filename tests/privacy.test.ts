@@ -73,6 +73,148 @@ const EVAL_APIS: [string, RegExp][] = [
   ['setTimeout with a string', /setTimeout\s*\(\s*['"`]/],
 ];
 
+/**
+ * The headless CLI is held to the same promise, and to one more: it reads a repository it does not
+ * trust, so it must have no way to run a program or talk to a server, whatever a file in that
+ * repository says.
+ */
+describe('the headless CLI reads files and nothing else', () => {
+  const files = sourceFiles(join(ROOT, 'cli'));
+  const BANNED: [string, RegExp][] = [
+    ...NETWORK_APIS,
+    ...PEER_APIS,
+    ...EVAL_APIS,
+    ['a child process', /child_process|\bspawn(Sync)?\b|\bexec(File)?(Sync)?\s*\(/],
+    ['a network module', /['"](node:)?(http|https|http2|net|tls|dgram|dns|worker_threads|vm)['"]/],
+    ['an environment read', /process\.env\b/],
+  ];
+
+  it('finds the CLI', () => {
+    expect(files.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(BANNED)('uses no %s in cli/', (_name, pattern) => {
+    expect(files.filter((file) => pattern.test(code(file))).map((file) => relative(ROOT, file))).toEqual([]);
+  });
+
+  it('writes only the output file it is given', () => {
+    const writers = files.filter((file) => /\b(writeFileSync|writeFile|appendFile\w*|rm(Sync)?|unlink\w*|rename\w*|mkdir\w*|copyFile\w*)\s*\(/.test(code(file)));
+    expect(writers.map((file) => relative(ROOT, file).split(sep).join('/'))).toEqual(['cli/commands.ts']);
+    expect(code(join(ROOT, 'cli', 'commands.ts')).match(/\bwriteFileSync\s*\(/g)).toHaveLength(1);
+  });
+});
+
+/**
+ * Discovery reads source a person has on their own machine, and it reads it only through the reader
+ * it is handed. Nothing in `src/discovery/` may have another way to a file, a program, a network or
+ * the machine it runs on: no path of its own, no environment, no clock that decides a result.
+ */
+describe('discovery reads through its reader and nothing else', () => {
+  const files = sourceFiles(join(SRC, 'discovery'));
+  const BANNED: [string, RegExp][] = [
+    ...NETWORK_APIS,
+    ...PEER_APIS,
+    ...EVAL_APIS,
+    ['the process', /\bprocess\b/],
+    ['a file system', /['"](node:)?fs(\/promises)?['"]|\breadFile\w*\b|\bwriteFile\w*\b|\breaddir\w*\b|\bFileSystem\w*Handle\b|\bshowDirectoryPicker\b/],
+    ['a child process', /child_process|\bspawn(Sync)?\b|\bexec(File)?(Sync)?\s*\(/],
+    ['a Node module', /['"]node:[a-z_/]+['"]|\brequire\s*\(/],
+    ['a path of its own', /\bfrom\s+['"](node:)?(path|os|url)['"]|\bhomedir\b|\bcwd\b|\b__dirname\b|import\.meta\b|file:\/\//],
+    ['a worker or a timer', /\bnew\s+Worker\b|\bsetTimeout\b|\bsetInterval\b/],
+    ['browser storage', /\bindexedDB\b|\blocalStorage\b|\bsessionStorage\b/],
+    ['the DOM', /\bdocument\.|\bwindow\.|\bnavigator\./],
+  ];
+
+  it('finds discovery', () => {
+    expect(files.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it.each(BANNED)('uses no %s in src/discovery/', (_name, pattern) => {
+    expect(files.filter((file) => pattern.test(code(file))).map((file) => relative(ROOT, file))).toEqual([]);
+  });
+
+  it('imports one package, the parser, and only where a YAML or JSON document is read', () => {
+    const packages = new Map<string, string[]>();
+    for (const file of files) {
+      for (const [, specifier] of code(file).matchAll(/\bfrom\s+['"]([^'".][^'"]*)['"]/g)) packages.set(specifier!, [...(packages.get(specifier!) ?? []), relative(ROOT, file).split(sep).join('/')]);
+    }
+    expect([...packages]).toEqual([['yaml', ['src/discovery/providers/data.ts']]]);
+  });
+
+  it('never builds a reader over a folder: it is handed one', () => {
+    // `memoryReader` is the one reader made here over content, over text a caller already holds.
+    // The worker's end (`serve.ts`) makes the other: one that holds nothing and asks the page for
+    // each file by path, where the reader that was handed over stays. The readers over a folder
+    // are the CLI's (`cli/repo.ts`), the desktop's (`src/desktop/sources.ts`, which asks the shell)
+    // and the browser's (`src/sources/directoryReader.ts`).
+    const makers = files.filter((file) => /\blist\s*:\s*async\b/.test(code(file))).map((file) => relative(ROOT, file).split(sep).join('/'));
+    expect(makers.sort()).toEqual(['src/discovery/reader.ts', 'src/discovery/serve.ts']);
+  });
+});
+
+/**
+ * A connected source is a folder on the person's own machine. It is read where it is, for what it
+ * holds, and never changed; where it is never reaches the page on the desktop, and never leaves the
+ * page in a browser.
+ */
+describe('a connected source is read on the device and never changed', () => {
+  const rel = (file: string) => relative(ROOT, file).split(sep).join('/');
+  const files = [...sourceFiles(join(SRC, 'sources')), join(SRC, 'desktop', 'sources.ts'), join(SRC, 'store', 'sourcesStore.ts')];
+
+  it('finds the device side of sources', () => {
+    expect(files.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it.each([...NETWORK_APIS, ...PEER_APIS, ...EVAL_APIS])('uses no %s', (_name, pattern) => {
+    expect(files.filter((file) => pattern.test(code(file))).map(rel)).toEqual([]);
+  });
+
+  it('has no way to write to, rename or remove anything in a picked folder', () => {
+    const writes = /\bcreateWritable\b|\bremoveEntry\b|\breadwrite\b|\bgetFileHandle\b|\bgetDirectoryHandle\b|\bshowSaveFilePicker\b|\bshowOpenFilePicker\b|\.move\s*\(|\.remove\s*\(/;
+    // The two files that ever hold a browser's handle to a folder. (Elsewhere "readwrite" is how
+    // this device's own storage is written, and `removeEntry` is an option of a store action.)
+    const holders = [join(SRC, 'sources', 'directoryReader.ts'), join(SRC, 'sources', 'browserAccess.ts')];
+    expect(holders.filter((file) => writes.test(code(file))).map(rel)).toEqual([]);
+  });
+
+  it('asks the browser for a folder in one place, for reading only, and never fills the gap where it cannot', () => {
+    const pickers = sourceFiles(SRC).filter((file) => /\bshowDirectoryPicker\b/.test(code(file))).map(rel);
+    expect(pickers).toEqual(['src/sources/browserAccess.ts']);
+    const access = code(join(SRC, 'sources', 'browserAccess.ts'));
+    expect(access.match(/mode:\s*'[a-z]+'/g)!.every((mode) => mode === "mode: 'read'")).toBe(true);
+    expect(access).not.toMatch(/webkitdirectory|webkitGetAsEntry|<input/);
+  });
+
+  it('keeps nothing of a source in localStorage or sessionStorage', () => {
+    expect(files.filter((file) => /\blocalStorage\b|\bsessionStorage\b|\bpreferences\b/.test(code(file))).map(rel)).toEqual([]);
+  });
+
+  it('starts the discovery worker from one place, and runs discovery nowhere else', () => {
+    const starters = sourceFiles(SRC).filter((file) => /discovery\/worker/.test(code(file))).map(rel);
+    expect(starters).toEqual(['src/sources/discoveryClient.ts']);
+    // The providers and the run are imported by the worker's own files, the Node-side index and the
+    // checks that share the Compose reader, and by nothing the editor loads.
+    const runners = sourceFiles(SRC)
+      .filter((file) => !file.startsWith(join(SRC, 'discovery') + sep) && !file.startsWith(join(SRC, 'checks') + sep))
+      .filter((file) => /from\s+['"][^'"]*discovery\/(run|serve|index|providers)[^'"]*['"]|from\s+['"][^'"]*\/discovery['"]/.test(code(file)));
+    expect(runners.map(rel)).toEqual([]);
+  });
+
+  it('never sends the shell a path the page made up: a source is a handle and a path inside it', () => {
+    const adapter = code(join(SRC, 'desktop', 'tauri', 'api.ts'));
+    const calls = [...adapter.matchAll(/call\('source_[a-z_]+', \{([^}]*)\}\)/g)].map((match) => match[1]!.trim());
+    expect(calls).toHaveLength(13);
+    // Which document is `doc`: the file's own handle or a draft's id, never an id of a diagram.
+    // And no call moves a draft's connections to a file: the save that makes the file does, in the shell.
+    // Watching and observing name a folder by its handle too, and what the shell says changed
+    // (`source_pending`) is asked for by a count alone.
+    for (const args of calls)
+      expect(args).toMatch(/^(doc, sourceId(, commit: commit \?\? null)?|doc, handle(, (scope|path|path, line: line \?\? null|on|note|known: known \?\? null, fresh: fresh \?\? \[\]))?|limit)$/);
+    expect(adapter).not.toMatch(/source_follow/);
+    expect(adapter).not.toMatch(/source_[a-z_]+', \{[^}]*diagramId/);
+  });
+});
+
 describe('nothing on the canvas can reach a network', () => {
   const files = sourceFiles(SRC);
 
@@ -173,10 +315,14 @@ describe('nothing on the canvas can reach a network', () => {
         'isomorphic-git',
         // The `Buffer` isomorphic-git expects, installed as a global in the history worker only.
         'buffer',
+        // Reads Docker Compose files, for a discovery run and when a diagram's evidence is checked
+        // (`discovery/providers/compose.ts`). Parsing only, with aliases capped; nothing in a file is
+        // run or followed.
+        'yaml',
       ]),
     );
     // A short, auditable dependency list is part of the promise.
-    expect(deps).toHaveLength(13);
+    expect(deps).toHaveLength(14);
     for (const name of deps) {
       expect(name).not.toMatch(/analytics|telemetry|sentry|tracking|posthog|mixpanel|segment/i);
     }

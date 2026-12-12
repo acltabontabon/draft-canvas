@@ -2,13 +2,15 @@
 // Library, Home or desktop shell draws uses its rules. It still lands after `app.css` (and React
 // Flow's base styles), so its overrides keep winning.
 import '../../styles/canvas.css';
+// The canvas's own pointers: custom properties only, which `canvas.css` asks for by name.
+import '../../styles/cursors.css';
+// The words of a presentation: only the editor presents, so they ship with it.
+import '../../styles/presentation.css';
 import { ExampleBanner } from './ExampleBanner';
-import { InkSuggestionPopover } from './ink/InkSuggestionPopover';
-import { cancelSmartInk, flushSmartInk } from '../../canvas/inkSession';
 import { StarterUpdateBanner } from './StarterUpdateBanner';
 import { StartersDialog } from '../Gallery/StartersDialog';
 import { FlowTraceBar } from './FlowTraceBar';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { AttachmentPopover } from '../../canvas/AttachmentPopover';
 import { PresentationCalloutLayer } from '../../canvas/presentation/PresentationCalloutLayer';
@@ -31,37 +33,49 @@ import { contextMenuCommandsFor } from '../../commands/contextMenu';
 import { openPointTargetsOf, readSafeMenu, starterCommands } from '../../commands/registry';
 import type { Command } from '../../commands/types';
 import { useCommandContext } from '../../commands/useCommandContext';
+import { chordOf } from '../../commands/chords';
+import { commandForChord, hasChosenKeys, isReleased } from '../../commands/keymap';
+import { runCommandById } from '../../commands/run';
 import { defaultSizeFor } from '../../document/factory';
 import { technologyStart } from '../../document/technologyKind';
 import { DEFAULTS } from '../../document/limits';
 import { pathKey } from '../../depth/tree';
-import { boundsOf, placeNear } from '../../document/operations';
+import { boundsOf, placeNewShape } from '../../document/operations';
 import { naturalCodeSize, describeContext } from '../../nodes/describe';
 import { isActivatableTarget, isEditableTarget, isInOwnKeyboardRegion, isTextChord } from '../../lib/isEditableTarget';
 import { followJunction, junctionKey, type JunctionKeyAction } from '../../commands/junctions';
+import { drawingKey, lookInsideFrom, placeInHandAtCentre } from '../../commands/appearances';
 import { JunctionPeek } from '../../canvas/JunctionPeek';
 import { JunctionPlacing, JunctionTrail } from './JunctionTrail';
+import { CameFrom } from './CameFrom';
+import { usePendingFocus } from './usePendingFocus';
+import { sourceDropOf, takeSourceDrop } from './sourceDrop';
 import { handleSequenceKey } from '../../canvas/sequence/sequenceKeys';
 import { sequenceActions, sequenceSeatAt } from '../../store/sequenceActions';
 import { isLinkable } from '../../document/sequenceLinks';
 import { displayNameFor as nameOfShape } from '../../document/factory';
 import type { SeqParticipant } from '../../document/types';
-import { centerOf, overlapArea } from '../../lib/math';
+import { centerOf } from '../../lib/math';
 import { logDiagnostic } from '../../lib/diagnostics';
 import { flowFitViewNodes, hasSomethingToFit, lensFlow, roomFor, useEditorStore, viewLevel } from '../../store/editorStore';
-import { pointer, pointerFlow, useUiStore, type ContextMenuTarget } from '../../store/uiStore';
+import { pointer, pointerFlow, useUiStore, viewingIn, type ContextMenuTarget } from '../../store/uiStore';
+import { authoringNow } from '../../store/authoring';
+import { installExperience, onSettle } from '../../commands/experience';
 import { shapeStartFields } from '../../store/styleStore';
 import { useCollabStore } from '../../store/collabStore';
 import { END_MESSAGES } from '../collab/collabCopy';
 import { PresenceDock } from '../collab/PresenceDock';
+import { keepCollaborativeCopy } from '../collab/guestCopy';
 import { SessionEnded } from '../collab/SessionEnded';
 import type { DocumentSession } from '../../store/useDocumentSession';
 import { isWalkId, WALK_OF_DIAGRAM, WALK_OF_SELECTION, walkOfDiagram, walkOfSelection, walkToPresent } from '../../presentation/walk';
 import { useFlowPlayback } from '../../presentation/useFlowPlayback';
+import { buildUpOf, pickable } from '../../presentation/buildUp';
 import { presentationScope, revealIn } from '../../presentation/presentationAttachments';
 import { useThemeValue } from '../../theme/useTheme';
-import { backOut, lookInside } from '../../commands/depthNavigation';
+import { backOut, lookInside, shapeLeft } from '../../commands/depthNavigation';
 import { OpenPointsPanel } from './OpenPointsPanel';
+import { ChecksPanel } from './ChecksPanel';
 import { OutlinePanel } from './OutlinePanel';
 import { StylePanel } from './StylePanel';
 import { useEditorDress } from '../../canvas/useEditorDress';
@@ -74,7 +88,7 @@ import { DepthTransition } from './DepthTransition';
 import { EmptyState } from './EmptyState';
 import { FlowBar } from './FlowBar';
 import { FlowPanel } from './FlowPanel';
-import { SharedReader } from './SharedReader';
+import { Viewer } from './Viewer';
 import { FocusIndicator } from './FocusIndicator';
 import { TidyBar } from './TidyBar';
 import { ArrangeBar } from './ArrangeBar';
@@ -87,16 +101,18 @@ import { CommandPalette } from './CommandPalette';
 import { ContinuationAnnouncer } from './ContinuationAnnouncer';
 import { Inspector } from './Inspector';
 import { StatusBar } from './StatusBar';
+import { presentable } from '../../presentation/presentable';
 import { Toolbar } from './Toolbar';
 import { Button } from '../common/Button';
 import { ClipboardPermissionDialog } from '../common/ClipboardPermissionDialog';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { PanelBoundary } from '../common/PanelBoundary';
 import { retryableLazy } from '../common/retryableLazy';
+import { leaveIfEntered } from '../../lib/fullscreen';
 import { motionMs } from '../../lib/motion';
+import { CAMERA_MS } from '../../camera/moves';
 import { returnHome } from '../../host/hostInfo';
-import { companionAllowed } from './companionGate';
-import { PRODUCT } from '../../product';
+import { APP_TITLE } from '../../product';
 
 // Export (its panels, previews, and exporters) is a sizeable slice of the editor that most sessions
 // never open — fetched the first time it is, then kept mounted so its in-session choices survive.
@@ -104,9 +120,13 @@ const CollaborateChunk = retryableLazy(() => import('../collab/CollaborateDialog
 const ExportDialogChunk = retryableLazy(() => import('./ExportDialog').then((module) => ({ default: module.ExportDialog })));
 // Proposal review is desktop-only (an AI agent's own feature); `__DESKTOP__` drops it from the web
 // build entirely, the same way `App.tsx` gates every other desktop-only chunk.
+// Connected sources: the panel, its preview bar and everything they read with, loaded the first time
+// the panel is opened. A diagram that never connects a source never loads any of it.
+const SourcesChunk = retryableLazy(() => import('./sources').then((module) => ({ default: module.SourcesSurface })));
+/** Reviewing what a connected source reads differently: loaded the first time a review opens. */
+const LivingChunk = retryableLazy(() => import('./living').then((module) => ({ default: module.ReviewSurface })));
+const EvidenceLensChunk = retryableLazy(() => import('./living/EvidenceLens').then((module) => ({ default: module.EvidenceLens })));
 const ProposalPanelChunk = __DESKTOP__ ? retryableLazy(() => import('../../desktop/ui/ProposalPanel').then((module) => ({ default: module.ProposalPanel }))) : null;
-// The agent companion, likewise desktop-only: it runs the person's own coding agent.
-const CompanionChunk = __DESKTOP__ ? retryableLazy(() => import('../../desktop/ui/Companion').then((module) => ({ default: module.Companion }))) : null;
 
 /**
  * What a ⌘C/⌘X keydown just copied, for the browser's copy event that follows it to write — see
@@ -155,6 +175,11 @@ const CODE_SAMPLES: Record<string, string> = {
 /** The editor as the app shell mounts it: React Flow's provider travels with the editor's own
  *  chunk, so the Library never loads React Flow at all. */
 export function EditorRoute({ session }: { session: DocumentSession }) {
+  // Before the editor's first render, not after it: what is on screen follows the window, the
+  // person and their access from here on (`commands/experience.ts`), so a diagram opened in a
+  // window too small to edit in is the viewer from its first frame and is never the editor first.
+  // Idempotent, and for the life of the app.
+  useState(installExperience);
   return (
     <ReactFlowProvider>
       <EditorScreen session={session} />
@@ -172,9 +197,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
 
   // Several open canvases (tabs, history, a screen reader's page title) can be told apart.
   useEffect(() => {
-    document.title = `${title} — ${PRODUCT.name}`;
+    document.title = `${title} — ${APP_TITLE}`;
     return () => {
-      document.title = PRODUCT.name;
+      document.title = APP_TITLE;
     };
   }, [title]);
 
@@ -182,6 +207,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   const arm = useUiStore((state) => state.arm);
   // Shared diagrams use the dedicated reader; the store also refuses document edits throughout.
   const readOnly = useUiStore((state) => state.readOnly);
+  // The viewer is on screen (`viewingIn`): the diagram is read, for whichever reason. The
+  // canvas below is the same mounted one either way; only the chrome around it differs.
+  const viewing = useUiStore(viewingIn);
   const setExportOpen = useUiStore((state) => state.setExportOpen);
   const setShortcutsOpen = useUiStore((state) => state.setShortcutsOpen);
   const collabOpen = useUiStore((state) => state.collabOpen);
@@ -217,6 +245,38 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     const notice = loadFailureNotice(error, 'Export couldn’t open. Check your connection and try again.');
     ui.notify(notice.message, 'error', notice.action);
   }, []);
+  // Mounted for the diagram the panel was opened on, and kept while that one is open, so a preview
+  // outlives the panel being closed; another diagram starts with nothing of it mounted.
+  const sourcesOpen = useUiStore((state) => state.sourcesPanelOpen);
+  const reviewingSources = useUiStore((state) => state.livingReview !== null);
+  const evidenceLens = useUiStore((state) => state.sourceLens !== null);
+  // Living Architecture listens while the editor is up: it reads connected sources on its own and
+  // changes nothing in a diagram (`store/living/runs.ts`).
+  // Loaded after the editor: its reading of sources is no part of what the canvas needs to draw.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let live = true;
+    void import('../../store/living/runs').then((living) => {
+      if (live) stop = living.installLiving();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, []);
+  const sourcesDocumentId = useEditorStore((state) => state.document.metadata.id);
+  const [sourcesMountedFor, setSourcesMountedFor] = useState<string | null>(null);
+  if (sourcesOpen && sourcesMountedFor !== sourcesDocumentId) setSourcesMountedFor(sourcesDocumentId);
+  const onSourcesFailed = useCallback((error: Error, componentStack: string) => {
+    logDiagnostic(error, { operation: 'sources-panel' }, componentStack);
+    SourcesChunk.reset();
+    setSourcesMountedFor(null);
+    const ui = useUiStore.getState();
+    ui.setSourcesPanelOpen(false);
+    ui.setSourcePreview(null);
+    const notice = loadFailureNotice(error, 'Sources couldn’t open. Check your connection and try again.');
+    ui.notify(notice.message, 'error', notice.action);
+  }, []);
   const quickConnect = useUiStore((state) => state.quickConnect);
   const setQuickConnect = useUiStore((state) => state.setQuickConnect);
   const reconnecting = useUiStore((state) => state.reconnectDragActive);
@@ -242,8 +302,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   const editorDocument = useEditorStore((state) => (menuOpen ? state.document : null));
 
   const theme = useThemeValue();
-  const playback = useFlowPlayback({ reader: readOnly !== null && !readOnly.collaborative });
-  const { fitView, getViewport, setViewport, screenToFlowPosition, flowToScreenPosition } = useReactFlow();
+  const playback = useFlowPlayback({ reader: viewing });
+  const { getViewport, setViewport, screenToFlowPosition, flowToScreenPosition } = useReactFlow();
 
   // Bumped to force a clean remount of the boundary + Canvas below, e.g. from
   // the "Reload canvas" recovery action — a fresh `key` discards whatever
@@ -429,9 +489,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   );
 
   /**
-   * Places a new element under the cursor (beside whatever already sits there), near the current
-   * selection, or in the middle of the view — in that order. The middle tier exists for a keyboard-only sequence with no mouse
-   * movement between creations (⌘K "Add X", "Add Y", "Add Z" with nothing in between to move
+   * Places a new element under the cursor, near the current selection, or in the middle of the
+   * view, in that order, and beside whatever already sits there (`placeNewShape`). The selection
+   * tier exists for a keyboard-only sequence with no mouse movement between creations (⌘K "Add X", "Add Y", "Add Z" with nothing in between to move
    * `pointer`): without it, every one of those lands on the exact same viewport-center point and
    * stacks perfectly on top of the last, since `pointer.known` never becomes true. Reusing
    * `placeNear` — the same collision-avoiding companion search Intent Continuation and
@@ -444,27 +504,15 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       const { nodes: selectedNodes } = state.selection;
       const host = selectedNodes.length === 1 ? state.document.nodes.find((n) => n.id === selectedNodes[0]) : undefined;
       const size = defaultSizeFor(preset.type);
-      const at = pointer.known ? pointerFlow() : { x: 0, y: 0 };
-      const atPointer = { x: at.x - 88, y: at.y - 34 };
-      // Pressing the key again without moving the mouse put each new shape exactly on an earlier one:
-      // beside the shape under the pointer instead, wherever there is room.
-      const box = { x: atPointer.x + 88 - size.width / 2, y: atPointer.y + 34 - size.height / 2, ...size };
-      const underPointer = pointer.known
-        ? state.document.nodes.find((node) => node.type !== 'group' && overlapArea(node, box) > 0)
-        : undefined;
-      // `placeNear` answers a top-left for the real size; `createAt` takes the default-centred one.
-      const beside = (near: DraftNode) => {
-        const at = placeNear(state.document, near, size);
-        return { x: at.x - 88 + size.width / 2, y: at.y - 34 + size.height / 2 };
-      };
-      const middle = screenToFlowPosition(canvasCenter());
-      const position = underPointer
-        ? beside(underPointer)
-        : pointer.known
-          ? atPointer
-          : host
-            ? beside(host)
-            : { x: middle.x - 88, y: middle.y - 34 };
+      // Under the pointer, near the selection or in the middle of the view, and never on top of a
+      // shape already there (`placeNewShape`).
+      const spot = placeNewShape(state.document, size, {
+        pointer: pointer.known ? pointerFlow() : undefined,
+        host,
+        middle: screenToFlowPosition(canvasCenter()),
+      });
+      // That is a top-left for the real size; `createAt` takes the default-centred one.
+      const position = { x: spot.x - 88 + size.width / 2, y: spot.y - 34 + size.height / 2 };
       // Both of this function's own call sites (the bare-letter shortcut, the palette's "Add
       // <type>") are keyboard/command-driven, never a mouse gesture — so unlike `createAt` itself,
       // this one always opens the new element ready to name.
@@ -491,6 +539,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       // store, which is why it is handed over rather than picked up there.
       // Read before `setMode`, which puts the selection away for the length of the presentation.
       const editing = useEditorStore.getState();
+      // Nothing drawn in this room is nothing to present (`presentation/presentable.ts`). The toolbar
+      // hides Present then and the palette leaves it out; ⌘Enter and the Flows panel end here too.
+      if (editing.mode === 'edit' && !presentable(editing.document)) return;
       // A walk can be asked for by name too (the toolbar's menu, the palette), whatever flows exist.
       const named = isWalkId(flowId);
       const walk =
@@ -508,27 +559,29 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       else if (walk) playback.startWalk(walk.flow);
       else if (playback.canStart) playback.start();
       // A flow that started has framed its own opening (`useFlowPlayback`'s directed camera). Only
-      // with none chosen — the picker, or nothing to present — is the whole diagram fitted, with
-      // room at the bottom for the control bar, which is over the canvas rather than beside it.
+      // with none chosen — the picker, or nothing to present — is the whole room shown, by the same
+      // rule an opening is: everything drawn in it, in the middle of what the control bar leaves.
       if (useEditorStore.getState().flowPlayback.flowId) return;
-      void fitView({
-        nodes: flowFitViewNodes(useEditorStore.getState()),
-        padding: { top: '9%', right: '9%', bottom: '128px', left: '9%' },
-        duration: motionMs(320),
-      });
+      playback.showRoom();
     },
-    [playback, fitView, getViewport, setMode],
+    [playback, getViewport, setMode],
   );
 
-  const sharedIntroduction = useUiStore((state) => state.sharedFlowIntroduction);
+  // "Present the example", asked for from What's New: the example opens like any diagram, and then
+  // presents its walkthrough once. Owed to that one diagram (`uiStore.exampleWalkthrough`) and
+  // cleared as it starts, so nothing presents itself later. The viewer reads it its own way.
+  const walkthroughOwed = useUiStore((state) => state.exampleWalkthrough);
   useEffect(() => {
-    if (!sharedIntroduction || sharedIntroduction.documentId !== useEditorStore.getState().document.metadata.id) return;
+    if (!walkthroughOwed || viewing) return;
     const frame = requestAnimationFrame(() => {
-      useUiStore.setState({ sharedFlowIntroduction: null });
-      onPresent(sharedIntroduction.flowId);
+      const editing = useEditorStore.getState();
+      if (editing.document.metadata.id !== walkthroughOwed || editing.mode !== 'edit') return;
+      useUiStore.setState({ exampleWalkthrough: null });
+      const flowId = editing.document.flows[0]?.id;
+      if (flowId) onPresent(flowId);
     });
     return () => cancelAnimationFrame(frame);
-  }, [sharedIntroduction, onPresent]);
+  }, [walkthroughOwed, viewing, onPresent]);
 
   // Coming back out. The selection is restored by the store (`setMode` is the one door every exit
   // goes through); the camera can only be restored here, because React Flow owns it. Keyed on the
@@ -544,17 +597,21 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       presentedFrom.current = viewport ? { viewport, documentId: state.document.metadata.id, roomKey: pathKey(state.path) } : null;
       return;
     }
+    // The screen, given back if presenting took it: a fullscreen someone chose themselves stays.
+    void leaveIfEntered();
     const going = presentedFrom.current;
     presentedFrom.current = null;
     if (!going || going.documentId !== state.document.metadata.id || going.roomKey !== pathKey(state.path)) return;
     // Nothing fights this: playback has stopped by the time the mode flips, so no step focus is
     // in flight to animate over the top of it.
-    void setViewport(going.viewport, { duration: motionMs(320) });
+    void setViewport(going.viewport, { duration: motionMs(CAMERA_MS.nudge) });
   }, [mode, setViewport]);
 
   // Filled in below, once the command context exists: the keyboard is wired before it.
   const junctionKeys = useRef<(action: JunctionKeyAction) => boolean>(() => false);
-  useKeyboard({ createAtPointer, onPresent, playback, junctionKeys });
+  const drawingKeys = useRef<DrawingKeys>({ inside: (id) => void lookInside(id), place: () => false });
+  const runChosenKey = useRef<(commandId: string) => void>(() => {});
+  useKeyboard({ createAtPointer, onPresent, playback, junctionKeys, drawingKeys, runChosenKey });
   useSelectionAnnouncements();
 
   // A file or flowchart text dropped onto the canvas. The browser's default for a dropped file is
@@ -569,7 +626,15 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     const onDrop = (event: DragEvent) => {
       if (isEditableTarget(event.target) || !dragCarriesImport(event.dataTransfer)) return;
       event.preventDefault();
-      if (modalIsOpen() || useEditorStore.getState().mode === 'present') return;
+      // Nothing is brought in while the diagram is presented or read (`store/authoring.ts`).
+      if (modalIsOpen() || !authoringNow()) return;
+      // A folder of source or a discovery snapshot connects a source (`sourceDrop.ts`); a `.json`
+      // that turns out to be neither comes back here as the file import it always was.
+      const source = sourceDropOf(event.dataTransfer);
+      if (source) {
+        void takeSourceDrop(source, (file) => void importDroppedFile(file, session));
+        return;
+      }
       const file = event.dataTransfer?.files[0];
       if (file) {
         void importDroppedFile(file, session);
@@ -587,8 +652,24 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   }, [session]);
 
   const buildCommandContext = useCommandContext({ createAt, createAtPointer, playback, onPresent });
+  // A search result in another diagram lands here once that diagram is on screen.
+  usePendingFocus(buildCommandContext);
   useEffect(() => {
-    junctionKeys.current = (action) => junctionKey(buildCommandContext(), action);
+    // G follows a linked Junction first; on a part drawn in more than one view it goes to where
+    // else that part is. Back and forward along the trail are the same keys for both.
+    junctionKeys.current = (action) => {
+      const ctx = buildCommandContext();
+      return junctionKey(ctx, action) || (action === 'follow' && drawingKey(ctx));
+    };
+    // ⌘↓ on a drawing whose thing is detailed in another of its drawings goes there by the trail,
+    // so Back returns; on any other shape it steps in as ever. Enter, with a part in hand, puts it
+    // down in the middle of the view (`commands/appearances.ts`).
+    drawingKeys.current = {
+      inside: (id) => void lookInsideFrom(buildCommandContext(), id),
+      place: () => placeInHandAtCentre(buildCommandContext()),
+    };
+    // A key the person gave a command runs it as ⌘K would, out of what applies right now.
+    runChosenKey.current = (commandId) => void runCommandById(buildCommandContext(), commandId);
   }, [buildCommandContext]);
 
   // The empty canvas's starter row runs the palette's own command rather than calling the store
@@ -635,6 +716,49 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   );
 
   const presenting = mode === 'present';
+  // Where the viewer puts its chrome: above the canvas and below it. State, not refs, so the
+  // viewer renders into them in the same commit they appear.
+  const [viewerTop, setViewerTop] = useState<HTMLDivElement | null>(null);
+  const [viewerBelow, setViewerBelow] = useState<HTMLDivElement | null>(null);
+  // Whether this diagram was opened into the viewer: then it is shown whole. Come to from the
+  // editor, the camera is the person's and stays; leaving the viewer once settles which it was.
+  const openedId = useEditorStore((state) => (state.outer ?? state.document).metadata.id);
+  const [openedIn, setOpenedIn] = useState({ id: openedId, viewer: viewing });
+  if (openedIn.id !== openedId) setOpenedIn({ id: openedId, viewer: viewing });
+  else if (openedIn.viewer && !viewing) setOpenedIn({ id: openedId, viewer: false });
+  // The chrome round the canvas changes with the experience, and the canvas's box moves with it. The
+  // diagram must not: every shape stays where it was on the screen, and the box only shows more or
+  // less of it. So the camera is shifted by exactly as much as the box's corner moved, at once, as
+  // a move of the app's own (nothing is saved, nothing is fitted). Where the box was is read as the
+  // store changes, before React has drawn anything new; where it is now is read once the new chrome
+  // is laid out, which for the viewer is the commit after its places appear.
+  const canvasBox = useRef<HTMLDivElement>(null);
+  const cornerBefore = useRef<{ left: number; top: number } | null>(null);
+  useEffect(
+    () =>
+      useUiStore.subscribe((state, previous) => {
+        if (viewingIn(state) === viewingIn(previous)) return;
+        const box = canvasBox.current?.getBoundingClientRect();
+        cornerBefore.current = box ? { left: box.left, top: box.top } : null;
+      }),
+    [],
+  );
+  useLayoutEffect(() => {
+    const before = cornerBefore.current;
+    const box = canvasBox.current?.getBoundingClientRect();
+    if (!before || !box) return;
+    const dx = box.left - before.left;
+    const dy = box.top - before.top;
+    cornerBefore.current = { left: box.left, top: box.top };
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    const camera = getViewport();
+    void setViewport({ x: camera.x - dx, y: camera.y - dy, zoom: camera.zoom }, { duration: 0 });
+  }, [viewing, viewerTop, viewerBelow, getViewport, setViewport]);
+  // A review is the editor's: presenting shows the diagram as it is, never a change being looked at.
+  useEffect(() => {
+    if (presenting && useUiStore.getState().livingReview) useUiStore.getState().setLivingReview(null);
+    if (presenting && useUiStore.getState().sourceLens) useUiStore.getState().setSourceLens(null);
+  }, [presenting]);
   const junctionPlacesOpen = useUiStore((state) => state.junctionPeek?.by === 'ask');
   const chromeReceded = useUiStore((state) => state.presentation.idle);
 
@@ -656,28 +780,44 @@ function EditorScreen({ session }: { session: DocumentSession }) {
     [setQuickConnect],
   );
 
-  const studio = useUiStore((state) => state.stylePanelOpen) && mode !== 'present';
+  // The studio state is the Appearance panel's, so it holds only where that panel is drawn: asked
+  // for from the desktop menu while reading in the viewer, it hid the Depth chip and the status
+  // bar's save state behind a panel that was never there, with no Done to bring them back.
+  const studio = useUiStore((state) => state.stylePanelOpen) && mode !== 'present' && !viewing;
   const timelineOpen = useEvolutionStore((state) => state.timelineOpen);
   const restyleBeat = useUiStore((state) => state.restyleBeat);
   // The whole editor wears the open diagram's colours, not the canvas alone.
   const editorRoot = useRef<HTMLDivElement>(null);
   useEditorDress(editorRoot);
 
-  if (readOnly && !readOnly.collaborative) return (
-    <SharedReader session={session} playback={playback}>
-      <ErrorBoundary key={canvasInstanceKey} message="This diagram could not be rendered." actions={[{ label: 'Reload canvas', onClick: () => setCanvasInstanceKey((key) => key + 1) }]}>
-        <Canvas />
-      </ErrorBoundary>
-      <DepthAnnouncer />
-      <DepthTransition />
-    </SharedReader>
+  // The status corners (`StatusBar.tsx`). Over the canvas while drawing or presenting; in the viewer,
+  // whose canvas is its own stacking context under the reader's sheets, at the editor's level, so a
+  // failed save's way out is never under the details sheet.
+  const status = (
+    <StatusBar
+      durable={session.durable}
+      // In the viewer, as while presenting, only what must not be lost is shown: a save that
+      // failed or a conflict to settle. Recovery is never part of what the viewer takes away.
+      presenting={presenting || viewing}
+      onResolveConflict={(choice) => void session.resolveConflict(choice)}
+      onSaveFailure={{
+        retry: () => void session.retrySave(),
+        exportCopy: () => void session.exportUnsaved(),
+        leave: () => returnHome(session.leaveWithoutSaving),
+      }}
+    />
   );
 
   return (
     <div
       ref={editorRoot}
-      className="dc-editor"
+      // One root and, below, one canvas for the editor and the viewer alike: changing experience
+      // changes the chrome around the canvas and never remounts it, so the camera, the level and
+      // what is selected are simply still there. `dc-shared-reader` is the viewer's own dress.
+      className={viewing ? 'dc-editor dc-shared-reader' : 'dc-editor'}
       data-mode={mode}
+      // The diagram is being drawn (`store/authoring.ts`). Styles that exist only to author ask this.
+      data-authoring={!viewing && !presenting ? '' : undefined}
       // Appearance is open: the rest of the editor steps back, so the diagram and the panel are all there is.
       data-studio={studio ? '' : undefined}
       data-restyled={restyleBeat ?? undefined}
@@ -689,7 +829,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       // The timeline is open: it takes the status bar's place at the foot of the editor.
       data-timeline={timelineOpen && !presenting ? '' : undefined}
     >
-      {!presenting && (
+      {viewing ? (
+        <div className="dc-viewer-top" ref={setViewerTop} />
+      ) : !presenting && (
         <div style={{ display: 'contents' }} inert={tracing || sessionOver}>
         <Toolbar
           title={title}
@@ -704,8 +846,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       )}
 
       <div className="dc-editor-body" inert={sessionOver}>
-        <div className="dc-editor-canvas">
-          {readOnly && !presenting && !sessionOver && (
+        <div className={viewing ? 'dc-editor-canvas dc-reader-canvas' : 'dc-editor-canvas'} ref={canvasBox}>
+          {!viewing && readOnly && !presenting && !sessionOver && (
             <div className="dc-read-only-banner" role="status">
               <span>
                 {!readOnly.collaborative
@@ -725,7 +867,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
                   Export a copy
                 </Button>
               ) : (
-                <Button variant="quiet" onClick={() => void session.makeEditableCopy()}>
+                <Button variant="quiet" onClick={() => void keepCollaborativeCopy(session)}>
                   Make an editable copy
                 </Button>
               )}
@@ -765,6 +907,32 @@ function EditorScreen({ session }: { session: DocumentSession }) {
               onFollowJunction={onFollowJunction}
             />
           </ErrorBoundary>
+          {viewing ? (
+            <>
+              <Viewer
+                session={session}
+                playback={playback}
+                top={viewerTop}
+                below={viewerBelow}
+                fitOnOpen={openedIn.viewer}
+                following={collabFollowing}
+                buildCommandContext={buildCommandContext}
+                onHome={() => returnHome(session.closeDocument)}
+                onExport={() => setExportOpen(true)}
+                onShare={() => useUiStore.getState().requestShareFromHere()}
+                onKeepCopy={() => void keepCollaborativeCopy(session)}
+              />
+              {/* Following a presenter in a live session: their step, lit and captioned, as in the editor.
+                  The walkthrough's controls stay the presenter's. */}
+              {collabFollowing && <FlowBar playback={playback} follower />}
+              {/* The way back through the levels and linked Junctions travelled, as in the editor. */}
+              <JunctionTrail buildCommandContext={buildCommandContext} />
+              <CameFrom />
+              <DepthAnnouncer />
+              <DepthTransition />
+            </>
+          ) : (
+          <>
           {quickConnect && (
             <QuickConnectMenu
               screenPosition={quickConnect.screenPosition}
@@ -793,6 +961,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
               mode that can follow one: reading and presenting travel exactly as editing does. */}
           {!tracing && <JunctionPeek buildCommandContext={buildCommandContext} />}
           {!tracing && <JunctionTrail buildCommandContext={buildCommandContext} />}
+          {!tracing && <CameFrom />}
           {!presenting && !tracing && !readOnly && <JunctionPlacing />}
           {/* A right-click selects what it lands on, which would also raise that element's inspector
               right under the menu; an open point's popover sits beside the same element — one
@@ -804,7 +973,6 @@ function EditorScreen({ session }: { session: DocumentSession }) {
             <ElementInspectorPopover buildCommandContext={buildCommandContext} />
           )}
           {!presenting && !tracing && <ExampleBanner onPresent={onPresent} />}
-          {!presenting && !tracing && <InkSuggestionPopover />}
           {!presenting && !tracing && <StarterUpdateBanner />}
           <StartersDialog onAdd={addStarter} />
           <FlowTraceBar />
@@ -821,25 +989,46 @@ function EditorScreen({ session }: { session: DocumentSession }) {
             </Suspense>
           )}
           {!presenting && !tracing && <OpenPointsPanel buildCommandContext={buildCommandContext} />}
-          {CompanionChunk && !tracing && !readOnly && !collabGuest && companionAllowed(presenting) && (
-            <Suspense fallback={null}>
-              <CompanionChunk.Component buildCommandContext={buildCommandContext} />
-            </Suspense>
+          {!presenting && !tracing && <ChecksPanel buildCommandContext={buildCommandContext} />}
+          {!tracing && sourcesMountedFor === sourcesDocumentId && (
+            <PanelBoundary onError={onSourcesFailed}>
+              <Suspense fallback={null}>
+                <SourcesChunk.Component buildCommandContext={buildCommandContext} />
+              </Suspense>
+            </PanelBoundary>
           )}
           <FlowBar playback={playback} follower={collabFollowing && mode !== 'present'} />
           <FocusIndicator />
           <LayoutBusyBar />
           <TidyBar />
           <ArrangeBar />
+          {!presenting && reviewingSources && (
+            <PanelBoundary onError={() => useUiStore.getState().setLivingReview(null)}>
+              <Suspense fallback={null}>
+                <LivingChunk.Component buildCommandContext={buildCommandContext} />
+              </Suspense>
+            </PanelBoundary>
+          )}
+          {!presenting && evidenceLens && (
+            <PanelBoundary onError={() => useUiStore.getState().setSourceLens(null)}>
+              <Suspense fallback={null}>
+                <EvidenceLensChunk.Component />
+              </Suspense>
+            </PanelBoundary>
+          )}
           {!presenting && <Timeline />}
           {!presenting && !tracing && <FlowLensIndicator />}
           <DepthStack />
           <DepthAnnouncer />
           <DepthTransition />
+          </>
+          )}
 
-          {presenting && (
+          {/* Only with nothing being told: once a flow or its picker is up, the strip's own Exit is the
+              one way out on screen, and a second in the corner was the same control twice. */}
+          {!viewing && presenting && !playback.active && (
             <div className="dc-present-exit" data-receded={chromeReceded ? 'true' : undefined}>
-              {!playback.active && playback.canStart && (
+              {playback.canStart && (
                 <Button variant="quiet" icon="play" onClick={playback.start}>
                   Present a flow
                 </Button>
@@ -849,30 +1038,22 @@ function EditorScreen({ session }: { session: DocumentSession }) {
               </Button>
             </div>
           )}
+          {/* The two quiet corners, over the foot of the canvas: the canvas runs on beneath them. */}
+          {!viewing && status}
         </div>
         {/* Docked to the right of the canvas, outside it: `canvasFrame.ts` measures the canvas column, so
             every "is it on screen" and "stay clear of the edge" check already accounts for the panel. */}
-        {!presenting && <OutlinePanel buildCommandContext={buildCommandContext} />}
-        {!presenting && <StylePanel />}
+        {viewing && <div className="dc-viewer-below" ref={setViewerBelow} />}
+        {!viewing && !presenting && <OutlinePanel buildCommandContext={buildCommandContext} />}
+        {!viewing && !presenting && <StylePanel />}
       </div>
+      {viewing && <div style={{ display: 'contents' }} inert={sessionOver}>{status}</div>}
 
-      <div style={{ display: 'contents' }} inert={sessionOver}>
-      <StatusBar
-        durable={session.durable}
-        presenting={presenting}
-        onResolveConflict={(choice) => void session.resolveConflict(choice)}
-        onSaveFailure={{
-          retry: () => void session.retrySave(),
-          exportCopy: () => void session.exportUnsaved(),
-          leave: () => returnHome(session.leaveWithoutSaving),
-        }}
-      />
-      </div>
       {sessionOver && (
         <SessionEnded
           // As the banner offers it: over the local network link's plain-http page, an export.
           exportOnly={!window.isSecureContext}
-          onKeep={() => (window.isSecureContext ? void session.makeEditableCopy() : setExportOpen(true))}
+          onKeep={() => (window.isSecureContext ? void keepCollaborativeCopy(session) : setExportOpen(true))}
           onHome={() => returnHome(session.closeDocument)}
         />
       )}
@@ -892,7 +1073,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
         </PanelBoundary>
       )}
       <ClipboardPermissionDialog />
-      <CommandPalette createAt={createAt} createAtPointer={createAtPointer} playback={playback} onPresent={onPresent} />
+      {!viewing && <CommandPalette createAt={createAt} createAtPointer={createAtPointer} playback={playback} onPresent={onPresent} />}
 
       {/* Hidden control kept reachable for screen readers in presentation mode. */}
       {presenting && (
@@ -922,18 +1103,35 @@ const PLAIN_ARROWS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'Arro
  * reload the editor rather than patching it in place), which is a development convenience only;
  * moving the hook out would split the dispatch from the helpers it shares with this screen.
  */
+/**
+ * What two keys do for a part drawn in more than one view, handed in because both need the camera:
+ * `inside` steps into a shape, or goes to where its thing is taken apart when that is another
+ * drawing (`⌘↓`); `place` puts down the part in hand in the middle of the view (`Enter`), `false`
+ * when nothing was placed.
+ */
+export interface DrawingKeys {
+  inside: (id: string) => void;
+  place: () => boolean;
+}
+
 // oxlint-disable-next-line react/only-export-components -- see above
 export function useKeyboard({
   createAtPointer,
   onPresent,
   playback,
   junctionKeys,
+  drawingKeys,
+  runChosenKey,
 }: {
   createAtPointer: (preset: Preset) => void;
   onPresent: (flowId?: string) => void;
   playback: ReturnType<typeof useFlowPlayback>;
   /** Follows the selected Junction, or steps along where following has led. False when there is nothing to do. */
   junctionKeys?: RefObject<(action: JunctionKeyAction) => boolean>;
+  /** What the keys do for a part drawn in more than one view (`DrawingKeys`). */
+  drawingKeys?: RefObject<DrawingKeys>;
+  /** Runs the command a chosen key belongs to (`commands/keymap.ts`), by its id. */
+  runChosenKey?: RefObject<(commandId: string) => void>;
 }) {
   const setExportOpen = useUiStore((state) => state.setExportOpen);
   const setShortcutsOpen = useUiStore((state) => state.setShortcutsOpen);
@@ -969,7 +1167,7 @@ export function useKeyboard({
       const margin = 96; // clear of the toolbar and edges, not flush against them
       const { right, bottom } = canvasBounds();
       const onScreen = screen.x > margin && screen.x < right - margin && screen.y > margin && screen.y < bottom - margin;
-      if (!onScreen) void setCenter(center.x, center.y, { zoom: getZoom(), duration: motionMs(200) });
+      if (!onScreen) void setCenter(center.x, center.y, { zoom: getZoom(), duration: motionMs(CAMERA_MS.reveal) });
     },
     [flowToScreenPosition, getZoom, setCenter],
   );
@@ -1019,7 +1217,7 @@ export function useKeyboard({
       target = { kind: 'selection' };
     } else if (nodes.length + edges.length === 0) {
       const ui = useUiStore.getState();
-      if (state.mode !== 'edit' || ui.flowTrace || ui.readOnly !== null) return;
+      if (!authoringNow() || ui.flowTrace) return;
       const middle = screenToFlowPosition(canvasCenter());
       flowPoint = { x: Math.round(middle.x), y: Math.round(middle.y) };
       target = { kind: 'pane' };
@@ -1066,7 +1264,7 @@ export function useKeyboard({
       if (useUiStore.getState().commandPaletteOpen) return;
       if (useUiStore.getState().contextMenu) return;
       // Nothing lands behind a dialog, and a presentation is read-only.
-      if (modalIsOpen() || useEditorStore.getState().mode === 'present') return;
+      if (modalIsOpen() || !authoringNow()) return;
       // Nor mid-drag: it would fold into the gesture's own undo step.
       if (useUiStore.getState().interactionActive) return;
       event.preventDefault();
@@ -1109,7 +1307,7 @@ export function useKeyboard({
       const ui = useUiStore.getState();
       if (ui.commandPaletteOpen || ui.contextMenu || ui.interactionActive || modalIsOpen()) return;
       const state = useEditorStore.getState();
-      if (event.type === 'cut' && state.mode === 'present') return;
+      if (event.type === 'cut' && !authoringNow()) return;
       if (ui.sequenceFocus && state.selection.nodes.includes(ui.sequenceFocus.nodeId)) {
         keyedClipboardText = null;
         event.preventDefault();
@@ -1163,12 +1361,14 @@ export function useKeyboard({
 
   useEffect(() => {
     const nudges = createNudgeCoalescer((dx, dy, ids) => useEditorStore.getState().nudgeSelection(dx, dy, ids));
+    // A nudge waits for its frame; the editor being left must not cost the last arrow pressed.
+    const stopSettling = onSettle(() => nudges.flush());
     const onKeyDown = (event: KeyboardEvent) => {
       // Whatever this key does sees every nudge pressed before it: only a plain arrow goes on adding
       // to the one waiting for its frame.
       if (!PLAIN_ARROWS.has(event.key) || event.altKey || event.metaKey || event.ctrlKey) nudges.flush();
-      const readOnly = useUiStore.getState().readOnly;
-      if (isEditableTarget(event.target) || useUiStore.getState().flowTrace || (readOnly && !readOnly.collaborative)) return;
+      // The viewer has its own few keys (`Viewer.tsx`): none of the editor's reach a diagram being read.
+      if (isEditableTarget(event.target) || useUiStore.getState().flowTrace || viewingIn(useUiStore.getState())) return;
 
       // While the command palette is up it owns the keyboard outright — even if focus has
       // somehow left its input, a stray "t" must never spawn a Text node behind it.
@@ -1228,6 +1428,25 @@ export function useKeyboard({
         return;
       }
 
+      // A key the person gave a command themselves (`commands/keymap.ts`), ahead of every built-in
+      // key below: it runs that command, or, for a built-in key whose command has been given
+      // another, does nothing at all. Not while presenting, where the walkthrough owns the
+      // keyboard. Reserved keys (Enter, arrows, ⌘C…) are never anyone's, so they never stop here.
+      if (!presenting && hasChosenKeys()) {
+        const chord = chordOf(event);
+        const chosen = chord ? commandForChord(chord) : undefined;
+        if (chord && (chosen || isReleased(chord))) {
+          // A key with no ⌘ or ⌥ is typed, like the shape letters: pressed on a control someone
+          // Tabbed to, or inside a panel with keys of its own, it is that control's.
+          const typed = !meta && !event.altKey;
+          if (typed && (isInOwnKeyboardRegion(event.target) || (!focusIsOnCanvas() && keyboardFocusIsOnControl()))) return;
+          event.preventDefault();
+          // Held down, the key would run its command once per repeat.
+          if (chosen && !event.repeat) runChosenKey?.current(chosen);
+          return;
+        }
+      }
+
       if (meta) {
         const key = event.key.toLowerCase();
         if (presenting && ['z', 'y', 'x', 'd', 'a', 'g', 'b', 'i'].includes(key)) return;
@@ -1274,11 +1493,6 @@ export function useKeyboard({
             event.preventDefault();
             setExportOpen(true);
             return;
-          case 'j':
-            if (!CompanionChunk || !companionAllowed(presenting)) return;
-            event.preventDefault();
-            useUiStore.getState().setCompanionOpen(!useUiStore.getState().companionOpen);
-            return;
           case 'k':
             // The command palette. Only opens from here — while it's open its own
             // capture-phase listener owns every key, including the ⌘K that closes it again.
@@ -1287,10 +1501,13 @@ export function useKeyboard({
             return;
           case 'a': {
             event.preventDefault();
-            state.setSelection({
-              nodes: state.document.nodes.map((node) => node.id),
-              edges: [],
-            });
+            // Less what a built-up telling being followed has not reached, as the command does.
+            state.setSelection(
+              pickable(buildUpOf(state), {
+                nodes: state.document.nodes.map((node) => node.id),
+                edges: [],
+              }),
+            );
             return;
           }
           case 'g':
@@ -1311,6 +1528,14 @@ export function useKeyboard({
           case 'arrowdown': {
             const { nodes, edges } = state.selection;
             if (event.shiftKey || event.altKey) return;
+            // Nothing can be selected while presenting, so ⌘↑ leaves no shape chosen for ⌘↓ to go
+            // straight back into, as it does while editing. The history knows which it was.
+            const left = presenting && nodes.length === 0 && edges.length === 0 ? shapeLeft() : undefined;
+            if (left) {
+              event.preventDefault();
+              if (!event.repeat) void lookInside(left);
+              return;
+            }
             if (nodes.length !== 1 || edges.length > 0) {
               // Only when something was selected: with nothing chosen, ⌘↓ is someone scrolling,
               // not someone asking to go somewhere, and a toast would be an answer to no question.
@@ -1321,7 +1546,8 @@ export function useKeyboard({
               return;
             }
             event.preventDefault();
-            void lookInside(nodes[0]!);
+            if (drawingKeys) drawingKeys.current.inside(nodes[0]!);
+            else void lookInside(nodes[0]!);
             return;
           }
           case 'arrowup':
@@ -1404,7 +1630,7 @@ export function useKeyboard({
         // walkthrough's own O (overview) and R (re-centre) are the camera keys there.
         if (presenting) return;
         event.preventDefault();
-        if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(320), nodes: flowFitViewNodes(state) });
+        if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
         return;
       }
 
@@ -1435,7 +1661,8 @@ export function useKeyboard({
           }
           // Mid endpoint drag, Escape cancels that drag (the handle's own listener) — and only that.
           if (useUiStore.getState().reconnectDragActive) return;
-          // A linked Junction in hand is put away, and nothing else: Escape backs out one thing.
+          // A linked Junction in hand, or a part being drawn in another view, is put away, and
+          // nothing else: Escape backs out one thing.
           if (useUiStore.getState().junctionPlacing) {
             useUiStore.getState().setJunctionPlacing(null);
             return;
@@ -1443,7 +1670,6 @@ export function useKeyboard({
           arm(null);
           // The Pencil goes down first: Escape is how you get back to selecting.
           if (useUiStore.getState().pencil) {
-            flushSmartInk();
             useUiStore.getState().setPencil(null);
             return;
           }
@@ -1459,6 +1685,16 @@ export function useKeyboard({
           // Escape of a walkthrough do nothing at all.
           if (useUiStore.getState().openPointsPanelOpen && state.mode !== 'present') {
             useUiStore.getState().setOpenPointsPanelOpen(false);
+            return;
+          }
+          // The Checks list is the same kind of surface, in the same corner.
+          if (useUiStore.getState().checksPanelOpen && state.mode !== 'present') {
+            useUiStore.getState().setChecksPanelOpen(false);
+            return;
+          }
+          // And so is the Sources panel.
+          if (useUiStore.getState().sourcesPanelOpen && state.mode !== 'present') {
+            useUiStore.getState().setSourcesPanelOpen(false);
             return;
           }
           // A presenter's reveal closes first — Escape backs out one thing, not the whole presentation.
@@ -1633,6 +1869,13 @@ export function useKeyboard({
           if (playback.active || state.focus.active) return;
           const uiState = useUiStore.getState();
           if (uiState.quickConnect || uiState.openAttachmentDetail) return;
+          // A part in hand: Enter puts it down in the middle of the view, where the view takes it.
+          // The key is the part's while it is held, so it never also opens a name for editing.
+          if (event.key === 'Enter' && uiState.junctionPlacing?.part) {
+            event.preventDefault();
+            drawingKeys?.current.place();
+            return;
+          }
           const { nodes, edges } = state.selection;
           if (nodes.length === 1 && edges.length === 0) {
             const target = state.document.nodes.find((n) => n.id === nodes[0]);
@@ -1679,25 +1922,15 @@ export function useKeyboard({
       }
 
       if (event.shiftKey || event.altKey) return;
-      // The Pencil: P picks it up (and, in hand, switches Sketch ↔ Smart Ink), H highlights, E erases.
+      // The Pencil: P picks it up to sketch, H highlights, E erases. Each key is one tool: pressed
+      // again, it keeps the tool it already has in hand.
       // Read-only canvases and presentations returned above; a view-only collaborator draws nothing.
       if (['p', 'h', 'e'].includes(event.key.toLowerCase()) && !(!focusIsOnCanvas() && keyboardFocusIsOnControl())) {
         if (useUiStore.getState().readOnly) return;
         event.preventDefault();
         if (event.repeat) return;
-        const ui = useUiStore.getState();
         const key = event.key.toLowerCase();
-        if (key === 'p') {
-          if (ui.pencil === 'pen') {
-            const smart = !ui.inkPrefs.smart;
-            if (!smart) cancelSmartInk();
-            ui.setInkPrefs({ smart });
-            ui.notify(smart ? 'Smart Ink — rough shapes and arrows become real ones.' : 'Sketch — ink stays as drawn.');
-          } else ui.setPencil('pen');
-        } else {
-          flushSmartInk();
-          ui.setPencil(key === 'h' ? 'highlighter' : 'eraser');
-        }
+        useUiStore.getState().setPencil(key === 'p' ? 'pen' : key === 'h' ? 'highlighter' : 'eraser');
         return;
       }
       // Not while someone is working a control from the keyboard — Tabbed onto a toolbar, panel or
@@ -1716,17 +1949,20 @@ export function useKeyboard({
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      stopSettling();
       // A press nobody saw applied yet must not be lost with the listener.
       nudges.flush();
     };
   }, [
     arm,
     createAtPointer,
+    drawingKeys,
     junctionKeys,
     onPresent,
     openContextMenuFromKeyboard,
     openQuickConnectFromKeyboard,
     playback,
+    runChosenKey,
     fitView,
     screenToFlowPosition,
     selectAndReveal,

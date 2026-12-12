@@ -1,0 +1,80 @@
+name: Draft Canvas architecture review
+description: >-
+  Says what a pull request changes about the architecture in every .draftcanvas diagram of the
+  repository, which findings came with it, and what the source reads differently for the diagrams
+  connected to it, or between the parts of the system where no diagram is. The source is read from
+  its declarations on any stack (Compose files, OpenAPI and AsyncAPI documents, build files), and
+  from a Spring Boot project's Java. Reads files only: no code from the repository is run and
+  nothing is uploaded.
+author: Draft Canvas
+branding:
+  icon: git-pull-request
+  color: gray-dark
+
+inputs:
+  version:
+    description: >-
+      The Draft Canvas release whose command-line tool to use, as its tag (v2.0.0). Defaults to
+      the tag this action was referenced by.
+    required: false
+    default: ''
+  base:
+    description: The revision to compare with. Defaults to the pull request's base commit.
+    required: false
+    default: ''
+  repo:
+    description: The checked-out repository to review.
+    required: false
+    default: '.'
+  fail-on:
+    description: Fail the step when a new finding is at least this severe (error, warning, info or never).
+    required: false
+    default: error
+  source-changes:
+    description: >-
+      Also say what the source reads differently since the base, for every diagram connected to
+      it. Where no diagram is connected to a source, a few lines on what reads differently between
+      the parts of the system. Something to read, never a failure: it cannot fail the step. Set to
+      false to leave it out.
+    required: false
+    default: 'true'
+  source:
+    description: >-
+      Which connected source this repository is, as its id or name, for a diagram that lists more
+      than one.
+    required: false
+    default: ''
+  cli-path:
+    description: >-
+      Use this already-built draftcanvas.mjs and download nothing. For repositories that build
+      Draft Canvas themselves.
+    required: false
+    default: ''
+
+outputs:
+  report:
+    description: The path of the Markdown report.
+    value: ${{ steps.review.outputs.report }}
+  source-changes-report:
+    description: The path of the Markdown report of source changes, when it was written.
+    value: ${{ steps.review.outputs.source-changes-report }}
+
+runs:
+  using: composite
+  steps:
+    # Every input and every value from the event reaches the script through the environment, never
+    # pasted into a command line: a branch name or a path is someone else's text.
+    - id: review
+      shell: bash
+      env:
+        DC_VERSION: ${{ inputs.version }}
+        DC_ACTION_REF: ${{ github.action_ref }}
+        DC_BASE: ${{ inputs.base }}
+        DC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        DC_REPO: ${{ inputs.repo }}
+        DC_FAIL_ON: ${{ inputs.fail-on }}
+        DC_SOURCE_CHANGES: ${{ inputs.source-changes }}
+        DC_SOURCE: ${{ inputs.source }}
+        DC_CLI: ${{ inputs.cli-path }}
+        GH_TOKEN: ${{ github.token }}
+      run: node "$GITHUB_ACTION_PATH/scripts/architecture-review-action.mjs"

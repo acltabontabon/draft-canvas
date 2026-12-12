@@ -17,14 +17,15 @@ import { isCollapsedCompensation, visibleEdges } from '../document/compensation'
 import { crossingsBetween, isDetour, runsOf } from './routeMetrics';
 import type { DraftEdge, DraftNode, Side } from '../document/types';
 import { routingPlan } from '../edges/bundles';
-import { labelChipBox, labelGroupPlan } from '../edges/labelGroups';
+import { labelGroupPlan } from '../edges/labelGroups';
+import { connectorWords } from '../edges/captionBox';
+import { categoryOf } from '../document/connectorSemantics';
 import { obstaclesForEdge } from '../edges/obstacles';
 import { connectorRoutes } from '../edges/connectorRoutes';
-import { routedLabel } from '../edges/edgeRoutes';
 import { stepPolyline } from '../edges/waypoints';
 import { boundaryHeaderTextBox, sizingContext } from '../nodes/describe';
 import { getMeasurer } from '../render/text/measure';
-import { anchorsHold, labelChipSide, labelLaneOffset, labelSideAwayFromResponse, laneIndex, responseAwayAt, routeEdge } from '../edges/routing';
+import { anchorsHold, laneIndex, routeEdge } from '../edges/routing';
 
 export interface Box {
   x: number;
@@ -125,11 +126,6 @@ export const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a
 
 const inset = (n: Box, by: number): Box => ({ x: n.x + by, y: n.y + by, width: n.width - by * 2, height: n.height - by * 2 });
 
-/** `captionAnchor` (`edges/routing.ts`): a caption's baseline sits this far off a horizontal line… */
-const CAPTION_DROP = 14;
-/** …with its words rising this far above the baseline, and this tall in all (connector caption type). */
-const CAPTION_RISE = 9;
-const CAPTION_TEXT = 12;
 
 export interface Drawn {
   points: Point[];
@@ -234,39 +230,27 @@ export function drawnRoute(edge: DraftEdge, nodes: readonly DraftNode[], edges: 
   if (!routes) return null;
   const route = routes.request;
   let chip: Box | null = null;
-  const words = routedLabel(edge);
+  let own = false;
   const size = caption?.(edge);
   if (size && size.width > 0) {
-    const group = labelGroupPlan(nodes, edges, 'transient').groupFor(edge.id);
-    if (group) {
-      if (group.members[0] === edge.id) chip = labelChipBox(group.side, group.x, group.y, size.width, size.height);
-    } else {
-      const lane = laneIndex(edges).get(edge.id)?.offset ?? 0;
-      const nudge = labelLaneOffset(route.source.side, route.target.side, lane);
-      // What the chip shows (`routedLabel`): a named recovery action's name is a chip like a label,
-      // placed by the chip rule, where it was judged by the caption rule for want of a label.
-      if (words) {
-        // The side the renderers draw it on: away from the reply line, when there is one.
-        const side = labelChipSide(route.labelSide, responseAwayAt(route, routes.response, lane));
-        chip = labelChipBox(side, route.labelX + nudge.x, route.labelY + nudge.y, size.width, size.height);
-      } else {
-        // A relationship caption (no label of its own) is drawn by `captionAnchor`, not as a chip: on a
-        // shared trunk's one point when it collapses there, under a horizontal line whichever side a
-        // chip would have taken, and off whichever side a request/response pair's reply line takes —
-        // which a single connector's reply has too (`responseAwayAt`), so this asks the same helpers.
-        const at = route.trunkLabel ?? { x: route.labelX + nudge.x, y: route.labelY + nudge.y };
-        const chipSide = route.trunkLabel ? (route.trunkLabelSide ?? route.labelSide) : route.labelSide;
-        const side = labelSideAwayFromResponse(chipSide, responseAwayAt(route, routes.response, lane));
-        if (side === 'left' || side === 'right') chip = labelChipBox(side, at.x, at.y, size.width, size.height);
-        else {
-          const baseline = side === 'top' ? at.y - CAPTION_DROP : at.y + CAPTION_DROP;
-          chip = { x: at.x - size.width / 2, y: baseline - CAPTION_RISE - (size.height - CAPTION_TEXT) / 2, width: size.width, height: size.height };
-        }
-      }
+    // The words as the canvas and the export draw them (`edges/captionBox.ts`): the same chip or
+    // caption box, on the same side, fitted to the same room — so a layout is judged by what people
+    // will see. A follower in a label group draws none; the group's first member draws the one label.
+    const source = nodeMap.get(edge.source);
+    const target = nodeMap.get(edge.target);
+    const words = connectorWords(edge, routes, {
+      lane: laneIndex(edges).get(edge.id)?.offset ?? 0,
+      source: source ? categoryOf(source) : undefined,
+      target: target ? categoryOf(target) : undefined,
+      group: labelGroupPlan(nodes, edges, 'transient').groupFor(edge.id),
+    });
+    if (words) {
+      chip = words.box;
+      own = words.label;
     }
   }
   const unresolved = route.status === 'blocked' || route.status === 'budget' ? { status: route.status } : {};
-  return { points: pathPoints(route.d), chip, ...(chip && words ? { ownChip: true } : {}), ...(spine ? { spine: spine.id } : {}), ...unresolved };
+  return { points: pathPoints(route.d), chip, ...(chip && own ? { ownChip: true } : {}), ...(spine ? { spine: spine.id } : {}), ...unresolved };
 }
 
 /** Two captions that may legitimately share a spot: one label drawn for a group, or one relationship
@@ -360,6 +344,54 @@ export function routeProblem(
   const nodeMap = byId ?? new Map(nodes.map((n) => [n.id, n]));
   const drawn = drawnRoute(edge, nodes, edges, caption, nodeMap);
   return drawn ? problemOf(edge, drawn, nodes, others, nodeMap) : undefined;
+}
+
+/**
+ * What crowds a connector's own words, as drawn (`drawn.chip`) — or nothing. Only the words: a shape
+ * under them (its own ends included, since words over a name hide the name), another connector's
+ * words on them, another connector's line through them, or another connector's arrowhead on them.
+ * Words two connectors share on purpose (a label group, a caption collapsed on a trunk) never crowd
+ * each other. What Tidy up repairs and Check layout reports (`agent/captions.ts`).
+ */
+export function captionProblem(
+  id: string,
+  drawn: Drawn,
+  nodes: readonly DraftNode[],
+  others: readonly Other[],
+  arrowheads: ReadonlyMap<string, Box>,
+): RouteProblem['kind'] | 'label-arrowhead' | undefined {
+  const chip = drawn.chip;
+  if (!chip) return undefined;
+  const self = { ...drawn, id };
+  if (nodes.some((n) => n.type !== 'group' && overlaps(chip, n) && drawnParts(n).some((part) => overlaps(chip, inset(part, CAPTION_INSET))))) return 'label-over-node';
+  const words = inset(chip, CHIP_GRAZE);
+  for (const other of others) {
+    // Most connectors are nowhere near these words: one box test, kept per drawn connector, rules them out.
+    if (other.id === id || !overlaps(chip, reachOf(other, arrowheads.get(other.id)))) continue;
+    if (captionsTogether(self, other)) continue;
+    if (other.chip && overlaps(chip, other.chip)) return 'label-collision';
+    if (!together(self, other) && words.width > 0 && words.height > 0 && other.points.some((p, k) => k > 0 && segmentHitsBox(other.points[k - 1] as Point, p, words))) return 'label-crossed';
+    const head = arrowheads.get(other.id);
+    if (head && !together(self, other) && overlaps(words, head)) return 'label-arrowhead';
+  }
+  return undefined;
+}
+
+/** Everything a drawn connector covers — its line, its words and its arrowhead — as one box, kept per
+ *  drawn connector so a whole view's words are checked against it without walking every line. */
+const reaches = new WeakMap<Other, Box>();
+function reachOf(other: Other, head: Box | undefined): Box {
+  const known = reaches.get(other);
+  if (known) return known;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const take = (x: number, y: number) => {
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  };
+  for (const p of other.points) take(p.x, p.y);
+  for (const box of [other.chip, head]) if (box) { take(box.x, box.y); take(box.x + box.width, box.y + box.height); }
+  const reach = x0 === Infinity ? { x: 0, y: 0, width: 0, height: 0 } : { x: x0 - 1, y: y0 - 1, width: x1 - x0 + 2, height: y1 - y0 + 2 };
+  reaches.set(other, reach);
+  return reach;
 }
 
 /** Judge an already drawn route so whole-view checks do not route it a second time. */
@@ -553,7 +585,7 @@ export function pastDeadline(): boolean {
 }
 
 /** The units an assessment of `count` drawn lines is charged: every pair of them is compared. */
-const assessmentCost = (count: number) => Math.ceil((count * (count - 1)) / 2 / PAIRS_PER_UNIT);
+export const assessmentCost = (count: number) => Math.ceil((count * (count - 1)) / 2 / PAIRS_PER_UNIT);
 
 /**
  * Whether the budget can pay for an assessment of `count` lines. One it can't is charged all the same,
@@ -599,10 +631,17 @@ function nearMiss(edge: Pick<DraftEdge, 'sourceAnchor' | 'targetAnchor'>, points
 /** What routing one candidate on its own (`roughCost`: an obstacle search, no plans) costs, in connectors drawn. */
 const ROUGH_ROUTE_UNITS = 2;
 
+/** One way to anchor a connector a repair may try, and what drawing it on its own costs (`roughCost`). */
+interface Ranked {
+  source: DraftEdge['sourceAnchor'];
+  target: DraftEdge['targetAnchor'];
+  cost: number;
+}
+
 /** How many pairs of drawn lines compare as cheaply as one connector is drawn (see `charge`). */
 const PAIRS_PER_UNIT = 64;
 
-interface RouteAssessment {
+export interface RouteAssessment {
   problems: Map<string, RouteProblem>;
   unresolved: Set<string>;
   crossings: number;
@@ -615,7 +654,7 @@ interface RouteAssessment {
 }
 
 /** Score the complete view: shared corridors can move connectors that share neither endpoint. */
-function assessRoutes(nodes: readonly DraftNode[], edges: readonly DraftEdge[], drawn: readonly Other[], byId: Map<string, DraftNode>): RouteAssessment {
+export function assessRoutes(nodes: readonly DraftNode[], edges: readonly DraftEdge[], drawn: readonly Other[], byId: Map<string, DraftNode>): RouteAssessment {
   const problems = new Map<string, RouteProblem>();
   const unresolved = new Set<string>();
   const crossed = new Set<string>();
@@ -659,7 +698,7 @@ function assessRoutes(nodes: readonly DraftNode[], edges: readonly DraftEdge[], 
 }
 
 /** A repair may never make a previously readable connector unreadable, including outside its scope. */
-function preservesReadability(before: RouteAssessment, after: RouteAssessment): boolean {
+export function preservesReadability(before: RouteAssessment, after: RouteAssessment): boolean {
   for (const id of after.unresolved) if (!before.unresolved.has(id)) return false;
   for (const [id, problem] of after.problems) {
     const old = before.problems.get(id);
@@ -709,6 +748,13 @@ export function repairAnchors(
     if (request) autoSides.set(e.id, { source: request.source.side, target: request.target.side });
   }
   const sideOf = (e: DraftEdge, end: 'source' | 'target') => (end === 'source' ? e.sourceAnchor?.side : e.targetAnchor?.side) ?? autoSides.get(e.id)?.[end];
+  // How a connector's anchorings rank, cheapest first (`roughCost`): a matter of the shapes and of
+  // that connector alone, and a repair moves no shape, so each is worked out — and paid for — once
+  // in a repair, however often its connector is moved. One is moved again for its own problem after
+  // a neighbour's, or for tidiness after a fix; ranked afresh each time, the same 144 routes were
+  // drawn and charged again, a third of what a repair following a flow cost on the Microservices
+  // starter.
+  const rankings = new Map<string, Ranked[]>();
   /**
    * Re-anchors `mover` until every connector in `clean` is drawn without a problem — the first such
    * anchoring, cheapest first — or puts it back and says it couldn't.
@@ -732,41 +778,54 @@ export function repairAnchors(
     const neighbours = new Set(touching.map((e) => e.id));
     const hood = new Set(touching.flatMap((e) => [e.source, e.target]));
     const edge = mover;
-    const candidates: { source: DraftEdge['sourceAnchor']; target: DraftEdge['targetAnchor']; cost: number }[] = [];
-    // A Junction end tries only the middle of a side, the one point it has (`middlePointsOnly`).
-    const sourceMiddle = middlePointsOnly(byId.get(edge.source)?.type);
-    const targetMiddle = middlePointsOnly(byId.get(edge.target)?.type);
-    offsets: for (const [sourceOffset, targetOffset] of OFFSET_PAIRS) {
-      if ((sourceMiddle && sourceOffset !== 0.5) || (targetMiddle && targetOffset !== 0.5)) continue;
-      for (const source of SIDES) {
-        for (const target of SIDES) {
-          if (pastDeadline()) break offsets;
-          charge(ROUGH_ROUTE_UNITS);
-          if (original.sourceAnchor?.participantId && (source !== original.sourceAnchor.side || sourceOffset !== 0.5)) continue;
-          if (original.targetAnchor?.participantId && (target !== original.targetAnchor.side || targetOffset !== 0.5)) continue;
-          const sourceAnchor = original.sourceAnchor?.participantId ? original.sourceAnchor : { side: source, offset: sourceOffset };
-          const targetAnchor = original.targetAnchor?.participantId ? original.targetAnchor : { side: target, offset: targetOffset };
-          const cost = roughCost({ ...edge, sourceAnchor, targetAnchor }, nodes, byId);
-          if (cost === undefined) continue;
-          const offCentre = (sourceOffset === 0.5 ? 0 : OFF_CENTRE_COST) + (targetOffset === 0.5 ? 0 : OFF_CENTRE_COST);
-          candidates.push({ source: sourceAnchor, target: targetAnchor, cost: cost + offCentre });
+    // An end on a sequence's participant stays where it is: part of what the ranking is of.
+    const pinnedAt = (anchor: DraftEdge['sourceAnchor']) => (anchor?.participantId ? `${anchor.participantId}:${anchor.side}` : '');
+    const rankingKey = `${edge.id}\u0000${pinnedAt(original.sourceAnchor)}\u0000${pinnedAt(original.targetAnchor)}`;
+    let ranked = rankings.get(rankingKey);
+    if (!ranked) {
+      const candidates: Ranked[] = [];
+      let complete = true;
+      // A Junction end tries only the middle of a side, the one point it has (`middlePointsOnly`).
+      const sourceMiddle = middlePointsOnly(byId.get(edge.source)?.type);
+      const targetMiddle = middlePointsOnly(byId.get(edge.target)?.type);
+      offsets: for (const [sourceOffset, targetOffset] of OFFSET_PAIRS) {
+        if ((sourceMiddle && sourceOffset !== 0.5) || (targetMiddle && targetOffset !== 0.5)) continue;
+        for (const source of SIDES) {
+          for (const target of SIDES) {
+            if (pastDeadline()) {
+              complete = false;
+              break offsets;
+            }
+            charge(ROUGH_ROUTE_UNITS);
+            if (original.sourceAnchor?.participantId && (source !== original.sourceAnchor.side || sourceOffset !== 0.5)) continue;
+            if (original.targetAnchor?.participantId && (target !== original.targetAnchor.side || targetOffset !== 0.5)) continue;
+            const sourceAnchor = original.sourceAnchor?.participantId ? original.sourceAnchor : { side: source, offset: sourceOffset };
+            const targetAnchor = original.targetAnchor?.participantId ? original.targetAnchor : { side: target, offset: targetOffset };
+            const cost = roughCost({ ...edge, sourceAnchor, targetAnchor }, nodes, byId);
+            if (cost === undefined) continue;
+            const offCentre = (sourceOffset === 0.5 ? 0 : OFF_CENTRE_COST) + (targetOffset === 0.5 ? 0 : OFF_CENTRE_COST);
+            candidates.push({ source: sourceAnchor, target: targetAnchor, cost: cost + offCentre });
+          }
         }
       }
-    }
-    candidates.sort((a, b) => a.cost - b.cost);
-    // The cheapest way out of each pair of sides first, then the rest: otherwise every check can go
-    // on offset variants of one shape (an L) while the one that works (a U under both ends, for a
-    // connector coming back) is never drawn at all.
-    const seenSides = new Set<string>();
-    const firsts: typeof candidates = [];
-    const rest: typeof candidates = [];
-    for (const candidate of candidates) {
-      const key = `${candidate.source?.side}|${candidate.target?.side}`;
-      (seenSides.has(key) ? rest : firsts).push(candidate);
-      seenSides.add(key);
+      candidates.sort((a, b) => a.cost - b.cost);
+      // The cheapest way out of each pair of sides first, then the rest: otherwise every check can go
+      // on offset variants of one shape (an L) while the one that works (a U under both ends, for a
+      // connector coming back) is never drawn at all.
+      const seenSides = new Set<string>();
+      const firsts: Ranked[] = [];
+      const rest: Ranked[] = [];
+      for (const candidate of candidates) {
+        const key = `${candidate.source?.side}|${candidate.target?.side}`;
+        (seenSides.has(key) ? rest : firsts).push(candidate);
+        seenSides.add(key);
+      }
+      ranked = [...firsts, ...rest];
+      // One the budget cut short is used as far as it got, and never kept as the whole ranking.
+      if (complete) rankings.set(rankingKey, ranked);
     }
     let fixed = false;
-    for (const candidate of [...firsts, ...rest].slice(0, Number.isFinite(workLimit) ? BUDGETED_CHECKS : MAX_CHECKS)) {
+    for (const candidate of ranked.slice(0, Number.isFinite(workLimit) ? BUDGETED_CHECKS : MAX_CHECKS)) {
       if (pastDeadline()) break;
       if (why === 'tidiness' && (occupied(mover.source, candidate.source?.side) || occupied(mover.target, candidate.target?.side))) continue;
       // A readable but skewed connector can often lose an elbow simply by meeting the adjacent

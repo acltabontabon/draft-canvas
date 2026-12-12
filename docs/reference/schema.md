@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **34** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **41** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -19,6 +19,7 @@ the same shape.
 | `openPoints` | Unsettled questions attached to elements. Root only |
 | `level` | Optional `ViewLevel` |
 | `style` | Optional: how the diagram is drawn ([Style](#style)). Root only |
+| `sources` | Optional: the sources the diagram is connected to, each an `id` and a `name`. Root only, in id order. Absent when there are none |
 
 - A node may own a room (`DraftNode.inside`): its own `nodes`, `edges`, `flows`, `viewport`, and
   optional `ink` and `level`. Rooms nest at most 3 levels below the root.
@@ -31,11 +32,104 @@ the same shape.
   Junctions with the same `link`, in any room, are one continuation point drawn in several places.
   `link` is never a node id and is read on its own: a link no other Junction shares is valid. Each
   linked Junction's label is its own `text`.
+- An architecture shape (`service`, `database`, `queue`, `actor`, `component`, `artifact`) may carry
+  `same`, an opaque id of at most 128 characters with no control characters. Shapes with the same
+  `same`, in any room, are one part of the architecture drawn in several places; the shape's `id`
+  stays the id of the drawing. The first group a shape founds is named by that shape's own id, so
+  `same` may equal a node id. It is read on its own: a value no other shape shares is valid. Beside
+  it, `ownName: true` marks a drawing whose `text` is its own and not the part's name. Both are
+  dropped from any other node type, and `ownName` from a node without `same`.
+- A flow (`DraftFlow`) is `id`, `title`, `steps`, and optionally `accent`, `variantOf` (a flow of
+  the same room it is a variant of) and `buildUp: true` (while presenting, what its later steps name
+  stays unseen until the telling reaches it). A step (`DraftFlowStep`) is `id` and any of:
+  `edgeId` (the connector it tells, at most one step per connector in a flow), `extraEdgeIds` and
+  `extraNodeIds` (more to light), `caption`, `note` (what the presenter wants to remember to say),
+  `frame` (`x`, `y`, `width`, `height`: the part of the room the step shows, fitted to whatever
+  window presents it) and `enter` (`nodeId`, a shape of the step's own room the step goes inside,
+  and optionally `flowId`, a flow of that shape's room to play there). `enter.flowId` names a flow
+  in another room and is never checked or repaired: it is looked up when the step is presented, and
+  a flow that is not there shows the room as a whole. `viewport` (`x`, `y`, `zoom`) is the camera
+  older builds pinned; it is read when a step has no `frame`, and nothing writes it now. `note`,
+  `frame`, `enter` and `buildUp` came with v36.
 - A Text node's `text` is Markdown (`src/render/text/markdown.ts`); the migration to v21 escaped
   older Text nodes and attachments to read the same. Every other node's `text` is plain.
 - `textFont` and `textBackground` on Text nodes, and `actorFrame` on Actors, came without a version
   bump. Absent, a Text node uses its role's face with no background, and an Actor is drawn framed;
   new Actors are `borderless`.
+- A shape or connector may carry `evidence` (`SourceEvidence`, `src/document/evidence.ts`): up to 8
+  references to where it comes from in a repository. Each has a repository-relative `path`, a
+  `basis` of `observed` or `inferred`, and optionally a `symbol`, `line`, `commit` and
+  `explanation`. A reference names code; it grants no access to it and is never fetched. An entry
+  with an absolute path, a `..` segment or an unknown field is dropped. Whether a reference still
+  holds is checked, never stored ([Checking a diagram](../guides/checking-a-diagram.md)).
+- `basis` is about source as written. `observed` means read directly in source text; `inferred`
+  means worked out from it. Evidence from a running system, if it is ever added, will be a new
+  value, never a second meaning of `observed`.
+- A reference read from a [connected source](../guides/connected-sources.md) may also carry
+  `source` (an id in the document's `sources`), `dirty: true` (it was read from a working tree that
+  differed from `commit`; never `false`) and `via` (what read it, as `compose/1`). Each entry is one
+  independent reference and is never merged with another: a relation supported from two
+  repositories carries two. `source` is read on its own: an id the document does not list is kept.
+  These came with v37.
+- A connector may carry `confirmed: true`: a person joined two references read from two connected
+  sources, confirming a candidate [across sources](../guides/connected-sources.md#across-sources).
+  It records their reading of the two references and makes neither stronger. It is kept only while
+  the connector's `evidence` names at least two different sources the document's `sources` lists,
+  and only as `true`; anything else is dropped on load, and taking a source off the list drops it.
+  Re-pointing, reversing or copying the connector, or changing its `evidence`, drops it too. It goes
+  wherever references go and is left out wherever they are (`withoutSourceReferences`). Nothing an
+  agent sends can set it, and in a live session only the owner's changes do. It came with v38.
+- An architecture shape may carry `proposed: true`, and any connector may: the drawing shows a
+  change someone proposes, not what exists. It is a fact about that drawing alone: a part proposed
+  in one view is not proposed in another. What exists follows from the marks
+  (`src/document/proposed.ts`): a part exists when any drawing of it (shapes sharing `same`) is not
+  proposed, and a connector is proposed when it is marked or either end is a proposed part, marked or
+  not. Every analysis reads what exists unless asked for the proposed design. Only `true` is kept;
+  it is dropped from any other node type. It came with v39.
+- An architecture shape may carry `owner` (who looks after it: one line of at most 80 characters)
+  and `links` (at most 5 `{ title?, url }`; `url` an `http:` or `https:` address of at most 2,048
+  characters with a host and no user name or password, `title` one line of at most 80). A link that
+  is not such an address is dropped, never rewritten, and the same address is kept once. Links are
+  never fetched or previewed. Both are shared by every drawing of one part, like its name and
+  technology. Why a part exists is its `description`. They came with v39.
+- A flow's step may carry `show`: `existing` (presented as the design is, proposed drawings
+  unseen) or `proposed` (with the change). Absent shows everything as drawn. Presentation only. It
+  came with v39.
+- An open point may carry `replies`: at most 50 `{ id, by?, text, at }`, oldest first. `text` is
+  plain text of at most 500 characters, kept as typed with newlines; `by` a name somebody typed, of
+  at most 60 characters, never an identity; `at` milliseconds since the epoch, from 2020 and before 2200
+  (a reply from a device whose clock runs fast is kept). A reply without readable text, id or date is
+  dropped, as is one whose id is already listed. They came with v39.
+- A shape may carry `kept` (`name`, `kind`, `technology`, `presence`) and a connector `kept`
+  (`meaning`, `presence`): what the person keeps as drawn against the source it cites
+  (`src/document/intent.ts`). Each aspect silences only the changes read from the source about
+  itself. Only the vocabulary is kept, once each and in that order, and the field is absent when
+  empty. Only the owner sets or clears it in a live session, and nothing an agent sends can. It
+  came with v40.
+- `sources` (`DocumentSource`, `src/document/sources.ts`) holds an `id` and a `name` for each
+  connected source, and `leftOut` where the person left something of it out of this diagram (fact
+  and link ids, sorted, at most 500; since v40), and nothing else. The id is minted when the connection is made and is the only
+  authority on which source is which; the name is the person's and may change. Any other field
+  written beside them (a path, a remote, a commit) is dropped on load, as is an entry without a
+  readable id or with an id already listed. Where a source is, what was read from it and what was
+  decided about it are kept on the device, never in the file. An id means something only inside
+  the diagram that lists it: a duplicate keeps the list, and no connection.
+- A connector may carry `captionAt`: where along its line its caption or label would rather sit,
+  as a share of the drawn route's length from the source end. It is a preference, not a position:
+  the router starts the words there and still moves them off anything in the way, and still decides
+  which side of the line they go. It is kept between 0.02 and 0.98, to three decimals, and dropped
+  when it is not a number. Only Tidy up sets it; reversing the connector turns it round, and
+  reconnecting an end or resetting the route clears it. It came with v41.
+- `kindOrigin` on a Service, Data Store or Queue may also be `inferred`: a suggestion took the kind
+  from the view around it (most Data Stores there are SQL), as a convention of the drawing and not
+  a checked fact. Like `technology`, it lets a technology set later change the kind; picking a kind
+  clears it. It came with v41.
+- A shape may carry `held: true`: its position is locked (**Lock position**). A drag, a resize,
+  Align, Arrange, Tidy up, a collaborator's move and an agent's all leave it where it is and work
+  round it; its words, kind, connectors and style stay open. It belongs to that drawing alone, is
+  never drawn in an export and is not read as architecture. Only `true` is kept. A connector may
+  carry `portal: true`: it is drawn as a labelled stub at each end with no line between, and means
+  exactly what the connector means. Both came with v29.
 - Compensating actions are ordinary `compensates` connectors, and `compensationFor` links one to the
   interaction it counteracts. An invalid link is removed and the action kept. Older unlinked ones
   stay unlinked: migration never guesses which operation they counteract.
@@ -72,7 +166,10 @@ newer `version`. After migration:
 - Collections over their limit are truncated. `maxNodes`, `maxEdges`, `maxFlows` and
   `maxInkStrokes` are each one allowance across the file, spent outermost first.
 - Dangling references are dropped: edges to missing nodes, missing `parentId` boundaries, flow steps
-  to missing edges. `openPoints` is read at the root only, and its targets are resolved after every
+  to missing edges. A step's `enter` is dropped when its `nodeId` is not a shape of the room that
+  can hold a room of its own; an unreadable `frame` is dropped, one outside the coordinate limit is
+  clamped, and a `viewport` beside a `frame` is dropped. A step left with nothing to show (no
+  connector, nothing lit, no view, nowhere to go inside) is dropped. `openPoints` is read at the root only, and its targets are resolved after every
   room is loaded; a missing target is dropped, and so is a point left with none. A sequence
   participant's `ref` to a missing shape is cleared, and the participant kept.
 - Boundaries nested deeper than `maxGroupDepth` lose the link (the editor refuses to nest that
@@ -95,7 +192,9 @@ From `LIMITS` in `src/document/limits.ts`:
 | `maxZ` | ±10,000 (stacking order) |
 | `maxAttachmentsPerNode` / `maxAttachmentsPerEdge` | 12 / 4 |
 | `maxFlows` / `maxStepsPerFlow` / `maxExtraMembersPerStep` | 50 / 200 / 40 |
+| `maxLabelLength` (a step's caption) / `maxStepNoteLength` | 500 / 2,000 |
 | `maxOpenPoints` / `maxOpenPointTargets` | 200 / 40 |
+| `maxSources` / `maxSourceNameLength` | 24 / 80 |
 | `maxWaypointsPerEdge` | 32 |
 | `maxSequenceParticipants` / `maxSequenceItems` | 40 / 600 |
 | `maxSequenceDepth` / `maxSequenceOperands` / `maxSequenceGroups` | 8 / 12 / 20 |

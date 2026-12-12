@@ -18,11 +18,25 @@ export async function newCanvas(page: Page, title: string) {
 /**
  * Takes a tool in hand. The toolbar keeps a button for the shapes most diagrams use; the rest
  * (Code, Junction, Component) are picked by name from **Shapes** at its end.
+ *
+ * Only once the header has stopped moving. Its buttons slide sideways for a moment after an edit:
+ * Present folds away when the last shape goes and unfolds with the first, and a tool's name folds
+ * in and out as it is taken and put down, each over `--dc-dur-slow`. On a window too narrow for
+ * every tool the rail also scrolls, and its scroll clamps as it widens. Playwright judged Actor
+ * stable before the fold got going and clicked where it had been; Firefox's click landed beside it,
+ * no tool was taken, and the failure surfaced later as a missing name editor.
  */
 export async function armTool(page: Page, tool: string) {
+  await page.locator('.dc-toolbar').evaluate(async (bar) => {
+    const folding = bar
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation instanceof CSSTransition && /width|margin/.test(animation.transitionProperty));
+    await Promise.all(folding.map((animation) => animation.finished.catch(() => undefined)));
+  });
   const button = page.getByRole('toolbar', { name: 'Create' }).getByRole('button', { name: tool, exact: true });
   if (await button.count()) {
     await button.click();
+    await expect(button, `${tool} is in hand`).toHaveAttribute('aria-pressed', 'true');
     return;
   }
   await page.getByRole('button', { name: /^All shapes$| — all shapes$/ }).click();
@@ -92,15 +106,29 @@ export async function create(page: Page, tool: string, at: { x: number; y: numbe
   await expect(editor).toHaveCount(0);
 }
 
-/** Drags from a node's right-hand handle onto another node. */
-export async function connect(page: Page, fromIndex: number, toIndex: number) {
-  const source = page.locator('.dc-node').nth(fromIndex);
+/**
+ * Where a shape's connection handle is on screen, once it can be pressed: the right-hand one
+ * unless another is named. Every drag that starts on a handle asks here first.
+ */
+export async function revealedHandle(page: Page, source: Locator, grip: Locator = source.locator('.dc-handle').nth(1)) {
   // Off and back on: a drag that just ended over this shape leaves the pointer exactly where
   // `hover()` would put it, and WebKit only refreshes hover on real movement — so the handles stay
   // hidden and the next drag starts on bare canvas.
   await page.mouse.move(1, 1);
   await source.hover();
-  const handle = (await source.locator('.dc-handle').nth(1).boundingBox())!;
+  // Revealed by the hover, as a transition: until its first frame the handle is still hidden to a
+  // hit test, and its centre sits on the shape's edge, over the canvas or a connector already
+  // leaving it. A press sent before that frame (a busy CI runner) lands there, the shape is no
+  // longer hovered, and no connector is drawn. Held at its first instant, the transition fails
+  // every drag that skips this wait.
+  await expect(grip).toBeVisible();
+  return (await grip.boundingBox())!;
+}
+
+/** Drags from a node's right-hand handle onto another node. */
+export async function connect(page: Page, fromIndex: number, toIndex: number) {
+  const source = page.locator('.dc-node').nth(fromIndex);
+  const handle = await revealedHandle(page, source);
   const target = (await page.locator('.dc-node').nth(toIndex).boundingBox())!;
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
@@ -159,27 +187,35 @@ export async function reopenAfterReload(page: Page, title: string) {
  * `--dc-zoom`, which sizes the hit band on screen, follows the zoom only once it has held still
  * (`Canvas.tsx`'s `useZoomVariable`), so it matching the live zoom is what makes a click land where
  * the band is drawn rather than where it was.
+ *
+ * Given longer than an expectation's usual five seconds: WebKit on a CI runner has gone 2.6 s
+ * without drawing a frame during a flight, so one six-frame look took half of them, and a camera
+ * that had arrived was never looked at again. One that doesn't stop still fails here.
  */
 export async function cameraAtRest(page: Page) {
   // `page.evaluate` awaits the frames; `waitForFunction` would take the pending promise as truthy.
   await expect
     .poll(
       () =>
+        // `'at rest'`, or what was seen instead: a failure says which of the two did not happen.
         page.evaluate(async () => {
-          const viewport = document.querySelector<HTMLElement>('.react-flow__viewport');
+          const viewport = document.querySelector<HTMLElement>('.react-flow__renderer .react-flow__viewport');
           const root = document.querySelector<HTMLElement>('.react-flow');
-          if (!viewport || !root) return false;
+          if (!viewport || !root) return 'no canvas';
           const transform = viewport.style.transform;
           for (let frame = 0; frame < 6; frame += 1) {
             await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-            if (viewport.style.transform !== transform) return false;
+            if (viewport.style.transform !== transform) return `moving: ${transform} -> ${viewport.style.transform}`;
           }
           const zoom = Number(/scale\(([-\d.]+)\)/.exec(transform)?.[1] ?? 1);
-          return root.style.getPropertyValue('--dc-zoom') === String(Math.round(zoom * 20) / 20);
+          const published = root.style.getPropertyValue('--dc-zoom');
+          if (published === String(Math.round(zoom * 20) / 20)) return 'at rest';
+          const flags = ['data-depth-moving', 'data-zooming'].filter((name) => root.hasAttribute(name));
+          return `--dc-zoom ${published} for ${transform}${flags.length > 0 ? ` (${flags.join(', ')})` : ''}`;
         }),
-      { message: 'the camera has come to rest and --dc-zoom has followed it' },
+      { message: 'the camera has come to rest and --dc-zoom has followed it', timeout: 20_000 },
     )
-    .toBe(true);
+    .toBe('at rest');
 }
 
 /**
@@ -215,4 +251,32 @@ export function presentButton(page: Page): Locator {
 export async function toggleFlows(page: Page) {
   await page.getByRole('button', { name: 'What to present', exact: true }).click();
   await page.getByRole('menuitem', { name: /^(Show|Hide) flows/ }).click();
+}
+
+/**
+ * Every value the camera is given while `action` runs and for `ms` after it, in order. Read from
+ * the writes themselves (a `MutationObserver` on the viewport's style), not sampled a frame at a
+ * time: two moves in one frame are two entries here, and a camera that is animated shows as many.
+ * "Lands once" is one entry.
+ */
+export async function cameraWritesDuring(page: Page, action: () => Promise<unknown>, ms = 900): Promise<string[]> {
+  await page.evaluate(() => {
+    const viewport = document.querySelector<HTMLElement>('.react-flow__viewport')!;
+    const seen: string[] = [];
+    let last = viewport.style.transform;
+    const observer = new MutationObserver(() => {
+      const now = viewport.style.transform;
+      if (now !== last) seen.push(now);
+      last = now;
+    });
+    observer.observe(viewport, { attributes: true, attributeFilter: ['style'] });
+    (window as unknown as { __cameraWrites: { seen: string[]; stop: () => void } }).__cameraWrites = { seen, stop: () => observer.disconnect() };
+  });
+  await action();
+  await page.waitForTimeout(ms);
+  return page.evaluate(() => {
+    const watch = (window as unknown as { __cameraWrites: { seen: string[]; stop: () => void } }).__cameraWrites;
+    watch.stop();
+    return watch.seen;
+  });
 }

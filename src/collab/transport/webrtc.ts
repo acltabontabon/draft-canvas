@@ -1,3 +1,4 @@
+import { assertPeerToPeerAllowed } from '../relayPolicy';
 import { encodeFrames, Reassembler, MAX_CHUNK_BYTES, MIN_CHUNK_BYTES, type DropReason, type FrameKind } from './chunk';
 import { CollabCodeError, compactSdp, decodeInvite, decodeReply, encodeInvite, encodeReply, expandSdp, fingerprintText, newNonce, withSafeCandidates } from './invite';
 import type { CollabTransport, IceConfig, SendPriority, TransportState } from './types';
@@ -20,8 +21,9 @@ import type { CollabTransport, IceConfig, SendPriority, TransportState } from '.
  *
  * That restart travels the path that just failed, so it only helps when packets cross again by
  * themselves (a Wi‑Fi blip); after a real network change (Wi‑Fi to cellular) its offer never arrives.
- * Recovery from that does not wait for it: a 'degraded' transport makes the session 'reconnecting'
- * at once, and a guest who joined by session link knocks again through the relay as returning
+ * Recovery from that does not wait for it: a transport 'degraded' as `disconnected` makes the session
+ * 'reconnecting' at once (one that is only `congested` still works, and is kept: `guestSession.ts`),
+ * and a guest who joined by session link knocks again through the relay as returning
  * (`ui/collab/relayGuest.ts`), which gives their place back even while the old link still looks up
  * on the owner's side. A guest who came by direct invite has no other way back, which is why the 20 s
  * is not shorter: it is their chance for the path to return. Signalling the restart through the relay
@@ -95,6 +97,7 @@ export function peerConnectionsAvailable(): boolean {
 }
 
 export async function createHostOffer(config: IceConfig, opts: WebRtcOptions = {}): Promise<HostOffer> {
+  assertPeerToPeerAllowed();
   const now = opts.now ?? Date.now;
   const pc = new (peerConnectionCtor(opts))(rtcConfiguration(config));
   const transport = new WebRtcTransport(pc, 'host', opts);
@@ -137,6 +140,7 @@ export async function createHostOffer(config: IceConfig, opts: WebRtcOptions = {
 }
 
 export async function joinFromInvite(payload: string, config: IceConfig, opts: WebRtcOptions = {}): Promise<JoinResult> {
+  assertPeerToPeerAllowed();
   const now = opts.now ?? Date.now;
   const invite = decodeInvite(payload, now());
   const pc = new (peerConnectionCtor(opts))(rtcConfiguration(config));
@@ -233,6 +237,8 @@ type Control = { t: 'restart-offer' | 'restart-answer'; gen: number; sdp: string
 class WebRtcTransport implements CollabTransport {
   readonly kind = 'webrtc';
   private current: TransportState = 'connecting';
+  /** Why `current` is 'degraded', as last said to listeners. */
+  private degradedBy: string | undefined;
   private readonly pc: RTCPeerConnection;
   private readonly channel: RTCDataChannel;
   private readonly role: Role;
@@ -614,8 +620,11 @@ class WebRtcTransport implements CollabTransport {
   }
 
   private setState(state: TransportState, reason?: string): void {
-    if (state === this.current) return;
+    // Degraded for a new reason is said again: a session keeps a link that is only congested and
+    // replaces one whose path is lost, and a congested link can lose its path too.
+    if (state === this.current && (state !== 'degraded' || reason === this.degradedBy)) return;
     this.current = state;
+    this.degradedBy = state === 'degraded' ? reason : undefined;
     for (const listener of [...this.stateListeners]) {
       try {
         listener(state, reason);

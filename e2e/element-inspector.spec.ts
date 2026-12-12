@@ -20,6 +20,11 @@ test.describe('element inspector popover', () => {
     const swatch = page.getByRole('button', { name: 'Element colour' });
     const before = await swatch.getAttribute('style');
     await swatch.click();
+    // Opening the palette grows the popover upward, so an action tile comes to rest under the
+    // pointer that pressed the swatch. Its hint waits for the pointer to move: past the show delay
+    // nothing covers the palette (it once did, and the next click could not reach a colour).
+    await page.waitForTimeout(600);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.getByRole('button', { name: 'Colour rose' }).click();
     await expect(swatch).not.toHaveAttribute('style', before ?? '');
 
@@ -75,7 +80,7 @@ test.describe('element inspector popover', () => {
     // The first Enter accepts a suggestion; the next commits and advances to the description.
     await expect(technology).toBeFocused();
     await technology.press('Enter');
-    await expect(page.getByLabel('Description')).toBeFocused();
+    await expect(page.getByLabel('Why it exists')).toBeFocused();
 
     await page.locator('.dc-canvas').focus();
     await page.keyboard.press('ControlOrMeta+z');
@@ -95,7 +100,7 @@ test.describe('element inspector popover', () => {
     const value = 'Internal application runtime, long-named on purpose';
     await technology.fill(value);
     await technology.press('Enter');
-    await expect(page.getByLabel('Description')).toBeFocused();
+    await expect(page.getByLabel('Why it exists')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(technology).toHaveCount(0);
 
@@ -155,11 +160,13 @@ test.describe('element inspector popover', () => {
     await page.locator('.dc-node').first().click();
     const popup = page.locator('.dc-element-inspector');
     await expect(popup).toBeVisible();
-    expect((await popup.boundingBox())!.width).toBeLessThan(150);
+    // Small: its header and a few tools, never the width of a shape's full editor.
+    expect((await popup.boundingBox())!.width).toBeLessThan(200);
     const start = (await popup.boundingBox())!;
     const junction = (await page.locator('.dc-node').first().boundingBox())!;
     expect(start.x).toBeGreaterThan(junction.x + junction.width + 8);
-    const moveEdge = (await page.getByRole('button', { name: 'Move element popup' }).boundingBox())!;
+    // Moved by its header, the grip every canvas editor wears.
+    const moveEdge = (await popup.locator('.dc-overlay-head-title').boundingBox())!;
     await page.mouse.move(moveEdge.x + moveEdge.width / 2, moveEdge.y + moveEdge.height / 2);
     await page.mouse.down();
     await page.mouse.move(moveEdge.x + moveEdge.width / 2 + 80, moveEdge.y + moveEdge.height / 2 + 60, { steps: 5 });
@@ -228,8 +235,9 @@ test.describe('element inspector popover', () => {
 
   // Regression: the card was capped at 340px, so on every default Service the kind select and the
   // Details label ellipsised to "Gene…" and "Deta…". Measured, not eyeballed: no label in the
-  // identity row may be clipped on any default shape, at desktop width and at the narrow break.
-  for (const width of [1280, 720]) {
+  // identity row may be clipped on any default shape, at desktop width and at the narrowest the
+  // editor is shown in (`capability/policy.ts`).
+  for (const width of [1280, 713]) {
     test(`no identity-row label is clipped on a default shape at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await newCanvas(page, `Identity row ${width}`);
@@ -264,8 +272,9 @@ test.describe('element inspector popover', () => {
 
     // The camera is not refit by a resize, so the queue is now past the right edge. Clamped on
     // screen the popover used to hover over bare canvas, its caret pointing at nothing.
-    await page.setViewportSize({ width: 375, height: 700 });
-    await expect.poll(async () => (await page.locator('.dc-node').first().boundingBox())!.x).toBeGreaterThan(375);
+    // Still the editor: 713 is the narrowest it is shown in, and the queue is past that edge.
+    await page.setViewportSize({ width: 713, height: 700 });
+    await expect.poll(async () => (await page.locator('.dc-node').first().boundingBox())!.x).toBeGreaterThan(713);
     await expect(popover).toBeHidden();
 
     // Back to the size it was: the shape is in view again, and so is its popover.
@@ -279,7 +288,7 @@ test.describe('element inspector popover', () => {
     await page.locator('.dc-node').first().click();
     await page.getByRole('button', { name: 'Details' }).click();
     const popup = page.locator('.dc-element-inspector');
-    const description = page.getByLabel('Description');
+    const description = page.getByLabel('Why it exists');
     await expect(description).toHaveCSS('resize', 'vertical');
     // Opening the details repositions the popup; wait for a stable field before locating its grip.
     await description.hover();
@@ -390,7 +399,8 @@ test.describe('element inspector popover', () => {
 
     // Made short enough that where the menu opened now runs off the bottom of the canvas. It was
     // placed once, when it opened, and used to stay there with its last options out of reach.
-    await page.setViewportSize({ width: 1280, height: 330 });
+    // 500 is the shortest the editor is shown in (`capability/policy.ts`).
+    await page.setViewportSize({ width: 1280, height: 500 });
     await expect.poll(fits).toBe(true);
   });
 });

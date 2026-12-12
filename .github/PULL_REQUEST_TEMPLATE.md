@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] [Checks for what this touches](https://github.com/acltabontabon/draft-canvas/blob/main/CONTRIBUTING.md#which-checks-for-which-change) pass locally
+- [ ] [Checks for what this touches](https://github.com/acltabontabon/draft-canvas/blob/main/CONTRIBUTING.md#checks) pass locally
 - [ ] Tests added or updated for changed behavior
 - [ ] `CHANGELOG.md` entry under `[Unreleased]` if users would notice
 - [ ] Docs updated for changed behavior, architecture or the document schema (`src/document/types.ts`, `docs/reference/schema.md`)

@@ -55,6 +55,10 @@ TYPES = {
     'config',
     'secret',
     'certificate',
+    'package',
+    'schema',
+    'policy',
+    'model',
     'junction',
 }
 ALIASES = {
@@ -83,6 +87,21 @@ ALIASES = {
     'key',
     'credential',
     'cert',
+    'library',
+    'sdk',
+    'container-image',
+    'docker-image',
+    'contract',
+    'api-spec',
+    'openapi',
+    'protobuf',
+    'iam-role',
+    'iam-policy',
+    'rbac',
+    'network-policy',
+    'ml-model',
+    'embedding-model',
+    'weights',
     'api-gateway',
     'external',
     'external-service',
@@ -118,6 +137,23 @@ ALIASES = {
     'bot',
     'chatbot',
     'llm',
+    'mobile',
+    'web',
+    'website',
+    'client',
+    'browser',
+    'ui',
+    'server',
+    'monolith',
+    'serverless',
+    'pubsub',
+    'event-bus',
+    'storage',
+    'warehouse',
+    'customer',
+    'admin',
+    'identity-provider',
+    'idp',
 }
 CAN_HAVE_INSIDE = {
     'service',
@@ -223,6 +259,7 @@ REQUEST_FIELDS = {
     'sequences',
     'layout',
     'open',
+    'picture',
     'allowDuplicateTitle',
     'fallbackType',
 }
@@ -242,6 +279,9 @@ ELEMENT_FIELDS = {
     'inside',
     'evidence',
     'place',
+    'proposed',
+    'owner',
+    'links',
 }
 RELATIONSHIP_FIELDS = {
     'id',
@@ -265,8 +305,9 @@ RELATIONSHIP_FIELDS = {
     'attachments',
     'evidence',
     'route',
+    'proposed',
 }
-FLOW_FIELDS = {'id', 'title', 'color', 'variantOf', 'steps'}
+FLOW_FIELDS = {'id', 'title', 'color', 'variantOf', 'buildUp', 'steps'}
 NOTE_FIELDS = {'id', 'text', 'kind', 'code', 'language', 'about', 'near', 'attach', 'style', 'color'}
 SEQUENCE_FIELDS = {'id', 'title', 'mermaid', 'links'}
 
@@ -525,7 +566,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
             if len(label) > MAX['label']:
                 r.error(f'{p} element {nid}', f'label longer than {MAX["label"]}')
             elif len(label) > SOFT['label']:
-                r.warn(f'{p} element {nid}', f'label "{label}" is {len(label)} characters — a name people say fits in ~24')
+                r.warn(f'{p} element {nid}', f'label "{label}" is {len(label)} characters — a name people say fits in about 24')
             tech = n.get('technology')
             if isinstance(tech, str) and tech and tech.lower() in label.lower() and tech.lower() != label.lower():
                 r.warn(f'{p} element {nid}', f'label repeats the technology "{tech}" — it has its own field')
@@ -535,7 +576,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
             if text_len(n.get(field)) > MAX[field]:
                 r.error(f'{p} element {nid}', f'{field} longer than {MAX[field]}')
         if text_len(n.get('description')) > SOFT['description']:
-            r.warn(f'{p} element {nid}', 'description is long — one sentence of ~90 characters reads best on the shape')
+            r.warn(f'{p} element {nid}', 'description is long — one sentence of about 90 characters reads best; more belongs in a note')
         if not is_in(typ, NO_FIELDS):
             if not n.get('description'):
                 missing_desc.append(nid)
@@ -642,7 +683,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
         elif len(label) > MAX['relLabel']:
             r.error(f'{p} relationship {rid}', f'label longer than {MAX["relLabel"]}')
         elif len(label) > SOFT['relLabel']:
-            r.warn(f'{p} relationship {rid}', f'label "{label}" is {len(label)} characters — a verb phrase of ≤ 32 keeps the line clean')
+            r.warn(f'{p} relationship {rid}', f'label "{label}" is {len(label)} characters — a few words, about 32, keep the line clean')
         if rel.get('semantic') is not None and not is_in(rel['semantic'], SEMANTICS):
             r.error(f'{p} relationship {rid}', f'semantic "{rel["semantic"]}" is unknown')
         elif rel.get('semantic') is not None:
@@ -1016,8 +1057,18 @@ PAIRINGS = load_pairings()
 
 
 def normalized_type(word: str | None) -> str:
-    """A type word the way the app reads it: case and spaces or underscores don't matter."""
-    return re.sub(r'[\s_]+', '-', (word if isinstance(word, str) else '').strip().lower())
+    """A type word the way the app reads it: case and spaces or underscores don't matter, and a word
+    that is not a type is read by the longest ending that is ("mobile-app" is an app, "orders-db" a db,
+    "external-api" somebody else's system). A word that ends in no type comes back as it was."""
+    key = re.sub(r'[\s_]+', '-', (word if isinstance(word, str) else '').strip().lower())
+    parts = [part for part in key.split('-') if part]
+    for start in range(len(parts)):
+        ending = '-'.join(parts[start:])
+        if ending in TYPES or ending in ALIASES:
+            return ending
+        if start == 0 and len(parts) > 1 and (parts[0] == 'external' or parts[:2] == ['third', 'party']):
+            return 'external-system'
+    return key
 
 
 def can_hold_inside(word: str) -> bool:

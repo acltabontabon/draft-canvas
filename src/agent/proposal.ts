@@ -11,11 +11,12 @@ import type { DepthPath } from '../depth/tree';
 import { roomsOf, viewOf, walkGraphs } from '../depth/tree';
 import { AgentError, Problems } from './errors';
 import { Reader } from './input';
-import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftNode, OpenPoint } from '../document/types';
+import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftNode, OpenPoint, OpenPointReply } from '../document/types';
 import { GEOMETRY_FIELDS } from '../document/fieldClasses';
 import { OPEN_POINT_LABELS } from '../document/openPoints';
 import { applyUpdate, type PatchResult } from './patch';
-import { elsewhereFix, smallestArrange, unreadableFix, type QualityIssue } from './quality';
+import { elsewhereFix, problemDetails, smallestArrange, unreadableFix, type QualityIssue } from './quality';
+import { recoveryFor, shapeOfView } from './advice';
 
 export interface EntitySnapshot {
   kind: 'node' | 'edge' | 'flow' | 'open point' | 'view';
@@ -91,7 +92,14 @@ export function unreadableProposal(issues: readonly QualityIssue[], view: DraftD
   const more = issues.length > 1 ? ` (and ${issues.length - 1} more)` : '';
   return new AgentError('LAYOUT_CONSTRAINED', `The proposal would leave unreadable content: ${first}${more}. ${elsewhere ?? unreadableFix(here, suggestedOp!)}`, {
     hint: 'Nothing was submitted. Move existing shapes with set.place or an arrange op in the same ops list; a top-level layout does not move them.',
-    details: { problems: issues, ...(suggestedOp ? { suggestedOp } : {}) },
+    details: {
+      problems: problemDetails(issues),
+      recovery: recoveryFor(issues, (at) => {
+        const room = at.length ? undefined : view;
+        return room && shapeOfView(room);
+      }, (found, at) => (!at.length && view ? smallestArrange(view, found) : undefined)),
+      ...(suggestedOp ? { suggestedOp } : {}),
+    },
   });
 }
 
@@ -238,15 +246,48 @@ function edgeFields(e: DraftEdge): Record<string, string | undefined> {
   return displayFields({ ...e });
 }
 
-function flowFields(flow: DraftFlow, view: DraftDocument | undefined): Record<string, string | undefined> {
+/**
+ * A flow as the review lists it: its own fields, each step on a line of `steps`, and the presenter's
+ * notes in full under `notes` (a note is up to 2,000 characters an agent wrote into the diagram; a
+ * line that only said one was there would let any of them through unread).
+ *
+ * `other` is the same flow on the other side of the change. A step says what it has; what it had and
+ * has no longer (a way inside, a pinned view) is said on the side that lacks it, so a reviewer reads
+ * "stays outside" rather than having to notice words that went missing.
+ */
+function flowFields(flow: DraftFlow, view: DraftDocument | undefined, other?: DraftFlow): Record<string, string | undefined> {
   const fields = displayFields({ ...flow });
+  const counterparts = new Map((other?.steps ?? []).map((step) => [step.id, step]));
+  const name = (id: string) => view?.nodes.find((node) => node.id === id)?.text ?? id;
+  const notes: string[] = [];
   fields.steps = flow.steps.map((step, index) => {
     const edge = view?.edges.find((edge) => edge.id === step.edgeId);
-    const name = (id: string) => view?.nodes.find((node) => node.id === id)?.text ?? id;
     const interaction = edge ? `${name(edge.source)} → ${name(edge.target)}${edge.label ? `: ${edge.label}` : ''}` : 'Frame';
     const highlights = [...(step.extraNodeIds ?? []).map(name), ...(step.extraEdgeIds ?? [])];
-    return `${index + 1}. ${interaction}${step.caption ? ` — ${step.caption}` : ''}${highlights.length ? ` (also highlights ${highlights.join(', ')})` : ''}${step.viewport ? ` (camera ${step.viewport.x}, ${step.viewport.y}, zoom ${step.viewport.zoom})` : ''}`;
-  }).join('\n');
+    const was = counterparts.get(step.id);
+    let inside = '';
+    if (step.enter) {
+      // The flow played in there is one of the shape's inside view, named by its title; one that is
+      // not there is named as written, since that is what was stored.
+      const { nodeId, flowId } = step.enter;
+      const played = flowId ? view?.nodes.find((node) => node.id === nodeId)?.inside?.flows.find((inner) => inner.id === flowId)?.title ?? flowId : undefined;
+      inside = ` (goes inside ${name(nodeId)}${played ? `, plays ${played}` : ''})`;
+    } else if (was?.enter) inside = ' (stays outside)';
+    // A view a person pinned: the picture (`frame`) or an older build's camera (`viewport`). Its
+    // numbers are listed so one that moved shows as changed.
+    const pinned = step.frame
+      ? ` (pinned view ${step.frame.width} × ${step.frame.height} at ${step.frame.x}, ${step.frame.y})`
+      : step.viewport
+        ? ` (pinned view, camera ${step.viewport.x}, ${step.viewport.y}, zoom ${step.viewport.zoom})`
+        : was?.frame || was?.viewport
+          ? ' (no pinned view)'
+          : '';
+    // What of a proposed change the step shows: said on the side that has it, and "shows everything" on the one that lost it.
+    const shown = step.show === 'existing' ? ' (shows the design as it is)' : step.show === 'proposed' ? ' (shows the design as proposed)' : was?.show ? ' (shows everything as drawn)' : '';
+    if (step.note) notes.push(`${index + 1}. ${step.note}`);
+    return `${index + 1}. ${interaction}${step.caption ? ` — ${step.caption}` : ''}${highlights.length ? ` (also highlights ${highlights.join(', ')})` : ''}${inside}${shown}${pinned}`;
+  }).join('\n') || undefined;
+  if (notes.length) fields.notes = notes.join('\n');
   return fields;
 }
 
@@ -478,10 +519,11 @@ function diffAt(before: DraftDocument, after: DraftDocument, path: DepthPath, in
   for (const [id, point] of afterPoints) {
     const was = beforePoints.get(id);
     if (!was) {
-      rows.push({ kind: 'open point', id, change: 'added', label: pointLabel(point) });
+      const replies = replyFields(undefined, point);
+      rows.push({ kind: 'open point', id, change: 'added', label: pointLabel(point), ...(replies.length ? { fields: replies } : {}) });
       continue;
     }
-    const fields = changedFields(pointFields(was), pointFields(point));
+    const fields = [...changedFields(pointFields(was), pointFields(point)), ...replyFields(was, point)];
     if (fields.length) rows.push({ kind: 'open point', id, change: 'modified', label: pointLabel(point), fields });
   }
   for (const [id, was] of beforePoints) {
@@ -494,8 +536,12 @@ function diffAt(before: DraftDocument, after: DraftDocument, path: DepthPath, in
   const afterFlows = new Map((afterView?.flows ?? []).map((f) => [f.id, f]));
   for (const [id, flow] of afterFlows) {
     const was = beforeFlows.get(id);
-    const fields = was ? changedFields(flowFields(was, beforeView), flowFields(flow, afterView)) : undefined;
-    if (!was || fields?.length) rows.push({ kind: 'flow', id, change: was ? 'modified' : 'added', label: flow.title, fields });
+    // A new flow is listed with what it tells too: its steps, where they go and the notes on them
+    // are an agent's words as much as a changed flow's are. Its title is the row's own name.
+    const fields = was
+      ? changedFields(flowFields(was, beforeView, flow), flowFields(flow, afterView, was))
+      : changedFields({}, flowFields(flow, afterView)).filter((field) => field.field !== 'title');
+    if (!was || fields.length) rows.push({ kind: 'flow', id, change: was ? 'modified' : 'added', label: flow.title, fields });
   }
   for (const [id, flow] of beforeFlows) if (!afterFlows.has(id)) rows.push({ kind: 'flow', id, change: 'removed', label: flow.title });
   if (beforeView?.level !== afterView?.level) rows.push({ kind: 'view', id: '@level', change: 'modified', label: 'C4 level', fields: [{ field: 'level', before: beforeView?.level, after: afterView?.level }] });
@@ -543,6 +589,30 @@ export function diffForPreview(before: DraftDocument, after: DraftDocument, path
 
 function pointLabel(point: OpenPoint): string {
   return `${OPEN_POINT_LABELS[point.kind]}${point.context ? ` · ${point.context}` : ''}`;
+}
+
+/** A reply as the review shows it: its words, and the name it is signed with when it has one. */
+function replyText(reply: OpenPointReply): string {
+  return reply.by ? `${reply.text} (${reply.by})` : reply.text;
+}
+
+/**
+ * Every reply `after` adds, rewords or removes against `before`, one `reply` field each, in the
+ * point's order. Replies are words someone put in the diagram, an agent's as much as a person's,
+ * so none changes unread (`set.reply` in `patch.ts`).
+ */
+function replyFields(before: OpenPoint | undefined, after: OpenPoint): DiffField[] {
+  const was = new Map((before?.replies ?? []).map((reply) => [reply.id, reply]));
+  const now = new Set((after.replies ?? []).map((reply) => reply.id));
+  const fields: DiffField[] = [];
+  for (const reply of after.replies ?? []) {
+    const prior = was.get(reply.id);
+    const text = replyText(reply);
+    const previous = prior ? replyText(prior) : undefined;
+    if (previous !== text) fields.push({ field: 'reply', before: previous, after: text });
+  }
+  for (const reply of before?.replies ?? []) if (!now.has(reply.id)) fields.push({ field: 'reply', before: replyText(reply), after: undefined });
+  return fields;
 }
 
 function pointFields(point: OpenPoint): Record<string, string | undefined> {

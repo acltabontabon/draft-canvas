@@ -26,6 +26,8 @@ export type CommandGroup =
   | 'flow'
   | 'openPoints'
   | 'jump'
+  /** Diagrams other than this one, found by the library's search (`ui/Editor/useOtherDiagrams.ts`). */
+  | 'elsewhere'
   | 'view'
   | 'canvas';
 
@@ -49,6 +51,7 @@ export const GROUP_LABELS: Record<CommandGroup, string> = {
   flow: 'Flows',
   openPoints: 'Open points',
   jump: 'Jump to',
+  elsewhere: 'Other diagrams',
   view: 'View',
   canvas: 'Canvas',
 };
@@ -88,6 +91,12 @@ export interface CommandContext {
 export interface CommandStage {
   prompt: string;
   options: CommandOption[];
+  /**
+   * The options are commands in their own right, gathered for one target (a right-click menu's
+   * **More…**), not the argument of the command that opened the stage: history records the one
+   * chosen, and a picker it opens is that command's.
+   */
+  commands?: boolean;
 }
 
 export interface CommandOption {
@@ -105,11 +114,25 @@ export interface CommandOption {
    * command or starter that query has always meant.
    */
   handicap?: number;
+  /**
+   * The shape this row is about, as the toolbar draws it (a `ToolGlyph` id: `service`, `database`,
+   * `boundary`): what a creation command makes, or the shape a jump goes to. Presentation only;
+   * a row without one gets an icon for the kind of action it is (`ui/Editor/paletteGlyph.tsx`).
+   */
+  glyph?: string;
   run: (ctx: CommandContext) => void | CommandStage;
 }
 
+/**
+ * Where a "Jump to" row leads, so the palette can file it under its own heading: something in the
+ * view on screen, something in another view of this file, or a flow.
+ */
+export type JumpDestination = 'view' | 'elsewhere' | 'flow';
+
 export interface Command extends CommandOption {
   group: CommandGroup;
+  /** Set on jump rows only (`search.ts`, `junctions.ts`). */
+  destination?: JumpDestination;
   /** Promotes this into the selected element's primary popover (`ElementInspectorPopover`), not
    *  just the palette/context menu — reserved for the 1-3 highest-value, shape-native actions a
    *  kind has (e.g. a Queue's Add Consumer/Add DLQ). See `primaryCommandsFor` in `registry.ts`. */

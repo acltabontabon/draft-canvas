@@ -20,11 +20,15 @@ anyone with access to the profile can read them.
 
 | Location | Contents |
 | --- | --- |
-| IndexedDB `draft-canvas` | Object stores `bodies`, `documents` (titles, thumbnails), `projects` (folders), `backgroundImages` (retired; emptied each time the app opens) and `fileAssociations` (unused; kept from development builds) |
-| IndexedDB `draft-canvas-keys` | Key for legacy encrypted records, read-only |
+| IndexedDB `draft-canvas` | Object stores `bodies`, `documents` (titles, thumbnails), `projects` (folders), `originals` (each diagram as 1.x last saved it, kept at its first 2.0 change; encrypted ones stay encrypted), `transfers` (reserved for bringing diagrams to Stable; holds hashes and ids only), `backgroundImages` (retired; emptied each time the app opens) and `fileAssociations` (unused; kept from development builds) |
+| IndexedDB `draft-canvas-keys` | Key for legacy encrypted records, read-only, never deleted |
 | IndexedDB `draft-canvas-starters` | Downloaded starters gallery and its style packs, when you load it; never your diagrams |
 | IndexedDB `draft-canvas-styles` | Styles you make in **Settings → Appearance**; never your diagrams |
 | IndexedDB `draft-canvas-history` | Each diagram's history, as Git objects, including content later deleted from the diagram (see [Diagram history](../guides/history.md#privacy)) |
+| IndexedDB `draft-canvas-library` | What you decided in the Library: pins, archive, collections, titles |
+| IndexedDB `draft-canvas-library-cache` | What the Library read from your diagrams to list, search and preview them: names, labels, kinds and drawn previews. Rebuilt whenever it is cleared |
+| IndexedDB `draft-canvas-sources` | For each [connected source](#connected-sources): the browser's handle to the folder you picked, its last two snapshots, a random key and what you decided about what was found. Never file contents |
+| IndexedDB `draft-canvas-relays` | Relays you saved for live sessions; never an access token |
 | Cache Storage | Offline app files, never diagrams |
 | localStorage | Short preferences, such as theme, export choices and live-session name |
 | sessionStorage | Unsaved edits held across a reload, removed once restored |
@@ -36,6 +40,10 @@ anyone with access to the profile can read them.
   discarded), and each diagram's history (`history/`) until you remove it in **Settings → History**.
   Removing a history deletes its revisions from this device only; exported or published copies are
   not affected.
+- The same folder holds what you decided in the Library (`library/meta.json`), each diagram as 1.x
+  last saved it (`originals/`, removed only from **Settings → History → Storage**), what is kept of
+  [connected sources](#connected-sources) (`sources-cache/`) and the
+  [agent request log](#optional-ai-agents).
 - The app reads only files and folders you pick, plus folders you allow for agents. **Use in docs**
   writes its pictures beside the saved diagram and adds one line to a Markdown file you choose.
 
@@ -59,14 +67,18 @@ No analytics, error reporting or webfonts. The Content-Security-Policy blocks ot
 ## Exports and imports
 
 Both run locally. Anyone can read `.draftcanvas` files, ZIP backups and PNG/SVG exports that embed
-the diagram. A passphrase-protected `.dcenc` export protects only that file, and a lost passphrase
+the diagram. An editable PNG or SVG and the download for **Use in docs** leave out the diagram's
+[source references](#connected-sources) unless you choose to include them. A `.draftcanvas` file, a
+ZIP backup, a diagram's history and what you publish of it to Git are your own store and keep them;
+exporting a file offers to leave them out of that copy. A passphrase-protected `.dcenc` export protects only that file, and a lost passphrase
 cannot be recovered.
 
 ## Share links
 
-A share link carries the whole diagram after the URL's `#`, including text, notes, code, source
-evidence and nested rooms. The fragment is not sent to the app host. Desktop links point to
-`app.draftcanvas.dev`, where they open in a browser.
+A share link carries the whole diagram after the URL's `#`, including text, notes, code and nested
+rooms. It leaves out [source references](#connected-sources) unless you choose to include them in
+that link. The fragment is not sent to the app host. Desktop links point to `app.draftcanvas.dev`,
+where they open in a browser.
 
 The snapshot is shortened and compressed locally, without changing your document; there is no
 short-link service, upload or remote lookup. File identity and timestamps are assigned afresh when
@@ -93,16 +105,81 @@ Only session members receive the diagram, and only the owner's copy is saved.
 | STUN (`stun.cloudflare.com` or yours) | IP addresses, to find a route; collaborators use one only if the owner does |
 | Relay (`relay.draftcanvas.dev`) | Encrypted join messages, a room id, IP addresses; never the diagram |
 | **Only my network** | No STUN and no relay |
+| Custom relay (yours or your organization's) | The whole session, encrypted end to end; it sees IP addresses, timing and sizes, never the diagram. No STUN and no Draft Canvas server |
+| Relay access token | Sent only to the relay it is for; kept in the desktop keychain, or in a browser tab's memory |
 | Invite links, reply codes | Network addresses after the `#`; one use, 30 minutes |
 | Desktop local network link | Plain HTTP, **not encrypted**; the 128-bit token is proved, never sent |
 | Presence | Names, pointers, selections; never stored |
 
+- A custom relay's address is part of a session link, after the `#`. A relay you haven't used is
+  shown before anything connects to it, and is remembered only if you choose.
 - The join messages' encryption key stays in the link's `#` fragment. The relay stores only a hash of
   the owner's secret, until 12 hours after the owner was last connected.
 - Share invites only with the intended recipients. Use the desktop local network option only on
   networks you trust.
 - Collaborators' copies are never saved unless they choose **Keep a copy** or **Make an editable
   copy**. Someone the owner removes is not offered either.
+- [Source references](#connected-sources) stay with the owner unless the owner chooses to share
+  them in that session. Without that, collaborators are never sent one, and nothing a collaborator
+  sends can set or clear one on the owner's diagram. A collaborator is told whether they are
+  shared, and an edit of theirs to one is refused on their own screen at once. If a collaborator
+  deletes a shape and brings it back, the owner's copy gives it its references again; they are
+  held in memory for that, until the session ends. Turning sharing off stops sending them; it
+  cannot take back what collaborators already hold.
+
+## Connected sources
+
+Reading a source (a repository folder on your machine) runs nothing, builds nothing and sends
+nothing anywhere. See [Connected sources](../guides/connected-sources.md) for what is read.
+
+- A snapshot of what was found holds names and locations, never file contents, absolute paths,
+  environment values or configuration values. From the command line it is the one file `--output`
+  names. The locations are paths, so a snapshot shows the names of the files and folders that were
+  read: it is as confidential as the layout of the repository.
+- A snapshot also holds one hash of the text of the files that were read. Written from the
+  command line it is a plain hash, which could confirm a guess at a file's exact text, so treat
+  such a snapshot as you would those files. A source connected in the app is read under a key kept
+  with the connection, and its hash confirms nothing to anyone else.
+- To keep a diagram matched to its source, the desktop app watches a connected folder while a
+  diagram citing it is open, and keeps a table of each file's path, size, times and a salted hash of
+  its bytes in its own data folder (`sources-cache/`), with what each diagram's sources last said
+  for the library. Never file contents. The table is rebuilt whenever it cannot be trusted, and goes
+  with the last connection to the folder. What was reviewed is kept on the device; what you keep as
+  drawn or leave out of a diagram is written in the diagram.
+- A diagram lists a connected source by an id and a name only. Where the source is on your machine
+  is never in the diagram.
+- In the desktop app the folder you pick is kept in the app's settings, and belongs to the file the
+  diagram is saved in. The editor itself is never told where the folder is: it names files by
+  their path inside the source. A copy of the file made outside the app has no connection.
+- A source's files are read by the rules in [What is never read or stored](source-readers.md#what-is-never-read-or-stored):
+  no link is followed, and version-control folders, names that begin with a dot, files whose name
+  says they hold credentials, files that hold a private key, files with a second name (hard
+  links) and what a `.gitignore` hides are not read. Agents get no access to a connected folder.
+- Connections are kept apart for each document, so that one diagram does not show or read
+  another's sources. That is for your sake, not a wall inside the app: the editor is one page, and
+  all of it is trusted alike. If the page itself were compromised, it could ask the app to read
+  any folder you have connected to any diagram, by the same rules as above. It could not reach a
+  folder you never picked, a file those rules refuse, or anything outside a connected folder.
+- In the desktop app a file of a source opens only in an editor you chose from a fixed list, and
+  the app asks you itself, in its own dialog, before that choice takes effect. The page cannot
+  choose one for you.
+- What is not yet verified is said in [What is known and what is not](source-readers.md#what-is-known-and-what-is-not):
+  the Windows reader checks a file after opening it, which is weaker than the macOS and Linux
+  reader, and is tested on NTFS only; skipping cloud-only files (iCloud, OneDrive) has not been
+  verified; whether a working tree is clean is never reported; and stopping a run takes effect
+  between files.
+- **Source references** are the evidence a shape or connector cites (a file, a line, a name, a
+  commit) and the diagram's list of sources. They are part of the `.draftcanvas` file, so anyone
+  you give the file to can read them, and an agent you connect reads them with the diagram.
+- A share link, a live session, an editable picture and the download for **Use in docs** leave
+  them out unless you choose otherwise for that one. Copying shapes keeps what they cite; pasted
+  into another diagram, a reference loses the id of the source it named.
+- A backup, a diagram's history and a history published to Git keep them: those are your own store.
+- An agent you connect reads them with the diagram, as before. That is decided when you connect the
+  agent to a folder, not per diagram. An agent cannot write that a reference was read from a
+  connected source: on a reference it adds or changes, `source`, `via` and `dirty` are left off.
+- The list of connected sources is the owner's: a collaborator cannot rename, add or remove one,
+  whether or not references are shared.
 
 ## Optional AI agents
 
@@ -114,17 +191,8 @@ The desktop app logs coding-agent requests in `agent/ledger.jsonl` (request IDs,
 receipts and paths) so a retried request is never applied twice. Finished entries are kept for up to
 7 days (at most 2,000), unfinished ones for up to 30 days.
 
-Nodi (desktop) runs your own Claude Code or Codex on your machine, signed in as you:
-
-- What you type and what the agent reads go to that agent's provider, as with any prompt; Draft
-  Canvas sends nothing itself. The conversation on screen is kept in memory.
-- The agent keeps its own session files (`~/.claude/projects`, `~/.codex/sessions`). Draft Canvas
-  records which session belongs to which diagram in `companion/sessions.json` in the app's data
-  folder, plus a short request and outcome history per diagram (see
-  [Connect an AI agent](../guides/connect-an-ai-agent.md#what-nodi-can-reach)).
-- A run's working folder holds only its connector configuration and is removed when the run ends.
-- Nodi reads no code unless you allow it in the chat, and then only one project folder, read-only
-  and without secret files.
+Draft Canvas runs no agent of its own and sends nothing itself: what your agent reads goes to that
+agent's provider, as with any prompt you give it.
 
 Agents can read summaries of the open diagram's history and preview a restore or merge. They read a
 past revision in full only if you turn on **Let agents read past revisions in full** in
@@ -137,6 +205,8 @@ past revision in full only if you turn on **Let agents read past revisions in fu
 - The app asks for persistent storage, but a browser may refuse and still clear the app's data.
 - When browser storage is full, saving stops and the app says so, with **Export** beside the message.
 - A crash or power loss can still lose unsaved edits. Keep backups.
+- Copies of diagrams from before 2.0 count toward storage. Download or remove them in **History
+  settings → Storage**; nothing deletes them automatically.
 
 ## Optional local diagnostic report
 

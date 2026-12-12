@@ -189,6 +189,20 @@ kbd {
   letter-spacing: -0.01em;
 }
 
+/* Draft Canvas Preview's name in the brand row: the word itself says so (never colour alone), set a
+   step quieter than the product name so it reads as a channel, not a second product. */
+.dc-brand-channel-dot {
+  margin: 0 5px 0 6px;
+  color: var(--dc-text-muted);
+  font-weight: 500;
+}
+
+.dc-brand-channel {
+  color: var(--dc-library-accent-text, var(--dc-selection));
+  font-weight: 560;
+  letter-spacing: 0;
+}
+
 .dc-brand-logo {
   flex-shrink: 0;
   fill: none;
@@ -225,283 +239,9 @@ kbd {
   inset: -3px;
 }
 
-.dc-about-version-action::after {
-  content: '';
-  position: absolute;
-  inset: -4px -2px;
-}
-
 .dc-brand-about:hover {
   color: var(--dc-text-muted);
   background: var(--dc-surface-hover);
-}
-
-.dc-library-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 36px;
-}
-
-.dc-library-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  max-width: 320px;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
-  background: var(--dc-surface);
-  color: var(--dc-text-faint);
-}
-
-.dc-library-search:focus-within {
-  /* The input itself drops its outline, and the soft halo alone is ~1:1 against a light surface —
-  the solid edge is what makes focus findable. */
-  border-color: var(--dc-selection);
-  box-shadow: 0 0 0 3px var(--dc-selection-soft);
-}
-
-.dc-library-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: none;
-  color: var(--dc-text);
-  font: inherit;
-  font-size: 13px;
-}
-
-.dc-library-search input:focus {
-  outline: none;
-}
-
-.dc-library-search kbd {
-  min-width: 16px;
-  padding: 0 4px;
-  color: var(--dc-text-faint);
-  font-size: 10.5px;
-}
-
-.dc-library-search:focus-within kbd {
-  display: none;
-}
-
-.dc-library-actions {
-  display: flex;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.dc-library-actions .dc-button {
-  height: 32px;
-}
-
-.dc-library-body {
-  display: flex;
-  align-items: flex-start;
-  gap: 40px;
-}
-
-.dc-library-sidebar {
-  flex-shrink: 0;
-  width: 176px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.dc-sidebar-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--dc-radius-sm);
-  background: none;
-  color: var(--dc-text-muted);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.dc-sidebar-row:hover {
-  background: var(--dc-surface-hover);
-  color: var(--dc-text);
-}
-
-.dc-sidebar-row[data-active='true'] {
-  background: var(--dc-selection-soft);
-  color: var(--dc-selection);
-}
-
-.dc-sidebar-count {
-  flex-shrink: 0;
-  font-size: 11px;
-}
-
-.dc-sidebar-section {
-  margin-top: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.dc-sidebar-eyebrow {
-  padding: 0 8px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--dc-text-faint);
-}
-
-.dc-sidebar-project-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.dc-sidebar-project-row .dc-sidebar-row {
-  flex: 1;
-  min-width: 0;
-}
-
-.dc-sidebar-project-row[data-active='true'] .dc-sidebar-row {
-  background: var(--dc-selection-soft);
-  color: var(--dc-selection);
-}
-
-.dc-sidebar-project-name {
-  flex: 1;
-  min-width: 0;
-  padding-right: 54px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-/* Overlay the project actions in the space reserved beside the wrapping name, so hovering
-   never changes a row's height or covers its text. */
-.dc-sidebar-project-actions {
-  position: absolute;
-  right: 2px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: flex;
-  padding-left: 4px;
-  border-radius: 0 var(--dc-radius-sm) var(--dc-radius-sm) 0;
-  /* Painted as the row beneath it: the page, plus the
-  row's own hover or active tint layered on top — `--dc-selection-soft` is translucent. */
-  --dc-project-row-tint: transparent;
-  background: linear-gradient(var(--dc-project-row-tint), var(--dc-project-row-tint)), var(--dc-canvas);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 100ms ease;
-}
-
-.dc-sidebar-project-row:hover .dc-sidebar-project-actions,
-.dc-sidebar-project-row:focus-within .dc-sidebar-project-actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-/* Pointing at the actions still reads as pointing at the row. */
-.dc-sidebar-project-row:not([data-active='true']):hover .dc-sidebar-row {
-  background: var(--dc-surface-hover);
-  color: var(--dc-text);
-}
-
-.dc-sidebar-project-row:not([data-active='true']):hover .dc-sidebar-project-actions {
-  --dc-project-row-tint: var(--dc-surface-hover);
-}
-
-.dc-sidebar-project-row[data-active='true'] .dc-sidebar-project-actions {
-  --dc-project-row-tint: var(--dc-selection-soft);
-}
-
-.dc-sidebar-action {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--dc-radius-sm);
-  background: none;
-  color: var(--dc-text-faint);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.dc-sidebar-action:hover {
-  background: var(--dc-surface-hover);
-  color: var(--dc-text);
-}
-
-.dc-library-list {
-  flex: 1;
-  min-width: 0;
-}
-
-.dc-library-list-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--dc-border);
-}
-
-.dc-library-list-head-left {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-}
-
-.dc-library-list-head h2 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--dc-text-muted);
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.dc-library-count {
-  flex-shrink: 0;
-  color: var(--dc-text-faint);
-  font-size: 12px;
-}
-
-/* Sized for a list header, not a form — the global `.dc-select` is the form one. */
-.dc-library-sort {
-  height: 26px;
-  padding: 0 4px;
-  background: var(--dc-surface);
-  color: var(--dc-text-muted);
-  font-size: 12px;
-}
-
-.dc-library-list ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.dc-library-list li {
-  display: flex;
-  align-items: center;
-  border-bottom: 1px solid var(--dc-border);
 }
 
 .dc-library-item {
@@ -519,13 +259,6 @@ kbd {
   cursor: pointer;
 }
 
-.dc-library-item-text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
 .dc-library-item-title {
   font-size: 15px;
   font-weight: 550;
@@ -537,9 +270,8 @@ kbd {
   color: var(--dc-selection);
 }
 
-.dc-library-item-meta {
-  color: var(--dc-text-muted);
-  font-size: 12px;
+.dc-home-draft-meta[data-living='true'] {
+  color: var(--dc-selection);
 }
 
 /*
@@ -620,84 +352,6 @@ kbd {
   stroke-width: 1;
   stroke-dasharray: 3 2;
   opacity: 0.4;
-}
-
-.dc-library-item-actions {
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 100ms ease;
-}
-
-.dc-library-list li:hover .dc-library-item-actions,
-.dc-library-list li:focus-within .dc-library-item-actions,
-/* An open Move menu keeps its row's actions up even after the pointer leaves — Safari doesn't
-   focus a clicked button, so `:focus-within` alone would fade the menu out with them. */
-.dc-library-list li:has(.dc-move-menu) .dc-library-item-actions {
-  opacity: 1;
-}
-
-.dc-move-menu-anchor {
-  position: relative;
-  display: inline-flex;
-}
-
-.dc-move-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: var(--dc-z-menu);
-  display: flex;
-  flex-direction: column;
-  width: 200px;
-  max-height: 280px;
-  overflow-y: auto;
-  padding: 4px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
-  background: var(--dc-surface);
-  box-shadow: var(--dc-shadow-panel);
-}
-
-.dc-move-menu-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--dc-radius);
-  background: none;
-  color: var(--dc-text);
-  font: inherit;
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.dc-move-menu-row > span:last-child {
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.dc-move-menu-row:hover,
-.dc-move-menu-row[data-highlighted='true'] {
-  background: var(--dc-surface-hover);
-}
-
-.dc-move-menu-check {
-  flex-shrink: 0;
-  color: var(--dc-selection);
-  opacity: 0;
-}
-
-.dc-move-menu-row[aria-checked='true'] .dc-move-menu-check {
-  opacity: 1;
-}
-
-.dc-move-menu-divider {
-  margin: 4px 6px;
-  border-top: 1px solid var(--dc-border);
 }
 
 .dc-library-empty {
@@ -897,7 +551,7 @@ kbd {
   -webkit-mask-image: radial-gradient(ellipse 60% 60% at var(--cx, 50%) 50%, #000 20%, transparent 100%);
   mask-image: radial-gradient(ellipse 60% 60% at var(--cx, 50%) 50%, #000 20%, transparent 100%);
   opacity: 0.7;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 /* The frame hugs the drawing, not the tile — selecting a starter looks like selecting the
@@ -920,7 +574,7 @@ kbd {
   height: 76px;
   overflow: visible;
   color: var(--dc-text-muted);
-  transition: color 120ms ease;
+  transition: color var(--dc-dur-fast) ease;
 }
 
 .dc-starter:hover .dc-starter-glyph,
@@ -952,7 +606,7 @@ kbd {
   font-size: 13px;
   font-weight: 550;
   line-height: 20px;
-  transition: color 120ms ease;
+  transition: color var(--dc-dur-fast) ease;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -971,8 +625,8 @@ kbd {
   opacity: 0;
   transform: translateY(2px);
   transition:
-  opacity 120ms ease,
-  transform 120ms var(--dc-ease-out);
+  opacity var(--dc-dur-fast) ease,
+  transform var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 .dc-starter:hover .dc-starter-description,
@@ -1000,8 +654,6 @@ kbd {
     /* Hover-revealed row actions have no hover to reveal them on touch — they'd be invisible yet
   still tappable. Shown outright instead. */
   /* The panel prefix out-ranks the at-rest rules declared further down this file. */
-  .dc-sidebar-project-actions,
-  .dc-library-list .dc-library-item-actions,
   .dc-flow-panel .dc-flow-item-actions .dc-button,
   .dc-flow-panel .dc-flow-step-actions .dc-button {
   opacity: 1;
@@ -1079,16 +731,6 @@ kbd {
  * A compact local-storage summary with the backup action alongside it. Details expand beneath
  * the row so caveats remain available without turning the idle footer into two paragraphs.
  */
-.dc-library-foot {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-  margin-top: 48px;
-  padding-top: 14px;
-  border-top: 1px solid var(--dc-border);
-}
-
 .dc-local {
   display: flex;
   flex-direction: column;
@@ -1187,52 +829,12 @@ kbd {
 
 /*
  * Draft Canvas is a desktop tool; a narrow screen is for looking at a diagram
- * someone shared, not for building one. The list folds, and the hover-only
- * actions stay visible because there is no hover.
+ * someone shared, not for building one. Home keeps less room round it, and
+ * the storage note's details read from the left.
  */
 @media (max-width: 720px) {
   .dc-library {
   padding: 32px 0 48px;
-  }
-
-  .dc-library-search kbd {
-  display: none;
-  }
-
-  /* Search on its own row; the two actions under it, never off the edge. */
-  .dc-library-toolbar {
-  flex-wrap: wrap;
-  gap: 10px;
-  }
-
-  .dc-library-search {
-  flex-basis: 100%;
-  max-width: none;
-  }
-
-  .dc-library-body {
-  flex-direction: column;
-  }
-
-  .dc-library-sidebar {
-  width: 100%;
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  }
-
-  .dc-sidebar-section {
-  margin-top: 12px;
-  width: 100%;
-  }
-
-  .dc-library-item-actions {
-  opacity: 1;
-  }
-
-  .dc-library-foot {
-  flex-direction: column;
-  align-items: flex-start;
   }
 
   .dc-local {
@@ -1279,7 +881,7 @@ kbd {
 
 @media (prefers-reduced-motion: no-preference) {
   .dc-editor {
-  animation: dc-screen-in 160ms var(--dc-ease-out) both;
+  animation: dc-screen-in var(--dc-dur) var(--dc-ease-out) both;
   }
 }
 
@@ -1376,15 +978,19 @@ kbd {
   background: var(--dc-canvas);
 }
 
-.dc-editor:not([data-mode='present']) .dc-canvas .react-flow {
+.dc-editor[data-authoring] .dc-canvas .react-flow {
   /* React Flow sets `overflow: hidden` inline; the clip keeps the sides and bottom cut as before. */
   overflow: visible !important;
   clip-path: inset(calc(-1 * var(--dc-toolbar-height, var(--dc-bar-height))) 0 0 0);
 }
 
-.dc-editor:not([data-mode='present']) .dc-canvas .react-flow__background {
-  top: calc(-1 * var(--dc-toolbar-height, var(--dc-bar-height)));
-  height: calc(100% + var(--dc-toolbar-height, var(--dc-bar-height)));
+/* The grid, drawn 240px above the canvas's box (`canvas/CanvasGrid.tsx`, which shifts the pattern
+   back so no dot moves); the clip above shows the header's height of it. `!important`: React Flow
+   sizes the grid with inline styles, which is how an earlier rule here stopped applying and left a
+   plain band behind the header. */
+.dc-canvas .react-flow__background.dc-grid-bleed {
+  top: -240px !important;
+  height: calc(100% + 240px) !important;
 }
 
 /* The islands. The lead is not one: the back arrow and diagram's name sit on the sheet, like the
@@ -1478,8 +1084,8 @@ kbd {
   font-weight: 600;
   line-height: 20px;
   transition:
-  background-color 120ms var(--dc-ease-out),
-  border-color 120ms var(--dc-ease-out);
+  background-color var(--dc-dur-fast) var(--dc-ease-out),
+  border-color var(--dc-dur-fast) var(--dc-ease-out);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1580,16 +1186,16 @@ kbd {
   color: var(--dc-text-muted);
   font-size: 12.5px;
   transition:
-  background-color 120ms var(--dc-ease-out),
-  border-color 120ms var(--dc-ease-out),
-  color 120ms var(--dc-ease-out),
-  box-shadow 120ms var(--dc-ease-out),
+  background-color var(--dc-dur-fast) var(--dc-ease-out),
+  border-color var(--dc-dur-fast) var(--dc-ease-out),
+  color var(--dc-dur-fast) var(--dc-ease-out),
+  box-shadow var(--dc-dur-fast) var(--dc-ease-out),
   transform 140ms var(--dc-ease-out);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .dc-create-rail .dc-button:active:not(:disabled) {
-  transition-duration: 120ms, 120ms, 120ms, 120ms, 60ms;
+  transition-duration: var(--dc-dur-fast), var(--dc-dur-fast), var(--dc-dur-fast), var(--dc-dur-fast), 60ms;
   }
 }
 
@@ -1658,7 +1264,7 @@ kbd {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
-  transition: max-width 220ms var(--dc-ease-out), opacity 160ms ease, margin 220ms var(--dc-ease-out);
+  transition: max-width var(--dc-dur-slow) var(--dc-ease-out), opacity var(--dc-dur) ease, margin var(--dc-dur-slow) var(--dc-ease-out);
 }
 
 .dc-create-rail .dc-tool[data-active='true'] {
@@ -1702,7 +1308,7 @@ kbd {
   line-height: 1;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 160ms ease;
+  transition: opacity var(--dc-dur) ease;
 }
 
 .dc-create-rail:hover .dc-tool-key,
@@ -1731,7 +1337,7 @@ kbd {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
-  transition: color 120ms var(--dc-ease-out);
+  transition: color var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 .dc-create-rail .dc-tool-shapes:is(:hover, [data-open]) .dc-tool-shapes-word {
@@ -1747,7 +1353,7 @@ kbd {
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0.7;
-  transition: transform 160ms var(--dc-ease-out);
+  transition: transform var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-create-rail .dc-tool-shapes[data-open]:not([data-active='true']) {
@@ -1875,6 +1481,37 @@ kbd {
    a hairline, so they read as one thing — play this story, or open the stories. */
 .dc-story {
   gap: 0;
+  max-width: 360px;
+  transition:
+    max-width var(--dc-dur-slow) var(--dc-ease-out),
+    margin var(--dc-dur-slow) var(--dc-ease-out),
+    opacity var(--dc-dur-slow) var(--dc-ease-out) 60ms,
+    visibility 0s;
+}
+
+/* Nothing to present yet (`presentation/presentable.ts`): Present folds away into the capsule and
+   Share stands alone, as the one action an empty sheet has. It unfolds with the first thing drawn.
+   Share is the capsule's end and the capsule sits against the bar's end, so Share never moves.
+   Hidden with visibility as well, so nothing folded is focusable or announced. */
+.dc-story[data-receded] {
+  max-width: 0;
+  margin-right: -4px;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    max-width var(--dc-dur-slow) var(--dc-ease-in-out),
+    margin var(--dc-dur-slow) var(--dc-ease-in-out),
+    opacity var(--dc-dur-fast) ease,
+    visibility 0s var(--dc-dur-slow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-story,
+  .dc-story[data-receded] {
+    transition: none;
+  }
 }
 
 .dc-story .dc-toolbar-mode {
@@ -1993,101 +1630,7 @@ kbd {
   }
 }
 
-/* ----------------------------------------------------------- status bar -- */
-
-.dc-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: var(--dc-status-height);
-  padding: 4px 12px;
-  border-top: 1px solid var(--dc-border);
-  background: var(--dc-surface);
-  font-size: 12px;
-  flex-shrink: 0;
-}
-
-.dc-status-left,
-.dc-status-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.dc-save {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--dc-text-muted);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-/* Healthy is the quiet state. "Saved" used to be the one line of accent ink in the bar — the
-   loudest thing down here on the one occasion there is nothing to do about it. It recedes to the
-   faintest text that still reads; the accent is left to mean "selected", and weight and colour are
-   kept for the states that ask for something: work that isn't stored, a save that failed. */
-/* `idle` is the same promise before the first edit: nothing has needed saving yet. */
-.dc-save:is([data-status='saved'], [data-status='idle']) {
-  color: var(--dc-text-faint);
-}
-
-.dc-save[data-durable='false'] {
-  color: var(--dc-caution);
-  font-weight: 600;
-}
-
-.dc-save[data-status='error'] {
-  color: var(--dc-danger);
-  font-weight: 600;
-}
-
-.dc-save-conflict {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-.dc-save-conflict .dc-button {
-  height: 24px;
-  padding: 0 8px;
-  font-size: 12px;
-}
-
-/* The question before giving work up: read, then answered, never a button's label squeezed to fit. */
-.dc-save-confirm {
-  margin-right: 4px;
-  color: var(--dc-text-muted);
-  white-space: nowrap;
-}
-
-.dc-status-hint {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-/* Keep the canvas controls together; exceptional save messages may use the space on the left. */
-.dc-status-right {
-  flex-shrink: 0;
-  gap: 4px;
-}
-
-.dc-zoom-value {
-  min-width: 46px;
-  border: 0;
-  background: none;
-  color: var(--dc-text-muted);
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-
-.dc-zoom-value:hover {
-  color: var(--dc-text);
-}
+/* The status corners (`StatusBar.tsx`) are styled in `ui/Editor/ambient/ambient.css`. */
 
 /* --------------------------------------------------------------- focus --- */
 
@@ -2095,12 +1638,14 @@ kbd {
  * Top-centre, deliberately: Focus Mode must work in edit mode too, where the
  * Inspector already docks bottom-centre whenever something is selected.
  */
-/* Tidy up's Apply/Cancel, while its preview is on the canvas (`TidyBar`). Above the status bar and
-   centred, where a decision about the whole canvas belongs, clear of the toolbar and of the shapes
-   being judged. What it changes sits right beside its name; the two actions sit together after it. */
+/* Tidy up's Apply/Cancel, while its preview is on the canvas (`TidyBar`). Above the status corners
+   and centred, where a decision about the whole canvas belongs, clear of the toolbar and of the
+   shapes being judged. What it changes sits right beside its name; the two actions sit together
+   after it. It clears the corners' band (`--dc-status-height`) as everything over the canvas's foot
+   does: at 18px from the edge, as it was before the status bar became two corners, it covered them. */
 .dc-tidy-bar {
   position: absolute;
-  bottom: 18px;
+  bottom: calc(var(--dc-status-height) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--dc-z-bar);
@@ -2114,7 +1659,7 @@ kbd {
   background: var(--dc-surface-raised);
   box-shadow: var(--dc-shadow-panel);
   font-size: 12.5px;
-  animation: dc-tidy-bar-in 160ms ease-out;
+  animation: dc-tidy-bar-in var(--dc-dur) ease-out;
 }
 
 .dc-tidy-bar-text {
@@ -2147,8 +1692,104 @@ kbd {
   border-radius: var(--dc-radius-pill);
 }
 
-/* Arrange's bar is Tidy up's, with the reading direction to choose between the name and the
-   actions: the choice and what it means sit together, as one group. */
+/* Arrange's preview holds more than Tidy up's (what to show, a direction, a flow to follow, the
+   spacing), so it is a card rather than a strip (`ArrangeBar`), in the order a person uses it. On top,
+   judging: what the arrangement does, a look at it, and the decision. Below, on a quieter tray, the
+   same layout asked for another way. Two short rows keep every group's words on a 1200px canvas
+   without running from one status corner to the other. */
+.dc-arrange-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  /* Its own width, not the half of the pane that `left: 50%` leaves it, at which the tray would wrap. */
+  width: max-content;
+  padding: 0;
+  border-color: var(--dc-border);
+  border-radius: var(--dc-radius-lg);
+}
+
+/* What it does ←→ the decision: two different things, so here the row is spread. */
+.dc-arrange-judge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 8px 8px 8px 16px;
+}
+
+.dc-arrange-judge .dc-tidy-bar-text {
+  gap: 10px;
+}
+
+.dc-arrange-judge .dc-tidy-bar-text strong {
+  font-size: 13.5px;
+}
+
+/* Each fact after the first set off by a point, so they read as one line about the result. */
+.dc-arrange-judge .dc-tidy-bar-summary + .dc-tidy-bar-summary::before {
+  margin-right: 10px;
+  color: var(--dc-text-faint);
+  content: '·';
+}
+
+.dc-arrange-decide {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+}
+
+.dc-arrange-bar .dc-segmented {
+  align-self: center;
+}
+
+.dc-arrange-bar .dc-button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--dc-radius);
+}
+
+/* What a preview did not do or leaves alone (stopped early, one direction, sketches that stay):
+   under what it does, inside the card, never a second strip over the diagram. As wide as the card
+   is, never wider. */
+.dc-arrange-notes {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: -1px 0 0;
+  padding: 0 16px 10px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  contain: inline-size;
+}
+
+.dc-arrange-notes svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dc-text-faint);
+}
+
+/* Asking for it another way: the direction, the flow to follow and the spacing, left-aligned in the
+   order they matter, on a tray a shade under the card. */
+.dc-arrange-tune {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 26px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--dc-border);
+  border-radius: 0 0 calc(var(--dc-radius-lg) - 1px) calc(var(--dc-radius-lg) - 1px);
+  background: color-mix(in srgb, var(--dc-text) 3.5%, var(--dc-surface-raised));
+}
+
+/* On the tray the controls are the lighter surface, so each reads as something to pick up. */
+.dc-arrange-tune .dc-segmented,
+.dc-arrange-menu select {
+  background: var(--dc-surface-raised);
+}
+
+/* The reading direction and what it means sit together, as one group. */
 .dc-arrange-bar-direction {
   display: flex;
   flex: none;
@@ -2156,39 +1797,61 @@ kbd {
   gap: 10px;
 }
 
-/* Which flow the arrangement follows: a quiet native menu, so a long flow name never widens the bar
-   past what its own text needs. */
+/* A label and its menu, close together. */
 .dc-arrange-bar-follow {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: var(--dc-text-muted);
   font-size: 12px;
 }
 
-.dc-arrange-bar-follow select {
-  max-width: 14em;
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
-  background: var(--dc-surface);
-  color: var(--dc-text);
-  font: inherit;
-  text-overflow: ellipsis;
+/* A native menu dressed as the segmented controls beside it: the same height, edge and radius, with
+   a chevron of the app's own. A long flow name never widens the card past what its text needs. */
+.dc-arrange-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
-.dc-arrange-bar-follow select:focus-visible {
+.dc-arrange-menu select {
+  max-width: 14em;
+  height: 30px;
+  padding: 0 28px 0 11px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-sm);
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  appearance: none;
+}
+
+.dc-arrange-menu select:hover {
+  border-color: var(--dc-border-strong);
+}
+
+.dc-arrange-menu select:focus-visible {
   outline: 2px solid var(--dc-selection);
   outline-offset: 1px;
 }
 
-/* What a preview did not do or leaves alone (stopped early, one direction, sketches that stay): one
-   line above its bar, quieter than the bar and out of the way of the shapes being judged. */
+.dc-arrange-menu svg {
+  position: absolute;
+  right: 10px;
+  color: var(--dc-text-muted);
+  pointer-events: none;
+}
+
+/* What a preview did not do or leaves alone (stopped early, sketches that stay): one line above its
+   bar, quieter than the bar and out of the way of the shapes being judged. Arrange says it inside its
+   card (`.dc-arrange-notes`). */
 .dc-tidy-bar-notes {
   position: absolute;
-  bottom: 62px;
+  bottom: calc(var(--dc-status-height) + 52px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--dc-z-bar);
@@ -2245,11 +1908,51 @@ kbd {
 
 /* The shared close button, sized to the pill: 24px meets the minimum target size. */
 .dc-focus-indicator .dc-button {
+  flex-shrink: 0;
   width: 24px;
   height: 24px;
   justify-content: center;
   padding: 0;
   border-radius: 50%;
+}
+
+/* A focus that answers a question about one part says the question. A long name gives way before
+   the count beside it does, and the pill never runs under the edges of the canvas. */
+.dc-focus-answer {
+  gap: 6px;
+  max-width: min(520px, calc(100% - 32px));
+}
+
+.dc-focus-says {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-focus-answer > [aria-hidden='true'] {
+  color: var(--dc-text-faint);
+}
+
+/* How many of them are in other views, and the way to them: a quiet link, as the popover's are. */
+.dc-focus-elsewhere {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.dc-focus-elsewhere:hover,
+.dc-focus-elsewhere:focus-visible {
+  color: var(--dc-text);
+  text-decoration-color: currentColor;
 }
 
 /* The same pill while a chosen flow dims the canvas: the flow it is showing, and the way back to
@@ -2262,7 +1965,8 @@ kbd {
 
 /* A shared or example diagram's banner holds the top-centre already (an example opens on its
    flow): the pill sits just under it rather than on top of its buttons. */
-.dc-editor-canvas:has(.dc-read-only-banner) .dc-flow-lens-indicator {
+.dc-editor-canvas:has(.dc-read-only-banner) .dc-flow-lens-indicator,
+.dc-editor-canvas:has(.dc-read-only-banner) .dc-focus-answer {
   top: 48px;
 }
 
@@ -2327,6 +2031,23 @@ button.dc-status-level:focus-visible {
   color: var(--dc-text);
 }
 
+/* The selected connector's options, waiting here because the canvas has no room for them clear of
+   its controls — most often on a small window, so this one stays when the narrow bar sheds the rest. */
+button.dc-status-connector-options {
+  padding: 3px 9px;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: var(--dc-radius-pill);
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+button.dc-status-connector-options:hover,
+button.dc-status-connector-options:focus-visible {
+  background: var(--dc-surface-hover);
+}
+
 /* The room being left, carried off as a picture while the camera zooms through the shape (see
    `DepthTransition`). Inside the canvas, above the room arriving and below every control; inert,
    and only ever on screen for a fraction of a second. */
@@ -2371,9 +2092,9 @@ button.dc-status-level:focus-visible {
   backdrop-filter: blur(6px);
   font-size: 12.5px;
   transition:
-  background-color 160ms var(--dc-ease-out),
-  border-color 160ms var(--dc-ease-out),
-  box-shadow 160ms var(--dc-ease-out);
+  background-color var(--dc-dur) var(--dc-ease-out),
+  border-color var(--dc-dur) var(--dc-ease-out),
+  box-shadow var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-depth[data-open='true'] {
@@ -2546,7 +2267,7 @@ button.dc-depth-plate-step {
 .dc-depth-layer {
   position: relative;
   z-index: 1;
-  animation: dc-depth-deal 220ms var(--dc-ease-out) both;
+  animation: dc-depth-deal var(--dc-dur-slow) var(--dc-ease-out) both;
   animation-delay: calc(var(--i) * 35ms);
 }
 
@@ -2632,7 +2353,7 @@ button.dc-depth-plate-step {
 /* ---- rows: where you are, and below ---- */
 .dc-depth-tier {
   position: relative;
-  animation: dc-depth-deal 220ms var(--dc-ease-out) both;
+  animation: dc-depth-deal var(--dc-dur-slow) var(--dc-ease-out) both;
   animation-delay: 70ms;
   --i: 1;
 }
@@ -2864,20 +2585,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   color: var(--dc-text-muted);
 }
 
-/* A narrow screen shrinks the whole map at once rather than letting it cover the drawing. */
-@media (max-width: 560px) {
-  .dc-depth {
-    --plane-w: 76px;
-    --plane-h: 46px;
-  max-width: calc(100vw - 24px);
-  }
-
-  .dc-depth-plate-name,
-  .dc-depth-room[data-current='true'] .dc-depth-room-name {
-  max-width: 110px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .dc-depth,
   .dc-depth-layer,
@@ -2891,9 +2598,10 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 
 /* ------------------------------------------------------------ inspector -- */
 
+/* Clear of the status corners' band, as everything docked at the canvas's foot is. */
 .dc-inspector {
   position: absolute;
-  bottom: 18px;
+  bottom: calc(var(--dc-status-height) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--dc-z-chrome);
@@ -2984,9 +2692,18 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
  * decoration: one accent (`--dc-explain-accent`, the flow's own colour or the selection colour),
  * quiet surfaces, confident type. Both themes come from the same tokens.
  */
+
+/* Carries the accent to the chrome and nothing else: no box, so each piece inside is still placed
+   against the canvas's column. */
+.dc-present-chrome {
+  display: contents;
+}
+
+/* Clear of the status corners' band while they are there; presenting, they hold nothing (only a
+   failed save, `StatusBar.tsx`) and the bar keeps the edge. */
 .dc-explain {
   position: absolute;
-  bottom: 18px;
+  bottom: calc(var(--dc-status-height) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--dc-z-bar);
@@ -3002,6 +2719,10 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 /* Receded: no pointer, no key for a while. Almost gone, but the shape of the story stays legible
    as a faint rail — and it returns on the first movement, or the moment anything in it is reached
    for with the keyboard or hovered. */
+.dc-editor[data-mode='present'] .dc-explain {
+  bottom: 18px;
+}
+
 .dc-explain[data-receded='true']:not(:hover):not(:focus-within) {
   opacity: 0.22;
   translate: 0 4px;
@@ -3020,6 +2741,97 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   border-radius: var(--dc-radius-pill);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
+}
+
+/* A second line in the strip itself, above its controls: the presenter's note for the step, or a
+   plain fact about what is being shown. Set like the strip's secondary text and wrapping within
+   it, so it is never a card over the diagram; the strip's own height cap bounds it, and a long
+   note scrolls there. With a line above the controls the strip is a panel rather than a pill. */
+.dc-explain-bar[data-note] {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding-top: 8px;
+  border-radius: var(--dc-radius);
+}
+
+/* The strip is anchored by its bottom edge and the note is its first line, so opening one grows
+   the strip upward: the controls' row stays exactly where it was, under the presenter's pointer. */
+.dc-explain-bar[data-note] {
+  transition: border-radius var(--dc-dur-slow) var(--dc-ease-out);
+}
+
+/* Pressed, the Notes control is set heavier, and heavier is wider: the strip is centred, so every
+   control in it moved a few pixels as notes went on and off. It is always as wide as its heavier
+   self (an unseen copy of its word at that weight), and nothing moves. */
+.dc-explain-notes {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+}
+
+.dc-explain-notes::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  font-weight: 600;
+  visibility: hidden;
+}
+
+/* The mark a shape with an inside wears, on the Next control when the next press goes inside. */
+.dc-explain-inside .dc-depth-glyph {
+  display: block;
+}
+
+/* As wide as the strip and no wider: it asks for no width of its own (so the controls still set
+   the strip's size and stay on one line) and then takes the whole of the line it is on. */
+.dc-explain-bar > .dc-explain-note {
+  flex: 0 0 auto;
+  width: 0;
+  min-width: 100%;
+  max-height: 60px;
+  overflow-y: auto;
+  /* Nothing of its own across, not even padding or the gap to the next control: any of it would
+     be added to the strip's width, and the controls would shift as a note came and went. */
+  box-sizing: border-box;
+  margin-right: -6px;
+  padding: 0 0 6px;
+  border-bottom: 1px solid var(--dc-border);
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* One contextual beat to open and one to close, upward from the controls. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-explain-bar > .dc-explain-note {
+    animation: dc-explain-note-open var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  .dc-explain-bar[data-note='closing'] > .dc-explain-note {
+    animation: dc-explain-note-close var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  @keyframes dc-explain-note-open {
+    from {
+      max-height: 0;
+      margin-bottom: -4px;
+      padding-bottom: 0;
+      border-bottom-width: 0;
+      opacity: 0;
+    }
+  }
+
+  @keyframes dc-explain-note-close {
+    to {
+      max-height: 0;
+      margin-bottom: -4px;
+      padding-bottom: 0;
+      border-bottom-width: 0;
+      opacity: 0;
+    }
+  }
 }
 
 /* Keep each control's readable width. The strip scrolls on small windows rather than crushing
@@ -3060,7 +2872,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   height: 4px;
   border-radius: 2px;
   background: var(--dc-border-strong);
-  transition: background-color 160ms ease, transform 160ms var(--dc-ease-out);
+  transition: background-color var(--dc-dur) ease, transform var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-present-tick[data-covered='true']::before {
@@ -3090,230 +2902,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 
 .dc-explain-reframe {
   color: var(--dc-explain-accent, var(--dc-selection));
-}
-
-/* ------------------------------------------------ presentation cards --- */
-
-/* The opening and closing cards, and the step caption: one surface each, placed in a corner of the
-   canvas — the caption in whichever the camera left clear (`data-corner`), the cards bottom-left.
-   Above the strip's row, inside the same margin the framed interaction keeps. */
-.dc-present-card,
-.dc-present-caption {
-  position: absolute;
-  z-index: var(--dc-z-bar);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 14px 18px 14px 20px;
-  border: 1px solid var(--dc-border);
-  border-left: 3px solid var(--dc-explain-accent, var(--dc-selection));
-  border-radius: var(--dc-radius);
-  background: var(--dc-surface);
-  box-shadow: var(--dc-shadow-panel);
-  color: var(--dc-text);
-}
-
-.dc-present-card {
-  bottom: 128px;
-  left: 24px;
-  max-width: min(440px, calc(100% - 48px));
-  max-height: calc(100% - 192px);
-  overflow: auto;
-}
-
-.dc-present-caption {
-  width: max-content;
-  max-width: min(360px, calc(100% - 48px));
-  /* Sized to its content, up to the corner footprint the camera keeps clear for it (CAPTION_SIZE in
-     useFlowPlayback, 224px) or the room between the exit control and the strip, if less. The old
-     132px cap was shorter than an ordinary step — a two-line headline, a caption and its chips — so
-     the chips row was cut in half by the card's own edge; 172px still was, with Linux's wider fonts
-     wrapping the chips to a second row. With no cap at all, a long caption grew over the step it
-     explains. Longer details scroll, and the read-more control says so. */
-  max-height: min(224px, calc(100% - 192px));
-  overflow: auto;
-  overflow-anchor: none;
-  pointer-events: none;
-}
-
-.dc-present-caption:focus-within {
-  pointer-events: auto;
-}
-
-.dc-present-caption:focus-visible {
-  outline: 2px solid var(--dc-selection);
-  outline-offset: 2px;
-}
-
-/* The caption normally lets canvas gestures pass through it. Opt into reading its overflow,
-   then allow scrolling while it has focus; an idle card must never swallow a connector's chip. */
-.dc-present-read-more {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius-sm);
-  background: var(--dc-surface);
-  color: var(--dc-text-muted);
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.dc-present-card > *,
-.dc-present-caption > * {
-  flex-shrink: 0;
-}
-
-.dc-present-caption[data-corner='bottom-left'] {
-  bottom: 128px;
-  left: 24px;
-}
-
-.dc-present-caption[data-corner='bottom-right'] {
-  right: 24px;
-  bottom: 128px;
-}
-
-.dc-present-caption[data-corner='top-left'] {
-  top: 64px;
-  left: 24px;
-}
-
-.dc-present-caption[data-corner='top-right'] {
-  top: 64px;
-  right: 24px;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .dc-present-card,
-  .dc-present-caption {
-  animation: dc-present-card-in 260ms var(--dc-ease-out) both;
-  }
-
-  @keyframes dc-present-card-in {
-  from {
-  opacity: 0;
-  translate: 0 6px;
-    }
-  }
-}
-
-.dc-present-eyebrow {
-  color: var(--dc-text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.dc-present-title {
-  font-size: 26px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-
-.dc-present-headline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  align-items: baseline;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  line-height: 1.3;
-}
-
-.dc-present-name {
-  overflow-wrap: anywhere;
-}
-
-.dc-present-arrow {
-  color: var(--dc-explain-accent, var(--dc-selection));
-  font-weight: 500;
-}
-
-.dc-present-text {
-  display: block;
-  color: var(--dc-text-muted);
-  font-size: 13.5px;
-  line-height: 1.45;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.dc-present-route {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  margin-top: 2px;
-  color: var(--dc-text-muted);
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-.dc-present-route-stop {
-  display: inline-flex;
-  gap: 6px;
-  align-items: baseline;
-}
-
-.dc-present-meta {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-  margin-top: 6px;
-  color: var(--dc-text-muted);
-  font-size: 12.5px;
-}
-
-.dc-present-hint kbd {
-  display: inline-block;
-  min-width: 20px;
-  margin-right: 4px;
-  padding: 0 5px;
-  border: 1px solid var(--dc-border-strong);
-  border-radius: var(--dc-radius-xs);
-  font-family: var(--dc-font);
-  font-size: 11.5px;
-  line-height: 18px;
-  text-align: center;
-}
-
-.dc-present-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.dc-present-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.dc-present-chip {
-  padding: 1px 7px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius-xs);
-  background: var(--dc-edge-label-bg);
-  color: var(--dc-text-muted);
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
-.dc-present-chip[data-tone='warn'] {
-  border-color: color-mix(in srgb, var(--dc-danger) 45%, var(--dc-border));
-  color: var(--dc-danger);
 }
 
 .dc-explain-count,
@@ -3354,7 +2942,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   color: inherit;
   font: inherit;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dc-dur-fast) ease, border-color var(--dc-dur-fast) ease;
 }
 
 .dc-explain-flow-pick:hover,
@@ -3374,22 +2962,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 .dc-explain-flow-pick > svg {
   flex: none;
   color: var(--dc-text-muted);
-}
-
-/* At the end of a flow the skip control stops being an arrow and says where it goes, because that
-   is the sentence the presenter is about to speak. */
-.dc-explain-next-flow {
-  display: inline-block;
-  max-width: 150px;
-  vertical-align: bottom;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.dc-explain-next-flow-button {
-  height: auto;
-  min-height: 28px;
-  padding: 4px 8px;
 }
 
 /* The last step of the last flow. A word, not a disabled arrow to keep pressing. */
@@ -3499,23 +3071,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   font-variant-numeric: tabular-nums;
 }
 
-.dc-explain-detail {
-  width: 100%;
-  max-height: 220px;
-  overflow: auto;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius);
-  background: var(--dc-code-bg);
-  box-shadow: var(--dc-shadow-panel);
-}
-
-.dc-explain-detail pre {
-  margin: 0;
-  padding: 12px 14px;
-  font-size: 12.5px;
-  line-height: 1.55;
-}
-
 .dc-present-exit {
   position: absolute;
   top: 16px;
@@ -3552,7 +3107,8 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   display: flex;
   flex-direction: column;
   width: min(300px, calc(100% - 24px));
-  max-height: min(560px, calc(100% - 24px));
+  /* Clear of the status corners at the canvas's foot, which the canvas now runs beneath. */
+  max-height: min(560px, calc(100% - 32px - var(--dc-status-height)));
   overflow: hidden;
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius-lg);
@@ -3632,22 +3188,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 .dc-outline-scroll {
   overflow-y: auto;
   padding: 6px 8px 8px;
-}
-
-/* Docked beside the canvas, the panel is 40vw wide — about 150px on a phone, too narrow to read a name in.
-   Under 720px it docks below the canvas instead, full width and a part of the height, which is
-   where a list reads best on a tall, narrow screen. */
-@media (max-width: 720px) {
-  .dc-editor-body {
-    flex-direction: column;
-  }
-
-  .dc-outline {
-    width: auto;
-    height: min(240px, 42%);
-    border-top: 1px solid var(--dc-border);
-    border-left: 0;
-  }
 }
 
 .dc-outline-tree {
@@ -3732,11 +3272,11 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   font-size: 13px;
 }
 
-/* Proposal review (`desktop/ui/ProposalPanel.tsx`, desktop only) — bottom-right, so it never
-   overlaps the Flows panel above it. */
+/* Proposal review (`desktop/ui/ProposalPanel.tsx`, desktop only) — bottom-right, above the status
+   corner, so it never overlaps the Flows panel above it or the canvas's own controls below. */
 .dc-proposal-badge {
   position: absolute;
-  bottom: 12px;
+  bottom: calc(var(--dc-status-height) + 8px);
   right: 12px;
   z-index: var(--dc-z-chrome);
   padding: 7px 14px;
@@ -3755,13 +3295,13 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 
 .dc-proposal-panel {
   position: absolute;
-  bottom: 12px;
+  bottom: calc(var(--dc-status-height) + 8px);
   right: 12px;
   z-index: var(--dc-z-chrome);
   display: flex;
   flex-direction: column;
   width: min(360px, calc(100% - 24px));
-  max-height: min(560px, calc(100% - 24px));
+  max-height: min(560px, calc(100% - 32px - var(--dc-status-height)));
   /* The panel's head stays put, the list and the open proposal scroll on their own, and the actions
      row is pinned inside the proposal: Accept and Reject are always on screen. */
   overflow: hidden;
@@ -4311,7 +3851,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   height: 24px;
   padding: 0 4px;
   opacity: 0;
-  transition: opacity 120ms ease, background 90ms ease, color 90ms ease;
+  transition: opacity var(--dc-dur-fast) ease, background 90ms ease, color 90ms ease;
 }
 
 .dc-flow-item-head:hover .dc-flow-item-actions .dc-button,
@@ -4371,11 +3911,121 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   color: var(--dc-text-faint);
 }
 
+/* The row's words: who to whom, then what the step says, wrapping together as one sentence. */
+.dc-flow-step-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.dc-flow-step-words .dc-flow-step-label {
+  flex: none;
+}
+
+/* The caption, written where it is read: a button that becomes a field. */
 .dc-flow-step-caption {
   margin-left: 2px;
+  /* A target 24px high at least (WCAG 2.5.8): at 11px the words alone left it at 20px in WebKit. */
+  min-height: 24px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
   color: var(--dc-text-faint);
+  font: inherit;
   font-size: 11px;
   font-style: normal;
+  text-align: left;
+  cursor: text;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dc-flow-step-caption:hover:not(:disabled) {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text-muted);
+}
+
+/* With nothing to say yet, the invitation is there only while the row is being looked at. */
+.dc-flow-step-caption[data-empty='true'] {
+  opacity: 0;
+  font-style: italic;
+}
+
+.dc-flow-step-row-group:hover .dc-flow-step-caption[data-empty='true'],
+.dc-flow-step-row-group:focus-within .dc-flow-step-caption[data-empty='true'] {
+  opacity: 1;
+}
+
+.dc-flow-step-input {
+  width: 100%;
+  margin-top: 2px;
+  padding: 3px 6px;
+  border: 1px solid var(--dc-border-strong, var(--dc-border));
+  border-radius: var(--dc-radius-xs);
+  background: var(--dc-surface-raised);
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.dc-flow-step-note {
+  padding: 0 4px 5px 28px;
+}
+
+.dc-flow-step-note-input {
+  display: block;
+  resize: vertical;
+  min-height: 52px;
+}
+
+/* A step that has a note says so, quietly, and the row stays one line. The words are for anyone
+   who has the diagram: in the mark's tooltip, and under the row while the mark has focus. */
+.dc-flow-step-note-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 0 2px;
+  border-radius: var(--dc-radius-xs);
+  color: var(--dc-text-faint);
+}
+
+.dc-flow-step-note-mark:focus {
+  color: var(--dc-text-muted);
+}
+
+/* As the note was written, line breaks and all, set in from the step's number like its field. */
+.dc-flow-step-note-words {
+  margin: 0;
+  padding: 0 4px 5px 28px;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dc-flow-step-chip[data-warn='true'] {
+  border-color: color-mix(in srgb, var(--dc-caution) 45%, var(--dc-border));
+  white-space: normal;
+}
+
+.dc-flow-step-select {
+  height: 22px;
+  max-width: 100%;
+  padding: 0 4px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-xs);
+  background: var(--dc-surface-raised);
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* The flow's own row of tools, under its steps. */
+.dc-flow-tools {
+  padding-top: 2px;
+  padding-bottom: 8px;
 }
 
 .dc-flow-step-actions {
@@ -4388,7 +4038,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   height: 24px;
   padding: 0 3px;
   opacity: 0;
-  transition: opacity 120ms ease, background 90ms ease, color 90ms ease;
+  transition: opacity var(--dc-dur-fast) ease, background 90ms ease, color 90ms ease;
 }
 
 .dc-flow-step-row-group:hover .dc-flow-step-actions .dc-button,
@@ -4482,8 +4132,8 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 @media (prefers-reduced-motion: no-preference) {
   .dc-modal {
   transition:
-  width 160ms ease,
-  max-height 160ms ease;
+  width var(--dc-dur) ease,
+  max-height var(--dc-dur) ease;
   }
 }
 
@@ -4536,28 +4186,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
 .dc-modal-back:focus-visible {
   outline: 2px solid var(--dc-selection);
   outline-offset: 2px;
-}
-
-/* The About dialog's own title chrome: the eyebrow steps back so the content's own heading (the
-   product name, or a release version) is the actual focal point — the dialog's a11y name still
-   tracks it via `aria-label`, unaffected. Shared by every view this dialog can show. */
-.dc-modal-about .dc-modal-header {
-  padding: 10px 12px 8px 16px;
-}
-
-.dc-modal-about .dc-modal-header h2 {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--dc-text-faint);
-}
-
-/* What's New / Release History / Release Detail read better with more horizontal room than the
-   compact About composition is — a proper document measure instead of a tall, narrow list. */
-.dc-modal-wide {
-  max-height: min(720px, calc(100vh - 64px));
-  max-height: min(720px, calc(100dvh - 64px));
 }
 
 .dc-modal-body {
@@ -4684,15 +4312,15 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   -webkit-user-select: none;
   user-select: none;
   transition:
-  background-color 120ms ease,
-  color 120ms ease;
+  background-color var(--dc-dur-fast) ease,
+  color var(--dc-dur-fast) ease;
 }
 
 .dc-export-mode svg {
   flex-shrink: 0;
   margin-top: 2px;
   color: var(--dc-text-faint);
-  transition: color 120ms ease;
+  transition: color var(--dc-dur-fast) ease;
 }
 
 .dc-export-mode-text {
@@ -4744,13 +4372,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   outline-offset: 2px;
 }
 
-/* Everyday intentions above, the formats you have to already want below. */
-.dc-export-modes-rule {
-  height: 1px;
-  margin: 6px 10px;
-  background: var(--dc-border);
-}
-
 /* No room for a column of its own: the same choices as a row of names, the lines under them left
    out. */
 @media (max-width: 760px) {
@@ -4778,8 +4399,7 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   margin-top: 0;
   }
 
-  .dc-export-mode-hint,
-  .dc-export-modes-rule {
+  .dc-export-mode-hint {
   display: none;
   }
 }
@@ -4868,33 +4488,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   line-height: 1.45;
 }
 
-/* A row of controls that cluster together when there's room (Format + Palette, Flow + Speed) and
-   wrap onto their own lines rather than overflow when there isn't. Left-anchored on purpose: any
-   leftover width becomes trailing space after the cluster, never a gap pushed into the middle of
-   it — a control and its label stay visually adjacent, never stretched to opposite edges. */
-.dc-export-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 22px;
-}
-
-/* A label tight against its own control, spread across a row rather than stacked — unlike
-   `.dc-field`, which every other label+control pairing in the app uses. */
-.dc-export-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--dc-text-muted);
-  font-size: 12.5px;
-}
-
-.dc-export-field .dc-select {
-  max-width: 200px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 .dc-export-checks {
   display: flex;
   flex-wrap: wrap;
@@ -4907,42 +4500,6 @@ button.dc-depth-plate-step:focus-visible .dc-depth-room-name,
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-/* The Source panel's preview: the generated text itself, read-only, in the editor's own monospace.
-   Capped in height so a long diagram scrolls inside the dialog rather than stretching it; the
-   "… N more lines" note sits below as a caption, not inside the text. */
-.dc-export-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.dc-export-preview pre {
-  margin: 0;
-  max-height: 220px;
-  overflow: auto;
-  padding: 8px 10px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius-sm);
-  background: var(--dc-canvas);
-  color: var(--dc-text);
-  font-family: var(--dc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 11px;
-  line-height: 1.45;
-  white-space: pre;
-  tab-size: 4;
-}
-
-.dc-export-preview pre:focus-visible {
-  outline: 2px solid var(--dc-selection);
-  outline-offset: 1px;
-}
-
-.dc-export-preview-more {
-  color: var(--dc-text-faint);
-  font-size: 11.5px;
 }
 
 /* ---- the artifact: exactly what the download will be -------------------- */
@@ -5006,7 +4563,7 @@ button.dc-export-stage:focus-visible {
   font-size: 11px;
   font-weight: 500;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 button.dc-export-stage:hover .dc-export-stage-hint,
@@ -5175,11 +4732,6 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   color: var(--dc-text-faint);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-}
-
-.dc-export-artifact[data-empty='true'] .dc-export-stage > *,
-.dc-export-artifact[data-empty='true'] .dc-export-filename {
-  opacity: 0.45;
 }
 
 /* ---- Use in docs ------------------------------------------------------------------------
@@ -5608,9 +5160,9 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   -webkit-user-select: none;
   user-select: none;
   transition:
-  background-color 120ms ease,
-  color 120ms ease,
-  box-shadow 120ms ease;
+  background-color var(--dc-dur-fast) ease,
+  color var(--dc-dur-fast) ease,
+  box-shadow var(--dc-dur-fast) ease;
 }
 
 .dc-segmented-option:hover {
@@ -5688,7 +5240,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   background: transparent;
   color: var(--dc-text-faint);
   cursor: help;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dc-dur-fast) ease, color var(--dc-dur-fast) ease, border-color var(--dc-dur-fast) ease;
 }
 
 .dc-export-privacy:hover {
@@ -5780,6 +5332,109 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   flex-wrap: wrap;
 }
 
+/* A command's keys are a button: press it, then the keys the command should answer to. Plain keys
+   until the pointer or focus is on them. */
+.dc-shortcut-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin: -3px -5px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-shortcut-keys:hover {
+  background: color-mix(in srgb, var(--dc-selection) 14%, transparent);
+}
+
+.dc-shortcut-keys.dc-key-recorder {
+  flex-wrap: nowrap;
+}
+
+/* How to give a key, and, while one is being recorded, what the recorder is asking. One line that
+   keeps its place, so starting to record moves nothing. */
+.dc-shortcuts-yours-how {
+  margin: -8px 0 0;
+  /* Two lines' worth, always: the recorder's question is longer or shorter than the standing line. */
+  min-height: 40px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.dc-shortcuts-yours-how strong {
+  color: var(--dc-text);
+  font-weight: 500;
+}
+
+/* The keys the person chose, first and across both columns: the part of the sheet that is theirs. */
+.dc-shortcuts-yours {
+  grid-column: 1 / -1;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--dc-selection) 35%, var(--dc-border));
+  border-radius: var(--dc-radius);
+  background: var(--dc-selection-soft);
+}
+
+.dc-shortcuts .dc-shortcuts-yours h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--dc-text);
+}
+
+.dc-shortcuts-yours dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 32px;
+}
+
+.dc-shortcuts-yours dd {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dc-shortcuts-yours-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dc-shortcuts-was {
+  flex: none;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.dc-shortcuts-reset {
+  margin-left: auto;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--dc-selection);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.dc-shortcuts-reset:hover {
+  text-decoration: underline;
+}
+
 /* A mouse-only gesture (no real key chip) — same slot as a `<kbd>` row but plain, muted text so it
  * never reads as a keyboard chord. */
 .dc-shortcut-gesture {
@@ -5791,107 +5446,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   margin: 0;
 }
 
-/* ----------------------------------------------------------------- about -- */
-
-.dc-about {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-}
-
-/* One open composition: the illustration stays in its own margin, so it never competes with
-   the words. Native serif type brings a little editorial warmth without loading a webfont. */
-.dc-modal-about-identity .dc-modal-header {
-  border-bottom: none;
-}
-
-.dc-modal-about-identity .dc-modal-body {
-  padding: 16px 28px 24px;
-}
-
-.dc-about-intro {
-  position: relative;
-  width: 100%;
-  padding-top: 4px;
-}
-
-.dc-about-sketch {
-  position: absolute;
-  top: 38px;
-  right: -8px;
-  width: 104px;
-  height: 156px;
-  pointer-events: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.dc-about-sketch-thought {
-  stroke: var(--dc-text-faint);
-  stroke-width: 1;
-  opacity: 0.45;
-}
-
-.dc-about-sketch-line,
-.dc-about-sketch-node {
-  stroke: var(--dc-selection);
-  stroke-width: 1.5;
-  opacity: 0.65;
-}
-
-.dc-about-sketch-guide {
-  stroke: var(--dc-text-faint);
-  stroke-width: 1;
-  opacity: 0.3;
-}
-
-.dc-about-sketch-end {
-  fill: var(--dc-selection);
-  opacity: 0.65;
-}
-
-.dc-about-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.dc-about-brand .dc-brand-logo {
-  width: 28px;
-  height: 28px;
-}
-
-.dc-about-name {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-/* A reading target after Back, not a control; keep focus without framing the product name. */
-.dc-about-name:focus {
-  outline: none;
-}
-
-.dc-about .dc-about-tagline {
-  max-width: 17ch;
-  margin: 26px 96px 0 0;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 32px;
-  font-weight: 400;
-  line-height: 1.15;
-  letter-spacing: -0.035em;
-  text-wrap: balance;
-  color: var(--dc-text);
-}
-
-.dc-about .dc-about-intro .dc-about-sub {
-  max-width: 36ch;
-  margin-top: 18px;
-  font-size: 13px;
-  line-height: 1.65;
-}
+/* ----------------------------------------------------------- diagnostics -- */
 
 .dc-diagnostics {
   display: flex;
@@ -5927,70 +5482,10 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   margin-top: 12px;
 }
 
-.dc-about .dc-about-sub {
-  margin: 6px 0 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--dc-text-muted);
-}
+/* ------------------------------------------------------ about's own marks -- */
 
-.dc-about-release {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  margin-top: 22px;
-  font-size: 12px;
-  line-height: 20px;
-}
-
-.dc-about-version {
-  font-family: var(--dc-mono);
-  font-size: 11px;
-  color: var(--dc-text-muted);
-}
-
-.dc-about-release-separator {
-  color: var(--dc-border-strong);
-}
-
-.dc-about-version-action {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  color: var(--dc-text-muted);
-  cursor: pointer;
-  transition: color 90ms ease;
-}
-
-.dc-about-version-action:hover,
-.dc-about-version-action:focus-visible {
-  color: var(--dc-selection);
-}
-
-.dc-about-version-action:focus-visible {
-  outline: 2px solid var(--dc-selection);
-  outline-offset: 2px;
-  border-radius: var(--dc-radius-sm);
-}
-
-/* A downloaded update stays underlined so it still reads as actionable once it loses any
-   pill/border treatment — and takes visual priority over What's New while it's live. */
-.dc-about-version-action--update {
-  color: var(--dc-selection);
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-
-.dc-about-version-action--update:hover,
-.dc-about-version-action--update:focus-visible {
-  color: var(--dc-text);
-}
+/* About's own styles are `ui/About/about.css`, loaded with the dialog. What is here is what the
+   screens that open it show before it is: the dot for something unread, or an update ready. */
 
 /* Not color alone: a small dot shape plus visually-hidden "— new" text on the action itself. */
 .dc-release-dot {
@@ -5999,230 +5494,6 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   border-radius: 50%;
   background: var(--dc-selection);
   flex-shrink: 0;
-}
-
-/* ------------------------------------------------------------- what's new -- */
-
-/* A short entrance for whichever view just became visible — About, What's New, Release
-   History, or a release's own detail. Every internal navigation remounts this element, so the
-   animation replays consistently without any transition-group bookkeeping. */
-.dc-view-enter {
-  animation: dc-view-enter-fade 140ms ease;
-}
-
-@keyframes dc-view-enter-fade {
-  from {
-  opacity: 0;
-  transform: translateY(3px);
-  }
-  to {
-  opacity: 1;
-  transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dc-view-enter {
-  animation: none;
-  }
-}
-
-.dc-about-section-title {
-  margin: 22px 0 10px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--dc-text-faint);
-}
-
-.dc-whats-new-version-heading {
-  margin: 0;
-  font-family: var(--dc-mono);
-  font-size: 21px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  color: var(--dc-text);
-}
-
-.dc-whats-new-date-full {
-  margin: 5px 0 0;
-  font-size: 12.5px;
-  color: var(--dc-text-faint);
-}
-
-.dc-whats-new-summary {
-  margin: 12px 0 0;
-  max-width: 54ch;
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: var(--dc-text-muted);
-}
-
-.dc-whats-new-highlights {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin: 20px 0 0;
-  padding: 0;
-  max-width: 54ch;
-  list-style: none;
-}
-
-.dc-whats-new-highlights strong {
-  display: block;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--dc-text);
-}
-
-.dc-whats-new-highlights p {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--dc-text-muted);
-}
-
-.dc-whats-new-highlight-compact {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--dc-text-muted);
-}
-
-/* The quick, 3-row taste of history at the foot of What's New — full detail lives one click
-   away, never inline here. */
-.dc-whats-new-recent {
-  margin-top: 28px;
-  padding-top: 18px;
-  border-top: 1px solid var(--dc-border);
-}
-
-/* The release's whole section of CHANGELOG.md: What's New shows the highlights, this is everything. */
-.dc-whats-new-changelog {
-  display: inline-block;
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--dc-text-faint);
-  text-decoration: none;
-  transition: color 90ms ease;
-}
-
-.dc-whats-new-changelog:hover,
-.dc-whats-new-changelog:focus-visible {
-  color: var(--dc-selection);
-}
-
-.dc-whats-new-changelog:focus-visible {
-  outline: 2px solid var(--dc-selection);
-  outline-offset: 2px;
-  border-radius: var(--dc-radius-sm);
-}
-
-.dc-whats-new-history-link {
-  display: inline-block;
-  margin-top: 10px;
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-size: 12px;
-  color: var(--dc-text-faint);
-  cursor: pointer;
-  transition: color 90ms ease;
-}
-
-.dc-whats-new-history-link:hover,
-.dc-whats-new-history-link:focus-visible {
-  color: var(--dc-selection);
-}
-
-.dc-whats-new-history-link:focus-visible {
-  outline: 2px solid var(--dc-selection);
-  outline-offset: 2px;
-  border-radius: var(--dc-radius-sm);
-}
-
-/* --------------------------------------------------------- release history -- */
-
-.dc-history-title {
-  margin: 0 0 4px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--dc-text-muted);
-}
-
-.dc-history-group {
-  margin-top: 20px;
-}
-
-.dc-history-group:first-of-type {
-  margin-top: 16px;
-}
-
-/* Dense metadata rows, not cards — a version and a date, nothing else. Only the selected
-   release's own body ever renders (see `DetailView`), so this scales to hundreds of releases
-   with plain rendering: no accordion, no per-row content to mount. */
-.dc-release-rows {
-  display: flex;
-  flex-direction: column;
-}
-
-.dc-release-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 7px 6px;
-  margin: 0 -6px;
-  border: none;
-  border-radius: var(--dc-radius-sm);
-  background: none;
-  font: inherit;
-  font-family: var(--dc-mono);
-  font-size: 12.5px;
-  color: var(--dc-text);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 90ms ease;
-}
-
-.dc-release-row:hover,
-.dc-release-row:focus-visible {
-  background: var(--dc-surface-hover);
-}
-
-.dc-release-row:focus-visible {
-  outline: 2px solid var(--dc-selection);
-  outline-offset: -1px;
-}
-
-.dc-release-row-version {
-  color: var(--dc-text-muted);
-}
-
-/* SemVer already says how significant a release is — a heavier weight for a true major/minor
-   bump is enough; no MAJOR/MINOR/PATCH badges. */
-.dc-release-row--major .dc-release-row-version {
-  font-weight: 650;
-  color: var(--dc-text);
-}
-
-.dc-release-row--minor .dc-release-row-version {
-  font-weight: 600;
-}
-
-.dc-release-row-current {
-  font-family: var(--dc-font);
-  font-weight: 500;
-  color: var(--dc-selection);
-}
-
-.dc-release-row-date {
-  flex-shrink: 0;
-  font-size: 11px;
-  color: var(--dc-text-faint);
 }
 
 /* The small discoverability marker on whatever button opens this dialog —
@@ -6243,98 +5514,6 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   background: var(--dc-selection);
   box-shadow: 0 0 0 2px var(--dc-surface);
   pointer-events: none;
-}
-
-.dc-about-colophon {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 16px;
-  width: 100%;
-  margin-top: 28px;
-  padding-top: 18px;
-  border-top: 1px solid var(--dc-border);
-}
-
-.dc-about-signature {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.dc-about-credit {
-  font-family: var(--dc-mono);
-  font-size: 10px;
-  color: var(--dc-text-faint);
-}
-
-.dc-about-signature strong {
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--dc-text);
-}
-
-@media (max-width: 420px) {
-  .dc-modal-about-identity .dc-modal-body {
-    padding-right: 22px;
-    padding-left: 22px;
-  }
-
-  .dc-about .dc-about-tagline {
-    margin-right: 78px;
-    font-size: 28px;
-  }
-
-  .dc-about-sketch {
-    right: -12px;
-    width: 78px;
-    height: 117px;
-  }
-}
-
-.dc-about-links {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  /* Pulls the last icon's hit padding past the edge so its glyph lines up with the text above and below. */
-  margin-right: -5px;
-}
-
-.dc-about-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5px;
-  border-radius: var(--dc-radius-sm);
-  color: var(--dc-text-faint);
-  transition:
-  color 90ms ease,
-  background-color 90ms ease,
-  transform 90ms ease;
-}
-
-.dc-about-link:hover {
-  color: var(--dc-selection);
-  background: var(--dc-surface-hover);
-  transform: translateY(-1px);
-}
-
-.dc-about-link:focus-visible {
-  color: var(--dc-selection);
-  outline: 2px solid var(--dc-selection);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dc-about-link {
-  transition:
-  color 90ms ease,
-  background-color 90ms ease;
-  }
-  .dc-about-link:hover {
-  transform: none;
-  }
 }
 
 /* --------------------------------------------------------- error boundary -- */
@@ -6410,89 +5589,13 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   border-color: color-mix(in srgb, var(--dc-danger) 45%, var(--dc-border));
 }
 
-/*
- * Draft Canvas is a desktop tool; a narrow screen is for looking at a diagram
- * someone shared, not for building one. The chrome folds rather than competing
- * with the canvas for the little space there is.
- */
+/* The shortcut sheet opens from Home as well as the editor, so it still meets a narrow window. (The
+   editor itself does not: below the workspace it needs, the viewer is shown instead,
+   `capability/policy.ts`, and the rules that used to fold its toolbar and status bar are gone.) */
 @media (max-width: 720px) {
-  .dc-shortcuts-grid {
+  .dc-shortcuts-grid,
+  .dc-shortcuts-yours dl {
   grid-template-columns: 1fr;
-  }
-
-  /* Title and workspace actions on the first row, the create rail on its own below — as grid
-  areas now, which says the arrangement outright instead of implying it with `order`. */
-  .dc-toolbar {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-      'lead trail'
-      'rail rail';
-  height: auto;
-  gap: 6px 12px;
-  padding: 6px 8px;
-  }
-
-  /* Held to its track: sized to its content, the title's own intrinsic width ran under the Present and
-     Share buttons. */
-  .dc-toolbar-lead {
-  grid-area: lead;
-  justify-self: stretch;
-  }
-
-  .dc-toolbar-trail {
-  grid-area: trail;
-  }
-
-  .dc-create-rail {
-  grid-area: rail;
-  }
-
-  .dc-title-field {
-  min-width: 0;
-  max-width: 42vw;
-  }
-
-  .dc-status {
-  height: auto;
-  padding: 6px 10px;
-  }
-
-  /* The undo, zoom and help cluster is nearly a phone's whole bar, so a save message that is longer than
-     "Saved locally" — "Storage full — not saved", a choice of copies — would run under Undo. In those
-     states the bar wraps instead: the message keeps a line when it needs one, and the cluster sits at
-     the end of its own. Only in those states: wrapping always cost every narrow window a second row
-     (20px of canvas) for a message that fits beside the cluster. */
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) {
-  flex-wrap: wrap;
-  row-gap: 2px;
-  }
-
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) .dc-status-left {
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  }
-
-  .dc-status:has(.dc-save[data-status='error'], .dc-save-conflict) .dc-status-right {
-  margin-left: auto;
-  }
-
-  /* The cluster already fills a phone's bar; the Outage chip pushed it over "Saved locally", and the
-     open-points and level chips would do the same. All three stay reachable from the canvas menu and
-     ⌘K (Outage, Open points, View level…). */
-  .dc-status-hint,
-  .dc-status-right > .dc-muted,
-  .dc-status-right > .dc-inspector-divider,
-  .dc-status-right > button.dc-status-outage,
-  .dc-status-right > button.dc-status-open-points,
-  .dc-status-right > button.dc-status-level {
-  display: none;
-  }
-
-  .dc-inspector {
-  left: 8px;
-  right: 8px;
-  transform: none;
-  max-width: none;
   }
 }
 
@@ -6524,7 +5627,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   border-radius: var(--dc-radius-lg);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
-  animation: dc-palette-in 120ms var(--dc-ease-out);
+  animation: dc-palette-in var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 @keyframes dc-palette-in {
@@ -6708,22 +5811,279 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
   }
 }
 
+/* The editor's own palette (`CommandPalette.tsx`), over the shell it shares with the library's
+   search. An editing tool, not a dialog: a little wider than the shell, anchored a fixed way down so
+   the search box never moves as the list under it grows and shrinks, and over a scrim light enough
+   that the diagram stays readable behind it. No blur: the canvas is what the commands are about. */
+.dc-commands-backdrop {
+  padding-top: clamp(40px, 13vh, 132px);
+  background: color-mix(in srgb, var(--dc-scrim-light) 50%, transparent);
+  backdrop-filter: none;
+}
+
+.dc-commands {
+  width: min(620px, 100%);
+  max-height: min(74vh, 620px);
+}
+
+.dc-commands .dc-palette-list {
+  padding: 4px 6px 6px;
+}
+
+/* A heading and its rows. The heading sticks while its own rows scroll under it, then leaves with them. */
+.dc-commands .dc-palette-group {
+  padding: 9px 10px 4px;
+}
+
+/* The one row that is not under a heading: "Show all commands", set off from the suggestions above. */
+.dc-palette-section + .dc-palette-section[data-unlabelled] {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--dc-border);
+}
+
+/* One line each, on one grid: what it is, its name, what tells it apart, its key. */
+.dc-commands .dc-palette-row {
+  min-height: 34px;
+  padding: 6px 10px;
+}
+
+.dc-commands .dc-palette-row[aria-selected='true']::before {
+  top: 8px;
+  bottom: 8px;
+}
+
+.dc-palette-row[data-quiet] {
+  color: var(--dc-text-muted);
+}
+
+/* The shape in miniature, or the action's icon: muted until the row is the one in hand. */
+.dc-palette-glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--dc-text-muted);
+}
+
+.dc-palette-row[aria-selected='true'] .dc-palette-glyph {
+  color: var(--dc-selection);
+}
+
+.dc-commands .dc-palette-title {
+  overflow: hidden;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+
+.dc-commands .dc-palette-hint {
+  max-width: 46%;
+  overflow: hidden;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+
+/* Why a row is here when its name has none of the typed letters: the other word it answers to. */
+.dc-palette-via {
+  flex: none;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.dc-commands .dc-palette-kbd {
+  min-width: 22px;
+  justify-content: flex-end;
+}
+
+/* A command's keys are also where they are changed (`useKeyRecorder.ts`): a click on them, or Tab
+   on the row. They read as plain keys until the row is in hand, then as something to press. */
+.dc-palette-kbd[data-keyable] {
+  margin: -3px -5px;
+  padding: 3px 5px;
+  border-radius: var(--dc-radius-sm);
+  cursor: pointer;
+  transition: background var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-palette-kbd[data-keyable]:hover {
+  background: color-mix(in srgb, var(--dc-selection) 16%, transparent);
+}
+
+/* A command with no key yet says so only on the row in hand, so the list stays a list of names. */
+.dc-palette-key-add {
+  padding: 0 6px;
+  border: 1px dashed var(--dc-border-strong);
+  border-radius: var(--dc-radius-xs);
+  color: var(--dc-text-muted);
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.dc-palette-kbd[data-keyable]:hover .dc-palette-key-add {
+  border-color: var(--dc-selection);
+  color: var(--dc-text);
+}
+
+/* The recorder: a capsule where the keys were, listening. It shows what is held as it is held. */
+.dc-key-recorder {
+  align-items: center;
+  gap: 4px;
+  margin: -3px -5px;
+  padding: 3px 9px 3px 7px;
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-surface);
+  box-shadow: inset 0 0 0 1px var(--dc-selection), 0 0 0 3px var(--dc-selection-soft);
+}
+
+.dc-key-recorder-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dc-text);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.dc-key-recorder-wait::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dc-selection);
+  animation: dc-key-listening 1.2s var(--dc-ease-in-out) infinite;
+}
+
+/* A key another command has: the capsule holds it up until Enter says to take it. */
+.dc-key-recorder[data-asking] {
+  box-shadow: inset 0 0 0 1px var(--dc-danger), 0 0 0 3px color-mix(in srgb, var(--dc-danger) 14%, transparent);
+}
+
+.dc-key-recorder kbd {
+  border-color: color-mix(in srgb, var(--dc-selection) 55%, var(--dc-border));
+  color: var(--dc-text);
+}
+
+.dc-key-recorder[data-asking] kbd {
+  border-color: color-mix(in srgb, var(--dc-danger) 55%, var(--dc-border));
+}
+
+@keyframes dc-key-listening {
+  0%,
+  100% {
+  opacity: 1;
+  transform: scale(1);
+  }
+  50% {
+  opacity: 0.35;
+  transform: scale(0.7);
+  }
+}
+
+/* A key that has just changed settles into place, once. */
+.dc-palette-kbd[data-fresh] kbd,
+.dc-shortcut-keys[data-fresh] kbd {
+  animation: dc-key-fresh 1.4s var(--dc-ease-out);
+}
+
+@keyframes dc-key-fresh {
+  0% {
+  border-color: var(--dc-selection);
+  background: var(--dc-selection-soft);
+  color: var(--dc-text);
+  transform: translateY(-2px);
+  }
+  30% {
+  transform: none;
+  }
+  70% {
+  border-color: var(--dc-selection);
+  background: var(--dc-selection-soft);
+  color: var(--dc-text);
+  }
+}
+
+/* What the recorder is asking, on the line that otherwise describes the command. */
+.dc-palette-detail[data-recording] {
+  color: var(--dc-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-key-recorder-wait::before,
+  .dc-palette-kbd[data-fresh] kbd,
+  .dc-shortcut-keys[data-fresh] kbd {
+  animation: none;
+  }
+}
+
+/* The breadcrumb is a button: the pointer's way back out of a picker. */
+button.dc-palette-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.dc-palette-stage::before {
+  content: '‹';
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* What the highlighted command does, on a line of its own that is always there: the rows stay one
+   line each, and the panel keeps its height as the highlight moves. */
+.dc-palette-detail {
+  flex: none;
+  min-height: 25px;
+  padding: 8px 16px 0;
+  overflow: hidden;
+  border-top: 1px solid var(--dc-border);
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 17px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dc-commands .dc-palette-footer {
+  padding: 5px 16px 9px;
+}
+
+.dc-commands .dc-palette-detail:not([hidden]) + .dc-palette-footer {
+  border-top: 0;
+}
+
+.dc-palette-coverage {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* This room, or the whole canvas — only ever shown while standing inside a shape. */
 /* ---------------------------------------------------------- open points panel -- */
 
+/* Rises from the canvas's right corner, over the chip that opened it (`ambient.css`'s band). */
 .dc-points {
   position: absolute;
   right: 12px;
-  bottom: 0;
+  bottom: calc(var(--dc-status-height) + 8px);
   z-index: var(--dc-z-bar);
   display: flex;
   flex-direction: column;
   width: min(320px, calc(100% - 24px));
-  max-height: min(420px, calc(100% - 24px));
+  max-height: min(420px, calc(100% - 32px - var(--dc-status-height)));
   overflow: hidden;
   border: 1px solid var(--dc-border);
-  border-bottom: 0;
-  border-radius: var(--dc-radius-lg) var(--dc-radius-lg) 0 0;
+  border-radius: var(--dc-radius-lg);
   background: var(--dc-surface);
   box-shadow: var(--dc-shadow-panel);
   animation: dc-points-in 140ms var(--dc-ease-out);
@@ -6731,6 +6091,30 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
 
 .dc-points[data-closing] {
   animation: dc-points-in 140ms var(--dc-ease-out) reverse;
+}
+
+/* The rise the two rules above name. It was never written, so the panel (and Checks, which is the
+   same panel) cut in, and on the way out sat for its 140 ms with nothing playing before going. */
+@keyframes dc-points-in {
+  from {
+  opacity: 0;
+  }
+  to {
+  opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes dc-points-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+  }
 }
 
 .dc-points-header {
@@ -6776,7 +6160,7 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
 .dc-points-remove {
   flex: none;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dc-dur-fast) ease;
 }
 
 .dc-points-row:hover .dc-points-remove,
@@ -6968,6 +6352,754 @@ button.dc-status-open-points[data-none] .dc-status-open-points-glyph {
   border-color: var(--dc-text-faint);
 }
 
+/* The status bar's count of what the checks found: the same chip as the open points beside it. */
+button.dc-status-checks {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+button.dc-status-checks:hover,
+button.dc-status-checks:focus-visible,
+button.dc-status-checks[aria-expanded='true'] {
+  color: var(--dc-text);
+}
+
+/* A small diamond: a mark to look at, where the open point beside it is a square. Faint on
+   purpose: a note about the drawing never asks for attention. */
+.dc-status-checks-glyph {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border: 1.4px solid var(--dc-text-faint);
+  transform: rotate(45deg);
+}
+
+/* The Checks list, on the same panel surface as the open points (`.dc-points`). */
+.dc-checks-main {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Reading the design with what is proposed: a plain checkbox in the header, shown only when the
+   diagram proposes something. */
+.dc-checks-proposed {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 4px;
+  font-size: 12px;
+  color: var(--dc-text-muted);
+  cursor: pointer;
+}
+
+.dc-checks-proposed input {
+  margin: 0;
+  accent-color: var(--dc-selection);
+}
+
+.dc-checks-proposed-note {
+  margin-bottom: 6px;
+}
+
+.dc-checks-row {
+  display: flex;
+}
+
+.dc-checks-main:hover,
+.dc-checks-main:focus-visible {
+  background: var(--dc-surface-hover);
+}
+
+/* Shape as well as weight tells the three apart: filled diamond, open diamond, small dot. */
+.dc-checks-glyph {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border: 1.4px solid var(--dc-text-muted);
+  transform: rotate(45deg);
+}
+
+.dc-checks-row[data-severity='error'] .dc-checks-glyph {
+  border-color: var(--dc-text);
+  background: var(--dc-text);
+}
+
+.dc-checks-row[data-severity='info'] .dc-checks-glyph {
+  width: 5px;
+  height: 5px;
+  margin: 6px 1px 0;
+  border-radius: 50%;
+  border-color: var(--dc-text-faint);
+  transform: none;
+}
+
+.dc-checks-words {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dc-checks-kind {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.05em;
+  color: var(--dc-text-muted);
+}
+
+.dc-checks-text {
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- sources -- */
+
+/* The status bar's count of connected sources: the same chip as the checks and open points beside
+   it, and absent for a diagram that lists none. */
+/* What connected sources read differently, waiting: said in the chip's own words, not as a badge. */
+.dc-status-sources-waiting {
+  color: var(--dc-selection);
+}
+
+button.dc-status-sources {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+button.dc-status-sources:hover,
+button.dc-status-sources:focus-visible,
+button.dc-status-sources[aria-expanded='true'] {
+  color: var(--dc-text);
+}
+
+/* Two short lines, one under the other: something read. Faint, like the marks beside it. */
+.dc-status-sources-glyph {
+  display: inline-block;
+  width: 8px;
+  height: 6px;
+  border-top: 1.4px solid var(--dc-text-faint);
+  border-bottom: 1.4px solid var(--dc-text-faint);
+}
+
+/* The Sources panel, on the same surface as the open points and the checks (`.dc-points`), in the
+   same corner. Taller: it holds lists. */
+.dc-sources {
+  width: min(360px, calc(100% - 24px));
+  max-height: min(560px, calc(100% - 32px - var(--dc-status-height)));
+}
+
+/* Stepped aside while a preview of what would be added is on the canvas: still open, not shown. */
+.dc-sources[hidden] {
+  display: none;
+}
+
+.dc-sources-scroll {
+  padding-bottom: 10px;
+}
+
+/* Across sources: one line until it is opened, at the top of the panel and set off from the
+   sources below it by the same hairline that sets one source off from the next. */
+.dc-sources-across {
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--dc-border);
+}
+
+.dc-sources-across-head {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dc-sources-across-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  margin: 0 -4px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dc-sources-across-toggle:hover,
+.dc-sources-across-toggle:focus-visible {
+  background: var(--dc-surface-hover);
+}
+
+.dc-sources-across-twist {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--dc-text-faint);
+  transform: translateY(-1px);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-sources-across-twist[data-open] {
+  transform: translateY(-1px) rotate(90deg);
+}
+
+.dc-sources-across-count {
+  margin-left: auto;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.dc-sources-across-body {
+  padding: 2px 0 0 13px;
+}
+
+.dc-sources-across-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-sources-across-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 0;
+}
+
+.dc-sources-across-row + .dc-sources-across-row {
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-sources-across-sentence,
+.dc-sources-across-sentence-text {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.dc-sources-across-sentence {
+  cursor: pointer;
+}
+
+.dc-sources-across-sentence:hover,
+.dc-sources-across-sentence:focus-visible {
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 3px;
+}
+
+.dc-sources-across-key {
+  color: var(--dc-text-faint);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dc-sources-across-row .dc-sources-row-more {
+  margin: 3px 0 2px;
+}
+
+.dc-sources-across-actions,
+.dc-sources-across-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 3px;
+}
+
+.dc-sources-across-pick {
+  padding-left: 10px;
+  border-left: 1px solid var(--dc-border);
+}
+
+.dc-sources-across-row[data-gone] .dc-sources-across-sentence-text {
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-across-decided {
+  margin-top: 6px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}
+
+.dc-sources-across-decided summary {
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+/* One source. Whitespace and a hairline set one apart from the next; nothing is boxed. */
+.dc-sources-block {
+  padding: 6px 0 10px;
+}
+
+.dc-sources-block + .dc-sources-block,
+.dc-sources-block + .dc-sources-connect,
+.dc-sources-block + .dc-sources-more {
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-sources-block + .dc-sources-more {
+  width: 100%;
+  padding-top: 9px;
+}
+
+.dc-sources-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 -4px 0 -5px;
+}
+
+.dc-sources-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dc-sources-name-input {
+  width: 100%;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.dc-sources-name-input:hover {
+  border-color: var(--dc-border);
+}
+
+.dc-sources-name-input:focus-visible {
+  border-color: var(--dc-border-strong);
+  background: var(--dc-surface-raised);
+  outline: none;
+}
+
+/* A sentence about the source, with what can be done about it right after the words. */
+.dc-sources-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 2px 0;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dc-sources-note {
+  margin: 4px 0;
+  color: var(--dc-text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dc-sources-inline,
+.dc-sources-more,
+.dc-sources-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.dc-sources-inline:hover,
+.dc-sources-inline:focus-visible,
+.dc-sources-more:hover,
+.dc-sources-more:focus-visible,
+.dc-sources-link:hover,
+.dc-sources-link:focus-visible {
+  text-decoration-color: currentColor;
+}
+
+.dc-sources-inline:disabled {
+  color: var(--dc-text-faint);
+  cursor: default;
+}
+
+.dc-sources-inline[aria-pressed='true'] {
+  font-weight: 600;
+  text-decoration-color: currentColor;
+}
+
+.dc-sources-more {
+  margin-top: 4px;
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.dc-sources-connect .dc-points-empty {
+  margin: 8px 0;
+}
+
+.dc-sources-connect:not([data-first]) {
+  padding-top: 4px;
+}
+
+/* What was found: a small heading, then its rows. */
+.dc-sources-groups {
+  margin-top: 6px;
+}
+
+.dc-sources-group-title {
+  margin: 10px 0 2px;
+  color: var(--dc-text-muted);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.05em;
+}
+
+.dc-sources-row {
+  padding: 2px 0;
+}
+
+/* A tree: a row is set in under what it is part of, with a triangle before it when it has parts
+   of its own. The keyboard is on one row at a time. */
+.dc-sources-row-line:focus-visible,
+.dc-sources-more-row:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: -1px;
+  border-radius: var(--dc-radius-xs);
+}
+
+.dc-sources-twist {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+  margin-right: -8px;
+  color: var(--dc-text-faint);
+}
+
+.dc-sources-twist:not(:empty) {
+  cursor: pointer;
+}
+
+.dc-sources-twist:not(:empty):hover {
+  color: var(--dc-text);
+}
+
+li.dc-sources-more-row {
+  display: block;
+  margin-top: 0;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  list-style: none;
+}
+
+.dc-sources-also {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dc-sources-row-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The name and what it is, as one run of text: it wraps between words, and a second line starts
+   under the name, clear of the box. */
+.dc-sources-row-text {
+  flex: 1;
+  min-width: 0;
+  padding-left: 20px;
+  text-indent: -20px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.dc-sources-row-text > * {
+  text-indent: 0;
+}
+
+.dc-sources-row-name {
+  font-size: 12.5px;
+  cursor: default;
+}
+
+label.dc-sources-row-name {
+  cursor: pointer;
+}
+
+.dc-sources-row-name input {
+  width: 13px;
+  height: 13px;
+  margin: 0 7px 0 0;
+  vertical-align: -2px;
+}
+
+/* A row that cannot be ticked lines its name up with the ones that can. */
+.dc-sources-row-name[data-plain]::before {
+  content: '';
+  display: inline-block;
+  width: 20px;
+}
+
+.dc-sources-row-words {
+  margin-left: 4px;
+  color: var(--dc-text-faint);
+  font-size: 11.5px;
+}
+
+.dc-sources-row-text .dc-sources-inline {
+  margin-left: 4px;
+}
+
+.dc-sources-row[data-past] .dc-sources-row-name {
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-expand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  /* A target of its own size among rows this close together; the row is no taller for it. */
+  width: 24px;
+  height: 24px;
+  margin: -2px 0 -2px auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  color: var(--dc-text-faint);
+  cursor: pointer;
+}
+
+.dc-sources-expand:hover,
+.dc-sources-expand:focus-visible {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-sources-row-more {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 1px 0 4px 20px;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dc-sources-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.dc-sources-ref {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font-family: var(--dc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+button.dc-sources-ref {
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+button.dc-sources-ref:hover,
+button.dc-sources-ref:focus-visible {
+  color: var(--dc-text);
+}
+
+/* What was not read, said once and small; the files are behind the sentence. */
+.dc-sources-coverage {
+  margin-top: 10px;
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dc-sources-coverage summary {
+  cursor: pointer;
+}
+
+.dc-sources-coverage ul {
+  margin: 4px 0 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+}
+
+.dc-sources-coverage li {
+  overflow-wrap: anywhere;
+}
+
+.dc-sources-coverage code {
+  font-size: 11px;
+}
+
+.dc-sources-reason {
+  margin-left: 6px;
+  color: var(--dc-text-faint);
+}
+
+.dc-sources-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dc-sources-form p {
+  margin: 0;
+  color: var(--dc-text-muted);
+}
+
+.dc-sources-form label {
+  color: var(--dc-text-muted);
+}
+
+/* What can be done with the ticked rows: the count, then the actions together after it. */
+.dc-sources-foot {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  padding: 7px 8px 7px 12px;
+}
+
+.dc-sources-foot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.dc-sources-foot .dc-button {
+  height: 28px;
+  max-width: 100%;
+}
+
+.dc-sources-clip {
+  overflow: hidden;
+  max-width: 180px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* What a preview places another way than asked: the small line over the bar, as Arrange's notes are. */
+.dc-sources-bar-notes {
+  border-radius: var(--dc-radius-lg);
+  text-align: left;
+}
+
+/* The bar for a preview of what would be added, where Tidy up's and Arrange's sit. */
+.dc-sources-bar .dc-tidy-bar-text {
+  overflow: hidden;
+}
+
+.dc-sources-bar .dc-tidy-bar-text strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+/* An option about source references, where something is shared: the line under it says what it is,
+   set in under the words it explains. */
+.dc-check.dc-share-sources {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.dc-share-sources > input {
+  flex: none;
+  margin-top: 3px;
+}
+
+.dc-share-sources-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Among an image's switches it takes a row of its own, under the switch it belongs to. */
+.dc-export-checks > .dc-share-sources {
+  flex-basis: 100%;
+}
+
+.dc-share-sources-about {
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 /* The overview's rows, on the panel surface above (`.dc-points`). */
 .dc-open-points-row {
   padding: 5px 0;
@@ -7157,8 +7289,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   }
 
   /* Menus open out of the button or point that asked for them. */
-  .dc-context-menu,
-  .dc-move-menu {
+  .dc-context-menu {
   animation: dc-arrive-down var(--dc-dur-fast) var(--dc-ease-out) backwards;
   }
 
@@ -7201,98 +7332,233 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   }
 }
 
-/* The editor's chunk still on its way (`ui/common/DrawingLoader.tsx`): a tiny diagram that draws
-   itself — a card, another card, the wire between them — rests a moment, fades and draws again.
-   Nothing shows for the first 300ms; a sign that flashes for a fast load is worse than none. */
+/* ── Waiting ─────────────────────────────────────────────────────────────────────────────────────
+   One sign wherever something is on its way (`ui/common/DrawingLoader.tsx`): a tiny diagram that
+   draws itself, the product's own mark. A card, the wire down from it, the turn, the card it reaches;
+   a rest, a fade, and again.
+
+   Boxes and lines moved by `transform` and `opacity` only. Those two keep animating while the
+   page's own thread is busy putting the editor together, which is exactly when the mark is watched;
+   a stroke-dash drawing stood still then. Sized in `em`: one mark for a screen and for a line. */
+.dc-loading-mark {
+  --dc-loading-stroke: 1.5px;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 4em;
+  height: 3em;
+  font-size: 16px;
+}
+
+.dc-loading-mark > * {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.dc-loading-mark-card {
+  width: 1.875em;
+  height: 1.25em;
+  border: var(--dc-loading-stroke) solid var(--dc-selection);
+  border-radius: 0.3em;
+}
+
+.dc-loading-mark-card:first-child {
+  top: 0;
+  left: 0;
+}
+
+.dc-loading-mark-card:last-child {
+  right: 0;
+  bottom: 0;
+  border-color: var(--dc-text-faint);
+}
+
+/* The wire leaves the first card's foot and meets the second at its middle, as the mark's does. */
+.dc-loading-mark-down,
+.dc-loading-mark-across {
+  left: calc(0.9375em - var(--dc-loading-stroke) / 2);
+  background: var(--dc-selection);
+  border-radius: var(--dc-loading-stroke);
+}
+
+.dc-loading-mark-down {
+  top: 1.25em;
+  width: var(--dc-loading-stroke);
+  height: calc(1.125em + var(--dc-loading-stroke) / 2);
+  transform-origin: top;
+}
+
+.dc-loading-mark-across {
+  top: calc(2.375em - var(--dc-loading-stroke) / 2);
+  width: calc(1.1875em + var(--dc-loading-stroke) / 2);
+  height: var(--dc-loading-stroke);
+  transform-origin: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dc-loading-mark > * {
+    animation: 1800ms var(--dc-ease-in-out) infinite both;
+  }
+
+  .dc-loading-mark-card:first-child {
+    animation-name: dc-loading-card-a;
+  }
+
+  .dc-loading-mark-down {
+    animation-name: dc-loading-down;
+  }
+
+  .dc-loading-mark-across {
+    animation-name: dc-loading-across;
+  }
+
+  .dc-loading-mark-card:last-child {
+    animation-name: dc-loading-card-b;
+  }
+}
+
+/* One timeline per part on the same 1.8s loop: each arrives in its turn, the wire before the card
+   it reaches (the order a connector draws in everywhere else), all hold, all fade together, and the
+   empty beat before the loop restarts reads as turning the page. */
+@keyframes dc-loading-card-a {
+  0% { opacity: 0; transform: translateY(0.18em); }
+  20%, 78% { opacity: 1; transform: none; }
+  92%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes dc-loading-down {
+  0%, 18% { opacity: 0; transform: scaleY(0); }
+  19% { opacity: 1; transform: scaleY(0); }
+  34%, 78% { opacity: 1; transform: none; }
+  92%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes dc-loading-across {
+  0%, 33% { opacity: 0; transform: scaleX(0); }
+  34% { opacity: 1; transform: scaleX(0); }
+  48%, 78% { opacity: 1; transform: none; }
+  92%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes dc-loading-card-b {
+  0%, 46% { opacity: 0; transform: translateX(-0.18em); }
+  62%, 78% { opacity: 1; transform: none; }
+  92%, 100% { opacity: 0; transform: none; }
+}
+
+@keyframes dc-loading-shown {
+  to {
+    opacity: 1;
+  }
+}
+
+/* A whole screen still arriving (`DrawingLoader`): the canvas ground, then the mark. Nothing but the
+   ground shows for the first beat; a sign that flashes for a fast load is worse than none. */
 .dc-editor-loading {
   display: grid;
   place-items: center;
 }
 
-.dc-drawing-loader {
-  overflow: visible;
+.dc-editor-loading .dc-loading-mark {
   opacity: 0;
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
-.dc-drawing-loader-card {
-  stroke: var(--dc-text-faint);
-  stroke-width: 1.25;
+/* A part of a screen still arriving (`Loading`): the mark at the height of the words it sits
+   before, in whatever line they are already set, so no place that says it is waiting is laid out
+   again to say so. */
+.dc-loading-mark[data-size='line'] {
+  --dc-loading-stroke: 1.25px;
+  margin-inline-end: 9px;
+  font-size: 5px;
+  vertical-align: -2px;
 }
 
-.dc-drawing-loader-wire,
-.dc-drawing-loader-head {
-  stroke: var(--dc-selection);
-  stroke-width: 1.5;
+/* What a diagram arrives behind (`ui/common/OpeningVeil.tsx`): the canvas ground fades in over
+   the screen being left, which is replaced only once it is covered (`store/openingCover.ts` waits
+   out this same `--dc-dur-fast`), stays while the editor is put together underneath, and dissolves
+   once the canvas is drawn. Leaving and arriving both fade; neither is a cut.
+   Under any dialog, so one opened over an arriving diagram (an invitation being accepted) stays in
+   front. It is paint only and never takes the pointer: what is under it answers exactly as it did
+   before there was a veil, so neither the wait nor the dissolve holds anyone back. */
+.dc-opening-veil {
+  position: fixed;
+  inset: 0;
+  z-index: var(--dc-z-veil);
+  display: grid;
+  place-items: center;
+  background: var(--dc-canvas);
+  pointer-events: none;
+}
+
+/* The mark and the name wait a beat before they show, as the screen loader does: an open that is
+   ready at once is the ground and a dissolve, with nothing flashed in between. */
+.dc-opening-card {
+  display: grid;
+  justify-items: center;
+  max-width: min(560px, 80vw);
+  opacity: 0;
+}
+
+.dc-opening-word {
+  margin: 22px 0 6px;
+  color: var(--dc-text-faint);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* The name as the toolbar will write it a moment later: the same italic serif. */
+.dc-opening-title {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dc-text);
+  font-family: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-size: 22px;
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .dc-drawing-loader {
-  animation: dc-loading-shown 240ms ease-out 300ms forwards;
+  .dc-editor-loading .dc-loading-mark,
+  .dc-opening-card {
+    animation: dc-loading-shown 240ms ease-out var(--dc-dur) forwards;
   }
 
-  .dc-drawing-loader > * {
-  stroke-dasharray: 1 1;
-  stroke-dashoffset: 1;
-  animation: 1800ms var(--dc-ease-in-out) 300ms infinite;
+  .dc-opening-veil {
+    animation: dc-opening-in var(--dc-dur-fast) ease-out both;
   }
 
-  .dc-drawing-loader-card:nth-of-type(1) {
-  animation-name: dc-loading-card-a;
-  }
-
-  .dc-drawing-loader-card:nth-of-type(2) {
-  animation-name: dc-loading-card-b;
-  }
-
-  .dc-drawing-loader-wire {
-  animation-name: dc-loading-wire;
-  }
-
-  .dc-drawing-loader-head {
-  animation-name: dc-loading-head;
+  .dc-opening-veil[data-leaving] {
+    animation: dc-opening-out var(--dc-dur-slow) var(--dc-ease-out) forwards;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dc-drawing-loader {
-  animation: dc-loading-shown 1ms linear 300ms forwards;
+  .dc-editor-loading .dc-loading-mark,
+  .dc-opening-card {
+    animation: dc-loading-shown 1ms linear var(--dc-dur) forwards;
+  }
+
+  .dc-opening-veil[data-leaving] {
+    visibility: hidden;
   }
 }
 
-@keyframes dc-loading-shown {
+@keyframes dc-opening-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dc-opening-out {
   to {
-  opacity: 1;
+    opacity: 0;
   }
-}
-
-/* One timeline per stroke on the same 1.8s loop: each draws in its turn, all hold, all fade
-   together, and the empty beat before the loop restarts reads as turning the page. A stroke waiting
-   its turn is transparent too — a round cap on an undrawn dash would still leave a dot. */
-@keyframes dc-loading-card-a {
-  0% { stroke-dashoffset: 1; opacity: 0; }
-  24%, 78% { stroke-dashoffset: 0; opacity: 1; }
-  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
-}
-
-@keyframes dc-loading-card-b {
-  0%, 16% { stroke-dashoffset: 1; opacity: 0; }
-  40%, 78% { stroke-dashoffset: 0; opacity: 1; }
-  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
-}
-
-@keyframes dc-loading-wire {
-  0%, 40% { stroke-dashoffset: 1; opacity: 0; }
-  58%, 78% { stroke-dashoffset: 0; opacity: 1; }
-  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
-}
-
-@keyframes dc-loading-head {
-  0%, 56% { stroke-dashoffset: 1; opacity: 0; }
-  64%, 78% { stroke-dashoffset: 0; opacity: 1; }
-  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
 }
 
 /* ── The Pencil in the create rail ───────────────────────────────────────────────────────────────
@@ -7332,8 +7598,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
 }
 
 .dc-ink-swatch:focus-visible,
-.dc-ink-size:focus-visible,
-.dc-ink-choice:focus-visible {
+.dc-ink-size:focus-visible {
   outline: 2px solid var(--dc-selection);
   outline-offset: -2px;
 }
@@ -7345,7 +7610,7 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   border-radius: 50%;
   background: var(--dc-ink-swatch);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dc-text) 18%, transparent);
-  transition: transform 120ms var(--dc-ease-out);
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
 }
 
 /* The ink in hand: a ring of the rail's own paper, then the selection colour, round the dot. */
@@ -7383,116 +7648,6 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   white-space: nowrap;
 }
 
-/* The suggestion strip's buttons. */
-.dc-ink-choice {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  padding: 0 9px 0 7px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: color-mix(in srgb, var(--dc-text) 62%, transparent);
-  font: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 120ms var(--dc-ease-out), color 120ms var(--dc-ease-out);
-}
-
-.dc-ink-choice:hover {
-  background: color-mix(in srgb, var(--dc-text) 7%, transparent);
-  color: var(--dc-text);
-}
-
-.dc-ink-choice[data-active='true'] {
-  background: var(--dc-selection-soft);
-  color: var(--dc-selection);
-  font-weight: 600;
-}
-
-.dc-ink-suggestion .dc-ink-sep {
-  flex: none;
-  width: 1px;
-  height: 18px;
-  margin: 0 2px;
-  background: var(--dc-border);
-}
-
-/* ── Smart Ink's offer ───────────────────────────────────────────────────────────────────────────
-   `ui/Editor/ink/InkSuggestionPopover.tsx`: a strip beside the drawing — what it became and what
-   else it could be. Screen space, like every canvas popover, so it keeps its size at any zoom. */
-.dc-ink-suggestion {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: var(--dc-z-popover);
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  padding: 3px;
-  border: 1px solid var(--dc-border);
-  border-radius: 12px;
-  background: var(--dc-surface);
-  box-shadow: var(--dc-shadow-panel);
-  pointer-events: all;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .dc-ink-suggestion {
-    animation: dc-ink-suggestion-in 200ms var(--dc-ease-out) 120ms both;
-  }
-}
-
-@keyframes dc-ink-suggestion-in {
-  from {
-    opacity: 0;
-  }
-}
-
-.dc-ink-suggestion .dc-ink-choice {
-  height: 26px;
-  font-size: 11.5px;
-}
-
-.dc-ink-suggestion .dc-tool-glyph {
-  width: 15px;
-  height: 15px;
-}
-
-/* The suggested choice, while nothing is chosen yet: a quiet dot beside its name. */
-.dc-ink-suggestion[data-mode='offer'] .dc-ink-choice[data-recommended='true']::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--dc-selection);
-}
-
-.dc-ink-suggestion-lead {
-  padding: 0 6px 0 8px;
-  color: var(--dc-text-faint);
-  font-family: var(--dc-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.dc-ink-choice-count {
-  min-width: 15px;
-  padding: 0 4px;
-  border-radius: var(--dc-radius-pill);
-  background: color-mix(in srgb, currentColor 14%, transparent);
-  font-size: 10px;
-  line-height: 15px;
-  text-align: center;
-}
-
-.dc-ink-keep {
-  color: var(--dc-text-faint);
-}
-
 /* ------------------------------------------------------- touch targets -- */
 
 /* A finger needs about 40px where a mouse is happy with 24–28, so chrome grows on a coarse pointer
@@ -7507,25 +7662,8 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
     min-width: 40px;
   }
 
-  .dc-status {
-    min-height: 48px;
-  }
+  /* The status corners' share is in `ui/Editor/ambient/ambient.css`. */
 
-  .dc-status .dc-button,
-  .dc-status button.dc-zoom-value,
-  .dc-status button.dc-status-outage,
-  .dc-status button.dc-status-open-points,
-  .dc-status button.dc-status-level {
-    min-height: 40px;
-  }
-
-  .dc-status button.dc-zoom-value {
-    min-width: 48px;
-  }
-
-  .dc-save-conflict .dc-button {
-    height: 40px;
-  }
 
   /* Presentation's step marks: the strip scrolls sideways if a dozen no longer fit. */
   .dc-present-tick {
@@ -7534,67 +7672,3 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   }
 }
 
-/* Under a finger the cluster's 40px controls leave no room beside even "Saved locally" on a phone, so
-   the bar wraps there whatever the save says: the message on its own line, the cluster at the end of
-   the next. */
-@media (pointer: coarse) and (max-width: 720px) {
-  .dc-status {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-
-  .dc-status-left {
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-  }
-
-  .dc-status-right {
-    margin-left: auto;
-  }
-}
-
-/* The quiet save mark (`StatusBar.tsx`'s SaveMark): a lock while saved, its words for a moment after
-   a save and then only for a screen reader; a soft dot while work waits to be written. */
-.dc-save-word {
-  transition: opacity 400ms var(--dc-ease-out);
-}
-
-.dc-save-word[data-recede='fading'] {
-  opacity: 0;
-}
-
-.dc-save-word[data-recede='hidden'] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.dc-save-dot {
-  width: 6px;
-  height: 6px;
-  margin: 0 4px;
-  border-radius: var(--dc-radius-pill);
-  background: var(--dc-text-faint);
-}
-
-.dc-save-dot[data-busy='true'] {
-  animation: dc-save-breathe 1.1s var(--dc-ease-in-out) infinite;
-}
-
-@keyframes dc-save-breathe {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dc-save-dot[data-busy='true'] {
-    animation: none;
-  }
-  .dc-save-word {
-    transition: none;
-  }
-}

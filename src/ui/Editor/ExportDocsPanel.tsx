@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { Placement } from '../../export/docs/markdown';
 import { SegmentedControl } from '../common/SegmentedControl';
 import { Icon } from '../common/Icon';
+import { ShareSourcesOption } from '../common/ShareSourcesOption';
 import type { DocsPublishing } from './useDocsPublishing';
 
 function placementKey(placement: Placement): string {
@@ -60,7 +61,7 @@ function standing(docs: DocsPublishing): { tone: Tone; badge: string; detail?: s
   return { tone: 'warn', badge: 'Out of date' };
 }
 
-export function ExportDocsPanel({ docs }: { docs: DocsPublishing }) {
+export function ExportDocsPanel({ docs, sources }: { docs: DocsPublishing; /** Present only for a download of a diagram that cites or lists a source: whether the copy in the archive carries those references. */ sources?: { checked: boolean; onChange: (checked: boolean) => void } }) {
   const said = standing(docs);
   const headings = docs.headings;
   const following = docs.target.kind === 'file' && docs.sync;
@@ -161,6 +162,14 @@ export function ExportDocsPanel({ docs }: { docs: DocsPublishing }) {
               ))}
               <option value="end">End of file</option>
             </select>
+          </>
+        )}
+
+        {/* The download holds a copy of the diagram beside its pictures: the one thing here that can carry references. */}
+        {docs.target.kind === 'bundle' && sources && (
+          <>
+            <span className="dc-export-label dc-export-label-top" aria-hidden="true">Sources</span>
+            <ShareSourcesOption checked={sources.checked} disabled={docs.busy} onChange={sources.onChange} />
           </>
         )}
 

@@ -1,13 +1,14 @@
 import type { DraftEdge, DraftNode } from '../document/types';
-import { commandsFor, companionCommand, edgeCommands, multiCommands, nodeCommands, openPointCommands } from './registry';
+import { commandsFor, edgeCommands, multiCommands, nodeCommands, openPointCommands } from './registry';
 import type { Command, CommandContext } from './types';
 
 /**
- * Help-screen infrastructure only — never part of the real dispatch path (`EditorScreen.tsx`'s
- * `useKeyboard` switch stays the one place a key is actually bound to an action). This exists so
- * `ShortcutSheet.tsx` can show a command's real shortcut string by reading `Command.shortcut` —
- * the same field the palette and context menu already render as `<kbd>` chips — instead of a
- * second, hand-typed copy that can silently drift from it.
+ * The built-in keys, read off the registry — never a second place a key is bound to an action
+ * (`EditorScreen.tsx`'s `useKeyboard` switch stays the one place a built-in key does anything). This
+ * exists so `ShortcutSheet.tsx` can show a command's real shortcut string by reading
+ * `Command.shortcut` — the same field the palette and context menu already render as `<kbd>` chips —
+ * instead of a second, hand-typed copy that can silently drift from it. `keymap.ts` reads the same
+ * catalogue to know which command a key belongs to before the person gives it to another.
  *
  * A command's presence in `commandsFor`/`nodeCommands`/`edgeCommands`/`multiCommands` is
  * state-dependent (`undo` only exists once there's history to undo, `paste` only once the
@@ -84,7 +85,6 @@ function buildFixtureContext(selection: { nodes: string[]; edges: string[] }): C
     continuationDismissals: new Set(),
     // A chosen stroke, so the sketch commands and their keys are in the catalogue too.
     inkSelection: ['shortcut-fixture-ink'],
-    inkPrefs: { smart: false },
   };
   return {
     editor,
@@ -136,8 +136,12 @@ export interface ShortcutEntry {
   title: string;
 }
 
+/** Every command a fixture pass reached, by id, keyed or not: what a chosen key's row is named by. */
+const titles = new Map<string, string>();
+
 function record(map: Map<string, ShortcutEntry>, commands: Command[]): void {
   for (const command of commands) {
+    if (!titles.has(command.id)) titles.set(command.id, command.title);
     if (command.shortcut) map.set(command.id, { shortcut: command.shortcut, title: command.title });
   }
 }
@@ -150,9 +154,6 @@ function buildCatalog(): ReadonlyMap<string, ShortcutEntry> {
   // No selection: presets, starters, flow/view/canvas commands (undo/redo/paste all made visible
   // by the fixture's primed history + clipboard above).
   record(map, commandsFor(buildFixtureContext({ nodes: [], edges: [] })));
-  // Desktop-only, so absent from the fixture's command list; its key is still the command's own.
-  // The help screen shows its row on the desktop only (`desktopOnly` in `shortcutSections.ts`).
-  record(map, [companionCommand(buildFixtureContext({ nodes: [], edges: [] }))]);
 
   const nodeCtx = buildFixtureContext({ nodes: [NODE_A.id], edges: [] });
   record(map, nodeCommands(nodeCtx, NODE_A));
@@ -195,6 +196,12 @@ export function shortcutFor(commandId: string): string | undefined {
 export function titleFor(commandId: string): string | undefined {
   cache ??= buildCatalog();
   return cache.get(commandId)?.title;
+}
+
+/** The title of any command the fixture reaches, with a built-in key or without one. */
+export function commandTitle(commandId: string): string | undefined {
+  cache ??= buildCatalog();
+  return titles.get(commandId);
 }
 
 /** Every `{id, {shortcut, title}}` pair this module was able to derive —

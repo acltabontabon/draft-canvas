@@ -26,14 +26,14 @@ keyed by:
 | `queue` / `topic` / `stream` | Queue shape with that `queueKind` |
 | `deadLetter` | Queue with `deliveryRole: 'dead-letter'` (what **Add DLQ** creates) |
 | `artifact` | Artifact shape, `artifactKind: 'file'` |
-| `config` / `secret` / `certificate` | Artifact with that `artifactKind` |
+| `config` / `secret` / `certificate` / `package` / `schema` / `policy` / `model` | Artifact with that `artifactKind` |
 | `junction` | Junction (ellipse) shape |
 | `generic` | Every other shape (text, note, code, group): no rules apply |
 
 A pairing without its own row borrows one (`capabilityFor`):
 
-- `loadBalancer` and `proxy` read as `gateway`, and `config`, `secret` and `certificate` as
-  `artifact` (`baseCategory`); only their captions differ.
+- `loadBalancer` and `proxy` read as `gateway`, and `config`, `secret`, `certificate`, `package`,
+  `schema`, `policy` and `model` as `artifact` (`baseCategory`); only their captions differ.
 - `external`, `worker`, `scheduler`, `gateway` and `component` fold to `service`; `agent` and
   `device` to `actor`; `stream` to `topic`; `deadLetter` to `queue`. `artifact` and `port` never
   fold.
@@ -125,8 +125,8 @@ is sparse on purpose: a pairing with no entry (Queue → Queue, Actor → Databa
 A caption reads *source, verb, target*. When the arrow starts at the verb's object, the caption
 turns passive (`relationLabel` in `src/document/edgeSemantics.ts`): Database → Service reads "read
 by", Queue → Worker "consumed by". Captions are display only: `semantic` is never rewritten, and a
-typed label always wins. Sequence export sends a passive connector from its far end with the active
-caption (`Worker ->> Queue: consumes from`).
+typed label always wins. A flow drawn as a sequence sends a passive connector from its far end with
+the active caption (Worker to Queue, "consumes from").
 
 ## Two independent vocabularies
 
@@ -145,9 +145,9 @@ at once.
 
 Inference looks through a Junction, including chained Junctions, to what feeds it:
 `Service → Junction → Database` still infers `readsWrites`. A side with no single category resolves
-to `junction`, with the unrestricted vocabulary. Sequence export flattens `A → Junction → B` into one
-message (`resolveJunctionEndpoint`); the Junction is a participant only when its side is ambiguous
-or dangling.
+to `junction`, with the unrestricted vocabulary. A flow drawn as a sequence flattens
+`A → Junction → B` into one message (`resolveJunctionEndpoint`); the Junction is a participant only
+when its side is ambiguous or dangling.
 
 A link between Junctions (`DraftNode.link`) is not a connector and is never looked through: nothing
 is inferred across it, no flow steps over it, an outage walk stops at each Junction, and sequence
@@ -194,9 +194,18 @@ pairing the matrix does not offer, or marks unusual, is dropped.
 - Medium ones show only when asked with `]` / `[`, or in the picker a connector dropped on empty
   canvas opens.
 - The `service-*`, `actor-*`, `person-*` and `component-*` rules (`surfaces: 'invoke'`) appear only
-  when asked from the keyboard.
+  when asked from the keyboard. `service-queue-worker` is the exception: it is in the picker too,
+  after the standing choices, since it adds two shapes.
+- `service-queue-worker` completes a Queue instead of drawing one when the Service already sends work
+  to exactly one Queue that nothing consumes from, whichever way the consumer is drawn. Its pill then
+  reads "Worker for" that Queue.
+- `service-data-store` and `component-data-store` suggest SQL or NoSQL only when at least two of the
+  view's Data Stores are that kind and they are more than half of all of them; otherwise Generic. The
+  shape is marked `kindOrigin: 'inferred'`.
 
-The Reason column is each suggestion's tooltip and screen-reader text.
+The Reason column is each suggestion's tooltip and screen-reader text. A suggestion that took
+something from the drawing adds one more line saying what: "SQL, like 2 of the 3 Data Stores in
+this view."
 
 <!-- continuation-rules:start — generated from `src/continuation/rules.ts`; `tests/continuation.test.ts` fails on drift -->
 | Rule | Tier | Adds | Reason |
@@ -222,6 +231,7 @@ The Reason column is each suggestion's tooltip and screen-reader text.
 | `service-service` | secondary | Service | Call another service. |
 | `service-cache` | secondary | Cache | Keep hot reads close. |
 | `service-external` | secondary | External System | Call a system outside this one. |
+| `service-queue-worker` | secondary | Queue → Worker | Hand work to a queue, and the worker that processes it. |
 | `service-search-index` | secondary | Search Index | Queries its data store can’t answer. |
 | `worker-indexes` | secondary | Search Index | This worker doesn’t index anything yet. |
 | `actor-gateway` | secondary | Gateway | Requests usually enter through a gateway. |

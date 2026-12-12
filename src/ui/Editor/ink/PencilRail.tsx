@@ -1,5 +1,4 @@
 import type { InkColor } from '../../../document/types';
-import { cancelSmartInk, flushSmartInk } from '../../../canvas/inkSession';
 import { inkColor, INK_SIZES } from '../../../render/ink';
 import { useUiStore, type InkSizeName, type PencilTool } from '../../../store/uiStore';
 import { useThemeValue } from '../../../theme/useTheme';
@@ -16,23 +15,15 @@ const SIZES: Array<{ id: InkSizeName; name: string }> = [
   { id: 'l', name: 'Bold' },
 ];
 
-type Mode = 'sketch' | 'smart' | 'highlighter' | 'eraser';
-
-const MODES: Array<{ id: Mode; label: string; glyph: string; key?: string; description: string }> = [
-  { id: 'sketch', label: 'Sketch', glyph: 'pencil', key: 'P', description: 'Freehand ink that stays exactly as drawn.' },
-  {
-    id: 'smart',
-    label: 'Smart ink',
-    glyph: 'smart',
-    description: 'Rough boxes, circles, cylinders and arrows become real shapes and connectors. Anything else stays ink. P switches between Sketch and Smart ink.',
-  },
+const TOOLS: Array<{ id: PencilTool; label: string; glyph: string; key: string; description: string }> = [
+  { id: 'pen', label: 'Sketch', glyph: 'pencil', key: 'P', description: 'Freehand ink that stays exactly as drawn.' },
   { id: 'highlighter', label: 'Highlight', glyph: 'highlighter', key: 'H', description: 'A broad, see-through marker for emphasis.' },
   { id: 'eraser', label: 'Erase', glyph: 'eraser', key: 'E', description: 'Drag across strokes to take them away. Shapes are never erased.' },
 ];
 
 /**
  * The Pencil, unfolded in the create rail. While it is in hand the rail holds what drawing needs —
- * the four ways to draw, then the ink and the width for the one in hand — in place of the shapes,
+ * its three tools, then the ink and the width for the one in hand — in place of the shapes,
  * which come back when Select (or Esc) puts the Pencil down. One toolbar that changes with the tool,
  * never a second bar under it.
  *
@@ -45,16 +36,6 @@ export function PencilRail({ tool }: { tool: PencilTool }) {
   const setInkPrefs = useUiStore((state) => state.setInkPrefs);
   const theme = useThemeValue();
 
-  const mode: Mode = tool === 'pen' ? (prefs.smart ? 'smart' : 'sketch') : tool;
-  const choose = (next: Mode) => {
-    const nextTool: PencilTool = next === 'sketch' || next === 'smart' ? 'pen' : next;
-    if (next === 'sketch' && prefs.smart) {
-      cancelSmartInk();
-      setInkPrefs({ smart: false });
-    } else if (next === 'smart' && !prefs.smart) setInkPrefs({ smart: true });
-    else if (nextTool !== 'pen') flushSmartInk();
-    setPencil(nextTool);
-  };
   const highlighting = tool === 'highlighter';
   const colors = highlighting ? HIGHLIGHTER_COLORS : PEN_COLORS;
   const color = highlighting ? prefs.highlighterColor : prefs.penColor;
@@ -63,25 +44,23 @@ export function PencilRail({ tool }: { tool: PencilTool }) {
   return (
     <>
       <div className="dc-create-family dc-pencil-family" data-family="pencil">
-        {MODES.map((option) => (
+        {TOOLS.map((option) => (
           <Tooltip key={option.id} content={{ title: option.label, description: option.description, shortcut: option.key }}>
             {(tip) => (
               <Button
                 variant="ghost"
                 className="dc-tool"
-                active={mode === option.id}
-                aria-pressed={mode === option.id}
+                active={tool === option.id}
+                aria-pressed={tool === option.id}
                 aria-label={option.label}
-                onClick={() => choose(option.id)}
+                onClick={() => setPencil(option.id)}
                 {...tip}
               >
                 <ToolGlyph id={option.glyph} />
                 <span className="dc-tool-name">{option.label}</span>
-                {option.key && (
-                  <span className="dc-tool-key" aria-hidden="true">
-                    {option.key}
-                  </span>
-                )}
+                <span className="dc-tool-key" aria-hidden="true">
+                  {option.key}
+                </span>
               </Button>
             )}
           </Tooltip>

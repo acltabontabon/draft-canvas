@@ -161,9 +161,10 @@ function evaluate(doc: DraftDocument, nb: Neighborhood, rule: ContinuationRule):
       tier: rule.tier,
       confidence,
       score: 0,
-      label: rule.label,
-      actionLabel: `Add ${rule.label}`,
+      label: rule.labelFor?.(nb) ?? rule.label,
+      actionLabel: `Add ${rule.labelFor?.(nb) ?? rule.label}`,
       reason: rule.reason,
+      ...withBasis(rule.basis?.(nb)),
       fragment,
       branches: rule.branches,
       anchorId: nb.node.id,
@@ -228,3 +229,5 @@ function hasEquivalent(doc: DraftDocument, nb: Neighborhood, fragment: Fragment)
     return semantic !== undefined && nb.out.some(({ edge }) => edge.semantic === semantic);
   });
 }
+
+const withBasis = (basis: string | undefined) => (basis ? { basis } : {});

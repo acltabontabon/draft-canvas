@@ -22,6 +22,13 @@ test('real MCP sidecar: create smart attachments, render them, and accept a prop
   try {
     const created = await client.call('create_diagram', { requestId: 'nearby-create', ...nearbyServicesRequest() });
     expect(created.ok).toBe(true);
+    // A picture of what was drawn comes back with the receipt, as image content: the PNG itself is
+    // not in the receipt, only its size.
+    expect(created.images).toHaveLength(1);
+    expect(created.images[0]!.mimeType).toBe('image/png');
+    expect(created.images[0]!.data.startsWith('iVBORw0KGgo')).toBe(true);
+    expect(created.value.data).toBeUndefined();
+    expect(created.value.picture).toEqual({ width: expect.any(Number), height: expect.any(Number) });
     await page.getByRole('button', { name: 'Open file…' }).click();
     await chooseWorkFile(page, 'MCP nearby services');
     await expect(page.locator('.dc-editor')).toBeVisible();
@@ -80,7 +87,8 @@ test('real MCP sidecar: inspect a candidate, commit, submit a semantic proposal,
     await page.locator('.dc-element-inspector').getByRole('button', { name: 'Details' }).click();
     await page.locator('.dc-source-evidence summary').click();
     await expect(page.locator('.dc-source-evidence')).toContainText('src/orders.ts:42');
-    await expect(page.locator('.dc-source-evidence')).toContainText('Observed');
+    // `basis: 'observed'` is worded as how it was obtained: read in source (Connected Sources).
+    await expect(page.locator('.dc-source-evidence')).toContainText('read in source');
     await page.screenshot({ path: test.info().outputPath('mcp-source-evidence.png') });
     await page.keyboard.press('Escape');
     const diagramId = 'd_mcp00000001';
@@ -142,8 +150,8 @@ test('real MCP sidecar: inspect a candidate, commit, submit a semantic proposal,
 });
 
 
-for (const local of [false, true]) {
-  test(`real ${local ? 'local receipt confirmation' : 'MCP dispatcher'} renames without a read, preserves the file and supports undo`, async ({ page }) => {
+{
+  test('real MCP dispatcher renames without a read, preserves the file and supports undo', async ({ page }) => {
     await installMockShell(page);
     await page.goto('/');
     const handle = await page.evaluate(async () => {
@@ -159,23 +167,14 @@ for (const local of [false, true]) {
     const connection = await connect(page, handle);
     try {
       const before = JSON.parse((await connection.file())!.text);
-      expect(connection.client.schemaBytes).toBeLessThanOrEqual(700);
+      // Every operation is offered as a tool of its own now (`tests/agent/schema.test.ts` holds the
+      // catalog's size); the dispatcher this journey calls is no longer listed, and still answers.
+      expect(connection.client.schemaBytes).toBeLessThanOrEqual(18_800);
       const args = { diagramId: 'd_mcp00000001', requestId: randomUUID(), from: 'Orders API', to: 'Checkout API' };
-      if (local) {
-        const events = await connection.localRename(args);
-        expect(events).toEqual([
-          { type: 'tool-call', id: 'final-edit', tool: 'update_diagram', status: 'in-progress' },
-          { type: 'tool-call-update', id: 'final-edit', status: 'completed', error: null },
-          { type: 'message-chunk', text: 'Renamed the shape and saved the diagram. You can undo it in the editor.' },
-          { type: 'stopped', reason: { kind: 'end-turn' }, summary: null, costMicroUsd: null, usage: null },
-        ]);
-        expect(connection.client.records).toEqual([]);
-      } else {
-        const renamed = await connection.client.call('diagram_tool', { tool: 'rename_element', args });
-        expect(renamed.ok, JSON.stringify(renamed.value)).toBe(true);
-        expect(renamed.value).toMatchObject({ applied: true, persisted: true, state: 'saved', undo: 'editor', updated: 1 });
-        expect(connection.client.records.map(record => record.tool)).toEqual(['diagram_tool']);
-      }
+      const renamed = await connection.client.call('diagram_tool', { tool: 'rename_element', args });
+      expect(renamed.ok, JSON.stringify(renamed.value)).toBe(true);
+      expect(renamed.value).toMatchObject({ applied: true, persisted: true, state: 'saved', undo: 'editor', updated: 1 });
+      expect(connection.client.records.map(record => record.tool)).toEqual(['diagram_tool']);
       const after = JSON.parse((await connection.file())!.text);
       const expected = structuredClone(before);
       expected.nodes.find((node: { id: string }) => node.id === 'api').text = 'Checkout API';

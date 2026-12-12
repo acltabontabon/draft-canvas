@@ -1,8 +1,10 @@
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { serializeDocument } from '../../src/export/project';
 import { createDocument, createNode } from '../../src/document/factory';
 import { DesktopError } from '../../src/desktop/api';
 import { __resetAgentWrites, confirmWrite, rememberPendingWrite } from '../../src/desktop/agentWrites';
+import { __resetSourcesDbForTests, readSource, writeScope } from '../../src/sources/storage';
 import { createHarness, decoder, documentText, type Harness } from './harness';
 
 let h: Harness;
@@ -10,6 +12,9 @@ let h: Harness;
 beforeEach(() => {
   h = createHarness();
   __resetAgentWrites();
+  // A device with nothing kept on it, and no database left half-open by a test that stopped the clock.
+  globalThis.indexedDB = new IDBFactory();
+  __resetSourcesDbForTests();
 });
 
 afterEach(() => {
@@ -379,6 +384,128 @@ describe('Save As', () => {
   });
 });
 
+describe('connected sources follow the working copy', () => {
+  it('says which document is open with what the shell gave for it, never the id inside the file', async () => {
+    expect(h.controller.sourceDocument()).toBeNull();
+    await openFile('plan');
+    const file = h.controller.sourceDocument()!;
+    expect(file.doc).toEqual({ handle: expect.stringMatching(/^h_/) });
+    expect(file.key).toMatch(/^copy_[0-9a-f]{40}$/);
+    await h.controller.newQuickDraft();
+    const draft = h.controller.sourceDocument()!;
+    expect(draft.doc).toEqual({ draft: expect.stringMatching(/^q_/) });
+    expect(draft.key).not.toBe(file.key);
+  });
+
+  it('carries a draft\'s connections to the file it is saved to, before the draft is discarded', async () => {
+    await h.controller.newQuickDraft();
+    const draft = h.controller.sourceDocument()!;
+    const draftId = (draft.doc as { draft: string }).draft;
+    await writeScope(draft.key, 'src_a', 'orders');
+    h.edit(edited());
+    h.saveAsTo({ name: 'shop', displayPath: '~/work/shop.draftcanvas' });
+    /** What the page kept under the file's key at the moment the draft's recovery entry went. */
+    let keptAtDiscard: string | undefined;
+    h.api.recoveryDiscard.mockImplementation(async () => {
+      keptAtDiscard = (await readSource(h.controller.sourceDocument()!.key, 'src_a'))?.scope;
+    });
+
+    await h.controller.saveAs();
+
+    const saved = h.controller.sourceDocument()!;
+    // The save itself says which draft became the file: the shell carries the connections inside
+    // that one command, and the page has no call of its own that moves them.
+    expect(h.api.saveAs.mock.calls[0]![3]).toBe(draftId);
+    expect(h.api).not.toHaveProperty('sourceFollow');
+    // What the page kept for the draft is the file's now, and was before the draft was discarded.
+    expect(keptAtDiscard).toBe('orders');
+    expect((await readSource(saved.key, 'src_a'))?.scope).toBe('orders');
+    expect(await readSource(draft.key, 'src_a')).toBeNull();
+  });
+
+  it('lets go of what the page kept for a draft that is discarded', async () => {
+    await h.controller.newQuickDraft();
+    const draft = h.controller.sourceDocument()!;
+    await writeScope(draft.key, 'src_a', 'orders');
+    h.edit(edited('Quick Draft'));
+    await h.controller.returnHome();
+    await h.settle();
+    const [entry] = h.store.getSnapshot().recovery;
+    expect((await readSource(draft.key, 'src_a'))?.scope).toBe('orders');
+
+    h.answer(0);
+    await h.controller.discardRecovery(entry!.id);
+
+    expect(h.recovery.size).toBe(0);
+    expect(await readSource(draft.key, 'src_a')).toBeNull();
+  });
+
+  it('gives another diagram saved where one was nothing the first one kept', async () => {
+    await openFile('plan');
+    const first = h.controller.sourceDocument()!;
+    await writeScope(first.key, 'src_a', 'orders');
+    expect((await readSource(first.key, 'src_a'))?.scope).toBe('orders');
+
+    // The file is replaced outside the app by another diagram: the same place, another document.
+    await openFile('plan');
+    const second = h.controller.sourceDocument()!;
+    expect(second.key).toBe(first.key);
+    expect(await readSource(second.key, 'src_a')).toBeNull();
+  });
+
+  it('keeps what a diagram kept when the same diagram is opened again', async () => {
+    const handle = await openFile('plan');
+    const key = h.controller.sourceDocument()!.key;
+    await writeScope(key, 'src_a', 'orders');
+    await openFile('other');
+    await h.controller.openHandle(handle);
+    await h.settle();
+    expect(h.controller.sourceDocument()!.key).toBe(key);
+    expect((await readSource(key, 'src_a'))?.scope).toBe('orders');
+  });
+
+  it('says whether the person agreed to the editor that was asked for', async () => {
+    await h.controller.start();
+    expect(await h.controller.setSourceEditor('vscode')).toBe('confirmed');
+    expect(h.store.getSnapshot().settings?.sourceEditor).toBe('vscode');
+
+    // They said no in the shell's own dialog: the setting comes back as it was.
+    h.api.settingsSet.mockImplementationOnce(async () => ({ closeBehavior: 'ask' as const, autoCheckUpdates: true, sourceEditor: 'vscode' as const }));
+    expect(await h.controller.setSourceEditor('zed')).toBe('declined');
+    expect(h.store.getSnapshot().settings?.sourceEditor).toBe('vscode');
+  });
+
+  it('gives a file saved as another file none of the original\'s connections', async () => {
+    await openFile('plan');
+    const original = h.controller.sourceDocument()!;
+    await writeScope(original.key, 'src_a', 'orders');
+    h.edit(edited());
+    h.saveAsTo({ name: 'copy', displayPath: '~/work/copy.draftcanvas' });
+
+    await h.controller.saveAs();
+
+    const copy = h.controller.sourceDocument()!;
+    expect(copy.key).not.toBe(original.key);
+    // No draft is named: the shell carries nothing.
+    expect(h.api.saveAs.mock.calls[0]![3]).toBeUndefined();
+    expect(await readSource(copy.key, 'src_a')).toBeNull();
+    expect((await readSource(original.key, 'src_a'))?.scope).toBe('orders');
+  });
+
+  it('keeps what the page holds for a file it renames', async () => {
+    await openFile('plan');
+    const before = h.controller.sourceDocument()!;
+    await writeScope(before.key, 'src_a', 'orders');
+
+    await h.controller.renameOpenFile('roadmap');
+
+    const after = h.controller.sourceDocument()!;
+    expect(after.key).not.toBe(before.key);
+    await vi.waitFor(async () => expect((await readSource(after.key, 'src_a'))?.scope).toBe('orders'));
+    expect(await readSource(before.key, 'src_a')).toBeNull();
+  });
+});
+
 describe('renaming the open file', () => {
   it('updates the handle, name and path without touching text or dirty state', async () => {
     await openFile('plan');
@@ -523,7 +650,8 @@ describe('Quick Draft', () => {
 
     await h.controller.returnHome();
 
-    expect(doc()).toEqual({ kind: 'quick', dirty: true });
+    // Said once in a dialog, and in the corner for as long as it stays true (`recovery-failing.test.tsx`).
+    expect(doc()).toEqual({ kind: 'quick', dirty: true, recovery: 'failing' });
     expect(h.errors).toEqual([{ title: 'Couldn’t close the document', message: 'The disk is full.' }]);
     await h.controller.returnHome();
     expect(h.recovery.size).toBe(1);
@@ -1028,7 +1156,7 @@ describe('quitting', () => {
     h.hostEvent({ type });
     await h.settle();
 
-    expect(doc()).toEqual({ kind: 'quick', dirty: true });
+    expect(doc()).toEqual({ kind: 'quick', dirty: true, recovery: 'failing' });
     expect(h.api.quitAck.mock.calls.map(([decision]) => decision)).toEqual(['working', 'cancel']);
     expect(h.errors).toEqual([{ title: 'Couldn’t keep the draft', message: 'The disk is full.' }]);
   });
@@ -1222,7 +1350,8 @@ describe('from the app', () => {
     await h.settle();
     expect(h.ui.canvasCommand).not.toHaveBeenCalled();
 
-    h.store.update({ doc: { kind: 'quick', dirty: false } });
+    await h.controller.newQuickDraft();
+    await h.settle();
     for (const command of ['commands', 'arrange', 'find-replace', 'canvas-settings'] as const) h.hostEvent({ type: 'menu', command });
     await h.settle();
     expect(vi.mocked(h.ui.canvasCommand).mock.calls.map(([command]) => command)).toEqual(['commands', 'arrange', 'find-replace', 'canvas-settings']);
@@ -1256,7 +1385,7 @@ describe('a setting or a change on Home the shell refuses', () => {
         'Couldn’t discard the draft',
       ].map((title) => ({ title, message: 'Draft Canvas couldn’t write to its data folder.' })),
     );
-    expect(h.store.getSnapshot().settings).toEqual({ closeBehavior: 'ask', autoCheckUpdates: true });
+    expect(h.store.getSnapshot().settings).toEqual({ closeBehavior: 'ask', autoCheckUpdates: true, sourceEditor: 'none' });
     expect(h.store.getSnapshot().recovery.map((entry) => entry.id)).toEqual([id]);
   });
 });

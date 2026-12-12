@@ -5,6 +5,8 @@ import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../../lib/isEditableTar
 import { count } from '../../lib/plural';
 import { fileOf, useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
+import { authoringNow } from '../../store/authoring';
+import { builtInKeyStands } from '../../commands/keymap';
 import { Button } from '../common/Button';
 import { Modal } from '../common/Modal';
 
@@ -128,8 +130,9 @@ export function FindReplaceHost() {
       const other = event.ctrlKey && !event.metaKey && !event.altKey && (key === 'h' || event.code === 'KeyH');
       if (!mac && !other) return;
       if (isImeKeyEvent(event)) return;
-      if (useUiStore.getState().readOnly) return;
-      if (useEditorStore.getState().mode === 'present') return;
+      // Given another key by the person, or this one given to something else (`commands/keymap.ts`).
+      if (!builtInKeyStands('find-replace')) return;
+      if (!authoringNow()) return;
       if (overlayAboveCanvasIsOpen()) return;
       event.preventDefault();
       setOpen(true);

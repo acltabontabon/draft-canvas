@@ -94,14 +94,18 @@ async function routePoints(page: Page, edgeId: string, fractions: number[], offs
 }
 
 /** A point `pixels` back along the route from where it meets its target: on the arrowhead. */
-/** What the browser has in front at a point: a connector (by id), a node's handle, and its cursor. */
+/**
+ * What the browser has in front at a point: a connector (by id), a node's handle, and its cursor.
+ * The canvas draws pointers of its own (`styles/cursors.css`), each ahead of the system's keyword
+ * it stands in for, so the cursor is told by that keyword: the kind of pointer, whichever is drawn.
+ */
 function underPointer(page: Page, at: { x: number; y: number }) {
   return page.evaluate(({ x, y }) => {
     const top = document.elementFromPoint(x, y);
     return {
       edge: top?.closest('.react-flow__edge')?.getAttribute('data-id') ?? null,
       handle: Boolean(top?.closest('.react-flow__handle')),
-      cursor: top ? getComputedStyle(top).cursor : '',
+      cursor: top ? getComputedStyle(top).cursor.split(',').at(-1)!.trim() : '',
     };
   }, at);
 }

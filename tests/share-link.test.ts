@@ -6,6 +6,7 @@ import { decodeShareLink, encodeShareLink, MAX_SHARE_PAYLOAD_BYTES, sharePayload
 import { copyPreparedShareLink, copyShareLink, SHARE_LINK_COPIED } from '../src/share/copy';
 import { registerDesktopHost } from '../src/host/hostInfo';
 import { PBKDF2_ITERATIONS } from '../src/crypto/passphraseExport';
+import { PRODUCT } from '../src/product';
 
 /**
  * A share link is the whole diagram in a fragment: deflated, base64url-encoded, versioned, capped.
@@ -192,7 +193,9 @@ describe('copyShareLink', () => {
     await copyShareLink(diagram(), notify, undefined, 'separate long passphrase', manual);
     expect(manual).toHaveBeenCalledTimes(1);
     const url = new URL(manual.mock.calls[0]![0]);
-    expect(url.origin).toBe('https://app.draftcanvas.dev');
+    // The desktop app shares to its own channel's editor: Stable from a release, Preview from a
+    // prerelease, whose diagrams the Stable editor may not be able to open (2.0.0-rc.1 was the first).
+    expect(url.origin).toBe(PRODUCT.version.includes('-') ? 'https://preview.draftcanvas.dev' : 'https://app.draftcanvas.dev');
     expect(url.pathname).toBe('/');
     expect(url.hash).toMatch(/^#d=2\./);
     expect(notify).not.toHaveBeenCalled();
