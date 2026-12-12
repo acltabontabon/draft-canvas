@@ -934,7 +934,7 @@ function readEnds(r: Reader, view: DraftDocument, edge: DraftEdge, set: Json, at
   }
   const same = view.edges.filter((e) => e.id !== edge.id && e.source === source && e.target === target);
   if (semantic !== 'compensates' && same.some((candidate) => candidate.semantic !== 'compensates')) {
-    r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${source}" to "${target}"; merge the labels or draw the reverse direction`);
+    r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${source}" to "${target}"; draw it once and tell each exchange in a flow step's caption, or draw the reverse direction`);
     return undefined;
   }
   return { source, target };

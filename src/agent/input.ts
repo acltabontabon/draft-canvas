@@ -757,7 +757,7 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const same = pairs.get(key) ?? [];
     // Recovery actions can share a direction; ordinary relationships still have one line per pair.
     if (spec.semantic !== 'compensates' && same.some((edge) => edge.semantic !== 'compensates')) {
-      r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${from}" to "${to}"; merge the labels, or draw the reverse direction`);
+      r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${from}" to "${to}"; draw it once and tell each exchange in a flow step's caption, or draw the reverse direction`);
       return;
     }
     same.push(spec);

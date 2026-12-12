@@ -16,7 +16,7 @@ import { elsewhereFix, smallestArrange, type QualityReport } from './quality';
 import { planArrange, planTidy, type ArrangePlanResult, type ArrangePreset, type TidyPlanResult } from './layoutPlan';
 import { withDeadline } from './route';
 import { legibilityOf, type Legibility } from './legibility';
-import { changeWarnings, routingAdvice } from './advice';
+import { arrangeAsked, changeWarnings, routingAdvice, type ArrangeAsked } from './advice';
 import { readingDirectionOf } from './arrange';
 import { disturbedBy, updateMetrics } from './metrics';
 import { measureContext } from './place';
@@ -63,6 +63,8 @@ export type JobResult =
       suggestedOp?: Record<string, unknown>;
       /** When every problem is in another view, which no op of this request reaches: what to do instead. */
       elsewhere?: string;
+      /** When there are problems and the request arranged: what its arrange held fixed (`constrainedHint`). */
+      arranged?: ArrangeAsked;
       /** Errors and warnings among what the request touched — see `PatchResult['quality']`. */
       quality: QualityReport;
       /** How the edited view reads as a whole (see `legibility.ts`) — absent when nothing changed. */
@@ -134,6 +136,7 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
       problems: issues.map((issue) => issue.message),
       ...(suggestedOp ? { suggestedOp } : {}),
       ...(issues.length && !here.length ? { elsewhere: elsewhereFix(issues) } : {}),
+      ...(issues.length && arrangeAsked(job.ops) ? { arranged: arrangeAsked(job.ops) } : {}),
       quality: strained.length ? { errors: result.quality.errors, warnings: [...result.quality.warnings, ...strained] } : result.quality,
       ...(legibility ? { legibility } : {}),
       ...(proportion ? { proportion } : {}),

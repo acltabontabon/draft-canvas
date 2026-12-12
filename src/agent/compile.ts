@@ -54,7 +54,7 @@ export function compose(raw: unknown, diagramId: string, options: ComposeOptions
 
 /** Whether a view has a shape whose technology is written on it (`technologyWritten`). */
 function writesTechnology(room: RoomSpec): boolean {
-  return room.nodes.some((node) => technologyWritten({ type: node.shape.type, technology: node.technology }));
+  return room.nodes.some((node) => technologyWritten({ type: node.shape.type, technology: node.technology, text: node.label }));
 }
 
 function composeWithin(raw: unknown, diagramId: string, report: Report, starter?: AgentStarter): Composed {

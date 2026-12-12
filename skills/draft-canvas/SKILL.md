@@ -2,7 +2,7 @@
 name: draft-canvas
 description: Create, read and edit architecture diagrams in the Draft Canvas desktop app through its MCP tools. Use when asked to draw, diagram, map or sketch a system, an architecture, a C4 context, container or component view, a request or event flow, or a repository's runtime architecture; to update, rename, extend, tidy or review an existing Draft Canvas diagram; or to propose a design change on one for a person to accept.
 metadata:
-  version: "107"
+  version: "108"
   contract: "4"
 ---
 
@@ -19,8 +19,10 @@ out and routes the connectors. A good diagram comes from what you send, so:
 - **Write little on each shape.** A name of a few words (about 24 characters), a description of one
   sentence (about 90), `technology` as one product name so its logo shows. Detail goes in a note.
 - **Label relationships with what happens**, in a few words ("Places order"), about 32 characters.
+  One per direction between two elements: tell each exchange in a flow step's `caption`.
 - **Name the main path** as a flow and pass it as `layout.primaryFlow`: it is drawn straight and
-  the rest hangs off it.
+  the rest hangs off it. A flow uses each relationship once: a return trip is a second flow.
+  Flows number their steps, so labels carry no numbers.
 - **Keep a view to about 15 elements**, 8 in a boundary. Put an element's internals in its `inside`
   view. Group only what is really one system or domain.
 - **Use linked junctions** in place of a connector that would cross the whole view: a junction
