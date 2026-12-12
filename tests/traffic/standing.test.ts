@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DraftEdge, DraftNode } from '../../src/document/types';
 import { analyzeTraffic, outageOf, type OutageTarget } from '../../src/traffic';
 import { isAffected, outageSummary, type Outage } from '../../src/traffic/outage';
-import { activeActive, activePassive, fallbackToCache, leaderElection, nothingSaid, primaryWithReplicas, reportingReplica, type Scenario } from './scenarios';
+import { activeActive, activePassive, consumerTakeover, fallbackToCache, leaderElection, nothingSaid, primaryWithReplicas, reportingReplica, type Scenario } from './scenarios';
 
 function walk({ nodes, edges }: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] }, target: string | OutageTarget): Outage {
   const outage = outageOf(analyzeTraffic({ nodes, edges }), nodes, edges, typeof target === 'string' ? { id: target } : target);
@@ -204,5 +204,94 @@ describe('what was already drawn', () => {
     expect(outage.targets).toEqual(['pricing']);
     expect(notes(outage)).toEqual([['shield', 'fallback'], ['question', 'single']]);
     expect([...outage.nodes.values()].some((state) => state === 'covering' || state === 'standing-in' || state === 'rerouted' || state === 'unsettled')).toBe(false);
+  });
+});
+
+describe('what service standing in does not give back', () => {
+  const lasting = (outage: Outage) => outage.notes.filter((note) => note.lasts).map((note) => [note.tone, note.id.split(':')[0]]);
+
+  it('says what an asynchronous copy leaves open, and that a take-over does not close it', () => {
+    const outage = walk(primaryWithReplicas({ path: true, mode: 'async' }), 'db');
+    expect(states(outage)).toMatchObject({ app: 'rerouted', replica: 'standing-in' });
+    const note = outage.notes.find((entry) => entry.id.startsWith('copied-async'))!;
+    expect(note).toMatchObject({ tone: 'effect', lasts: true, focus: ['replica'] });
+    expect(note.text).toBe('Orders DB copies to Orders replica asynchronously, as drawn, so nothing drawn says the last writes reached Orders replica.');
+    // The service carries on, and the headline does not let that stand for the data.
+    expect(outage.headline).toMatch(/stay open about the data and the work, whatever stands in\.$/);
+    held(outage);
+  });
+
+  it('says of a synchronous copy only what synchronous says', () => {
+    const outage = walk(primaryWithReplicas({ path: true, mode: 'sync' }), 'db');
+    const note = outage.notes.find((entry) => entry.id.startsWith('copied-sync'))!;
+    expect(note).toMatchObject({ tone: 'shield', lasts: true });
+    expect(note.text).toBe('Orders DB copies to Orders replica synchronously, as drawn: a write waits for its copy. Nothing drawn says what becomes of a write that was in flight.');
+    held(outage);
+  });
+
+  it('asks, where nobody said whether a write waits for its copy', () => {
+    const outage = walk(primaryWithReplicas({ path: true }), 'db');
+    const note = outage.notes.find((entry) => entry.id.startsWith('copied:'))!;
+    expect(note).toMatchObject({ tone: 'question', lasts: true, ask: 'Does a write to Orders DB wait until Orders replica has it?' });
+    expect(note.fix).toBeUndefined();
+    held(outage);
+  });
+
+  it('asks how a stand-in gets the data, where nothing is drawn to copy it', () => {
+    const scenario = primaryWithReplicas({ path: true });
+    const outage = walk({ ...scenario, edges: scenario.edges.filter((edge) => edge.id !== 'copy1') }, 'db');
+    expect(lasting(outage)).toContainEqual(['question', 'no-copy']);
+    held(outage);
+  });
+
+  it('reads a copy fed only by what is down as holding what it had', () => {
+    const outage = walk(primaryWithReplicas(), 'db');
+    // The reporting copy was said never to take over: it is not a stand-in, so it simply falls behind.
+    expect(outage.nodes.get('reporting')).toBe('stale');
+    expect(outage.notes.find((entry) => entry.id.startsWith('behind:reporting'))).toMatchObject({ tone: 'effect', lasts: true });
+    held(outage);
+  });
+
+  it('says what a hand-off drawn at-least-once, at-most-once or exactly-once leaves for the consumer that takes over', () => {
+    const again = walk(consumerTakeover('at-least-once'), 'one');
+    expect(states(again)).toMatchObject({ one: 'down', two: 'standing-in' });
+    expect(again.notes.find((entry) => entry.id.startsWith('again'))).toMatchObject({ tone: 'question', lasts: true, ask: 'Is Billing standby safe to do again what Billing had started?' });
+    const dropped = walk(consumerTakeover('at-most-once'), 'one');
+    expect(dropped.notes.find((entry) => entry.id.startsWith('dropped'))).toMatchObject({ tone: 'effect', lasts: true });
+    const once = walk(consumerTakeover('exactly-once'), 'one');
+    const scoped = once.notes.find((entry) => entry.id.startsWith('once'))!;
+    // Exactly-once is quoted for the hand-off it was said of, and for nothing done after it.
+    expect(scoped.text).toBe('Order events hands messages on exactly-once, as drawn for that hand-off. What Billing standby does with one afterwards is not covered by that.');
+    const unsaid = walk(consumerTakeover(), 'one');
+    expect(unsaid.notes.find((entry) => entry.id.startsWith('handed-again'))).toMatchObject({ tone: 'question', lasts: true });
+    for (const outage of [again, dropped, once, unsaid]) held(outage);
+  });
+
+  it('says what durable and ephemeral say, and nothing of what was in flight', () => {
+    const scenario = primaryWithReplicas({ path: true, mode: 'sync' });
+    const durable = walk({ ...scenario, nodes: scenario.nodes.map((node) => (node.id === 'db' ? { ...node, durability: 'durable' as const } : node)) }, 'db');
+    expect(durable.notes.find((entry) => entry.id.startsWith('kept'))!.text).toBe('Orders DB is drawn as durable: it keeps what it had accepted. Nothing drawn says what was in flight is kept.');
+    const ephemeral = walk({ ...scenario, nodes: scenario.nodes.map((node) => (node.id === 'db' ? { ...node, durability: 'ephemeral' as const } : node)) }, 'db');
+    expect(ephemeral.notes.find((entry) => entry.id.startsWith('gone'))).toMatchObject({ tone: 'effect', lasts: true });
+    held(durable);
+    held(ephemeral);
+  });
+
+  it('quotes a documented objective as written, and reads nothing in it', () => {
+    const scenario = primaryWithReplicas({ path: true });
+    // Hostile on purpose: a number with a unit, a banned word, markup. It is the person's, in quotes.
+    const recovery = 'RPO 500 ms · likely faster <b>than</b> capacity';
+    const outage = walk({ ...scenario, nodes: scenario.nodes.map((node) => (node.id === 'db' ? { ...node, recovery } : node)) }, 'db');
+    const note = outage.notes.find((entry) => entry.id.startsWith('documented'))!;
+    expect(note.text).toBe(`Documented for Orders DB: “${recovery}”.`);
+    expect(note).toMatchObject({ tone: 'shield', lasts: true });
+    held(outage);
+  });
+
+  it('marks what the walk has always said of unfinished work as lasting, and changes no headline for it', () => {
+    const scenario = fallbackToCache();
+    const outage = walk(scenario, 'pricing');
+    // Nothing stands in here, so the headline is the one it always was: no second clause.
+    expect(outage.headline).toBe('Pricing is down. Nothing drawn carries on without it.');
   });
 });

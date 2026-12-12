@@ -74,6 +74,9 @@ export type OutageState =
    *  said is met, candidates with no order, a member nothing was said of. Neither recovered nor failed. */
   | 'unsettled';
 
+/** The notes this walk has always written that stay true once what is down is back. */
+const LASTING: ReadonlySet<string> = new Set(['half-done', 'repeats', 'missed', 'undelivered', 'cannot-publish', 'unheard', 'no-replay']);
+
 /** The states that say work carries on somewhere else: never counted as something the outage harms. */
 const CALM: ReadonlySet<OutageState> = new Set<OutageState>(['covering', 'standing-in', 'rerouted']);
 
@@ -239,6 +242,19 @@ export function outageNameOf(node: DraftNode | undefined): string {
   if (!node) return 'Untitled';
   if (node.deliveryRole === 'dead-letter' && !node.text?.trim()) return 'the dead-letter queue';
   return displayNameFor(node) || 'Untitled';
+}
+
+/**
+ * A shape as an outage names it, told apart from the others it stands with: a primary and its
+ * standby are often both called "Orders DB", and a sentence that named both the same would say
+ * nothing. Where a set-mate shares its name, the role it is labelled with is said after it. A
+ * label, as written: nothing is read from the word.
+ */
+function namedApart(node: DraftNode | undefined, nodes: readonly DraftNode[]): string {
+  const base = outageNameOf(node);
+  if (!node?.standsWith || !node.standsAs) return base;
+  const shared = nodes.some((other) => other !== node && other.standsWith === node.standsWith && outageNameOf(other) === base);
+  return shared ? `${base} (${node.standsAs})` : base;
 }
 
 /** A note's `sources`, when it quotes that sentence of a product fact: spread into the note. */
@@ -489,7 +505,7 @@ function graphOf(analysis: TrafficAnalysis, nodes: readonly DraftNode[], edges: 
     lostBy: insideOf(nodes, drawn),
     name: (id) => {
       let known = names.get(id);
-      if (known === undefined) names.set(id, (known = outageNameOf(drawn.get(id))));
+      if (known === undefined) names.set(id, (known = namedApart(drawn.get(id), nodes)));
       return known;
     },
     setOf: (id) => {
@@ -770,8 +786,9 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   /** This route no longer arrives: what it leads to is down, or the connector it runs over is. */
   const gone = (item: TrafficInteraction) => down.has(item.to) || cut.has(item);
 
-  // A review names the same shapes again and again; one reading names each about once.
-  const name = reach ? graph.name : (id: string) => outageNameOf(drawn.get(id));
+  // Remembered either way: a review names the same shapes again and again, and telling two
+  // stand-ins of one name apart reads the rest of their set.
+  const name = graph.name;
   const roleOf = (id: string) => analysis.nodes.get(id)?.role;
   const categoryAt = (id: string) => {
     const node = drawn.get(id);
@@ -1273,6 +1290,8 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     const fact = outageFact(drawn.get(item.from));
     return { queue: item.from, consumer: item.to, category: categoryAt(item.from), fact, said: fact?.holding ? ` ${fact.holding}` : '', cite: cited(fact, 'holding') };
   };
+  /** What a hand-off promises, where someone said: the first of its connectors that says. */
+  const deliveryOf = (item: TrafficInteraction) => item.edgeIds.map((id) => edgeById.get(id)?.delivery).find((value) => value !== undefined);
   /** Messaging that can't hand a message over: its consumer is down, or cut off from it. */
   const held = (item: TrafficInteraction) => {
     const read = delivery(item);
@@ -1342,6 +1361,19 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     if (!read) return;
     const { queue, consumer, category, said, cite } = read;
     mark(item, 'failing');
+    // Drawn as handed out once and not again: nothing comes back to the queue to be retried.
+    if (deliveryOf(item) === 'at-most-once') {
+      state.set(queue, 'degraded');
+      notes.push({
+        id: `not-again:${queue}:${consumer}`,
+        tone: 'effect',
+        note: 'not handed out again',
+        text: `${name(consumer)} can't finish its work, and ${name(queue)} is drawn at-most-once, so what it was handed is not handed out again.`,
+        focus: [queue],
+        lasts: true,
+      });
+      return;
+    }
     state.set(queue, 'retrying');
     const deadLetters = (escapes.get(queue) ?? []).filter((route) => !cut.has(route));
     if (deadLetters.length === 0) {
@@ -1582,6 +1614,172 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     if (heir !== undefined && !state.has(heir)) state.set(heir, 'standing-in');
   }
 
+  // What was lost with what is down, and is not given back by what stands in for it. Service
+  // carrying on somewhere else says nothing about the data that had not been copied there, the
+  // messages that were taken and not finished, or the state that was only ever in memory, so each
+  // is said apart and marked as lasting. Each sentence says what its own field says and no more:
+  // a copy that waits says nothing of the transaction around it, a hand-off drawn exactly-once
+  // nothing of what is done with the message after, durable nothing of what was in flight.
+  const tookOver = new Map<string, string[]>();
+  const stoodFor = (gone: string, to: string) => {
+    const list = tookOver.get(gone);
+    if (!list) tookOver.set(gone, [to]);
+    else if (!list.includes(to)) list.push(to);
+  };
+  for (const cover of covers) if (!cover.void) stoodFor(cover.lost, cover.to);
+  for (const id of standing.keys()) {
+    const heir = heirOf(id);
+    if (heir !== undefined && !failing.has(heir)) stoodFor(id, heir);
+  }
+  const keeps = (id: string) => roleOf(id) === 'data' || roleOf(id) === 'messaging';
+  for (const [gone, list] of tookOver) {
+    if (!keeps(gone)) continue;
+    for (const to of list) {
+      if (!keeps(to)) continue;
+      const copy = graph.copiesInto(to).find((entry) => entry.from === gone);
+      if (!copy) {
+        if (roleOf(gone) !== 'data' || roleOf(to) !== 'data') continue;
+        notes.push({
+          id: `no-copy:${to}:${gone}`,
+          tone: 'question',
+          note: 'has what it held?',
+          text: `${name(to)} stands in for ${name(gone)}, and nothing drawn copies what ${name(gone)} held to it.`,
+          focus: [to],
+          ask: `How does ${name(to)} get what ${name(gone)} held?`,
+          lasts: true,
+        });
+      } else if (copy.mode === 'async') {
+        notes.push({
+          id: `copied-async:${to}:${gone}`,
+          tone: 'effect',
+          note: 'copied asynchronously',
+          text: `${name(gone)} copies to ${name(to)} asynchronously, as drawn, so nothing drawn says the last writes reached ${name(to)}.`,
+          focus: [to],
+          lasts: true,
+        });
+      } else if (copy.mode === 'sync') {
+        notes.push({
+          id: `copied-sync:${to}:${gone}`,
+          tone: 'shield',
+          note: 'copied synchronously',
+          text: `${name(gone)} copies to ${name(to)} synchronously, as drawn: a write waits for its copy. Nothing drawn says what becomes of a write that was in flight.`,
+          focus: [to],
+          lasts: true,
+        });
+      } else {
+        notes.push({
+          id: `copied:${to}:${gone}`,
+          tone: 'question',
+          note: 'waits for the copy?',
+          text: `${name(gone)} copies to ${name(to)}, and nothing drawn says whether a write waits for the copy.`,
+          focus: [to],
+          ask: `Does a write to ${name(gone)} wait until ${name(to)} has it?`,
+          lasts: true,
+        });
+      }
+    }
+  }
+  // A hand-off taken over by another consumer: what the one that is gone had taken and not finished.
+  for (const cover of covers) {
+    if (cover.void || cover.item.class !== 'deliver') continue;
+    const queue = cover.item.from;
+    const promised = deliveryOf(cover.item) ?? deliveryOf(cover.route);
+    const key = `${cover.to}:${cover.lost}`;
+    if (promised === 'at-least-once') {
+      notes.push({
+        id: `again:${key}`,
+        tone: 'question',
+        note: 'may get it again',
+        text: `${name(queue)} hands ${name(cover.to)} what ${name(cover.lost)} had taken and not finished, drawn at-least-once, so that work may be done twice.`,
+        focus: [cover.to],
+        ask: `Is ${name(cover.to)} safe to do again what ${name(cover.lost)} had started?`,
+        lasts: true,
+      });
+    } else if (promised === 'at-most-once') {
+      notes.push({
+        id: `dropped:${key}`,
+        tone: 'effect',
+        note: 'not handed out again',
+        text: `${name(queue)} is drawn at-most-once: what ${name(cover.lost)} had taken and not finished is not handed to ${name(cover.to)}.`,
+        focus: [cover.to],
+        lasts: true,
+      });
+    } else if (promised === 'exactly-once') {
+      notes.push({
+        id: `once:${key}`,
+        tone: 'shield',
+        note: 'exactly-once, as drawn',
+        text: `${name(queue)} hands messages on exactly-once, as drawn for that hand-off. What ${name(cover.to)} does with one afterwards is not covered by that.`,
+        focus: [cover.to],
+        lasts: true,
+      });
+    } else {
+      notes.push({
+        id: `handed-again:${key}`,
+        tone: 'question',
+        note: 'handed out again?',
+        text: `${name(cover.to)} takes what ${name(queue)} was handing ${name(cover.lost)}. Nothing drawn says whether what ${name(cover.lost)} had taken and not finished is handed out again.`,
+        focus: [cover.to],
+        ask: `Does ${name(cover.to)} get what ${name(cover.lost)} had taken and not finished?`,
+        lasts: true,
+      });
+    }
+  }
+  if (!severed) {
+    for (const id of lost) {
+      if (!keeps(id)) continue;
+      // A copy fed only by what is down holds what it had: unless it stands in, it is read as stale.
+      for (const copy of graph.copiesOutOf(id)) {
+        const behind = copy.to;
+        if (down.has(behind) || state.has(behind) || graph.copiesInto(behind).some((other) => !down.has(other.from))) continue;
+        state.set(behind, 'stale');
+        notes.push({
+          id: `behind:${behind}:${id}`,
+          tone: 'effect',
+          note: 'stops being copied to',
+          text: `${name(id)} is what copies to ${name(behind)}, so ${name(behind)} holds what it had when ${name(id)} went down.`,
+          focus: [behind],
+          lasts: true,
+        });
+      }
+      const durability = drawn.get(id)?.durability;
+      if (durability === 'durable') {
+        notes.push({
+          id: `kept:${id}`,
+          tone: 'shield',
+          note: 'keeps what it accepted',
+          text: `${name(id)} is drawn as durable: it keeps what it had accepted. Nothing drawn says what was in flight is kept.`,
+          focus: [id],
+          lasts: true,
+        });
+      } else if (durability === 'ephemeral') {
+        notes.push({
+          id: `gone:${id}`,
+          tone: 'effect',
+          note: 'what it held is gone',
+          text: `${name(id)} is drawn as ephemeral: what it held is gone when it returns.`,
+          focus: [id],
+          lasts: true,
+        });
+      }
+    }
+    // An objective someone wrote down, for what is down and what stands in for it: quoted, never read.
+    for (const id of [...lost, ...[...tookOver.values()].flat().filter((to, index, all) => all.indexOf(to) === index)]) {
+      const recovery = drawn.get(id)?.recovery;
+      if (!recovery) continue;
+      notes.push({
+        id: `documented:${id}`,
+        tone: 'shield',
+        note: 'recovery is documented',
+        text: `Documented for ${name(id)}: “${recovery}”.`,
+        focus: [id],
+        lasts: true,
+      });
+    }
+  }
+  // What the walk has always said of work caught half-done, missed or unheard outlasts the outage too.
+  for (const note of notes) if (!note.lasts && LASTING.has(note.id.slice(0, note.id.indexOf(':')))) note.lasts = true;
+
   // Step 6's question about a single instance, asked once what the outage affects is counted. A
   // shape that stands with others is asked about them instead, above.
   const single = (affected: number) =>
@@ -1703,6 +1901,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
       note: 'goes stale',
       text: `${listOf(writers.map(name))} ${writers.length === 1 ? 'is' : 'are'} what ${writers.length === 1 ? 'writes' : 'write'} to ${name(node.id)}, so ${listOf(readers.map(name))} ${readers.length === 1 ? 'keeps' : 'keep'} reading what was there when ${outName} went down.`,
       focus: [node.id],
+      lasts: true,
     });
   }
   if (quiet.length > 0) {
@@ -1738,8 +1937,10 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   const unaffected = nodes.filter((node) => state.get(node.id) === 'unaffected').map((node) => node.id);
   // Named apart from what merely carries on: something drawn takes the work of what is down.
   const stoodBy = nodes.filter((node) => state.get(node.id) === 'covering' || state.get(node.id) === 'standing-in').map((node) => node.id);
-  const rest = stoodBy.length > 0 && affected === 0
-    ? `${listOf(stoodBy.map(name), 2)} ${stoodBy.length === 1 ? 'stands' : 'stand'} in, as drawn.`
+  const rest = stoodBy.length > 0
+    ? affected === 0
+      ? `${listOf(stoodBy.map(name), 2)} ${stoodBy.length === 1 ? 'stands' : 'stand'} in, as drawn.`
+      : `${listOf(stoodBy.map(name), 2)} ${stoodBy.length === 1 ? 'is' : 'are'} drawn to stand in; not everything drawn is settled by that.`
     : unaffected.length === 0
       ? `Nothing drawn carries on without ${many ? 'them' : 'it'}.`
       : affected === 0
@@ -1759,7 +1960,11 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
         : instanceCount >= 2
           ? `All ${instanceCount} ${targetName} instances are down.`
           : `${targetName} is down.`;
-  return finish(`${subject} ${rest}`);
+  // Said only where something stands in: there, "it carries on" is true of the service and says
+  // nothing of the data and the work, and a reader would take one for the other.
+  const open = stoodBy.length > 0 ? notes.filter((note) => note.lasts).length : 0;
+  const still = open === 0 ? '' : ` ${open === 1 ? 'One thing stays' : `${open} things stay`} open about the data and the work, whatever stands in.`;
+  return finish(`${subject} ${rest}${still}`);
 }
 
 /** The walk as plain sentences — what a screen reader hears, and what an agent is handed. */
