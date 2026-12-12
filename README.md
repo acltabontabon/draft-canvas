@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+<strong>Beyond boxes and arrows.</strong><br>
 A local-first canvas for software architecture.<br>
 <b>Freeform by nature. Grounded by choice. Aware by default.</b>
 </p>
