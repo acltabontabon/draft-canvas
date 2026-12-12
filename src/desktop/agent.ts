@@ -655,7 +655,11 @@ function receiptCounts(result: Extract<JobResult, { kind: 'update' }>) {
 function layoutConstrained(result: Extract<JobResult, { kind: 'update' }>) {
   return new AgentError('LAYOUT_CONSTRAINED', `The change would leave the diagram unreadable: ${result.problems[0]}`, {
     hint: constrainedHint(result.elsewhere, result.arranged),
-    details: { problems: result.problems.slice(0, 10), ...(result.suggestedOp ? { suggestedOp: result.suggestedOp } : {}) },
+    details: {
+      problems: result.refusal?.problems ?? result.problems.slice(0, 10),
+      ...(result.refusal?.recovery.length ? { recovery: result.refusal.recovery } : {}),
+      ...(result.suggestedOp ? { suggestedOp: result.suggestedOp } : {}),
+    },
   });
 }
 

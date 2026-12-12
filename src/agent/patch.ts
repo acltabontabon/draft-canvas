@@ -65,7 +65,7 @@ import { classOfField } from '../document/fieldClasses';
 import { DEFAULTS, LIMITS } from '../document/limits';
 import type { Accent, AttachableType, Attachment, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftInside, DraftNode, DraftSequence } from '../document/types';
 import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, STEP_SHOWS } from '../document/types';
-import { canCreateInside, embed, hasInside, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
+import { canCreateInside, embed, hasInside, roomsOf, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
 import { effectiveLevel, inheritedLevel } from '../depth/level';
 import { assignAnchors } from '../layout/anchors';
 import { naturalCodeSize, naturalTextSize } from '../nodes/describe';
@@ -95,14 +95,16 @@ import {
   type RoomSpec,
 } from './input';
 import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, measureContext, noteNode, placeBlock, placeRoom, sizeToFit, spacingOf, type PlacedRoom } from './place';
-import { pastDeadline, relaxLayoutAnchors, repairAnchors } from './route';
+import { pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget } from './route';
 import { arrangeView, fitGroups, placeBeside, placeInGroup, readArrange, readingDirectionOf, scopeOf } from './arrange';
 import { makeRoom } from '../document/makeRoom';
 import { legibilityOf, type Legibility } from './legibility';
 import { disturbedBy, updateMetrics, usualLength } from './metrics';
 import { arrangeFreshRoom } from './compile';
 import { withRouteMemo } from '../edges/edgeRoutes';
-import { asDrawn, checkQuality, isBetterReport, isClean, type QualityIssue, type QualityReport } from './quality';
+import { asDrawn, boundaryHeaderRows, checkQuality, denseCrossings, isBetterReport, isClean, isStructural, newProblems, settleCosmetic, weightOf, type QualityIssue, type QualityReport } from './quality';
+import { repairCaptions } from './captions';
+import { visibleEdges } from '../document/compensation';
 import { moveInside, moveOutside } from './restructure';
 import { newFindings, REVIEW_LIMIT, reviewView } from './review';
 import { technologyAdvice } from './advice';
@@ -816,8 +818,18 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
     }
     problems.throwIfAny();
   }
+  // The words of what this request changed, moved clear where they can be before anything is judged
+  // (`repairCaptions`): along their own line, or a connector of its own re-attached — never a shape
+  // moved, and never words a person (or an earlier repair) already placed.
+  const worded = repairEditedCaptions(file, nextFile, touched, explicit, ctx);
+  if (worded.file !== nextFile) {
+    nextFile = worded.file;
+    view = viewOf(nextFile, path) ?? view;
+    if (worded.moved) advisories.push(`Moved the words of ${worded.moved === 1 ? 'one connector' : `${worded.moved} connectors`} along ${worded.moved === 1 ? 'its' : 'their'} own line, clear of what covered them.`);
+  }
   // Only what this request could plausibly have broken — `touched` plus, through `checkQuality`'s
-  // pairwise checks, anything untouched it collides with — never a claim the whole file is clean.
+  // pairwise checks, anything untouched it collides with — never a claim the whole file is clean;
+  // and only what it broke: measured against the same part of the view as it was (`judgedAgainst`).
   const quality: QualityReport = { errors: [], warnings: [] };
   const tight = new Set<string>();
   walkGraphs(nextFile, (graph, graphPath) => {
@@ -828,7 +840,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
     // nothing this request touched has nothing for a focused check to judge — skip its whole pass.
     if (!inTouchedRoom && !graph.nodes.some((n) => touched.has(n.id)) && !graph.edges.some((e) => touched.has(e.id))) return;
     // Judged as the canvas will draw it (`asDrawn`): this request's repairs re-anchored connectors in place.
-    const report = checkQuality(graph.nodes, asDrawn(graph.edges), ctx, inTouchedRoom ? undefined : touched, explicit);
+    const report = judgedAgainst(file, graph, graphPath, inTouchedRoom ? undefined : touched, explicit, ctx);
     // A problem in another view (a linked junction renamed there) says which, as a create's do: an
     // arrange of this view, the op it was otherwise answered with, can't reach it.
     const elsewhere = !samePath(graphPath, path);
@@ -861,6 +873,98 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
   }
   if (r.evidenceDropped) advisories.push(EVIDENCE_ORIGIN_DROPPED);
   return { file: nextFile, touched, counts, advisories, quality, ...(madeRoom.length ? { madeRoom } : {}) };
+}
+
+/** Problems with shapes themselves: never let through when an update brings them in or makes them
+ *  worse, whatever else it clears. */
+const CRITICAL: ReadonlySet<QualityIssue['kind']> = new Set(['invalid-geometry', 'overlap', 'outside-group', 'clipped-text']);
+
+/**
+ * The room `graph` (at `graphPath` of the edited file) judged as an update is: on `focus` (or whole),
+ * after the caption repair (cosmetic problems are warnings, `settleCosmetic`), with its crossings
+ * counted (`denseCrossings`), and against the same part of the room as it was in `file`:
+ *
+ * - a problem the room already had, no worse, is a warning ("already there");
+ * - a problem with a shape (`CRITICAL`) that is new, or materially worse (`newProblems`), is an error;
+ * - any other new or worse problem with what is drawn is an error unless the change leaves less wrong
+ *   with what is drawn there than there was — an arrange that clears nine problems may move a tenth —
+ *   in which case it is a warning.
+ *
+ * The room as it was is found by its path, or by its owner when the owner moved (a room's id path
+ * changes with it); a room that did not exist has nothing to compare with, so all of it is new. Shapes
+ * moved into the room from elsewhere are not in the room as it was, so what they bring is new there.
+ */
+function judgedAgainst(file: DraftDocument, graph: Graph, graphPath: DepthPath, focus: ReadonlySet<string> | undefined, explicit: ReadonlySet<string>, ctx: ReturnType<typeof measureContext>): QualityReport {
+  const after = settleCosmetic(checkQuality(graph.nodes, asDrawn(graph.edges), ctx, focus, explicit));
+  const crowding = denseCrossings(legibilityOf(graph.nodes, graph.edges), visibleEdges(graph.edges).length);
+  const errors = crowding ? [...after.errors, crowding] : after.errors;
+  if (!errors.length) return after;
+  const was = viewOf(file, graphPath) ?? roomOwnedBy(file, graphPath[graphPath.length - 1]);
+  if (!was) return { errors, warnings: after.warnings };
+  const existed = new Set([...was.nodes.map((n) => n.id), ...was.edges.map((e) => e.id)]);
+  const wasFocus = focus && new Set([...focus].filter((id) => existed.has(id)));
+  const before = settleCosmetic(checkQuality(was.nodes, asDrawn(was.edges), ctx, wasFocus, explicit)).errors;
+  const crowdedBefore = crowding && denseCrossings(legibilityOf(was.nodes, was.edges), visibleEdges(was.edges).length);
+  const baseline = crowdedBefore ? [...before, crowdedBefore] : before;
+  const { added, worse, kept } = newProblems(baseline, errors);
+  const brought = [...added, ...worse];
+  const critical = brought.filter((issue) => CRITICAL.has(issue.kind));
+  const lighter = weightOf(errors) < weightOf(baseline);
+  const refused = lighter ? critical : brought;
+  const excused = lighter ? brought.filter((issue) => !CRITICAL.has(issue.kind)) : [];
+  return {
+    errors: refused,
+    warnings: [
+      ...after.warnings,
+      ...kept.map((issue) => ({ ...issue, message: `${issue.message.replace(/\.$/, '')} (already there before this change).` })),
+      ...excused.map((issue) => ({ ...issue, message: `${issue.message.replace(/\.$/, '')} (left by this change, which cleared more than it left).` })),
+    ],
+  };
+}
+
+/** The inside view owned by `owner` in `file`, wherever it is: a room keeps its owner when its path changes. */
+function roomOwnedBy(file: DraftDocument, owner: string | undefined): Graph | undefined {
+  if (owner === undefined) return undefined;
+  const rooms = roomsOf(file).filter((room) => room.path[room.path.length - 1] === owner);
+  return rooms.length === 1 ? rooms[0]!.graph : undefined;
+}
+
+/** Work the caption repair of an edit may spend: a budget, not a clock (`withBudget`). */
+const EDIT_CAPTION_WORK = 3_000;
+
+/**
+ * The edited rooms of `nextFile` with the words of what the request touched moved clear where they
+ * can be: connectors it touched, or that meet a shape it touched. Words placed before the request
+ * (`captionAt` in `file`) are the person's, or an earlier repair's, and stay. No shape is nudged. A
+ * room whose repair would leave more wrong with what is drawn than it found is kept as it was.
+ */
+function repairEditedCaptions(file: DraftDocument, nextFile: DraftDocument, touched: ReadonlySet<string>, explicit: ReadonlySet<string>, ctx: ReturnType<typeof measureContext>): { file: DraftDocument; moved: number } {
+  const placedBefore = new Set<string>();
+  walkGraphs(file, (graph) => {
+    for (const edge of graph.edges) if (edge.captionAt !== undefined) placedBefore.add(edge.id);
+  });
+  const rooms: { path: DepthPath; edges: Set<string> }[] = [];
+  walkGraphs(nextFile, (graph, graphPath) => {
+    const original = viewOf(file, graphPath);
+    if (original?.nodes === graph.nodes && original?.edges === graph.edges) return;
+    const edges = new Set(graph.edges.filter((e) => touched.has(e.id) || touched.has(e.source) || touched.has(e.target)).map((e) => e.id));
+    if (edges.size) rooms.push({ path: graphPath, edges });
+  });
+  if (!rooms.length) return { file: nextFile, moved: 0 };
+  const structural = (g: Graph) => weightOf(checkQuality(g.nodes, asDrawn(g.edges), ctx, undefined, explicit).errors.filter(isStructural));
+  return withBudget({ work: EDIT_CAPTION_WORK }, () => {
+    let out = nextFile;
+    let moved = 0;
+    for (const { path: at, edges } of rooms) {
+      const room = viewOf(out, at);
+      if (!room) continue;
+      const repair = repairCaptions(room, undefined, { edges, frozen: placedBefore, nudge: false, titles: boundaryHeaderRows(room.nodes, ctx) });
+      if (repair.view === room || structural(repair.view) > structural(room)) continue;
+      out = embed(out, at, { ...room, nodes: repair.view.nodes, edges: repair.view.edges });
+      moved += repair.captions.length + repair.reattached.length;
+    }
+    return { file: out, moved };
+  }).value;
 }
 
 /**

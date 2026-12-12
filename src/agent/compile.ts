@@ -15,14 +15,33 @@ import { readCreate, type CreateSpec, type LayoutSpec, type RoomSpec } from './i
 import { hasPeerCalls, WRAP_FAN } from '../layout/layered';
 import { captionSizer, measureContext, placeRoom, type PlacedRoom } from './place';
 import { silent, type Report } from './progress';
-import { asDrawn, checkFit, isBetterCandidate, isCleanCandidate, checkQuality, renderedBoundsOf, smallestFontPresent, type FitReport, type QualityIssue, type QualityReport } from './quality';
-import { pastDeadline, relaxLayoutAnchors, repairAnchors, withDeadline, type KeptPin } from './route';
+import {
+  asDrawn,
+  boundaryHeaderRows,
+  checkFit,
+  checkQuality,
+  denseCrossings,
+  isBetterCandidate,
+  isCleanCandidate,
+  isStructural,
+  problemDetails,
+  renderedBoundsOf,
+  settleCosmetic,
+  smallestFontPresent,
+  weightOf,
+  type FitReport,
+  type QualityIssue,
+  type QualityReport,
+} from './quality';
+import { pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget, withDeadline, type KeptPin } from './route';
+import { repairCaptions } from './captions';
+import { visibleEdges } from '../document/compensation';
 import { buildFromStarter, starterKeptIds, type AgentStarter } from './starter';
 import { legibilityCost, legibilityOf, type Legibility } from './legibility';
 import { proportionAdvice, proportionFindings, proportionReceipt, type ProportionFinding } from './proportion';
 import type { DescribeContext } from '../nodes/describe';
 import { reviewFile } from './review';
-import { adviceFor } from './advice';
+import { adviceFor, captionAdvice, recoveryFor, RETRY_NOTE, shapeOfSpec } from './advice';
 import { routingPlan } from '../edges/bundles';
 import { withRouteMemo } from '../edges/edgeRoutes';
 import { technologyWritten } from '../nodes/technology';
@@ -78,35 +97,52 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
   // Release provisional layout pins for the same or a measurably simpler readable picture, so
   // generated diagrams follow moved shapes. A starter's pins are authored; kept.
   const relaxed = spec.starter ? { placed: candidate.placed, kept: [] } : relaxPlaced(spec, candidate.placed, ctx);
-  const placed = relaxed.placed;
+  // Words next: a caption that sits on other words, a shape or a boundary's header is moved along its
+  // own line (or a shape at its end nudged) before anything is judged. A starter's drawing is its own.
+  const explicit = explicitIds(spec);
+  const worded = spec.starter ? { placed: relaxed.placed, moved: 0 } : repairPlacedCaptions(relaxed.placed, ctx, explicit);
+  const placed = worded.placed;
   // Judged as the canvas will draw it (`asDrawn`): the repairs above re-anchored connectors in place.
-  const found = qualityOfEveryRoom(asDrawnRoom(placed), ctx, explicitIds(spec));
+  const found = qualityOfEveryRoom(asDrawnRoom(placed), ctx, explicit);
   const legibility = legibilityOf(placed.nodes, placed.edges, aboutOf(spec));
+  // Every inside view measured as the top one is: a container view one level down that crosses itself
+  // is as much the agent's to fix as the top, and without its numbers it could only find out by
+  // rendering each view and looking.
+  const insides = insideLegibility(spec, placed, ctx);
+  // Crossings past what a view of its size can be read through are refused like any other problem
+  // with what is drawn (`denseCrossings`): they only ranked candidates, and a 92-crossing view passed.
+  const dense = [
+    denseCrossings(legibility, visibleEdges(placed.edges).length),
+    ...insides.map(({ path, legibility: l }) => {
+      const issue = denseCrossings(l, visibleEdges(roomAt(placed, path)?.edges ?? []).length);
+      return issue && { ...issue, view: path, message: `inside ${path.join(' ▸ ')}: ${issue.message}` };
+    }),
+  ].filter((issue): issue is QualityIssue => Boolean(issue));
+  // What is left of the words once they were repaired is said, not refused: nothing drawn is wrong.
+  const judged = settleCosmetic({ errors: [...found.errors, ...dense], warnings: found.warnings });
   const fit = used.viewport ? checkFit(renderedBoundsOf(placed.nodes, placed.edges, ctx), smallestFontPresent(placed.nodes, placed.edges), used.viewport) : undefined;
   // A starter's own drawing was laid out by hand and passed the gallery's check: this one, written for
   // what an agent arranges, is held only to what the request added or changed.
   const kept = spec.starter && starter ? starterKeptIds(starter, spec.starter.prefix, placed.nodes) : undefined;
-  const issues = kept ? found.errors.filter((issue) => !issue.ids.every((id) => kept.has(id))) : found.errors;
+  const issues = kept ? judged.errors.filter((issue) => !issue.ids.every((id) => kept.has(id))) : judged.errors;
   report('finishing', { nodes: placed.nodes, edges: placed.edges, flows: placed.flows });
+  // Only Draft Canvas's own importers take a degraded layout (`LayoutSpec.allowDegraded`): an agent
+  // can't ask for one, since it was used to save what nobody could read.
   if (issues.length > 0 && !spec.layout.allowDegraded) {
     const why = outOfTime || pastDeadline() ? ' (it ran out of time before every repair could be tried)' : '';
-    throw new AgentError('LAYOUT_FAILED', `The arranged diagram still has ${issues.length} readability problem(s) after ${repaired} repair attempt(s)${why}.`, {
-      hint: 'Try layout.direction "down", fewer relationships per element, shorter labels — or pass layout.allowDegraded: true to accept it and tidy by hand.',
-      details: { problems: issues.slice(0, 20).map((i) => i.message) },
+    throw new AgentError('LAYOUT_FAILED', `The arranged diagram still has ${issues.length} problem(s) with what is drawn after ${repaired} repair attempt(s)${why}: ${issues[0]!.message}`, {
+      hint: `Nothing was created. ${RETRY_NOTE}`,
+      details: { problems: problemDetails(issues), recovery: recoveryFor(issues, (view) => { const room = roomSpecAt(spec, view); return room && shapeOfSpec(room); }) },
     });
   }
   if (fit && !fit.readable && !spec.layout.allowDegraded) {
     throw new AgentError('LAYOUT_FAILED', `The arranged diagram's smallest text would render at about ${fit.effectiveFontPx.toFixed(1)}px in a ${used.viewport![0]}×${used.viewport![1]} frame — too small to read.`, {
-      hint: 'Shorten labels/descriptions, split the diagram, use a larger viewport, or pass layout.allowDegraded: true to accept it as is.',
+      hint: 'Shorten labels/descriptions, move detail into inside views, or use a larger viewport.',
       details: { fit },
     });
   }
 
   const document = assemble(spec, placed, diagramId);
-  // Every inside view measured as the top one is: a container view one level down that crosses itself
-  // is as much the agent's to fix as the top, and without its numbers it could only find out by
-  // rendering each view and looking.
-  const insides = insideLegibility(spec, placed, ctx);
   // Names, captions, boundaries and spacing that read badly although every line is clean.
   const proportion = proportionFindings(placed, ctx);
   // What the request itself could change for a clearer diagram comes first: it is the advice the agent
@@ -122,6 +158,7 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
     ...(spec.starter ? [] : insides.flatMap(({ path, proportion: p }) => proportionAdvice(p, undefined, false).map((a) => `Inside ${path.join(' ▸ ')}: ${a}`))),
     ...levelAdvisories(document.nodes, document.level),
     ...placed.advisories,
+    ...captionAdvice(judged.warnings.filter((issue) => issue.kind === 'label-over-node' || issue.kind === 'label-collision' || issue.kind === 'label-crossed')),
     // Said, since the names an agent sent are not all on the picture it gets back.
     ...(lean.length
       ? [`${lean.length > 1 ? 'Some views are' : lean[0]!.length ? `The view inside ${lean[0]!.join(' ▸ ')} is` : 'This view is'} too dense to write each technology's name under its shape, so ${lean.length > 1 ? 'they show' : 'it shows'} them as marks only${lean.length > 1 ? ` (${lean.map((path) => (path.length ? path.join(' ▸ ') : 'the top view')).join('; ')})` : ''}. Fewer elements in a view (move detail into an inside view) leaves room for them.`]
@@ -138,7 +175,8 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
       created: counts,
       layout: { direction: used.direction, spacing: used.spacing },
       ...(issues.length || (fit && !fit.readable) ? { degraded: true } : {}),
-      quality: qualityReceipt('whole-diagram', found),
+      quality: qualityReceipt('whole-diagram', judged),
+      ...(worded.moved ? { captionsMoved: worded.moved } : {}),
       legibility: {
         ...legibilityReceipt(legibility, proportion),
         ...(insides.length ? { views: insides.map(({ path, legibility: l, proportion: p }) => ({ view: path, ...legibilityReceipt(l, p) })) } : {}),
@@ -639,18 +677,72 @@ function asDrawnRoom(room: PlacedRoom): PlacedRoom {
 function qualityOfEveryRoom(room: PlacedRoom, ctx: ReturnType<typeof measureContext>, explicit?: ReadonlySet<string>): QualityReport {
   const errors: QualityIssue[] = [];
   const warnings: QualityIssue[] = [];
-  const visit = (nodes: PlacedRoom['nodes'], edges: PlacedRoom['edges'], prefix: string) => {
+  const visit = (nodes: PlacedRoom['nodes'], edges: PlacedRoom['edges'], path: string[]) => {
     const found = checkQuality(nodes, edges, ctx, undefined, explicit);
-    const tag = (i: QualityIssue) => (prefix ? { ...i, message: `${prefix}${i.message}` } : i);
+    // The view a problem is in, by path, and said in its message: a refusal's recovery names the view.
+    const tag = (i: QualityIssue) => (path.length ? { ...i, view: path, message: `inside ${path[path.length - 1]}: ${i.message}` } : i);
     errors.push(...found.errors.map(tag));
     warnings.push(...found.warnings.map(tag));
     for (const node of nodes) {
       if (!node.inside) continue;
-      visit(node.inside.nodes, node.inside.edges, `inside ${node.id}: `);
+      visit(node.inside.nodes, node.inside.edges, [...path, node.id]);
     }
   };
-  visit(room.nodes, room.edges, '');
+  visit(room.nodes, room.edges, []);
   return { errors, warnings };
+}
+
+/** The placed room at `path` (element ids leading down to it). */
+function roomAt(room: PlacedRoom, path: readonly string[]): { nodes: PlacedRoom['nodes']; edges: PlacedRoom['edges'] } | undefined {
+  let at: { nodes: PlacedRoom['nodes']; edges: PlacedRoom['edges'] } | undefined = room;
+  for (const id of path) at = at?.nodes.find((n) => n.id === id)?.inside;
+  return at;
+}
+
+/** The requested room at `path`. */
+function roomSpecAt(spec: RoomSpec, path: readonly string[]): RoomSpec | undefined {
+  let at: RoomSpec | undefined = spec;
+  for (const id of path) at = at?.nodes.find((n) => n.id === id)?.inside;
+  return at;
+}
+
+/** Work the caption repair of a new diagram may spend, a little more for more connectors: a budget,
+ *  not a clock (`withBudget`), so the same request puts the same words in the same places anywhere. */
+const CAPTION_WORK = 4_000;
+const CAPTION_WORK_PER_CONNECTOR = 60;
+const CAPTION_WORK_MAX = 12_000;
+
+/**
+ * Every view of a new diagram with its crowded words repaired (`repairCaptions`, Tidy up's own): words
+ * moved along their line, a line re-attached, a shape the request did not place nudged. A view whose
+ * repair would leave more wrong with what is drawn than it found is kept as it was. Only `captionAt`,
+ * anchors and positions change — never a label, a connector or a boundary.
+ */
+function repairPlacedCaptions(placed: PlacedRoom, ctx: ReturnType<typeof measureContext>, explicit: ReadonlySet<string>): { placed: PlacedRoom; moved: number } {
+  let moved = 0;
+  let connectors = 0;
+  walkPlaced(placed.nodes, placed.edges, (_nodes, edges) => {
+    connectors += edges.length;
+  });
+  const structural = (nodes: readonly DraftNode[], edges: readonly DraftEdge[]) => weightOf(checkQuality(nodes, asDrawn(edges), ctx, undefined, explicit).errors.filter(isStructural));
+  const visit = (nodes: PlacedRoom['nodes'], edges: PlacedRoom['edges']): { nodes: PlacedRoom['nodes']; edges: PlacedRoom['edges'] } => {
+    const inner = nodes.map((node) => (node.inside ? { ...node, inside: { ...node.inside, ...visit(node.inside.nodes, node.inside.edges) } } : node));
+    if (!edges.length) return { nodes: inner, edges };
+    const shell: DraftDocument = { ...createDocument(''), nodes: inner, edges };
+    const movable = new Set(inner.filter((n) => !explicit.has(n.id)).map((n) => n.id));
+    const repair = repairCaptions(shell, movable, { titles: boundaryHeaderRows(inner, ctx) });
+    if (repair.view === shell || structural(repair.view.nodes, repair.view.edges) > structural(inner, edges)) return { nodes: inner, edges };
+    moved += repair.captions.length + repair.reattached.length;
+    return { nodes: repair.view.nodes, edges: repair.view.edges };
+  };
+  const work = Math.min(CAPTION_WORK_MAX, CAPTION_WORK + CAPTION_WORK_PER_CONNECTOR * connectors);
+  const { nodes, edges } = withBudget({ work }, () => visit(placed.nodes, placed.edges)).value;
+  return { placed: { ...placed, nodes, edges }, moved };
+}
+
+function walkPlaced(nodes: PlacedRoom['nodes'], edges: PlacedRoom['edges'], visit: (nodes: PlacedRoom['nodes'], edges: PlacedRoom['edges']) => void): void {
+  visit(nodes, edges);
+  for (const node of nodes) if (node.inside) walkPlaced(node.inside.nodes, node.inside.edges, visit);
 }
 
 function assemble(spec: CreateSpec, placed: PlacedRoom, diagramId: string): DraftDocument {

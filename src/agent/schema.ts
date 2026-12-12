@@ -301,7 +301,6 @@ const layout: Schema = {
     direction: { enum: ['right', 'down'], description: 'Reading direction. Left out, the layout compares both (right preferred); give it only when asked.' },
     spacing: { enum: ['compact', 'comfortable', 'spacious'] },
     primaryFlow: { type: 'string', description: 'Id of the flow to lay out as the main path.' },
-    allowDegraded: { type: 'boolean', description: 'Accept a layout that failed the readability check instead of an error.' },
     normalizePeerSizes,
     viewport,
   },
@@ -309,8 +308,8 @@ const layout: Schema = {
 };
 
 /** The lighter `layout` object `update_diagram` and `submit_proposal` take at the request's top
- *  level — direction/spacing/peer-sizing only; `primaryFlow`/`allowDegraded` are `arrange`-op or
- *  create-only concerns there. */
+ *  level — direction/spacing/peer-sizing only; `primaryFlow` is the `arrange` op's there. No request
+ *  takes a degraded layout: one that is not readable is refused with what to change. */
 const layoutBrief: Schema = {
   type: 'object',
   properties: {
