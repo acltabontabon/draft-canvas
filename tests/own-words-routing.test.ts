@@ -110,6 +110,24 @@ describe('a connector and its own shape\'s words', () => {
     expect(points[down]!.x).toBeGreaterThan(gateway.x + gateway.width);
   });
 
+  it('turns just past its own box when it detours under the shape beside it', () => {
+    // As the agent laid out "Charges card" (u01 on Linux fonts): an API with a store beside it on
+    // its row and a provider below the store. The quick detour turned 20 px out of the glyph, in
+    // the API's description; then the search ran it along the row to the store, under the caption
+    // of the line between the two, and the agent moved the provider elsewhere to avoid that.
+    const api = shape({ id: 'glyph', serviceKind: 'api', text: 'Order API', description: 'Takes orders, checks stock and charges the card.' }, { width: 180, height: 142 });
+    const db = shape({ id: 'db', type: 'database', text: 'Orders', x: api.x + api.width + 143, y: api.y }, { width: 220, height: 126 });
+    const pay = shape({ id: 'pay', serviceKind: 'external', text: 'Payment provider', x: db.x + 22, y: api.y + 180 }, { width: 176, height: 68 });
+    const edge: DraftEdge = { id: 'u2', source: 'glyph', target: 'pay', directed: true, routing: 'smoothstep', label: 'Charges card', sourceAnchor: { side: 'right', offset: 0.75 }, targetAnchor: { side: 'left', offset: 0.25 } };
+    const { request } = connectorRoutes(edge, { nodes: [api, db, pay], edges: [edge] }, 'transient')!;
+    expect(request.status).toBe('clear');
+    expect(throughWords(request.d, api)).toBe(false);
+    const points = flattenPath(request.d);
+    const down = points.findIndex((p) => p.y > points[0]!.y + 1);
+    expect(points[down]!.x).toBeGreaterThan(api.x + api.width);
+    expect(points[down]!.x).toBeLessThan(api.x + api.width + 32);
+  });
+
   it.each([
     ['a Gateway', gateway],
     ['an Auth service with two lines of description', auth],
