@@ -5,7 +5,7 @@ import { STANDING_FIELDS } from '../../src/document/standing';
 import type { DraftDocument, DraftNode } from '../../src/document/types';
 import { parseDocument } from '../../src/document/validate';
 import { serializeDocument } from '../../src/export/project';
-import { callersOf, canStandIn, planStandIn, refused, standInChoices, usualStandIn, type StandInPlan, type StandInRequest } from '../../src/resilience/plan';
+import { callersOf, canStandIn, planAnotherDomain, planStandIn, refused, standInChoices, usualStandIn, type StandInPlan, type StandInRequest } from '../../src/resilience/plan';
 
 const shape = (id: string, type: DraftNode['type'], x: number, y: number, extra: Partial<DraftNode> = {}): DraftNode => ({ ...createNode({ id, type, text: id, x, y }), ...extra });
 const file = (nodes: DraftNode[], edges: DraftDocument['edges'] = []): DraftDocument => ({ ...createDocument('Plan'), nodes, edges });
@@ -246,5 +246,67 @@ describe('what it leaves', () => {
     const made = plan(plain(), { of: ['db'], as: 'standby', where: { kind: 'beside' }, ids: { nodes: ['db-standby'] } });
     expect(made.nodes).toEqual(['db-standby']);
     expect(planStandIn(plain(), { of: ['db'], as: 'standby', where: { kind: 'beside' }, ids: { nodes: ['app'] } })).toMatchObject({ refused: 'nothing-to-compose' });
+  });
+});
+
+describe('another zone beside one that is drawn', () => {
+  it('is empty, the same size, on the same line, at the gap the drawing keeps, and named as the next', () => {
+    const doc = zoned();
+    const plan = planAnotherDomain(doc, 'zb');
+    if ('refused' in plan) throw new Error(plan.why);
+    const made = plan.document.nodes.find((node) => node.id === plan.id)!;
+    // Zone A ends at 420 and Zone B starts at 500: the gap they keep is 80.
+    expect(made).toMatchObject({ type: 'group', text: 'Zone C', failureDomain: 'zone', boundaryPreset: 'deployment', x: 1000, y: 0, width: 420, height: 330 });
+    expect(plan.document.nodes.filter((node) => node.parentId === plan.id)).toEqual([]);
+    // Nothing else moved or changed.
+    expect(plan.document.nodes.filter((node) => node.id !== plan.id)).toEqual(doc.nodes);
+    expect(plan.document.edges).toBe(doc.edges);
+  });
+
+  it('goes below the row where the place to its right is taken, and is refused where neither is clear', () => {
+    const base = zoned();
+    const taken = { ...base, nodes: [...base.nodes, shape('other', 'service', 1040, 60, { text: 'Billing' })] };
+    const below = planAnotherDomain(taken, 'zb');
+    if ('refused' in below) throw new Error(below.why);
+    expect(below.document.nodes.find((node) => node.id === below.id)).toMatchObject({ x: 500, y: 410, width: 420, height: 330 });
+
+    const full = { ...taken, nodes: [...taken.nodes, shape('under', 'service', 560, 470, { text: 'Search' })] };
+    expect(planAnotherDomain(full, 'zb')).toMatchObject({ refused: 'no-room' });
+  });
+
+  it('is only of a Boundary someone said fails together', () => {
+    const doc = zoned();
+    expect(planAnotherDomain(doc, 'app')).toMatchObject({ refused: 'not-a-domain' });
+    const unmarked = { ...doc, nodes: doc.nodes.map((node) => (node.id === 'zb' ? { ...node, failureDomain: undefined } : node)) };
+    expect(planAnotherDomain(unmarked, 'zb')).toMatchObject({ refused: 'not-a-domain' });
+  });
+
+  it('grows the region round its zones to hold it', () => {
+    const base = zoned();
+    const region = shape('region', 'group', -40, -60, { text: 'Region 1', width: 1000, height: 430, failureDomain: 'region', boundaryPreset: 'deployment' });
+    const doc = { ...base, nodes: [region, ...base.nodes.map((node) => (node.id === 'za' || node.id === 'zb' ? { ...node, parentId: 'region' } : node))] };
+    const plan = planAnotherDomain(doc, 'zb');
+    if ('refused' in plan) throw new Error(plan.why);
+    const made = plan.document.nodes.find((node) => node.id === plan.id)!;
+    const grown = plan.document.nodes.find((node) => node.id === 'region')!;
+    expect(made.parentId).toBe('region');
+    expect(grown.x + grown.width).toBeGreaterThanOrEqual(made.x + made.width);
+    expect({ x: grown.x, y: grown.y }).toEqual({ x: region.x, y: region.y });
+  });
+});
+
+describe('a new zone inside a region', () => {
+  it('grows the region to hold the zone made for a standby', () => {
+    const base = zoned();
+    // One zone in a region, with room for nothing more beside it.
+    const region = shape('region', 'group', -40, -60, { text: 'Region 1', width: 500, height: 430, failureDomain: 'region', boundaryPreset: 'deployment' });
+    const doc = { ...base, nodes: [region, ...base.nodes.filter((node) => node.id !== 'zb').map((node) => (node.id === 'za' ? { ...node, parentId: 'region' } : node))] };
+    const plan = planStandIn(doc, { of: ['db'], as: 'standby', where: { kind: 'new-domain' } });
+    if (refused(plan)) throw new Error(plan.why);
+    const zone = plan.document.nodes.find((node) => node.id === plan.boundaries[0])!;
+    const grown = plan.document.nodes.find((node) => node.id === 'region')!;
+    expect(zone.parentId).toBe('region');
+    expect(grown.x + grown.width).toBeGreaterThanOrEqual(zone.x + zone.width);
+    expect(grown.y + grown.height).toBeGreaterThanOrEqual(zone.y + zone.height);
   });
 });

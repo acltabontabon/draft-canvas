@@ -124,3 +124,35 @@ describe('adding a replica, a standby or a peer', () => {
     expect(ui.getState().composePreview).toBeNull();
   });
 });
+
+describe('another zone beside one that is drawn', () => {
+  const zoned = (): DraftDocument => ({
+    ...createDocument('Zones'),
+    nodes: [
+      { ...shape('za', 'group', 0, 0, { text: 'Zone A', width: 300, height: 260, boundaryPreset: 'deployment' }), failureDomain: 'zone' },
+      shape('db', 'database', 60, 90, { text: 'Orders DB', parentId: 'za' }),
+    ],
+    edges: [],
+  });
+
+  it('is one undo step that leaves the new Boundary selected, ready to be named', () => {
+    open(zoned());
+    const before = store.getState().document;
+    expect(store.getState().addDomainBeside('za')).toBe(true);
+    const after = store.getState();
+    const made = after.document.nodes.find((node) => !before.nodes.some((old) => old.id === node.id))!;
+    expect(made).toMatchObject({ type: 'group', text: 'Zone B', failureDomain: 'zone', y: 0, width: 300, height: 260 });
+    expect(after.selection.nodes).toEqual([made.id]);
+    expect(after.history.past).toHaveLength(1);
+    after.undo();
+    expect(store.getState().document.nodes).toEqual(before.nodes);
+  });
+
+  it('says why and changes nothing where it is not a failure domain', () => {
+    open(zoned());
+    const before = store.getState().document;
+    expect(store.getState().addDomainBeside('db')).toBe(false);
+    expect(store.getState().document).toBe(before);
+    expect(store.getState().history.past).toHaveLength(0);
+  });
+});

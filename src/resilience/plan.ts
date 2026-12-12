@@ -207,6 +207,60 @@ function nextName(like: string | undefined, taken: ReadonlySet<string>, fallback
   return fallback;
 }
 
+/**
+ * A failure domain beside `from`, the size `from` is and on its top edge: to the right of its row
+ * at the gap the drawing already keeps between its domains, else below them all. `undefined` when
+ * neither place is clear. Named as the next in the run `template` is part of ("Zone A" gives
+ * "Zone B"), and drawn as `template` is.
+ */
+function domainBeside(doc: DraftDocument, from: Box & { parentId?: string }, siblings: readonly DraftNode[], template: DraftNode, word: string, taken: ReadonlySet<string>): DraftNode | undefined {
+  const row = [from, ...siblings.filter((node) => Math.abs(node.y - from.y) < from.height / 2)];
+  const right = Math.max(...row.map((node) => node.x + node.width));
+  // The gap the drawing already keeps between its domains, where it keeps one.
+  const sorted = [...row].sort((a, b) => a.x - b.x);
+  const gaps = sorted.slice(1).map((node, index) => node.x - (sorted[index]!.x + sorted[index]!.width)).filter((gap) => gap > 0);
+  const gap = gaps.length > 0 ? Math.min(...gaps) : DOMAIN_GAP;
+  const frame: Box = { x: right + gap, y: from.y, width: from.width, height: from.height };
+  const byId = new Map(doc.nodes.map((entry) => [entry.id, entry]));
+  const around = new Set(ancestorsOf(from, byId).map((parent) => parent.id));
+  const blocked = (box: Box) => doc.nodes.some((node) => node.id !== from.parentId && !around.has(node.id) && overlap(box, node, 8));
+  const below: Box = { x: from.x, y: Math.max(...[from, ...siblings].map((node) => node.y + node.height)) + gap, width: from.width, height: from.height };
+  const place = !blocked(frame) ? frame : !blocked(below) ? below : undefined;
+  if (!place) return undefined;
+  return {
+    ...createNode({
+      type: 'group',
+      boundaryPreset: template.boundaryPreset ?? 'deployment',
+      x: place.x,
+      y: place.y,
+      width: place.width,
+      height: place.height,
+      z: template.z,
+      text: nextName(template.text, taken, failureDomainLabel(word)),
+      ...(template.accent ? { accent: template.accent } : {}),
+      ...(from.parentId ? { parentId: from.parentId } : {}),
+    }),
+    failureDomain: word,
+  };
+}
+
+/**
+ * Another failure domain beside one that is drawn: an empty zone or region to put things in, the
+ * same size and on the same line, named as the next of its run. Nothing else moves; a Boundary
+ * round them both grows to hold it. Refused where there is no clear place.
+ */
+export function planAnotherDomain(doc: DraftDocument, groupId: string): { document: DraftDocument; id: string } | StandInRefusal {
+  const home = doc.nodes.find((node) => node.id === groupId);
+  if (!home || home.type !== 'group' || !home.failureDomain) return { refused: 'not-a-domain', why: 'That is not a Boundary said to fail together.' };
+  const siblings = doc.nodes.filter((node) => node !== home && node.type === 'group' && node.failureDomain === home.failureDomain && node.parentId === home.parentId);
+  const taken = new Set(doc.nodes.filter((node) => node.type === 'group').map((node) => (node.text ?? '').trim().toLowerCase()));
+  const made = domainBeside(doc, home, siblings, home, home.failureDomain, taken);
+  if (!made) return { refused: 'no-room', why: 'There is no room beside it for another without moving something.' };
+  const added = addNodes(doc, [made]);
+  // Whatever is drawn round them both (a region round its zones) grows to hold it; never shrinks.
+  return { document: fitGroups(added, made.id), id: made.id };
+}
+
 /** A shape as its stand-in starts: what it is and how it looks, and nothing that is one drawing's own. */
 function copyOf(source: DraftNode, at: { x: number; y: number }, id: string | undefined): DraftNode {
   const node = createNode({
@@ -328,36 +382,15 @@ export function planStandIn(doc: DraftDocument, request: StandInRequest): StandI
       next = fitGroups(next, made.id);
     }
     const siblings = home ? doc.nodes.filter((node) => node.type === 'group' && node.failureDomain === home.failureDomain && node.parentId === home.parentId) : [];
-    const row = [from, ...siblings.filter((node) => Math.abs(node.y - from.y) < from.height / 2)];
-    const right = Math.max(...row.map((node) => node.x + node.width));
-    // The gap the drawing already keeps between its domains, where it keeps one.
-    const sorted = [...row].sort((a, b) => a.x - b.x);
-    const gaps = sorted.slice(1).map((node, index) => node.x - (sorted[index]!.x + sorted[index]!.width)).filter((gap) => gap > 0);
-    const gap = gaps.length > 0 ? Math.min(...gaps) : DOMAIN_GAP;
-    const frame: Box = { x: right + gap, y: from.y, width: from.width, height: from.height };
-    const blocked = (box: Box) => next.nodes.some((node) => node.id !== from.parentId && !ancestorsOf(from, new Map(next.nodes.map((entry) => [entry.id, entry]))).some((parent) => parent.id === node.id) && overlap(box, node, 8));
-    const below: Box = { x: from.x, y: Math.max(...[from, ...siblings].map((node) => node.y + node.height)) + gap, width: from.width, height: from.height };
-    const place = !blocked(frame) ? frame : !blocked(below) ? below : undefined;
-    if (!place) return { refused: 'no-room', why: 'There is no room beside it for another without moving something.' };
-    const name = nextName(home?.text ?? next.nodes.find((node) => node.id === boundaries[0])?.text, taken, failureDomainLabel(word));
     const template = home ?? next.nodes.find((node) => node.id === boundaries[0])!;
-    const made: DraftNode = {
-      ...createNode({
-        type: 'group',
-        boundaryPreset: template.boundaryPreset ?? 'deployment',
-        x: place.x,
-        y: place.y,
-        width: place.width,
-        height: place.height,
-        z: template.z,
-        text: name,
-        ...(template.accent ? { accent: template.accent } : {}),
-        ...(from.parentId ? { parentId: from.parentId } : {}),
-      }),
-      failureDomain: word,
-    };
+    const made = domainBeside(next, from, siblings, template, word, taken);
+    if (!made) return { refused: 'no-room', why: 'There is no room beside it for another without moving something.' };
+    const place = made;
     next = addNodes(next, [made]);
     boundaries.push(made.id);
+    // A region round its zones grows to hold the new one: the copy sits within its own zone, so
+    // nothing below would grow what is drawn round that.
+    next = fitGroups(next, made.id);
     delta = { dx: place.x - from.x, dy: place.y - from.y };
     mirrored = true;
     parentOf = () => made.id;

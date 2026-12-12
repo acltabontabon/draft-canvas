@@ -282,7 +282,7 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
  *  stays here, unlike on a single shape: for a boundary it lays out everything inside. */
 function boundaryMenu(node: DraftNode, commands: Command[]): ContextMenuEntry[] {
   return grouped(nodeHeader(node), [
-    pick(commands, ['edit-text', 'select-contents', 'arrange-selection']),
+    pick(commands, ['edit-text', 'select-contents', 'arrange-selection', 'add-domain-beside']),
     pick(commands, ATTACH),
     pick(commands, PLACE),
     pick(commands, ['spotlight', 'take-down', 'take-down-also', 'bring-back-up']),

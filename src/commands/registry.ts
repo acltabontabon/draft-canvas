@@ -1,3 +1,4 @@
+import { failureDomainNoun } from '../document/standing';
 import { presentable } from '../presentation/presentable';
 import { mayTakeDown } from '../traffic';
 import { useLivingStore } from '../store/livingStore';
@@ -2051,6 +2052,20 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
       });
     }
     commands.push(boundaryUngroupCommand());
+    // A zone or a region is rarely drawn alone: the next one, empty, the same size and beside it.
+    if (node.failureDomain) {
+      const word = failureDomainNoun(node.failureDomain);
+      commands.push({
+        id: 'add-domain-beside',
+        title: `Add another ${word}`,
+        group: 'selection',
+        hint: 'Empty, the same size, beside this one',
+        keywords: ['zone', 'region', 'availability zone', 'az', 'data center', 'site', 'failure domain', 'second', 'another', 'multi-region', 'multi-az'],
+        run: (inner) => {
+          inner.editor.addDomainBeside(node.id);
+        },
+      });
+    }
   }
   // Wrapping one shape is how a boundary is often started, as ⌘G already does.
   commands.push(groupCommand(1));

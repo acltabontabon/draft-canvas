@@ -1,3 +1,5 @@
+import { failureDomainNoun } from '../document/standing';
+import { planAnotherDomain } from '../resilience/plan';
 import { playbackFlowOf } from '../document/sequenceFlow';
 import { create } from 'zustand';
 import { reconnectProblem } from '../document/reconnect';
@@ -784,6 +786,12 @@ export interface EditorStore {
    * plan was worked out from. `false` when nothing changed.
    */
   commitCompose: (preview: ComposePreview) => boolean;
+  /**
+   * Adds an empty failure domain beside one that is drawn (`resilience/plan.ts`'s
+   * `planAnotherDomain`): the same size, on the same line, named as the next of its run. One undo
+   * step, with the new Boundary selected. Says why, and changes nothing, where there is no place.
+   */
+  addDomainBeside: (groupId: string) => boolean;
   /**
    * Replaces `find` with `replace` in every label of every room of the file (shape names, connector
    * labels, attachment text, flow titles) as one undo step, staying in the room on screen. Returns
@@ -3419,6 +3427,20 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // shape's popover would open over the zone and the connectors just drawn beside it.
     state.apply(label, () => view, { selection: EMPTY_SELECTION });
     return get().document !== preview.base;
+  },
+
+  addDomainBeside(groupId) {
+    const state = get();
+    if (interaction) return false;
+    const plan = planAnotherDomain(state.document, groupId);
+    if ('refused' in plan) {
+      useUiStore.getState().notify(plan.why, 'info');
+      return false;
+    }
+    if (!roomFor(1, 0)) return false;
+    const word = failureDomainNoun(state.document.nodes.find((node) => node.id === groupId)?.failureDomain ?? 'zone');
+    state.apply(`Add another ${word}`, () => plan.document, { selection: { nodes: [plan.id], edges: [] } });
+    return true;
   },
 
   findAndReplace(find, replace, options) {
