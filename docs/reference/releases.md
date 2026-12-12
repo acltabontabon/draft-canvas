@@ -120,11 +120,11 @@ updates. Both happen only for a stable release that is the newest of its kind.
 **Rules:**
 - Neither channel ever moves backwards.
 - Preview never serves the site, and its Workers, Durable Objects and rate limits are its own.
-- Preview may be released from `develop/2.x`; production only from `main`.
+- Preview may be released from a development branch; production only from `main`.
 - Preview stays up after a stable release, so people can bring their work across.
 
 **The 1.x document format is frozen at v34.** Draft Canvas 2.x saves v35 and up, which 1.x refuses
-as newer. `main` holds the freeze with `tests/format-freeze.test.ts`.
+as newer. The 1.x line holds the freeze with its own `tests/format-freeze.test.ts`.
 
 ## Versions and previews
 

@@ -97,7 +97,7 @@ const TWO: Edition = {
       body: 'Go inside any shape and the big picture stays where you left it. One part can be drawn in more than one view: rename it in one place and every drawing follows.',
       also: [
         '**Checks** counts what the drawing itself says is unfinished: a queue nothing consumes, services that call each other in a loop.',
-        '**Outage** takes a shape down and shows what the drawing says happens next.',
+        '**Outage** takes a shape or a whole zone down and shows what stands in and what fails.',
         'One **Library** on the web and the desktop, with search inside diagrams and Quick Look.',
       ],
       picture: { id: 'levels', alt: 'Three levels of the Online store example: the top view, inside Orders, and inside Checkout. The Payment provider is drawn in two of them.' },

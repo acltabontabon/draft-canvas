@@ -349,11 +349,6 @@ After any save, including an agent's, a picture that follows saves is redrawn. O
 note is replaced, identical bytes are skipped, and a Markdown file only gets an insertion into the
 text the person read.
 
-**Richer previews: decided, not built.** A custom fenced block (```` ```draftcanvas ````) works only
-in a viewer that knows it, never on GitHub, so the portable SVG ships alone. A viewer could read the
-note (`readMarker`, `export/docs/marker.ts`) to swap in an interactive view, reusing
-`renderDocumentSvg` rather than a second renderer and loading no remote script.
-
 **Diagram history.** Each diagram has its own Git repository, kept apart from the file. See
 [Canvas Evolution](evolution.md) for its design and security.
 
@@ -378,8 +373,8 @@ Files, clipboard, stored records and collaboration changes pass one migrate-and-
 Recoverable defects are repaired and reported; newer formats are refused by name.
 
 **Format numbers have one meaning across both lines:**
-- 1.x is frozen at v34. `main` holds that with `tests/format-freeze.test.ts`, so a 1.x fix never
-  changes the file format.
+- 1.x is frozen at v34. The 1.x line holds that with its own `tests/format-freeze.test.ts`, so a
+  1.x fix never changes the file format.
 - 2.x continues from v35 (`CURRENT_VERSION` in `src/document/types.ts`). A number above 34 is
   therefore always a 2.x file, which 1.x refuses rather than misreads.
 - `LAST_V1_FORMAT` and `isV1Format` in `migrate.ts` name that boundary. Storage uses them to keep

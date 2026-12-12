@@ -237,3 +237,13 @@ describe('MCP tool definitions', () => {
   });
 
 });
+
+// Was: capabilities.ts answered a `resilience` topic and the docs offered it, but the schema's
+// enum left it out, so asking for it was refused as invalid input.
+describe('get_capabilities topics', () => {
+  it('accepts every topic the capabilities answer', async () => {
+    const { validateToolInput } = await import('../../src/agent/contract');
+    const { CAPABILITY_TOPICS } = await import('../../src/agent/capabilities');
+    for (const topic of CAPABILITY_TOPICS) expect(() => validateToolInput('get_capabilities', { topics: [topic] }), topic).not.toThrow();
+  });
+});

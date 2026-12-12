@@ -33,7 +33,8 @@ docker run --rm ghcr.io/acltabontabon/draft-canvas-relay:VERSION token new --id 
 ```
 
 Keep the printed token for the people who will use the relay. Put the printed `[[auth.tokens]]`
-lines in a `relay.toml` (start from [relay.example.toml](../../relay/relay.example.toml)), then:
+lines in `deploy/compose/relay.toml`, beside the compose file (start from
+[relay.example.toml](../../relay/relay.example.toml)), then:
 
 ```bash
 RELAY_VERSION=VERSION docker compose -f deploy/compose/compose.yaml up -d
@@ -41,13 +42,15 @@ RELAY_VERSION=VERSION docker compose -f deploy/compose/compose.yaml up -d
 
 The relay listens on `127.0.0.1:8080`, behind the TLS proxy you put in front of it.
 [compose.tls.yaml](../../deploy/compose/compose.tls.yaml) adds Caddy, which gets and renews a
-certificate for your domain:
+certificate for your domain. Add `trusted_proxies = ["172.30.0.0/24"]` to `relay.toml` so the relay
+counts connections by each client's address rather than Caddy's:
 
 ```bash
 RELAY_DOMAIN=relay.example.com RELAY_VERSION=VERSION docker compose -f deploy/compose/compose.tls.yaml up -d
 ```
 
-Images are tagged with each release's full version (such as `2.0.0`) and its minor version (`2.0`).
+Images are tagged with each release's full version (such as `2.0.0`) and its minor version (`2.0`); a stable
+release is also `latest`.
 Pin the full version in production; it is also how you roll back.
 
 ### As a binary
@@ -94,7 +97,7 @@ the person starting a session; people they invite join with the session link alo
 still decides who gets in. A token is never put in a session link.
 
 - **Add or rotate**: `draft-canvas-relay token new --id NAME [--expires 2027-06-30T00:00:00Z]`, add
-  the lines it prints, and reload (`kill -HUP`, or `docker compose kill -s HUP relay`).
+  the lines it prints, and reload (`kill -HUP`, or `docker compose -f deploy/compose/compose.yaml kill -s HUP relay`).
 - **Revoke**: remove the token's lines and reload. Within a minute, sockets that used it are closed.
 - Tokens are kept as SHA-256 hashes, compared in constant time and never logged. They are long and
   random by design; don't replace them with passwords.
@@ -162,7 +165,7 @@ device.
 | Path | Answers |
 | --- | --- |
 | `/health` | `200 ok` while the process runs |
-| `/ready` | `200`, or `503` while starting or shutting down |
+| `/ready` | `200`, or `503` while shutting down |
 | `/version` | Protocol versions only, unless `expose_version = true` |
 
 Logs are JSON lines on standard error. They never contain diagram content, tokens, tickets or links,

@@ -67,7 +67,7 @@ without this: the same text, the same JSON and the same finding ids.
   connectors are never merged: the drawing does not say whether they are one interaction or two.
 - **Ends.** A relation's `from` and `to` name parts. `fromShape` and `toShape` name the drawing an
   end is at, when that is not the shape the part's id names.
-- **Findings.** A finding's `subjects` are shapes to go to. A finding about a part drawn more than
+- **Findings** (in `diff`). A finding's `subjects` are shapes to go to. A finding about a part drawn more than
   once points at one of its drawings: the one with a view inside it, else a fixed one. The
   connectors it names are in the view they are drawn in, which may be another.
 - **Finding ids.** A finding's `id` is worked out from the part, so it stays the same when a
@@ -227,8 +227,8 @@ it apart, after the rest, under **Proposed, not read**; `impact` says it only in
 `--json`.
 
 Add `--with-proposed` to read the design as it would be. Proposed parts and relations are then read
-with the rest and marked `(proposed)` where they are listed, and the section says **Proposed, read
-with what exists**.
+with the rest and marked `(proposed)` where they are listed, and `diff`'s section says **Proposed,
+read with what exists**.
 
 ```bash
 draftcanvas inspect orders.draftcanvas --with-proposed

@@ -50,7 +50,7 @@ when direct connections are blocked. To run one, see [Run your own relay](relay.
 2. Paste the relay's address (`relay.example.com` or `https://relay.example.com` both work) and
    choose **Connect**.
 3. If the relay needs an access token, paste the one you were given. On the desktop it is kept in the
-   system keychain, for that relay only; in a browser, until you close the tab.
+   system keychain, for that relay only; in a browser, only until the page is closed or reloaded.
 4. Choose **Through …** under **Who can join?**, then **Start session**.
 
 ![The Collaborate dialog with a relay address pasted under Who can join?, and Connect.](../media/guides/relay-connect.png)

@@ -5,9 +5,8 @@ reads it and lists what it holds: applications, stores, brokers, channels and th
 there are. You tick what you want drawn, and each shape cites the file and line it was read from.
 When the source changes later, the diagram says so and you decide what happens.
 
-What is read is declarations, on any stack: Docker Compose files, OpenAPI and AsyncAPI documents,
-and build files. No programming language has to be one Draft Canvas knows. A Spring Boot project is
-also read from its Java source, the one framework read that deeply.
+It reads declarations on any stack (Docker Compose files, OpenAPI and AsyncAPI documents and build
+files), and a Spring Boot project's Java source.
 [What is read](../reference/source-readers.md#what-is-read) says what each gives you.
 
 Nothing is run, built, downloaded or uploaded, and nothing in the diagram changes unless you add or

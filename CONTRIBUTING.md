@@ -118,8 +118,7 @@ script is described in the [development reference](docs/reference/development.md
 ## Submitting a change
 
 1. Discuss schema changes, new concepts and other large changes in an issue first.
-2. Fork and branch from `develop/2.x` for 2.0 work, or from `main` for a 1.x fix: until 2.0 is
-   released, `main` is the 1.x line and its file format is frozen. Make one focused change.
+2. Fork and branch from `main`. Make one focused change.
 3. Run the checks above.
 4. Update the guides when behaviour changes, and add user-facing changes under `[Unreleased]` in
    `CHANGELOG.md` ([format](docs/reference/releases.md#release-notes)).

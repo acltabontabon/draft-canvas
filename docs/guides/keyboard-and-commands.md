@@ -120,7 +120,7 @@ A few commands worth knowing, each explained in its own guide:
 **About Draft Canvas** says which version is installed and links to the website, the documentation
 and the source. **What's new in Draft Canvas** and **Release history** open its other two sections:
 what the installed release added, and every release with its notes, which you can search. In the
-history, `↑` and `↓` move between releases, `Enter` opens one and `Alt` `←` goes back; `Esc` clears
+history, `↑` and `↓` move between releases, `Enter` opens one and `⌥←` goes back; `Esc` clears
 a search, then closes About. It all ships with the app, so it reads the same offline.
 
 ## Keys of your own
