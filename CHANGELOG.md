@@ -76,6 +76,9 @@ account, no server that sees a diagram, and no method you have to follow.
   before the mouse had moved over the canvas and with nothing selected, went to the exact middle
   of the view even when a shape was already there, which is where a diagram just opened usually
   has one. It now goes beside it.
+- **`⌘K` leads with the shape you named** — Typing a shape's name now finds that shape first:
+  `tls` is Add TLS Certificate, not Add Reverse Proxy, and `firewall` is Add Firewall, not Add
+  WAF. A shape that had the word as one of its other names used to come out ahead.
 - **A build file that does not parse is no longer read as a removal** — A `pom.xml` whose tags
   stop matching is read up to there and said to be not read to its end. What it declares after
   that is not compared, where it used to read as no longer found.

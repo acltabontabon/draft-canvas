@@ -35,7 +35,15 @@ interface Concept {
   named?: true;
   /** One line on what it is, for the row's tooltip and the palette. */
   description: string;
-  /** Other things people type for it. Matched from the start of a word. */
+  /**
+   * Other things people type for it. Matched from the start of a word.
+   *
+   * None may begin with another entry's name, or with the first word of one. A keyword typed from
+   * its start outranks a title in `⌘K` (an "Add …" title spends that bonus on its verb), so "tls
+   * termination" on Reverse Proxy took "tls" from TLS Certificate, and "firewall" on WAF took it
+   * from Firewall. Put the word later in the phrase ("terminates tls") and it still finds the
+   * entry, after the one actually called that. `tests/commands-registry.test.ts` holds this.
+   */
   keywords: string[];
 }
 
@@ -43,19 +51,19 @@ const CONCEPTS: Concept[] = [
   // Service kinds, each by its own name.
   { label: 'API', type: 'service', start: { serviceKind: 'api' }, description: 'A service whose main job is serving an API.', keywords: ['rest', 'graphql', 'grpc', 'endpoint', 'backend'] },
   { label: 'Worker', type: 'service', start: { serviceKind: 'worker' }, description: 'A background process that works through a queue or a batch.', keywords: ['consumer', 'job', 'background', 'processor', 'batch'] },
-  { label: 'Scheduler', type: 'service', start: { serviceKind: 'scheduler' }, description: 'Something that starts work on a schedule.', keywords: ['cron', 'timer', 'schedule'] },
+  { label: 'Scheduler', type: 'service', start: { serviceKind: 'scheduler' }, description: 'Something that starts work on a schedule.', keywords: ['timer', 'schedule', 'recurring'] },
   { label: 'Gateway', type: 'service', start: { serviceKind: 'gateway' }, description: 'The front door: authenticates, rate-limits and routes each request.', keywords: ['api gateway', 'edge', 'router', 'entry'] },
   { label: 'Load Balancer', type: 'service', start: { serviceKind: 'load-balancer' }, description: 'Spreads requests across several instances of the same thing.', keywords: ['lb', 'alb', 'nlb', 'elb', 'balancer', 'l4', 'l7', 'traffic', 'failover'] },
-  { label: 'Proxy', type: 'service', start: { serviceKind: 'proxy' }, description: 'Stands in the path of traffic and passes it along.', keywords: ['intermediary', 'forwarder', 'tunnel'] },
-  { label: 'External System', type: 'service', start: { serviceKind: 'external' }, description: 'A system outside the one being described.', keywords: ['third party', 'saas', 'vendor', 'partner', 'outside'] },
+  { label: 'Proxy', type: 'service', start: { serviceKind: 'proxy' }, description: 'Stands in the path of traffic and passes it along.', keywords: ['intermediary', 'relay', 'tunnel'] },
+  { label: 'External System', type: 'service', start: { serviceKind: 'external' }, description: 'A system outside the one being described.', keywords: ['saas', 'vendor', 'partner', 'outside', 'external service'] },
 
   // What a Proxy, a Gateway or a Service is usually called.
-  { label: 'Reverse Proxy', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A proxy in front of your services: clients talk to it, not to them.', keywords: ['nginx', 'tls termination', 'ssl termination', 'edge'] },
+  { label: 'Reverse Proxy', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A proxy in front of your services: clients talk to it, not to them.', keywords: ['nginx', 'terminates tls', 'ssl termination', 'edge'] },
   { label: 'Forward Proxy', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A proxy your services call out through.', keywords: ['egress', 'outbound', 'squid', 'http proxy'] },
   { label: 'CDN', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A content delivery network: an edge proxy that caches close to the client.', keywords: ['content delivery network', 'edge cache', 'static assets'] },
-  { label: 'WAF', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A web application firewall inspecting requests on the way in.', keywords: ['web application firewall', 'firewall', 'filter'] },
+  { label: 'WAF', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A web application firewall inspecting requests on the way in.', keywords: ['application firewall', 'filter', 'owasp'] },
   { label: 'Firewall', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'Decides which traffic may pass.', keywords: ['network policy', 'security group', 'packet filter'] },
-  { label: 'Sidecar', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A helper that runs beside one service and handles its traffic. Draw both inside a Pod.', keywords: ['service mesh', 'mesh', 'envoy', 'istio', 'linkerd', 'dapr'] },
+  { label: 'Sidecar', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A helper that runs beside one service and handles its traffic. Draw both inside a Pod.', keywords: ['service mesh', 'mesh', 'istio', 'linkerd', 'dapr'] },
   { label: 'Ingress', type: 'service', start: { serviceKind: 'gateway' }, named: true, description: 'Where traffic enters a cluster and is routed by host and path.', keywords: ['ingress controller', 'kubernetes', 'k8s', 'entry'] },
   { label: 'BFF', type: 'service', start: { serviceKind: 'api' }, named: true, description: 'A backend for one frontend: composes the services its screens need.', keywords: ['backend for frontend', 'aggregator'] },
   { label: 'Identity Provider', type: 'service', start: { serviceKind: 'external' }, named: true, description: 'Signs people in and issues the tokens services trust.', keywords: ['idp', 'sso', 'auth', 'authentication', 'oauth', 'oidc', 'saml', 'login'] },
@@ -84,7 +92,7 @@ const CONCEPTS: Concept[] = [
 
   // Actor kinds.
   { label: 'AI Agent', type: 'actor', start: { actorKind: 'agent' }, description: 'A machine that decides what to do next on someone’s behalf.', keywords: ['llm', 'assistant', 'chatbot', 'bot', 'copilot'] },
-  { label: 'Device', type: 'actor', start: { actorKind: 'device' }, description: 'A phone, sensor or other device taking part.', keywords: ['iot', 'sensor', 'phone', 'mobile', 'hardware'] },
+  { label: 'Device', type: 'actor', start: { actorKind: 'device' }, description: 'A phone, sensor or other device taking part.', keywords: ['iot', 'sensor', 'phone', 'hardware'] },
   { label: 'User Group', type: 'actor', start: { actorKind: 'group' }, description: 'Several people acting together: a team, a segment.', keywords: ['team', 'users', 'people', 'segment', 'audience'] },
   { label: 'Third Party', type: 'actor', start: { actorKind: 'thirdParty' }, description: 'A person or organisation outside your own.', keywords: ['vendor', 'partner', 'supplier', 'organisation', 'organization', 'company'] },
   { label: 'System Actor', type: 'actor', start: { actorKind: 'system' }, description: 'Another system acting as a participant.', keywords: ['machine', 'client system', 'service account'] },
@@ -112,9 +120,9 @@ const CONCEPTS: Concept[] = [
   { label: 'Log File', type: 'artifact', start: { artifactKind: 'file' }, named: true, description: 'What a service writes down as it runs.', keywords: ['logs', 'audit log', 'access log'] },
 
   // Boundaries people ask for by name.
-  { label: 'Pod', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Containers deployed together: a service and its sidecars.', keywords: ['kubernetes', 'k8s', 'sidecar', 'containers', 'deployment'] },
+  { label: 'Pod', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Containers deployed together: a service and its sidecars.', keywords: ['kubernetes', 'k8s', 'service and sidecar', 'containers', 'deployment'] },
   { label: 'Cluster', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Everything that runs in one cluster.', keywords: ['kubernetes', 'k8s', 'ecs', 'nodes'] },
-  { label: 'VPC', type: 'group', start: { boundaryPreset: 'network' }, named: true, description: 'One private network.', keywords: ['virtual private cloud', 'vnet', 'private network', 'subnet'] },
+  { label: 'VPC', type: 'group', start: { boundaryPreset: 'network' }, named: true, description: 'One private network.', keywords: ['virtual private cloud', 'vnet', 'isolated network', 'subnet'] },
   { label: 'DMZ', type: 'group', start: { boundaryPreset: 'network' }, named: true, description: 'The network zone between the internet and the inside.', keywords: ['perimeter', 'public subnet', 'edge network'] },
   { label: 'Region', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Everything that runs in one region.', keywords: ['availability zone', 'az', 'datacenter', 'data center'] },
 ];
