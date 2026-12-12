@@ -21,6 +21,30 @@ account, no server that sees a diagram, and no method you have to follow.
 
 #### Added
 
+- **Replicas, standbys and peers** — Say that parts of a system stand in for one another. Select a
+  shape and choose **Add replica**, **Add standby** or **Add peer**: a preview shows where it would
+  go, beside it or in another zone drawn for it, and adds it as one step. A role is written above
+  each shape; a path held in reserve is drawn as a pale lane. Each action adds only what it says: a
+  replica is a copy until you say it can take over. See
+  [Replicas, standbys and peers](docs/guides/shapes-and-connectors.md#replicas-standbys-and-peers).
+- **Zones and regions** — A Boundary can say that everything in it is lost together: a zone, a
+  region, a data center, or your own word. **Add another zone** draws the next one beside it. See
+  [What fails together](docs/guides/shapes-and-connectors.md#what-fails-together).
+- **An outage reads what stands in** — Take a primary down and the outage says what is drawn to
+  take over, which callers reach it, and what the drawing does not settle. Take a whole zone down,
+  or several things at once. A stand-in never reads as a promise: a path with a condition is
+  "not settled", and where nobody said who takes over, it asks. See
+  [What stands in](docs/guides/outage.md#what-stands-in).
+- **What is still open once service is back** — An outage now keeps data and work apart from
+  service: a copy that had not arrived, a message handed out twice or not at all, what a store
+  keeps. You can say whether a write waits for its copy, how a queue delivers and what a store
+  keeps; none of it is guessed from a product's name.
+- **Present an outage** — An outage open when you press **Present** stays on screen, and a click
+  still takes something else down.
+- **Agents can draw and read all of it** — A connected agent has the same fields, one `standIn`
+  step that adds a replica, a standby or a peer the way the editor does, and a `resilience`
+  reading of what the diagram says and leaves unsaid. See
+  [Resilience](docs/reference/agent-integration.md#resilience).
 - **Packages, schemas, policies and models** — An Artifact can now be a **Package** (a library, an
   SDK, a container image), a **Schema** (an OpenAPI description, a protobuf file, an event's
   shape), a **Policy** (an IAM role, an RBAC rule, a network policy) or a **Model** (a classifier,
@@ -42,6 +66,10 @@ account, no server that sees a diagram, and no method you have to follow.
 
 #### Changed
 
+- **File format 42** — Diagrams from 2.0.0-rc.1 and from 1.x open unchanged. One saved by this
+  version does not open in 2.0.0-rc.1.
+- **A fallback that is down no longer absorbs an outage** — An outage used to say work "falls back
+  to" a shape that was itself down. It now reads that route as lost too.
 - **An AsyncAPI document joins its application to its channels** — The application an AsyncAPI
   document describes is now linked to each channel it sends to or receives from, where only its
   operations were. A pull request that adds or takes away one is told so, with or without a

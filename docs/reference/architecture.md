@@ -262,6 +262,15 @@ freshly built catalogue before it runs.
   table of groups, membership cannot dangle or disagree with a copy, an undo or a collaborator's edit.
   A link is not a connector, and travelling along one is camera arithmetic that is never saved,
   undone or shared.
+- **Stand-ins and failure domains** are optional fields on the shapes, Boundaries and connectors
+  themselves: a role label, an opaque set id, a place in the set, what a store keeps, a Boundary's
+  failure domain, a connector held in reserve, how a copy and a hand-off are made. With no table
+  of sets and nothing saved about health, a copy, an undo or a collaborator's edit cannot leave
+  one dangling, and a role word never drives behaviour. The outage walk is the only place they are
+  read as behaviour, and it reads only what was said: what is not said is asked, a way round the
+  drawing does not settle is "not settled", and what service coming back does not give back is
+  listed apart. One planner (`resilience/plan.ts`) composes a replica, a standby or a peer for the
+  editor's gesture and the agent's `standIn` op alike.
 - **View levels** change how rooms are shown, not the tree.
 
 ## The architecture model, checks and the CLI

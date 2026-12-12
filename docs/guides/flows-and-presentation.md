@@ -125,6 +125,9 @@ walks through depends on what you have:
 
 ![Two shapes selected; the toolbar button reads Present selection.](../media/guides/present-selection.png)
 
+With an [outage](outage.md) open, **Present** shows that outage as it stands and walks nothing:
+click another shape to take that down instead. `Esc` puts the outage away, and again leaves.
+
 The button reads **Present selection** when the selection will be walked. A selection that makes
 fewer than two steps, or that takes in every connector, is ignored. To choose for yourself, open
 the menu beside **Present**: it lists the selection, the whole diagram and up to ten flows, with
