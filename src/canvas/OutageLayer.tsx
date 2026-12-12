@@ -668,17 +668,24 @@ function useFrameNotes(extent: Bounds | null, key: string, besideList = false) {
       const maxY = extent.maxY + 16;
       // Room for the list at the left, on a canvas wide enough to spare it. Narrower than that, the
       // list overlaps and the person pans: halving the drawing to make room would be worse.
-      const left = besideList && pane.width >= LIST_ROOM * 2.4 ? LIST_ROOM : 0;
+      const listLeft = besideList && pane.width >= LIST_ROOM * 2.4 ? LIST_ROOM : 0;
       // The card of a reading says what stays open once service is back, so it is as tall as that
-      // takes: what is written on the canvas clears the card as it stands, not a guess at it. Read
-      // once for each thing taken down, with the frame it decides. (The list is cleared at the
-      // left instead.) It used to be a fixed strip, and a longer card sat over a question's answers.
-      const card = besideList ? null : window.document.querySelector('.dc-outage-dock')?.getBoundingClientRect();
-      const bottom = Math.max(BOTTOM_CLEARANCE, card && card.height < pane.height / 2 ? pane.bottom - card.top + 12 : 0);
+      // takes, and it sits in one corner. What is written on the canvas clears the card as it
+      // stands: beside it or above it, whichever leaves the drawing larger. Read once for each thing
+      // taken down, with the frame it decides. It used to be a fixed strip along the bottom, and a
+      // longer card sat over a question's answers; a strip as tall as the card halved the drawing.
+      const rect = besideList ? null : window.document.querySelector('.dc-outage-card')?.getBoundingClientRect();
+      const card = rect && rect.height < pane.height / 2 && rect.width < pane.width / 2 ? { right: rect.right - pane.left + 12, top: rect.top - pane.top - 12 } : null;
       const { x, y, zoom } = getViewport();
-      const fits = x + minX * zoom >= left && y + minY * zoom >= TOP_CLEARANCE && x + maxX * zoom <= pane.width && y + maxY * zoom <= pane.height - bottom;
-      if (fits) return;
-      const next = Math.max(0.1, Math.min(zoom, (pane.width - left - FRAME_MARGIN * 2) / (maxX - minX), (pane.height - TOP_CLEARANCE - bottom - FRAME_MARGIN) / (maxY - minY)));
+      const within = (left: number, bottom: number) => x + minX * zoom >= left && y + minY * zoom >= TOP_CLEARANCE && x + maxX * zoom <= pane.width && y + maxY * zoom <= pane.height - bottom;
+      const clearOfCard = !card || x + minX * zoom >= card.right || y + maxY * zoom <= card.top;
+      if (within(listLeft, BOTTOM_CLEARANCE) && clearOfCard) return;
+      const zoomFor = (left: number, bottom: number) => Math.max(0.1, Math.min(zoom, (pane.width - left - FRAME_MARGIN * 2) / (maxX - minX), (pane.height - TOP_CLEARANCE - bottom - FRAME_MARGIN) / (maxY - minY)));
+      const beside = card ? { left: card.right, bottom: BOTTOM_CLEARANCE } : null;
+      const above = { left: listLeft, bottom: card ? Math.max(BOTTOM_CLEARANCE, pane.height - card.top) : BOTTOM_CLEARANCE };
+      const room = beside && zoomFor(beside.left, beside.bottom) > zoomFor(above.left, above.bottom) ? beside : above;
+      const { left, bottom } = room;
+      const next = zoomFor(left, bottom);
       void setViewport(
         {
           x: left + (pane.width - left - (maxX - minX) * next) / 2 - minX * next,
