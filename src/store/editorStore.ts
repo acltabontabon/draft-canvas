@@ -5,7 +5,7 @@ import { decodeClipboard, encodeClipboard } from '../document/clipboardCodec';
 // UI feedback for document limits and rejected reconnects stays outside document operations.
 import type { ArrangePreset } from '../agent/layoutPlan';
 import type { Job, JobResult } from '../agent/jobs';
-import { editingLockedIn, PRESENTATION_AT_REST, useUiStore, viewingIn, type ArrangePreview, type ContinuationOffer, type TidyNothing, type TidyPreview } from './uiStore';
+import { editingLockedIn, PRESENTATION_AT_REST, useUiStore, viewingIn, type ArrangePreview, type ComposePreview, type ContinuationOffer, type TidyNothing, type TidyPreview } from './uiStore';
 import { edgeIndex, nodeIndex, selectSequenceMessage } from './selectors';
 import {
   createAttachment,
@@ -778,6 +778,12 @@ export interface EditorStore {
    * no longer exists.
    */
   commitTidy: (preview: TidyPreview) => boolean;
+  /**
+   * Applies what one gesture composed (`uiStore.composePreview`, worked out by `resilience/plan.ts`)
+   * as one undo step, with what it added selected. Refused once the room is no longer the one the
+   * plan was worked out from. `false` when nothing changed.
+   */
+  commitCompose: (preview: ComposePreview) => boolean;
   /**
    * Replaces `find` with `replace` in every label of every room of the file (shape names, connector
    * labels, attachment text, flow titles) as one undo step, staying in the room on screen. Returns
@@ -3400,6 +3406,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const state = get();
     if (interaction || state.document !== preview.base || state.path !== preview.path) return false;
     state.apply('Tidy up', () => preview.view);
+    return get().document !== preview.base;
+  },
+
+  commitCompose(preview) {
+    const state = get();
+    if (interaction || !preview.view || state.document !== preview.base || state.path !== preview.path) return false;
+    if (!roomFor(preview.view.nodes.length - preview.base.nodes.length, preview.view.edges.length - preview.base.edges.length)) return false;
+    const label = preview.as === 'replica' ? 'Add replica' : preview.as === 'standby' ? 'Add standby' : 'Add peer';
+    const view = preview.view;
+    state.apply(label, () => view, { selection: { nodes: [...preview.nodes], edges: [] } });
     return get().document !== preview.base;
   },
 

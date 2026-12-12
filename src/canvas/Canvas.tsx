@@ -41,6 +41,7 @@ import { lensFlow, sayPositionLocked, useEditorStore } from '../store/editorStor
 import { PresentationPointer } from './presentation/PresentationPointer';
 import { edgeIndex, nodeIndex, selectSequenceMessage, sequenceNodes } from '../store/selectors';
 import { placeInHand, placingRefused } from '../commands/appearances';
+import { placeComposing } from '../commands/standIn';
 import { pointer, useUiStore, viewingIn } from '../store/uiStore';
 import { useAuthoring } from '../store/authoring';
 import { onCancelGestures } from '../commands/experience';
@@ -102,7 +103,7 @@ import { connectorOverlayOf } from './connectorOverlay';
 import { snapBypassed, trackSnapBypass } from './snapBypass';
 import { useIdSet } from './useIdSet';
 import { DRAG_THRESHOLD_PX, LONG_PRESS_DRIFT_PX, LONG_PRESS_MS } from './gestureThresholds';
-import { AgentPreviewLayer, ArrangePreviewLayer, LivingPreviewLayer, ProposalPreviewLayer, SourcePreviewLayer, TidyPreviewLayer } from './AgentPreviewLayer';
+import { AgentPreviewLayer, ArrangePreviewLayer, ComposePreviewLayer, LivingPreviewLayer, ProposalPreviewLayer, SourcePreviewLayer, TidyPreviewLayer } from './AgentPreviewLayer';
 import { EvidenceLensLayer } from './EvidenceLensLayer';
 import { ContinuationGhost } from './ContinuationGhost';
 import { RecoveryConnectGhost } from './RecoveryConnectGhost';
@@ -628,6 +629,9 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       event.preventDefault();
       event.stopPropagation();
       finishRecoveryConnect(node.id);
+    } else if (interactive && placeComposing(screenToFlowPosition({ x: event.clientX, y: event.clientY }))) {
+      // Placing a replica or a standby by hand: a click anywhere, a Boundary or a shape included,
+      // says where it goes. The plan decides whether that place can take it.
     } else if (interactive && useUiStore.getState().junctionPlacing) {
       // On a Boundary too: it covers the pane, and "inside this section" is where a counterpart or
       // a drawing usually goes. On any other shape the click places nothing and selects it, as it
@@ -2228,6 +2232,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       useUiStore.getState().setInkSelection([]);
       // A linked Junction in hand, or a part being drawn in another view, is put down where the
       // click lands (`commands/appearances.ts`).
+      if (interactive && placeComposing(screenToFlowPosition({ x: event.clientX, y: event.clientY }))) return;
       if (interactive && useUiStore.getState().junctionPlacing) {
         placeInHand(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
         return;
@@ -2701,6 +2706,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
 
           {/* What Tidy up would change, while the person decides (`TidyBar`). Never in the document. */}
           <TidyPreviewLayer />
+          {/* What a replica, a standby or a peer would add, while the person decides (`ComposeBar`). */}
+          <ComposePreviewLayer />
           {/* What Arrange would change, in the direction chosen (`ArrangeBar`). Never in the document. */}
           <ArrangePreviewLayer />
           {/* What adding from a connected source would put here, while the person decides. Never in the document. */}

@@ -5,6 +5,9 @@ import { startReview } from '../store/living/review';
 import { livingOff } from '../store/living/watching';
 import { closeEvidenceLens, openEvidenceLens } from '../store/living/lens';
 import { startOutage } from './outage';
+import { beginStandIn, canComposeFor } from './standIn';
+import { isArchitecture } from '../document/architectureShapes';
+import type { StandInAs } from '../resilience/plan';
 import { PREVIEW, PRODUCT } from '../product';
 import { openLink } from '../host/openLink';
 import { fitPadding } from '../lib/fitPadding';
@@ -1703,6 +1706,68 @@ function serviceQuickCommands(node: DraftNode, level?: ViewLevel): Command[] {
   return commands;
 }
 
+/**
+ * A replica, a standby or a peer of what is named: each opens a preview and changes nothing until
+ * it is applied (`commands/standIn.ts`). Offered only of what can have one, so a note, a person or
+ * a plain Boundary is offered none. The one a kind of shape most often wants is its tile.
+ */
+function standInCommands(ctx: CommandContext, ids: readonly string[], tile?: StandInAs): Command[] {
+  const { document } = ctx.editor;
+  const several = ids.length > 1;
+  const commands: Command[] = [];
+  const offer = (as: StandInAs, title: string, hint: string, keywords: string[]) => {
+    if (!canComposeFor(document, ids, as)) return;
+    commands.push({
+      id: `add-${as}`,
+      title: several ? `${title} for each` : title,
+      group: 'selection',
+      hint,
+      keywords,
+      ...(tile === as ? { primary: true } : {}),
+      run: () => {
+        beginStandIn(ids, as);
+      },
+    });
+  };
+  offer('replica', 'Add replica', 'A copy it replicates to', ['replica', 'replication', 'read replica', 'copy', 'mirror', 'secondary', 'reader']);
+  offer('standby', 'Add standby', 'One that can take over from it', ['standby', 'secondary', 'failover', 'passive', 'backup', 'follower', 'redundant', 'disaster recovery', 'dr', 'zone', 'region']);
+  offer('peer', 'Add peer', 'Another that holds the same work', ['peer', 'active-active', 'active active', 'redundant', 'cluster', 'second', 'make redundant']);
+  return commands;
+}
+
+/** Which shapes stand in for one another, said by hand: for parts already drawn. */
+function standingCommands(ctx: CommandContext, ids: readonly string[]): Command[] {
+  const nodes = ids.map((id) => ctx.editor.document.nodes.find((node) => node.id === id)).filter((node): node is DraftNode => !!node && isArchitecture(node));
+  if (nodes.length === 0 || nodes.length !== ids.length) return [];
+  const commands: Command[] = [];
+  const sets = new Set(nodes.map((node) => node.standsWith));
+  if (nodes.length >= 2 && (sets.size > 1 || sets.has(undefined))) {
+    commands.push({
+      id: 'stand-together',
+      title: 'Stand in for each other',
+      group: 'selection',
+      hint: 'One set, with no box round it',
+      keywords: ['redundant', 'redundancy', 'set', 'replica', 'standby', 'peer', 'cluster', 'failover', 'stands with'],
+      run: (inner) => {
+        inner.editor.standTogether(ids);
+      },
+    });
+  }
+  if (nodes.some((node) => node.standsWith)) {
+    commands.push({
+      id: 'stand-apart',
+      title: 'Stop standing in',
+      group: 'selection',
+      hint: nodes.length === 1 ? 'Leave its set' : 'Leave their sets',
+      keywords: ['redundant', 'set', 'unlink', 'separate', 'standby', 'replica'],
+      run: (inner) => {
+        inner.editor.standApart(ids);
+      },
+    });
+  }
+  return commands;
+}
+
 /** A Boundary's own structural action — reused by both `nodeCommands` (single-node selection) and
  *  `primaryCommandsFor`. Multi-selection's own "Ungroup" (`multiCommands`) is a separate command
  *  object, since it acts over the whole selection rather than one specific node. */
@@ -1769,6 +1834,10 @@ export function primaryCommandsFor(ctx: CommandContext, node: DraftNode): Comman
     const quick = serviceQuickCommands(node, viewLevel(ctx.editor));
     return inside[0]?.primary ? [...inside, ...quick] : [...quick, ...inside];
   }
+  // A Data Store's one tile: the copy a store most often gets. Whether it can take over, and where
+  // it goes, are chosen in its preview. Everything else keeps the tiles it had: a standby or a peer
+  // is in the shape's menu and the palette.
+  if (node.type === 'database') return [...inside, ...standInCommands(ctx, [node.id], 'replica').filter((command) => command.primary)];
   if (node.type === 'group') return [boundaryUngroupCommand()];
   if (node.type === 'sequence') return sequenceQuickCommands(node).filter((command) => command.primary);
   // Where it continues, and the way to give it somewhere to continue.
@@ -1991,6 +2060,8 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
   if (keepingLines) commands.push(keepingLines);
   if (!drawnAgain) commands.push(...drawing);
   commands.push(...proposedCommands(ctx, { nodes: [node.id], edges: [] }));
+  // What stands in for it, after everything the shape already offered: each opens a preview.
+  commands.push(...standInCommands(ctx, [node.id], node.type === 'database' ? 'replica' : undefined), ...standingCommands(ctx, [node.id]));
   return commands;
 }
 
@@ -2564,7 +2635,11 @@ function selectionCommands(ctx: CommandContext): Command[] {
     const edge = document.edges.find((entry) => entry.id === edges[0]);
     return edge ? edgeCommands(ctx, edge) : [];
   }
-  if (nodes.length + edges.length >= 2) return [...junctionSelectionCommands(ctx), ...multiCommands(ctx), ...sequenceFromSelectionCommands(ctx)];
+  if (nodes.length + edges.length >= 2) {
+    // Several shapes and nothing else: what stands in for them, and whether they stand in for each other.
+    const standing = edges.length === 0 ? [...standingCommands(ctx, nodes), ...standInCommands(ctx, nodes)] : [];
+    return [...junctionSelectionCommands(ctx), ...standing, ...multiCommands(ctx), ...sequenceFromSelectionCommands(ctx)];
+  }
   return [];
 }
 

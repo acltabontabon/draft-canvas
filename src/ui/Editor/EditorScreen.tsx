@@ -91,6 +91,7 @@ import { FlowPanel } from './FlowPanel';
 import { Viewer } from './Viewer';
 import { FocusIndicator } from './FocusIndicator';
 import { TidyBar } from './TidyBar';
+import { ComposeBar } from './ComposeBar';
 import { ArrangeBar } from './ArrangeBar';
 import { Timeline } from './history/Timeline';
 import { useEvolutionStore } from '../../store/evolution/evolutionStore';
@@ -1001,6 +1002,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
           <FocusIndicator />
           <LayoutBusyBar />
           <TidyBar />
+          <ComposeBar />
           <ArrangeBar />
           {!presenting && reviewingSources && (
             <PanelBoundary onError={() => useUiStore.getState().setLivingReview(null)}>

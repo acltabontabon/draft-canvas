@@ -1,3 +1,4 @@
+import { usualStandIn } from '../resilience/plan';
 import { ALL_PRESETS } from '../lib/presets';
 import { categoryOf, edgeRelationLabel } from '../document/connectorSemantics';
 import { displayNameFor } from '../document/factory';
@@ -258,10 +259,14 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
   // part drawn again; drawing it again is offered once the diagram has a second view to draw it in,
   // so a canvas of boxes and arrows keeps the menu it had. The palette offers it for any part.
   const drawnAgain = hasAnotherView(ctx) ? [WHERE_ELSE, DRAW_AGAIN, SEPARATE] : [WHERE_ELSE, SEPARATE];
+  const standIn = usualStandIn(node);
   return grouped(nodeHeader(node), [
     pick(commands, ['edit-text', 'look-inside']),
     pick(commands, drawnAgain),
     pick(commands, ['add-consumer', 'add-dead-letter-queue', 'remove-dead-letter-queue', 'add-subscriber']),
+    // What stands in for it: the one its kind most often wants, which opens a preview and never a
+    // picker. The others are a keystroke away in the palette, and this menu is long enough.
+    pick(commands, [...(standIn ? [`add-${standIn}`] : []), 'stand-apart']),
     pick(commands, ATTACH),
     pick(commands, PLACE),
     pick(commands, lastGroup),
@@ -347,6 +352,7 @@ function selectionMenu(ctx: CommandContext, commands: Command[]): ContextMenuEnt
     // One shared point for everything selected — the header already says how many.
     pick(commands, ['group', 'ungroup', 'tidy', 'arrange-selection', 'open-point-add']),
     pick(commands, ['junctions-link', 'junctions-unlink']),
+    pick(commands, ['stand-together', 'stand-apart', 'add-standby', 'add-peer', 'add-replica']),
     pick(commands, ['sequence-from-selection']),
     { type: 'icons', label: 'Align and distribute', items: align },
     pick(commands, PLACE),

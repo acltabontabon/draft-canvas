@@ -196,6 +196,9 @@ describe('contextMenuCommandsFor — a regular node', () => {
       // A Service can always be looked inside, whether or not anything is in there yet.
       'look-inside',
       'sep',
+      // What stands in for it: the one a Service most often gets, which opens a preview.
+      'add-standby',
+      'sep',
       'attach-note',
       'attach-code',
       'open-point-add',
@@ -257,6 +260,8 @@ describe('contextMenuCommandsFor — a regular node', () => {
       'sep',
       'add-consumer',
       'add-dead-letter-queue',
+      'sep',
+      'add-standby',
       'sep',
       'attach-note',
       'attach-code',

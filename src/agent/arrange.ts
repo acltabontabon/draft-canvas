@@ -22,6 +22,7 @@
  * across now hangs off it, read down, and "clean up" should find that.
  */
 
+import { fitGroups } from '../document/boundaryFit';
 import { updateNode } from '../document/operations';
 import { count } from '../lib/plural';
 import { connectorRoutes } from '../edges/connectorRoutes';
@@ -589,29 +590,8 @@ export function nearestShape(note: DraftNode, nodes: readonly DraftNode[], reach
   return best?.node;
 }
 
-/** Grows every boundary above `id` (never shrinking one) so it holds its contents with its padding. */
-export function fitGroups(view: DraftDocument, id: string): DraftDocument {
-  let doc = view;
-  let current = doc.nodes.find((n) => n.id === id)?.parentId;
-  const seen = new Set<string>();
-  while (current && !seen.has(current)) {
-    seen.add(current);
-    const group = doc.nodes.find((n) => n.id === current);
-    if (!group) break;
-    const inside = doc.nodes.filter((n) => n.parentId === group.id);
-    if (inside.length) {
-      const pad = BOUNDARY_PAD;
-      const header = group.boundaryPreset === 'boundary' ? BOUNDARY_HEADER_TITLE_ONLY : BOUNDARY_HEADER;
-      const minX = Math.min(group.x, ...inside.map((n) => n.x - pad));
-      const minY = Math.min(group.y, ...inside.map((n) => n.y - header));
-      const maxX = Math.max(group.x + group.width, ...inside.map((n) => n.x + n.width + pad));
-      const maxY = Math.max(group.y + group.height, ...inside.map((n) => n.y + n.height + pad));
-      doc = updateNode(doc, group.id, { x: minX, y: minY, width: maxX - minX, height: maxY - minY });
-    }
-    current = group.parentId;
-  }
-  return doc;
-}
+// Growing a Boundary round its contents is the document's (`document/boundaryFit.ts`).
+export { fitGroups };
 
 /**
  * Moves a free note by the same delta its host just moved by, keeping whatever offset and side a
