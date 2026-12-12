@@ -354,6 +354,7 @@ function outageRead(view: { nodes: readonly DraftNode[]; edges: readonly DraftEd
   const row = (entry: OutageReviewEntry) => ({
     id: entry.id,
     ...(entry.kind === 'boundary' ? { everythingInside: true } : {}),
+    ...(entry.domain ? { failureDomain: entry.domain } : {}),
     reaches: entry.reaches,
     flows: entry.flows.map((flow) => flow.id),
     affected: entry.affected,
@@ -364,7 +365,9 @@ function outageRead(view: { nodes: readonly DraftNode[]; edges: readonly DraftEd
     basis: 'Read from the drawing alone: no load, timing or likelihood is assumed. Listed in the order the drawing gives (what reaches a person first), not by severity.',
     review: review.entries.map(row),
     connectors: review.connectors.map(row),
-    oneInstanceOfSeveral: review.covered.map((item) => item.id),
+    oneInstanceOfSeveral: review.covered.filter((item) => item.instances !== undefined).map((item) => item.id),
+    // Lost with something drawn to stand in and nothing else changed. Take it down to read what lasts.
+    ...(review.covered.some((item) => item.by !== undefined) ? { stoodInFor: review.covered.filter((item) => item.by !== undefined).map((item) => ({ id: item.id, by: item.by })) } : {}),
     nothingElseChanges: review.spared.map((item) => item.id),
   };
 }

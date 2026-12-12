@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DraftEdge, DraftNode } from '../../src/document/types';
-import { analyzeTraffic, outageOf, type OutageTarget } from '../../src/traffic';
+import { analyzeTraffic, outageOf, outageReview, type OutageTarget } from '../../src/traffic';
 import { isAffected, outageSummary, type Outage } from '../../src/traffic/outage';
 import { activeActive, activePassive, consumerTakeover, fallbackToCache, leaderElection, nothingSaid, primaryWithReplicas, reportingReplica, type Scenario } from './scenarios';
 
@@ -293,5 +293,30 @@ describe('what service standing in does not give back', () => {
     const outage = walk(scenario, 'pricing');
     // Nothing stands in here, so the headline is the one it always was: no second clause.
     expect(outage.headline).toBe('Pricing is down. Nothing drawn carries on without it.');
+  });
+});
+
+describe('the review, before anything is taken down', () => {
+  const review = ({ nodes, edges }: Scenario) => outageReview(analyzeTraffic({ nodes, edges }), nodes, edges);
+
+  it('names a Boundary said to fail together as that, and reads it as any other Boundary', () => {
+    const zoned = review(activePassive({ path: true, zones: 'same' }));
+    const zone = zoned.entries.find((entry) => entry.id === 'za')!;
+    expect(zone).toMatchObject({ kind: 'boundary', domain: 'zone', name: 'Zone A', reaches: ['user'] });
+    expect(zone.text).toBe('Without Zone A, the whole zone: Shopper sees the failure. The drawing leaves 1 question open.');
+    // A Boundary nobody called a failure domain keeps its own words.
+    const plain = activePassive({ path: true, zones: 'same' });
+    const unmarked = review({ ...plain, nodes: plain.nodes.map((node) => (node.id === 'za' ? { ...node, failureDomain: undefined } : node)) });
+    const boundary = unmarked.entries.find((entry) => entry.id === 'za')!;
+    expect(boundary.domain).toBeUndefined();
+    expect(boundary.name).toBe('everything in Zone A');
+    expect({ ...boundary, name: '', text: '' }).toEqual({ ...zone, domain: undefined, name: '', text: '' });
+  });
+
+  it('lists a zone whose work something in another zone is drawn to take as stood in for, never as spared', () => {
+    const apart = review(activePassive({ path: true, zones: 'apart' }));
+    expect(apart.entries.map((entry) => entry.id)).not.toContain('za');
+    expect(apart.covered).toContainEqual({ id: 'za', name: 'Zone A', by: ['Orders standby'] });
+    expect(apart.spared.map((item) => item.id)).not.toContain('za');
   });
 });

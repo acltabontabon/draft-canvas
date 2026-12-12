@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type Ke
 import { Panel, useReactFlow } from '@xyflow/react';
 import { applyOutageFix, keepAsOpenPoint, keptAsOpenPoint, outageFixLabel } from '../commands/outage';
 import { displayNameFor } from '../document/factory';
+import { failureDomainNoun } from '../document/standing';
 import type { DraftNode } from '../document/types';
 import { CAMERA_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
@@ -399,8 +400,11 @@ function OutageReviewList() {
   const { covered, spared, connectors } = review;
   const instanced = covered.filter((item) => item.instances !== undefined);
   const stoodIn = covered.filter((item) => item.by !== undefined);
-  const seen = review.entries.filter((entry) => entry.reaches.length > 0);
-  const inside = review.entries.filter((entry) => entry.reaches.length === 0);
+  // What someone said fails together is the widest loss there is to read, so it is listed first
+  // and apart: a zone holds the shapes the lists below name one at a time.
+  const domains = review.entries.filter((entry) => entry.domain !== undefined);
+  const seen = review.entries.filter((entry) => entry.domain === undefined && entry.reaches.length > 0);
+  const inside = review.entries.filter((entry) => entry.domain === undefined && entry.reaches.length === 0);
   const editor = useEditorStore.getState;
   const rows = (entries: readonly OutageReviewEntry[]) =>
     entries.map((entry) => {
@@ -418,7 +422,7 @@ function OutageReviewList() {
             onClick={() => (entry.kind === 'connector' ? editor().cutConnector(entry.id) : editor().takeDown(entry.id))}
           >
             <strong>{entry.name}</strong>
-            <span>{entry.note}</span>
+            <span>{entry.domain ? `the whole ${failureDomainNoun(entry.domain)} · ${entry.note}` : entry.note}</span>
             {entry.questions > 0 && <em>{entry.questions === 1 ? '1 question' : `${entry.questions} questions`}</em>}
           </button>
         </li>
@@ -427,6 +431,12 @@ function OutageReviewList() {
   return (
     <>
       <div className="dc-outage-card-body">
+        {domains.length > 0 && (
+          <>
+            <h3 id="dc-outage-review-domains">Fails together</h3>
+            <ul className="dc-outage-rows" aria-labelledby="dc-outage-review-domains">{rows(domains)}</ul>
+          </>
+        )}
         {seen.length > 0 && (
           <>
             <h3 id="dc-outage-review-seen">A person sees it</h3>

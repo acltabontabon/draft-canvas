@@ -1,3 +1,4 @@
+import { failureDomainNoun } from '../document/standing';
 import type { DraftEdge, DraftFlow, DraftNode } from '../document/types';
 import { listOf, outageNameOf, outageReadings, type OutageGlance } from './outage';
 import type { TrafficAnalysis } from './types';
@@ -16,7 +17,9 @@ import type { TrafficAnalysis } from './types';
  *
  * A Service drawn with several instances loses one, as the walk does, which is why drawing a
  * second instance takes a shape off this list. A Boundary is read as everything in it lost
- * together, and a connector as the route between two shapes lost while both stay up.
+ * together, and a connector as the route between two shapes lost while both stay up. A Boundary
+ * someone said fails together (a zone, a region) is named as that, `domain`, so a list can set the
+ * widest losses apart; it is read exactly as any other Boundary is.
  *
  * Imports `document/` only: no React, store, canvas or DOM.
  */
@@ -26,6 +29,8 @@ export interface OutageReviewEntry {
   id: string;
   /** What is lost: one shape, everything a Boundary holds, or the route between two shapes. */
   kind: 'shape' | 'boundary' | 'connector';
+  /** A Boundary said to fail together: its word, as written ("zone", "region", or the person's own). */
+  domain?: string;
   name: string;
   /** The shapes to point at for it: itself, its Boundary, or the two ends of the connector. */
   focus: string[];
@@ -109,8 +114,13 @@ export function outageReview(
     if (!outage) continue;
     // A Boundary is several shapes lost together: a zone, a cluster, a provider.
     if (node.type === 'group') {
-      const entry = entryOf(outage, 'boundary', `everything in ${name(node.id)}`, `Without everything in ${name(node.id)}`);
-      if (entry) review.entries.push(entry);
+      const domain = node.failureDomain;
+      const entry = domain
+        ? entryOf(outage, 'boundary', name(node.id), `Without ${name(node.id)}, the whole ${failureDomainNoun(domain)}`)
+        : entryOf(outage, 'boundary', `everything in ${name(node.id)}`, `Without everything in ${name(node.id)}`);
+      if (entry) review.entries.push(domain ? { ...entry, domain } : entry);
+      // A whole zone lost with something drawn to stand in for what it held, and nothing else changed.
+      else if (domain && outage.cover) review.covered.push({ id: node.id, name: name(node.id), by: outage.cover.map(name) });
       continue;
     }
     const label = name(node.id);
