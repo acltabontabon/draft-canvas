@@ -54,7 +54,7 @@ const CONCEPTS: Concept[] = [
   { label: 'Forward Proxy', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A proxy your services call out through.', keywords: ['egress', 'outbound', 'squid', 'http proxy'] },
   { label: 'CDN', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A content delivery network: an edge proxy that caches close to the client.', keywords: ['content delivery network', 'edge cache', 'static assets'] },
   { label: 'WAF', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A web application firewall inspecting requests on the way in.', keywords: ['web application firewall', 'firewall', 'filter'] },
-  { label: 'Firewall', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'Decides which traffic may pass.', keywords: ['network policy', 'security group', 'packet filter'] },
+  { label: 'Firewall', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'Decides which traffic may pass.', keywords: ['security group', 'packet filter', 'traffic filter'] },
   { label: 'Sidecar', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A helper that runs beside one service and handles its traffic. Draw both inside a Pod.', keywords: ['service mesh', 'mesh', 'envoy', 'istio', 'linkerd', 'dapr'] },
   { label: 'Ingress', type: 'service', start: { serviceKind: 'gateway' }, named: true, description: 'Where traffic enters a cluster and is routed by host and path.', keywords: ['ingress controller', 'kubernetes', 'k8s', 'entry'] },
   { label: 'BFF', type: 'service', start: { serviceKind: 'api' }, named: true, description: 'A backend for one frontend: composes the services its screens need.', keywords: ['backend for frontend', 'aggregator'] },
@@ -120,8 +120,8 @@ const CONCEPTS: Concept[] = [
   { label: 'GraphQL Schema', type: 'artifact', start: { artifactKind: 'schema' }, named: true, description: 'The types and queries a GraphQL API offers.', keywords: ['graphql', 'sdl'] },
   { label: 'Embedding Model', type: 'artifact', start: { artifactKind: 'model' }, named: true, description: 'Turns text or images into vectors to search by.', keywords: ['embeddings', 'embedding', 'encoder', 'vectorizer'] },
   { label: 'IAM Role', type: 'artifact', start: { artifactKind: 'policy' }, named: true, description: 'What a service is allowed to do in the cloud.', keywords: ['iam', 'role', 'iam policy', 'service account'] },
-  { label: 'RBAC Rule', type: 'artifact', start: { artifactKind: 'policy' }, named: true, description: 'Who may do what, by role.', keywords: ['rbac', 'role binding', 'cluster role', 'acl'] },
-  { label: 'Network Policy', type: 'artifact', start: { artifactKind: 'policy' }, named: true, description: 'Which traffic may reach what.', keywords: ['nacl', 'allowlist', 'ingress rule', 'egress rule', 'traffic rule'] },
+  { label: 'RBAC Rule', type: 'artifact', start: { artifactKind: 'policy' }, named: true, description: 'Who may do what, by role.', keywords: ['rbac', 'role binding', 'access role', 'acl'] },
+  { label: 'Network Policy', type: 'artifact', start: { artifactKind: 'policy' }, named: true, description: 'Which traffic may reach what.', keywords: ['nacl', 'allowlist', 'traffic rule', 'allowed traffic'] },
   { label: 'Log File', type: 'artifact', start: { artifactKind: 'file' }, named: true, description: 'What a service writes down as it runs.', keywords: ['logs', 'audit log', 'access log'] },
 
   // Boundaries people ask for by name.
