@@ -42,7 +42,9 @@ of what you are explaining.
   run **Fit shapes to text** from `⌘K`.
 - **Technology.** Click **Details** on the selected shape and enter a product or language, such as
   `Postgres` or `Rust 1.90`. The shape shows its icon, and a known product also sets the kind unless
-  you chose one (Redis makes a Data Store a Cache).
+  you chose one (Redis makes a Data Store a Cache). Anything with no logo of its own, such as
+  `Kotlin + Ktor`, is written under the name where the shape has a line for it; **Fit shapes to
+  text** makes room.
 - **Instances.** Type `×3` (or `x3`) after a Service's name, or use **− ×1 +** in its toolbar. It
   draws as a stack, and an [outage](outage.md#instances) loses one instance before all of them.
 

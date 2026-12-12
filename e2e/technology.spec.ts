@@ -43,7 +43,8 @@ test('Quiet corner logos keep full branded and custom details across edits and u
     useEditorStore.getState().setNodeC4Text('pg', { technology: 'Internal engine' });
   });
   await expect(node.getByRole('button', { name: 'Technology: Internal engine' })).toBeVisible();
-  await expect(node.locator('.dc-node-surface')).not.toContainText('[Internal engine]');
+  // A technology with no logo of its own is written on the shape, beside its plain mark.
+  await expect(node.locator('.dc-node-surface')).toContainText('[Internal engine]');
   await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/store/editorStore.ts');
     useEditorStore.getState().undo();

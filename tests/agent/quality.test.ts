@@ -20,10 +20,11 @@ const report = (errors: number, warnings: number): QualityReport => ({
 });
 
 describe('technology logo readability', () => {
-  it('counts the logo extent, without counting the text line it replaced', () => {
+  it('counts the logo extent, and a text line only for a technology that is written', () => {
     const node = createNode({ type: 'service', x: 50, y: 50, text: 'Orders', technology: 'PostgreSQL 16' });
     expect(smallestFontPresent([node], [])).toBe(14);
-    expect(smallestFontPresent([{ ...node, technology: 'Internal engine' }], [])).toBe(14);
+    // One with no logo is written on the shape too, at its own size.
+    expect(smallestFontPresent([{ ...node, technology: 'Internal engine' }], [])).toBe(10);
     expect(smallestFontPresent([{ ...node, description: 'Stores orders.' }], [])).toBe(11);
     // The logo sits in the marker rail above the shape's top-right corner: no wider, a rail taller.
     expect(renderedBoundsOf([node], [], describeContext(LIGHT))).toEqual({ width: node.width, height: node.height + RAIL_SIZE + RAIL_LIFT });

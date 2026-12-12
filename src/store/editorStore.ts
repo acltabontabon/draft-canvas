@@ -5079,6 +5079,8 @@ function growArchitectureToFit(doc: DraftDocument, id: string): DraftDocument {
     maxWidth: Math.max(node.width, 640),
     maxHeight: LIMITS.maxNodeSize,
     maxNameLines: Number.POSITIVE_INFINITY,
+    // A technology with no logo is written on the shape: typed in Details, it gets its line.
+    technologyLine: true,
   });
   // An unnamed shape draws no detail. If no searched box can show everything, avoid growing it
   // to a giant empty box merely to reach the search ceiling.

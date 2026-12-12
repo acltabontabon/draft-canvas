@@ -36,7 +36,7 @@ import { contrast, mix } from '../lib/colour';
 import { isArchitecture } from '../document/architectureShapes';
 import { markerRail, RAIL_SIZE } from '../document/markerRail';
 import { clamp } from '../lib/math';
-import { nodeTechnologyIcon, technologyIconSnapshot, technologyMarkBounds, TECHNOLOGY_MARK_SIZE, type TechnologyIconSnapshot } from './technology';
+import { nodeTechnologyIcon, technologyIconSnapshot, technologyMarkBounds, technologyWritten, TECHNOLOGY_MARK_SIZE, type TechnologyIconSnapshot } from './technology';
 import { NOTE_ACCENTS, NOTE_LABELS } from './noteKinds';
 import { describeSequence, naturalSequenceSize, sequenceFrame, sequenceLayoutOf, type SequenceKit } from './sequence';
 import type { SequenceLayout } from '../sequence/layout';
@@ -59,6 +59,12 @@ export interface DescribeContext {
    *  it; a caller never does. */
   shape?: ResolvedShape;
   technologyIcons: TechnologyIconSnapshot;
+  /** The shape's technology is written beside its mark (`technologyWritten`), where its other words
+   *  leave a line for it. `describeNode` sets it; a caller never does. */
+  spareTechnology?: boolean;
+  /** Sizes are made without a line for a written technology (`agent/place.ts`'s `balancedSize`):
+   *  for a view too dense to hold one under every shape. Only a size's caller sets it. */
+  leanWords?: boolean;
 }
 
 export function describeContext(theme: Theme, style: StyleInput = 'clean'): DescribeContext {
@@ -258,28 +264,34 @@ function c4Detail(node: DraftNode, ctx: DescribeContext, maxWidth: number, maxHe
   const bodyFont = FONTS.nodeDescription;
   const techLineHeight = techFont.size * LINE_HEIGHTS.label;
   const bodyLineHeight = bodyFont.size * LINE_HEIGHTS.label;
-  const tech =
-    node.technology && maxHeight >= techLineHeight
-      ? layoutText(`[${node.technology}]`, {
-          font: techFont,
-          maxWidth,
-          lineHeight: techLineHeight,
-          maxLines: 1,
-          measurer: ctx.measurer,
-        })
+  const techLine = () =>
+    layoutText(`[${node.technology}]`, {
+      font: techFont,
+      maxWidth,
+      lineHeight: techLineHeight,
+      maxLines: 1,
+      measurer: ctx.measurer,
+    });
+  const bodyIn = (height: number) => {
+    const lines = Math.floor(height / bodyLineHeight);
+    return node.description && lines >= 1
+      ? layoutText(node.description, { font: bodyFont, maxWidth, lineHeight: bodyLineHeight, maxLines: lines, measurer: ctx.measurer })
       : undefined;
-  const used = tech ? tech.height + (node.description ? C4_PART_GAP : 0) : 0;
-  const bodyLines = Math.floor((maxHeight - used) / bodyLineHeight);
-  const body =
-    node.description && bodyLines >= 1
-      ? layoutText(node.description, {
-          font: bodyFont,
-          maxWidth,
-          lineHeight: bodyLineHeight,
-          maxLines: bodyLines,
-          measurer: ctx.measurer,
-        })
-      : undefined;
+  };
+  let tech: ReturnType<typeof techLine> | undefined;
+  let body: ReturnType<typeof bodyIn>;
+  if (ctx.spareTechnology) {
+    // Written beside its mark: the description is laid out as it is without it, and the technology
+    // takes a line only where one is left over, whole. A box sized before technologies were written
+    // shows exactly the description it showed, never a line less of it.
+    body = bodyIn(maxHeight);
+    const left = maxHeight - (body ? body.height + C4_PART_GAP : 0);
+    const line = node.technology && left >= techLineHeight ? techLine() : undefined;
+    tech = line && !line.truncated ? line : undefined;
+  } else {
+    tech = node.technology && maxHeight >= techLineHeight ? techLine() : undefined;
+    body = bodyIn(maxHeight - (tech ? tech.height + (node.description ? C4_PART_GAP : 0) : 0));
+  }
   if (!tech && !body) return null;
   const height = (tech?.height ?? 0) + (tech && body ? C4_PART_GAP : 0) + (body?.height ?? 0);
   return {
@@ -405,7 +417,10 @@ export function describeNode(node: DraftNode, ctx: DescribeContext): DisplayList
   const own = look.plain ? (ctx.shape ? { ...ctx, shape: undefined } : ctx) : { ...ctx, shape: look };
   // This is a display projection only: the full technology (and its version) stays in the file,
   // the inspector and reads. Unrecognized or mixed stacks use the neutral technology mark.
-  const shapes = restyle(withArt(node, own, shapesFor(icon ? { ...node, technology: undefined } : node, own)), look);
+  // …except the name of a technology that has no logo of its own, which is written as well
+  // (`technologyWritten`): the plain mark alone says only that something was typed.
+  const written = technologyWritten(node);
+  const shapes = restyle(withArt(node, own, shapesFor(icon && !written ? { ...node, technology: undefined } : node, written ? { ...own, spareTechnology: true } : own)), look);
   const mark = technologyMarkBounds(node, ctx.technologyIcons);
   if (icon && mark) {
     shapes.push({
@@ -3759,6 +3774,8 @@ const GLYPH_NAME_LINES = 3;
 /** How much larger than in the box it starts from a glyph may be drawn in the box its words are
  *  given (`naturalArchitectureSize`): past this it reads as a bigger thing, not the same one. */
 const GLYPH_KEPT = 1.3;
+/** The widest a written technology may be for a box to be made a line deeper for it. */
+const WRITTEN_TECHNOLOGY = 200;
 /** The tallest a card is made for its words, as a share of its width, before it is made wider. */
 const CARD_DEPTH = 0.62;
 
@@ -3777,10 +3794,14 @@ const CARD_DEPTH = 0.62;
 export function naturalArchitectureSize(
   node: DraftNode,
   ctx: DescribeContext,
-  bounds: { maxWidth: number; maxHeight: number; maxNameLines?: number } = { maxWidth: 280, maxHeight: 320 },
+  bounds: { maxWidth: number; maxHeight: number; maxNameLines?: number; technologyLine?: boolean } = { maxWidth: 280, maxHeight: 320 },
 ): { width: number; height: number; fits: boolean } {
   // Measured as it exists: a proposed drawing's treatment is how it looks, never what it needs.
-  const verdict = (width: number, height: number) => captionVerdict(describeNode({ ...node, width, height, proposed: undefined }, ctx).shapes, node, bounds.maxNameLines ?? 2);
+  // A box is made a line deeper for a technology that is written on the shape, never wider than its
+  // other words make it: a long one ("Spring Boot 3 on Kubernetes with Istio and Envoy sidecars") is
+  // a sentence, and stays the mark it was with its words in Details.
+  const technologyLine = Boolean(bounds.technologyLine) && technologyWritten(node) && ctx.measurer.width(`[${node.technology}]`, FONTS.nodeTechnology) <= WRITTEN_TECHNOLOGY;
+  const verdict = (width: number, height: number) => captionVerdict(describeNode({ ...node, width, height, proposed: undefined }, ctx).shapes, node, bounds.maxNameLines ?? 2, technologyLine);
   const start = verdict(node.width, node.height);
   if (start.fits) return { width: node.width, height: node.height, fits: true };
   // The shapes drawn as a glyph with the name beneath it, not as a card around the name.
@@ -3875,10 +3896,13 @@ export function nameLineCount(node: DraftNode, ctx: DescribeContext): number {
 /** Whether every text in a shape's display list shows in full — the C4 detail drawn at all, not just
  *  not cut short, since a part with no room is left out rather than ellipsised — and whether the name
  *  shows at its own full size within the requested line count. */
-function captionVerdict(shapes: Shape[], node: DraftNode, maxNameLines: number): { fits: boolean; nameComfortable: boolean } {
+function captionVerdict(shapes: Shape[], node: DraftNode, maxNameLines: number, technologyLine = false): { fits: boolean; nameComfortable: boolean } {
   let fits = true;
   let nameComfortable = true;
-  let technology = !node.technology || Boolean(nodeTechnologyIcon(node));
+  // A technology is shown by its mark. One that is written too (`technologyWritten`) has to have
+  // its line only where a size is being made for the shape (`technologyLine`): a shape that already
+  // has a size shows it if there is room, and is never found too small for want of it.
+  let technology = !node.technology || (Boolean(nodeTechnologyIcon(node)) && !technologyLine);
   let description = !node.description;
   const visit = (shape: Shape) => {
     if (shape.t === 'group') {
