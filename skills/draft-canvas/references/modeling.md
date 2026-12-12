@@ -151,6 +151,10 @@ what someone proposes is `proposed: true`.
   zones or regions the source does not name. With no real names, use neutral ones: "Zone A", "Zone B".
 - **Guarantees are quoted, not inferred.** `durability`, `delivery` and `recovery` are for what a
   config, a contract or a person states. Never derive one from a product name.
+- **Presenting a failure is a step, not a second diagram.** `down: ["orders-db"]` on a flow step
+  shows that outage while the step is told: what is down is struck out and the rest of the view
+  reads as an outage reads. Write the caption as the scenario ("The primary is lost mid-order").
+  Only when the person asks to present a failure: it marks nothing as down.
 - **Read before you report.** `read_diagram` with `outage: {element}` or `{elements: [...]}` says
   what the drawing settles. `standsIn` is what takes the work; `unsettled` is neither recovered nor
   failed; a note with `lasts: true` is still true once service is back. Never tell someone a system

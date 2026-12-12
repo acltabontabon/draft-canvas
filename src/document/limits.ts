@@ -61,6 +61,8 @@ export const LIMITS = {
   /** What a presenter wants to remember to say at one step: a few sentences, four captions' worth.
    *  Speaker notes, not a script, and it travels with the file to every collaborator. */
   maxStepNoteLength: 2000,
+  /** Shapes and Boundaries one step takes down together: a scenario, not an inventory. */
+  maxStepDown: 8,
   /** A point can be raised for every connector of a busy diagram, and a meeting that raises more
    *  than this has stopped being a meeting. */
   maxOpenPoints: 200,

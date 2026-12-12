@@ -107,6 +107,15 @@ const STEP_FIELDS: Record<string, Case[]> = {
     { what: 'the design as it is', from: store, ops: (file) => steps([{ relationship: 'visit', show: 'existing' }, { frame: frameOf(file) }, 'place']), says: [{ side: 'after', words: '(shows the design as it is)' }] },
     { what: 'the design as proposed', from: store, ops: (file) => steps(['visit', { frame: frameOf(file), show: 'proposed' }, 'place']), says: [{ side: 'after', words: '(shows the design as proposed)' }] },
   ],
+  down: [
+    { what: 'a step shown as an outage', from: store, ops: (file) => steps(['visit', { frame: frameOf(file) }, { relationship: 'place', down: ['orders', 'ledger'] }]), says: [{ side: 'after', words: '(shown as an outage: Orders, Ledger down)' }] },
+    {
+      what: 'a step that takes nothing down any more',
+      from: () => update(store(), steps(['visit', { spotlight: ['storefront'], caption: 'What it is made of' }, { relationship: 'place', down: ['orders'] }])),
+      ops: (file) => steps(['visit', { frame: frameOf(file) }, { relationship: 'place', down: null }]),
+      says: [{ side: 'before', words: '(shown as an outage: Orders down)' }, { side: 'after', words: '(takes nothing down)' }],
+    },
+  ],
   pinnedView: [
     { what: 'a pinned picture dropped', from: told, ops: (file) => steps([{ relationship: 'visit', pinnedView: false }, { frame: frameOf(file) }, 'place']), says: [{ side: 'before', words: 'pinned view' }, { side: 'after', words: 'no pinned view' }] },
     { what: 'an older pinned camera dropped', from: told, ops: (file) => steps(['visit', { frame: frameOf(file) }, { relationship: 'place', pinnedView: false }]), says: [{ side: 'before', words: 'pinned view' }, { side: 'after', words: 'no pinned view' }] },

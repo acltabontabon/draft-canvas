@@ -632,6 +632,7 @@ function reidentifyInside(inside: DraftInside, renamed?: IdRenames, flowRenames:
         if (step.edgeId) next.edgeId = edgeIds.get(step.edgeId) ?? step.edgeId;
         if (step.extraEdgeIds) next.extraEdgeIds = step.extraEdgeIds.map((id) => edgeIds.get(id) ?? id);
         if (step.extraNodeIds) next.extraNodeIds = step.extraNodeIds.map((id) => nodeIds.get(id) ?? id);
+        if (step.down) next.down = step.down.map((id) => nodeIds.get(id) ?? id);
         // The shape it goes inside is a copy now, and so is the flow told in there (the rooms
         // below were copied first, above, and said what each of their flows became).
         if (step.enter) next.enter = copiedEnter(step.enter, nodeIds.get(step.enter.nodeId) ?? step.enter.nodeId, flowRenames);
@@ -1067,6 +1068,12 @@ export function pasteDocument(
       if (edgeId) next.edgeId = edgeId;
       if (step.extraEdgeIds) next.extraEdgeIds = step.extraEdgeIds.flatMap((id) => edges.get(id) ?? []);
       if (step.extraNodeIds) next.extraNodeIds = step.extraNodeIds.flatMap((id) => nodes.get(id) ?? []);
+      // What it takes down, where that landed; one that was not copied is not taken down.
+      if (step.down) {
+        const down = step.down.flatMap((id) => nodes.get(id) ?? []);
+        if (down.length > 0) next.down = down;
+        else delete next.down;
+      }
       // The shape it goes inside, where that landed; and the flow told in there, which was copied
       // with the shape under a new id.
       if (step.enter) {

@@ -28,7 +28,8 @@ diagram or turning on a spotlight also ends it.
 
 Press **Present** while it is open and the outage stays on screen, with the editor out of the way:
 click another shape to take that down instead. Nothing in it edits while presenting, and a flow
-you start puts it away.
+you start puts it away. To keep an outage as part of a story, make it
+[a step of a flow](flows-and-presentation.md#a-step-as-an-outage).
 
 ![An outage on the canvas: the payment provider struck out, the worker that calls it failing, its queue retrying into the dead-letter queue, and handwritten notes beside each.](../media/guides/outage-overview.png)
 

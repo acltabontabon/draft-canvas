@@ -135,7 +135,7 @@ export function impactOf(whole: DraftDocument, id: string, given?: ArchModel, op
   const flows = (boundary ? [subject.room] : drawings.map((drawing) => drawing.room))
     .filter((path, index, all) => all.findIndex((other) => other.join('\u0000') === path.join('\u0000')) === index)
     .flatMap((path) => roomAt(path)?.graph.flows ?? [])
-    .filter((flow) => flow.steps.some((step) => (step.edgeId && ownEdges.has(step.edgeId)) || step.extraEdgeIds?.some((edge) => ownEdges.has(edge)) || step.extraNodeIds?.some((node) => shapes.has(node)) || (step.enter !== undefined && shapes.has(step.enter.nodeId))))
+    .filter((flow) => flow.steps.some((step) => (step.edgeId && ownEdges.has(step.edgeId)) || step.extraEdgeIds?.some((edge) => ownEdges.has(edge)) || step.extraNodeIds?.some((node) => shapes.has(node)) || step.down?.some((node) => shapes.has(node)) || (step.enter !== undefined && shapes.has(step.enter.nodeId))))
     .map((flow) => ({ id: flow.id, title: flow.title }));
 
   const openPoints = (file.openPoints ?? [])

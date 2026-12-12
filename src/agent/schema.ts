@@ -123,6 +123,9 @@ const deliverySchema: Schema = { enum: [...DELIVERY_GUARANTEES] };
 /** What of a proposed change a step shows while presenting. */
 const stepShow = { anyOf: [{ enum: [...STEP_SHOWS] }, { type: 'null' }], description: 'existing: the design as it is (proposed drawings unseen); proposed: with the change. null shows everything as drawn.' };
 
+/** What a step takes down while it is told. Explained once, in the `resilience` topic. */
+const stepDown = { anyOf: [{ type: 'array', maxItems: LIMITS.maxStepDown, items: { type: 'string' } }, { type: 'null' }] };
+
 /** An element `depth` rooms below the top; with an `inside` while a room may still nest there. */
 const element = (depth: number): Schema => ({
   type: 'object',
@@ -239,14 +242,14 @@ const steps: Schema = {
           { type: 'string' },
           {
             type: 'object',
-            properties: { relationship: { type: 'string' }, caption, note: stepNote, highlight: lit('More element, boundary or relationship ids lit with this step. null clears them.'), inside, show: stepShow, pinnedView },
+            properties: { relationship: { type: 'string' }, caption, note: stepNote, highlight: lit('More element, boundary or relationship ids lit with this step. null clears them.'), inside, show: stepShow, down: stepDown, pinnedView },
             required: ['relationship'],
             additionalProperties: false,
           },
-          { type: 'object', properties: { spotlight: lit('The element, boundary or relationship ids this step lights, with no relationship of its own.'), caption, note: stepNote, inside, show: stepShow }, required: ['spotlight'], additionalProperties: false },
+          { type: 'object', properties: { spotlight: lit('The element, boundary or relationship ids this step lights, with no relationship of its own.'), caption, note: stepNote, inside, show: stepShow, down: stepDown }, required: ['spotlight'], additionalProperties: false },
           {
             type: 'object',
-            properties: { frame: { type: 'string', description: 'Keeps an existing step with no relationship (as read_diagram returns it).' }, spotlight: lit('Replaces what it lights.'), caption, note: stepNote, inside, show: stepShow, pinnedView },
+            properties: { frame: { type: 'string', description: 'Keeps an existing step with no relationship (as read_diagram returns it).' }, spotlight: lit('Replaces what it lights.'), caption, note: stepNote, inside, show: stepShow, down: stepDown, pinnedView },
             required: ['frame'],
             additionalProperties: false,
           },

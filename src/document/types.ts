@@ -1174,6 +1174,13 @@ export interface DraftFlowStep {
    * show the whole diagram.
    */
   show?: StepShow;
+  /**
+   * What is down while this step is told: shapes and Boundaries of its room, lost together, read
+   * as an outage walk reads them (`traffic/outage.ts`). The step then shows that outage and
+   * nothing else of the flow. Presentation only: nothing here says anything is down, the editor
+   * and every export draw the diagram as it is, and no health is saved. Absent when nothing is.
+   */
+  down?: string[];
 }
 
 export const STEP_SHOWS = ['existing', 'proposed'] as const;

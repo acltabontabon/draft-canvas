@@ -881,6 +881,7 @@ export function flowFromSpec(spec: FlowSpec): DraftFlow {
     ...(s.caption ? { caption: s.caption } : {}),
     ...(s.note ? { note: s.note } : {}),
     ...(s.show ? { show: s.show } : {}),
+    ...(s.down ? { down: [...s.down] } : {}),
   }));
   return flow;
 }

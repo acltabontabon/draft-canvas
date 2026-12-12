@@ -284,8 +284,11 @@ function flowFields(flow: DraftFlow, view: DraftDocument | undefined, other?: Dr
           : '';
     // What of a proposed change the step shows: said on the side that has it, and "shows everything" on the one that lost it.
     const shown = step.show === 'existing' ? ' (shows the design as it is)' : step.show === 'proposed' ? ' (shows the design as proposed)' : was?.show ? ' (shows everything as drawn)' : '';
+    // What the step takes down while it is told: named on the side that has it, and said to be
+    // nothing on the one that lost it. A scenario someone presents, never a claim about the system.
+    const down = step.down?.length ? ` (shown as an outage: ${step.down.map(name).join(', ')} down)` : was?.down?.length ? ' (takes nothing down)' : '';
     if (step.note) notes.push(`${index + 1}. ${step.note}`);
-    return `${index + 1}. ${interaction}${step.caption ? ` — ${step.caption}` : ''}${highlights.length ? ` (also highlights ${highlights.join(', ')})` : ''}${inside}${shown}${pinned}`;
+    return `${index + 1}. ${interaction}${step.caption ? ` — ${step.caption}` : ''}${highlights.length ? ` (also highlights ${highlights.join(', ')})` : ''}${inside}${shown}${down}${pinned}`;
   }).join('\n') || undefined;
   if (notes.length) fields.notes = notes.join('\n');
   return fields;

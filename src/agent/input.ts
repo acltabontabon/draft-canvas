@@ -199,16 +199,44 @@ export interface StepSpec {
   inside?: { shape: string; flow?: string };
   /** What of a proposed change the step shows while presenting — `DraftFlowStep.show`. */
   show?: StepShow;
+  /** What is down while the step is told — `DraftFlowStep.down`. */
+  down?: string[];
   extraNodeIds?: string[];
   extraEdgeIds?: string[];
+}
+
+/**
+ * What a step takes down while it is told: ids of elements or groups of its view, each once.
+ * `undefined` when refused, with the reason said.
+ */
+export function readStepDown(r: Reader, raw: unknown, at: string, nodeIds: ReadonlySet<string>): string[] | undefined {
+  if (!Array.isArray(raw) || raw.some((id) => typeof id !== 'string')) {
+    r.problems.add('INVALID_INPUT', at, 'is a list of element or group ids of this view');
+    return undefined;
+  }
+  const ids = [...new Set(raw as string[])];
+  if (ids.length > LIMITS.maxStepDown) {
+    r.problems.add('LIMIT_EXCEEDED', at, `takes at most ${LIMITS.maxStepDown} ids: a scenario, not an inventory`);
+    return undefined;
+  }
+  const missing = ids.find((id) => !nodeIds.has(id));
+  if (missing !== undefined) {
+    r.problems.add('INVALID_REFERENCE', at, `no element or group "${missing}" in this view`);
+    return undefined;
+  }
+  return ids;
 }
 
 /**
  * A step's `note` and `inside` as a new flow gives them. `inside.shape` must be an element of this
  * view; the flow it names is in another view and is looked up when the flow is placed.
  */
-export function readStepExtras(r: Reader, step: Json, at: string, known: Lightable): Pick<StepSpec, 'note' | 'inside' | 'show'> {
-  const out: Pick<StepSpec, 'note' | 'inside' | 'show'> = {};
+export function readStepExtras(r: Reader, step: Json, at: string, known: Lightable): Pick<StepSpec, 'note' | 'inside' | 'show' | 'down'> {
+  const out: Pick<StepSpec, 'note' | 'inside' | 'show' | 'down'> = {};
+  if (step.down !== undefined && step.down !== null) {
+    const down = readStepDown(r, step.down, `${at}/down`, known.nodeIds);
+    if (down && down.length > 0) out.down = down;
+  }
   if (step.show !== undefined && step.show !== null) {
     const show = r.oneOf(step.show, `${at}/show`, STEP_SHOWS);
     if (show) out.show = show;
@@ -994,7 +1022,7 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
       return;
     }
     if (step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['spotlight', 'caption', 'note', 'inside', 'show']);
+      r.fields(step, stepAt, ['spotlight', 'caption', 'note', 'inside', 'show', 'down']);
       if (step.spotlight === undefined) {
         r.problems.add('INVALID_INPUT', `${stepAt}/relationship`, 'is required (or spotlight: the ids a step lights without a relationship)');
         return;
@@ -1005,7 +1033,7 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
       if (lit && lit.nodes.length + lit.edges.length > 0) steps.push({ ...extrasOf(lit), ...(caption ? { caption } : {}), ...readStepExtras(r, step, stepAt, known) });
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'note', 'inside', 'show']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'note', 'inside', 'show', 'down']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');

@@ -466,8 +466,16 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Agents get the same reading through `read_diagram`'s `outage`, as facts and open questions.
 - A walk open when Present starts is carried in as it stands (`setMode` keeps it; `onPresent`
   starts no flow under it): a click still takes something down, nothing in it edits, and none is
-  started there. A flow that starts being told puts it away (`setFlowPlayback`); the two never show
-  together, so there is no saved outage on a flow step.
+  started there. A flow that starts being told puts it away (`setFlowPlayback`).
+- A flow step may take something down (`DraftFlowStep.down`, shapes and Boundaries of its room).
+  The outage is derived from the step being told (`store/outage.ts`'s `outageShown`), as a beat or
+  a build-up is: never stored as a walk, never undone, shared or exported, and gone with the step.
+  While it shows, the flow lights, dims and signals nothing (`stepContext.ts` gives such a step no
+  parts, and `explaining` is false): two ways of picking parts out are never on the canvas
+  together. It wears the walk's states and strikes (`OutageStagedLayer`) and none of its writing:
+  no headline, notes, answers or card. The step's words are its caption, then the outage's own
+  sentence, and the scenario is said as "if … is down", never "is". `down` is a reference like any
+  other: every path that rewrites or removes ids carries it (`tests/step-references.test.ts`).
 
 ### Resilience
 

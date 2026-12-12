@@ -21,6 +21,11 @@ export interface FlowPlaybackStep {
   /** The part of the room this step shows, fitted to the window (`framing.ts`'s `fitFrame`). */
   frame?: DraftStepFrame;
   /**
+   * What is down while the step is told, of what is still in the room. With any, the step shows
+   * that outage and nothing of its own is lit (`stepContext.ts`'s `staged`).
+   */
+  down?: DraftNode[];
+  /**
    * The step lights nothing: a view of the room and perhaps a caption. The diagram is shown as it
    * is, undimmed, with no signal and no halo, because nothing in it is being singled out.
    */
@@ -69,6 +74,7 @@ export function resolveFlowStep(
   if (entered && !extraNodes.includes(entered)) extraNodes.push(entered);
   const frame = stepEntry.frame;
   const viewport = frame ? undefined : stepEntry.viewport;
+  const down = (stepEntry.down ?? []).map((id) => nodesById.get(id)).filter((n): n is DraftNode => Boolean(n));
   if (edges.length === 0 && extraNodes.length === 0 && !viewport && !frame) return null;
   // A sequence's own step is named after its message, and shows nothing but that sequence.
   const host = edges.length === 0 && extraNodes.length === 1 ? extraNodes[0] : undefined;
@@ -86,6 +92,7 @@ export function resolveFlowStep(
     ...(entered ? { enter: { node: entered, ...(stepEntry.enter?.flowId ? { flowId: stepEntry.enter.flowId } : {}) } } : {}),
     ...(stepEntry.note ? { note: stepEntry.note } : {}),
     ...(stepEntry.show ? { show: stepEntry.show } : {}),
+    ...(down.length > 0 ? { down } : {}),
     ...(host && message ? { part: { nodeId: host.id, message } } : {}),
   };
 }

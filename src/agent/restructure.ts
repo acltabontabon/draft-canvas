@@ -34,13 +34,13 @@ export function moveInside(file: DraftDocument, path: DepthPath, ownerId: unknow
   // lights and the shape it goes inside. That shape's own inside view travels within it, so a step
   // that goes inside one of them still does, one view down.
   const innerFlows = view.flows
-    .filter((f) => f.steps.length && f.steps.every((s) => !!s.edgeId && edgeIds.has(s.edgeId) && (s.extraNodeIds ?? []).every((id) => ids.has(id)) && (s.extraEdgeIds ?? []).every((id) => edgeIds.has(id)) && (!s.enter || ids.has(s.enter.nodeId))))
+    .filter((f) => f.steps.length && f.steps.every((s) => !!s.edgeId && edgeIds.has(s.edgeId) && (s.extraNodeIds ?? []).every((id) => ids.has(id)) && (s.down ?? []).every((id) => ids.has(id)) && (s.extraEdgeIds ?? []).every((id) => edgeIds.has(id)) && (!s.enter || ids.has(s.enter.nodeId))))
     // A camera pinned in the outer view frames nothing in the inside one: the presentation fits the step instead.
     .map((f) => (f.steps.some((s) => s.viewport) ? { ...f, steps: f.steps.map(({ viewport: _pinned, ...step }) => step) } : f));
   const flowIds = new Set(innerFlows.map((f) => f.id));
   for (const flow of view.flows) {
     // Going inside a shape that moves is being told with it: left behind, the step would go inside nothing.
-    const touches = flow.steps.some((s) => (s.edgeId && edgeIds.has(s.edgeId)) || s.extraNodeIds?.some((id) => ids.has(id)) || s.extraEdgeIds?.some((id) => edgeIds.has(id)) || (s.enter && ids.has(s.enter.nodeId)));
+    const touches = flow.steps.some((s) => (s.edgeId && edgeIds.has(s.edgeId)) || s.extraNodeIds?.some((id) => ids.has(id)) || s.down?.some((id) => ids.has(id)) || s.extraEdgeIds?.some((id) => edgeIds.has(id)) || (s.enter && ids.has(s.enter.nodeId)));
     if (touches && !flowIds.has(flow.id)) throw new AgentError('UNSUPPORTED', `Flow "${flow.title}" spans the overview and the detail. Explicitly split that story before moving its shapes.`, { details: { flow: flow.id } });
     if (flow.variantOf && flowIds.has(flow.id) !== flowIds.has(flow.variantOf)) throw new AgentError('UNSUPPORTED', 'A flow and its variants must stay in the same view.');
   }
@@ -116,12 +116,12 @@ export function moveOutside(
   const movedEdgeIds = new Set([...innerEdges, ...crossing].map((e) => e.id));
   // As `moveInside` judges it: the shape a step goes inside is one of the things the step is told with.
   const movedFlows = view.flows
-    .filter((f) => f.steps.length && f.steps.every((s) => (!s.edgeId || movedEdgeIds.has(s.edgeId)) && (s.extraNodeIds ?? []).every((id) => ids.has(id)) && (s.extraEdgeIds ?? []).every((id) => movedEdgeIds.has(id)) && (!s.enter || ids.has(s.enter.nodeId))) && f.steps.some((s) => s.edgeId || s.extraNodeIds?.length || s.enter))
+    .filter((f) => f.steps.length && f.steps.every((s) => (!s.edgeId || movedEdgeIds.has(s.edgeId)) && (s.extraNodeIds ?? []).every((id) => ids.has(id)) && (s.down ?? []).every((id) => ids.has(id)) && (s.extraEdgeIds ?? []).every((id) => movedEdgeIds.has(id)) && (!s.enter || ids.has(s.enter.nodeId))) && f.steps.some((s) => s.edgeId || s.extraNodeIds?.length || s.enter))
     // A camera pinned in the inside view frames nothing in the outer one: the presentation fits the step instead.
     .map((f) => ({ ...f, steps: f.steps.map(({ viewport: _pinned, ...step }) => step) }));
   const flowIds = new Set(movedFlows.map((f) => f.id));
   for (const flow of view.flows) {
-    const touches = flow.steps.some((s) => (s.edgeId && movedEdgeIds.has(s.edgeId)) || s.extraNodeIds?.some((id) => ids.has(id)) || s.extraEdgeIds?.some((id) => movedEdgeIds.has(id)) || (s.enter && ids.has(s.enter.nodeId)));
+    const touches = flow.steps.some((s) => (s.edgeId && movedEdgeIds.has(s.edgeId)) || s.extraNodeIds?.some((id) => ids.has(id)) || s.down?.some((id) => ids.has(id)) || s.extraEdgeIds?.some((id) => movedEdgeIds.has(id)) || (s.enter && ids.has(s.enter.nodeId)));
     if (touches && !flowIds.has(flow.id)) throw new AgentError('UNSUPPORTED', `Flow "${flow.title}" is told with shapes that stay inside as well as ones that move out. Split that story explicitly before moving its shapes.`, { details: { flow: flow.id } });
     if (flow.variantOf && flowIds.has(flow.id) !== flowIds.has(flow.variantOf)) throw new AgentError('UNSUPPORTED', 'A flow and its variants must stay in the same view.');
   }

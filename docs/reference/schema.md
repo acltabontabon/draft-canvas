@@ -145,6 +145,9 @@ the same shape.
   A connector may carry `delivery` (`at-most-once`, `at-least-once`, `exactly-once`): what one
   hand-off of a message promises, and nothing about what is done with the message after. The
   connector kind `failover` is a path held in reserve. They came with v42.
+- A flow step may carry `down`: ids of shapes or Boundaries of its room, at most 8, lost together
+  while the step is told. Presentation only: nothing is marked as down, and an id that names
+  nothing in the room is dropped on open. It came with v42.
 - A shape may carry `held: true`: its position is locked (**Lock position**). A drag, a resize,
   Align, Arrange, Tidy up, a collaborator's move and an agent's all leave it where it is and work
   round it; its words, kind, connectors and style stay open. It belongs to that drawing alone, is

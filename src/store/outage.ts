@@ -4,7 +4,8 @@ import { analyzeTraffic, carriesWork, mayHaveTraffic, outageOf, outageReview, ty
 import type { DepthPath } from '../depth/tree';
 import type { ProposedSet } from '../document/proposed';
 import { elsewhereOf } from '../resilience/sets';
-import { fileOf, type EditorStore } from './editorStore';
+import { stepContextOf, type StepContext } from '../presentation/stepContext';
+import { fileOf, type EditorStore, type OutageView } from './editorStore';
 import { proposedSetOf } from './proposed';
 import { nodeIndex } from './selectors';
 
@@ -24,7 +25,40 @@ import { nodeIndex } from './selectors';
  * down (`outageIn`), which also depends on the room's flows; the review of everything at once while
  * nothing is (`outageReviewIn`); and the junctions lit along routes that carry on.
  */
-type View = Pick<EditorStore, 'document' | 'outage'> & Partial<Pick<EditorStore, 'path' | 'outer'>>;
+type View = Pick<EditorStore, 'document' | 'outage'> & Partial<Pick<EditorStore, 'path' | 'outer' | 'flowPlayback'>>;
+
+/**
+ * The outage on the canvas: the walk the person opened, or, while a flow is told, the one its step
+ * takes down (`DraftFlowStep.down`). The second is derived from playback and the step, like a beat
+ * or a build-up: never stored, never undone, shared or exported, and gone with the step. A walk
+ * and a telling are never open together (`setFlowPlayback` puts a walk away), so there is one
+ * answer. The same object while the step names the same things, so a reading made from it is kept.
+ */
+export function outageShown(state: View): OutageView {
+  const playback = state.flowPlayback;
+  if (state.outage.active || !playback?.active) return state.outage;
+  const context = stepContextOf({ document: state.document, flowPlayback: playback });
+  if (!context || context.down.length === 0) return state.outage;
+  const known = stagedBy.get(context);
+  if (known) return known;
+  const key = context.down.join('\u0000');
+  if (!lastStaged || lastStaged.key !== key) {
+    const [down, ...also] = context.down;
+    // Several down together are each down whole, as in a walk; one alone is too: a step says
+    // "this is lost", never "one instance of it".
+    lastStaged = { key, view: { active: true, down: down!, whole: true, cut: null, also } };
+  }
+  stagedBy.set(context, lastStaged.view);
+  return lastStaged.view;
+}
+
+const stagedBy = new WeakMap<StepContext, OutageView>();
+let lastStaged: { key: string; view: OutageView } | null = null;
+
+/** Whether the outage on the canvas is a step's, with none of a walk's own chrome: no notes, no card, no click that takes something down. */
+export function outageStagedIn(state: View): boolean {
+  return !state.outage.active && outageShown(state).active;
+}
 
 interface Memo {
   nodes: readonly DraftNode[];
@@ -70,7 +104,7 @@ function sameNodes(a: readonly DraftNode[], b: readonly DraftNode[]): boolean {
 
 /** How work travels through the room on screen, or `null` while no walk is open. */
 export function runtimeOf(state: View): TrafficAnalysis | null {
-  if (!state.outage.active) return null;
+  if (!outageShown(state).active) return null;
   const { nodes, edges } = state.document;
   const proposed = proposedAround(state);
   if (memo && memo.edges === edges && memo.proposed === proposed && sameNodes(memo.nodes, nodes)) {
@@ -91,9 +125,10 @@ const outages = new WeakMap<TrafficAnalysis, { down: string; whole: boolean; con
 /** The outage being walked — identity-stable until the graph, the shape or its extent changes.
  *  `null` while nothing is down yet, or once the shape taken down is gone or no longer runs. */
 export function outageIn(state: View): Outage | null {
-  const { whole, cut, also } = state.outage;
+  const shown = outageShown(state);
+  const { whole, cut, also } = shown;
   // A shape or a connector: whichever is taken down, one reading at a time.
-  const down = cut ?? state.outage.down;
+  const down = cut ?? shown.down;
   const connector = cut !== null;
   if (!down) return null;
   const analysis = runtimeOf(state);

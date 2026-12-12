@@ -204,6 +204,7 @@ export function stepOf(step: DraftFlowStep): unknown {
     ...(step.note ? { note: step.note } : {}),
     ...(step.enter ? { inside: { shape: step.enter.nodeId, ...(step.enter.flowId ? { flow: step.enter.flowId } : {}) } } : {}),
     ...(step.show ? { show: step.show } : {}),
+    ...(step.down ? { down: [...step.down] } : {}),
     ...(pinned ? { pinnedView: true } : {}),
   };
   if (!step.edgeId) return { frame: step.id, ...(lit.length ? { spotlight: lit } : {}), ...rest };

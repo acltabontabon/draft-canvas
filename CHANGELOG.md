@@ -40,7 +40,9 @@ account, no server that sees a diagram, and no method you have to follow.
   keeps. You can say whether a write waits for its copy, how a queue delivers and what a store
   keeps; none of it is guessed from a product's name.
 - **Present an outage** — An outage open when you press **Present** stays on screen, and a click
-  still takes something else down.
+  still takes something else down. A step of a flow can be an outage too: select what is lost,
+  choose **Selection down here** in the step's menu, and that step shows what follows. See
+  [A step as an outage](docs/guides/flows-and-presentation.md#a-step-as-an-outage).
 - **Agents can draw and read all of it** — A connected agent has the same fields, one `standIn`
   step that adds a replica, a standby or a peer the way the editor does, and a `resilience`
   reading of what the diagram says and leaves unsaid. See

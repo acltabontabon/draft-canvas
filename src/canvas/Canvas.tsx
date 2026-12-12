@@ -1,6 +1,7 @@
+import { outageStagedIn } from '../store/outage';
 import { mayTakeDown } from '../traffic';
 import { FlowTraceBadges } from './FlowTraceBadges';
-import { OutageDock, OutageLayer } from './OutageLayer';
+import { OutageDock, OutageLayer, OutageStagedLayer, OutageStagedStyles } from './OutageLayer';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ConnectionMode,
@@ -491,6 +492,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   // lens is on (never during Presentation/Focus, never for an empty flow).
   const lensActive = useEditorStore((state) => lensFlow(state) !== undefined);
   const outageActive = useEditorStore((state) => state.outage.active);
+  // A step of the flow being told takes something down: the outage's states, none of a walk's chrome.
+  const outageStaged = useEditorStore(outageStagedIn);
   const theme = useThemeValue();
   // A fresh object here would defeat React Flow's own memoized renderer on every drag frame.
   const connectionLineStyle = useMemo(() => ({ stroke: theme.selection, strokeWidth: 1.8 }), [theme.selection]);
@@ -2551,7 +2554,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       data-trace={traceActive ? 'on' : undefined}
       data-make-room={makingRoom ? (makeRoomLine?.axis ?? 'armed') : undefined}
       data-lens={lensActive ? 'on' : undefined}
-      data-outage={outageActive ? 'on' : undefined}
+      data-outage={outageActive || outageStaged ? 'on' : undefined}
+      data-outage-staged={outageStaged ? 'true' : undefined}
       data-connect-cancelled={connectionCancelled ? 'true' : undefined}
       data-pencil={drawing ? pencil : undefined}
       data-junction-placing={placingJunction ? 'true' : undefined}
@@ -2725,6 +2729,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
 
           {/* What an outage does, written over the diagram like a whiteboard review. Never exported. */}
           {outageActive && <OutageLayer />}
+          {outageStaged && <OutageStagedLayer />}
 
           {interactive && attachTarget && (
             <div
@@ -2741,6 +2746,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         <CompareOverlay />
         <CompareSplit />
         {outageActive && <OutageDock />}
+        {outageStaged && <OutageStagedStyles />}
         {authoring && <FramePreview />}
       </ReactFlow>
       <BuildUpStyles />

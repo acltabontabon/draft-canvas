@@ -16,6 +16,8 @@ export interface Standing {
   proposed: boolean;
   /** The technology assigned to a store or messaging shape at either end, as the person wrote it. */
   technologies: readonly string[];
+  /** What the step takes down, by name: the scenario everything else in it is read under. */
+  down?: readonly string[];
 }
 
 /**
@@ -33,6 +35,8 @@ export function parallelOf(edges: readonly DraftEdge[], nodes: ReadonlyMap<strin
 /** The connector's own semantics, as chips — shown, never inferred beyond what the edge says. */
 export function chipsFor(edge: DraftEdge | undefined, parallel: number, crossed: DraftNode[], standing?: Standing): { key: string; text: string; tone?: 'warn' }[] {
   const chips: { key: string; text: string; tone?: 'warn' }[] = [];
+  // First of all: a scenario the author set, said as that. "If", never "is": nothing is down.
+  if (standing?.down && standing.down.length > 0) chips.push({ key: 'down', text: `if ${listNames(standing.down)} ${standing.down.length === 1 ? 'is' : 'are'} down`, tone: 'warn' });
   if (!edge) return chips;
   // First, because it changes how everything after it is read: this is designed, not there.
   if (standing?.proposed) chips.push({ key: 'proposed', text: 'proposed' });
@@ -63,4 +67,10 @@ function boundaryName(boundary: DraftNode): string {
 /** What `PresentationState.detail` holds for a step whose detail is open. */
 export function stepDetailKey(flowId: string, step: number): string {
   return `${flowId}:${step}`;
+}
+
+/** "A", "A and B", "A, B and 2 more": a few names as a phrase. */
+function listNames(names: readonly string[]): string {
+  if (names.length <= 2) return names.join(' and ');
+  return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
 }

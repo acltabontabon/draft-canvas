@@ -34,6 +34,7 @@ With a flow chosen, **Flows** edits it. Each change is one undo step.
 | **⋯ → Note…** | Write what you want to remember to say at that step ([notes](#notes)) |
 | **⋯ → + Selection** | Also highlight the selected shapes in that step |
 | **⋯ → Pin this view** | Present the step showing what is on screen now |
+| **⋯ → Selection down here** | Tell the step as an outage, with what is selected down ([a step as an outage](#a-step-as-an-outage)) |
 | **⋯ → Go inside here** | Make the step [go inside its shape](#go-inside-a-shape) |
 | **Remove step** | Remove a step |
 | **Trace more steps** | Carry on clicking connectors to extend the flow |
@@ -98,6 +99,21 @@ the design as it is or as proposed. On a step's **⋯** menu:
 
 From one step to the next, what appears fades in and what goes fades out; nothing else moves. Like
 build-up, this changes only what you see while presenting.
+
+### A step as an outage
+
+A step can be told as an outage: "the primary is lost while an order is being placed". Select what
+is lost on the canvas (a shape that runs, or a Boundary) and choose **⋯ → Selection down here** on
+the step. The step shows **If Orders DB is down**; the × beside it takes nothing
+down again.
+
+While that step is told, the view shows what the drawing says follows, read as an
+[outage](outage.md) reads it: what is down is struck out, what stands in is marked, and a path
+held in reserve comes into use. The step's words are your caption, then the outage's own sentence.
+The flow lights nothing of its own at that step, and the next step shows the diagram as it is.
+
+It is a scenario you present. Nothing in the diagram is marked as down, and the editor and every
+export draw it as it is.
 
 ### Notes
 

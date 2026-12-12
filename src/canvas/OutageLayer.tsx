@@ -175,15 +175,7 @@ export const OutageLayer = memo(function OutageLayer() {
   return (
     <>
       <svg className="dc-outage-sketches" data-moving={moving || undefined} width={1} height={1} aria-hidden="true">
-        {struck.map((node) => (
-          <g key={`down:${node.id}:${outage!.instances ? 'one' : 'all'}`} className="dc-outage-sketch dc-outage-cross" style={{ '--dc-sketch-delay': '0ms' } as CSSProperties}>
-            <path className="dc-sketch-stroke" pathLength={1} d={`M ${node.x + 6} ${node.y + 4} Q ${node.x + node.width * 0.46} ${node.y + node.height * 0.58} ${node.x + node.width - 4} ${node.y + node.height - 5}`} />
-            {/* One instance of several is one stroke; the whole shape is struck out twice. */}
-            {!outage!.instances && (
-              <path className="dc-sketch-stroke dc-sketch-arrow" pathLength={1} d={`M ${node.x + node.width - 7} ${node.y + 5} Q ${node.x + node.width * 0.55} ${node.y + node.height * 0.44} ${node.x + 5} ${node.y + node.height - 4}`} />
-            )}
-          </g>
-        ))}
+        <OutageStrikes struck={struck} one={!!outage?.instances} />
         {pointed.map((node) => (
           <g key={`point:${node.id}`} className="dc-outage-sketch dc-outage-point" data-reaches={pointer?.reaches || undefined}>
             <path className="dc-sketch-stroke dc-sketch-loop" pathLength={1} d={markerLoop({ x: node.x - 16, y: node.y - 14, width: node.width + 32, height: node.height + 28 }, `point:${node.id}`)} />
@@ -300,6 +292,48 @@ export const OutageLayer = memo(function OutageLayer() {
     </>
   );
 });
+
+/** What is down, struck out by hand: one stroke for one instance of several, two for the whole shape. */
+function OutageStrikes({ struck, one }: { struck: readonly DraftNode[]; one: boolean }) {
+  return (
+    <>
+      {struck.map((node) => (
+        <g key={`down:${node.id}:${one ? 'one' : 'all'}`} className="dc-outage-sketch dc-outage-cross" style={{ '--dc-sketch-delay': '0ms' } as CSSProperties}>
+          <path className="dc-sketch-stroke" pathLength={1} d={`M ${node.x + 6} ${node.y + 4} Q ${node.x + node.width * 0.46} ${node.y + node.height * 0.58} ${node.x + node.width - 4} ${node.y + node.height - 5}`} />
+          {!one && (
+            <path className="dc-sketch-stroke dc-sketch-arrow" pathLength={1} d={`M ${node.x + node.width - 7} ${node.y + 5} Q ${node.x + node.width * 0.55} ${node.y + node.height * 0.44} ${node.x + 5} ${node.y + node.height - 4}`} />
+          )}
+        </g>
+      ))}
+    </>
+  );
+}
+
+/**
+ * An outage a flow's step shows (`DraftFlowStep.down`, `store/outage.ts`'s `outageShown`): what is
+ * down struck out, and the states every shape and connector already wears. None of a walk's own
+ * writing: no headline, no notes, no answers, no card. The step's words say the rest
+ * (`ui/Editor/story/StoryNarrative.tsx`). Mounted in the drawing only while such a step is told.
+ */
+export const OutageStagedLayer = memo(function OutageStagedLayer() {
+  const outage = useEditorStore(outageIn);
+  const nodes = useEditorStore((state) => state.document.nodes);
+  if (!outage) return null;
+  const struck = nodes.filter((node) => outage.lost.includes(node.id));
+  return (
+    <svg className="dc-outage-sketches" width={1} height={1} aria-hidden="true">
+      <OutageStrikes struck={struck} one={false} />
+    </svg>
+  );
+});
+
+/**
+ * The rules for what stands in, for an outage a flow's step shows: the walk's card is not there to
+ * carry them. In the page only while such a step is told.
+ */
+export function OutageStagedStyles() {
+  return <style data-dc-outage-standing="">{standingCss}</style>;
+}
 
 /** Whether the walk is showing its list: nothing taken down yet, and something to choose from. */
 function listsOutages(state: Parameters<typeof outageReviewIn>[0]): boolean {

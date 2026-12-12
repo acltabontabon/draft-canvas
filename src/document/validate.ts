@@ -986,6 +986,15 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       if (note) step.note = note;
       const show = oneOfOptional<StepShow>(candidateStep.show, STEP_SHOWS);
       if (show) step.show = show;
+      // What the step takes down: shapes and Boundaries of this room, each once. One that is gone
+      // is dropped, and a step left with none is a step as it always was.
+      const down: string[] = [];
+      for (const raw of (Array.isArray(candidateStep.down) ? candidateStep.down : []).slice(0, LIMITS.maxStepDown)) {
+        if (typeof raw !== 'string') continue;
+        const mapped = nodeIdRemap.get(raw);
+        if (mapped && byId.has(mapped) && !down.includes(mapped)) down.push(mapped);
+      }
+      if (down.length > 0) step.down = down;
       steps.push(step);
     }
 

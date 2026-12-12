@@ -82,6 +82,7 @@ import {
   readLinks,
   readOwner,
   readStanding,
+  readStepDown,
   readFailureDomain,
   readProposed,
   readEvidence,
@@ -2454,6 +2455,14 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       if (!show) return false;
       base.show = show;
     }
+    // What is down while the step is told: ids of this view, replaced whole; null takes nothing down.
+    if (step.down === null) delete base.down;
+    else if (step.down !== undefined) {
+      const down = readStepDown(r, step.down, `${stepAt}/down`, known.nodeIds);
+      if (!down) return false;
+      if (down.length > 0) base.down = down;
+      else delete base.down;
+    }
     if (step.pinnedView !== undefined) {
       const pinned = r.bool(step.pinnedView, `${stepAt}/pinnedView`);
       if (pinned === false) {
@@ -2471,7 +2480,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
     const step = typeof item === 'string' ? { relationship: item } : r.object(item, stepAt);
     if (!step) return;
     if (step.frame !== undefined || step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'show', 'pinnedView']);
+      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'show', 'down', 'pinnedView']);
       let base: DraftFlowStep;
       if (step.frame !== undefined) {
         const frame = typeof step.frame === 'string' ? unused.find((s) => s.id === step.frame && !s.edgeId) : undefined;
@@ -2504,7 +2513,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       out.push(base);
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'show', 'pinnedView']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'show', 'down', 'pinnedView']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');

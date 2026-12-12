@@ -71,6 +71,7 @@ export function compactShareSnapshot(json: string): { document: DraftDocument; s
         entry.id = `fs_${(step++).toString(36)}`;
         if (entry.edgeId) entry.edgeId = remap(edges, entry.edgeId);
         if (entry.extraNodeIds) entry.extraNodeIds = entry.extraNodeIds.map((id) => remap(nodes, id));
+        if (entry.down) entry.down = entry.down.map((id) => remap(nodes, id));
         if (entry.extraEdgeIds) entry.extraEdgeIds = entry.extraEdgeIds.map((id) => remap(edges, id));
         // The shape a step goes inside, and the flow told in there. Left as they were, every such
         // step in a shared copy went inside nothing (the walkthrough lost each way in, with no

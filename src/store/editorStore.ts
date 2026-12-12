@@ -151,6 +151,7 @@ import {
   updateFlowStepCaption as updateFlowStepCaptionOp,
   updateFlowStepNote as updateFlowStepNoteOp,
   setStepShow as setStepShowOp,
+  setStepDown as setStepDownOp,
   type SceneStepInput,
 } from '../document/flow';
 import {
@@ -974,6 +975,11 @@ export interface EditorStore {
   setFlowBuildUp: (flowId: string, buildUp: boolean) => void;
   /** What of a proposed change a step shows while presenting; `undefined` shows everything as drawn. */
   setFlowStepShow: (flowId: string, stepId: string, show: StepShow | undefined) => void;
+  /**
+   * Sets, or clears, what a step takes down while it is told (`DraftFlowStep.down`): the step then
+   * shows that outage. One undo step. Nothing about the diagram itself changes: nothing is down.
+   */
+  setFlowStepDown: (flowId: string, stepId: string, ids: readonly string[] | undefined) => void;
   /** Which flow's step badges show on the canvas. `null` shows none. */
   setSelectedFlowId: (flowId: string | null) => void;
 
@@ -4524,6 +4530,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   setFlowBuildUp(flowId, buildUp) {
     get().apply(buildUp ? 'Build up flow' : 'Show flow whole', (doc) => setFlowBuildUpOp(doc, flowId, buildUp));
+  },
+
+  setFlowStepDown(flowId, stepId, ids) {
+    get().apply(ids && ids.length > 0 ? 'Take down at this step' : 'Bring back up at this step', (doc) => setStepDownOp(doc, flowId, stepId, ids));
   },
 
   setFlowStepShow(flowId, stepId, show) {

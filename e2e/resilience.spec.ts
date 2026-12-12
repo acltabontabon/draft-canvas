@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
+import { toggleFlows } from './canvas';
 import { node, type OutageDocument } from './fixtures/outage';
 
 /**
@@ -70,6 +71,40 @@ async function scan(page: Page, where: string) {
   const contrast = await new AxeBuilder({ page }).withRules(['color-contrast']).exclude('.react-flow__renderer').analyze();
   const failing = [...structure.violations, ...contrast.violations].filter((violation) => violation.impact === 'serious' || violation.impact === 'critical');
   expect(failing.map((violation) => `${violation.id}: ${violation.nodes.map((entry) => entry.target.join(' ')).join(', ')}`).join('\n'), where).toBe('');
+}
+
+/** The same shop with a standby it reaches by a path held in reserve, and a flow whose second step loses the primary. */
+function told(): OutageDocument {
+  const file = shop();
+  return {
+    ...file,
+    version: 42,
+    metadata: { ...file.metadata, id: 'resilience-told' },
+    nodes: [
+      ...file.nodes.map((entry) => (entry.id === 'db' ? { ...entry, standsAs: 'primary', standsWith: 'r1', succession: 'holds' } : entry)),
+      node('standby', 'database', 'Orders DB', 560, 300, { databaseKind: 'sql', standsAs: 'standby', standsWith: 'r1', succession: 'candidate' }),
+    ],
+    edges: [...file.edges, { id: 'reserve', source: 'checkout', target: 'standby', directed: true, routing: 'smoothstep', semantic: 'writes', kind: 'failover' }],
+    flows: [
+      {
+        id: 'order',
+        title: 'Place an order',
+        steps: [
+          { id: 's1', edgeId: 'buys', caption: 'A shopper checks out.' },
+          { id: 's2', edgeId: 'writes', caption: 'The primary is lost mid-order.', down: ['db'] },
+          { id: 's3', edgeId: 'reserve', caption: 'The standby takes the writes.' },
+        ],
+      },
+    ],
+  };
+}
+
+async function openTold(page: Page) {
+  await page.goto('/');
+  const input = page.locator('input[type="file"]');
+  await input.waitFor({ state: 'attached' });
+  await input.setInputFiles({ name: 'told.draftcanvas', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(told())) });
+  await expect(page.locator('.dc-editor')).toBeVisible();
 }
 
 test.describe('Replicas, standbys and zones', () => {
@@ -157,5 +192,92 @@ test.describe('Replicas, standbys and zones', () => {
     await expect(shape(page, 'db')).toHaveAttribute('data-outage', 'down');
     await expect(shape(page, 'checkout')).toHaveAttribute('data-outage', 'failing');
     await expect(page.locator('.dc-node[data-outage="standing-in"]')).toHaveCount(0);
+  });
+
+  test('a flow step is presented as an outage, and leaves nothing behind when the telling moves on', async ({ page }) => {
+    await openTold(page);
+    const canvas = page.locator('.dc-canvas');
+
+    // Present the flow: the opening, then step 1, an ordinary step.
+    await page.getByRole('group', { name: 'Flows and presenting' }).getByRole('button', { name: /^Present\b/ }).click();
+    await page.getByRole('button', { name: 'Begin', exact: true }).click();
+    await expect(page.locator('.dc-present-caption')).toContainText('A shopper checks out.');
+    await expect(canvas).not.toHaveAttribute('data-outage', 'on');
+
+    // Step 2 takes the primary down: the room reads as an outage, struck out, with no walk's chrome.
+    await page.getByRole('button', { name: 'Next step', exact: true }).click();
+    await expect(canvas).toHaveAttribute('data-outage-staged', 'true');
+    await expect(shape(page, 'db')).toHaveAttribute('data-outage', 'down');
+    await expect(shape(page, 'standby')).toHaveAttribute('data-outage', 'standing-in');
+    await expect(shape(page, 'checkout')).toHaveAttribute('data-outage', 'rerouted');
+    await expect(page.locator('.dc-outage-cross')).toHaveCount(1);
+    await expect(page.locator('.dc-outage-headline')).toHaveCount(0);
+    await expect(page.locator('.dc-outage-dock')).toHaveCount(0);
+    await expect(page.locator('.dc-outage-actions')).toHaveCount(0);
+    // Told in the author's words, then the outage's own, with the scenario said as a scenario.
+    const words = page.locator('.dc-present-caption');
+    await expect(words).toContainText('The primary is lost mid-order.');
+    await expect(words).toContainText('Orders DB (primary) is down. Orders DB (standby) stands in, as drawn.');
+    await expect(words).toContainText('if Orders DB is down');
+    await expect(words).not.toContainText(/recover|fails over/i);
+    await scan(page, 'a flow step shown as an outage');
+
+    // The next step is an ordinary one again: nothing of the outage is left on the canvas.
+    await page.getByRole('button', { name: 'Next step', exact: true }).click();
+    await expect(page.locator('.dc-present-caption')).toContainText('The standby takes the writes.');
+    await expect(canvas).not.toHaveAttribute('data-outage', 'on');
+    await expect(page.locator('.dc-node[data-outage]')).toHaveCount(0);
+    await expect(page.locator('.dc-outage-cross')).toHaveCount(0);
+
+    // Back to it, and out of the presentation from it: still nothing left behind.
+    await page.keyboard.press('ArrowLeft');
+    await expect(canvas).toHaveAttribute('data-outage-staged', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Next step', exact: true })).toHaveCount(0);
+    await expect(canvas).not.toHaveAttribute('data-outage', 'on');
+    await expect(page.locator('.dc-node[data-outage]')).toHaveCount(0);
+  });
+
+  test('the Flows panel makes a step an outage from what is selected, as one undo step', async ({ page }) => {
+    await openTold(page);
+    await toggleFlows(page);
+    const panel = page.locator('.dc-flow-panel');
+    await panel.getByLabel('Expand').click();
+    await expect(panel).toContainText('If Orders DB is down');
+
+    // Offered only while something that can be taken down is selected.
+    await panel.getByRole('button', { name: 'More for step 3' }).click();
+    await expect(panel.getByRole('button', { name: 'Selection down here' })).toHaveCount(0);
+    await shape(page, 'standby').click();
+    await panel.getByRole('button', { name: 'Selection down here' }).click();
+    await expect(panel.getByText('If Orders DB is down')).toHaveCount(2);
+
+    await page.locator('.dc-canvas').focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(panel.getByText('If Orders DB is down')).toHaveCount(1);
+    // And taken off the step it was on, from its chip.
+    await panel.getByRole('button', { name: 'Take nothing down at this step' }).click();
+    await expect(panel.getByText('If Orders DB is down')).toHaveCount(0);
+  });
+
+  test('the viewer tells the same step the same way', async ({ page }) => {
+    await openTold(page);
+    // A phone-sized window reads a diagram, it does not edit one.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.dc-editor.dc-shared-reader')).toBeVisible();
+    const walkthrough = page.getByRole('region', { name: 'Flow walkthrough' });
+    const story = page.locator('.dc-reader-story');
+    const next = walkthrough.getByRole('button', { name: /Start walkthrough|Next/ });
+    await next.click();
+    // Through the opening to the step that loses the primary.
+    for (let presses = 0; presses < 4 && !(await story.textContent())?.includes('The primary is lost mid-order.'); presses += 1) await next.click();
+    await expect(story).toContainText('The primary is lost mid-order. Orders DB (primary) is down. Orders DB (standby) stands in, as drawn.');
+    await expect(page.locator('.dc-canvas')).toHaveAttribute('data-outage-staged', 'true');
+    await expect(shape(page, 'standby')).toHaveAttribute('data-outage', 'standing-in');
+    await expect(page.locator('.dc-outage-dock')).toHaveCount(0);
+    // Reading a flow is still not presenting, and the step after it is an ordinary one.
+    await next.click();
+    await expect(story).toContainText('The standby takes the writes.');
+    await expect(page.locator('.dc-canvas')).not.toHaveAttribute('data-outage', 'on');
   });
 });

@@ -437,6 +437,10 @@ product or a position, and an agent must not invent zones, replicas, guarantees 
   service is back. `partial: true` with `notRead: [{of, kind, ids, view}]` says part of what is
   down stands with, or is drawn again as, something in another view: the read is of one view and
   concludes nothing about those. Never report a system as failing over because a standby is drawn.
+- A flow step takes `down: ["<element or group ids of the view>"]` (at most 8; `null` clears it):
+  while that step is told, the view shows that outage and the step lights nothing of its own.
+  Steps read back with it and the review names it ("shown as an outage: Orders DB down"). It is a
+  scenario someone presents and marks nothing as down; use it only when asked to present a failure.
 
 ### Context and replies
 

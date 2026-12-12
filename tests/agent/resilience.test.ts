@@ -367,10 +367,45 @@ describe('a set drawn across views', () => {
   });
 });
 
+describe('a step presented as an outage', () => {
+  const told = () =>
+    update(shop(), [
+      { op: 'standIn', for: 'orders-db', as: 'standby', id: 'standby', pathsFrom: ['checkout'] },
+      { op: 'add', flows: [{ id: 'order', title: 'Place an order', steps: ['buys', { relationship: 'writes', caption: 'The primary is lost.', down: ['orders-db'] }] }] },
+    ]);
+  const stepsOf = (file: DraftDocument) => (read(file).flows as Loose[])[0]!.steps as Loose[];
+
+  it('is set on a new flow, read back, replaced and cleared', () => {
+    const file = told();
+    expect(file.flows[0]!.steps[1]!.down).toEqual(['orders-db']);
+    expect(stepsOf(file)[1]).toMatchObject({ relationship: 'writes', down: ['orders-db'] });
+    // Nothing about the diagram says anything is down: the scenario is the step's.
+    expect(node(file, 'orders-db')).not.toHaveProperty('down');
+
+    const both = update(file, [{ op: 'update', id: 'order', set: { steps: ['buys', { relationship: 'writes', down: ['orders-db', 'standby'] }] } }]);
+    expect(both.flows[0]!.steps[1]!.down).toEqual(['orders-db', 'standby']);
+    const none = update(both, [{ op: 'update', id: 'order', set: { steps: ['buys', { relationship: 'writes', down: null }] } }]);
+    expect(none.flows[0]!.steps[1]!.down).toBeUndefined();
+    // Sent back as read, a flow keeps what its step takes down.
+    const again = update(file, [{ op: 'update', id: 'order', set: { steps: stepsOf(file) } }]);
+    expect(again.flows[0]!.steps[1]!.down).toEqual(['orders-db']);
+  });
+
+  it('goes with the shape it names when that is removed', () => {
+    const file = update(told(), [{ op: 'remove', ids: ['orders-db'], cascade: true }]);
+    expect(file.flows.flatMap((flow) => flow.steps).some((step) => step.down)).toBe(false);
+  });
+
+  it('names only what is in the view, and says what is not', () => {
+    const error = refusal(() => update(told(), [{ op: 'update', id: 'order', set: { steps: ['buys', { relationship: 'writes', down: ['nobody'] }] } }]));
+    expect([error.message, ...((error.details?.problems as { message: string }[] | undefined) ?? []).map((problem) => problem.message)].join('\n')).toMatch(/no element or group "nobody" in this view/);
+  });
+});
+
 describe('what an agent is told', () => {
   it('explains the fields, the op and the limits in one topic', () => {
     const topic = (capabilities({ topics: ['resilience'] }) as Loose).resilience as Record<string, string>;
-    expect(Object.keys(topic)).toEqual(['rule', 'standIn', 'fields', 'read', 'outage', 'limits']);
+    expect(Object.keys(topic)).toEqual(['rule', 'standIn', 'fields', 'read', 'outage', 'scenario', 'limits']);
     expect(topic.rule).toMatch(/A role is a label, never a behaviour/);
     expect(topic.rule).toMatch(/Do not invent zones/);
     expect(topic.limits).toMatch(/one view/);
