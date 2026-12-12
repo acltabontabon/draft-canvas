@@ -27,6 +27,8 @@ import { checkFit, renderedBoundsOf, smallestFontPresent } from './quality';
  * - `large-glyph`: a shape drawn as a glyph, clearly larger than its kind is in the box a new one
  *   gets, so that it reads as a bigger thing than the one of its kind beside it;
  * - `column-card`: a card nearly as tall as it is wide, holding its words as a column of short lines;
+ * - `deep-fan`: one shape's targets, six or more of them, standing in a single file: a list down
+ *   the view, not a picture of it;
  * - `heavy-header`: a boundary whose header band is most of it, its contents a strip at the bottom;
  * - `sparse`: so much space between shapes that the whole view, fitted to a screen, draws its
  *   smallest text too small to read.
@@ -34,7 +36,7 @@ import { checkFit, renderedBoundsOf, smallestFontPresent } from './quality';
  * Measures, not errors: nothing here refuses or repairs a layout. They exist to be compared across a
  * proposed arrangement (`resolvedBy`), so a person is told only about problems the proposal fixes.
  */
-export type ProportionKind = 'stacked-name' | 'hidden-caption' | 'crowded-caption' | 'large-glyph' | 'column-card' | 'heavy-header' | 'sparse';
+export type ProportionKind = 'stacked-name' | 'hidden-caption' | 'crowded-caption' | 'large-glyph' | 'column-card' | 'deep-fan' | 'heavy-header' | 'sparse';
 
 export interface ProportionFinding {
   kind: ProportionKind;
@@ -65,6 +67,46 @@ export function formOf(node: DraftNode): Form | undefined {
 export const LARGE_GLYPH = 1.35;
 /** A card taller than this share of its width holds its words as a column, not as a caption. */
 export const COLUMN_CARD = 0.85;
+
+/** This many of one shape's targets in a single file is a list, not a picture. */
+export const DEEP_FAN = 6;
+
+/**
+ * The shapes with `DEEP_FAN` or more of their targets standing in one file: in a column or in a row,
+ * whichever way the view reads. Targets are in one file when they all share a stretch along the
+ * other axis.
+ */
+function deepFans(view: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] }, byId: ReadonlyMap<string, DraftNode>): string[] {
+  const targets = new Map<string, DraftNode[]>();
+  for (const edge of view.edges) {
+    const target = byId.get(edge.target);
+    if (!target || edge.source === edge.target || !formOf(target)) continue;
+    const list = targets.get(edge.source) ?? [];
+    if (!list.includes(target)) list.push(target);
+    targets.set(edge.source, list);
+  }
+  const longest = (nodes: DraftNode[], start: (n: DraftNode) => number, size: (n: DraftNode) => number) => {
+    let most = 0;
+    let run = 0;
+    let reach = -Infinity;
+    for (const node of [...nodes].sort((a, b) => start(a) - start(b) || a.id.localeCompare(b.id))) {
+      // In one file when it shares a stretch with every one before it, not just with the last:
+      // staggered in two files, each overlaps the next and none overlaps them all.
+      run = start(node) < reach ? run + 1 : 1;
+      reach = run === 1 ? start(node) + size(node) : Math.min(reach, start(node) + size(node));
+      most = Math.max(most, run);
+    }
+    return most;
+  };
+  const out: string[] = [];
+  for (const [source, list] of targets) {
+    if (list.length < DEEP_FAN) continue;
+    const column = longest(list, (n) => n.x, (n) => n.width);
+    const row = longest(list, (n) => n.y, (n) => n.height);
+    if (Math.max(column, row) >= DEEP_FAN) out.push(source);
+  }
+  return out;
+}
 
 /** The scale a glyph of this kind is drawn at in the box a new one gets. */
 function usualScale(node: DraftNode): number {
@@ -102,6 +144,8 @@ export function proportionFindings(
     if (form === 'glyph' && dataStoreScale(node) > usualScale(node) * LARGE_GLYPH) findings.push({ kind: 'large-glyph', id: node.id });
     if (form === 'card' && node.height > node.width * COLUMN_CARD) findings.push({ kind: 'column-card', id: node.id });
   }
+
+  for (const id of deepFans(view, byId)) findings.push({ kind: 'deep-fan', id });
 
   const groups = labelGroupPlan(view.nodes, view.edges, 'transient');
   for (const edge of view.edges) {
@@ -167,8 +211,10 @@ export function proportionReceipt(findings: readonly ProportionFinding[]) {
   const heavy = ids('heavy-header');
   const large = ids('large-glyph');
   const columns = ids('column-card');
+  const fans = ids('deep-fan');
   const sparse = findings.find((finding) => finding.kind === 'sparse');
   return {
+    ...(fans.length ? { deepFans: fans } : {}),
     ...(large.length ? { largeGlyphs: large } : {}),
     ...(columns.length ? { columnCards: columns } : {}),
     ...(stacked.length ? { stackedNames: stacked } : {}),
@@ -196,6 +242,8 @@ export function proportionAdvice(findings: readonly ProportionFinding[], mine: (
   if (large.length) out.push(`${quoted(large)} ${large.length > 1 ? 'are' : 'is'} drawn clearly larger than ${large.length > 1 ? 'their kind' : 'its kind'}, in a box with room to spare: ${JSON.stringify({ op: 'arrange' })} gives ${large.length > 1 ? 'each' : 'it'} the box ${large.length > 1 ? 'their' : 'its'} words need, or shorten the description.`);
   const columns = of('column-card');
   if (columns.length) out.push(`${quoted(columns)} ${columns.length > 1 ? 'hold their words' : 'holds its words'} as a column of short lines: shorten the description (a sentence of about 90 characters reads best), or move the detail into a note.`);
+  const fans = of('deep-fan');
+  if (fans.length) out.push(`${quoted(fans)} ${fans.length > 1 ? 'each call' : 'calls'} six or more shapes that stand in one file, a list down the view. Group the ones that belong together in a boundary, or keep the few that matter here and move the rest into ${fans.length > 1 ? 'an' : 'its'} inside view.`);
   const heavy = of('heavy-header');
   if (heavy.length) out.push(`${heavy.length > 1 ? 'Boundaries' : 'Boundary'} ${quoted(heavy)} ${heavy.length > 1 ? 'are' : 'is'} mostly header, with ${heavy.length > 1 ? 'their' : 'its'} contents a strip at the bottom: ${JSON.stringify({ op: 'arrange', scope: { group: heavy[0] } })} fits it to what it holds.`);
   const small = sparse ? findings.find((finding) => finding.kind === 'sparse') : undefined;
