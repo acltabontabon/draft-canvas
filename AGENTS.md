@@ -1225,6 +1225,10 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   whole view, almost all of it as the one before did; without it every route is worked out again.
 - Keep `src/agent/` free of React, the store and DOM access, including module-load side effects.
   The worker must load without `document` or `window`; preserve worker-safe dependencies.
+- A job travels to the agent worker with what the page measures (`measureSample` in
+  `render/text/measure.ts`). A worker that has no canvas, or whose canvas resolves a font stack to
+  another face than the page's (Firefox on macOS does, for `system-ui`), hands the job back and the
+  page runs it: a diagram is never sized with widths it is not drawn with.
 - Tool schemas come from `src/agent/schema.ts`. Regenerate `src-tauri/mcp/tools.json` with
   `npm run agent:schemas` when schemas change.
 - `skills/draft-canvas/` is compiled into the desktop app (`src-tauri/src/agent/skill.rs` lists every

@@ -105,6 +105,10 @@ account, no server that sees a diagram, and no method you have to follow.
 
 #### Fixed
 
+- **Arrange and adding from a source in Firefox** — In Firefox on a Mac, the part of the
+  app that arranges a diagram measured text in a different font from the one drawn, up to a sixth
+  narrower. Boxes came out sized for words that were not the ones shown. It now arranges with the
+  measurements the page itself makes.
 - **A new shape no longer lands on another** — A shape added from `⌘K`, the toolbar or its key,
   before the mouse had moved over the canvas and with nothing selected, went to the exact middle
   of the view even when a shape was already there, which is where a diagram just opened usually
