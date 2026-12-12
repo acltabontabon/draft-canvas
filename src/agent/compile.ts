@@ -52,15 +52,15 @@ export function compose(raw: unknown, diagramId: string, options: ComposeOptions
   return withRouteMemo(() => withDeadline(deadline, () => composeWithin(raw, diagramId, options.report ?? silent, options.starter)));
 }
 
-/** Whether any shape of a request, in any of its views, has a technology that is written on it. */
+/** Whether a view has a shape whose technology is written on it (`technologyWritten`). */
 function writesTechnology(room: RoomSpec): boolean {
-  return room.nodes.some((node) => technologyWritten({ type: node.shape.type, technology: node.technology }) || (node.inside ? writesTechnology(node.inside) : false));
+  return room.nodes.some((node) => technologyWritten({ type: node.shape.type, technology: node.technology }));
 }
 
-function composeWithin(raw: unknown, diagramId: string, report: Report, starter?: AgentStarter, lean = false): Composed {
+function composeWithin(raw: unknown, diagramId: string, report: Report, starter?: AgentStarter): Composed {
   report('preparing');
   const spec = readCreate(raw, starter);
-  const ctx = lean ? { ...measureContext(), leanWords: true } : measureContext();
+  const ctx = measureContext();
   // A brand-new diagram has nothing manual to preserve, so peer sizing defaults on unless the
   // request explicitly turned it off.
   const layout0: LayoutSpec = { ...spec.layout, normalizePeerSizes: spec.layout.normalizePeerSizes ?? true };
@@ -68,9 +68,12 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
   // overview can hide an inside view whose inherited flow id does not even exist in that room.
   report('arranging');
   const rooms = new Map<RoomSpec, PlacedRoom>();
-  planInsideViews(spec, layout0, ctx, rooms);
-  const { candidate, repaired, outOfTime } = chooseArrangement(spec, layout0, ctx,
-    (layout) => spec.starter ? buildFromStarter(spec, layout, ctx, rooms, starter) : placeRoom(spec, layout, ctx, undefined, rooms), report, true, !!spec.starter);
+  /** The views laid out without a line for each written technology (`chooseArrangement`), by path. */
+  const lean: string[][] = [];
+  planInsideViews(spec, layout0, ctx, rooms, [], lean);
+  const { candidate, repaired, outOfTime, lean: leanTop } = chooseArrangement(spec, layout0, ctx,
+    (layout, sizing) => spec.starter ? buildFromStarter(spec, layout, sizing, rooms, starter) : placeRoom(spec, layout, sizing, undefined, rooms), report, true, !!spec.starter);
+  if (leanTop) lean.push([]);
   const { layout: used } = candidate;
   // Release provisional layout pins for the same or a measurably simpler readable picture, so
   // generated diagrams follow moved shapes. A starter's pins are authored; kept.
@@ -84,19 +87,6 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
   // what an agent arranges, is held only to what the request added or changed.
   const kept = spec.starter && starter ? starterKeptIds(starter, spec.starter.prefix, placed.nodes) : undefined;
   const issues = kept ? found.errors.filter((issue) => !issue.ids.every((id) => kept.has(id))) : found.errors;
-  // A technology with no logo of its own is written under its shape, a line deeper for each one. A
-  // view already as dense as can be laid out has no room for a line under every shape, and a
-  // request that was drawn before would be refused for it. Laid out again without those lines: the
-  // marks still say there is a technology, and the receipt says the names are not written.
-  if (issues.length > 0 && !lean && !spec.starter && writesTechnology(spec)) {
-    try {
-      const leaner = composeWithin(raw, diagramId, report, starter, true);
-      const advisories = [...((leaner.receipt.advisories as string[] | undefined) ?? []), 'This view is too dense to write each technology\'s name under its shape, so they show as marks only. Fewer elements in the view (move detail into an inside view) leaves room for them.'];
-      return { ...leaner, receipt: { ...leaner.receipt, advisories } };
-    } catch (error) {
-      if (!(error instanceof AgentError)) throw error;
-    }
-  }
   report('finishing', { nodes: placed.nodes, edges: placed.edges, flows: placed.flows });
   if (issues.length > 0 && !spec.layout.allowDegraded) {
     const why = outOfTime || pastDeadline() ? ' (it ran out of time before every repair could be tried)' : '';
@@ -132,6 +122,10 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
     ...(spec.starter ? [] : insides.flatMap(({ path, proportion: p }) => proportionAdvice(p, undefined, false).map((a) => `Inside ${path.join(' ▸ ')}: ${a}`))),
     ...levelAdvisories(document.nodes, document.level),
     ...placed.advisories,
+    // Said, since the names an agent sent are not all on the picture it gets back.
+    ...(lean.length
+      ? [`${lean.length > 1 ? 'Some views are' : lean[0]!.length ? `The view inside ${lean[0]!.join(' ▸ ')} is` : 'This view is'} too dense to write each technology's name under its shape, so ${lean.length > 1 ? 'they show' : 'it shows'} them as marks only${lean.length > 1 ? ` (${lean.map((path) => (path.length ? path.join(' ▸ ') : 'the top view')).join('; ')})` : ''}. Fewer elements in a view (move detail into an inside view) leaves room for them.`]
+      : []),
   ];
   const text = gate(document);
   const counts = countAll(document);
@@ -166,7 +160,7 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
 export function arrangeFreshRoom(room: RoomSpec, layout: LayoutSpec, ctx: ReturnType<typeof measureContext>): PlacedRoom {
   const primary = mainFlowOf(room);
   const local: LayoutSpec = { ...layout, ...(primary ? { primaryFlow: primary.id } : {}) };
-  return chooseArrangement(room, local, ctx, (choice) => placeRoom(room, choice, ctx), silent, false).candidate.placed;
+  return chooseArrangement(room, local, ctx, (choice, sizing) => placeRoom(room, choice, sizing), silent, false).candidate.placed;
 }
 
 /** An inside view's main path: its first flow that is not a variant and walks a relationship. */
@@ -175,16 +169,17 @@ function mainFlowOf(room: RoomSpec) {
 }
 
 /** Each inside view has its own main path; root viewport and flow ids do not describe it. */
-function planInsideViews(room: RoomSpec, layout: LayoutSpec, ctx: ReturnType<typeof measureContext>, rooms: Map<RoomSpec, PlacedRoom>): void {
+function planInsideViews(room: RoomSpec, layout: LayoutSpec, ctx: ReturnType<typeof measureContext>, rooms: Map<RoomSpec, PlacedRoom>, trail: string[] = [], lean: string[][] = []): void {
   for (const node of room.nodes) {
     if (!node.inside) continue;
     const inner = node.inside;
     const { primaryFlow: _outerFlow, viewport: _outerViewport, ...shared } = layout;
     const primary = mainFlowOf(inner);
     const local: LayoutSpec = { ...shared, ...(primary ? { primaryFlow: primary.id } : {}) };
-    planInsideViews(inner, local, ctx, rooms);
-    const { candidate } = chooseArrangement(inner, local, ctx, (choice) => placeRoom(inner, choice, ctx, undefined, rooms), silent, false);
-    rooms.set(inner, candidate.placed);
+    planInsideViews(inner, local, ctx, rooms, [...trail, node.id], lean);
+    const chosen = chooseArrangement(inner, local, ctx, (choice, sizing) => placeRoom(inner, choice, sizing, undefined, rooms), silent, false);
+    rooms.set(inner, chosen.candidate.placed);
+    if (chosen.lean) lean.push([...trail, node.id]);
   }
 }
 
@@ -192,11 +187,20 @@ function chooseArrangement(
   room: RoomSpec,
   layout0: LayoutSpec,
   ctx: ReturnType<typeof measureContext>,
-  build: (layout: LayoutSpec) => PlacedRoom,
+  build: (layout: LayoutSpec, sizing: ReturnType<typeof measureContext>) => PlacedRoom,
   report: Report,
   keepDirection = true,
   starter = false,
-): { candidate: Candidate; repaired: number; outOfTime: boolean } {
+): { candidate: Candidate; repaired: number; outOfTime: boolean; lean: boolean } {
+  // What shapes are sized in. A technology with no logo of its own is written under its shape, a
+  // line deeper for each one, and a view already as dense as can be laid out has no room for a line
+  // under every shape: a request that was drawn before would be refused for it. So a view whose
+  // first arrangement hides something is laid out without those lines from there on (`leanWords`):
+  // the marks still say there is a technology, and the receipt says the names are not written.
+  // Decided on the first arrangement alone. Searching every spacing and direction with the lines
+  // and then again without them took the densest views twice as long, and in the app spent the
+  // whole time allowed on the first search.
+  let sizing = ctx;
   // Bounded repair: roomier spacing first; then, only when the caller left the reading direction to
   // us, the other one. A first readable result wins; with none, the least bad one is what a degraded
   // request gets.
@@ -223,7 +227,7 @@ function chooseArrangement(
     tried += 1;
     triedDirections.add(layout.direction);
     report(tried === 1 ? 'arranging' : 'repairing');
-    const candidate = build(layout);
+    const candidate = build(layout, sizing);
     // Complete — every shape placed, every connector anchored — so a preview can show it as it is.
     // (Once repairing, it stays "repairing": the stage says where the request is, not each step.)
     report(tried === 1 ? 'routing' : 'repairing', { nodes: candidate.nodes, edges: candidate.edges, flows: candidate.flows });
@@ -242,7 +246,11 @@ function chooseArrangement(
       outOfTime = true;
       break;
     }
-    const candidate = judge(layout);
+    let candidate = judge(layout);
+    if (tried === 1 && !starter && candidate.found.errors.length > 0 && writesTechnology(room)) {
+      sizing = { ...ctx, leanWords: true };
+      candidate = judge(layout);
+    }
     keep(candidate);
     // A shared trunk for labelled connectors can lose — three branches' captions no longer fitting
     // their gap — so the same arrangement without one is judged beside it, and the better kept.
@@ -304,7 +312,7 @@ function chooseArrangement(
     };
     if (isBetterArrangement(polished, best, keepDirection ? layout0.direction : undefined)) best = polished;
   }
-  return { candidate: best, repaired, outOfTime };
+  return { candidate: best, repaired, outOfTime, lean: sizing !== ctx };
 }
 
 /**
