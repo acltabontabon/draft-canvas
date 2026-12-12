@@ -13,36 +13,18 @@
  */
 
 import { visibleEdges } from '../document/compensation';
-import { dataStoreScale, familyKindOf, isGlyphShape } from '../document/dataStoreGeometry';
-import { defaultSizeFor } from '../document/factory';
-import { bandWords } from '../document/queueGeometry';
 import type { DraftEdge, DraftNode } from '../document/types';
 import type { DescribeContext } from '../nodes/describe';
 import type { Legibility } from './legibility';
 import { lineOf } from './place';
-import { proportionFindings } from './proportion';
+import { formOf, proportionFindings } from './proportion';
+export { COLUMN_CARD, formOf, LARGE_GLYPH, type Form } from './proportion';
 import { drawnRoute } from './route';
 import { lengthOf } from './routeMetrics';
 
 type View = { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] };
 type Direction = 'right' | 'down';
 
-/** How a shape is drawn, for comparing like with like: a card around its words, a glyph with its
- *  words beneath, a figure, a tube. Anything else (a note, a boundary, a junction) is not compared. */
-export type Form = 'card' | 'glyph' | 'actor' | 'queue';
-
-export function formOf(node: DraftNode): Form | undefined {
-  if (node.type === 'database' || node.type === 'artifact' || isGlyphShape(node)) return 'glyph';
-  if (node.type === 'service' || node.type === 'component') return 'card';
-  if (node.type === 'actor') return 'actor';
-  if (node.type === 'queue') return 'queue';
-  return undefined;
-}
-
-/** A glyph drawn this many times its kind's usual size reads as a different, bigger thing. */
-export const LARGE_GLYPH = 1.35;
-/** A card taller than this share of its width holds its words as a column, not as a caption. */
-export const COLUMN_CARD = 0.85;
 /** This many of one shape's targets in a single file is a list, not a picture. */
 export const DEEP_FAN = 6;
 /** Shapes of one line whose connector lines differ by more than this are visibly not level… */
@@ -67,12 +49,6 @@ export interface ViewMetrics {
   aspect: number;
 }
 
-/** The scale a glyph of this kind is drawn at in the box a new one gets. */
-function usualScale(node: DraftNode): number {
-  const size = defaultSizeFor(node.type, familyKindOf(node));
-  return dataStoreScale({ type: node.type, ...bandWords({ ...node, text: 'Name', technology: undefined, description: undefined }), ...size });
-}
-
 /** Ids grouped where their extents along `axis` overlap: the shapes that stand in one line. */
 function linesOf(nodes: readonly DraftNode[], direction: Direction): DraftNode[][] {
   // A line runs across the reading direction: a column when the view reads right, a row when down.
@@ -95,14 +71,6 @@ function linesOf(nodes: readonly DraftNode[], direction: Direction): DraftNode[]
 
 export function viewMetrics(view: View, ctx: DescribeContext, direction: Direction): ViewMetrics {
   const byId = new Map(view.nodes.map((node) => [node.id, node]));
-  const largeGlyphs: string[] = [];
-  const columnCards: string[] = [];
-  for (const node of view.nodes) {
-    const form = formOf(node);
-    if (form === 'glyph' && dataStoreScale({ ...node, ...bandWords(node) }) > usualScale(node) * LARGE_GLYPH) largeGlyphs.push(node.id);
-    if (form === 'card' && node.height > node.width * COLUMN_CARD) columnCards.push(node.id);
-  }
-
   const findings = proportionFindings(view, ctx);
   const of = (kind: string) => findings.filter((finding) => finding.kind === kind).map((finding) => finding.id);
 
@@ -142,7 +110,7 @@ export function viewMetrics(view: View, ctx: DescribeContext, direction: Directi
   }
   const aspect = bottom > top ? Math.round(((right - left) / (bottom - top)) * 100) / 100 : 1;
 
-  return { largeGlyphs, columnCards, hiddenCaptions: of('hidden-caption'), stackedNames: of('stacked-name'), deepFans: [...new Set(deepFans)], unlevel, aspect };
+  return { largeGlyphs: of('large-glyph'), columnCards: of('column-card'), hiddenCaptions: of('hidden-caption'), stackedNames: of('stacked-name'), deepFans: [...new Set(deepFans)], unlevel, aspect };
 }
 
 /** A new shape further than this from every shape it connects to was not put beside any of them. */

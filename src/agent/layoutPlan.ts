@@ -24,9 +24,19 @@ import { arrangeView, readingDirectionOf } from './arrange';
 import { Problems } from './errors';
 import { legibilityOf } from './legibility';
 import { measureContext } from './place';
-import { proportionFindings, resolvedBy } from './proportion';
+import { proportionFindings, resolvedBy, type ProportionFinding } from './proportion';
 import { pastDeadline, withBudget } from './route';
 import { tidyView } from './tidy';
+
+/**
+ * The findings an Arrange preview speaks of: the ones laying a view out again can fix. A glyph drawn
+ * large in a box somebody made, or a card holding a long description as a column, keeps the box it
+ * has through an arrange (`arrangedSize` never shrinks one), so the preview does not claim them.
+ */
+function fixesOf(findings: readonly ProportionFinding[]): ArrangeFix[] {
+  return findings.flatMap(({ kind, id }) => (kind === 'large-glyph' || kind === 'column-card' ? [] : [{ kind, id }]));
+}
+
 
 export type PlanDirection = 'right' | 'down';
 
@@ -253,7 +263,7 @@ function arrangeWithin(doc: DraftDocument, ask: { selection?: readonly string[];
         }
       }
       options[direction] = view;
-      fixes[direction] = resolvedBy(found, after).map(({ kind, id }) => ({ kind, id }));
+      fixes[direction] = fixesOf(resolvedBy(found, after));
     }
     const suggested = arranged.direction ?? reads;
     // Already arranged the suggested way: nothing to show, even if the other way would differ —
@@ -302,7 +312,7 @@ function tidyWithin(doc: DraftDocument, scope: readonly string[] | undefined): T
   );
   const tidied = bounded.value;
   if (tidied.view === doc) {
-    const reads = scope || bounded.partial ? [] : proportionFindings(doc, measureContext()).map(({ kind, id }) => ({ kind, id }));
+    const reads = scope || bounded.partial ? [] : fixesOf(proportionFindings(doc, measureContext()));
     return {
       kind: 'unchanged',
       partial: bounded.partial,

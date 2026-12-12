@@ -38,6 +38,12 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **A shape keeps its size under its words** — A Data Store or an Artifact with a description is
+  drawn at the size of one without, with the description under it at a readable width. It used to
+  grow with its caption, to twice the size of the store beside it. A Service with a long
+  description gets a wider box before a taller one, and of two shapes of a kind side by side the
+  one with fewer words is no longer drawn the larger. This is for shapes sized from now on, by an
+  agent or by Arrange: a diagram you already have is drawn as it was.
 - **What an agent adds lands beside what it belongs with** — Each shape an agent adds to a diagram
   is placed beside the shape it connects to, on the end of the row that shape's other targets
   stand in when there is one, and the way the diagram already reads. Several added at once used to
